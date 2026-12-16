@@ -2787,6 +2787,7 @@
   "113b1ebbf6d4e2c6": "Dagar innan automatisk markering som klar",
   "9a835a956650e76e": "Namngivning av worktree-grenar",
   "bb45f1f3e73b1a88": "Blandat",
+  "6b8f9581df573a53": "Spara mapp",
   "17e45d6cdbbb63c0": [
     "Använd ",
     ["short"],
@@ -2806,6 +2807,17 @@
   "1a4a8e845b1c3a17": "Välj ett projekt med en utcheckning i en ansluten miljö.",
   "fcfd9931dae568c4": "Anslut en miljö för att ändra dess inställningar.",
   "7baeba88b961ec4c": "Inställning för hela miljön. Välj Alla projekt för att ändra den.",
+  "a6df6654a708c4d9": [
+    "Använder standard (",
+    ["folder"],
+    ") med värdmappar på. Lämna tomt för standard."
+  ],
+  "26b376c17f66beda": [
+    "Där projektarkiv klonas på den här datorn. Lämna tomt för standard (",
+    ["folder"],
+    ")."
+  ],
+  "ea8cf48dca6bfbcf": ["Kloner hamnar i ", ["path"], " under kodmappen, som ", ["tool"], "."],
   "5f4e3704eb9ccb53": [
     "Den här anslutningen kan visa inställningarna för ",
     ["environment"],
@@ -2845,14 +2857,9 @@
   "5dd232f61ab522d2": "Pulla automatiskt",
   "6c4bb78722352f63": "Håll standardgrenen aktuell när det inte finns några lokala ändringar.",
   "0412f6f83f185579": "Kloner",
+  "f1cb2632f5b05a1d": "Kodmapp",
+  "bfe26ebd9eb97d4f": "Standard",
   "0515115a707117e7": "Klona till värdmappar",
-  "d0e7baa9c0533d59": [
-    "Kloner hamnar i ",
-    ["path"],
-    " under mappen för Lägg till projekt, som ",
-    ["tool"],
-    "."
-  ],
   "1a4c5a5a50fc2363": "Nya worktrees",
   "cddc988a3dec56bf": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
   "c6cf90f7bf8cd51f": "Worktree-submoduler",
@@ -8013,7 +8020,13 @@
   "82aeb2358dc16045": ["Väntar på ", ["groups"]],
   "1bd9dfcadea4c554": ["Kör ", ["groups"]],
   "5caab9cd43475707": ["Väntar på dig · ", ["kind"]],
-  "ece450a743ee54dc": ["Väntar på dig · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Väntar på dig · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Behöver dig",
   "94d9357656f20c22": ["Väntar på dig · ", ["tasks"]],
   "d0a56145cb89b208": "Väntar på en subagent",
@@ -12101,6 +12114,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "081f21abdf2515bb": "Kodmapp",
+  "affaa9baf4210546": "Standard",
   "3df28e6504fad0c4": "Använd filtret ovan för att välja en ansluten miljö.",
   "5debd2174f396089": "Valda projektutcheckningar använder olika värden",
   "2e07ac73a545eb58": "Valda miljöer använder olika värden",
@@ -13515,7 +13530,14 @@
   "9f93cd2411723c4a": "Tryck länge på en tråd. Välj ”Mer” → ”Lägg till i grupp” eller ”Mer” → ”Grupp” om tråden redan ingår i en grupp. Förgreningar och trådar som agenten startar läggs till automatiskt. Subagenter hålls åtskilda.",
   "3842b7c563d94e76": "Tryck länge på en tråd. Öppna ”Mer” och sedan ”Organisera” om det visas. Välj ”Lägg till i grupp” eller ”Flytta till grupp”. Förgreningar och trådar som agenten startar läggs till automatiskt. Subagenter hålls åtskilda.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " tråd"], "other": [["shown"], " trådar"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " tråd"],
+        "other": [["shown"], " trådar"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Visar gruppens trådar.",

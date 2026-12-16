@@ -1,0 +1,189 @@
+import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  codeFolderOf,
+  codeFolderPatchForHostFolders,
+  codeFolderPatchForPath,
+} from "@t3tools/client-runtime/moorage-code-folder";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  AuthSettingsWriteScope,
+  isManagedSettingPath,
+  resolveEnvironmentMachineKind,
+} from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
+import { FolderIcon } from "lucide-react";
+import { useState } from "react";
+
+import { EnvironmentRow, EnvironmentTransportLabel } from "~/components/settings/EnvironmentRow";
+import { SettingResetButton } from "~/components/settings/settingsLayout";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Switch } from "~/components/ui/switch";
+import type { EnvironmentPresentation } from "~/state/environments";
+import { serverEnvironment } from "~/state/server";
+import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { textDirection } from "~/textDirection";
+import { CodeFolderPickerDialog } from "./CodeFolderPickerDialog";
+
+export function CodeFolderRow({ environment }: { readonly environment: EnvironmentPresentation }) {
+  const gt = useGT();
+  const m = useMessages();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+
+  const isConnected =
+    environment.connection.phase === "connected" && environment.serverConfig !== null;
+  const codeFolder = codeFolderOf(environment.serverConfig?.settings);
+  const canWrite = useEnvironmentScope(environment.environmentId, AuthSettingsWriteScope);
+  const policy = environment.serverConfig?.managedPolicy;
+  const folderManaged =
+    policy !== undefined && isManagedSettingPath(policy, "addProjectBaseDirectory");
+  const hostFoldersManaged = policy !== undefined && isManagedSettingPath(policy, "ghqCloneLayout");
+  const persistServer = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "code folder update",
+    reportFailure: false,
+  });
+
+  const applyPatch = async (patch: {
+    readonly addProjectBaseDirectory?: string;
+    readonly ghqCloneLayout?: boolean;
+  }) => {
+    if (isUpdating || !isConnected) return;
+    if (!readEnvironmentScope(environment.environmentId, AuthSettingsWriteScope)) {
+      setInlineError(
+        gt`This connection lacks permission to change settings on ${{ environment: environment.label }}.`,
+      );
+      return;
+    }
+    setIsUpdating(true);
+    setInlineError(null);
+    const result = await persistServer({
+      environmentId: environment.environmentId,
+      input: { patch },
+    });
+    setIsUpdating(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      setInlineError(
+        (failure instanceof Error ? thrownErrorMessage(failure, m) : null) ??
+          gt`Could not save code folder.`,
+      );
+    }
+  };
+
+  return (
+    <div className="border-t border-border/40 bg-muted/15 px-3 py-2.5 text-xs sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <FolderIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="shrink-0 font-medium text-foreground">
+            <T>Code folder</T>
+          </span>
+          <span
+            className="min-w-0 truncate font-mono text-muted-foreground"
+            dir={textDirection(codeFolder.folder)}
+          >
+            {codeFolder.folder}
+          </span>
+          {codeFolder.isDefault ? (
+            <Badge variant="secondary" size="sm">
+              <T>Default</T>
+            </Badge>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {!codeFolder.isDefault && isConnected && canWrite && !folderManaged ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset code folder to default for ${{ environment: environment.label }}`}
+              onClick={() => void applyPatch(codeFolderPatchForPath(codeFolder, ""))}
+            />
+          ) : null}
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={!isConnected || !canWrite || folderManaged || isUpdating}
+            onClick={() => {
+              setInlineError(null);
+              setPickerOpen(true);
+            }}
+          >
+            <T>Choose…</T>
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <span className="font-medium text-foreground">
+            <T>Host folders</T>
+          </span>{" "}
+          <span className="text-muted-foreground">
+            {gt`Clone into ${{ pattern: "host/owner/name" }} folders.`}
+          </span>
+        </div>
+        <Switch
+          checked={codeFolder.hostFolders}
+          disabled={!isConnected || !canWrite || hostFoldersManaged || isUpdating}
+          aria-label={gt`Clone into host folders for ${{ environment: environment.label }}`}
+          onCheckedChange={(checked) =>
+            void applyPatch(codeFolderPatchForHostFolders(codeFolder, Boolean(checked)))
+          }
+        />
+      </div>
+
+      {!isConnected ? (
+        <p className="mt-1.5 text-muted-foreground">
+          <T>Connect to change this computer's code folder.</T>
+        </p>
+      ) : null}
+
+      {inlineError ? (
+        <p role="alert" className="mt-1.5 text-destructive">
+          {inlineError}
+        </p>
+      ) : null}
+
+      {pickerOpen ? (
+        <CodeFolderPickerDialog
+          environment={environment}
+          open={pickerOpen}
+          onOpenChange={setPickerOpen}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function PrimaryEnvironmentCodeFolderRow({
+  environment,
+}: {
+  readonly environment: EnvironmentPresentation;
+}) {
+  const m = useMessages();
+  return (
+    <div>
+      <EnvironmentRow
+        kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+        label={environment.label}
+        subtitle={
+          <>
+            <EnvironmentTransportLabel environment={environment} />
+            {" · "}
+            {connectionStatusTitle(environment.connection, m)}
+            {environment.serverConfig
+              ? ` · ${environment.serverConfig.environment.serverVersion}`
+              : ""}
+          </>
+        }
+      />
+      <CodeFolderRow environment={environment} />
+    </div>
+  );
+}

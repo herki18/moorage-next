@@ -2779,6 +2779,7 @@
   "113b1ebbf6d4e2c6": "Tage bis zum automatischen Erledigen",
   "9a835a956650e76e": "Benennung von Worktree-Branches",
   "bb45f1f3e73b1a88": "Gemischt",
+  "6b8f9581df573a53": "Ordner speichern",
   "17e45d6cdbbb63c0": [
     "Verwende ",
     ["short"],
@@ -2802,6 +2803,23 @@
   "1a4a8e845b1c3a17": "Wähle ein Projekt mit einem Checkout in einer verbundenen Umgebung.",
   "fcfd9931dae568c4": "Verbinde eine Umgebung, um ihre Einstellungen zu ändern.",
   "7baeba88b961ec4c": "Umgebungsweite Einstellung. Wähle „Alle Projekte“, um sie zu ändern.",
+  "a6df6654a708c4d9": [
+    "Verwendet Standard (",
+    ["folder"],
+    ") mit aktivierten Host-Ordnern. Leer lassen für den Standard."
+  ],
+  "26b376c17f66beda": [
+    "Wo Projekt-Repositories auf diesem Computer geklont werden. Leer lassen für den Standard (",
+    ["folder"],
+    ")."
+  ],
+  "ea8cf48dca6bfbcf": [
+    "Klone werden wie bei ",
+    ["tool"],
+    " unter ",
+    ["path"],
+    " im Code-Ordner abgelegt."
+  ],
   "5f4e3704eb9ccb53": [
     "Diese Verbindung kann die Einstellungen von ",
     ["environment"],
@@ -2841,14 +2859,9 @@
   "5dd232f61ab522d2": "Automatisch pullen",
   "6c4bb78722352f63": "Den Standard-Branch aktuell halten, wenn es keine lokalen Änderungen gibt.",
   "0412f6f83f185579": "Klone",
+  "f1cb2632f5b05a1d": "Code-Ordner",
+  "bfe26ebd9eb97d4f": "Standard",
   "0515115a707117e7": "In Host-Ordner klonen",
-  "d0e7baa9c0533d59": [
-    "Klone landen unter ",
-    ["path"],
-    " im Ordner für „Projekt hinzufügen“, wie bei ",
-    ["tool"],
-    "."
-  ],
   "1a4c5a5a50fc2363": "Neue Worktrees",
   "cddc988a3dec56bf": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
   "c6cf90f7bf8cd51f": "Worktree-Submodule",
@@ -8098,7 +8111,13 @@
   "82aeb2358dc16045": ["Wartet auf ", ["groups"]],
   "1bd9dfcadea4c554": ["Führt ", ["groups"], " aus"],
   "5caab9cd43475707": ["Wartet auf dich · ", ["kind"]],
-  "ece450a743ee54dc": ["Wartet auf dich · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Wartet auf dich · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Braucht dich",
   "94d9357656f20c22": ["Wartet auf dich · ", ["tasks"]],
   "d0a56145cb89b208": "Wartet auf einen Subagenten",
@@ -12231,6 +12250,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "081f21abdf2515bb": "Code-Ordner",
+  "affaa9baf4210546": "Standard",
   "3df28e6504fad0c4": "Verwende den Filter oben, um eine verbundene Umgebung auszuwählen.",
   "5debd2174f396089": "Ausgewählte Projekt-Checkouts verwenden unterschiedliche Werte",
   "2e07ac73a545eb58": "Ausgewählte Umgebungen verwenden unterschiedliche Werte",
@@ -13679,7 +13700,14 @@
   "9f93cd2411723c4a": "Halte einen Thread gedrückt. Wähle „Mehr“ → „Zu Gruppe hinzufügen“ oder bei gruppierten Threads „Mehr“ → „Gruppe“. Forks und vom Agenten gestartete Threads kommen automatisch dazu. Subagenten bleiben getrennt.",
   "3842b7c563d94e76": "Halte einen Thread gedrückt. Wähle unter „Mehr“ (ggf. „Organisieren“) „Zu Gruppe hinzufügen“ oder „In Gruppe verschieben“. Forks und vom Agenten gestartete Threads kommen automatisch dazu. Subagenten bleiben getrennt.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " Thread"], "other": [["shown"], " Threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " Thread"],
+        "other": [["shown"], " Threads"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull Requests: ", ["count"]],
   "3e9a8eef15d24479": "Zeigt die Threads der Gruppe.",

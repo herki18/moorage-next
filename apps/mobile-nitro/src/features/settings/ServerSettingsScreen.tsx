@@ -41,6 +41,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { prompt } from "../../ui/uikit.ts";
 import { ChoiceRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import { CodeFolderSettingsSection } from "../../moorage/CodeFolderSettingsSection.tsx";
 import {
   type SettingsTarget,
   useSettingsEnvironmentMenu,
@@ -887,15 +888,17 @@ export function ServerSettingsScreen() {
                 m(msg("Keep the default branch current when there are no local changes.")),
               )}
             </GroupedSection>
-            <GroupedSection title={m(msg("Clones"))}>
-              {toggle(
-                "ghqCloneLayout",
-                m(msg("Clone into host folders")),
-                m(
-                  msg`Clones go to ${{ path: "github.com/owner/repo" }} under the Add project folder, like ${{ tool: "ghq" }}.`,
-                ),
-              )}
-            </GroupedSection>
+            <CodeFolderSettingsSection
+              key={targetsKey}
+              baseDirectory={uniform("addProjectBaseDirectory")}
+              ghqCloneLayout={uniform("ghqCloneLayout")}
+              folderDisabled={disabledFor("addProjectBaseDirectory")}
+              hostFoldersDisabled={disabledFor("ghqCloneLayout")}
+              projectSelected={projectSelected}
+              folderManagedReason={managed("addProjectBaseDirectory")}
+              hostFoldersManagedReason={managed("ghqCloneLayout")}
+              onChange={write}
+            />
           </>
         ) : null}
 

@@ -8322,7 +8322,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäran", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "ändringsbegäran",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8331,7 +8335,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäranden", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "ändringsbegäranden",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -13532,7 +13540,17 @@
   "ec4bf0bce12d6b9c": "Länkar...",
   "3e42814d5a07cf27": "Länka",
   "2fa87a620c5db1e0": "Länka pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " vill merga in i ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " vill merga in i ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Kunde inte spara underhållaråtkomst",
   "0132728080519974": [
     "Kunde inte kopiera länken till ",
@@ -15182,7 +15200,14 @@
   "90084d8fffa782d8": "Länkad av dig",
   "d7ed527e069220cf": "Skapad från den här tråden",
   "8f6d43742110dd63": "Länkad av agenten",
-  "a3d03da7c8b9912e": ["länkad", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "länkad",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Hittad i stacken",
   "edd5611a96a67013": "Avfärdad",
   "3d6039f3e56f6448": "Väntar på värdens status",
@@ -15214,10 +15239,24 @@
   "5f029a6440de2840": "Länkade objekt är inte tillgängliga",
   "f4c3f09d10b451b3": "Trådens miljö är inte tillgänglig.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " länkad"], "other": [["count"], " länkade"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " länkad"],
+        "other": [["count"], " länkade"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " öppen"], "other": [["count"], " öppna"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppen"],
+        "other": [["count"], " öppna"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Bevakar: agenten vaknar när kontrollerna är klara, någon kommenterar eller grenen får konflikter",
   "15a560968264b0ed": "Öppna",
@@ -15896,7 +15935,16 @@
   "e05df18a60c4310e": "Delad policy",
   "1a242d5421628927": "Styr om bakgrundsarbete får köras efter att ett prenumererat intervall har utlösts.",
   "77fdf9a4e5c0285d": "Uppdatera status för fjärrgrenar i bakgrunden.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "sekund", "other": "sekunder" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "sekund",
+        "other": "sekunder"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall för leverantörshälsa",
   "bae66b38e31db722": "Uppdatera leverantörernas tillgänglighet, versioner och autentiseringsstatus. Uppdateringar av modellkatalogen följer leverantörens uppdateringskontroller.",
   "4105164e21ea3baf": "Strömövervakning av värd",
@@ -19104,10 +19152,6 @@
   "d0f59e3bd18a620a": "När en inaktiv Claude-tråd på över 200 000 token ska komprimeras: när du kommer tillbaka, precis innan dess promptcache går ut, eller aldrig. Varje Claude-leverantör kan åsidosätta detta.",
   "c4187917b1a58a7f": "Återställ komprimering av inaktiva trådar till standard",
   "e4ca6af30278cfd4": "Nya projekt",
-  "684552d8719c3a60": "Lämna tomt för att använda ”~/” när bläddraren Lägg till projekt öppnas.",
-  "45d2bd7dfbb9f73a": "Återställ baskatalog för nya projekt till standard",
-  "54eb3ed5fa2972b7": "Kloner hamnar i github.com/owner/repo under mappen ovan, som ghq.",
-  "87925bc70e6eb4fb": "Återställ kloning till värdmappar till standard",
   "487cb8e319034ca3": "Snooza",
   "537b13fd9a0e132a": "Återuppta trådar automatiskt när deras användningsgränser återställs. Du kan avbryta automatisk återupptagning i varje tråd.",
   "a2311e0445c5d648": "Snooza trådar tills deras användningsgränser återställs. Aktivera automatisk återupptagning för att fortsätta agenten efter återställningen.",
@@ -21144,9 +21188,9 @@
   "8eebb69fcd317398": "git undermodul init rekursiv toppnivå ingen worktree t3.json submodule",
   "1e665270ce85b8a5": "Starta från fjärrgrenen",
   "67470327cb21eb7f": "nya worktrees startar fjärr origin senaste hämtade gren lokal",
-  "00c6864b8b2efc98": "Lägg till projekt startar i",
-  "c7b97f0636ba5228": "baskatalog mapp bläddra sökväg hem",
-  "3328b44c964ef58d": "ghq klona mål värd ägare repo rot layout",
+  "f1cb2632f5b05a1d": "Kodmapp",
+  "c3f24b7c93840940": "lägg till projekt startar i baskatalog mapp bläddrare sökväg hem disk",
+  "3f3be3854bab8f24": "ghq klona mål värd ägare arkiv rot layout kodmapp",
   "346ee1f3b271675a": "fråga före tråd fästa avsnitt",
   "0c4d2d7a98d21e38": "fråga före tråd andra klick inline-åtgärd",
   "897996e9c77ad677": "fråga före tråd chatthistorik",
@@ -22678,13 +22722,44 @@
   "eeb1387135b7fac1": "Tidsgränsen överskreds i väntan på en autentiserad session efter uppstart.",
   "aee0d3fc14ca731a": "Ange en parkopplingstoken för att fortsätta.",
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
+  "8e90d325ec10fb83": "Ställ in varje dators kodmapp och värdmappsstruktur under Miljöer.",
+  "a62c37cdf1e6f949": "Kunde inte spara kodmappen.",
+  "2f00d2719ee834b2": ["Kloner hamnar i ", ["path"]],
+  "425d095c1f8a0eff": ["Diskar och platser på ", ["environment"]],
+  "70aa08bdd6b1506e": [["label"], " (", ["path"], ")"],
+  "9b244e57084106da": [
+    "Kodmapp på ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "55c71390801e3e39": "Välj en disk eller mapp där projektarkiv klonas på den här datorn, eller skriv en sökväg.",
+  "79a3bca5db39b363": "Den här anslutningen kan inte bläddra i mappar. Skriv eller klistra in en absolut sökväg.",
+  "12b8daff87b95c49": "Inga undermappar här.",
+  "5acaf61225717fe3": "Använd standard",
+  "2b000aef0fd2e53b": ["Återställ kodmapp till standard för ", ["environment"]],
+  "d8697ffed0c54ac1": ["Klona till ", ["pattern"], "-mappar."],
+  "afd4d59bebce598e": ["Klona till värdmappar för ", ["environment"]],
+  "081f21abdf2515bb": "Kodmapp",
+  "affaa9baf4210546": "Standard",
+  "eae58180a746ce5a": "Välj…",
+  "f4e796b7e74999a7": "Värdmappar",
+  "c32bc5eb02a741c9": "Anslut för att ändra den här datorns kodmapp.",
   "8775d105ff1a92f2": "Epics",
   "f21f0d856c6d8ad3": "Funktioner",
   "d2fad6e405349acf": "Stories",
   "55e03b0bb0635bec": "Buggar",
   "87887ca0721a55ff": "Typ",
   "d912dcb32fa08ba6": [
-    ["count", "plural", { "one": [["count"], " typ"], "other": [["count"], " typer"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " typ"],
+        "other": [["count"], " typer"]
+      }
+    ]
   ],
   "be2cf7354c77a8dd": "sorterat fallande",
   "5263a898435f5cc2": "sorterat stigande",
@@ -23542,8 +23617,21 @@
   "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
   "6bfbb7478e35f0f6": "ordlistan",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
   "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",

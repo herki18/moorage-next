@@ -2762,6 +2762,7 @@
   "113b1ebbf6d4e2c6": "Days before auto-settle",
   "9a835a956650e76e": "Worktree branch naming",
   "bb45f1f3e73b1a88": "Mixed",
+  "6b8f9581df573a53": "Save folder",
   "17e45d6cdbbb63c0": [
     "Use ",
     ["short"],
@@ -2781,6 +2782,17 @@
   "1a4a8e845b1c3a17": "Select a project with a checkout on a connected environment.",
   "fcfd9931dae568c4": "Connect an environment to change its settings.",
   "7baeba88b961ec4c": "Environment-wide setting. Select All projects to change it.",
+  "a6df6654a708c4d9": [
+    "Using default (",
+    ["folder"],
+    ") with host folders on. Leave empty to use the default."
+  ],
+  "26b376c17f66beda": [
+    "Where Project repositories are cloned on this computer. Leave empty to use the default (",
+    ["folder"],
+    ")."
+  ],
+  "ea8cf48dca6bfbcf": ["Clones go to ", ["path"], " under the code folder, like ", ["tool"], "."],
   "5f4e3704eb9ccb53": [
     "This connection can view ",
     ["environment"],
@@ -2820,14 +2832,9 @@
   "5dd232f61ab522d2": "Automatically pull",
   "6c4bb78722352f63": "Keep the default branch current when there are no local changes.",
   "0412f6f83f185579": "Clones",
+  "f1cb2632f5b05a1d": "Code folder",
+  "bfe26ebd9eb97d4f": "Default",
   "0515115a707117e7": "Clone into host folders",
-  "d0e7baa9c0533d59": [
-    "Clones go to ",
-    ["path"],
-    " under the Add project folder, like ",
-    ["tool"],
-    "."
-  ],
   "1a4c5a5a50fc2363": "New worktrees",
   "cddc988a3dec56bf": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
   "c6cf90f7bf8cd51f": "Worktree submodules",
@@ -7924,7 +7931,13 @@
   "82aeb2358dc16045": ["Waiting on ", ["groups"]],
   "1bd9dfcadea4c554": ["Running ", ["groups"]],
   "5caab9cd43475707": ["Waiting on you · ", ["kind"]],
-  "ece450a743ee54dc": ["Waiting on you · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Waiting on you · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Needs you",
   "94d9357656f20c22": ["Waiting on you · ", ["tasks"]],
   "d0a56145cb89b208": "Waiting on a subagent",
@@ -12001,6 +12014,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "081f21abdf2515bb": "Code folder",
+  "affaa9baf4210546": "Default",
   "3df28e6504fad0c4": "Use the filter above to select a connected environment.",
   "5debd2174f396089": "Selected project checkouts use different values",
   "2e07ac73a545eb58": "Selected environments use different values",
@@ -13412,7 +13427,14 @@
   "9f93cd2411723c4a": "Long-press a thread. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started threads join automatically. Subagents stay separate.",
   "3842b7c563d94e76": "Long-press a thread. Under More (then Organize if shown), choose Add to group or Move to group. Forks and agent-started threads join automatically. Subagents stay separate.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Shows the group's threads.",

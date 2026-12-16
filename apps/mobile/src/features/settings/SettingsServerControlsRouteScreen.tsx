@@ -25,6 +25,7 @@ import {
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
+import { CodeFolderSettingsSection } from "../../moorage/CodeFolderSettingsSection";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -548,16 +549,16 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ defaultAutoPull: value })}
                   />
                 </SettingsSection>
-                <SettingsSection title={gt`Clones`}>
-                  <SettingsSwitchRow
-                    icon="folder"
-                    label={gt`Clone into host folders`}
-                    subtitle={gt`Clones go to ${{ path: "github.com/owner/repo" }} under the Add project folder, like ${{ tool: "ghq" }}.`}
-                    value={uniform("ghqCloneLayout")}
-                    disabled={disabledFor("ghqCloneLayout")}
-                    onValueChange={(value) => write({ ghqCloneLayout: value })}
-                  />
-                </SettingsSection>
+                <CodeFolderSettingsSection
+                  key={targetsKey}
+                  baseDirectory={uniform("addProjectBaseDirectory")}
+                  ghqCloneLayout={uniform("ghqCloneLayout")}
+                  folderDisabled={disabledFor("addProjectBaseDirectory")}
+                  hostFoldersDisabled={disabledFor("ghqCloneLayout")}
+                  folderManagedReason={managed("addProjectBaseDirectory")}
+                  hostFoldersManagedReason={managed("ghqCloneLayout")}
+                  onChange={write}
+                />
               </>
             ) : null}
 
