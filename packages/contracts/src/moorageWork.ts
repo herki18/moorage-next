@@ -542,8 +542,8 @@ export const MoorageWorkRecordLandingInput = Schema.Struct({
 export type MoorageWorkRecordLandingInput = typeof MoorageWorkRecordLandingInput.Type;
 
 /**
- * A pull request merged with these commits. Until the server watches GitHub, a person or an agent
- * says so; every Story, Bug or Task whose landings are all merged then moves to Merged.
+ * A pull request merged with these commits. The server records it when it sees a linked pull
+ * request merge; every Story, Bug or Task whose landings are all merged then moves to Merged.
  */
 export const MoorageWorkRecordMergedInput = Schema.Struct({
   pullRequest: Url,

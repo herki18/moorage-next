@@ -244,8 +244,12 @@ describe("WorkStore", () => {
         { number: story.number, line: 1, commit: COMMIT, pullRequest },
         AGENT,
       );
+      assert.deepStrictEqual(yield* work.unmergedPullRequests, [pullRequest]);
+      yield* work.recordPullRequestState({ url: pullRequest, state: "closed" });
+      assert.strictEqual((yield* work.get(story.number)).item.development[0]?.state, "closed");
       const notYet = yield* work.recordMerged({ pullRequest, commits: [COMMIT] }, AGENT);
       assert.deepStrictEqual(notYet.moved, []);
+      assert.deepStrictEqual(yield* work.unmergedPullRequests, []);
       const landed = yield* work.recordLanding(
         { number: story.number, line: 2, commit: COMMIT },
         AGENT,
