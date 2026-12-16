@@ -9,7 +9,7 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
-import { startFirstCheckout } from "../moorage/products/firstStart";
+import { startInProject } from "../moorage/products/firstStart";
 import { foldersInScope, readProjectScope } from "../moorage/products/scope";
 import { narrowSidebarScope, WHOLE_SIDEBAR } from "../moorage/products/sidebarScope";
 import {
@@ -165,9 +165,11 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           settings: selectProjectGroupingSettings(settings),
         });
         const moorageScope = readProjectScope();
-        if (startFirstCheckout(moorageScope)) return claim(event);
-        const pickable = pickableProjectGroups(groups);
         const { activeThread, activeDraftThread } = readThreadContext();
+        const viewed = activeThread ?? activeDraftThread;
+        if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread))
+          return claim(event);
+        const pickable = pickableProjectGroups(groups);
         const scopedProjectRef = resolveScopedNewThreadProjectRef({
           shiftKey: false,
           // The folder sidebar's header button always opens the picker.
