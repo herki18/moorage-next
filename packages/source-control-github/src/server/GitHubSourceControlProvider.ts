@@ -49,6 +49,7 @@ import {
   parseGitHubRepositorySelector,
   parsePullRequestReference,
   resolveGitHubRepository,
+  unchosenGitHubRepositories,
   type GitHubRepositoryLocator,
 } from "./gitHubRepositoryResolution.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
@@ -1215,6 +1216,16 @@ export const make = Effect.gen(function* () {
     createChangeRequest: Effect.fn("GitHubSourceControlProvider.createChangeRequest")(
       function* (input) {
         const locator = yield* resolveRepository(input);
+        // Opening one publishes to that repository, so it is never left to gh's pick by remote name.
+        const unchosen =
+          parseGitHubRepositorySelector(environment.GH_REPO?.trim() ?? "", locator.host) === null
+            ? unchosenGitHubRepositories({ ...(yield* readRemotes(input.cwd)), host: locator.host })
+            : [];
+        if (unchosen.length > 0) {
+          return yield* failure(
+            `This checkout's remotes name several GitHub repositories (${unchosen.join(", ")}) and none is set as the default, so no pull request was opened. Choose one with \`gh repo set-default <owner>/<name>\`, then try again.`,
+          );
+        }
         const body = yield* fileSystem
           .readFileString(input.bodyFile)
           .pipe(
