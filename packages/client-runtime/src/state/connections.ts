@@ -93,6 +93,31 @@ export function createEnvironmentCatalogAtoms<R, E>(
     AsyncResult.getOrElse(get(catalogAtom), () => EMPTY_ENVIRONMENT_CATALOG_STATE),
   ).pipe(Atom.withLabel("environment-catalog-value"));
 
+  // Removing or re-adding an environment always changes the entries, so they pace the reads.
+  const removedEnvironmentIdsAtom = runtime.atom(
+    Stream.unwrap(
+      EnvironmentRegistry.EnvironmentRegistry.pipe(
+        Effect.map((registry) =>
+          SubscriptionRef.changes(registry.entries).pipe(
+            Stream.mapEffect(() =>
+              registry.removedEnvironmentIds.pipe(
+                Effect.map((ids): ReadonlySet<EnvironmentIdType> => new Set(ids)),
+                Effect.orElseSucceed((): ReadonlySet<EnvironmentIdType> => new Set()),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+    { initialValue: new Set<EnvironmentIdType>() as ReadonlySet<EnvironmentIdType> },
+  );
+  const removedEnvironmentIdsValueAtom = Atom.make((get) =>
+    AsyncResult.getOrElse(
+      get(removedEnvironmentIdsAtom),
+      (): ReadonlySet<EnvironmentIdType> => new Set(),
+    ),
+  ).pipe(Atom.withLabel("environment-catalog-removed-ids"));
+
   const pullRequestRoutingPermissionsAtom = runtime.atom(
     Stream.unwrap(
       PullRequestRoutingPermissions.pipe(Effect.map((permissions) => permissions.changes)),
@@ -233,6 +258,7 @@ export function createEnvironmentCatalogAtoms<R, E>(
   return {
     catalogAtom,
     catalogValueAtom,
+    removedEnvironmentIdsValueAtom,
     pullRequestRoutingPermissionsValueAtom,
     setPullRequestRoutingPermission,
     networkStatusAtom,

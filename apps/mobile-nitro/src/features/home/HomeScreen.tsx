@@ -129,6 +129,7 @@ import {
   pendingTasksAtom,
   withLaunchingThreads,
 } from "../../state/threadOutbox.ts";
+import { type LinkedEnvironmentOffer, useLinkedEnvironmentOffers } from "../../state/peerLinks.ts";
 import { pendingThreadOrderAtom } from "../../state/threadOrder.ts";
 import {
   environmentProjects,
@@ -150,6 +151,7 @@ import {
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
+import { LinkedEnvironmentOfferCard } from "./LinkedEnvironmentOfferCard.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
 import { ThreadSearchRecents } from "./ThreadSearchRecents.tsx";
@@ -252,6 +254,7 @@ type Rows = {
     readonly sidebarPane: boolean;
   };
   empty: { readonly title: string; readonly detail: string };
+  linkedOffer: { readonly offer: LinkedEnvironmentOffer; readonly sidebarPane: boolean };
 };
 
 const SHELF_PREFERENCE = {
@@ -300,6 +303,7 @@ const chatRenderers: ListRenderers<Rows> = {
     />
   ),
   empty: ({ item }) => <ListEmptyCard title={item.data.title} detail={item.data.detail} />,
+  linkedOffer: ({ item }) => <LinkedEnvironmentOfferCard {...item.data} />,
 };
 
 // Keep every thread in its own native cell so inserts above the viewport preserve the
@@ -357,6 +361,7 @@ function measureChatRows(
     projectFolderMore: measured("projectFolderMore"),
     shelf: measured("shelf"),
     showMore: measured("showMore"),
+    linkedOffer: measured("linkedOffer"),
   };
   function subscribe() {
     const unsubscribe = rows.subscribe(schedule);
@@ -382,6 +387,8 @@ function threadRowCellType(
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
+  linkedOffer: (left, right) =>
+    left.data.offer === right.data.offer && left.data.sidebarPane === right.data.sidebarPane,
   chips: (left, right) => left.key === right.key,
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
@@ -1374,6 +1381,7 @@ function ChatsContent() {
     [rows, renderers, horizontalInsets.left, horizontalInsets.right, listBottomPadding],
   );
 
+  const linkedOffer = useLinkedEnvironmentOffers()[0];
   const hasAnyThreads =
     threads.some((thread) => thread.archivedAt === null) ||
     allPendingTasks.length > 0 ||
@@ -1525,7 +1533,17 @@ function ChatsContent() {
         },
       });
     }
-    const next: ListItem<Rows>[] = [...chips, ...listRows];
+    const offerRows: ListItem<Rows>[] =
+      linkedOffer === undefined
+        ? []
+        : [
+            {
+              type: "linkedOffer",
+              key: `linked-offer:${linkedOffer.environmentId}`,
+              data: { offer: linkedOffer, sidebarPane: inSidebar },
+            },
+          ];
+    const next: ListItem<Rows>[] = [...chips, ...offerRows, ...listRows];
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1581,6 +1599,7 @@ function ChatsContent() {
     showMoreSettled,
     rows,
     inSidebar,
+    linkedOffer,
   ]);
 
   // Cancel and the clear button empty the field in one step; apps/mobile remembers the search then.

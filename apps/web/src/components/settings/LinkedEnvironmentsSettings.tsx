@@ -31,6 +31,8 @@ import { type ReactNode, useId, useRef, useState } from "react";
 import { textDirection } from "../../textDirection";
 
 import { requestConfirmDialog } from "~/confirmDialog";
+import { environmentCatalog } from "~/connection/catalog";
+import { useAddLinkedEnvironment } from "~/hooks/useAddLinkedEnvironment";
 import { useEnvironment } from "~/state/environments";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import {
@@ -63,6 +65,7 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { LinkAccessPicker } from "./LinkAccessPicker";
@@ -191,7 +194,16 @@ function LinkedEnvironmentRow({
   const nowMinute = useNowMinute();
   const health = peerLinkHealth(link, DateTime.makeUnsafe(nowMinute));
   const canUnlink = useAtomValue(peerLinkEnvironment.unlink.permissionAtom(environmentId));
+  const canPair = useAtomValue(peerLinkEnvironment.pairClient.permissionAtom(environmentId));
+  const savedHere = useAtomValue(environmentCatalog.catalogValueAtom, (catalog) =>
+    catalog.entries.has(link.environmentId),
+  );
   const { busy, forget } = useForgetPeerLink(environmentId, link);
+  const addLinked = useAddLinkedEnvironment(environmentId);
+  // Only full access lets the link hand this device a pairing.
+  const canAdd =
+    canPair && !savedHere && link.access === "full-access" && health.kind !== "expired";
+  const adding = addLinked.isAdding(link.environmentId);
   const status = peerLinkStatusText(health, gt);
   return (
     <div className={ITEM_ROW_CLASSNAME}>
@@ -220,16 +232,35 @@ function LinkedEnvironmentRow({
           </p>
           <p className="truncate text-xs text-muted-foreground/80">{link.urls.join(", ")}</p>
         </div>
-        {canUnlink ? (
+        {canAdd || canUnlink ? (
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
-            <Button
-              size="xs"
-              variant="destructive-outline"
-              disabled={busy}
-              onClick={() => void forget()}
-            >
-              {busy ? gt`Forgetting…` : gt`Forget`}
-            </Button>
+            {canAdd ? (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={adding}
+                onClick={() =>
+                  void addLinked.add({
+                    environmentId: link.environmentId,
+                    label: link.label,
+                    host: link.urls[0] ?? null,
+                  })
+                }
+              >
+                {adding ? <Spinner size="xs" /> : <PlusIcon className="size-3" />}
+                {adding ? gt`Adding…` : gt`Add to this device`}
+              </Button>
+            ) : null}
+            {canUnlink ? (
+              <Button
+                size="xs"
+                variant="destructive-outline"
+                disabled={busy}
+                onClick={() => void forget()}
+              >
+                {busy ? gt`Forgetting…` : gt`Forget`}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </div>

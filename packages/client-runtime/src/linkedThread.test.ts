@@ -7,6 +7,7 @@ import {
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
   type PeerLinkClientPairingResult,
+  type PeerLinkSummary,
   RunId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -24,6 +25,7 @@ import {
   connectLinkedEnvironment,
   followLinkedThread,
   LINKED_THREAD_RETRY_MS,
+  linkedEnvironmentsToOffer,
   type LinkedThreadView,
 } from "./linkedThread.ts";
 import { v2Now, v2Projection } from "./state/orchestrationV2TestFixtures.ts";
@@ -391,5 +393,42 @@ describe("connectLinkedEnvironment", () => {
       label: "VM",
       host: lan,
     });
+  });
+});
+
+describe("linkedEnvironmentsToOffer", () => {
+  it("offers only full-access, unexpired links this device neither has nor set aside", () => {
+    const link = (id: string, overrides: Partial<PeerLinkSummary> = {}): PeerLinkSummary => ({
+      environmentId: EnvironmentId.make(id),
+      label: id,
+      urls: [`https://${id}.tail.ts.net`],
+      access: "full-access",
+      linkedAt: DateTime.makeUnsafe(0),
+      expiresAt: DateTime.makeUnsafe(0),
+      lastReachedAt: null,
+      lastError: null,
+      status: "reachable",
+      ...overrides,
+    });
+    const offered = linkedEnvironmentsToOffer({
+      viaEnvironmentId: EnvironmentId.make("server"),
+      links: [
+        link("laptop"),
+        link("unreachable-from-server", { status: "unreachable" }),
+        link("server"),
+        link("read-only", { access: "read-only" }),
+        link("expired", { status: "expired" }),
+        link("saved"),
+        link("removed"),
+        link("dismissed"),
+      ],
+      saved: new Set([EnvironmentId.make("saved")]),
+      removed: new Set([EnvironmentId.make("removed")]),
+      dismissed: new Set([EnvironmentId.make("dismissed")]),
+    });
+    expect(offered.map((offer) => offer.environmentId)).toEqual([
+      "laptop",
+      "unreachable-from-server",
+    ]);
   });
 });

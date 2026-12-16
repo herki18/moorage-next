@@ -133,6 +133,7 @@ describe("decodePreferences", () => {
           until: 1_800_000_000_000,
         },
       ],
+      dismissedLinkedEnvironmentOffers: [EnvironmentId.make("env-2")],
       connectDevicesSeenThrough: { "env-1": 1_750_000_000_000 },
       microphones: [{ kind: "bluetooth", uid: "bt-1", name: "AirPods Pro" }, { kind: "builtIn" }],
       dictationEnabled: false,

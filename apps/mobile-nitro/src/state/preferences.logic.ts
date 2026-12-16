@@ -304,6 +304,8 @@ const Preferences = Schema.Struct({
   workflowQuestionKind: Schema.NullOr(Schema.String),
   /** Dismissed host pressure notices, per environment and pressure kind. */
   hostPressureDismissals: Schema.Array(HostPressureDismissal),
+  /** Linked machines answered "Not now", which this device stops offering. */
+  dismissedLinkedEnvironmentOffers: Schema.Array(EnvironmentId),
   /** Per-environment watermark of T3 Connect devices already noticed on this phone. */
   connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
   /** apps/mobile's preferred microphone priority list. */
@@ -368,6 +370,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   connectOnboardingOptOutAccounts: [],
   workflowQuestionKind: null,
   hostPressureDismissals: [],
+  dismissedLinkedEnvironmentOffers: [],
   connectDevicesSeenThrough: {},
   microphones: [],
   dictationEnabled: true,
@@ -565,6 +568,9 @@ export function decodePreferences(raw: string | undefined): Preferences {
     hostPressureDismissals: Array.isArray(record.hostPressureDismissals)
       ? record.hostPressureDismissals.filter(Schema.is(HostPressureDismissal))
       : DEFAULT_PREFERENCES.hostPressureDismissals,
+    dismissedLinkedEnvironmentOffers: Array.isArray(record.dismissedLinkedEnvironmentOffers)
+      ? record.dismissedLinkedEnvironmentOffers.filter(Schema.is(EnvironmentId))
+      : DEFAULT_PREFERENCES.dismissedLinkedEnvironmentOffers,
     connectDevicesSeenThrough: fieldOr(
       Schema.Record(Schema.String, Schema.Number),
       record.connectDevicesSeenThrough,

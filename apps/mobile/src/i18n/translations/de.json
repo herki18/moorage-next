@@ -662,6 +662,15 @@
   "55ea72d3bd6f2b84": ["Stopp erzwingen beendet die Prozesse von ", ["name"], " und dessen Turn."],
   "59e5d2811cc6d5c8": "Stopp erzwingen",
   "88f29e56d5447e8d": "Wird gestoppt...",
+  "4479e81d80ec67ad": [["machine"], " wurde diesem Gerät hinzugefügt"],
+  "a4e0029499284268": [
+    ["machine"],
+    " ist mit ",
+    ["server"],
+    " verknüpft. Zu diesem Gerät hinzufügen?"
+  ],
+  "56162ea0e4522fc5": ["Keine Adresse von ", ["machine"], " antwortet von diesem Gerät aus"],
+  "82d6a3f05a01929a": "Möglicherweise braucht es eine HTTPS- oder Tailscale-Adresse, die dieses Gerät erreicht. Tritt einem Netzwerk bei, in dem es ist, oder gib ihm eine solche Adresse, und versuche es erneut.",
   "40bad16ca15b4cb8": "Ausstehende Aufgabe löschen?",
   "e79a1499ca2576eb": [
     "„",
@@ -11256,6 +11265,7 @@
   "b550d04490078bda": "Agenten hier können dann auf jedem ausgewählten Rechner Threads starten, ihnen Nachrichten senden und auf sie warten. Jede Verknüpfung erscheint unter „Autorisierte Clients“ in „Freigabe & Zugriff“ des jeweiligen Rechners und kann dort widerrufen werden.",
   "c2553b323479499a": "Diese App kennt keine anderen Rechner. Füge sie zuerst unter „Umgebungen“ hinzu.",
   "03860d65c4052ab5": "Es wird geprüft, welche Rechner bereits verknüpft sind…",
+  "455659b1c1f6f5d1": "Möglicherweise braucht es eine HTTPS- oder Tailscale-Adresse, die dieses Gerät erreicht. Tritt einem Netzwerk bei, in dem es ist, oder gib ihm eine solche Adresse, und versuche es erneut.",
   "78258a630e2c20fe": ["Verknüpft von ", ["environment"]],
   "795a90347cecb382": "Abgelaufen. Verknüpfe es erneut mit einem neuen Kopplungscode.",
   "5b60debdda719afc": "Antwortet gerade nicht.",
@@ -11270,6 +11280,8 @@
     ]
   ],
   "b76bd86598f18228": "Erreichbar",
+  "e438283e1118eaaa": "Diesem Gerät hinzugefügt",
+  "dffc88b35fbd7235": "Zu diesem Gerät hinzufügen",
   "4c6b2d924da2c94d": "Noch keine Umgebungen verbunden.",
   "28494052dfb4647a": [
     "Tippe auf ",

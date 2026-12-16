@@ -647,6 +647,15 @@
   "55ea72d3bd6f2b84": ["Forzar la detención termina los procesos de ", ["name"], " y su turno."],
   "59e5d2811cc6d5c8": "Forzar detención",
   "88f29e56d5447e8d": "Deteniendo...",
+  "4479e81d80ec67ad": [["machine"], " se añadió a este dispositivo"],
+  "a4e0029499284268": [
+    ["machine"],
+    " está vinculado a ",
+    ["server"],
+    ". ¿Añadirlo a este dispositivo?"
+  ],
+  "56162ea0e4522fc5": ["Ninguna dirección de ", ["machine"], " responde desde este dispositivo"],
+  "82d6a3f05a01929a": "Puede que necesite una dirección HTTPS o de Tailscale a la que llegue este dispositivo. Únete a una red en la que esté, o dale una dirección así, y vuelve a intentarlo.",
   "40bad16ca15b4cb8": "¿Eliminar la tarea pendiente?",
   "e79a1499ca2576eb": [
     "«",
@@ -11227,6 +11236,7 @@
   "b550d04490078bda": "Así los agentes de aquí podrán iniciar hilos en cada máquina que elijas, enviarles mensajes y esperarlos. Cada vínculo aparece en Clientes autorizados, en Compartir y acceso de esa máquina, donde se puede revocar.",
   "c2553b323479499a": "Esta app no conoce otras máquinas. Añádelas primero en Entornos.",
   "03860d65c4052ab5": "Comprobando qué máquinas ya están vinculadas…",
+  "455659b1c1f6f5d1": "Puede que necesite una dirección HTTPS o de Tailscale a la que llegue este dispositivo. Únete a una red en la que esté, o dale una dirección así, y vuelve a intentarlo.",
   "78258a630e2c20fe": ["Vinculado desde ", ["environment"]],
   "795a90347cecb382": "Caducado. Vuelve a vincularlo con un código de emparejamiento nuevo.",
   "5b60debdda719afc": "No responde en este momento.",
@@ -11241,6 +11251,8 @@
     ]
   ],
   "b76bd86598f18228": "Accesible",
+  "e438283e1118eaaa": "Añadido a este dispositivo",
+  "dffc88b35fbd7235": "Añadir a este dispositivo",
   "4c6b2d924da2c94d": "Aún no hay entornos conectados.",
   "28494052dfb4647a": [
     "Toca ",

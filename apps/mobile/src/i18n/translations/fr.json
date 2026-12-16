@@ -654,6 +654,10 @@
   "55ea72d3bd6f2b84": ["Forcer l’arrêt tue les processus de ", ["name"], " et met fin à son tour."],
   "59e5d2811cc6d5c8": "Forcer l’arrêt",
   "88f29e56d5447e8d": "Arrêt...",
+  "4479e81d80ec67ad": [["machine"], " a été ajouté à cet appareil"],
+  "a4e0029499284268": [["machine"], " est associé à ", ["server"], ". L’ajouter à cet appareil ?"],
+  "56162ea0e4522fc5": ["Aucune adresse de ", ["machine"], " ne répond depuis cet appareil"],
+  "82d6a3f05a01929a": "Il lui faut peut-être une adresse HTTPS ou Tailscale joignable depuis cet appareil. Rejoignez un réseau où il se trouve, ou donnez-lui une telle adresse, puis réessayez.",
   "40bad16ca15b4cb8": "Supprimer la tâche en attente ?",
   "e79a1499ca2576eb": [
     "« ",
@@ -11277,6 +11281,7 @@
   "b550d04490078bda": "Les agents d’ici pourront alors lancer des fils sur chaque machine choisie, leur envoyer des messages et les attendre. Chaque association apparaît sous Clients autorisés dans Partage et accès de la machine concernée, où elle peut être révoquée.",
   "c2553b323479499a": "Cette app ne connaît aucune autre machine. Ajoutez-les d’abord dans Environnements.",
   "03860d65c4052ab5": "Vérification des machines déjà associées…",
+  "455659b1c1f6f5d1": "Il lui faut peut-être une adresse HTTPS ou Tailscale joignable depuis cet appareil. Rejoignez un réseau où il se trouve, ou donnez-lui une telle adresse, puis réessayez.",
   "78258a630e2c20fe": ["Associé depuis ", ["environment"]],
   "795a90347cecb382": "Expirée. Associez-la à nouveau avec un nouveau code d’appairage.",
   "5b60debdda719afc": "Ne répond pas pour le moment.",
@@ -11291,6 +11296,8 @@
     ]
   ],
   "b76bd86598f18228": "Joignable",
+  "e438283e1118eaaa": "Ajouté à cet appareil",
+  "dffc88b35fbd7235": "Ajouter à cet appareil",
   "4c6b2d924da2c94d": "Aucun environnement connecté pour l’instant.",
   "28494052dfb4647a": [
     "Touchez ",

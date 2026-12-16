@@ -1,11 +1,12 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   connectLinkedEnvironment,
+  type LinkedEnvironmentConnection,
   type LinkedThreadTarget,
 } from "@t3tools/client-runtime/linked-thread";
 import type { EnvironmentId, OrchestrationV2Subagent } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { connectPairingUrl, reachesEnvironment } from "../connection/onboarding";
 import { linkedEnvironmentPrefillAtom } from "../features/connection/linkedEnvironmentPrefill";
@@ -53,60 +54,85 @@ export function useLinkedThreadReach(
 }
 
 export type LinkedEnvironmentConnectState =
-  | { readonly phase: "idle" | "connecting" }
-  | { readonly phase: "unreachable"; readonly label: string };
+  | { readonly phase: "idle" }
+  | { readonly phase: "connecting"; readonly environmentId: EnvironmentId }
+  | {
+      readonly phase: "unreachable";
+      readonly environmentId: EnvironmentId;
+      readonly label: string;
+    };
+
+/** A machine `viaEnvironmentId` links to, which this app can add through that link. */
+export interface LinkedEnvironmentToAdd {
+  readonly viaEnvironmentId: EnvironmentId;
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}
 
 /**
- * Connects this app to the environment `target` lives in. One step when the linking environment
- * can get a pairing for this app; otherwise the caller opens the add-environment screen, which
- * reads what was learned about the machine.
+ * Adds a linked machine to this app. One step when the linking environment can get a pairing for
+ * this app; otherwise the caller opens the add-environment screen, which reads what was learned
+ * about the machine. One machine at a time: `add` answers null while another is under way.
  */
-export function useConnectLinkedEnvironment(target: LinkedThreadTarget) {
+export function useAddLinkedEnvironment() {
   const setPrefill = useAtomSet(linkedEnvironmentPrefillAtom);
-  const mayPair = useAtomValue(
-    peerLinkEnvironment.pairClient.permissionAtom(target.viaEnvironmentId),
-  );
   const quiet = { reportFailure: false, reportDefect: false } as const;
+  // A session without the pairing permission fails here, before asking, and pairs by hand.
   const requestPairing = useAtomCommand(peerLinkEnvironment.pairClient, quiet);
   const reaches = useAtomCommand(reachesEnvironment, quiet);
   const pair = useAtomCommand(connectPairingUrl, quiet);
   const [state, setState] = useState<LinkedEnvironmentConnectState>({ phase: "idle" });
-  const connect = async () => {
-    setState({ phase: "connecting" });
+  const busy = useRef(false);
+  const add = async (
+    machine: LinkedEnvironmentToAdd,
+  ): Promise<LinkedEnvironmentConnection | null> => {
+    if (busy.current) return null;
+    busy.current = true;
+    setState({ phase: "connecting", environmentId: machine.environmentId });
     const outcome = await connectLinkedEnvironment({
-      label: target.label,
+      label: machine.label,
       requestPairing: async () => {
-        // Without it the linking environment refuses; the user can still pair by hand.
-        if (!mayPair) return null;
         const result = await requestPairing({
-          environmentId: target.viaEnvironmentId,
-          input: { environmentId: target.environmentId },
+          environmentId: machine.viaEnvironmentId,
+          input: { environmentId: machine.environmentId },
         });
         return result._tag === "Success" ? result.value : null;
       },
       reaches: async (host) => {
-        const result = await reaches({ host, environmentId: target.environmentId });
+        const result = await reaches({ host, environmentId: machine.environmentId });
         return result._tag === "Success" && result.value;
       },
       pair: async ({ host, pairingCode }) => {
         const result = await pair({
           pairingUrl: buildPairingUrl(host, pairingCode),
-          expectedEnvironmentId: target.environmentId,
+          expectedEnvironmentId: machine.environmentId,
         });
         return result._tag === "Success";
       },
+    }).finally(() => {
+      busy.current = false;
     });
     setState(
       outcome.type === "unreachable"
-        ? { phase: "unreachable", label: outcome.label }
+        ? { phase: "unreachable", environmentId: machine.environmentId, label: outcome.label }
         : { phase: "idle" },
     );
     if (outcome.type === "manual") {
-      setPrefill({ environmentId: target.environmentId, label: outcome.label, host: outcome.host });
+      setPrefill({
+        environmentId: machine.environmentId,
+        label: outcome.label,
+        host: outcome.host,
+      });
     }
     return outcome;
   };
-  return { state, connect };
+  return { state, add };
+}
+
+/** Connects this app to the environment `target` lives in, as `useAddLinkedEnvironment` does. */
+export function useConnectLinkedEnvironment(target: LinkedThreadTarget) {
+  const { state, add } = useAddLinkedEnvironment();
+  return { state, connect: () => add(target) };
 }
 
 /**

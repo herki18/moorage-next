@@ -5,6 +5,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
   PeerLinkClientPairingResult,
+  PeerLinkSummary,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -118,6 +119,29 @@ export async function connectLinkedEnvironment(options: {
   return (await options.pair({ host, pairingCode: pairing.credential }))
     ? { type: "connected" }
     : { type: "manual", label, host };
+}
+
+/**
+ * The machines `viaEnvironmentId` links to with full access that this device can add in one step:
+ * only full access lets a link hand out a client pairing. Machines saved here, removed here, or
+ * set aside by the user are left out.
+ */
+export function linkedEnvironmentsToOffer(input: {
+  readonly viaEnvironmentId: EnvironmentId;
+  readonly links: ReadonlyArray<PeerLinkSummary>;
+  readonly saved: ReadonlySet<EnvironmentId> | ReadonlyMap<EnvironmentId, unknown>;
+  readonly removed: ReadonlySet<EnvironmentId>;
+  readonly dismissed: ReadonlySet<EnvironmentId>;
+}): ReadonlyArray<PeerLinkSummary> {
+  return input.links.filter(
+    (link) =>
+      link.access === "full-access" &&
+      link.status !== "expired" &&
+      link.environmentId !== input.viaEnvironmentId &&
+      !input.saved.has(link.environmentId) &&
+      !input.removed.has(link.environmentId) &&
+      !input.dismissed.has(link.environmentId),
+  );
 }
 
 const hasStringField = <K extends string>(value: unknown, key: K): value is Record<K, string> =>

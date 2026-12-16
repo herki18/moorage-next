@@ -647,6 +647,15 @@
   "55ea72d3bd6f2b84": ["Forçar a parada encerra os processos de ", ["name"], " e o turno dele."],
   "59e5d2811cc6d5c8": "Forçar parada",
   "88f29e56d5447e8d": "Parando...",
+  "4479e81d80ec67ad": [["machine"], " foi adicionado a este dispositivo"],
+  "a4e0029499284268": [
+    ["machine"],
+    " está vinculado a ",
+    ["server"],
+    ". Adicionar a este dispositivo?"
+  ],
+  "56162ea0e4522fc5": ["Nenhum endereço de ", ["machine"], " responde a partir deste dispositivo"],
+  "82d6a3f05a01929a": "Pode ser necessário um endereço HTTPS ou Tailscale que este dispositivo alcance. Entre em uma rede em que ele esteja, ou dê a ele um endereço assim, e tente novamente.",
   "40bad16ca15b4cb8": "Excluir tarefa pendente?",
   "e79a1499ca2576eb": [
     "“",
@@ -11214,6 +11223,7 @@
   "b550d04490078bda": "Os agentes daqui poderão então iniciar threads em cada máquina escolhida, enviar mensagens e aguardá-las. Cada vínculo aparece em Clientes autorizados em Compartilhamento e acesso da respectiva máquina, onde pode ser revogado.",
   "c2553b323479499a": "Este app não conhece outras máquinas. Adicione-as primeiro em Ambientes.",
   "03860d65c4052ab5": "Verificando quais máquinas já estão vinculadas…",
+  "455659b1c1f6f5d1": "Pode ser necessário um endereço HTTPS ou Tailscale que este dispositivo alcance. Entre em uma rede em que ele esteja, ou dê a ele um endereço assim, e tente novamente.",
   "78258a630e2c20fe": ["Vinculado a partir de ", ["environment"]],
   "795a90347cecb382": "Expirado. Vincule novamente com um novo código de pareamento.",
   "5b60debdda719afc": "Sem resposta no momento.",
@@ -11228,6 +11238,8 @@
     ]
   ],
   "b76bd86598f18228": "Acessível",
+  "e438283e1118eaaa": "Adicionado a este dispositivo",
+  "dffc88b35fbd7235": "Adicionar a este dispositivo",
   "4c6b2d924da2c94d": "Nenhum ambiente conectado ainda.",
   "28494052dfb4647a": [
     "Toque em ",

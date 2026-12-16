@@ -649,6 +649,15 @@
   "55ea72d3bd6f2b84": ["Tvångsstopp avslutar processerna för ", ["name"], " och dess tur."],
   "59e5d2811cc6d5c8": "Tvångsstoppa",
   "88f29e56d5447e8d": "Stoppar...",
+  "4479e81d80ec67ad": [["machine"], " har lagts till på den här enheten"],
+  "a4e0029499284268": [
+    ["machine"],
+    " är länkad till ",
+    ["server"],
+    ". Lägga till den på den här enheten?"
+  ],
+  "56162ea0e4522fc5": ["Ingen av ", ["machine"], "s adresser svarar från den här enheten"],
+  "82d6a3f05a01929a": "Den kan behöva en HTTPS- eller Tailscale-adress som den här enheten når. Gå med i ett nätverk den finns på, eller ge den en sådan adress, och försök igen.",
   "40bad16ca15b4cb8": "Ta bort väntande uppgift?",
   "e79a1499ca2576eb": ["”", ["title"], "” har inte skickats än och tas bort från utkorgen."],
   "4aaff4a18bbcecf1": "Ta bort",
@@ -11136,6 +11145,7 @@
   "b550d04490078bda": "Agenter här kan sedan starta, skicka meddelanden till och vänta på trådar på varje dator du väljer. Varje länk visas under Auktoriserade klienter i den datorns Delning och åtkomst, där den kan återkallas.",
   "c2553b323479499a": "Den här appen känner inte till några andra datorer. Lägg först till dem under Miljöer.",
   "03860d65c4052ab5": "Kontrollerar vilka datorer som redan är länkade…",
+  "455659b1c1f6f5d1": "Den kan behöva en HTTPS- eller Tailscale-adress som den här enheten når. Gå med i ett nätverk den finns på, eller ge den en sådan adress, och försök igen.",
   "78258a630e2c20fe": ["Länkad från ", ["environment"]],
   "795a90347cecb382": "Har gått ut. Länka den igen med en ny parkopplingskod.",
   "5b60debdda719afc": "Svarar inte just nu.",
@@ -11150,6 +11160,8 @@
     ]
   ],
   "b76bd86598f18228": "Nåbar",
+  "e438283e1118eaaa": "Tillagd på den här enheten",
+  "dffc88b35fbd7235": "Lägg till på den här enheten",
   "4c6b2d924da2c94d": "Inga miljöer anslutna än.",
   "28494052dfb4647a": [
     "Tryck på ",
