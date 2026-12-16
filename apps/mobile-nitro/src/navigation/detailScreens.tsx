@@ -42,6 +42,7 @@ import { GitConfirmScreen } from "../features/thread/git/GitConfirmScreen.tsx";
 import { GitOverviewScreen } from "../features/thread/git/GitOverviewScreen.tsx";
 import { HtmlRenderScreen } from "../features/thread/HtmlRender.tsx";
 import { LinkedThreadScreen } from "../features/thread/LinkedThreadScreen.tsx";
+import { LinkedEnvironmentThreadsScreen } from "../features/home/LinkedEnvironmentThreadsScreen.tsx";
 import { McpAppScreen } from "../features/thread/McpApp.tsx";
 import { ThreadAgentsScreen } from "../features/thread/ThreadAgentsScreen.tsx";
 import { ThreadBackgroundWorkScreen } from "../features/thread/ThreadBackgroundWorkScreen.tsx";
@@ -336,6 +337,13 @@ export function detailScreens(m: MessageResolver) {
         name="ThreadArrangement"
         component={ThreadArrangementSheet}
         options={{ title: m(msg("Arrange threads")) }}
+      />
+      <DetailStack.Screen
+        name="LinkedEnvironmentThreads"
+        component={LinkedEnvironmentThreadsScreen}
+        options={({ route }) => ({
+          title: m(msg`Threads on ${{ label: route.params.label }}`),
+        })}
       />
       <DetailStack.Screen
         name="LinkedThread"

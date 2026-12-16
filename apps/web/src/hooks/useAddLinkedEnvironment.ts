@@ -5,6 +5,7 @@ import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useContext } from "react";
 
+import { openLinkedThreads, useCanBrowseLinkedThreads } from "../components/LinkedThreadsDialog";
 import { toastManager } from "../components/ui/toast";
 import {
   type AddEnvironmentPrefill,
@@ -33,6 +34,7 @@ export function useAddLinkedEnvironment(
   const setPrefill = useAtomSet(addEnvironmentPrefillAtom);
   const adding = useAtomValue(addingLinkedEnvironmentsAtom);
   const pairWith = useLinkedEnvironmentPairing(viaEnvironmentId);
+  const canBrowse = useCanBrowseLinkedThreads(viaEnvironmentId);
   /** `host` is where the linking environment reaches it, for the dialog when it gave no address. */
   const add = async (target: {
     readonly environmentId: EnvironmentId;
@@ -56,8 +58,8 @@ export function useAddLinkedEnvironment(
           description: gt`This device is paired with it and can use its threads.`,
         });
         return;
-      case "unreachable":
-        toastManager.add({
+      case "unreachable": {
+        const id = toastManager.add({
           type: "error",
           title: gt`${{ label: outcome.label }} is not reachable from this device`,
           // Browsers block plain http from an https page, so only an https address can answer.
@@ -65,8 +67,25 @@ export function useAddLinkedEnvironment(
             window.location.protocol === "https:"
               ? gt`None of its addresses answer here. This page is open over HTTPS, so the machine needs an HTTPS address too, such as its Tailscale HTTPS name.`
               : gt`None of its addresses answer here. Join a network it is on, such as its Tailscale network, and try again.`,
+          // Only this device lacks a route: the linking environment may still read its threads.
+          ...(canBrowse
+            ? {
+                actionProps: {
+                  children: gt`Browse threads`,
+                  onClick: () => {
+                    toastManager.close(id);
+                    openLinkedThreads({
+                      viaEnvironmentId,
+                      environmentId: target.environmentId,
+                      label: outcome.label,
+                    });
+                  },
+                },
+              }
+            : {}),
         });
         return;
+      }
       case "manual": {
         const prefill = {
           environmentId: target.environmentId,

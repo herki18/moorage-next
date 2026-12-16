@@ -7418,6 +7418,16 @@
       }
     ]
   ],
+  "2bbf0ffa4ce88acf": "Ver threads",
+  "4349900deeb39842": ["Threads em ", ["label"]],
+  "de85b8a55a41fe12": "Lidas por meio de um servidor vinculado. As threads abrem somente leitura.",
+  "e45f7c447601c1e2": ["Lidas por meio de ", ["via"], ". As threads abrem somente leitura."],
+  "561d4f01152c6d24": "Não foi possível carregar as threads",
+  "5576fbfe6ee82d77": "Carregando threads…",
+  "e03f6d8ddab002b4": ["Nenhuma thread em ", ["label"]],
+  "e861694300ebc173": "Trabalhando",
+  "9af70e93c8cb5f28": ["Mostrando as ", ["count"], " threads mais recentes."],
+  "b478bc9b1b038976": "Atualizar",
   "2a4f4579de5fe8cc": [
     "Este ambiente é gerenciado por ",
     {

@@ -7357,6 +7357,16 @@
       }
     ]
   ],
+  "2bbf0ffa4ce88acf": "Bläddra bland trådar",
+  "4349900deeb39842": ["Trådar på ", ["label"]],
+  "de85b8a55a41fe12": "Läses via en länkad server. Trådar öppnas skrivskyddade.",
+  "e45f7c447601c1e2": ["Läses via ", ["via"], ". Trådar öppnas skrivskyddade."],
+  "561d4f01152c6d24": "Kunde inte läsa in trådar",
+  "5576fbfe6ee82d77": "Läser in trådar…",
+  "e03f6d8ddab002b4": ["Inga trådar på ", ["label"]],
+  "e861694300ebc173": "Arbetar",
+  "9af70e93c8cb5f28": ["Visar de ", ["count"], " senaste trådarna."],
+  "b478bc9b1b038976": "Uppdatera",
   "2a4f4579de5fe8cc": [
     "Den här miljön hanteras av ",
     {

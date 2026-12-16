@@ -11,6 +11,9 @@ import {
   type PeerLinkThreadInput,
   type PeerLinkThreadItemInput,
   PeerLinkThreadReadError,
+  type PeerLinkThreadsInput,
+  PEER_LINK_THREADS_ROUTE,
+  PeerLinkThreadsResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -57,6 +60,10 @@ export class PeerThreadRelay extends Context.Service<
     readonly item: (
       input: PeerLinkThreadItemInput,
     ) => Effect.Effect<OrchestrationV2GetTurnItemResult, PeerLinkThreadReadError>;
+    /** The linked environment's active threads, newest first. */
+    readonly threads: (
+      input: PeerLinkThreadsInput,
+    ) => Effect.Effect<PeerLinkThreadsResult, PeerLinkThreadReadError>;
   }
 >()("t3/peer/PeerThreadRelay") {}
 
@@ -67,6 +74,7 @@ const decodeHistoryPage = Schema.decodeUnknownEffect(
   Schema.toCodecJson(OrchestrationV2ThreadHistoryPage),
 );
 const decodeItem = Schema.decodeUnknownEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
+const decodeThreads = Schema.decodeUnknownEffect(Schema.toCodecJson(PeerLinkThreadsResult));
 const decodeRefusal = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }));
 
 const unreachable = (label: string, cause?: unknown) =>
@@ -126,13 +134,14 @@ const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
 
   /**
-   * Asks the linked environment for `route` of the thread. The response stays open until the
-   * scope closes, which is what ends a stream the client stopped listening to.
+   * Asks the linked environment for `route`, of the thread when the input names one. The response
+   * stays open until the scope closes, which is what ends a stream the client stopped listening to.
    */
   const open = Effect.fn("PeerThreadRelay.open")(function* (
-    input: PeerLinkThreadInput,
+    input: PeerLinkThreadsInput & Partial<Pick<PeerLinkThreadInput, "threadId">>,
     route: string,
     params: Record<string, string>,
+    capability: "linkThreadStream" | "linkThreadList" = "linkThreadStream",
   ): Effect.fn.Return<
     {
       readonly label: string;
@@ -172,11 +181,14 @@ const make = Effect.gen(function* () {
     const resolved = yield* links
       .resolve(input.environmentId)
       .pipe(Effect.mapError((error) => fromLinkError(error, label)));
-    if (resolved.capabilities.linkThreadStream !== true) {
+    if (resolved.capabilities[capability] !== true) {
       return yield* fromStatus(404, undefined, label);
     }
     const timeout = PeerLinks.probeTimeout(resolved.url);
-    const query = new URLSearchParams({ thread: input.threadId, ...params });
+    const query = new URLSearchParams({
+      ...(input.threadId === undefined ? {} : { thread: input.threadId }),
+      ...params,
+    });
     const response = yield* HttpClient.withScope(httpClient)
       .execute(
         HttpClientRequest.get(`${resolved.url}${route}?${query}`).pipe(
@@ -284,6 +296,12 @@ const make = Effect.gen(function* () {
     ),
     item: Effect.fn("PeerThreadRelay.item")((input) =>
       readJson(open(input, PEER_LINK_THREAD_ITEM_ROUTE, { item: input.itemId }), decodeItem),
+    ),
+    threads: Effect.fn("PeerThreadRelay.threads")((input) =>
+      readJson(
+        open({ environmentId: input.environmentId }, PEER_LINK_THREADS_ROUTE, {}, "linkThreadList"),
+        decodeThreads,
+      ),
     ),
   });
 });

@@ -4,7 +4,11 @@ import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { linkedEnvironmentsToOffer } from "@t3tools/client-runtime/linked-thread";
 import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
 import { useFocusEffect } from "@react-navigation/native";
-import { AuthAccessReadScope, type EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthAccessReadScope,
+  AuthOrchestrationReadScope,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { useCallback, useContext, useState } from "react";
 import { AppState, View } from "react-native";
@@ -18,6 +22,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { LinkedEnvironmentUnreachable, useAddLinkedMachine } from "./LinkedEnvironmentOffer";
+import { LinkedEnvironmentThreadsButton } from "./LinkedEnvironmentThreadsSheet";
 
 const NOTHING_SET_ASIDE: ReadonlySet<EnvironmentId> = new Set();
 
@@ -28,6 +33,7 @@ export function LinkedEnvironmentsSection(props: {
   const gt = useGT();
   const config = useEnvironmentServerConfig(props.environmentId);
   const canRead = useEnvironmentScope(props.environmentId, AuthAccessReadScope);
+  const canReadThreads = useEnvironmentScope(props.environmentId, AuthOrchestrationReadScope);
   const supported = canRead && offersLinkedEnvironments(config);
   const listAtom = supported
     ? peerLinkEnvironment.list({ environmentId: props.environmentId, input: {} })
@@ -104,6 +110,20 @@ export function LinkedEnvironmentsSection(props: {
                         },
                       )}`
                     : gt`Reachable`;
+          const linked = {
+            viaEnvironmentId: props.environmentId,
+            environmentId: link.environmentId,
+            label: link.label,
+          };
+          const added = machine.added?.environmentId === link.environmentId;
+          const unreachable =
+            !added &&
+            machine.state.phase === "unreachable" &&
+            machine.state.environmentId === link.environmentId
+              ? machine.state
+              : null;
+          const showAdd = !added && addable.has(link.environmentId);
+          const showRead = canReadThreads && health.kind !== "expired";
           return (
             <View key={link.environmentId} className="gap-0.5 p-4">
               <Text className="text-base font-t3-bold text-foreground">{link.label}</Text>
@@ -117,32 +137,31 @@ export function LinkedEnvironmentsSection(props: {
               >
                 {status}
               </Text>
-              {machine.added?.environmentId === link.environmentId ? (
+              {added ? (
                 <Text accessibilityLiveRegion="polite" className="text-xs text-foreground-muted">
                   {gt`Added to this device`}
                 </Text>
-              ) : addable.has(link.environmentId) ? (
+              ) : null}
+              {unreachable !== null || showAdd || showRead ? (
                 <View className="mt-2 gap-2">
-                  {machine.state.phase === "unreachable" &&
-                  machine.state.environmentId === link.environmentId ? (
-                    <LinkedEnvironmentUnreachable label={machine.state.label} />
-                  ) : null}
-                  <Button
-                    size="compact"
-                    label={gt`Add to this device`}
-                    loading={
-                      machine.state.phase === "connecting" &&
-                      machine.state.environmentId === link.environmentId
-                    }
-                    disabled={machine.state.phase === "connecting"}
-                    onPress={() =>
-                      void machine.add({
-                        viaEnvironmentId: props.environmentId,
-                        environmentId: link.environmentId,
-                        label: link.label,
-                      })
-                    }
-                  />
+                  {unreachable === null ? null : (
+                    <LinkedEnvironmentUnreachable label={unreachable.label} />
+                  )}
+                  <View className="flex-row flex-wrap gap-2">
+                    {showAdd ? (
+                      <Button
+                        size="compact"
+                        label={gt`Add to this device`}
+                        loading={
+                          machine.state.phase === "connecting" &&
+                          machine.state.environmentId === link.environmentId
+                        }
+                        disabled={machine.state.phase === "connecting"}
+                        onPress={() => void machine.add(linked)}
+                      />
+                    ) : null}
+                    {showRead ? <LinkedEnvironmentThreadsButton machine={linked} /> : null}
+                  </View>
                 </View>
               ) : null}
             </View>

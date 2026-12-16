@@ -1,10 +1,12 @@
+import { AuthOrchestrationReadScope } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { openAppLink } from "../../navigation/rootNavigation.ts";
+import { openAppLink, openTabDetail } from "../../navigation/rootNavigation.ts";
 import { type LinkedEnvironmentOffer, useAddLinkedEnvironment } from "../../state/peerLinks.ts";
 import { readPreferences, savePreferences } from "../../state/preferences.ts";
+import { useEnvironmentScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { hideToast, impactHaptic, showToast } from "../../ui/uikit.ts";
@@ -21,6 +23,7 @@ export function LinkedEnvironmentOfferCard(props: {
   const theme = useTheme();
   const m = useMessages();
   const { state, add } = useAddLinkedEnvironment();
+  const canReadThreads = useEnvironmentScope(offer.viaEnvironmentId, AuthOrchestrationReadScope);
   const connecting = state.phase === "connecting";
   const unreachable =
     state.phase === "unreachable" && state.environmentId === offer.environmentId ? state : null;
@@ -84,6 +87,21 @@ export function LinkedEnvironmentOfferCard(props: {
                 ),
               )}
             </Text>
+            {canReadThreads ? (
+              <View layout={{ flexDirection: "row", marginTop: 4 }}>
+                <Button
+                  compact
+                  label={m(msg("Browse threads"))}
+                  onPress={() =>
+                    openTabDetail("Chats", "LinkedEnvironmentThreads", {
+                      viaEnvironmentId: offer.viaEnvironmentId,
+                      environmentId: offer.environmentId,
+                      label: offer.label,
+                    })
+                  }
+                />
+              </View>
+            ) : null}
           </View>
         )}
         <View layout={{ flexDirection: "row", gap: 8 }}>

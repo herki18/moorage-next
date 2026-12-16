@@ -5,6 +5,8 @@ import {
   PEER_LINK_THREAD_HISTORY_ROUTE,
   PEER_LINK_THREAD_ITEM_ROUTE,
   PEER_LINK_THREAD_STREAM_ROUTE,
+  PEER_LINK_THREADS_ROUTE,
+  PeerLinkThreadsResult,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -20,6 +22,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
@@ -35,6 +38,7 @@ const encodeStreamItem = Schema.encodeEffect(
 );
 const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
 const encodeItem = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
+const encodeThreads = Schema.encodeEffect(Schema.toCodecJson(PeerLinkThreadsResult));
 
 const refusal = (status: number, error: string) =>
   HttpServerResponse.jsonUnsafe({ error }, { status, headers: NO_STORE });
@@ -43,7 +47,7 @@ const refusal = (status: number, error: string) =>
  * Admits a peer link's session, as `/mcp` does: no browser origin, the link's own bearer, and no
  * managed policy turning links off here. Every access level may read, as each reads through `/mcp`.
  */
-const admitLink = Effect.gen(function* () {
+const admitSession = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.headers.origin !== undefined) return refusal(403, "origin_not_allowed");
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -56,7 +60,18 @@ const admitLink = Effect.gen(function* () {
   if (settings.managedPolicy?.limits?.linkedEnvironments === false) {
     return refusal(403, "linked_environments_off");
   }
-  const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
+  return {
+    params: new URLSearchParams(request.url.split("?", 2)[1] ?? ""),
+    linkExpiresAt: client.value.linkExpiresAt,
+    verify,
+  };
+});
+
+/** Admits a link's session to one thread that is still here. */
+const admitLink = Effect.gen(function* () {
+  const session = yield* admitSession;
+  if (HttpServerResponse.isHttpServerResponse(session)) return session;
+  const { params, verify } = session;
   const threadId = params.get("thread");
   if (!threadId) return refusal(400, "invalid_request");
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -68,7 +83,7 @@ const admitLink = Effect.gen(function* () {
   return {
     threadId: shell.value.id,
     params,
-    linkExpiresAt: client.value.linkExpiresAt,
+    linkExpiresAt: session.linkExpiresAt,
     /** Completes once the link's session no longer admits it. */
     revoked: verify.pipe(
       Effect.repeat({
@@ -177,5 +192,55 @@ const itemRoute = HttpRouter.add(
   }),
 );
 
+/** The most threads one list carries; the newest come first. */
+const THREAD_LIST_LIMIT = 200;
+
+// Active top-level threads, newest first: what the owner's sidebar would list.
+const threadsRoute = HttpRouter.add(
+  "GET",
+  PEER_LINK_THREADS_ROUTE,
+  Effect.gen(function* () {
+    const session = yield* admitSession;
+    if (HttpServerResponse.isHttpServerResponse(session)) return session;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const projects = yield* ProjectStore.ProjectStoreV2;
+    const body = yield* Effect.all([
+      threads.getShellSnapshot({ location: "active" }),
+      projects.listShells(),
+    ]).pipe(
+      Effect.map(([snapshot, projectShells]) => {
+        const projectTitles = new Map(projectShells.map((project) => [project.id, project.title]));
+        const listed = snapshot.threads
+          .filter(
+            (thread) =>
+              thread.deletedAt === null &&
+              thread.lineage.relationshipToParent !== "subagent" &&
+              thread.lineage.sideChat !== true,
+          )
+          .toSorted(
+            (a, b) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
+          );
+        return {
+          threads: listed.slice(0, THREAD_LIST_LIMIT).map((thread) => ({
+            id: thread.id,
+            title: thread.title,
+            projectTitle: projectTitles.get(thread.projectId) ?? null,
+            working: thread.activeRunId !== null,
+            updatedAt: thread.updatedAt,
+          })),
+          truncated: listed.length > THREAD_LIST_LIMIT,
+        };
+      }),
+      Effect.flatMap(encodeThreads),
+      Effect.option,
+    );
+    if (body._tag === "None") return refusal(500, "thread_read_failed");
+    return withLinkExpiry(
+      HttpServerResponse.jsonUnsafe(body.value, { headers: NO_STORE }),
+      session.linkExpiresAt,
+    );
+  }),
+);
+
 /** What an environment serves of its threads to the environments linked to it. */
-export const layer = Layer.mergeAll(streamRoute, historyRoute, itemRoute);
+export const layer = Layer.mergeAll(streamRoute, historyRoute, itemRoute, threadsRoute);

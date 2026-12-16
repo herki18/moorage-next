@@ -112,6 +112,8 @@ const PEER_LINK_THREAD_ROUTE_PREFIX = "/api/links/thread";
 export const PEER_LINK_THREAD_STREAM_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/stream`;
 export const PEER_LINK_THREAD_HISTORY_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/history`;
 export const PEER_LINK_THREAD_ITEM_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/item`;
+/** Where an environment lists its active threads to a link's session, newest first. */
+export const PEER_LINK_THREADS_ROUTE = "/api/links/threads";
 
 /** A thread on a linked environment, as a client of this environment names it. */
 export const PeerLinkThreadInput = Schema.Struct({
@@ -152,6 +154,31 @@ export const PeerLinkThreadItemInput = Schema.Struct({
   revision: Schema.optional(Schema.String),
 });
 export type PeerLinkThreadItemInput = typeof PeerLinkThreadItemInput.Type;
+
+export const PeerLinkThreadsInput = Schema.Struct({
+  /** The linked environment whose threads to list. */
+  environmentId: EnvironmentId,
+});
+export type PeerLinkThreadsInput = typeof PeerLinkThreadsInput.Type;
+
+/** One of a linked environment's threads, enough to find it and open it read-only. */
+export const PeerLinkThreadSummary = Schema.Struct({
+  id: ThreadId,
+  title: Schema.String,
+  /** Null when the thread's project is gone. */
+  projectTitle: Schema.NullOr(Schema.String),
+  /** A run is under way or waiting on someone. */
+  working: Schema.Boolean,
+  updatedAt: Schema.DateTimeUtc,
+});
+export type PeerLinkThreadSummary = typeof PeerLinkThreadSummary.Type;
+
+export const PeerLinkThreadsResult = Schema.Struct({
+  threads: Schema.Array(PeerLinkThreadSummary),
+  /** More active threads exist than the list carries. */
+  truncated: Schema.Boolean,
+});
+export type PeerLinkThreadsResult = typeof PeerLinkThreadsResult.Type;
 
 /** Why a linked environment's thread could not be read, with the reason in words. */
 export class PeerLinkThreadReadError extends Schema.TaggedError<PeerLinkThreadReadError>()(

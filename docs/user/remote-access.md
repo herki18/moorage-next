@@ -106,6 +106,8 @@ Link two T3 Code machines so agents on one can launch, message, delegate to, and
 
 Open a delegated task or thread link on a linked machine to follow it live (read-only) in the right panel without pairing your client directly. Click **Connect to interact** to pair and take action (one-click if the link has Full access and you can manage access). Files, images, and HTML renders stay on the remote machine until you connect directly.
 
+To list a linked machine's threads, even one this device cannot reach, click **Browse threads** on its row in **Settings → Environments → Linked environments** or on its link in the Environments map. The list is read through the machine that holds the link, and each thread opens read-only.
+
 ### Continue a thread on another machine
 
 A thread can move to a linked machine with its conversation and its code: commits you have not pushed, uncommitted edits and new files. Choose **Continue on another machine** from the thread's menu or the command palette (the thread's long-press menu on mobile), then pick the machine. The thread has to be idle.

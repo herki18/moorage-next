@@ -40,6 +40,7 @@ import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { encodeThreadHistoryCursor } from "../orchestration-v2/threadHistoryPaging.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -52,7 +53,10 @@ import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./Peer
 import * as PeerThreadRelay from "./PeerThreadRelay.ts";
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
-const box = descriptorOf("environment-box", "Box", { linkThreadStream: true });
+const box = descriptorOf("environment-box", "Box", {
+  linkThreadStream: true,
+  linkThreadList: true,
+});
 const boxThread = ThreadId.make("thread:box");
 const boxItem = TurnItemId.make("item:box");
 const input = { environmentId: box.environmentId, threadId: boxThread };
@@ -99,6 +103,7 @@ const serveBox = <E = never, R = never>(options?: {
       EventStore.layer.pipe(Layer.provide(layerDatabase)),
       ProjectionStore.layer.pipe(Layer.provide(layerDatabase), Layer.provide(NodeCrypto.layer)),
       OrchestrationEventStore.layer.pipe(Layer.provide(layerDatabase)),
+      ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
     );
     const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
       { name: "peer-thread-relay-box" },
@@ -240,6 +245,33 @@ it.effect("tells the client when the linked environment closes the stream", () =
         .pipe(Stream.runDrain, Effect.flip, Effect.forkScoped);
       yield* Deferred.succeed(b.endStream, undefined);
       expect(yield* Fiber.join(ended)).toMatchObject({ reason: "unreachable", label: "Box" });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("lists a linked environment's threads, and says when it is too old to", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox();
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "read-only");
+
+      expect(yield* a.relay.threads({ environmentId: box.environmentId })).toMatchObject({
+        threads: [{ id: boxThread, title: "On the box", working: false }],
+        truncated: false,
+      });
+
+      yield* Ref.set(
+        b.descriptor,
+        descriptorOf("environment-box", "Box", { linkThreadStream: true }),
+      );
+      const refused = yield* a.relay
+        .threads({ environmentId: box.environmentId })
+        .pipe(Effect.flip);
+      expect({ reason: refused.reason, label: refused.label }).toEqual({
+        reason: "incompatible",
+        label: "Box",
+      });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
