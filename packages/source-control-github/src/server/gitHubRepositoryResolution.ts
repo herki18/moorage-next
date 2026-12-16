@@ -103,6 +103,34 @@ export function resolveGitHubRepository(input: {
   return { host, locator: null };
 }
 
+/**
+ * The repositories on `host` the remotes name, as `owner/name (remote)`, when they name more than
+ * one and `gh repo set-default` chose none. gh then picks one by remote name without asking.
+ */
+export function unchosenGitHubRepositories(input: {
+  readonly remotes: string;
+  readonly resolved: string;
+  readonly host: string;
+}): ReadonlyArray<string> {
+  const remotes = parseFetchRemotes(input.remotes).filter(
+    (remote) => gitHubApiHostForRemote(remote.url) === input.host,
+  );
+  const chosen = input.resolved
+    .split("\n")
+    .some((line) =>
+      remotes.some((remote) => line.trim().startsWith(`remote.${remote.name}.gh-resolved `)),
+    );
+  const named = new Map<string, string>();
+  for (const remote of remotes) {
+    const [owner, name, ...rest] = normalizeGitRemoteUrl(remote.url).split("/").slice(1);
+    const key = `${owner}/${name}`.toLowerCase();
+    if (owner && name && rest.length === 0 && !named.has(key)) {
+      named.set(key, `${owner}/${name} (${remote.name})`);
+    }
+  }
+  return chosen || named.size < 2 ? [] : [...named.values()];
+}
+
 export function parseGitHubRepositorySelector(
   selector: string,
   defaultHost: string,

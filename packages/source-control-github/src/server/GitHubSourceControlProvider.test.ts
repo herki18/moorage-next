@@ -567,6 +567,7 @@ describe("GitHubSourceControlProvider writes", () => {
         ["origin", "git@github.com:me/web.git"],
         ["upstream", "git@github.com:acme/web.git"],
       ),
+      resolved: "remote.upstream.gh-resolved base",
       api: {
         rest: (input) =>
           Effect.sync(() => {
@@ -608,6 +609,47 @@ describe("GitHubSourceControlProvider writes", () => {
       assert.strictEqual((requests[1]!.body as { draft?: unknown }).draft, true);
     }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer)));
   });
+
+  it.effect(
+    "opens no pull request while the remotes name several repositories and none is the default",
+    () => {
+      const requests: Array<GitHubRest.GitHubRestInput> = [];
+      const { layer } = harness({
+        remotes: remotesOutput(
+          ["origin", "git@github.com:me/web.git"],
+          ["upstream", "git@github.com:acme/web.git"],
+        ),
+        api: {
+          rest: (input) =>
+            Effect.sync(() => {
+              requests.push(input);
+              return restResponse({ number: 1 }, 201);
+            }),
+        },
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const bodyFile = yield* fs.makeTempFileScoped({ suffix: ".md" });
+        yield* fs.writeFileString(bodyFile, "Body");
+        const gh = yield* GitHubSourceControlProvider.make;
+        const refused = yield* gh
+          .createChangeRequest({
+            cwd: "/repo",
+            baseRefName: "main",
+            headSelector: "me:feature",
+            title: "Title",
+            bodyFile,
+          })
+          .pipe(Effect.flip);
+        assert.include(refused.message, "me/web (origin), acme/web (upstream)");
+        assert.include(refused.message, "gh repo set-default");
+        assert.deepStrictEqual(requests, []);
+      }).pipe(
+        Effect.provide(Layer.merge(layer, NodeServices.layer)),
+        Effect.provideService(HostProcess.Environment, {}),
+      );
+    },
+  );
 
   it.effect("creates a repository under an organization the viewer is not", () => {
     const requests: Array<string> = [];
@@ -1019,7 +1061,15 @@ it.live.each(["git@code.example.test:team/project.git"])(
   },
 );
 
-it.effect.each([{ host: "github.com", resolved: "", envRepository: "", expected: "acme/web" }])(
+it.effect.each([
+  {
+    host: "github.com",
+    resolved: "remote.upstream.gh-resolved base",
+    envRepository: "",
+    expected: "acme/web",
+  },
+  { host: "github.com", resolved: "", envRepository: "me/web", expected: "me/web" },
+])(
   "preserves repository precedence on $host: $resolved $envRepository",
   ({ host, resolved, envRepository, expected }) => {
     const targets: string[] = [];

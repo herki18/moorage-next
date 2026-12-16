@@ -20,6 +20,9 @@ and desktop app.
 - Pull requests and Issues show only the repositories you want to see; a fork's original starts
   hidden. The phone apps hide the original too but can't choose yet. (moorage#7011,
   [#2](https://github.com/herki18/moorage-next/pull/2))
+- A pull request is never opened on a repository picked only by a remote's name. When a checkout's
+  remotes name a fork and its original and no default is set, opening one is refused with how to
+  choose, instead of going to the original. (Bug 10005)
 
 ## Work
 
