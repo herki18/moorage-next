@@ -3,7 +3,9 @@ import * as Rpc from "effect/rpc/Rpc";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import {
+  EnvironmentId,
   NonNegativeInt,
+  ProjectId,
   PositiveInt,
   TrimmedNonEmptyString,
   TrimmedString,
@@ -18,6 +20,7 @@ export const MOORAGE_PRODUCTS_WS_METHODS = {
   moorageProductsAddProject: "moorage.products.addProject",
   moorageProductsChangeProject: "moorage.products.changeProject",
   moorageProductsRemoveProject: "moorage.products.removeProject",
+  moorageProductsClaimDefaultCheckout: "moorage.products.claimDefaultCheckout",
 } as const;
 
 /** Made from the name when it is added, and kept when it is renamed. */
@@ -31,6 +34,16 @@ const Repository = TrimmedString.check(Schema.isMaxLength(512));
 const Branch = TrimmedString.check(Schema.isMaxLength(255));
 const Command = TrimmedString.check(Schema.isMaxLength(4000));
 
+/** The checkout of a Project that new threads on one computer start in. */
+export const MoorageDefaultCheckout = Schema.Struct({
+  environmentId: EnvironmentId,
+  /** The T3 Code project that is the checkout on that computer. */
+  projectId: ProjectId,
+  /** Its folder there. */
+  workspaceRoot: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+});
+export type MoorageDefaultCheckout = typeof MoorageDefaultCheckout.Type;
+
 export const MoorageProject = Schema.Struct({
   slug: MoorageProductSlug,
   name: Schema.String,
@@ -41,6 +54,8 @@ export const MoorageProject = Schema.Struct({
   branch: Schema.String,
   setup: Schema.String,
   checks: Schema.String,
+  /** At most one per computer. Older servers omit it. */
+  defaultCheckouts: Schema.optionalKey(Schema.Array(MoorageDefaultCheckout)),
   /** Send it back with a change, so a change made meanwhile is not overwritten. */
   revision: PositiveInt,
 });
@@ -117,6 +132,13 @@ export const MoorageChangeProjectInput = Schema.Struct({
   checks: Schema.optionalKey(Command),
 });
 export type MoorageChangeProjectInput = typeof MoorageChangeProjectInput.Type;
+
+/** Makes the checkout its computer's default for the Project, unless that computer has one. */
+export const MoorageClaimDefaultCheckoutInput = Schema.Struct({
+  project: MoorageProductSlug,
+  checkout: MoorageDefaultCheckout,
+});
+export type MoorageClaimDefaultCheckoutInput = typeof MoorageClaimDefaultCheckoutInput.Type;
 
 const Kind = Schema.Literals(["product", "project"]);
 
@@ -241,6 +263,12 @@ export const MoorageProductsRpcs = [
   }),
   Rpc.make(MOORAGE_PRODUCTS_WS_METHODS.moorageProductsRemoveProject, {
     payload: MoorageRemoveInput,
+    error: changeError,
+  }),
+  /** Answers with the computer's default, which is an earlier one when it had one. */
+  Rpc.make(MOORAGE_PRODUCTS_WS_METHODS.moorageProductsClaimDefaultCheckout, {
+    payload: MoorageClaimDefaultCheckoutInput,
+    success: MoorageDefaultCheckout,
     error: changeError,
   }),
 ] as const;

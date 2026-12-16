@@ -36,6 +36,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.moorageProductsAddProject]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageProductsChangeProject]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageProductsRemoveProject]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageProductsClaimDefaultCheckout]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkCreate]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkUpdate]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkDecide]: AuthOrchestrationOperateScope,
