@@ -72,6 +72,7 @@ export * from "./scheduledTask.ts";
 export * from "./homeWidget.ts";
 export * from "./milestones.ts";
 export * from "./moorageArtifacts.ts";
+export * from "./moorageCheckout.ts";
 export * from "./moorageProducts.ts";
 export * from "./moorageWork.ts";
 export * from "./workflow.ts";

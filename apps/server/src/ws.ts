@@ -293,6 +293,7 @@ import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
+import * as CheckoutSetup from "./moorage/products/CheckoutSetup.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
@@ -3401,6 +3402,7 @@ const layerWsRpc = (
         const usage = yield* UsageService.UsageService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        const checkoutSetup = yield* CheckoutSetup.CheckoutSetup;
         const repositoryIdentityResolver =
           yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
         const agentSessionScanner = yield* AgentSessionScanner.AgentSessionScanner;
@@ -4515,6 +4517,18 @@ const layerWsRpc = (
                   Effect.flatMap((project) => refreshStatusForCwd(project.workspaceRoot)),
                   Effect.ignoreCause({ log: true }),
                 ),
+              // Setup is the repository's own code: only a session that may run commands has it run.
+              ...(input.setup && projectCommands === "permitted"
+                ? {
+                    runSetup: (checkout) =>
+                      checkoutSetup.start({
+                        projectId: checkout.projectId,
+                        checkoutPath: checkout.workspaceRoot,
+                        command: input.setup?.command ?? null,
+                        onOutputLine: checkout.onOutputLine,
+                      }),
+                  }
+                : {}),
             }),
           [WS_METHODS.projectsEnsureScratch]: () =>
             managedFolders.ensureScratchProject.pipe(

@@ -40,7 +40,11 @@ import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { cloneUrlForProtocol, cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
+import { cloneFailureOf, sameRepository } from "../moorage/products/checkout.ts";
 const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
+
+const withReason = (reason: SourceControlRepositoryError["reason"]) =>
+  reason === undefined ? {} : { reason };
 const isSourceControlProviderError = Schema.is(SourceControlProviderError);
 const isGitCommandError = Schema.is(GitCommandError);
 
@@ -80,6 +84,7 @@ export interface SourceControlCloneOptions {
   readonly onProgress?: (line: GitCloneProgressLine) => Effect.Effect<void>;
   /** Overrides the default clone budget; `null` disables the deadline. */
   readonly timeoutMs?: number | null;
+  readonly branch?: string;
 }
 
 // Older/mobile synchronous RPCs need deadlines; tracked clones use progress and Cancel instead.
@@ -331,6 +336,7 @@ export const make = Effect.gen(function* () {
                   operation: "cloneRepository",
                   provider: SourceControlProviderKind.make("unknown"),
                   detail: "Destination path already exists and is not a directory.",
+                  reason: "destination-taken",
                   cause,
                 }),
             ),
@@ -340,6 +346,7 @@ export const make = Effect.gen(function* () {
             operation: "cloneRepository",
             provider: SourceControlProviderKind.make("unknown"),
             detail: "Destination path already exists and is not empty.",
+            reason: "destination-taken",
           });
         }
       } else {
@@ -358,10 +365,45 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  // Moorage: a taken folder that already holds this repository can be used as it is.
+  const withExistingCheckout = Effect.fn("SourceControlRepositoryService.withExistingCheckout")(
+    function* (error: SourceControlRepositoryError, input: SourceControlCloneRepositoryInput) {
+      const remoteUrl = input.remoteUrl?.trim();
+      if (error.reason !== "destination-taken" || !remoteUrl) return yield* error;
+      const destination = yield* normalizeDestinationPath(input.destinationPath);
+      // Without its own .git, git would answer for a repository the folder sits in.
+      const isCheckout = yield* fileSystem
+        .exists(path.join(destination, ".git"))
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!isCheckout) return yield* error;
+      const origin = yield* git
+        .execute({
+          operation: "SourceControlRepositoryService.existingCheckout",
+          cwd: destination,
+          args: ["remote", "get-url", "origin"],
+        })
+        .pipe(
+          Effect.map((result) => result.stdout.trim()),
+          Effect.orElseSucceed(() => ""),
+        );
+      if (!sameRepository(origin, remoteUrl)) return yield* error;
+      return yield* new SourceControlRepositoryError({
+        operation: "cloneRepository",
+        provider: error.provider,
+        detail: "Destination path already holds a checkout of this repository.",
+        reason: "existing-checkout",
+      });
+    },
+  );
+
   const prepareClone = Effect.fn("SourceControlRepositoryService.prepareClone")(function* (
     input: SourceControlCloneRepositoryInput,
   ) {
-    const preparedDestination = yield* prepareDestination(input.destinationPath);
+    const preparedDestination = yield* prepareDestination(input.destinationPath).pipe(
+      Effect.catchTags({
+        SourceControlRepositoryError: (error) => withExistingCheckout(error, input),
+      }),
+    );
     let repository: SourceControlRepositoryInfo | null = null;
     let remoteUrl = input.remoteUrl?.trim() ?? null;
     let provider: SourceControlProviderKind =
@@ -454,7 +496,14 @@ export const make = Effect.gen(function* () {
       .execute({
         operation: "SourceControlRepositoryService.cloneRepository",
         cwd: path.dirname(destinationPath),
-        args: ["clone", "--progress", "--", normalizedCloneUrl, path.basename(destinationPath)],
+        args: [
+          "clone",
+          "--progress",
+          ...(options?.branch ? ["--branch", options.branch] : []),
+          "--",
+          normalizedCloneUrl,
+          path.basename(destinationPath),
+        ],
         // The deadline is applied below so a timeout is reported as one, not as git's last line.
         timeoutMs: null,
         // Buffered output is unused and progress can be huge; cap it while retaining line callbacks.
@@ -474,6 +523,7 @@ export const make = Effect.gen(function* () {
                 stderrTail.length > 0
                   ? stderrTail.join(" ")
                   : "The repository could not be cloned.",
+              ...withReason(cloneFailureOf(stderrTail.join(" "))),
               cause,
             }),
         ),
@@ -533,6 +583,7 @@ export const make = Effect.gen(function* () {
                       operation: "cloneRepository",
                       provider: primaryError.provider,
                       detail: fallbackFailureDetail(fallback, primaryError, fallbackError),
+                      ...withReason(fallbackError.reason),
                       cause: fallbackError.cause,
                     }),
                 ),

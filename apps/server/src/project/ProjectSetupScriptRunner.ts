@@ -82,6 +82,8 @@ export interface ProjectSetupScriptRunnerInput {
   readonly observeCompletion?: {
     readonly onOutputLine?: (line: string) => Effect.Effect<void>;
   };
+  /** Runs this script instead of the project's own setup or settle script. */
+  readonly script?: ProjectScript;
 }
 
 export class ProjectSetupScriptOperationError extends Schema.TaggedError<ProjectSetupScriptOperationError>()(
@@ -523,7 +525,8 @@ export const make = Effect.gen(function* () {
     const trigger = input.trigger ?? "setup";
     const scripts = resolveProjectScripts(settings, project);
     const script =
-      trigger === "settle" ? settleProjectScript(scripts) : setupProjectScript(scripts);
+      input.script ??
+      (trigger === "settle" ? settleProjectScript(scripts) : setupProjectScript(scripts));
     if (!script) {
       return {
         status: "no-script",
