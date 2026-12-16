@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
+    "./moorage-code-folder": "./src/moorageCodeFolder.ts",
     "./moorage-repositories": "./src/moorageRepositories.ts",
     "./moorage-sample-work": "./src/moorageSampleWork.ts",
     "./moorage-products": "./src/moorageProducts.ts",
