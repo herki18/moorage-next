@@ -4522,6 +4522,9 @@ const layerWsRpc = (
                         title: project.title,
                         workspaceRoot: project.workspaceRoot,
                         createWorkspaceRootIfMissing: true,
+                        ...(input.setup?.command
+                          ? { scripts: [CheckoutSetup.projectSetupScript(input.setup.command)] }
+                          : {}),
                       })
                       .pipe(
                         Effect.asVoid,

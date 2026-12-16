@@ -60,6 +60,8 @@ import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { parseGitCloneProgressLine } from "../project/gitCloneProgress.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
+import { repositorySetupScript } from "../moorage/products/CheckoutSetup.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -360,6 +362,12 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const projectFiles = yield* T3ProjectFileLoader.make;
+  /** Its code is still on the way; a launch waits for it instead of reading the empty folder. */
+  const isCloning = (projectId: ProjectId) =>
+    cloneTracker
+      .get(projectId)
+      .pipe(Effect.map((clone) => clone !== null && clone.phase !== "done"));
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
@@ -506,7 +514,7 @@ const make = Effect.gen(function* () {
       { concurrency: "unbounded" },
     );
     // launch() turns a Scratch worktree request into a root launch.
-    if (isScratch) return;
+    if (isScratch || (yield* isCloning(input.projectId))) return;
     if (Option.isSome(receipt) && receipt.value.status === "accepted") return;
     const project = Option.getOrUndefined(projectOption);
     if (project === undefined) return;
@@ -728,6 +736,8 @@ const make = Effect.gen(function* () {
     }
     const projectCommandsNow = projectCommandsFor(input, threadId);
     yield* Effect.gen(function* () {
+      // The thread and its message wait here, kept by the server, until the clone is done.
+      yield* cloneTracker.awaitCloned(project.id);
       const initialMessage = input.initialMessage;
       const generateBranchNameFor = Effect.fn("ThreadLaunchService.generateBranchNameFor")(
         function* (cwd: string, message: ThreadLaunchInitialMessage) {
@@ -1189,11 +1199,15 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
       }
       yield* setupTracker.stageStatus(threadId, "setup-script", "running");
+      // The repository's own t3.json setup wins over the project's, as it does for a clone.
+      const repositoryScript =
+        worktreePath === null ? null : yield* repositorySetupScript(projectFiles, worktreePath);
       const setup =
         worktreePath === null || (yield* projectCommandsNow) !== "permitted"
           ? ({ status: "no-script" } as const)
           : yield* setupScripts
               .runForThread({
+                ...(repositoryScript === null ? {} : { script: repositoryScript }),
                 threadId,
                 projectId: input.projectId,
                 projectCwd: project.workspaceRoot,
@@ -1553,10 +1567,6 @@ const make = Effect.gen(function* () {
         (yield* managedFolders.isScratchProject(request.projectId))
           ? { ...request, workspaceStrategy: { type: "root" } }
           : request;
-      yield* ProjectCloneTracker.rejectCommandsDuringClone(cloneTracker, {
-        type: "thread.create",
-        projectId: input.projectId,
-      }).pipe(Effect.mapError(mapError(input, "resolve-project")));
       const project = yield* projects.getById(input.projectId).pipe(
         Effect.mapError(mapError(input, "resolve-project")),
         Effect.flatMap(
@@ -1996,6 +2006,9 @@ const make = Effect.gen(function* () {
       const { baseRef, plainProjectBaseRef, ...worktree } = strategy;
       const hasSelectedRepositories = (worktree.repositories?.length ?? 0) > 0;
       if (baseRef !== undefined && hasSelectedRepositories) return { ...worktree, baseRef };
+      // The fresh clone's checked-out branch is the base; its folder says nothing yet.
+      if (yield* isCloning(input.projectId))
+        return { ...worktree, baseRef: baseRef ?? plainProjectBaseRef ?? "HEAD" };
       if (yield* isNonGitProject(input.projectId)) {
         if (!hasSelectedRepositories) {
           const taskPlan = yield* taskFolders

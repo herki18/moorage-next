@@ -57,6 +57,11 @@ export class ProjectCloneTracker extends Context.Service<
     /** Stops tracking, interrupts any running clone and removes unfinished checkouts. */
     readonly discard: (projectId: ProjectId) => Effect.Effect<void>;
     readonly get: (projectId: ProjectId) => Effect.Effect<ProjectCloneSnapshot | null>;
+    /**
+     * Ends once the project's code is there, or when no clone of it is known. A failed or
+     * cancelled clone keeps it waiting, for Retry or Remove.
+     */
+    readonly awaitCloned: (projectId: ProjectId) => Effect.Effect<void>;
     readonly stream: Stream.Stream<ReadonlyArray<ProjectCloneSnapshot>>;
   }
 >()("t3/project/ProjectCloneTracker") {}
@@ -270,7 +275,8 @@ export const make = Effect.gen(function* () {
     tracked: TrackedClone,
   ) {
     const request = tracked.input.setup;
-    if (!request) return yield* scheduleRemoval(projectId);
+    // A thread waits to start in a worktree of this checkout, and setup runs there instead.
+    if (!request || request.inCheckout === false) return yield* scheduleRemoval(projectId);
     const hook = tracked.hooks.runSetup;
     // Recorded before it runs, so a quick setup cannot end before Cancel can find it.
     const recorded = yield* Deferred.make<void>();
@@ -553,6 +559,14 @@ export const make = Effect.gen(function* () {
     { bufferSize: 1, strategy: "sliding" },
   );
 
+  const awaitCloned: ProjectCloneTracker["Service"]["awaitCloned"] = (projectId) =>
+    stream.pipe(
+      Stream.map((snapshots) => snapshots.find((snapshot) => snapshot.projectId === projectId)),
+      Stream.takeUntil((snapshot) => snapshot === undefined || snapshot.phase === "done"),
+      Stream.runDrain,
+      Effect.withSpan("ProjectCloneTracker.awaitCloned"),
+    );
+
   // Forwarders retain the underlying operation spans.
   return ProjectCloneTracker.of({
     start: Effect.fnUntraced(function* (input, hooks) {
@@ -568,49 +582,12 @@ export const make = Effect.gen(function* () {
       return yield* locked(discard(projectId));
     }),
     get,
+    awaitCloned,
     stream,
   });
 });
 
 const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
-
-/**
- * Every dispatch transport (WebSocket, HTTP) runs this before normalizing so no
- * client can start a thread on an empty tree, and no attachment copies are made
- * for a command that is about to be refused.
- */
-export const rejectCommandsDuringClone = Effect.fn("ProjectCloneTracker.rejectCommandsDuringClone")(
-  function* (
-    tracker: ProjectCloneTracker["Service"],
-    command: {
-      readonly type: string;
-      readonly projectId?: ProjectId;
-      readonly bootstrap?: unknown;
-    },
-  ): Effect.fn.Return<void, OrchestrationDispatchCommandError> {
-    const projectId =
-      command.type === "thread.create"
-        ? (command.projectId ?? null)
-        : command.type === "thread.turn.start"
-          ? bootstrapProjectId(command.bootstrap)
-          : null;
-    if (projectId === null) return;
-    const clone = yield* tracker.get(projectId);
-    if (clone === null || clone.phase === "done") return;
-    return yield* new OrchestrationDispatchCommandError({
-      message:
-        clone.phase === "running"
-          ? "The repository is still being cloned."
-          : "The repository was not cloned. Retry the clone first.",
-    });
-  },
-);
-
-function bootstrapProjectId(bootstrap: unknown): ProjectId | null {
-  if (typeof bootstrap !== "object" || bootstrap === null) return null;
-  const createThread = (bootstrap as { createThread?: { projectId?: ProjectId } }).createThread;
-  return createThread?.projectId ?? null;
-}
 
 function describeCloneFailure(
   cause: Cause.Cause<unknown>,

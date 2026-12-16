@@ -49,6 +49,33 @@ export type CheckoutSetupHook = (input: {
   readonly onOutputLine: (line: string) => Effect.Effect<void>;
 }) => Effect.Effect<CheckoutSetupStarted | null, CheckoutSetupError>;
 
+/** The Project's setup command as the T3 project's script that every new worktree runs. */
+export const projectSetupScript = (command: string): ProjectScript => ({
+  id: "setup",
+  name: "Setup",
+  command,
+  icon: "configure",
+  runOnWorktreeCreate: true,
+});
+
+/** The worktree setup script of the repository's own t3.json in `folder`, which wins over the Project's. */
+export const repositorySetupScript = Effect.fn("CheckoutSetup.repositorySetupScript")(function* (
+  projectFiles: T3ProjectFileLoader.T3ProjectFileLoader["Service"],
+  folder: string,
+) {
+  const own = Option.getOrUndefined(yield* projectFiles.load(folder))?.scripts?.find(
+    (script) => script.runOnWorktreeCreate === true,
+  );
+  if (!own) return null;
+  return {
+    id: "setup",
+    name: own.name,
+    command: own.command,
+    icon: own.icon ?? "configure",
+    runOnWorktreeCreate: true,
+  } satisfies ProjectScript;
+});
+
 /**
  * Runs setup once in a new checkout (a clone, later a worktree): the repository's own t3.json
  * worktree setup script when it has one, otherwise the Project's setup command.
@@ -75,27 +102,9 @@ const make = Effect.gen(function* () {
 
   const start: CheckoutSetup["Service"]["start"] = Effect.fn("CheckoutSetup.start")(
     function* (input) {
-      const file = yield* projectFiles.load(input.checkoutPath);
-      const own = Option.getOrUndefined(file)?.scripts?.find(
-        (script) => script.runOnWorktreeCreate === true,
-      );
-      const script: ProjectScript | null = own
-        ? {
-            id: "setup",
-            name: own.name,
-            command: own.command,
-            icon: own.icon ?? "configure",
-            runOnWorktreeCreate: true,
-          }
-        : input.command
-          ? {
-              id: "setup",
-              name: "Setup",
-              command: input.command,
-              icon: "configure",
-              runOnWorktreeCreate: true,
-            }
-          : null;
+      const script =
+        (yield* repositorySetupScript(projectFiles, input.checkoutPath)) ??
+        (input.command ? projectSetupScript(input.command) : null);
       if (script === null) return null;
       if (!(yield* input.canWriteCommand)) return yield* new CheckoutSetupNotPermittedError();
       // No thread owns a fresh checkout; its setup shell is kept apart under the project.
