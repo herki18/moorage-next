@@ -1,10 +1,18 @@
-import { ServerSettingsError } from "@t3tools/contracts";
+import {
+  type CodeFolderRefusal,
+  DEFAULT_CODE_FOLDER,
+  ServerSettingsError,
+} from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+/**
+ * Refuses a code folder that is missing or cannot be written to. The default folder is made when
+ * it is missing, since a computer that was never set has nowhere else to clone.
+ */
 export const validateCodeFolder = Effect.fn("Moorage.validateCodeFolder")(function* (
   rawFolder: string,
   settingsPath: string,
@@ -16,49 +24,31 @@ export const validateCodeFolder = Effect.fn("Moorage.validateCodeFolder")(functi
   const fs = yield* FileSystem.FileSystem;
   const home = yield* HostProcess.HomeDirectory;
   const expanded = expandHomePath(trimmed, home);
+  const refuse = (operation: CodeFolderRefusal, cause?: unknown) =>
+    new ServerSettingsError({ settingsPath, operation, path: trimmed, cause });
 
-  if (!pathService.isAbsolute(expanded)) {
-    return yield* new ServerSettingsError({
-      settingsPath,
-      operation: "validate-code-folder",
-      detail: `Code folder must be an absolute path or start with ~/: ${trimmed}`,
-    });
-  }
+  if (!pathService.isAbsolute(expanded)) return yield* refuse("code-folder-not-absolute");
+  const isDefault =
+    pathService.resolve(expanded) ===
+    pathService.resolve(expandHomePath(DEFAULT_CODE_FOLDER, home));
 
   const info = yield* fs.stat(expanded).pipe(
-    Effect.mapError(
-      (cause) =>
-        new ServerSettingsError({
-          settingsPath,
-          operation: "validate-code-folder",
-          detail:
-            cause.reason._tag === "NotFound"
-              ? `Folder does not exist: ${trimmed}`
-              : cause.reason._tag === "PermissionDenied"
-                ? `Cannot access folder: ${trimmed}`
-                : `Cannot access folder: ${trimmed}`,
-          cause,
-        }),
+    Effect.catchIf(
+      (cause) => cause.reason._tag === "NotFound" && isDefault,
+      () => fs.makeDirectory(expanded, { recursive: true }).pipe(Effect.andThen(fs.stat(expanded))),
+    ),
+    Effect.mapError((cause) =>
+      refuse(
+        cause.reason._tag === "NotFound" ? "code-folder-missing" : "code-folder-not-writable",
+        cause,
+      ),
     ),
   );
+  if (info.type !== "Directory") return yield* refuse("code-folder-not-folder");
 
-  if (info.type !== "Directory") {
-    return yield* new ServerSettingsError({
-      settingsPath,
-      operation: "validate-code-folder",
-      detail: `Path is not a folder: ${trimmed}`,
-    });
-  }
-
-  yield* fs.access(expanded, { writable: true }).pipe(
-    Effect.mapError(
-      (cause) =>
-        new ServerSettingsError({
-          settingsPath,
-          operation: "validate-code-folder",
-          detail: `Folder is not writable: ${trimmed}`,
-          cause,
-        }),
-    ),
+  // An access check reads only the read-only attribute on Windows; making something is the test.
+  yield* fs.makeTempDirectory({ directory: expanded, prefix: ".moorage-write-check-" }).pipe(
+    Effect.flatMap((probe) => fs.remove(probe, { recursive: true }).pipe(Effect.ignore)),
+    Effect.mapError((cause) => refuse("code-folder-not-writable", cause)),
   );
 });

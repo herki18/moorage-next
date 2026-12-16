@@ -11,27 +11,43 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 
 import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunner.ts";
 import * as T3ProjectFileLoader from "../../project/T3ProjectFileLoader.ts";
 import { cutGraphemes } from "../../project/WorktreeSetupTracker.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
 
+export class CheckoutSetupNotPermittedError extends Schema.TaggedError<CheckoutSetupNotPermittedError>()(
+  "CheckoutSetupNotPermittedError",
+  {},
+) {
+  override get message(): string {
+    return "Setup did not run: this session may not run commands on this computer.";
+  }
+}
+
+export type CheckoutSetupError =
+  | ProjectSetupScriptRunner.ProjectSetupScriptRunnerError
+  | CheckoutSetupNotPermittedError;
+
 export interface CheckoutSetupStarted {
   readonly command: string;
   /** Ends when the command does; null exit code means its shell went away first. */
   readonly completion: Effect.Effect<{ readonly exitCode: number | null }>;
+  /** Closes the setup's terminal; nobody can open it, so it never outlives the run. */
+  readonly close: Effect.Effect<void>;
 }
 
 /** How a clone asks for setup in its new checkout; null when there is nothing to run. */
 export type CheckoutSetupHook = (input: {
   readonly projectId: ProjectId;
   readonly workspaceRoot: string;
+  /** The Project's setup command; the repository's t3.json setup script wins over it. */
+  readonly command: string | null;
   readonly onOutputLine: (line: string) => Effect.Effect<void>;
-}) => Effect.Effect<
-  CheckoutSetupStarted | null,
-  ProjectSetupScriptRunner.ProjectSetupScriptRunnerError
->;
+}) => Effect.Effect<CheckoutSetupStarted | null, CheckoutSetupError>;
 
 /**
  * Runs setup once in a new checkout (a clone, later a worktree): the repository's own t3.json
@@ -46,10 +62,9 @@ export class CheckoutSetup extends Context.Service<
       readonly checkoutPath: string;
       readonly command: string | null;
       readonly onOutputLine: (line: string) => Effect.Effect<void>;
-    }) => Effect.Effect<
-      CheckoutSetupStarted | null,
-      ProjectSetupScriptRunner.ProjectSetupScriptRunnerError
-    >;
+      /** Asked again right before the command is written; false runs nothing. */
+      readonly canWriteCommand: Effect.Effect<boolean>;
+    }) => Effect.Effect<CheckoutSetupStarted | null, CheckoutSetupError>;
   }
 >()("t3/moorage/products/CheckoutSetup") {}
 
@@ -82,6 +97,7 @@ const make = Effect.gen(function* () {
             }
           : null;
       if (script === null) return null;
+      if (!(yield* input.canWriteCommand)) return yield* new CheckoutSetupNotPermittedError();
       // No thread owns a fresh checkout; its setup shell is kept apart under the project.
       const threadId = `checkout-setup-${input.projectId}`;
       const run = yield* runner.runForThread({
@@ -89,18 +105,16 @@ const make = Effect.gen(function* () {
         worktreePath: input.checkoutPath,
         project: { id: input.projectId, workspaceRoot: input.checkoutPath, scripts: [] },
         script,
+        canWriteCommand: input.canWriteCommand,
         observeCompletion: { onOutputLine: input.onOutputLine },
       });
-      if (run.status !== "started" || !run.completion) return null;
-      return {
-        command: script.command,
-        // Its output was shown here; nobody can open the shell, so it never outlives the command.
-        completion: run.completion.pipe(
-          Effect.ensuring(
-            terminals.close({ threadId, terminalId: run.terminalId }).pipe(Effect.ignore),
-          ),
-        ),
-      };
+      if (run.status !== "started") return null;
+      const close = terminals.close({ threadId, terminalId: run.terminalId }).pipe(Effect.ignore);
+      if (!run.completion) {
+        yield* close;
+        return null;
+      }
+      return { command: script.command, completion: run.completion, close };
     },
   );
 
@@ -109,63 +123,100 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(CheckoutSetup, make);
 
-type SetupChange = (setup: CheckoutSetupSnapshot | undefined) => CheckoutSetupSnapshot | undefined;
+// Each publish sends every clone to every client, so a chatty install is shown a few times a second.
+const OUTPUT_PUBLISH_EVERY = "200 millis";
 
 const clamp = (text: string, maxLength: number) =>
   text.length <= maxLength ? text : `${cutGraphemes(text, maxLength - 1)}…`;
 
+const failureText = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause);
+  return clamp(
+    error instanceof Error ? error.message : "Setup could not run.",
+    CHECKOUT_SETUP_COMMAND_MAX_LENGTH,
+  );
+};
+
 /**
- * Starts setup and records what it does through `update`, the snapshot a client watches. A setup
+ * Starts setup and records what it does through `show`, the snapshot a client watches. A setup
  * that fails says so; it never undoes the checkout.
  */
 export const runCheckoutSetup = Effect.fn("CheckoutSetup.track")(function* (
-  start: (onOutputLine: (line: string) => Effect.Effect<void>) => ReturnType<CheckoutSetupHook>,
-  update: (change: SetupChange) => Effect.Effect<void>,
+  start: (
+    onOutputLine: (line: string) => Effect.Effect<void>,
+  ) => Effect.Effect<CheckoutSetupStarted | null, CheckoutSetupError>,
+  show: (setup: CheckoutSetupSnapshot) => Effect.Effect<void>,
 ) {
-  // Output arrives line by line; tracing each would bury the run's own span.
+  // Lines can arrive before `start` returns (PowerShell is written at once); they wait here.
+  let output: ReadonlyArray<string> = [];
+  let shown: CheckoutSetupSnapshot | null = null;
+  const set = (next: CheckoutSetupSnapshot) =>
+    Effect.suspend(() => {
+      shown = next;
+      return show(next);
+    });
+  const outputChanged = yield* Queue.sliding<void>(1);
+  // Called once per printed line; tracing each would bury the run's own span.
   const onOutputLine = Effect.fnUntraced(function* (line: string) {
-    yield* update(
-      (setup) =>
-        setup && {
-          ...setup,
-          output: [...setup.output, clamp(line, CHECKOUT_SETUP_OUTPUT_LINE_MAX_LENGTH)].slice(
-            -CHECKOUT_SETUP_OUTPUT_LINES,
-          ),
-        },
+    output = [...output, clamp(line, CHECKOUT_SETUP_OUTPUT_LINE_MAX_LENGTH)].slice(
+      -CHECKOUT_SETUP_OUTPUT_LINES,
     );
+    yield* Queue.offer(outputChanged, undefined);
   });
-  yield* Effect.gen(function* () {
-    const started = yield* start(onOutputLine);
-    if (started === null) return;
-    yield* update(() => ({
-      phase: "running",
-      command: clamp(started.command, CHECKOUT_SETUP_COMMAND_MAX_LENGTH),
-      output: [],
-      exitCode: null,
-      error: null,
-    }));
-    const { exitCode } = yield* started.completion;
-    yield* update(
-      (setup) => setup && { ...setup, phase: exitCode === 0 ? "done" : "failed", exitCode },
-    );
-  }).pipe(
-    Effect.onInterrupt(() => update((setup) => setup && { ...setup, phase: "cancelled" })),
+  const publishOutput = Queue.take(outputChanged).pipe(
+    Effect.andThen(Effect.sleep(OUTPUT_PUBLISH_EVERY)),
+    Effect.andThen(
+      Effect.suspend(() =>
+        shown === null || shown.output === output ? Effect.void : set({ ...shown, output }),
+      ),
+    ),
+    Effect.forever,
+  );
+
+  yield* Effect.acquireUseRelease(
+    // Opening the terminal is not cut short, so whatever opened it is always closed below.
+    start(onOutputLine),
+    (started) =>
+      started === null
+        ? Effect.void
+        : Effect.gen(function* () {
+            yield* set({
+              phase: "running",
+              command: clamp(started.command, CHECKOUT_SETUP_COMMAND_MAX_LENGTH),
+              output,
+              exitCode: null,
+              error: null,
+            });
+            yield* Effect.forkScoped(publishOutput);
+            const { exitCode } = yield* started.completion;
+            yield* Effect.suspend(() =>
+              set({
+                ...shown!,
+                output,
+                phase: exitCode === 0 ? "done" : "failed",
+                exitCode,
+              }),
+            );
+          }).pipe(Effect.scoped),
+    (started) => started?.close ?? Effect.void,
+  ).pipe(
+    Effect.onInterrupt(() =>
+      Effect.suspend(() =>
+        shown === null ? Effect.void : set({ ...shown, output, phase: "cancelled" }),
+      ),
+    ),
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause)
         ? Effect.void
-        : update((setup) => ({
-            phase: "failed",
-            command: setup?.command ?? "",
-            output: setup?.output ?? [],
-            exitCode: null,
-            error: clamp(
-              (() => {
-                const error = Cause.squash(cause);
-                return error instanceof Error ? error.message : "Setup could not run.";
-              })(),
-              CHECKOUT_SETUP_COMMAND_MAX_LENGTH,
-            ),
-          })),
+        : Effect.suspend(() =>
+            set({
+              phase: "failed",
+              command: shown?.command ?? "",
+              output,
+              exitCode: null,
+              error: failureText(cause),
+            }),
+          ),
     ),
   );
 });

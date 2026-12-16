@@ -28,31 +28,34 @@ const layerServerSettings = () =>
   );
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("code folder validation", (it) => {
-  it.effect("accepts an existing writable folder, expands ~/, and allows resetting to empty", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const settings = yield* ServerSettingsModule.ServerSettingsService;
-      const tempHome = yield* fs.makeTempDirectoryScoped({ prefix: "moorage-code-home-" });
-      const codeDir = path.join(tempHome, "code");
-      yield* fs.makeDirectory(codeDir);
+  it.effect(
+    "accepts a writable folder, makes the missing default ~/code, and resets to empty",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const settings = yield* ServerSettingsModule.ServerSettingsService;
+        const tempHome = yield* fs.makeTempDirectoryScoped({ prefix: "moorage-code-home-" });
+        const codeDir = path.join(tempHome, "src");
+        yield* fs.makeDirectory(codeDir);
 
-      const savedAbsolute = yield* settings
-        .updateSettings({ addProjectBaseDirectory: codeDir, ghqCloneLayout: true })
-        .pipe(Effect.provideService(HostProcess.HomeDirectory, tempHome));
-      assert.equal(savedAbsolute.addProjectBaseDirectory, codeDir);
-      assert.equal(savedAbsolute.ghqCloneLayout, true);
+        const savedAbsolute = yield* settings
+          .updateSettings({ addProjectBaseDirectory: codeDir, ghqCloneLayout: true })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, tempHome));
+        assert.equal(savedAbsolute.addProjectBaseDirectory, codeDir);
+        assert.equal(savedAbsolute.ghqCloneLayout, true);
 
-      const savedHomeRelative = yield* settings
-        .updateSettings({ addProjectBaseDirectory: "~/code" })
-        .pipe(Effect.provideService(HostProcess.HomeDirectory, tempHome));
-      assert.equal(savedHomeRelative.addProjectBaseDirectory, "~/code");
+        const savedHomeRelative = yield* settings
+          .updateSettings({ addProjectBaseDirectory: "~/code" })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, tempHome));
+        assert.equal(savedHomeRelative.addProjectBaseDirectory, "~/code");
+        assert.equal((yield* fs.stat(path.join(tempHome, "code"))).type, "Directory");
 
-      const cleared = yield* settings
-        .updateSettings({ addProjectBaseDirectory: "" })
-        .pipe(Effect.provideService(HostProcess.HomeDirectory, tempHome));
-      assert.equal(cleared.addProjectBaseDirectory, "");
-    }).pipe(Effect.provide(layerServerSettings())),
+        const cleared = yield* settings
+          .updateSettings({ addProjectBaseDirectory: "" })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, tempHome));
+        assert.equal(cleared.addProjectBaseDirectory, "");
+      }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect(
@@ -74,14 +77,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("code folder vali
         const missingError = yield* Effect.flip(
           settings.updateSettings({ addProjectBaseDirectory: missingDir }),
         );
-        assert.equal(missingError.operation, "validate-code-folder");
-        assert.include(missingError.message, "Folder does not exist");
+        assert.equal(missingError.operation, "code-folder-missing");
+        assert.equal(missingError.path, missingDir);
 
         const fileError = yield* Effect.flip(
           settings.updateSettings({ addProjectBaseDirectory: filePath }),
         );
-        assert.equal(fileError.operation, "validate-code-folder");
-        assert.include(fileError.message, "Path is not a folder");
+        assert.equal(fileError.operation, "code-folder-not-folder");
 
         const current = yield* settings.getSettings;
         assert.equal(current.addProjectBaseDirectory, validDir);
@@ -107,8 +109,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("code folder vali
       const error = yield* Effect.flip(
         settings.updateSettings({ addProjectBaseDirectory: readOnlyDir }),
       );
-      assert.equal(error.operation, "validate-code-folder");
-      assert.include(error.message, "Folder is not writable");
+      assert.equal(error.operation, "code-folder-not-writable");
 
       const current = yield* settings.getSettings;
       assert.equal(current.addProjectBaseDirectory, validDir);

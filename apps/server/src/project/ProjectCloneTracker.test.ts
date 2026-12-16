@@ -68,6 +68,7 @@ function makeHarness(options?: {
         created.push({ projectId: input.projectId, workspaceRoot: input.workspaceRoot });
       }),
     onCloned: (input) => Effect.sync(() => void cloned.push(input.projectId)),
+    runSetup: () => Effect.succeed(null),
   };
   const layer = ProjectCloneTracker.layer.pipe(
     Layer.provide(
@@ -171,7 +172,7 @@ describe("ProjectCloneTracker", () => {
       const failed = yield* awaitPhase(tracker, projectId, "failed");
       expect(failed).toMatchObject({ phase: "failed", error: "fatal: repository not found" });
 
-      expect(yield* tracker.retry(projectId)).toBe(true);
+      expect(yield* tracker.retry(projectId, harness.hooks.runSetup)).toBe(true);
       expect(harness.discarded).toEqual(["/workspace/t3code"]);
       expect((yield* awaitPhase(tracker, projectId, "done")).phase).toBe("done");
       expect(protocols).toEqual(["ssh", "ssh"]);
@@ -209,7 +210,7 @@ describe("ProjectCloneTracker", () => {
       expect((yield* tracker.get(projectId))?.phase).toBe("cancelled");
       expect(harness.discarded).toEqual(["/workspace/t3code"]);
       expect(yield* tracker.cancel(projectId)).toBe(false);
-      expect(yield* tracker.retry(projectId)).toBe(true);
+      expect(yield* tracker.retry(projectId, harness.hooks.runSetup)).toBe(true);
     }).pipe(Effect.provide(harness.layer));
   });
 
@@ -389,30 +390,37 @@ describe("ProjectCloneTracker", () => {
   it.effect("runs setup after the clone, shows its output and stops it on Cancel", () => {
     const harness = makeHarness();
     const printed = Deferred.makeUnsafe<void>();
-    const workspaces: Array<string> = [];
+    const asked: Array<{ workspaceRoot: string; command: string | null }> = [];
     const hooks: ProjectCloneTracker.ProjectCloneHooks = {
       ...harness.hooks,
       runSetup: (input) =>
-        Effect.sync(() => {
-          workspaces.push(input.workspaceRoot);
-          return {
+        // PowerShell prints before the terminal call returns; that line must not be lost.
+        input.onOutputLine("resolving").pipe(
+          Effect.as({
             command: "vp i",
+            close: Effect.void,
             completion: input
               .onOutputLine("installing")
               .pipe(
                 Effect.andThen(Deferred.succeed(printed, undefined)),
                 Effect.andThen(Effect.never),
               ),
-          };
-        }),
+          }),
+          Effect.tap(() =>
+            Effect.sync(() =>
+              asked.push({ workspaceRoot: input.workspaceRoot, command: input.command }),
+            ),
+          ),
+        ),
     };
     return Effect.gen(function* () {
       const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
-      yield* tracker.start(startInput, hooks);
+      yield* tracker.start({ ...startInput, setup: { command: "vp i" } }, hooks);
       yield* Deferred.await(printed);
+      yield* TestClock.adjust("200 millis");
       expect(yield* tracker.get(projectId)).toMatchObject({
         phase: "done",
-        setup: { phase: "running", command: "vp i", output: ["installing"] },
+        setup: { phase: "running", command: "vp i", output: ["resolving", "installing"] },
       });
 
       expect(yield* tracker.cancel(projectId)).toBe(true);
@@ -420,8 +428,44 @@ describe("ProjectCloneTracker", () => {
         phase: "done",
         setup: { phase: "cancelled" },
       });
-      expect(workspaces).toEqual(["/workspace/t3code"]);
+      expect(asked).toEqual([{ workspaceRoot: "/workspace/t3code", command: "vp i" }]);
       expect(harness.discarded).toEqual([]);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("deleting the project as git finishes still stops the setup it starts", () => {
+    const harness = makeHarness();
+    const inTail = Deferred.makeUnsafe<void>();
+    const gate = Deferred.makeUnsafe<void>();
+    let opened = 0;
+    let closed = 0;
+    const hooks: ProjectCloneTracker.ProjectCloneHooks = {
+      ...harness.hooks,
+      onCloned: () =>
+        Deferred.succeed(inTail, undefined).pipe(Effect.andThen(Deferred.await(gate))),
+      runSetup: () =>
+        Effect.sync(() => {
+          opened += 1;
+          return {
+            command: "vp i",
+            close: Effect.sync(() => void (closed += 1)),
+            completion: Effect.never,
+          };
+        }),
+    };
+    return Effect.gen(function* () {
+      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+      yield* tracker.start({ ...startInput, setup: { command: "vp i" } }, hooks);
+      yield* Deferred.await(inTail);
+      const discarding = yield* tracker
+        .discard(projectId)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(discarding);
+      yield* TestClock.adjust("1 second");
+      expect(yield* tracker.get(projectId)).toBeNull();
+      // A setup that opened its terminal closed it again.
+      expect(opened).toBe(closed);
     }).pipe(Effect.provide(harness.layer));
   });
 });

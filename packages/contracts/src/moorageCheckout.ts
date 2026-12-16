@@ -27,7 +27,7 @@ export const CheckoutSetupSnapshot = Schema.Struct({
   /** The last lines it printed. */
   output: Schema.Array(
     Schema.String.check(Schema.isMaxLength(CHECKOUT_SETUP_OUTPUT_LINE_MAX_LENGTH)),
-  ),
+  ).check(Schema.isMaxLength(CHECKOUT_SETUP_OUTPUT_LINES)),
   exitCode: Schema.NullOr(Schema.Int),
   /** Why it could not run at all. */
   error: Schema.NullOr(Schema.String.check(Schema.isMaxLength(CHECKOUT_SETUP_COMMAND_MAX_LENGTH))),
@@ -42,3 +42,32 @@ export const CheckoutSetupRequest = Schema.Struct({
   command: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type CheckoutSetupRequest = typeof CheckoutSetupRequest.Type;
+
+/** Where a computer's Project code goes when its "Add project starts in" setting is empty. */
+export const DEFAULT_CODE_FOLDER = "~/code";
+
+/** Why a computer refuses a code folder, as `ServerSettingsError` operations. */
+export const CODE_FOLDER_REFUSALS = [
+  "code-folder-not-absolute",
+  "code-folder-missing",
+  "code-folder-not-folder",
+  "code-folder-not-writable",
+] as const;
+export type CodeFolderRefusal = (typeof CODE_FOLDER_REFUSALS)[number];
+
+export const isCodeFolderRefusal = (operation: string): operation is CodeFolderRefusal =>
+  (CODE_FOLDER_REFUSALS as ReadonlyArray<string>).includes(operation);
+
+/** The server's English; clients show their own translation of the same reasons. */
+export function codeFolderRefusalMessage(refusal: CodeFolderRefusal, path: string): string {
+  switch (refusal) {
+    case "code-folder-not-absolute":
+      return `The code folder must be a full path or start with ~/: ${path}`;
+    case "code-folder-missing":
+      return `The folder does not exist: ${path}`;
+    case "code-folder-not-folder":
+      return `That is a file, not a folder: ${path}`;
+    case "code-folder-not-writable":
+      return `This computer cannot write to the folder: ${path}`;
+  }
+}

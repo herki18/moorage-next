@@ -3,6 +3,7 @@ import {
   codeFolderDestination,
   codeFolderOf,
   codeFolderPatchForPath,
+  codeFolderRefusalText,
 } from "@t3tools/client-runtime/moorage-code-folder";
 import {
   filterFilesystemBrowseEntries,
@@ -174,7 +175,8 @@ export function CodeFolderPickerDialog({
     if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
       setSaveError(
-        (failure instanceof Error ? thrownErrorMessage(failure, m) : null) ??
+        codeFolderRefusalText(failure, m) ??
+          (failure instanceof Error ? thrownErrorMessage(failure, m) : null) ??
           gt`Could not save code folder.`,
       );
     }

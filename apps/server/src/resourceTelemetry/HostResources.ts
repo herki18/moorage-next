@@ -50,6 +50,8 @@ export class HostResources extends Context.Service<
     readonly pressure: Stream.Stream<HostPressure>;
     /** The latest pressure, sampling once when nobody listens. */
     readonly readPressure: Effect.Effect<HostPressure>;
+    /** Local disks: mounts on Linux and macOS, fixed drives on Windows. Cached where a process finds them. */
+    readonly mounts: Effect.Effect<ReadonlyArray<DiscoveredMount>>;
   }
 >()("t3/resourceTelemetry/HostResources") {}
 
@@ -627,7 +629,7 @@ export function parseDarwinMounts(
 
 const windowsDriveLetter = (path: string) => /^([A-Za-z]):/.exec(path.trim())?.[1]?.toUpperCase();
 
-export function buildWindowsMounts(
+function buildWindowsMounts(
   drives: ReadonlyArray<WindowsFixedDrive>,
   t3Dirs: ReadonlyArray<string>,
 ): ReadonlyArray<DiscoveredMount> {
@@ -653,7 +655,7 @@ export function buildWindowsMounts(
 }
 
 /** Local fixed drives from PowerShell `[System.IO.DriveInfo]::GetDrives()` TSV output. */
-export function parseWindowsDrives(
+function parseWindowsDrives(
   output: string,
   t3Dirs: ReadonlyArray<string>,
 ): ReadonlyArray<DiscoveredMount> {
@@ -1330,7 +1332,12 @@ const make = Effect.fn("makeHostResources")(function* () {
   const readPressure = Stream.runHead(pressure).pipe(
     Effect.map((latest) => (latest._tag === "Some" ? latest.value : CALM_HOST_PRESSURE)),
   );
-  return HostResources.of({ read: Cache.get(cache, "host"), pressure, readPressure });
+  return HostResources.of({
+    read: Cache.get(cache, "host"),
+    pressure,
+    readPressure,
+    mounts: discoverMounts,
+  });
 });
 
 export const layer = Layer.effect(HostResources, make());

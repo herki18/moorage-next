@@ -328,6 +328,13 @@
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " activé"],
   "c3ebf54d06929c29": [["label"], " désactivé"],
+  "990aadeae0f8efea": [
+    "Le dossier de code doit être un chemin complet ou commencer par ~/ : ",
+    ["folder"]
+  ],
+  "e83b55176782e1a3": ["Le dossier n’existe pas : ", ["folder"]],
+  "a404f2682756dd62": ["C’est un fichier, pas un dossier : ", ["folder"]],
+  "0c559c01abb1f8da": ["Cet ordinateur ne peut pas écrire dans le dossier : ", ["folder"]],
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Tickets",
   "883cb1fd1467ce6f": "Utilisation",

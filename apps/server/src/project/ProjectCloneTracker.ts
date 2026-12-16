@@ -5,6 +5,7 @@ import type {
   ProjectCloneStartInput,
   ProjectCloneStartResult,
   ProjectId,
+  CheckoutSetupRequest,
   SourceControlCloneProtocol,
   SourceControlRepositoryInfo,
 } from "@t3tools/contracts";
@@ -48,7 +49,11 @@ export class ProjectCloneTracker extends Context.Service<
     >;
     /** Interrupts a running clone and deletes the partial checkout. */
     readonly cancel: (projectId: ProjectId) => Effect.Effect<boolean>;
-    readonly retry: (projectId: ProjectId) => Effect.Effect<boolean, SourceControlRepositoryError>;
+    /** `runSetup` is the retrying session's own, so setup runs only as it may. */
+    readonly retry: (
+      projectId: ProjectId,
+      runSetup: CheckoutSetupHook,
+    ) => Effect.Effect<boolean, SourceControlRepositoryError>;
     /** Stops tracking, interrupts any running clone and removes unfinished checkouts. */
     readonly discard: (projectId: ProjectId) => Effect.Effect<void>;
     readonly get: (projectId: ProjectId) => Effect.Effect<ProjectCloneSnapshot | null>;
@@ -69,8 +74,8 @@ export interface ProjectCloneHooks {
     readonly workspaceRoot: string;
     readonly subdirectory: string | null;
   }) => Effect.Effect<void>;
-  /** Runs once the clone is done; the clone stays done whatever setup does. */
-  readonly runSetup?: CheckoutSetupHook;
+  /** Runs the setup the clone asked for once it is done; the clone stays done whatever it does. */
+  readonly runSetup: CheckoutSetupHook;
 }
 
 const DONE_RETENTION = "30 seconds";
@@ -99,6 +104,7 @@ interface TrackedClone {
     readonly protocol: SourceControlCloneProtocol;
     readonly subdirectory: string | null;
     readonly branch?: string;
+    readonly setup?: CheckoutSetupRequest;
   };
 }
 
@@ -245,15 +251,10 @@ export const make = Effect.gen(function* () {
     );
   }, Effect.scoped);
 
-  const setupChange = (
-    projectId: ProjectId,
-    change: (setup: ProjectCloneSnapshot["setup"]) => ProjectCloneSnapshot["setup"],
-  ) =>
-    modify(projectId, (tracked) => {
-      const { setup: _previous, ...snapshot } = tracked.snapshot;
-      const setup = change(tracked.snapshot.setup);
-      return { ...tracked, snapshot: setup ? { ...snapshot, setup } : snapshot };
-    }).pipe(Effect.asVoid);
+  const showSetup = (projectId: ProjectId, setup: NonNullable<ProjectCloneSnapshot["setup"]>) =>
+    modify(projectId, (tracked) => ({ ...tracked, snapshot: { ...tracked.snapshot, setup } })).pipe(
+      Effect.asVoid,
+    );
 
   const forgetSetupFiber = (projectId: ProjectId) =>
     Ref.update(clones, (map) => {
@@ -268,16 +269,22 @@ export const make = Effect.gen(function* () {
     projectId: ProjectId,
     tracked: TrackedClone,
   ) {
+    const request = tracked.input.setup;
+    if (!request) return yield* scheduleRemoval(projectId);
     const hook = tracked.hooks.runSetup;
-    if (!hook) return yield* scheduleRemoval(projectId);
     // Recorded before it runs, so a quick setup cannot end before Cancel can find it.
     const recorded = yield* Deferred.make<void>();
     const setupFiber = yield* Deferred.await(recorded).pipe(
       Effect.andThen(
         runCheckoutSetup(
           (onOutputLine) =>
-            hook({ projectId, workspaceRoot: tracked.input.destinationPath, onOutputLine }),
-          (change) => setupChange(projectId, change),
+            hook({
+              projectId,
+              workspaceRoot: tracked.input.destinationPath,
+              command: request.command ?? null,
+              onOutputLine,
+            }),
+          (setup) => showSetup(projectId, setup),
         ),
       ),
       Effect.ensuring(forgetSetupFiber(projectId).pipe(Effect.andThen(scheduleRemoval(projectId)))),
@@ -388,6 +395,7 @@ export const make = Effect.gen(function* () {
             protocol: input.protocol ?? "auto",
             subdirectory: input.subdirectory ?? null,
             ...(input.branch ? { branch: input.branch } : {}),
+            ...(input.setup ? { setup: input.setup } : {}),
           },
         });
         return [overlapping.map((stale) => stale.snapshot.projectId), next] as const;
@@ -439,6 +447,14 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const interruptSetup = (projectId: ProjectId) =>
+    Ref.get(clones).pipe(
+      Effect.flatMap((current) => {
+        const setupFiber = current.get(projectId)?.setupFiber;
+        return setupFiber ? Fiber.interrupt(setupFiber) : Effect.void;
+      }),
+    );
+
   const get: ProjectCloneTracker["Service"]["get"] = (projectId) =>
     Ref.get(clones).pipe(Effect.map((current) => current.get(projectId)?.snapshot ?? null));
 
@@ -456,7 +472,8 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           yield* Fiber.interrupt(tracked.fiber!);
           const after = yield* get(projectId);
-          if (after?.phase === "done") return;
+          // Git finished as Cancel landed: the checkout stays, but the setup it started stops.
+          if (after?.phase === "done") return yield* interruptSetup(projectId);
           if (after?.phase === "running") yield* finish(projectId, "cancelled", null);
           yield* repositories.discardClone(tracked.input.destinationPath).pipe(Effect.ignore);
         }),
@@ -466,7 +483,7 @@ export const make = Effect.gen(function* () {
   );
 
   const retry: ProjectCloneTracker["Service"]["retry"] = Effect.fn("ProjectCloneTracker.retry")(
-    function* (projectId) {
+    function* (projectId, runSetup) {
       const current = yield* Ref.get(clones);
       const tracked = current.get(projectId);
       if (
@@ -481,6 +498,7 @@ export const make = Effect.gen(function* () {
         const { failure: _failure, setup: _setup, ...snapshot } = entry.snapshot;
         return {
           ...entry,
+          hooks: { ...entry.hooks, runSetup },
           snapshot: {
             ...snapshot,
             phase: "running",
@@ -506,7 +524,8 @@ export const make = Effect.gen(function* () {
     const tracked = current.get(projectId);
     if (!tracked) return;
     if (tracked.fiber) yield* Fiber.interrupt(tracked.fiber);
-    if (tracked.setupFiber) yield* Fiber.interrupt(tracked.setupFiber);
+    // Read again: git may have finished as the interrupt landed, and its tail starts setup.
+    yield* interruptSetup(projectId);
     // Git may have finished while the interrupt was landing; the project
     // is going away either way, but a complete checkout is the user's.
     const after = yield* get(projectId);
@@ -542,8 +561,8 @@ export const make = Effect.gen(function* () {
     cancel: Effect.fnUntraced(function* (projectId) {
       return yield* locked(cancel(projectId));
     }),
-    retry: Effect.fnUntraced(function* (projectId) {
-      return yield* locked(retry(projectId));
+    retry: Effect.fnUntraced(function* (projectId, runSetup) {
+      return yield* locked(retry(projectId, runSetup));
     }),
     discard: Effect.fnUntraced(function* (projectId) {
       return yield* locked(discard(projectId));

@@ -4835,6 +4835,13 @@
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " activado"],
   "c3ebf54d06929c29": [["label"], " desactivado"],
+  "990aadeae0f8efea": [
+    "La carpeta de código debe ser una ruta completa o empezar por ~/: ",
+    ["folder"]
+  ],
+  "e83b55176782e1a3": ["La carpeta no existe: ", ["folder"]],
+  "a404f2682756dd62": ["Eso es un archivo, no una carpeta: ", ["folder"]],
+  "0c559c01abb1f8da": ["Este ordenador no puede escribir en la carpeta: ", ["folder"]],
   "b1b6544a2908aef6": "Incidencias",
   "883cb1fd1467ce6f": "Uso",
   "a4656c0da1840e7b": [

@@ -2,9 +2,8 @@ import {
   codeFolderOf,
   codeFolderPatchForHostFolders,
   codeFolderPatchForPath,
-  DEFAULT_CODE_FOLDER,
 } from "@t3tools/client-runtime/moorage-code-folder";
-import type { ServerSettingsPatch } from "@t3tools/contracts";
+import { DEFAULT_CODE_FOLDER, type ServerSettingsPatch } from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { View } from "react-native";
@@ -16,6 +15,8 @@ import { SettingsSwitchRow } from "../features/settings/components/SettingsSwitc
 export function CodeFolderSettingsSection(props: {
   readonly baseDirectory: string | null;
   readonly ghqCloneLayout: boolean | null;
+  /** The folder is each computer's own, so it is shown only while one computer is selected. */
+  readonly oneComputer: boolean;
   readonly folderDisabled: boolean;
   readonly hostFoldersDisabled: boolean;
   readonly folderManagedReason: string | undefined;
@@ -41,12 +42,7 @@ export function CodeFolderSettingsSection(props: {
     if (current === null || current.over !== props.baseDirectory) return {};
     const trimmed = current.text.trim();
     if (props.baseDirectory !== null && trimmed === props.baseDirectory) return {};
-    if (codeFolder !== null) {
-      return codeFolderPatchForPath(codeFolder, trimmed);
-    }
-    return trimmed.length === 0
-      ? { addProjectBaseDirectory: "", ghqCloneLayout: false }
-      : { addProjectBaseDirectory: trimmed };
+    return codeFolderPatchForPath(codeFolder, trimmed);
   };
   const commit = () => {
     const patch = take();
@@ -73,35 +69,33 @@ export function CodeFolderSettingsSection(props: {
 
   return (
     <SettingsSection title={gt`Clones`}>
-      <View className="gap-2 px-4 py-3">
-        <View className="flex-row items-center justify-between gap-2">
-          <Text className="text-base font-medium text-foreground">
-            <T>Code folder</T>
-          </Text>
-          {codeFolder?.isDefault === true ? (
-            <Text className="text-xs text-foreground-muted">
-              <T>Default</T>
+      {props.oneComputer ? (
+        <View className="gap-2 px-4 py-3">
+          <View className="flex-row items-center justify-between gap-2">
+            <Text className="text-base font-medium text-foreground">
+              <T>Code folder</T>
             </Text>
-          ) : props.baseDirectory === null ? (
-            <Text className="text-xs text-foreground-muted">
-              <T>Mixed</T>
-            </Text>
-          ) : null}
+            {codeFolder?.isDefault === true ? (
+              <Text className="text-xs text-foreground-muted">
+                <T>Default</T>
+              </Text>
+            ) : null}
+          </View>
+          <Text className="text-sm text-foreground-muted">{folderSubtitle}</Text>
+          <AppTextInput
+            key={props.baseDirectory ?? ""}
+            accessibilityLabel={gt`Code folder`}
+            onChangeText={edit}
+            defaultValue={props.baseDirectory ?? ""}
+            placeholder={codeFolder?.folder}
+            editable={!props.folderDisabled}
+            autoCapitalize="none"
+            autoCorrect={false}
+            className="min-h-10 rounded-xl px-3 py-2 text-base text-foreground"
+            onEndEditing={commit}
+          />
         </View>
-        <Text className="text-sm text-foreground-muted">{folderSubtitle}</Text>
-        <AppTextInput
-          key={props.baseDirectory ?? "mixed"}
-          accessibilityLabel={gt`Code folder`}
-          onChangeText={edit}
-          defaultValue={props.baseDirectory ?? ""}
-          placeholder={codeFolder ? codeFolder.folder : gt`Mixed`}
-          editable={!props.folderDisabled}
-          autoCapitalize="none"
-          autoCorrect={false}
-          className="min-h-10 rounded-xl px-3 py-2 text-base text-foreground"
-          onEndEditing={commit}
-        />
-      </View>
+      ) : null}
       <SettingsSwitchRow
         icon="folder"
         label={gt`Clone into host folders`}

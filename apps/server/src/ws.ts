@@ -3404,6 +3404,7 @@ const layerWsRpc = (
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const checkoutSetup = yield* CheckoutSetup.CheckoutSetup;
+        const sessionStore = yield* SessionStore.SessionStore;
         const repositoryIdentityResolver =
           yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
         const agentSessionScanner = yield* AgentSessionScanner.AgentSessionScanner;
@@ -3474,6 +3475,24 @@ const layerWsRpc = (
                 tasks: result.tasks.map(({ webhook: _webhook, ...task }) => task),
               };
         const projectCommands = projectCommandsForScopes(currentSession.scopes);
+        // A clone's setup is the repository's own code: it runs only for a session that may run
+        // commands, asked again right before the command is written.
+        const runCheckoutSetup: CheckoutSetup.CheckoutSetupHook = (checkout) =>
+          checkoutSetup.start({
+            projectId: checkout.projectId,
+            checkoutPath: checkout.workspaceRoot,
+            command: checkout.command,
+            onOutputLine: checkout.onOutputLine,
+            canWriteCommand:
+              projectCommands === "permitted"
+                ? sessionStore.listActive().pipe(
+                    Effect.map((active) =>
+                      active.some((session) => session.sessionId === currentSession.sessionId),
+                    ),
+                    Effect.orElseSucceed(() => false),
+                  )
+                : Effect.succeed(false),
+          });
         const authorizeEffect = <A, E, R>(
           requiredScope: AuthEnvironmentScope,
           effect: Effect.Effect<A, E, R>,
@@ -4492,45 +4511,36 @@ const layerWsRpc = (
           [WS_METHODS.sourceControlStarred]: (input) => sourceControlSignIn.starred(input),
           [WS_METHODS.sourceControlStar]: (input) => sourceControlSignIn.star(input),
           [WS_METHODS.projectCloneStart]: (input) =>
-            projectCloneTracker.start(input, {
-              createProject: (project) =>
-                projectService
-                  .create({
-                    commandId: CommandId.make(`project-clone-create:${project.projectId}`),
-                    projectId: project.projectId,
-                    title: project.title,
-                    workspaceRoot: project.workspaceRoot,
-                    createWorkspaceRootIfMissing: true,
-                  })
-                  .pipe(
-                    Effect.asVoid,
-                    Effect.mapError((cause) =>
-                      cause._tag === "ProjectConflictError"
-                        ? cause
-                        : new OrchestrationDispatchCommandError({
-                            message: "Failed to create clone project.",
-                            cause,
-                          }),
+            input.setup && projectCommands !== "permitted"
+              ? Effect.fail(rpcAuthorizationError(AuthTerminalOperateScope))
+              : projectCloneTracker.start(input, {
+                  createProject: (project) =>
+                    projectService
+                      .create({
+                        commandId: CommandId.make(`project-clone-create:${project.projectId}`),
+                        projectId: project.projectId,
+                        title: project.title,
+                        workspaceRoot: project.workspaceRoot,
+                        createWorkspaceRootIfMissing: true,
+                      })
+                      .pipe(
+                        Effect.asVoid,
+                        Effect.mapError((cause) =>
+                          cause._tag === "ProjectConflictError"
+                            ? cause
+                            : new OrchestrationDispatchCommandError({
+                                message: "Failed to create clone project.",
+                                cause,
+                              }),
+                        ),
+                      ),
+                  onCloned: (clone) =>
+                    projectService.finishClone(clone).pipe(
+                      Effect.flatMap((project) => refreshStatusForCwd(project.workspaceRoot)),
+                      Effect.ignoreCause({ log: true }),
                     ),
-                  ),
-              onCloned: (clone) =>
-                projectService.finishClone(clone).pipe(
-                  Effect.flatMap((project) => refreshStatusForCwd(project.workspaceRoot)),
-                  Effect.ignoreCause({ log: true }),
-                ),
-              // Setup is the repository's own code: only a session that may run commands has it run.
-              ...(input.setup && projectCommands === "permitted"
-                ? {
-                    runSetup: (checkout) =>
-                      checkoutSetup.start({
-                        projectId: checkout.projectId,
-                        checkoutPath: checkout.workspaceRoot,
-                        command: input.setup?.command ?? null,
-                        onOutputLine: checkout.onOutputLine,
-                      }),
-                  }
-                : {}),
-            }),
+                  runSetup: runCheckoutSetup,
+                }),
           [WS_METHODS.projectsEnsureScratch]: () =>
             managedFolders.ensureScratchProject.pipe(
               Effect.mapError(
@@ -4569,7 +4579,9 @@ const layerWsRpc = (
               .cancel(input.projectId)
               .pipe(Effect.map((applied) => ({ applied }))),
           [WS_METHODS.projectCloneRetry]: (input) =>
-            projectCloneTracker.retry(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
+            projectCloneTracker
+              .retry(input.projectId, runCheckoutSetup)
+              .pipe(Effect.map((applied) => ({ applied }))),
           [WS_METHODS.subscribeProjectClones]: () => projectCloneTracker.stream,
           [WS_METHODS.sourceControlPublishRepository]: (input) =>
             sourceControlRepositories.publishRepository(input).pipe(
@@ -4667,7 +4679,7 @@ const layerWsRpc = (
                   }),
               ),
             ),
-          [WS_METHODS.filesystemRoots]: () => readFilesystemRoots(),
+          [WS_METHODS.filesystemRoots]: () => readFilesystemRoots(hostResources),
           [WS_METHODS.workspaceListFolders]: (input) => workspaceFolders.list(input),
           [WS_METHODS.workspaceScanFolders]: (input) => workspaceFolders.scan(input),
           [WS_METHODS.workspaceTaskFolder]: (input) =>

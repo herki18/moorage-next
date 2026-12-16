@@ -4975,6 +4975,10 @@
   "ecc6d3027eee509d": "Zwykły",
   "4d4fa2e9cff279f9": [["label"], " wł."],
   "c3ebf54d06929c29": [["label"], " wył."],
+  "990aadeae0f8efea": ["Folder kodu musi być pełną ścieżką lub zaczynać się od ~/: ", ["folder"]],
+  "e83b55176782e1a3": ["Folder nie istnieje: ", ["folder"]],
+  "a404f2682756dd62": ["To plik, a nie folder: ", ["folder"]],
+  "0c559c01abb1f8da": ["Ten komputer nie może zapisywać w folderze: ", ["folder"]],
   "b1b6544a2908aef6": "Zgłoszenia",
   "883cb1fd1467ce6f": "Użycie",
   "a4656c0da1840e7b": [

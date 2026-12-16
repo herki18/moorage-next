@@ -328,6 +328,13 @@
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " an"],
   "c3ebf54d06929c29": [["label"], " aus"],
+  "990aadeae0f8efea": [
+    "Der Code-Ordner muss ein vollständiger Pfad sein oder mit ~/ beginnen: ",
+    ["folder"]
+  ],
+  "e83b55176782e1a3": ["Der Ordner existiert nicht: ", ["folder"]],
+  "a404f2682756dd62": ["Das ist eine Datei, kein Ordner: ", ["folder"]],
+  "0c559c01abb1f8da": ["Dieser Computer kann nicht in den Ordner schreiben: ", ["folder"]],
   "b6bcd5a674924f68": "Pull Requests",
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Nutzung",
