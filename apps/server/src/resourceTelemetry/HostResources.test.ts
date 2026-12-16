@@ -9,12 +9,14 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Config from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as HostResources from "./HostResources.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import * as WindowsFixedDrives from "./windowsFixedDrives.ts";
@@ -116,6 +118,7 @@ function makeHostProbes(options: HostProbeOptions = {}) {
 const layerConfig = Config.layerTest(process.cwd(), { prefix: "host-resources-" }).pipe(
   Layer.provide(NodeServices.layer),
 );
+const layerSettings = Layer.merge(ServerSettings.layerTest(), Path.layer);
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -134,6 +137,7 @@ const unlimitedCgroup = {
 const linuxHost = (
   files: Record<string, ReadonlyArray<string>>,
   probes: ReturnType<typeof makeHostProbes> = makeHostProbes(),
+  settings: typeof layerSettings = layerSettings,
 ) => {
   const reads = new Map<string, number>();
   return HostResources.layer.pipe(
@@ -161,6 +165,7 @@ const linuxHost = (
         probes.layer,
         NativeTelemetryClient.layerTest(),
         layerConfig,
+        settings,
         Layer.succeed(
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make(() => Effect.die("HostResources spawned on linux")),
@@ -288,6 +293,49 @@ describe("HostResources.layer", () => {
         { mount: "/work", freeBytes: 750 * GiB, totalBytes: 1500 * GiB, isT3Storage: true },
         { mount: "/run/media/theo/Backup", freeBytes: 1000 * GiB, totalBytes: 2000 * GiB },
         { mount: "/", freeBytes: 20 * GiB, totalBytes: 100 * GiB },
+      ]);
+    }).pipe(Effect.provide(layerConfig)),
+  );
+
+  it.effect("counts the disk holding a custom worktree location as T3 storage", () =>
+    Effect.gen(function* () {
+      const config = yield* Config.ServerConfig;
+      const rootDisk = { bavail: 900 * 1024 * 1024, blocks: 1000 * 1024 * 1024, bsize: 1024 };
+      const probes = makeHostProbes({
+        disksByPath: {
+          "/": rootDisk,
+          [config.baseDir]: rootDisk,
+          [config.worktreesDir]: rootDisk,
+          "/mnt/dev": { bavail: 2 * 1024 * 1024, blocks: 100 * 1024 * 1024, bsize: 1024 },
+          "/mnt/dev/worktrees": { bavail: 2 * 1024 * 1024, blocks: 100 * 1024 * 1024, bsize: 1024 },
+        },
+        realPaths: {
+          [config.baseDir]: "/home/me/.t3",
+          [config.worktreesDir]: "/home/me/.t3/worktrees",
+        },
+      });
+      const mountInfo = [
+        "48 1 252:0 / / rw,relatime - ext4 /dev/nvme1n1p2 rw",
+        "67 48 259:1 / /mnt/dev rw,noatime - ext4 /dev/nvme0n1p1 rw",
+      ].join("\n");
+
+      const snapshot = yield* read.pipe(
+        Effect.provide(
+          linuxHost(
+            { ...unlimitedCgroup, "/proc/self/mountinfo": [mountInfo] },
+            probes,
+            Layer.merge(
+              ServerSettings.layerTest({ worktreesDirectory: "/mnt/dev/worktrees" }),
+              Path.layer,
+            ),
+          ),
+        ),
+      );
+
+      expect(snapshot.diskFreeBytes).toBe(2 * GiB);
+      expect(snapshot.disks).toEqual([
+        { mount: "/", freeBytes: 900 * GiB, totalBytes: 1000 * GiB, isT3Storage: true },
+        { mount: "/mnt/dev", freeBytes: 2 * GiB, totalBytes: 100 * GiB, isT3Storage: true },
       ]);
     }).pipe(Effect.provide(layerConfig)),
   );
@@ -446,6 +494,7 @@ describe("HostResources.layer", () => {
               makeHostProbes().layer,
               NativeTelemetryClient.layerTest(),
               layerConfig,
+              layerSettings,
               Layer.succeed(
                 ChildProcessSpawner.ChildProcessSpawner,
                 ChildProcessSpawner.make((command) => {
@@ -523,6 +572,7 @@ module.exports = {
             probes.layer,
             NativeTelemetryClient.layerTest(),
             Layer.succeed(Config.ServerConfig, config),
+            layerSettings,
             Layer.succeed(
               ChildProcessSpawner.ChildProcessSpawner,
               ChildProcessSpawner.make((command) => {
@@ -882,6 +932,7 @@ const layerDarwin = (monitor: Partial<NativeTelemetryClient.NativeTelemetryClien
     Layer.provide(
       Layer.mergeAll(
         NativeTelemetryClient.layerTest(monitor),
+        layerSettings,
         Layer.succeed(HostProcess.Platform, "darwin"),
         makeHostProbes().layer,
         FileSystem.layerNoop({}),
