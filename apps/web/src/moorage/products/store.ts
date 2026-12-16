@@ -13,6 +13,7 @@ import {
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import {
   EnvironmentId,
+  type MoorageDefaultCheckout,
   type MoorageProductsList,
   type MoorageWorkList,
   type MoorageWorkSummary,
@@ -443,6 +444,18 @@ export async function addProject(input: {
     allProjects(products).some((entry) => entry.slug === sent.value.slug),
   );
   return { slug: sent.value.slug };
+}
+
+/**
+ * Makes the checkout its computer's default for the Project unless it has one. Answers with the
+ * computer's default, or null when the server that keeps Products could not be asked.
+ */
+export async function claimDefaultCheckout(
+  project: string,
+  checkout: MoorageDefaultCheckout,
+): Promise<MoorageDefaultCheckout | null> {
+  const sent = await send(productsEnvironment.claimDefaultCheckout, { project, checkout });
+  return "value" in sent ? sent.value : null;
 }
 
 /** Closes the Work items, lists and Milestones of removed Projects, wherever they were docked. */

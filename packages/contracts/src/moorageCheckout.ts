@@ -40,6 +40,11 @@ export type CheckoutSetupSnapshot = typeof CheckoutSetupSnapshot.Type;
  */
 export const CheckoutSetupRequest = Schema.Struct({
   command: Schema.optionalKey(TrimmedNonEmptyString),
+  /**
+   * False leaves the checkout itself alone: a thread is about to start in a worktree of it, and
+   * setup runs there. Either way `command` becomes the project's worktree setup script.
+   */
+  inCheckout: Schema.optionalKey(Schema.Boolean),
 });
 export type CheckoutSetupRequest = typeof CheckoutSetupRequest.Type;
 

@@ -23,6 +23,7 @@ export const MOORAGE_RPC_AGGREGATES = {
   [WS_METHODS.moorageProductsRemoveProduct]: "moorage",
   [WS_METHODS.moorageProductsAddProject]: "moorage",
   [WS_METHODS.moorageProductsChangeProject]: "moorage",
+  [WS_METHODS.moorageProductsClaimDefaultCheckout]: "moorage",
   [WS_METHODS.moorageProductsRemoveProject]: "moorage",
   [WS_METHODS.moorageWorkList]: "moorage",
   [WS_METHODS.moorageWorkSubscribe]: "moorage",

@@ -152,13 +152,34 @@ export function useCheckouts(project: ProjectEntry): ReadonlyArray<EnvironmentPr
   return checkoutsOf([project], useProjects());
 }
 
-/** The checkout a new thread starts in: the primary computer's, at the repository's root. */
+/** A computer's checkout a new thread starts in: the one the Products server keeps, else the first. */
+export function checkoutOn(
+  environmentId: EnvironmentId | null,
+  checkouts: ReadonlyArray<EnvironmentProject>,
+  projects: ReadonlyArray<ProjectEntry>,
+): EnvironmentProject | undefined {
+  const here = checkouts.filter((checkout) => checkout.environmentId === environmentId);
+  const kept = projects.flatMap((project) => project.defaultCheckouts ?? []);
+  return (
+    here.find((checkout) =>
+      kept.some(
+        (entry) =>
+          entry.environmentId === checkout.environmentId && entry.projectId === checkout.id,
+      ),
+    ) ?? selectGroupDefaultProject(here)
+  );
+}
+
+/** The checkout a new thread starts in: the primary computer's default, else another computer's. */
 export function defaultCheckout(
   checkouts: ReadonlyArray<EnvironmentProject>,
   primaryEnvironmentId: EnvironmentId | null,
+  projects: ReadonlyArray<ProjectEntry>,
 ): EnvironmentProject | undefined {
-  const here = checkouts.filter((checkout) => checkout.environmentId === primaryEnvironmentId);
-  return selectGroupDefaultProject(here.length > 0 ? here : checkouts);
+  return (
+    checkoutOn(primaryEnvironmentId, checkouts, projects) ??
+    checkoutOn(checkouts[0]?.environmentId ?? null, checkouts, projects)
+  );
 }
 
 export function inScope(

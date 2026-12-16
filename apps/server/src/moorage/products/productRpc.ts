@@ -3,6 +3,7 @@ import {
   type MoorageAddProjectInput,
   type MoorageChangeProductInput,
   type MoorageChangeProjectInput,
+  type MoorageClaimDefaultCheckoutInput,
   MoorageProductsUnavailableError,
   type MoorageRemoveInput,
   WS_METHODS,
@@ -44,5 +45,7 @@ export const makeProductRpcHandlers = Effect.gen(function* () {
       withStore((service) => service.changeProject(input)),
     [WS_METHODS.moorageProductsRemoveProject]: (input: MoorageRemoveInput) =>
       withStore((service) => service.removeProject(input)),
+    [WS_METHODS.moorageProductsClaimDefaultCheckout]: (input: MoorageClaimDefaultCheckoutInput) =>
+      withStore((service) => service.claimDefaultCheckout(input)),
   };
 });

@@ -9,7 +9,7 @@ import {
   endThreadContextDrag,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
-import { startFirstCheckout } from "../moorage/products/firstStart";
+import { startInProject } from "../moorage/products/firstStart";
 import { inScope, useProjectScope } from "../moorage/products/scope";
 import { groupsInScope, narrowSidebarScope, WHOLE_SIDEBAR } from "../moorage/products/sidebarScope";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
@@ -3624,7 +3624,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
-    if (startFirstCheckout(moorageScope)) {
+    const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
+    if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread)) {
       if (isMobile) setOpenMobile(false);
       return;
     }

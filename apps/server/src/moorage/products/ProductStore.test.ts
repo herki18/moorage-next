@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -59,6 +60,48 @@ describe("ProductStore", () => {
       // The repository is free again once its Project is gone.
       const again = yield* store.addProduct({ name: "Wayfarer" });
       yield* store.addProject({ product: again.slug, repository: "github.com/example/app" });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps the first checkout claimed on each computer as its default", () =>
+    Effect.gen(function* () {
+      const store = yield* ProductStore.ProductStore;
+      const product = yield* store.addProduct({ name: "Wayfarer" });
+      const project = yield* store.addProject({
+        product: product.slug,
+        repository: "github.com/example/app",
+      });
+      const checkout = (environment: string, id: string) => ({
+        environmentId: EnvironmentId.make(environment),
+        projectId: ProjectId.make(id),
+        workspaceRoot: `/code/${id}`,
+      });
+      const first = checkout("linux", "app");
+      assert.deepStrictEqual(
+        yield* store.claimDefaultCheckout({ project: project.slug, checkout: first }),
+        first,
+      );
+      assert.deepStrictEqual(
+        yield* store.claimDefaultCheckout({
+          project: project.slug,
+          checkout: checkout("linux", "app-2"),
+        }),
+        first,
+      );
+      const windows = checkout("windows", "app");
+      yield* store.claimDefaultCheckout({ project: project.slug, checkout: windows });
+      assert.deepStrictEqual((yield* store.list).products[0]!.projects[0]!.defaultCheckouts, [
+        first,
+        windows,
+      ]);
+      // Removing the Project takes its defaults with it, so a new one starts with none.
+      yield* store.removeProject({ slug: project.slug, expectedRevision: 1 });
+      const again = yield* store.addProject({
+        product: product.slug,
+        repository: "github.com/example/app",
+      });
+      assert.deepStrictEqual((yield* store.list).products[0]!.projects[0]!.defaultCheckouts, []);
+      assert.strictEqual(again.slug, project.slug);
     }).pipe(Effect.provide(layer)),
   );
 });

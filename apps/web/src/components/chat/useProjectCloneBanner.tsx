@@ -51,14 +51,14 @@ export function useProjectCloneBanner(activeProjectRef: ScopedProjectRef | null)
   };
   const runProjectCloneActionStable = useStableCallback(runProjectCloneAction);
   const activeProjectFileCopy = useProjectFileCopy(activeProjectRef);
+  // A message sent while cloning waits on the server and is sent once the code is there.
+  const projectCloning = activeProjectClone?.phase === "running";
   const projectCloneSendBlockReason =
-    activeProjectClone?.phase === "running"
-      ? gt`Cloning repository`
-      : activeProjectClone !== null && activeProjectClone.phase !== "done"
-        ? gt`Repository not cloned`
-        : activeProjectFileCopy?.phase === "copying"
-          ? gt`Copying files`
-          : null;
+    activeProjectClone !== null && activeProjectClone.phase !== "done" && !projectCloning
+      ? gt`Repository not cloned`
+      : activeProjectFileCopy?.phase === "copying"
+        ? gt`Copying files`
+        : null;
   const projectCloneBannerItem = (() => {
     if (activeProjectFileCopy?.phase === "failed" && activeProjectRef) {
       return {
@@ -131,5 +131,6 @@ export function useProjectCloneBanner(activeProjectRef: ScopedProjectRef | null)
   return {
     projectCloneBannerItem,
     projectCloneSendBlockReason,
+    projectCloning,
   };
 }

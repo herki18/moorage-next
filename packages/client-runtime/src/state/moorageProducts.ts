@@ -62,5 +62,9 @@ export function createMoorageProductsEnvironmentAtoms<R, E>(
       label: "environment-command:moorage-products:remove-project",
       tag: WS_METHODS.moorageProductsRemoveProject,
     }),
+    claimDefaultCheckout: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-products:claim-default-checkout",
+      tag: WS_METHODS.moorageProductsClaimDefaultCheckout,
+    }),
   };
 }

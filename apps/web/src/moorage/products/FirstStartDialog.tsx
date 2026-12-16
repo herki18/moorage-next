@@ -8,11 +8,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  AuthOrchestrationOperateScope,
-  AuthTerminalOperateScope,
   resolveEnvironmentMachineKind,
   type CheckoutFailure,
-  type EnvironmentId,
   type ProjectCloneSnapshot,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
@@ -58,11 +55,12 @@ import {
 import { projectEnvironment } from "~/state/projects";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { readEnvironmentScope } from "~/state/session";
 import { STATUS_LOOK } from "../shared/look";
 import { CrumbIcon } from "./Crumbs";
 import type { ProjectEntry } from "./data";
+import { mayRunCommands } from "./firstStart";
 import { chooseScope } from "./scope";
+import { claimDefaultCheckout } from "./store";
 
 /** Where the dialog is: what Start began, or why it was refused before any clone. */
 type Run =
@@ -353,6 +351,11 @@ export function FirstStartDialog({
         detail: thrownErrorMessage(error, messages) ?? null,
       });
     }
+    void claimDefaultCheckout(project.slug, {
+      environmentId: computer.environmentId,
+      projectId: result.value.projectId,
+      workspaceRoot: result.value.cwd,
+    });
     const started = scopeProjectRef(computer.environmentId, result.value.projectId);
     // The dialog shows its progress; once closed, the toasts take over.
     if (!closed.current) silenceProjectCloneToasts(started);
@@ -377,6 +380,11 @@ export function FirstStartDialog({
         detail: thrownErrorMessage(error, messages) ?? null,
       });
     }
+    void claimDefaultCheckout(project.slug, {
+      environmentId: computer.environmentId,
+      projectId,
+      workspaceRoot: result.value.workspaceRoot,
+    });
     setRun({ kind: "adopted", ref: scopeProjectRef(computer.environmentId, projectId) });
   };
 
@@ -621,9 +629,3 @@ export function FirstStartDialog({
 }
 
 /** Mirrors the server's `projectCommandsForScopes`. */
-function mayRunCommands(environmentId: EnvironmentId): boolean {
-  return (
-    readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
-    readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-  );
-}

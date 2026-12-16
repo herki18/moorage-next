@@ -1,6 +1,4 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { ScopedProjectRef } from "@t3tools/contracts";
 import { CheckIcon, MessageSquareIcon, PlayIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -10,7 +8,7 @@ import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { cn } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { StartDialog, type Pending } from "../pages/StartDialog";
-import { setFirstStart } from "../products/firstStart";
+import { setFirstStart, startThreadIn } from "../products/firstStart";
 import type { WorkRowView } from "../products/model";
 import { defaultCheckout, useCheckouts } from "../products/scope";
 import { tieWhenSent } from "../products/store";
@@ -32,7 +30,8 @@ const ACTIONS: Record<Action, { readonly label: string; readonly icon: LucideIco
 /** What is happening now, and the buttons for it. It is coloured only while it waits for the person. */
 export function WorkItemStrip({ row }: { readonly row: WorkRowView }) {
   const { handleNewThread } = useHandleNewThread();
-  const checkout = defaultCheckout(useCheckouts(row.project), usePrimaryEnvironmentId());
+  const checkouts = useCheckouts(row.project);
+  const checkout = defaultCheckout(checkouts, usePrimaryEnvironmentId(), [row.project]);
   const [pending, setPending] = useState<Pending | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const openThread = useOpenTiedThread();
@@ -45,7 +44,7 @@ export function WorkItemStrip({ row }: { readonly row: WorkRowView }) {
    * A new thread through T3 Code's New thread. On a Proposed item the click is the person's
    * accept. The item is tied to the thread once its first message is sent.
    */
-  const workOnIt = async (projectRef: ScopedProjectRef) => {
+  const workOnIt = async () => {
     if (row.state === "proposed") {
       const problem = await decide(row, "accept", "", true);
       if (problem)
@@ -55,8 +54,11 @@ export function WorkItemStrip({ row }: { readonly row: WorkRowView }) {
           description: problem.problem,
         });
     }
-    const opened = await handleNewThread(projectRef);
-    if (opened !== null) tieWhenSent(opened.threadId, row.number);
+    // The primary computer's default checkout, or one cloned there for it.
+    startThreadIn(row.project, checkouts, null, async (projectRef, options) => {
+      const opened = await handleNewThread(projectRef, options);
+      if (opened !== null) tieWhenSent(opened.threadId, row.number);
+    });
   };
   const act = (action: Action) => {
     if (action === "accept") return void confirmAccept(row);
@@ -66,9 +68,9 @@ export function WorkItemStrip({ row }: { readonly row: WorkRowView }) {
       const tie = row.threads?.findLast((entry) => entry.how === "worked_on");
       return tie ? openThread(tie) : undefined;
     }
-    if (!checkout) return setFirstStart([row.project]);
-    if (action === "start") return setPending({ kind: "item", row });
-    void workOnIt(scopeProjectRef(checkout.environmentId, checkout.id));
+    if (action === "start")
+      return checkout ? setPending({ kind: "item", row }) : setFirstStart([row.project]);
+    void workOnIt();
   };
   return (
     <section
