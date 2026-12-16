@@ -8,7 +8,7 @@ import {
 import { repositoryRemote } from "./moorageRepositories.ts";
 
 /** Where a computer's Project code goes when its "Add project starts in" setting is empty. */
-export const DEFAULT_CODE_FOLDER = "~/code";
+const DEFAULT_CODE_FOLDER = "~/code";
 
 /** The two per-computer settings T3 Code already keeps, as each computer's config sends them. */
 export interface CodeFolderSettings {
