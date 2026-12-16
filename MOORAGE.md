@@ -194,9 +194,11 @@ fork's file.
   the browser that holds the draft remembers the item. The kinds, states
   and moves are rows in its database that the server checks. Numbers are one sequence for items,
   Milestones and Goals; a new one takes the number after the highest, and at least 10000, so
-  items copied from Moorage keep their lower numbers (`nextNumber` in `WorkStore.ts`). Until GitHub is watched, a
-  Story moves to Merged when somebody records that the pull request with its landings merged
-  (`moorage.work.recordMerged`). The capability is `moorageWork`.
+  items copied from Moorage keep their lower numbers (`nextNumber` in `WorkStore.ts`). The server
+  follows every pull request linked to an unfinished item through T3 Code's pull request reads
+  (`WorkPullRequests.ts`); once one merges, its commits and merge commit count as merged
+  (`moorage.work.recordMerged`), and a Story or Bug whose landings are all merged moves to Merged.
+  The capability is `moorageWork`.
 - Agents work with Work Items through tools of our own in T3 Code's MCP server
   (`apps/server/src/moorage/work/agent/`): list, read, file an Epic, Feature, Story or Bug (tied to
   the agent's thread as filed there), update (its parent too), note, record a landing, link a pull

@@ -172,6 +172,7 @@ import * as MoorageLayer from "./moorage/layer.ts";
 import * as ArtifactShareHttp from "./moorage/artifacts/artifactShareHttp.ts";
 import * as MoorageProductsLayer from "./moorage/products/layer.ts";
 import * as MoorageWorkLayer from "./moorage/work/layer.ts";
+import * as MoorageWorkPullRequests from "./moorage/work/WorkPullRequests.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
@@ -802,6 +803,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(layerServerRestart),
   ),
   layerThreadPullRequestWorker,
+  Layer.effectDiscard(MoorageWorkPullRequests.start).pipe(Layer.provide(layerPullRequestService)),
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(

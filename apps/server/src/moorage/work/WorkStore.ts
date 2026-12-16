@@ -84,6 +84,16 @@ export class WorkStore extends Context.Service<
       input: MoorageWorkRecordMergedInput,
       by: Actor,
     ) => Change<{ readonly moved: ReadonlyArray<number> }>;
+    /** Pull requests linked to unfinished items that have not been seen merged. */
+    readonly unmergedPullRequests: Effect.Effect<
+      ReadonlyArray<string>,
+      MoorageWorkUnavailableError
+    >;
+    /** Keeps an unmerged pull request's state as last seen on its forge. */
+    readonly recordPullRequestState: (input: {
+      readonly url: string;
+      readonly state: "open" | "closed";
+    }) => Change<void>;
     readonly addNote: (input: MoorageWorkAddNoteInput, by: Actor) => Change<MoorageWorkNote>;
     readonly setMilestone: (
       input: MoorageWorkSetMilestoneInput,
@@ -1219,6 +1229,42 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  const unmergedPullRequests: WorkStore["Service"]["unmergedPullRequests"] = Effect.gen(
+    function* () {
+      const kinds = yield* taxonomy;
+      const rows = yield* sql<{
+        readonly url: string;
+        readonly kind: string;
+        readonly state: string;
+      }>`
+        SELECT DISTINCT d.url, i.kind, i.state FROM work_development d
+        JOIN work_items i ON i.id = d.item_id
+        WHERE d.kind = 'pull_request' AND (d.state IS NULL OR d.state != 'merged')
+          AND i.archived = 0
+      `;
+      const open = rows.filter((row) => !stateOf(kinds, row.kind, row.state)?.final);
+      return [...new Set(open.map(({ url }) => url))];
+    },
+  ).pipe(Effect.mapError(unavailable("read")), Effect.withSpan("WorkStore.unmergedPullRequests"));
+
+  const recordPullRequestState = Effect.fn("WorkStore.recordPullRequestState")(
+    (input: { readonly url: string; readonly state: "open" | "closed" }) =>
+      Effect.gen(function* () {
+        const [stale] = yield* sql<{ readonly url: string }>`
+          SELECT url FROM work_development
+          WHERE url = ${input.url} AND kind = 'pull_request'
+            AND (state IS NULL OR state NOT IN ('merged', ${input.state}))
+          LIMIT 1
+        `.pipe(Effect.mapError(unavailable("read")));
+        if (stale === undefined) return;
+        yield* committing(sql`
+          UPDATE work_development SET state = ${input.state}
+          WHERE url = ${input.url} AND kind = 'pull_request'
+            AND (state IS NULL OR state != 'merged')
+        `);
+      }),
+  );
+
   const addNote = Effect.fn("WorkStore.addNote")((input: MoorageWorkAddNoteInput, by: Actor) =>
     committing(
       Effect.gen(function* () {
@@ -1667,6 +1713,8 @@ const make = Effect.gen(function* () {
     markDone,
     recordLanding,
     recordMerged,
+    unmergedPullRequests,
+    recordPullRequestState,
     addNote,
     linkPullRequest,
     setMilestone,
