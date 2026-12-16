@@ -28,9 +28,11 @@ vi.mock(import("../state/threads"), async (original) => {
     runtime: null,
   }));
   const emptyShellAtom = EffectAtom.make(null);
+  const threads = await original();
   return {
-    ...(await original()),
+    ...threads,
     environmentThreadShells: {
+      ...threads.environmentThreadShells,
       quietThreadShellAtom: (ref: { readonly threadId: string }) =>
         ref.threadId === "side-chat-1" ? sideChatShellAtom : emptyShellAtom,
     } as never,

@@ -35,7 +35,7 @@ describe("buildCodexAdditionalContext", () => {
       device: false,
       work: true,
     });
-    NodeAssert.match(withWork.moorage_work?.value ?? "", /never decide on an item on your own/);
+    NodeAssert.match(withWork.moorage_work?.value ?? "", /`work_decide`, `work_mark_done`/);
     const without = buildCodexAdditionalContext(runtime, { browser: true, device: false });
     NodeAssert.equal(without.moorage_work, undefined);
   });
