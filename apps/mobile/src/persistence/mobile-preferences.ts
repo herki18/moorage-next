@@ -63,6 +63,7 @@ export const IssueSavedView = Schema.Struct({
 export type IssueSavedView = typeof IssueSavedView.Type;
 const isIssueSavedView = Schema.is(IssueSavedView);
 const isHostPressureDismissal = Schema.is(HostPressureDismissal);
+const isEnvironmentId = Schema.is(EnvironmentId);
 
 const ThreadListFilters = Schema.Struct({
   environmentId: Schema.NullOr(EnvironmentId),
@@ -167,6 +168,8 @@ export interface Preferences {
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];
   readonly dismissedDatabaseStorageNotices?: readonly string[];
+  /** Linked machines the user answered "Not now" to, which this device stops offering. */
+  readonly dismissedLinkedEnvironmentOffers?: ReadonlyArray<EnvironmentId>;
   /** Per host, when the newest T3 Connect device this phone has announced first signed in. */
   readonly connectDevicesSeenThrough?: Readonly<Record<string, number>>;
   readonly hostPressureDismissals?: HostPressureDismissals;
@@ -295,6 +298,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
     dismissedDatabaseStorageNotices?: readonly string[];
+    dismissedLinkedEnvironmentOffers?: ReadonlyArray<EnvironmentId>;
     connectDevicesSeenThrough?: Readonly<Record<string, number>>;
     hostPressureDismissals?: HostPressureDismissals;
     composerEnterBehavior?: ComposerEnterBehavior;
@@ -441,6 +445,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.dismissedDatabaseStorageNotices = parsed.dismissedDatabaseStorageNotices.filter(
       (value): value is string => typeof value === "string",
     );
+  }
+  if (Array.isArray(parsed.dismissedLinkedEnvironmentOffers)) {
+    preferences.dismissedLinkedEnvironmentOffers =
+      parsed.dismissedLinkedEnvironmentOffers.filter(isEnvironmentId);
   }
   if (
     typeof parsed.connectDevicesSeenThrough === "object" &&

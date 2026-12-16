@@ -19,10 +19,12 @@ import type { EnvironmentPresentation } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useAddLinkedEnvironment } from "../../hooks/useAddLinkedEnvironment";
 import { useClientSettings } from "../../hooks/useSettings";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Spinner } from "../ui/spinner";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
 import {
@@ -683,6 +685,38 @@ function LinkList({
   );
 }
 
+/** Pairs through the link first; a machine that needs a code opens the add dialog for it. */
+function AddLinkedEnvironmentButton({
+  viaEnvironmentId,
+  node,
+  onAddEnvironment,
+}: {
+  readonly viaEnvironmentId: EnvironmentId;
+  readonly node: Extract<FleetNode, { kind: "target" }>;
+  readonly onAddEnvironment: (target: AddEnvironmentPrefill) => void;
+}) {
+  const gt = useGT();
+  const addLinked = useAddLinkedEnvironment(viaEnvironmentId, { onManual: onAddEnvironment });
+  const adding = addLinked.isAdding(node.environmentId);
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      disabled={adding}
+      onClick={() =>
+        void addLinked.add({
+          environmentId: node.environmentId,
+          label: node.label,
+          host: node.address,
+        })
+      }
+    >
+      {adding ? <Spinner size="xs" /> : <PlusIcon className="size-3" />}
+      {adding ? gt`Adding…` : gt`Add environment`}
+    </Button>
+  );
+}
+
 function NodeDetails({
   node,
   graph,
@@ -747,26 +781,38 @@ function NodeDetails({
     );
   }
   if (node.kind === "target") {
+    // Only a full-access link can hand this device a pairing, so add it in one step.
+    const pairingVia = incoming.find(
+      (edge) => edge.link.access === "full-access" && edge.health.kind !== "expired",
+    );
     return (
       <div className={SECTION}>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <Heading detail={gt`Known only through a link`}>
             <span dir={textDirection(node.label)}>{node.label}</span>
           </Heading>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() =>
-              onAddEnvironment({
-                environmentId: node.environmentId,
-                label: node.label,
-                host: node.address,
-              })
-            }
-          >
-            <PlusIcon className="size-3" />
-            {gt`Add environment`}
-          </Button>
+          {pairingVia === undefined ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                onAddEnvironment({
+                  environmentId: node.environmentId,
+                  label: node.label,
+                  host: node.address,
+                })
+              }
+            >
+              <PlusIcon className="size-3" />
+              {gt`Add environment`}
+            </Button>
+          ) : (
+            <AddLinkedEnvironmentButton
+              viaEnvironmentId={pairingVia.sourceEnvironmentId}
+              node={node}
+              onAddEnvironment={onAddEnvironment}
+            />
+          )}
         </div>
         {/* A machine known only through its links is its links, so each one is shown in full. */}
         <div className="space-y-4">

@@ -1,6 +1,7 @@
 import { useGT, plural, part } from "gt-react-native";
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import { linkedEnvironmentsToOffer } from "@t3tools/client-runtime/linked-thread";
 import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
 import { useFocusEffect } from "@react-navigation/native";
 import { AuthAccessReadScope, type EnvironmentId } from "@t3tools/contracts";
@@ -9,11 +10,16 @@ import { useCallback, useContext, useState } from "react";
 import { AppState, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { environmentCatalog } from "../../connection/catalog";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { peerLinkEnvironment } from "../../state/peerLinks";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { SettingsSection } from "../settings/components/SettingsSection";
+import { LinkedEnvironmentUnreachable, useAddLinkedMachine } from "./LinkedEnvironmentOffer";
+
+const NOTHING_SET_ASIDE: ReadonlySet<EnvironmentId> = new Set();
 
 export function LinkedEnvironmentsSection(props: {
   readonly environmentId: EnvironmentId;
@@ -60,8 +66,23 @@ export function LinkedEnvironmentsSection(props: {
       };
     }, [hasLinks]),
   );
+  const mayPair = useAtomValue(peerLinkEnvironment.pairClient.permissionAtom(props.environmentId));
+  const saved = useAtomValue(environmentCatalog.catalogValueAtom, (catalog) => catalog.entries);
+  const machine = useAddLinkedMachine();
   if (!supported || links.error || !links.data || links.data.links.length === 0) return null;
   const now = DateTime.makeUnsafe(nowMs);
+  // Asked for here, a machine removed on this device or answered "Not now" is added all the same.
+  const addable = mayPair
+    ? new Set(
+        linkedEnvironmentsToOffer({
+          viaEnvironmentId: props.environmentId,
+          links: links.data.links,
+          saved,
+          removed: NOTHING_SET_ASIDE,
+          dismissed: NOTHING_SET_ASIDE,
+        }).map((link) => link.environmentId),
+      )
+    : NOTHING_SET_ASIDE;
   return (
     <View className="mt-5 gap-3">
       <SettingsSection title={gt`Linked from ${{ environment: props.environmentLabel }}`}>
@@ -96,6 +117,34 @@ export function LinkedEnvironmentsSection(props: {
               >
                 {status}
               </Text>
+              {machine.added?.environmentId === link.environmentId ? (
+                <Text accessibilityLiveRegion="polite" className="text-xs text-foreground-muted">
+                  {gt`Added to this device`}
+                </Text>
+              ) : addable.has(link.environmentId) ? (
+                <View className="mt-2 gap-2">
+                  {machine.state.phase === "unreachable" &&
+                  machine.state.environmentId === link.environmentId ? (
+                    <LinkedEnvironmentUnreachable label={machine.state.label} />
+                  ) : null}
+                  <Button
+                    size="compact"
+                    label={gt`Add to this device`}
+                    loading={
+                      machine.state.phase === "connecting" &&
+                      machine.state.environmentId === link.environmentId
+                    }
+                    disabled={machine.state.phase === "connecting"}
+                    onPress={() =>
+                      void machine.add({
+                        viaEnvironmentId: props.environmentId,
+                        environmentId: link.environmentId,
+                        label: link.label,
+                      })
+                    }
+                  />
+                </View>
+              ) : null}
             </View>
           );
         })}

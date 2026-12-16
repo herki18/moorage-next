@@ -124,6 +124,11 @@ export class EnvironmentRegistry extends Context.Service<
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
     /** Counts sign-out cleanups, each of which ends the T3 Connect listings before it. */
     readonly relayGeneration: Effect.Effect<number>;
+    /** Environments the user removed on this device, which nothing re-adds unasked. */
+    readonly removedEnvironmentIds: Effect.Effect<
+      ReadonlyArray<EnvironmentId>,
+      Persistence.ConnectionPersistenceError
+    >;
     /**
      * Fails when the route would add a new address to a saved user environment. Pairing that does
      * not target an environment checks this, because the server reports its own environment id.
@@ -1416,6 +1421,7 @@ export const make = Effect.gen(function* () {
     start,
     register,
     relayGeneration: Ref.get(relayGeneration),
+    removedEnvironmentIds: storage.listRemoved,
     assertKnownAddress,
     reconcilePlatform,
     remove,

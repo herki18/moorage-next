@@ -132,6 +132,7 @@ import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
+import { LinkedEnvironmentOfferCard } from "../connection/LinkedEnvironmentOffer";
 import {
   useThreadListSelection,
   type BulkThreadListHandlers,
@@ -966,6 +967,9 @@ export function HomeScreen(props: HomeScreenProps) {
                   <AppActivityIndicator colorClassName="accent-icon-muted" />
                 </View>
               ) : null}
+              <View className="mt-6">
+                <LinkedEnvironmentOfferCard />
+              </View>
             </View>
           </View>
         </ScreenContent>
@@ -1006,6 +1010,7 @@ export function HomeScreen(props: HomeScreenProps) {
           }
         />
       ) : null}
+      <LinkedEnvironmentOfferCard />
     </>
   );
 
@@ -1056,6 +1061,9 @@ export function HomeScreen(props: HomeScreenProps) {
             className="flex-1 items-center justify-center px-4"
             style={{ paddingBottom: insets.bottom }}
           >
+            <View className="self-stretch">
+              <LinkedEnvironmentOfferCard />
+            </View>
             {listEmpty}
           </View>
         </ScreenContent>

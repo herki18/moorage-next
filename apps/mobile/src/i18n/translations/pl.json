@@ -717,6 +717,15 @@
   "55ea72d3bd6f2b84": ["Wymuszone zatrzymanie kończy procesy ", ["name"], " i jego turę."],
   "59e5d2811cc6d5c8": "Wymuś zatrzymanie",
   "88f29e56d5447e8d": "Zatrzymywanie...",
+  "4479e81d80ec67ad": [["machine"], " dodano do tego urządzenia"],
+  "a4e0029499284268": [
+    ["machine"],
+    " jest połączona z ",
+    ["server"],
+    ". Dodać ją do tego urządzenia?"
+  ],
+  "56162ea0e4522fc5": ["Żaden adres ", ["machine"], " nie odpowiada z tego urządzenia"],
+  "82d6a3f05a01929a": "Może potrzebować adresu HTTPS lub Tailscale osiągalnego z tego urządzenia. Dołącz do sieci, w której się znajduje, albo nadaj jej taki adres i spróbuj ponownie.",
   "40bad16ca15b4cb8": "Usunąć oczekujące zadanie?",
   "e79a1499ca2576eb": [
     "“",
@@ -12204,6 +12213,7 @@
   "b550d04490078bda": "Agenci tutaj będą mogli wtedy uruchamiać, wysyłać wiadomości i czekać na wątki na każdej maszynie, którą wybierzesz. Każdy pojawia się w Autoryzowanych klientach w Udostępnianiu i dostępie tej maszyny, gdzie można go cofnąć.",
   "c2553b323479499a": "Ta aplikacja nie zna innych maszyn. Najpierw dodaj je w Środowiskach.",
   "03860d65c4052ab5": "Sprawdzanie, jakie maszyny są już połączone…",
+  "455659b1c1f6f5d1": "Może potrzebować adresu HTTPS lub Tailscale osiągalnego z tego urządzenia. Dołącz do sieci, w której się znajduje, albo nadaj jej taki adres i spróbuj ponownie.",
   "78258a630e2c20fe": ["Połączono z ", ["environment"]],
   "795a90347cecb382": "Wygasło. Połącz ją ponownie nowym kodem parowania.",
   "5b60debdda719afc": "Nie odpowiada w tej chwili.",
@@ -12218,6 +12228,8 @@
     ]
   ],
   "b76bd86598f18228": "Osiągalna",
+  "e438283e1118eaaa": "Dodano do tego urządzenia",
+  "dffc88b35fbd7235": "Dodaj do tego urządzenia",
   "4c6b2d924da2c94d": "Nie połączono jeszcze żadnych środowisk.",
   "28494052dfb4647a": [
     "Dotknij ",

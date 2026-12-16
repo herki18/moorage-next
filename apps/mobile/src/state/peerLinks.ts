@@ -4,11 +4,15 @@ import {
   linkedEnvironmentNames,
   offersLinkedEnvironments,
 } from "@t3tools/client-runtime/link-request";
+import { linkedEnvironmentsToOffer } from "@t3tools/client-runtime/linked-thread";
 import { createPeerLinkEnvironmentAtoms } from "@t3tools/client-runtime/state/peerLinks";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AuthAccessReadScope, type EnvironmentId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { AppState } from "react-native";
 import { useContext, useEffect, useEffectEvent, useMemo } from "react";
 
+import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironments } from "./environments";
 import {
@@ -16,7 +20,9 @@ import {
   environmentIdentitiesAtom,
   environmentPresentations,
 } from "./presentation";
+import { mobilePreferencesAtom } from "./preferences";
 import { relayEnvironmentDiscovery } from "./relay";
+import { environmentSession, sessionHasScope } from "./session";
 import { useEnvironmentQuery } from "./query";
 import { useAtomCommand } from "./use-atom-command";
 
@@ -119,4 +125,100 @@ export function useLinkableMachines(environmentId: EnvironmentId, enabled: boole
     links: links.data?.links ?? [],
     connect: discovery.environments,
   });
+}
+
+/**
+ * Connected environments whose links this app may list and ask a client pairing over. There is no
+ * primary environment on mobile, so every one of them can offer the machines it links to.
+ */
+const pairingEnvironmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> => {
+  const next = get(connectedEnvironmentIdsAtom).filter(
+    (environmentId) =>
+      get(offersLinkedEnvironmentsAtom(environmentId)) &&
+      get(peerLinkEnvironment.pairClient.permissionAtom(environmentId)) &&
+      sessionHasScope(get(environmentSession.sessionStateAtom(environmentId)), AuthAccessReadScope),
+  );
+  const previous = Option.getOrNull(get.self<ReadonlyArray<EnvironmentId>>());
+  return previous !== null &&
+    previous.length === next.length &&
+    next.every((id, index) => id === previous[index])
+    ? previous
+    : next;
+}).pipe(Atom.withLabel("mobile-peer-links:pairing-environments"));
+
+/** A full-access linked machine this device has not added, with the environment that links to it. */
+export interface LinkedEnvironmentOffer {
+  readonly viaEnvironmentId: EnvironmentId;
+  readonly viaLabel: string;
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}
+
+const NO_OFFERS: ReadonlyArray<LinkedEnvironmentOffer> = [];
+
+/**
+ * The machines to offer unasked, each once however many environments link to it. Those removed
+ * on this device or answered "Not now" are left out; Settings still adds them on request.
+ */
+const linkedEnvironmentOffersAtom = Atom.make((get): ReadonlyArray<LinkedEnvironmentOffer> => {
+  const preferences = get(mobilePreferencesAtom);
+  const catalog = get(environmentCatalog.catalogValueAtom);
+  // Until both load it is unknown what is saved or set aside, so nothing flashes in.
+  if (!AsyncResult.isSuccess(preferences) || !catalog.isReady) return NO_OFFERS;
+  const dismissed = new Set(preferences.value.dismissedLinkedEnvironmentOffers ?? []);
+  const removed = get(environmentCatalog.removedEnvironmentIdsValueAtom);
+  const offers = new Map<EnvironmentId, LinkedEnvironmentOffer>();
+  for (const viaEnvironmentId of get(pairingEnvironmentIdsAtom)) {
+    const listed = get(peerLinkEnvironment.list({ environmentId: viaEnvironmentId, input: {} }));
+    const links = AsyncResult.getOrElse(listed, () => null)?.links ?? [];
+    const viaLabel = catalog.entries.get(viaEnvironmentId)?.target.label ?? "";
+    for (const link of linkedEnvironmentsToOffer({
+      viaEnvironmentId,
+      links,
+      saved: catalog.entries,
+      removed,
+      dismissed,
+    })) {
+      if (offers.has(link.environmentId)) continue;
+      offers.set(link.environmentId, {
+        viaEnvironmentId,
+        viaLabel,
+        environmentId: link.environmentId,
+        label: link.label,
+      });
+    }
+  }
+  const next = [...offers.values()];
+  const previous = Option.getOrNull(get.self<ReadonlyArray<LinkedEnvironmentOffer>>());
+  return previous !== null &&
+    previous.length === next.length &&
+    next.every(
+      (offer, index) =>
+        offer.environmentId === previous[index]?.environmentId &&
+        offer.viaEnvironmentId === previous[index]?.viaEnvironmentId &&
+        offer.label === previous[index]?.label &&
+        offer.viaLabel === previous[index]?.viaLabel,
+    )
+    ? previous
+    : next;
+}).pipe(Atom.withLabel("mobile-peer-links:offers"));
+
+/**
+ * Linked machines to offer this device. Listing links asks every linked machine whether it
+ * answers, so they are read when a reader mounts and when the app comes back, never on a timer.
+ */
+export function useLinkedEnvironmentOffers(): ReadonlyArray<LinkedEnvironmentOffer> {
+  const registry = useContext(RegistryContext);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links change on the servers, which push nothing, so coming back to the app asks again
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      for (const environmentId of registry.get(pairingEnvironmentIdsAtom)) {
+        const atom = peerLinkEnvironment.list({ environmentId, input: {} });
+        if (!registry.get(atom).waiting) registry.refresh(atom);
+      }
+    });
+    return () => subscription.remove();
+  }, [registry]);
+  return useAtomValue(linkedEnvironmentOffersAtom);
 }

@@ -422,7 +422,7 @@ export function LinkedThreadView(props: {
   }, []);
   const connect = async () => {
     const outcome = await connection.connect();
-    if (outcome.type === "unreachable" || !shown.current) return;
+    if (outcome === null || outcome.type === "unreachable" || !shown.current) return;
     // The read-only view gives way either way: the thread opens where the app is now connected,
     // or the add-environment screen takes its place. In the inspector the thread replaces it there.
     if (outcome.type === "connected") {

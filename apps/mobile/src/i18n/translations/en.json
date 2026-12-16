@@ -638,6 +638,10 @@
   "55ea72d3bd6f2b84": ["Force stop kills ", ["name"], "'s processes and ends its turn."],
   "59e5d2811cc6d5c8": "Force stop",
   "88f29e56d5447e8d": "Stopping...",
+  "4479e81d80ec67ad": [["machine"], " is added to this device"],
+  "a4e0029499284268": [["machine"], " is linked to ", ["server"], ". Add it to this device?"],
+  "56162ea0e4522fc5": ["None of ", ["machine"], "'s addresses answer from this device"],
+  "82d6a3f05a01929a": "It may need an HTTPS or Tailscale address this device can reach. Join a network it is on, or give it such an address, and try again.",
   "40bad16ca15b4cb8": "Delete pending task?",
   "e79a1499ca2576eb": [
     "“",
@@ -11024,6 +11028,7 @@
   "b550d04490078bda": "Agents here can then launch, message and wait on threads on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.",
   "c2553b323479499a": "This app knows no other machines. Add them under Environments first.",
   "03860d65c4052ab5": "Checking which machines are already linked…",
+  "455659b1c1f6f5d1": "It may need an HTTPS or Tailscale address this device can reach. Join a network it is on, or give it such an address, and try again.",
   "78258a630e2c20fe": ["Linked from ", ["environment"]],
   "795a90347cecb382": "Expired. Link it again with a new pairing code.",
   "5b60debdda719afc": "Not answering right now.",
@@ -11038,6 +11043,8 @@
     ]
   ],
   "b76bd86598f18228": "Reachable",
+  "e438283e1118eaaa": "Added to this device",
+  "dffc88b35fbd7235": "Add to this device",
   "4c6b2d924da2c94d": "No environments connected yet.",
   "28494052dfb4647a": [
     "Tap ",
