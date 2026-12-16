@@ -7465,6 +7465,16 @@
       }
     ]
   ],
+  "2bbf0ffa4ce88acf": "Parcourir les fils",
+  "4349900deeb39842": ["Fils sur ", ["label"]],
+  "de85b8a55a41fe12": "Lus via un serveur lié. Les fils s’ouvrent en lecture seule.",
+  "e45f7c447601c1e2": ["Lus via ", ["via"], ". Les fils s’ouvrent en lecture seule."],
+  "561d4f01152c6d24": "Impossible de charger les fils",
+  "5576fbfe6ee82d77": "Chargement des fils…",
+  "e03f6d8ddab002b4": ["Aucun fil sur ", ["label"]],
+  "e861694300ebc173": "En cours",
+  "9af70e93c8cb5f28": ["Affichage des ", ["count"], " fils les plus récents."],
+  "b478bc9b1b038976": "Actualiser",
   "2a4f4579de5fe8cc": [
     "Cet environnement est géré par ",
     {

@@ -7284,6 +7284,16 @@
       }
     ]
   ],
+  "2bbf0ffa4ce88acf": "Browse threads",
+  "4349900deeb39842": ["Threads on ", ["label"]],
+  "de85b8a55a41fe12": "Read through a linked server. Threads open read-only.",
+  "e45f7c447601c1e2": ["Read through ", ["via"], ". Threads open read-only."],
+  "561d4f01152c6d24": "Could not load threads",
+  "5576fbfe6ee82d77": "Loading threads…",
+  "e03f6d8ddab002b4": ["No threads on ", ["label"]],
+  "e861694300ebc173": "Working",
+  "9af70e93c8cb5f28": ["Showing the newest ", ["count"], " threads."],
+  "b478bc9b1b038976": "Refresh",
   "2a4f4579de5fe8cc": [
     "This environment is managed by ",
     {

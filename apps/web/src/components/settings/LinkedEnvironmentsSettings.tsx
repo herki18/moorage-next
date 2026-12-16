@@ -51,6 +51,7 @@ import {
 import { useAtomCommand } from "~/state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
+import { BrowseLinkedThreadsButton, useCanBrowseLinkedThreads } from "../LinkedThreadsDialog";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import {
@@ -205,6 +206,7 @@ function LinkedEnvironmentRow({
     canPair && !savedHere && link.access === "full-access" && health.kind !== "expired";
   const adding = addLinked.isAdding(link.environmentId);
   const status = peerLinkStatusText(health, gt);
+  const canBrowse = useCanBrowseLinkedThreads(environmentId) && health.kind !== "expired";
   return (
     <div className={ITEM_ROW_CLASSNAME}>
       <div className={ITEM_ROW_INNER_CLASSNAME}>
@@ -232,8 +234,15 @@ function LinkedEnvironmentRow({
           </p>
           <p className="truncate text-xs text-muted-foreground/80">{link.urls.join(", ")}</p>
         </div>
-        {canAdd || canUnlink ? (
+        {canBrowse || canAdd || canUnlink ? (
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
+            {canBrowse ? (
+              <BrowseLinkedThreadsButton
+                viaEnvironmentId={environmentId}
+                environmentId={link.environmentId}
+                label={link.label}
+              />
+            ) : null}
             {canAdd ? (
               <Button
                 size="xs"

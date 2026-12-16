@@ -11,6 +11,7 @@ import { useAddLinkedEnvironment, type LinkedEnvironmentToAdd } from "../../stat
 import { useLinkedEnvironmentOffers } from "../../state/peerLinks";
 import { saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { LinkedEnvironmentThreadsButton } from "./LinkedEnvironmentThreadsSheet";
 
 /**
  * Adds a linked machine and follows up on the outcome: a machine that needs a code of the user's
@@ -36,8 +37,14 @@ export function useAddLinkedMachine() {
   return { state, added, clearAdded: () => setAdded(null), add: addMachine };
 }
 
-/** Why a linked machine could not be added from here, in place of a silent failure. */
-export function LinkedEnvironmentUnreachable(props: { readonly label: string }) {
+/**
+ * Why a linked machine could not be added from here, in place of a silent failure. With `machine`,
+ * it offers reading the machine's threads through the environment that links to it instead.
+ */
+export function LinkedEnvironmentUnreachable(props: {
+  readonly label: string;
+  readonly machine?: LinkedEnvironmentToAdd;
+}) {
   const gt = useGT();
   return (
     <View
@@ -53,6 +60,11 @@ export function LinkedEnvironmentUnreachable(props: { readonly label: string }) 
           or give it such an address, and try again.
         </T>
       </Text>
+      {props.machine === undefined ? null : (
+        <View className="mt-1 self-start">
+          <LinkedEnvironmentThreadsButton machine={props.machine} />
+        </View>
+      )}
     </View>
   );
 }
@@ -100,7 +112,9 @@ export function LinkedEnvironmentOfferCard() {
       <Text className="text-sm font-t3-bold text-foreground">
         {gt`${{ machine: offer.label }} is linked to ${{ server: offer.viaLabel }}. Add it to this device?`}
       </Text>
-      {unreachable === null ? null : <LinkedEnvironmentUnreachable label={unreachable.label} />}
+      {unreachable === null ? null : (
+        <LinkedEnvironmentUnreachable label={unreachable.label} machine={offer} />
+      )}
       <View className="flex-row gap-2">
         <Button
           size="compact"

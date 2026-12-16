@@ -259,6 +259,12 @@ export type DetailRoutes = AddProjectRoutes & {
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadArrangement: undefined;
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
+  /** A linked environment's threads, listed through `viaEnvironmentId`'s link. */
+  LinkedEnvironmentThreads: {
+    readonly viaEnvironmentId: EnvironmentId;
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  };
   /** A linked environment's thread, read-only through `viaEnvironmentId`'s link. */
   LinkedThread: {
     readonly viaEnvironmentId: EnvironmentId;

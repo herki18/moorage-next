@@ -7485,6 +7485,16 @@
       }
     ]
   ],
+  "2bbf0ffa4ce88acf": "Threads durchsehen",
+  "4349900deeb39842": ["Threads auf ", ["label"]],
+  "de85b8a55a41fe12": "Über einen verknüpften Server gelesen. Threads öffnen schreibgeschützt.",
+  "e45f7c447601c1e2": ["Über ", ["via"], " gelesen. Threads öffnen schreibgeschützt."],
+  "561d4f01152c6d24": "Threads konnten nicht geladen werden",
+  "5576fbfe6ee82d77": "Threads werden geladen…",
+  "e03f6d8ddab002b4": ["Keine Threads auf ", ["label"]],
+  "e861694300ebc173": "Arbeitet",
+  "9af70e93c8cb5f28": ["Die neuesten ", ["count"], " Threads werden angezeigt."],
+  "b478bc9b1b038976": "Aktualisieren",
   "2a4f4579de5fe8cc": [
     "Diese Umgebung wird von ",
     {

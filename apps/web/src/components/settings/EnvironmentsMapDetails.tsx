@@ -43,6 +43,7 @@ import {
   linkTroubleRank,
 } from "./environmentsMap.logic";
 import { peerLinkStatusText, useForgetPeerLink } from "./LinkedEnvironmentsSettings";
+import { BrowseLinkedThreadsButton, useCanBrowseLinkedThreads } from "../LinkedThreadsDialog";
 import { savedBackendStatus } from "./SavedEnvironmentRows";
 
 type GT = ReturnType<typeof useGT>;
@@ -904,6 +905,8 @@ function LinkDetails({
     peerLinkEnvironment.unlink.permissionAtom(edge.sourceEnvironmentId),
   );
   const { busy, forget } = useForgetPeerLink(edge.sourceEnvironmentId, link);
+  const canBrowse =
+    useCanBrowseLinkedThreads(edge.sourceEnvironmentId) && health.kind !== "expired";
   const access = accessConfig[link.access];
   const when = (value: DateTime.Utc) =>
     formatAccessTimestamp(DateTime.formatIso(value), timestampFormat);
@@ -935,6 +938,13 @@ function LinkDetails({
           </button>
         </h3>
         <div className="flex items-center gap-2">
+          {canBrowse ? (
+            <BrowseLinkedThreadsButton
+              viaEnvironmentId={edge.sourceEnvironmentId}
+              environmentId={link.environmentId}
+              label={targetLabel}
+            />
+          ) : null}
           {onLinkBack ? (
             <Button size="xs" variant="outline" onClick={onLinkBack}>
               {gt({ context: "button: also link the second machine to the first one" })`Link back…`}

@@ -152,6 +152,12 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
       tag: WS_METHODS.peerLinksThreadItem,
       idleTtlMs: 0,
     }),
+    /** A linked environment's active threads, read through this one. Read on demand, never polled. */
+    threads: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:peer-links:threads",
+      tag: WS_METHODS.peerLinksThreads,
+      staleTimeMs: 15_000,
+    }),
     /** Asks for a one-time pairing with a linked environment. Its answer is a credential: never cached. */
     pairClient: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:pair-client",
