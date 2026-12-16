@@ -81,7 +81,9 @@ const make = Effect.gen(function* () {
     repositoryKey: Effect.fn("ArtifactOrigin.repositoryKey")(function* (id) {
       const row = yield* project(id);
       if (Option.isNone(row)) return null;
-      const identity = yield* repositories.resolve(row.value.workspaceRoot);
+      const identity = yield* repositories
+        .resolve(row.value.workspaceRoot)
+        .pipe(Effect.orElseSucceed(() => null));
       // As the app groups folders: a fork's folder belongs to the fork, not to its original.
       return identity === null ? null : repositoryGroupingKeyOf(identity).toLowerCase();
     }),
