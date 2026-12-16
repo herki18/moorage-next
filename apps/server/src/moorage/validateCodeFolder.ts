@@ -47,8 +47,8 @@ export const validateCodeFolder = Effect.fn("Moorage.validateCodeFolder")(functi
   if (info.type !== "Directory") return yield* refuse("code-folder-not-folder");
 
   // An access check reads only the read-only attribute on Windows; making something is the test.
-  yield* fs.makeTempDirectory({ directory: expanded, prefix: ".moorage-write-check-" }).pipe(
-    Effect.flatMap((probe) => fs.remove(probe, { recursive: true }).pipe(Effect.ignore)),
+  yield* fs.makeTempDirectoryScoped({ directory: expanded, prefix: ".moorage-write-check-" }).pipe(
+    Effect.scoped,
     Effect.mapError((cause) => refuse("code-folder-not-writable", cause)),
   );
 });

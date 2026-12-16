@@ -101,7 +101,8 @@ export function CodeFolderSettingsSection(props: {
         label={gt`Clone into host folders`}
         subtitle={hostFoldersSubtitle}
         value={codeFolder ? codeFolder.hostFolders : props.ghqCloneLayout}
-        disabled={props.hostFoldersDisabled}
+        // With mixed folders a default computer would ignore the switch, so it waits for one folder.
+        disabled={props.hostFoldersDisabled || codeFolder === null}
         onValueChange={(value) =>
           props.onChange(
             codeFolder

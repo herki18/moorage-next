@@ -109,12 +109,19 @@ const make = Effect.gen(function* () {
         observeCompletion: { onOutputLine: input.onOutputLine },
       });
       if (run.status !== "started") return null;
-      const close = terminals.close({ threadId, terminalId: run.terminalId }).pipe(Effect.ignore);
-      if (!run.completion) {
-        yield* close;
+      const closeTerminal = terminals
+        .close({ threadId, terminalId: run.terminalId })
+        .pipe(Effect.ignore);
+      const completion = run.completion;
+      if (!completion) {
+        yield* closeTerminal;
         return null;
       }
-      return { command: script.command, completion: run.completion, close };
+      // Awaiting completion after the close drops its terminal listener even when it never ran.
+      const close = closeTerminal.pipe(
+        Effect.andThen(completion.pipe(Effect.timeoutOption("1 second"), Effect.ignore)),
+      );
+      return { command: script.command, completion, close };
     },
   );
 

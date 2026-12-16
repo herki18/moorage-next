@@ -20,7 +20,7 @@ import { FolderIcon } from "lucide-react";
 import { useState } from "react";
 
 import { EnvironmentRow, EnvironmentTransportLabel } from "~/components/settings/EnvironmentRow";
-import { SettingResetButton } from "~/components/settings/settingsLayout";
+import { SettingResetButton, useSettingsSearchTarget } from "~/components/settings/settingsLayout";
 import { useSearchableSetting } from "~/components/settings/settingsSearch";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -32,6 +32,11 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 import { CodeFolderPickerDialog } from "./CodeFolderPickerDialog";
 
+/** The map shows a computer's code folder only once it is opened, so search lands on the map. */
+export function codeFolderSearchInMap(mapTargetId: string): Readonly<Record<string, string>> {
+  return { "add-project-starts-in": mapTargetId, "ghq-clone-layout": mapTargetId };
+}
+
 export function CodeFolderRow({
   environment,
   searchTarget = false,
@@ -42,8 +47,10 @@ export function CodeFolderRow({
 }) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
-  const anchor = (id: "add-project-starts-in" | "ghq-clone-layout") =>
-    searchTarget ? { id: searchableSetting(id).id, tabIndex: -1 } : {};
+  const folderTargetId = searchTarget ? searchableSetting("add-project-starts-in").id : undefined;
+  const hostFoldersTargetId = searchTarget ? searchableSetting("ghq-clone-layout").id : undefined;
+  const folderTargetRef = useSettingsSearchTarget<HTMLDivElement>(folderTargetId);
+  const hostFoldersTargetRef = useSettingsSearchTarget<HTMLDivElement>(hostFoldersTargetId);
   const m = useMessages();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -92,7 +99,9 @@ export function CodeFolderRow({
 
   return (
     <div
-      {...anchor("add-project-starts-in")}
+      id={folderTargetId}
+      ref={folderTargetRef}
+      tabIndex={folderTargetId ? -1 : undefined}
       className="border-t border-border/40 bg-muted/15 px-3 py-2.5 text-xs sm:px-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -135,7 +144,12 @@ export function CodeFolderRow({
         </div>
       </div>
 
-      <div {...anchor("ghq-clone-layout")} className="mt-2 flex items-center justify-between gap-3">
+      <div
+        id={hostFoldersTargetId}
+        ref={hostFoldersTargetRef}
+        tabIndex={hostFoldersTargetId ? -1 : undefined}
+        className="mt-2 flex items-center justify-between gap-3"
+      >
         <div className="min-w-0">
           <span className="font-medium text-foreground">
             <T>Host folders</T>

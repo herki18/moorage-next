@@ -8,8 +8,11 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
   resolveEnvironmentMachineKind,
   type CheckoutFailure,
+  type EnvironmentId,
   type ProjectCloneSnapshot,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
@@ -55,6 +58,7 @@ import {
 import { projectEnvironment } from "~/state/projects";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { readEnvironmentScope } from "~/state/session";
 import { STATUS_LOOK } from "../shared/look";
 import { CrumbIcon } from "./Crumbs";
 import type { ProjectEntry } from "./data";
@@ -333,7 +337,10 @@ export function FirstStartDialog({
         remoteUrl: repositoryRemote(project.repository),
         destinationPath,
         ...(project.branch.trim() ? { branch: project.branch.trim() } : {}),
-        setup: project.setup.trim() ? { command: project.setup.trim() } : {},
+        // Setup runs commands; a session without that right still gets the code.
+        ...(mayRunCommands(computer.environmentId)
+          ? { setup: project.setup.trim() ? { command: project.setup.trim() } : {} }
+          : {}),
       },
     });
     if (result._tag === "Failure") {
@@ -610,5 +617,13 @@ export function FirstStartDialog({
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** Mirrors the server's `projectCommandsForScopes`. */
+function mayRunCommands(environmentId: EnvironmentId): boolean {
+  return (
+    readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+    readEnvironmentScope(environmentId, AuthTerminalOperateScope)
   );
 }
