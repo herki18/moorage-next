@@ -9280,7 +9280,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesty", "mr": "merge requesty", "other": "pull requesty" }
+            {
+              "cr": "change requesty",
+              "mr": "merge requesty",
+              "other": "pull requesty"
+            }
           ]
         ],
         "many": [
@@ -9289,7 +9293,11 @@
           [
             "term",
             "select",
-            { "cr": "change requestów", "mr": "merge requestów", "other": "pull requestów" }
+            {
+              "cr": "change requestów",
+              "mr": "merge requestów",
+              "other": "pull requestów"
+            }
           ]
         ],
         "one": [
@@ -9298,7 +9306,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -9307,7 +9319,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesta", "mr": "merge requesta", "other": "pull requesta" }
+            {
+              "cr": "change requesta",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
           ]
         ]
       }
@@ -14738,7 +14754,17 @@
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
   "3e42814d5a07cf27": "Podlinkuj",
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " chce scalić do ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chce scalić do ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
   "0132728080519974": [
     "Nie udało się skopiować linku do ",
@@ -16583,7 +16609,14 @@
   "90084d8fffa782d8": "Powiązane przez Ciebie",
   "d7ed527e069220cf": "Utworzone z tego wątku",
   "8f6d43742110dd63": "Powiązane przez agenta",
-  "a3d03da7c8b9912e": ["powiązano", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "powiązano",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Znalezione w stacku",
   "edd5611a96a67013": "Odrzucone",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
@@ -17359,7 +17392,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -20697,10 +20735,6 @@
   "d0f59e3bd18a620a": "Kiedy kompaktować bezczynny wątek Claude o ponad 200 000 tokenów: po Twoim powrocie, tuż przed wygaśnięciem jego cache promptów albo nigdy. Każdy dostawca Claude może to nadpisać.",
   "c4187917b1a58a7f": "Zresetuj kompaktowanie bezczynnych wątków do domyślnych",
   "e4ca6af30278cfd4": "Nowe projekty",
-  "684552d8719c3a60": "Zostaw puste, aby użyć \"~/\" przy otwarciu okna dodawania projektu.",
-  "45d2bd7dfbb9f73a": "Zresetuj katalog bazowy dodawania projektów do domyślnego",
-  "54eb3ed5fa2972b7": "Klony trafiają do github.com/owner/repo pod powyższym folderem, jak w ghq.",
-  "87925bc70e6eb4fb": "Zresetuj klonowanie do folderów hosta do domyślnego",
   "487cb8e319034ca3": "Uśpij",
   "537b13fd9a0e132a": "Automatycznie wznawiaj wątki po zresetowaniu ich limitów użycia. Automatyczne wznawianie możesz anulować w każdym wątku.",
   "a2311e0445c5d648": "Usypiaj wątki do zresetowania ich limitów użycia. Włącz automatyczne wznawianie, aby kontynuować agenta po resecie.",
@@ -22800,9 +22834,9 @@
   "8eebb69fcd317398": "git submoduł init rekurencyjny najwyższy poziom brak worktree t3.json",
   "1e665270ce85b8a5": "Zaczynaj od zdalnego",
   "67470327cb21eb7f": "nowe worktree start zdalne origin najnowsze pobrane gałąź lokalna",
-  "00c6864b8b2efc98": "Nowe projekty zaczynają się w",
-  "c7b97f0636ba5228": "katalog bazowy folder przeglądarka ścieżka katalog domowy",
-  "3328b44c964ef58d": "ghq klon cel host właściciel repozytorium root układ",
+  "f1cb2632f5b05a1d": "Folder kodu",
+  "c3f24b7c93840940": "dodaj projekt zaczyna się w katalog bazowy folder przeglądarka ścieżka domowy dysk",
+  "3f3be3854bab8f24": "ghq klonowanie miejsce docelowe host właściciel repozytorium układ folder kodu",
   "346ee1f3b271675a": "pytaj przed wątkiem przypięta sekcja",
   "0c4d2d7a98d21e38": "pytaj przed wątkiem drugie kliknięcie akcja w wierszu",
   "897996e9c77ad677": "pytaj przed wątkiem historia czatu",
@@ -24507,6 +24541,30 @@
   "eeb1387135b7fac1": "Przekroczono limit czasu oczekiwania na uwierzytelnioną sesję po bootstrapie.",
   "aee0d3fc14ca731a": "Podaj token parowania, aby kontynuować.",
   "819c3ca502415a0b": "Lokalne środowisko jest wyłączone.",
+  "8e90d325ec10fb83": "Ustaw folder kodu i układ folderów hosta dla każdego komputera w sekcji Środowiska.",
+  "a62c37cdf1e6f949": "Nie udało się zapisać folderu kodu.",
+  "2f00d2719ee834b2": ["Klony trafiają do ", ["path"]],
+  "425d095c1f8a0eff": ["Dyski i lokalizacje na ", ["environment"]],
+  "70aa08bdd6b1506e": [["label"], " (", ["path"], ")"],
+  "9b244e57084106da": [
+    "Folder kodu na ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "55c71390801e3e39": "Wybierz dysk lub folder, do którego klonowane są repozytoria projektów na tym komputerze, albo wpisz ścieżkę.",
+  "79a3bca5db39b363": "To połączenie nie może przeglądać folderów. Wpisz lub wklej ścieżkę bezwzględną.",
+  "12b8daff87b95c49": "Brak podfolderów.",
+  "5acaf61225717fe3": "Użyj domyślnego",
+  "2b000aef0fd2e53b": ["Przywróć domyślny folder kodu dla ", ["environment"]],
+  "d8697ffed0c54ac1": ["Klonuj do folderów ", ["pattern"], "."],
+  "afd4d59bebce598e": ["Klonuj do folderów hosta dla ", ["environment"]],
+  "081f21abdf2515bb": "Folder kodu",
+  "affaa9baf4210546": "Domyślne",
+  "eae58180a746ce5a": "Wybierz…",
+  "f4e796b7e74999a7": "Foldery hosta",
+  "c32bc5eb02a741c9": "Połącz się, aby zmienić folder kodu tego komputera.",
   "8775d105ff1a92f2": "Epiki",
   "f21f0d856c6d8ad3": "Funkcje",
   "d2fad6e405349acf": "Historie",
@@ -25415,8 +25473,21 @@
   "a0a40e4f3b7652dd": [["label"], ": wpisy"],
   "6bfbb7478e35f0f6": "słownik",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" przez ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " przez ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
   "215ec8bfe5df602c": "Nadal trwa wstawianie instrukcji umiejętności do tej wiadomości.",

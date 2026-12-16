@@ -2821,6 +2821,7 @@
   "113b1ebbf6d4e2c6": "Jours avant la clôture automatique",
   "9a835a956650e76e": "Nommage des branches de worktree",
   "bb45f1f3e73b1a88": "Mixte",
+  "6b8f9581df573a53": "Enregistrer le dossier",
   "17e45d6cdbbb63c0": [
     "Utilisez ",
     ["short"],
@@ -2844,6 +2845,23 @@
   "1a4a8e845b1c3a17": "Sélectionnez un projet qui a un checkout dans un environnement connecté.",
   "fcfd9931dae568c4": "Connectez un environnement pour modifier ses paramètres.",
   "7baeba88b961ec4c": "Paramètre propre à l’environnement. Sélectionnez Tous les projets pour le modifier.",
+  "a6df6654a708c4d9": [
+    "Utilise le dossier par défaut (",
+    ["folder"],
+    ") avec les dossiers par hôte activés. Laissez vide pour utiliser la valeur par défaut."
+  ],
+  "26b376c17f66beda": [
+    "Emplacement où les dépôts de projet sont clonés sur cet ordinateur. Laissez vide pour utiliser la valeur par défaut (",
+    ["folder"],
+    ")."
+  ],
+  "ea8cf48dca6bfbcf": [
+    "Les clones vont dans ",
+    ["path"],
+    " sous le dossier de code, comme ",
+    ["tool"],
+    "."
+  ],
   "5f4e3704eb9ccb53": [
     "Cette connexion peut afficher les paramètres de ",
     ["environment"],
@@ -2883,14 +2901,9 @@
   "5dd232f61ab522d2": "Pull automatique",
   "6c4bb78722352f63": "Maintient la branche par défaut à jour quand il n’y a pas de modifications locales.",
   "0412f6f83f185579": "Clones",
+  "f1cb2632f5b05a1d": "Dossier de code",
+  "bfe26ebd9eb97d4f": "Par défaut",
   "0515115a707117e7": "Cloner dans des dossiers par hôte",
-  "d0e7baa9c0533d59": [
-    "Les clones vont dans ",
-    ["path"],
-    " sous le dossier d’Ajouter un projet, comme ",
-    ["tool"],
-    "."
-  ],
   "1a4c5a5a50fc2363": "Nouveaux worktrees",
   "cddc988a3dec56bf": "Utilise le dernier commit de la branche distante suivie par la branche de base, même si son nom diffère. Sinon, utilise la branche du même nom sur origin. Utilise votre branche locale si cette branche distante n’existe pas.",
   "c6cf90f7bf8cd51f": "Sous-modules des worktrees",
@@ -8122,7 +8135,13 @@
   "82aeb2358dc16045": ["En attente de ", ["groups"]],
   "1bd9dfcadea4c554": ["Exécution de ", ["groups"]],
   "5caab9cd43475707": ["En attente de toi · ", ["kind"]],
-  "ece450a743ee54dc": ["En attente de toi · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "En attente de toi · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Attend ton action",
   "94d9357656f20c22": ["En attente de toi · ", ["tasks"]],
   "d0a56145cb89b208": "En attente d’un sous-agent",
@@ -12252,6 +12271,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "081f21abdf2515bb": "Dossier de code",
+  "affaa9baf4210546": "Par défaut",
   "3df28e6504fad0c4": "Utilisez le filtre ci-dessus pour sélectionner un environnement connecté.",
   "5debd2174f396089": "Les checkouts de projet sélectionnés utilisent des valeurs différentes",
   "2e07ac73a545eb58": "Les environnements sélectionnés utilisent des valeurs différentes",
@@ -13678,7 +13699,14 @@
   "9f93cd2411723c4a": "Appuyez longuement sur un fil. Choisissez « Plus » → « Ajouter au groupe » ou, s’il est déjà groupé, « Plus » → « Groupe ». Les forks et les fils lancés par l’agent rejoignent automatiquement le groupe. Les sous-agents restent à part.",
   "3842b7c563d94e76": "Appuyez longuement sur un fil. Dans « Plus » puis « Organiser » si présent, choisissez « Ajouter au groupe » ou « Déplacer vers le groupe ». Les forks et les fils lancés par l’agent rejoignent automatiquement le groupe. Les sous-agents restent à part.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " fil"], "other": [["shown"], " fils"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " fil"],
+        "other": [["shown"], " fils"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests : ", ["count"]],
   "3e9a8eef15d24479": "Affiche les fils du groupe.",

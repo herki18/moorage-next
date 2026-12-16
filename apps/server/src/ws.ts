@@ -272,6 +272,7 @@ import { parseBase64DataUrl } from "./imageMime.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
+import { readFilesystemRoots } from "./moorage/filesystemRoots.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalWrites.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
@@ -4652,6 +4653,7 @@ const layerWsRpc = (
                   }),
               ),
             ),
+          [WS_METHODS.filesystemRoots]: () => readFilesystemRoots(),
           [WS_METHODS.workspaceListFolders]: (input) => workspaceFolders.list(input),
           [WS_METHODS.workspaceScanFolders]: (input) => workspaceFolders.scan(input),
           [WS_METHODS.workspaceTaskFolder]: (input) =>

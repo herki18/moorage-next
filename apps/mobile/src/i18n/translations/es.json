@@ -2809,6 +2809,7 @@
   "113b1ebbf6d4e2c6": "Días antes de resolver automáticamente",
   "9a835a956650e76e": "Nombres de ramas de los worktrees",
   "bb45f1f3e73b1a88": "Mixto",
+  "6b8f9581df573a53": "Guardar carpeta",
   "17e45d6cdbbb63c0": [
     "Usa ",
     ["short"],
@@ -2832,6 +2833,23 @@
   "1a4a8e845b1c3a17": "Selecciona un proyecto con un checkout en un entorno conectado.",
   "fcfd9931dae568c4": "Conecta un entorno para cambiar sus ajustes.",
   "7baeba88b961ec4c": "Ajuste de todo el entorno. Selecciona Todos los proyectos para cambiarlo.",
+  "a6df6654a708c4d9": [
+    "Usando la predeterminada (",
+    ["folder"],
+    ") con carpetas por host activadas. Déjalo vacío para usar la predeterminada."
+  ],
+  "26b376c17f66beda": [
+    "Dónde se clonan los repositorios de proyectos en este equipo. Déjalo vacío para usar la predeterminada (",
+    ["folder"],
+    ")."
+  ],
+  "ea8cf48dca6bfbcf": [
+    "Los clones van a ",
+    ["path"],
+    " dentro de la carpeta de código, como ",
+    ["tool"],
+    "."
+  ],
   "5f4e3704eb9ccb53": [
     "Esta conexión puede ver los ajustes de ",
     ["environment"],
@@ -2871,14 +2889,9 @@
   "5dd232f61ab522d2": "Hacer pull automáticamente",
   "6c4bb78722352f63": "Mantiene actualizada la rama predeterminada cuando no hay cambios locales.",
   "0412f6f83f185579": "Clones",
+  "f1cb2632f5b05a1d": "Carpeta de código",
+  "bfe26ebd9eb97d4f": "Predeterminado",
   "0515115a707117e7": "Clonar en carpetas por host",
-  "d0e7baa9c0533d59": [
-    "Los clones van a ",
-    ["path"],
-    " dentro de la carpeta de Añadir proyecto, como en ",
-    ["tool"],
-    "."
-  ],
   "1a4c5a5a50fc2363": "Worktrees nuevos",
   "cddc988a3dec56bf": "Usa el último commit de la rama remota a la que sigue la rama base, aunque su nombre sea distinto. Si no, usa la rama con el mismo nombre en origin. Usa tu rama local si falta esa rama remota.",
   "c6cf90f7bf8cd51f": "Submódulos de worktrees",
@@ -8080,7 +8093,13 @@
   "82aeb2358dc16045": ["Esperando a ", ["groups"]],
   "1bd9dfcadea4c554": ["Ejecutando ", ["groups"]],
   "5caab9cd43475707": ["Esperándote · ", ["kind"]],
-  "ece450a743ee54dc": ["Esperándote · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Esperándote · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Te necesita",
   "94d9357656f20c22": ["Esperándote · ", ["tasks"]],
   "d0a56145cb89b208": "Esperando a un subagente",
@@ -12207,6 +12226,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "081f21abdf2515bb": "Carpeta de código",
+  "affaa9baf4210546": "Predeterminado",
   "3df28e6504fad0c4": "Usa el filtro de arriba para seleccionar un entorno conectado.",
   "5debd2174f396089": "Los checkouts de proyecto seleccionados usan valores distintos",
   "2e07ac73a545eb58": "Los entornos seleccionados usan valores distintos",
@@ -13638,7 +13659,14 @@
   "9f93cd2411723c4a": "Mantén pulsado un hilo. Elige «Más» → «Añadir al grupo» o, si ya está agrupado, «Más» → «Grupo». Las bifurcaciones y los hilos iniciados por el agente se añaden automáticamente. Los subagentes quedan aparte.",
   "3842b7c563d94e76": "Mantén pulsado un hilo. En «Más» y luego «Organizar» si aparece, elige «Añadir al grupo» o «Mover al grupo». Las bifurcaciones y los hilos iniciados por el agente se añaden automáticamente. Los subagentes quedan aparte.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " hilo"], "other": [["shown"], " hilos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " hilo"],
+        "other": [["shown"], " hilos"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Muestra los hilos del grupo.",

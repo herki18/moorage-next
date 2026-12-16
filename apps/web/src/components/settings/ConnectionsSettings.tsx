@@ -47,6 +47,7 @@ import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
+import { CodeFolderRow, PrimaryEnvironmentCodeFolderRow } from "~/moorage/codeFolder/CodeFolderRow";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
@@ -1928,6 +1929,21 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           />
         ) : (
           <>
+            {primaryEnvironment ? (
+              <PrimaryEnvironmentCodeFolderRow environment={primaryEnvironment} />
+            ) : null}
+            {savedEnvironments
+              .filter(
+                (environment) =>
+                  isDesktopLocalConnectionTarget(environment.entry.target) &&
+                  environment.entry.enabled,
+              )
+              .map((environment) => (
+                <PrimaryEnvironmentCodeFolderRow
+                  key={environment.environmentId}
+                  environment={environment}
+                />
+              ))}
             {listedEnvironments.map((environment, index) => {
               const showPinnedHeading = hasPinnedListedEnvironments && index === 0;
               const showOtherHeading =
@@ -1953,6 +1969,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     onRemove={handleRemoveSavedBackend}
                     onAddRoute={openAddRoute}
                   />
+                  <CodeFolderRow environment={environment} />
                 </Fragment>
               );
             })}

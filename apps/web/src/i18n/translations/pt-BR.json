@@ -8416,7 +8416,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitação de alteração", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "solicitação de alteração",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8425,7 +8429,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitações de alteração", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "solicitações de alteração",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -13634,7 +13642,17 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quer mesclar em ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " quer mesclar em ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0132728080519974": [
     "Falha ao copiar o link ",
@@ -15285,7 +15303,14 @@
   "90084d8fffa782d8": "Vinculado por você",
   "d7ed527e069220cf": "Criado a partir desta thread",
   "8f6d43742110dd63": "Vinculado pelo agente",
-  "a3d03da7c8b9912e": ["vinculado", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "vinculado",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Encontrado na pilha",
   "edd5611a96a67013": "Dispensado",
   "3d6039f3e56f6448": "Aguardando o estado do host",
@@ -15318,10 +15343,24 @@
   "5f029a6440de2840": "Itens vinculados indisponíveis",
   "f4c3f09d10b451b3": "O ambiente da thread não está disponível.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " vinculado"], "other": [["count"], " vinculados"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculado"],
+        "other": [["count"], " vinculados"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " aberto"], "other": [["count"], " abertos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aberto"],
+        "other": [["count"], " abertos"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Acompanhando: o agente é ativado quando as verificações terminam, alguém comenta ou o branch entra em conflito",
   "15a560968264b0ed": "Abrir",
@@ -16011,7 +16050,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -19240,10 +19288,6 @@
   "d0f59e3bd18a620a": "Quando compactar uma thread do Claude ociosa com mais de 200.000 tokens: depois que você voltar, logo antes de o cache do prompt expirar ou nunca. Cada provedor Claude pode substituir isso.",
   "c4187917b1a58a7f": "Redefinir a compactação de threads ociosas para o padrão",
   "e4ca6af30278cfd4": "Novos projetos",
-  "684552d8719c3a60": "Deixe vazio para usar \"~/\" quando o navegador de Adicionar projeto abrir.",
-  "45d2bd7dfbb9f73a": "Redefinir o diretório base para adicionar projetos para o padrão",
-  "54eb3ed5fa2972b7": "Os clones vão para github.com/owner/repo dentro da pasta acima, como no ghq.",
-  "87925bc70e6eb4fb": "Redefinir a clonagem em pastas por host para o padrão",
   "487cb8e319034ca3": "Adiar",
   "537b13fd9a0e132a": "Retoma as threads automaticamente quando os limites de uso delas forem redefinidos. Você pode cancelar a retomada automática em cada thread.",
   "a2311e0445c5d648": "Adia as threads até os limites de uso delas serem redefinidos. Ative a retomada automática para continuar o agente após a redefinição.",
@@ -21278,9 +21322,9 @@
   "8eebb69fcd317398": "git submódulo init recursivo nível superior nenhum worktree t3.json",
   "1e665270ce85b8a5": "Iniciar a partir do remoto",
   "67470327cb21eb7f": "novos worktrees começar remoto origin mais recente branch buscado local",
-  "00c6864b8b2efc98": "Adicionar projeto começa em",
-  "c7b97f0636ba5228": "diretório base pasta navegador caminho home",
-  "3328b44c964ef58d": "ghq clonar destino host proprietário repositório raiz layout",
+  "f1cb2632f5b05a1d": "Pasta de código",
+  "c3f24b7c93840940": "adicionar projeto começa em diretório base pasta navegador caminho início disco",
+  "3f3be3854bab8f24": "ghq clonar destino host proprietário repositório raiz layout pasta de código",
   "346ee1f3b271675a": "perguntar antes thread seção de fixadas",
   "0c4d2d7a98d21e38": "perguntar antes thread segundo clique ação inline",
   "897996e9c77ad677": "perguntar antes thread histórico do chat",
@@ -22845,13 +22889,44 @@
   "eeb1387135b7fac1": "Tempo esgotado aguardando a sessão autenticada após a inicialização.",
   "aee0d3fc14ca731a": "Informe um token de pareamento para continuar.",
   "819c3ca502415a0b": "O ambiente local está desativado.",
+  "8e90d325ec10fb83": "Defina a pasta de código e o layout de pastas por host de cada computador em Ambientes.",
+  "a62c37cdf1e6f949": "Não foi possível salvar a pasta de código.",
+  "2f00d2719ee834b2": ["Os clones vão para ", ["path"]],
+  "425d095c1f8a0eff": ["Discos e locais em ", ["environment"]],
+  "70aa08bdd6b1506e": [["label"], " (", ["path"], ")"],
+  "9b244e57084106da": [
+    "Pasta de código em ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "55c71390801e3e39": "Escolha um disco ou pasta onde os repositórios de projetos são clonados neste computador, ou digite um caminho.",
+  "79a3bca5db39b363": "Esta conexão não pode navegar por pastas. Digite ou cole um caminho absoluto.",
+  "12b8daff87b95c49": "Nenhuma subpasta aqui.",
+  "5acaf61225717fe3": "Usar padrão",
+  "2b000aef0fd2e53b": ["Redefinir pasta de código para o padrão em ", ["environment"]],
+  "d8697ffed0c54ac1": ["Clonar em pastas ", ["pattern"], "."],
+  "afd4d59bebce598e": ["Clonar em pastas por host para ", ["environment"]],
+  "081f21abdf2515bb": "Pasta de código",
+  "affaa9baf4210546": "Padrão",
+  "eae58180a746ce5a": "Escolher…",
+  "f4e796b7e74999a7": "Pastas por host",
+  "c32bc5eb02a741c9": "Conecte-se para alterar a pasta de código deste computador.",
   "8775d105ff1a92f2": "Épicos",
   "f21f0d856c6d8ad3": "Funcionalidades",
   "d2fad6e405349acf": "Histórias",
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Tipo",
   "d912dcb32fa08ba6": [
-    ["count", "plural", { "one": [["count"], " tipo"], "other": [["count"], " tipos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tipo"],
+        "other": [["count"], " tipos"]
+      }
+    ]
   ],
   "be2cf7354c77a8dd": "ordem decrescente",
   "5263a898435f5cc2": "ordem crescente",
@@ -23714,8 +23789,21 @@
   "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
   "6bfbb7478e35f0f6": "dicionário",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
   "215ec8bfe5df602c": "Ainda inserindo as instruções da habilidade nesta mensagem.",

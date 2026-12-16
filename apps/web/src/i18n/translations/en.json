@@ -8245,7 +8245,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8254,7 +8258,11 @@
           [
             "term",
             "select",
-            { "cr": "change requests", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "change requests",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -13385,7 +13393,17 @@
   "ec4bf0bce12d6b9c": "Linking...",
   "3e42814d5a07cf27": "Link",
   "2fa87a620c5db1e0": "Link pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " wants to merge into ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wants to merge into ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Could not save maintainer access",
   "0132728080519974": [
     "Failed to copy ",
@@ -15057,7 +15075,14 @@
   "90084d8fffa782d8": "Linked by you",
   "d7ed527e069220cf": "Created from this thread",
   "8f6d43742110dd63": "Linked by the agent",
-  "a3d03da7c8b9912e": ["linked", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "linked",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Found in the stack",
   "edd5611a96a67013": "Dismissed",
   "3d6039f3e56f6448": "Waiting for host state",
@@ -15089,10 +15114,24 @@
   "5f029a6440de2840": "Linked items unavailable",
   "f4c3f09d10b451b3": "The thread's environment is not available.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " linked"], "other": [["count"], " linked"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linked"],
+        "other": [["count"], " linked"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " open"], "other": [["count"], " open"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open"],
+        "other": [["count"], " open"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts",
   "15a560968264b0ed": "Open",
@@ -15780,7 +15819,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -18990,10 +19038,6 @@
   "d0f59e3bd18a620a": "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
   "c4187917b1a58a7f": "Reset compact idle threads to default",
   "e4ca6af30278cfd4": "New projects",
-  "684552d8719c3a60": "Leave empty to use \"~/\" when the Add Project browser opens.",
-  "45d2bd7dfbb9f73a": "Reset add project base directory to default",
-  "54eb3ed5fa2972b7": "Clones go to github.com/owner/repo under the folder above, like ghq.",
-  "87925bc70e6eb4fb": "Reset clone into host folders to default",
   "487cb8e319034ca3": "Snooze",
   "537b13fd9a0e132a": "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
   "a2311e0445c5d648": "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.",
@@ -20994,9 +21038,9 @@
   "8eebb69fcd317398": "git submodule init recursive top-level none worktree t3.json",
   "1e665270ce85b8a5": "Start from remote",
   "67470327cb21eb7f": "new worktrees start remote origin latest fetched branch local",
-  "00c6864b8b2efc98": "Add project starts in",
-  "c7b97f0636ba5228": "base directory folder browser path home",
-  "3328b44c964ef58d": "ghq clone destination host owner repository root layout",
+  "f1cb2632f5b05a1d": "Code folder",
+  "c3f24b7c93840940": "add project starts in base directory folder browser path home disk",
+  "3f3be3854bab8f24": "ghq clone destination host owner repository root layout code folder",
   "346ee1f3b271675a": "ask before thread pinned section",
   "0c4d2d7a98d21e38": "ask before thread second click inline action",
   "897996e9c77ad677": "ask before thread chat history",
@@ -22538,13 +22582,44 @@
   "eeb1387135b7fac1": "Timed out waiting for authenticated session after bootstrap.",
   "aee0d3fc14ca731a": "Enter a pairing token to continue.",
   "819c3ca502415a0b": "The local environment is disabled.",
+  "8e90d325ec10fb83": "Set each computer's code folder and host-folder layout in Environments.",
+  "a62c37cdf1e6f949": "Could not save code folder.",
+  "2f00d2719ee834b2": ["Clones land in ", ["path"]],
+  "425d095c1f8a0eff": ["Disks and locations on ", ["environment"]],
+  "70aa08bdd6b1506e": [["label"], " (", ["path"], ")"],
+  "9b244e57084106da": [
+    "Code folder on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "55c71390801e3e39": "Choose a disk or folder where Project repositories are cloned on this computer, or type a path.",
+  "79a3bca5db39b363": "This connection cannot browse folders. Type or paste an absolute path.",
+  "12b8daff87b95c49": "No subfolders here.",
+  "5acaf61225717fe3": "Use default",
+  "2b000aef0fd2e53b": ["Reset code folder to default for ", ["environment"]],
+  "d8697ffed0c54ac1": ["Clone into ", ["pattern"], " folders."],
+  "afd4d59bebce598e": ["Clone into host folders for ", ["environment"]],
+  "081f21abdf2515bb": "Code folder",
+  "affaa9baf4210546": "Default",
+  "eae58180a746ce5a": "Choose…",
+  "f4e796b7e74999a7": "Host folders",
+  "c32bc5eb02a741c9": "Connect to change this computer's code folder.",
   "8775d105ff1a92f2": "Epics",
   "f21f0d856c6d8ad3": "Features",
   "d2fad6e405349acf": "Stories",
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Kind",
   "d912dcb32fa08ba6": [
-    ["count", "plural", { "one": [["count"], " kind"], "other": [["count"], " kinds"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kind"],
+        "other": [["count"], " kinds"]
+      }
+    ]
   ],
   "be2cf7354c77a8dd": "sorted descending",
   "5263a898435f5cc2": "sorted ascending",
@@ -23401,8 +23476,23 @@
   "a0a40e4f3b7652dd": [["label"], " entries"],
   "6bfbb7478e35f0f6": "dictionary",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" ", "via", " ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " ",
+        "via",
+        " ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
   "215ec8bfe5df602c": "Still inserting skill instructions into this message.",

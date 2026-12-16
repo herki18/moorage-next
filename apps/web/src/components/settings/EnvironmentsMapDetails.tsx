@@ -44,6 +44,7 @@ import {
 } from "./environmentsMap.logic";
 import { peerLinkStatusText, useForgetPeerLink } from "./LinkedEnvironmentsSettings";
 import { savedBackendStatus } from "./SavedEnvironmentRows";
+import { CodeFolderRow } from "~/moorage/codeFolder/CodeFolderRow";
 
 type GT = ReturnType<typeof useGT>;
 
@@ -855,6 +856,7 @@ function NodeDetails({
             }
           />
         ) : null)}
+      {environment ? <CodeFolderRow environment={environment} /> : null}
       <div className={cn(SECTION, "space-y-3 border-t border-border/60")}>
         {environment && saved !== null ? <Reconnect environment={environment} /> : null}
         {note ? <p className="max-w-2xl text-muted-foreground">{note}</p> : null}

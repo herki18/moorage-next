@@ -56,3 +56,33 @@ export function codeFolderDestination(codeFolder: CodeFolder, repository: string
     getCloneDirectoryName(remote);
   return below.length === 0 ? null : getCloneDestinationPath(codeFolder.folder, below);
 }
+
+/**
+ * Settings patch for a new code folder path. Leaving the default state persists the shown
+ * `hostFolders` flag (`true`) so picking a folder keeps host/owner/name clones on.
+ */
+export function codeFolderPatchForPath(
+  current: CodeFolder,
+  nextPath: string,
+): { readonly addProjectBaseDirectory: string; readonly ghqCloneLayout?: boolean } {
+  const trimmed = nextPath.trim();
+  if (trimmed.length === 0) {
+    return { addProjectBaseDirectory: "", ghqCloneLayout: false };
+  }
+  return current.isDefault
+    ? { addProjectBaseDirectory: trimmed, ghqCloneLayout: current.hostFolders }
+    : { addProjectBaseDirectory: trimmed };
+}
+
+/**
+ * Settings patch for toggling host/owner/name folders. When the computer is still on the
+ * empty default, also writes the default code folder so the toggle takes effect.
+ */
+export function codeFolderPatchForHostFolders(
+  current: CodeFolder,
+  hostFolders: boolean,
+): { readonly addProjectBaseDirectory?: string; readonly ghqCloneLayout: boolean } {
+  return current.isDefault
+    ? { addProjectBaseDirectory: DEFAULT_CODE_FOLDER, ghqCloneLayout: hostFolders }
+    : { ghqCloneLayout: hostFolders };
+}

@@ -2914,6 +2914,7 @@
   "113b1ebbf6d4e2c6": "Dni przed automatycznym dokańczaniem",
   "9a835a956650e76e": "Nazewnictwo gałęzi worktree",
   "bb45f1f3e73b1a88": "Mieszane",
+  "6b8f9581df573a53": "Zapisz folder",
   "17e45d6cdbbb63c0": [
     "Użyj ",
     ["short"],
@@ -2933,6 +2934,17 @@
   "1a4a8e845b1c3a17": "Wybierz projekt z checkoutem na połączonym środowisku.",
   "fcfd9931dae568c4": "Connect an environment to change its settings.",
   "7baeba88b961ec4c": "Ustawienie dla całego środowiska. Wybierz Wszystkie projekty, aby je zmienić.",
+  "a6df6654a708c4d9": [
+    "Używa domyślnego (",
+    ["folder"],
+    ") z włączonymi folderami hosta. Pozostaw puste, aby użyć domyślnego."
+  ],
+  "26b376c17f66beda": [
+    "Miejsce klonowania repozytoriów projektów na tym komputerze. Pozostaw puste, aby użyć domyślnego (",
+    ["folder"],
+    ")."
+  ],
+  "ea8cf48dca6bfbcf": ["Klony trafiają do ", ["path"], " w folderze kodu, jak w ", ["tool"], "."],
   "5f4e3704eb9ccb53": [
     "This connection can view ",
     ["environment"],
@@ -2972,14 +2984,9 @@
   "5dd232f61ab522d2": "Automatycznie pulluj",
   "6c4bb78722352f63": "Utrzymuj domyślną gałąź na bieżąco, gdy nie ma lokalnych zmian.",
   "0412f6f83f185579": "Klony",
+  "f1cb2632f5b05a1d": "Folder kodu",
+  "bfe26ebd9eb97d4f": "Domyślne",
   "0515115a707117e7": "Klonuj do folderów hosta",
-  "d0e7baa9c0533d59": [
-    "Klony trafiają do ",
-    ["path"],
-    " w folderze Dodaj projekt, jak ",
-    ["tool"],
-    "."
-  ],
   "1a4c5a5a50fc2363": "Nowe worktree",
   "cddc988a3dec56bf": "Używa najnowszego commita śledzonej zdalnej gałęzi gałęzi bazowej, nawet jeśli jej nazwa się różni. W przeciwnym razie używa gałęzi o tej samej nazwie w origin. Używa Twojej lokalnej gałęzi, jeśli tej zdalnej gałęzi brakuje.",
   "c6cf90f7bf8cd51f": "Podmoduły worktree",
@@ -8828,7 +8835,13 @@
   "82aeb2358dc16045": ["Oczekiwanie na ", ["groups"]],
   "1bd9dfcadea4c554": ["Uruchomiono ", ["groups"]],
   "5caab9cd43475707": ["Czeka na ciebie · ", ["kind"]],
-  "ece450a743ee54dc": ["Czeka na ciebie · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Czeka na ciebie · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Czeka na ciebie",
   "94d9357656f20c22": ["Czeka na ciebie · ", ["tasks"]],
   "d0a56145cb89b208": "Oczekiwanie na subagenta",
@@ -13222,6 +13235,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "081f21abdf2515bb": "Folder kodu",
+  "affaa9baf4210546": "Domyślne",
   "3df28e6504fad0c4": "Użyj filtru powyżej, aby wybrać połączone środowisko.",
   "5debd2174f396089": "Wybrane checkouty projektu używają różnych wartości",
   "2e07ac73a545eb58": "Wybrane środowiska używają różnych wartości",

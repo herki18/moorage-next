@@ -2810,6 +2810,7 @@
   "113b1ebbf6d4e2c6": "Dias antes de concluir automaticamente",
   "9a835a956650e76e": "Nomes de branch dos worktrees",
   "bb45f1f3e73b1a88": "Misto",
+  "6b8f9581df573a53": "Salvar pasta",
   "17e45d6cdbbb63c0": [
     "Use ",
     ["short"],
@@ -2829,6 +2830,23 @@
   "1a4a8e845b1c3a17": "Selecione um projeto com checkout em um ambiente conectado.",
   "fcfd9931dae568c4": "Conecte um ambiente para alterar as configurações dele.",
   "7baeba88b961ec4c": "Configuração do ambiente inteiro. Selecione Todos os projetos para alterá-la.",
+  "a6df6654a708c4d9": [
+    "Usando o padrão (",
+    ["folder"],
+    ") com pastas por host ativadas. Deixe vazio para usar o padrão."
+  ],
+  "26b376c17f66beda": [
+    "Onde os repositórios de projetos são clonados neste computador. Deixe vazio para usar o padrão (",
+    ["folder"],
+    ")."
+  ],
+  "ea8cf48dca6bfbcf": [
+    "Os clones vão para ",
+    ["path"],
+    " dentro da pasta de código, como ",
+    ["tool"],
+    "."
+  ],
   "5f4e3704eb9ccb53": [
     "Esta conexão pode ver as configurações de ",
     ["environment"],
@@ -2868,14 +2886,9 @@
   "5dd232f61ab522d2": "Fazer pull automaticamente",
   "6c4bb78722352f63": "Mantém o branch padrão atualizado quando não há alterações locais.",
   "0412f6f83f185579": "Clones",
+  "f1cb2632f5b05a1d": "Pasta de código",
+  "bfe26ebd9eb97d4f": "Padrão",
   "0515115a707117e7": "Clonar em pastas por host",
-  "d0e7baa9c0533d59": [
-    "Os clones vão para ",
-    ["path"],
-    " dentro da pasta de Adicionar projeto, como no ",
-    ["tool"],
-    "."
-  ],
   "1a4c5a5a50fc2363": "Novos worktrees",
   "cddc988a3dec56bf": "Usa o commit mais recente do branch remoto rastreado pelo branch base, mesmo que o nome seja diferente. Caso contrário, usa o branch de mesmo nome no origin. Usa seu branch local se esse branch remoto não existir.",
   "c6cf90f7bf8cd51f": "Submódulos do worktree",
@@ -8080,7 +8093,13 @@
   "82aeb2358dc16045": ["Aguardando ", ["groups"]],
   "1bd9dfcadea4c554": ["Executando ", ["groups"]],
   "5caab9cd43475707": ["Aguardando você · ", ["kind"]],
-  "ece450a743ee54dc": ["Aguardando você · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Aguardando você · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Precisa de você",
   "94d9357656f20c22": ["Aguardando você · ", ["tasks"]],
   "d0a56145cb89b208": "Aguardando um subagente",
@@ -12190,6 +12209,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "081f21abdf2515bb": "Pasta de código",
+  "affaa9baf4210546": "Padrão",
   "3df28e6504fad0c4": "Use o filtro acima para selecionar um ambiente conectado.",
   "5debd2174f396089": "Os checkouts de projeto selecionados usam valores diferentes",
   "2e07ac73a545eb58": "Os ambientes selecionados usam valores diferentes",
@@ -13630,7 +13651,14 @@
   "9f93cd2411723c4a": "Toque e segure uma thread. Escolha “Mais” → “Adicionar ao grupo” ou, se já estiver em um grupo, “Mais” → “Grupo”. Forks e threads iniciadas pelo agente entram automaticamente. Os subagentes ficam separados.",
   "3842b7c563d94e76": "Toque e segure uma thread. Em “Mais” e depois “Organizar”, se aparecer, escolha “Adicionar ao grupo” ou “Mover para o grupo”. Forks e threads iniciadas pelo agente entram automaticamente. Os subagentes ficam separados.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Mostra as threads do grupo.",

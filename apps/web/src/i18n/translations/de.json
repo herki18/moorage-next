@@ -13745,7 +13745,17 @@
   "ec4bf0bce12d6b9c": "Wird verknüpft...",
   "3e42814d5a07cf27": "Verknüpfen",
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " möchte mergen in ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " möchte mergen in ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0132728080519974": [
     [
@@ -15316,7 +15326,14 @@
   "90084d8fffa782d8": "Von dir verknüpft",
   "d7ed527e069220cf": "Aus diesem Thread erstellt",
   "8f6d43742110dd63": "Vom Agenten verknüpft",
-  "a3d03da7c8b9912e": ["verknüpft", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "verknüpft",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Im Stack gefunden",
   "edd5611a96a67013": "Verworfen",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
@@ -15345,10 +15362,24 @@
   "5f029a6440de2840": "Verknüpfte Elemente nicht verfügbar",
   "f4c3f09d10b451b3": "Die Umgebung des Threads ist nicht verfügbar.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " verknüpft"], "other": [["count"], " verknüpft"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verknüpft"],
+        "other": [["count"], " verknüpft"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " offen"], "other": [["count"], " offen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " offen"],
+        "other": [["count"], " offen"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Beobachtet: Der Agent wird geweckt, wenn Checks fertig sind, jemand kommentiert oder der Branch Konflikte hat",
   "15a560968264b0ed": "Öffnen",
@@ -16045,7 +16076,16 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sekunde",
+        "other": "Sekunden"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
@@ -19279,10 +19319,6 @@
   "d0f59e3bd18a620a": "Wann ein inaktiver Claude-Thread über 200.000 Tokens komprimiert wird: nach deiner Rückkehr, kurz bevor sein Prompt-Cache abläuft, oder nie. Jeder Claude-Anbieter kann das überschreiben.",
   "c4187917b1a58a7f": "Inaktive Threads komprimieren auf Standard zurücksetzen",
   "e4ca6af30278cfd4": "Neue Projekte",
-  "684552d8719c3a60": "Leer lassen, um „~/“ zu verwenden, wenn sich der Dialog „Projekt hinzufügen“ öffnet.",
-  "45d2bd7dfbb9f73a": "Basisverzeichnis für neue Projekte auf Standard zurücksetzen",
-  "54eb3ed5fa2972b7": "Klone landen unter github.com/owner/repo im Ordner oben, wie bei ghq.",
-  "87925bc70e6eb4fb": "In Host-Ordner klonen auf Standard zurücksetzen",
   "487cb8e319034ca3": "Zurückstellen",
   "537b13fd9a0e132a": "Threads automatisch fortsetzen, wenn ihre Nutzungslimits zurückgesetzt werden. Du kannst das automatische Fortsetzen in jedem Thread abbrechen.",
   "a2311e0445c5d648": "Threads zurückstellen, bis ihre Nutzungslimits zurückgesetzt werden. Aktiviere automatisches Fortsetzen, damit der Agent nach dem Zurücksetzen weiterarbeitet.",
@@ -21332,9 +21368,9 @@
   "8eebb69fcd317398": "git submodule init rekursiv oberste ebene keine worktree t3.json",
   "1e665270ce85b8a5": "Vom Remote starten",
   "67470327cb21eb7f": "neue worktrees starten remote origin neuester gefetchter branch lokal",
-  "00c6864b8b2efc98": "„Projekt hinzufügen“ startet in",
-  "c7b97f0636ba5228": "basisverzeichnis ordner browser pfad home",
-  "3328b44c964ef58d": "ghq klonen ziel host besitzer repository wurzel layout",
+  "f1cb2632f5b05a1d": "Code-Ordner",
+  "c3f24b7c93840940": "projekt hinzufügen startet in basisverzeichnis ordner browser pfad home datenträger",
+  "3f3be3854bab8f24": "ghq klon ziel host eigentümer repository stamm layout code-ordner",
   "346ee1f3b271675a": "vorher fragen thread angeheftet bereich",
   "0c4d2d7a98d21e38": "vorher fragen thread zweiter klick inline aktion",
   "897996e9c77ad677": "vorher fragen thread chatverlauf",
@@ -22909,13 +22945,44 @@
   "eeb1387135b7fac1": "Zeitüberschreitung beim Warten auf eine authentifizierte Sitzung nach dem Bootstrap.",
   "aee0d3fc14ca731a": "Gib ein Kopplungstoken ein, um fortzufahren.",
   "819c3ca502415a0b": "Die lokale Umgebung ist deaktiviert.",
+  "8e90d325ec10fb83": "Legen Sie den Code-Ordner und die Host-Ordner-Struktur jedes Computers unter Umgebungen fest.",
+  "a62c37cdf1e6f949": "Code-Ordner konnte nicht gespeichert werden.",
+  "2f00d2719ee834b2": ["Klone landen in ", ["path"]],
+  "425d095c1f8a0eff": ["Datenträger und Orte auf ", ["environment"]],
+  "70aa08bdd6b1506e": [["label"], " (", ["path"], ")"],
+  "9b244e57084106da": [
+    "Code-Ordner auf ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "55c71390801e3e39": "Wählen Sie ein Laufwerk oder einen Ordner, in den Projekt-Repositories auf diesem Computer geklont werden, oder geben Sie einen Pfad ein.",
+  "79a3bca5db39b363": "Diese Verbindung kann keine Ordner durchsuchen. Geben Sie einen absoluten Pfad ein oder fügen Sie ihn ein.",
+  "12b8daff87b95c49": "Keine Unterordner vorhanden.",
+  "5acaf61225717fe3": "Standard verwenden",
+  "2b000aef0fd2e53b": ["Code-Ordner für ", ["environment"], " auf Standard zurücksetzen"],
+  "d8697ffed0c54ac1": ["In ", ["pattern"], "-Ordner klonen."],
+  "afd4d59bebce598e": ["In Host-Ordner klonen für ", ["environment"]],
+  "081f21abdf2515bb": "Code-Ordner",
+  "affaa9baf4210546": "Standard",
+  "eae58180a746ce5a": "Auswählen…",
+  "f4e796b7e74999a7": "Host-Ordner",
+  "c32bc5eb02a741c9": "Verbinden Sie diesen Computer, um seinen Code-Ordner zu ändern.",
   "8775d105ff1a92f2": "Epics",
   "f21f0d856c6d8ad3": "Features",
   "d2fad6e405349acf": "Storys",
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Art",
   "d912dcb32fa08ba6": [
-    ["count", "plural", { "one": [["count"], " Art"], "other": [["count"], " Arten"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Art"],
+        "other": [["count"], " Arten"]
+      }
+    ]
   ],
   "be2cf7354c77a8dd": "absteigend sortiert",
   "5263a898435f5cc2": "aufsteigend sortiert",
@@ -23776,8 +23843,21 @@
   "a0a40e4f3b7652dd": [["label"], ": Einträge"],
   "6bfbb7478e35f0f6": "Wörterbuch",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" über ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " über ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
   "215ec8bfe5df602c": "Die Skill-Anweisungen werden noch in diese Nachricht eingefügt.",
