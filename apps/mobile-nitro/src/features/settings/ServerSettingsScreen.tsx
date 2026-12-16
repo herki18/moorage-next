@@ -892,6 +892,9 @@ export function ServerSettingsScreen() {
               key={targetsKey}
               baseDirectory={uniform("addProjectBaseDirectory")}
               ghqCloneLayout={uniform("ghqCloneLayout")}
+              oneComputer={
+                new Set(targets.map((target) => target.environment.environmentId)).size === 1
+              }
               folderDisabled={disabledFor("addProjectBaseDirectory")}
               hostFoldersDisabled={disabledFor("ghqCloneLayout")}
               projectSelected={projectSelected}

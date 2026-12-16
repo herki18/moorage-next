@@ -553,6 +553,9 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   key={targetsKey}
                   baseDirectory={uniform("addProjectBaseDirectory")}
                   ghqCloneLayout={uniform("ghqCloneLayout")}
+                  oneComputer={
+                    new Set(targets.map((target) => target.environment.environmentId)).size === 1
+                  }
                   folderDisabled={disabledFor("addProjectBaseDirectory")}
                   hostFoldersDisabled={disabledFor("ghqCloneLayout")}
                   folderManagedReason={managed("addProjectBaseDirectory")}

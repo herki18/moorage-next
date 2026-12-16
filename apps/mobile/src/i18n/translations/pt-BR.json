@@ -4829,6 +4829,13 @@
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " ativado"],
   "c3ebf54d06929c29": [["label"], " desativado"],
+  "990aadeae0f8efea": [
+    "A pasta de código precisa ser um caminho completo ou começar com ~/: ",
+    ["folder"]
+  ],
+  "e83b55176782e1a3": ["A pasta não existe: ", ["folder"]],
+  "a404f2682756dd62": ["Isso é um arquivo, não uma pasta: ", ["folder"]],
+  "0c559c01abb1f8da": ["Este computador não consegue gravar na pasta: ", ["folder"]],
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Uso",
   "a4656c0da1840e7b": [

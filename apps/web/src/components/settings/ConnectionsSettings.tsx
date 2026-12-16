@@ -1930,7 +1930,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         ) : (
           <>
             {primaryEnvironment ? (
-              <PrimaryEnvironmentCodeFolderRow environment={primaryEnvironment} />
+              <PrimaryEnvironmentCodeFolderRow environment={primaryEnvironment} searchTarget />
             ) : null}
             {savedEnvironments
               .filter(
@@ -1942,6 +1942,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <PrimaryEnvironmentCodeFolderRow
                   key={environment.environmentId}
                   environment={environment}
+                  searchTarget={false}
                 />
               ))}
             {listedEnvironments.map((environment, index) => {
@@ -1969,7 +1970,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     onRemove={handleRemoveSavedBackend}
                     onAddRoute={openAddRoute}
                   />
-                  <CodeFolderRow environment={environment} />
+                  <CodeFolderRow
+                    environment={environment}
+                    searchTarget={!primaryEnvironment && index === 0}
+                  />
                 </Fragment>
               );
             })}

@@ -4,6 +4,7 @@ import {
   codeFolderOf,
   codeFolderPatchForHostFolders,
   codeFolderPatchForPath,
+  codeFolderRefusalText,
 } from "@t3tools/client-runtime/moorage-code-folder";
 import {
   isAtomCommandInterrupted,
@@ -20,6 +21,7 @@ import { useState } from "react";
 
 import { EnvironmentRow, EnvironmentTransportLabel } from "~/components/settings/EnvironmentRow";
 import { SettingResetButton } from "~/components/settings/settingsLayout";
+import { useSearchableSetting } from "~/components/settings/settingsSearch";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
@@ -30,8 +32,18 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 import { CodeFolderPickerDialog } from "./CodeFolderPickerDialog";
 
-export function CodeFolderRow({ environment }: { readonly environment: EnvironmentPresentation }) {
+export function CodeFolderRow({
+  environment,
+  searchTarget = false,
+}: {
+  readonly environment: EnvironmentPresentation;
+  /** Where settings search lands; one row on the page carries it. */
+  readonly searchTarget?: boolean;
+}) {
   const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const anchor = (id: "add-project-starts-in" | "ghq-clone-layout") =>
+    searchTarget ? { id: searchableSetting(id).id, tabIndex: -1 } : {};
   const m = useMessages();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -71,14 +83,18 @@ export function CodeFolderRow({ environment }: { readonly environment: Environme
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
       setInlineError(
-        (failure instanceof Error ? thrownErrorMessage(failure, m) : null) ??
+        codeFolderRefusalText(failure, m) ??
+          (failure instanceof Error ? thrownErrorMessage(failure, m) : null) ??
           gt`Could not save code folder.`,
       );
     }
   };
 
   return (
-    <div className="border-t border-border/40 bg-muted/15 px-3 py-2.5 text-xs sm:px-4">
+    <div
+      {...anchor("add-project-starts-in")}
+      className="border-t border-border/40 bg-muted/15 px-3 py-2.5 text-xs sm:px-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <FolderIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -119,7 +135,7 @@ export function CodeFolderRow({ environment }: { readonly environment: Environme
         </div>
       </div>
 
-      <div className="mt-2 flex items-center justify-between gap-3">
+      <div {...anchor("ghq-clone-layout")} className="mt-2 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <span className="font-medium text-foreground">
             <T>Host folders</T>
@@ -163,8 +179,10 @@ export function CodeFolderRow({ environment }: { readonly environment: Environme
 
 export function PrimaryEnvironmentCodeFolderRow({
   environment,
+  searchTarget,
 }: {
   readonly environment: EnvironmentPresentation;
+  readonly searchTarget: boolean;
 }) {
   const m = useMessages();
   return (
@@ -183,7 +201,7 @@ export function PrimaryEnvironmentCodeFolderRow({
           </>
         }
       />
-      <CodeFolderRow environment={environment} />
+      <CodeFolderRow environment={environment} searchTarget={searchTarget} />
     </div>
   );
 }

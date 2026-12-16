@@ -1,4 +1,6 @@
+import { DEFAULT_CODE_FOLDER, isCodeFolderRefusal } from "@t3tools/contracts";
 import { cloneUrlRepositoryPath } from "@t3tools/shared/cloneUrl";
+import { msg, type M } from "gt-i18n";
 
 import {
   getAddProjectInitialQuery,
@@ -6,9 +8,6 @@ import {
   getCloneDirectoryName,
 } from "./operations/projects.ts";
 import { repositoryRemote } from "./moorageRepositories.ts";
-
-/** Where a computer's Project code goes when its "Add project starts in" setting is empty. */
-export const DEFAULT_CODE_FOLDER = "~/code";
 
 /** The two per-computer settings T3 Code already keeps, as each computer's config sends them. */
 export interface CodeFolderSettings {
@@ -59,17 +58,18 @@ export function codeFolderDestination(codeFolder: CodeFolder, repository: string
 
 /**
  * Settings patch for a new code folder path. Leaving the default state persists the shown
- * `hostFolders` flag (`true`) so picking a folder keeps host/owner/name clones on.
+ * `hostFolders` flag (`true`) so picking a folder keeps host/owner/name clones on. `current` is
+ * null while the folder is not known yet.
  */
 export function codeFolderPatchForPath(
-  current: CodeFolder,
+  current: CodeFolder | null,
   nextPath: string,
 ): { readonly addProjectBaseDirectory: string; readonly ghqCloneLayout?: boolean } {
   const trimmed = nextPath.trim();
   if (trimmed.length === 0) {
     return { addProjectBaseDirectory: "", ghqCloneLayout: false };
   }
-  return current.isDefault
+  return current?.isDefault
     ? { addProjectBaseDirectory: trimmed, ghqCloneLayout: current.hostFolders }
     : { addProjectBaseDirectory: trimmed };
 }
@@ -85,4 +85,22 @@ export function codeFolderPatchForHostFolders(
   return current.isDefault
     ? { addProjectBaseDirectory: DEFAULT_CODE_FOLDER, ghqCloneLayout: hostFolders }
     : { ghqCloneLayout: hostFolders };
+}
+
+/** Why a computer refused a code folder, in the reader's language; null for any other failure. */
+export function codeFolderRefusalText(error: unknown, resolve: M): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const { operation, path } = error as { operation?: unknown; path?: unknown };
+  if (typeof operation !== "string" || !isCodeFolderRefusal(operation)) return null;
+  const folder = typeof path === "string" ? path : "";
+  switch (operation) {
+    case "code-folder-not-absolute":
+      return resolve(msg`The code folder must be a full path or start with ~/: ${{ folder }}`);
+    case "code-folder-missing":
+      return resolve(msg`The folder does not exist: ${{ folder }}`);
+    case "code-folder-not-folder":
+      return resolve(msg`That is a file, not a folder: ${{ folder }}`);
+    case "code-folder-not-writable":
+      return resolve(msg`This computer cannot write to the folder: ${{ folder }}`);
+  }
 }

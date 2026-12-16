@@ -318,6 +318,13 @@
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " på"],
   "c3ebf54d06929c29": [["label"], " av"],
+  "990aadeae0f8efea": [
+    "Kodmappen måste vara en fullständig sökväg eller börja med ~/: ",
+    ["folder"]
+  ],
+  "e83b55176782e1a3": ["Mappen finns inte: ", ["folder"]],
+  "a404f2682756dd62": ["Det är en fil, inte en mapp: ", ["folder"]],
+  "0c559c01abb1f8da": ["Den här datorn kan inte skriva till mappen: ", ["folder"]],
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Ärenden",
   "883cb1fd1467ce6f": "Användning",

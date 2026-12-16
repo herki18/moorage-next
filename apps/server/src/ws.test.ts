@@ -451,6 +451,7 @@ const makeLayerConfigSources = () => {
         }),
         pressure: Stream.never,
         readPressure: Effect.succeed(CALM_HOST_PRESSURE),
+        mounts: Effect.succeed([]),
       }),
     ),
     Layer.succeed(

@@ -1546,7 +1546,7 @@ const make = Effect.gen(function* () {
             managedBy: managedPolicy?.organization,
           });
         }
-        if (patch.addProjectBaseDirectory !== undefined) {
+        if (vettedProviders.settings.addProjectBaseDirectory !== current.addProjectBaseDirectory) {
           yield* validateCodeFolder(
             vettedProviders.settings.addProjectBaseDirectory,
             settingsPath,

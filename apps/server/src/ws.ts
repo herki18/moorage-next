@@ -4679,7 +4679,7 @@ const layerWsRpc = (
                   }),
               ),
             ),
-          [WS_METHODS.filesystemRoots]: () => readFilesystemRoots(),
+          [WS_METHODS.filesystemRoots]: () => readFilesystemRoots(hostResources),
           [WS_METHODS.workspaceListFolders]: (input) => workspaceFolders.list(input),
           [WS_METHODS.workspaceScanFolders]: (input) => workspaceFolders.scan(input),
           [WS_METHODS.workspaceTaskFolder]: (input) =>
