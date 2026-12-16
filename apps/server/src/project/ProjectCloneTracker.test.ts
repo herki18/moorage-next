@@ -362,4 +362,66 @@ describe("ProjectCloneTracker", () => {
       expect(yield* tracker.get(projectId)).toBeNull();
     }).pipe(Effect.provide(harness.layer));
   });
+
+  it.effect("records why a clone failed in plain terms", () => {
+    const harness = makeHarness({
+      clone: () =>
+        Effect.fail(
+          new SourceControlRepositoryError({
+            operation: "cloneRepository",
+            provider: SourceControlProviderKind.make("unknown"),
+            detail: "remote: Repository not found.",
+            reason: "no-access",
+          }),
+        ),
+    });
+    return Effect.gen(function* () {
+      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+      yield* tracker.start(startInput, harness.hooks);
+      const failed = yield* awaitPhase(tracker, projectId, "failed");
+      expect(failed).toMatchObject({
+        failure: "no-access",
+        error: "remote: Repository not found.",
+      });
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("runs setup after the clone, shows its output and stops it on Cancel", () => {
+    const harness = makeHarness();
+    const printed = Deferred.makeUnsafe<void>();
+    const workspaces: Array<string> = [];
+    const hooks: ProjectCloneTracker.ProjectCloneHooks = {
+      ...harness.hooks,
+      runSetup: (input) =>
+        Effect.sync(() => {
+          workspaces.push(input.workspaceRoot);
+          return {
+            command: "vp i",
+            completion: input
+              .onOutputLine("installing")
+              .pipe(
+                Effect.andThen(Deferred.succeed(printed, undefined)),
+                Effect.andThen(Effect.never),
+              ),
+          };
+        }),
+    };
+    return Effect.gen(function* () {
+      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+      yield* tracker.start(startInput, hooks);
+      yield* Deferred.await(printed);
+      expect(yield* tracker.get(projectId)).toMatchObject({
+        phase: "done",
+        setup: { phase: "running", command: "vp i", output: ["installing"] },
+      });
+
+      expect(yield* tracker.cancel(projectId)).toBe(true);
+      expect(yield* tracker.get(projectId)).toMatchObject({
+        phase: "done",
+        setup: { phase: "cancelled" },
+      });
+      expect(workspaces).toEqual(["/workspace/t3code"]);
+      expect(harness.discarded).toEqual([]);
+    }).pipe(Effect.provide(harness.layer));
+  });
 });

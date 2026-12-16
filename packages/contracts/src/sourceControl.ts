@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { GitRefName, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { VcsDriverKind } from "./vcs.ts";
+import { CheckoutFailure } from "./moorageCheckout.ts";
 
 /** Accept unknown hosts so clients can fall back to generic presentation. */
 export const SourceControlProviderKind = TrimmedNonEmptyString.check(
@@ -279,6 +280,7 @@ export class SourceControlRepositoryError extends Schema.TaggedError<SourceContr
     provider: SourceControlProviderKind,
     operation: Schema.String,
     detail: Schema.String,
+    reason: Schema.optionalKey(CheckoutFailure),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {

@@ -23781,5 +23781,42 @@
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
   "215ec8bfe5df602c": "Die Skill-Anweisungen werden noch in diese Nachricht eingefügt.",
-  "3f03e263cdc77407": "Sende erneut, sobald sie im Entwurf erscheinen."
+  "3f03e263cdc77407": "Sende erneut, sobald sie im Entwurf erscheinen.",
+  "bc6d7c6f8a892c2c": "Computer",
+  "fb616f615ca05b17": ["Ordner auf ", ["computer"]],
+  "b1ccbaadc5f22bb5": "Was Git gemeldet hat",
+  "0b0329ace454ba61": "Der Computer hat keinen Zugriff auf dieses Repository. Melde dich dort mit einem Konto an, das das Repository sehen kann, und versuche es dann erneut.",
+  "5cf458151d4d7a1a": "Der Computer erreicht den Host des Repositorys nicht. Prüfe sein Netzwerk und versuche es dann erneut.",
+  "933568b7b4e07331": "Auf dem Computer ist nicht genug Platz. Gib Speicherplatz frei und versuche es dann erneut.",
+  "34613fb5b3e04075": "In diesem Ordner liegt schon etwas. Wähle einen anderen Ordner und versuche es dann erneut.",
+  "35e8ddb18fb8d1fe": "Dieser Ordner enthält bereits einen Checkout dieses Repositorys. Du kannst ihn so verwenden, wie er ist.",
+  "19f70ac5298c08ad": "Der Code konnte nicht geholt werden.",
+  "04ea27844d06a34b": ["Setup läuft: ", { "i": 1, "v": "v" }],
+  "3bd7aa1c559d338b": ["Setup abgeschlossen: ", { "i": 1, "v": "v" }],
+  "400826fc574d0b8f": "Das Setup wurde gestoppt. Der Code bleibt erhalten.",
+  "f728d529cc4cc0f2": [
+    "Setup mit Exit-Code ",
+    { "i": 1, "v": "v" },
+    " fehlgeschlagen. Der Code bleibt erhalten."
+  ],
+  "90b0c882e988c2eb": "Das Setup konnte nicht laufen. Der Code bleibt erhalten.",
+  "501491a40c9c2b65": "Seine Arbeit öffnen",
+  "6f3038c897f1e3b9": "Setup stoppen",
+  "9c432326dd0b87e2": "Abbrechen",
+  "bf6369c1104722f3": "Verwenden",
+  "b972acb039e3dff0": "Code holen",
+  "0c7221e60cc8a505": ["Code von ", { "i": 1, "v": "v" }, " holen"],
+  "906c362240c48324": "Kein Computer ist verbunden. Verbinde zuerst einen und starte dann erneut.",
+  "b2b04a0494381ff4": [
+    "Es ist noch auf keinem verbundenen Computer. Es wird auf dem Branch",
+    " ",
+    { "i": 1, "v": "v" },
+    " geklont, danach läuft sein Setup."
+  ],
+  "9935c06c966cfbe6": "Wähle zuerst einen Ordner.",
+  "bba1e3a22505b87f": "Wird gestartet…",
+  "be48a5d2d6ca760b": "Der Ordner ist jetzt der Code dieses Projekts auf diesem Computer.",
+  "4f85f7af46f1ade0": ["Der Code ist auf ", { "i": 1, "v": "v" }, "."],
+  "cf0bf245108a3f38": "Das Klonen wurde abgebrochen.",
+  "2ff9600d12402ef2": "Wird geklont"
 }

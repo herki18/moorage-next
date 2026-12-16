@@ -23710,5 +23710,42 @@
   ],
   "1d39176684bf17b3": "No se pudieron insertar las instrucciones de la habilidad. Elige un archivo de habilidad local completo y legible.",
   "215ec8bfe5df602c": "Aún se están insertando las instrucciones de la habilidad en este mensaje.",
-  "3f03e263cdc77407": "Vuelve a enviar cuando aparezcan en el borrador."
+  "3f03e263cdc77407": "Vuelve a enviar cuando aparezcan en el borrador.",
+  "bc6d7c6f8a892c2c": "Equipo",
+  "fb616f615ca05b17": ["Carpeta en ", ["computer"]],
+  "b1ccbaadc5f22bb5": "Lo que dijo Git",
+  "0b0329ace454ba61": "El equipo no tiene acceso a este repositorio. Inicia sesión en él con una cuenta que pueda ver el repositorio y vuelve a intentarlo.",
+  "5cf458151d4d7a1a": "El equipo no puede llegar al host del repositorio. Revisa su red y vuelve a intentarlo.",
+  "933568b7b4e07331": "No hay suficiente espacio en el equipo. Libera algo de espacio y vuelve a intentarlo.",
+  "34613fb5b3e04075": "Ya hay algo en esta carpeta. Elige otra carpeta y vuelve a intentarlo.",
+  "35e8ddb18fb8d1fe": "Esta carpeta ya contiene una copia de este repositorio. Puedes usarla tal como está.",
+  "19f70ac5298c08ad": "No se pudo obtener el código.",
+  "04ea27844d06a34b": ["Ejecutando la configuración: ", { "i": 1, "v": "v" }],
+  "3bd7aa1c559d338b": ["Configuración terminada: ", { "i": 1, "v": "v" }],
+  "400826fc574d0b8f": "Se detuvo la configuración. El código se queda donde está.",
+  "f728d529cc4cc0f2": [
+    "La configuración falló con el código de salida ",
+    { "i": 1, "v": "v" },
+    ". El código se queda donde está."
+  ],
+  "90b0c882e988c2eb": "No se pudo ejecutar la configuración. El código se queda donde está.",
+  "501491a40c9c2b65": "Abrir su trabajo",
+  "6f3038c897f1e3b9": "Detener la configuración",
+  "9c432326dd0b87e2": "Cancelar",
+  "bf6369c1104722f3": "Usarla",
+  "b972acb039e3dff0": "Obtener el código",
+  "0c7221e60cc8a505": ["Obtener el código de ", { "i": 1, "v": "v" }],
+  "906c362240c48324": "No hay ningún equipo conectado. Conecta uno primero y vuelve a empezar.",
+  "b2b04a0494381ff4": [
+    "Todavía no está en ningún equipo conectado. Se clona en la rama",
+    " ",
+    { "i": 1, "v": "v" },
+    " y luego se ejecuta su configuración."
+  ],
+  "9935c06c966cfbe6": "Elige primero una carpeta.",
+  "bba1e3a22505b87f": "Iniciando…",
+  "be48a5d2d6ca760b": "La carpeta es ahora el código de este proyecto en este equipo.",
+  "4f85f7af46f1ade0": ["El código está en ", { "i": 1, "v": "v" }, "."],
+  "cf0bf245108a3f38": "Se canceló la clonación.",
+  "2ff9600d12402ef2": "Clonando"
 }

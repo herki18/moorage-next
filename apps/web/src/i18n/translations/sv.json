@@ -23547,5 +23547,42 @@
   ],
   "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
   "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",
-  "3f03e263cdc77407": "Skicka igen när de visas i utkastet."
+  "3f03e263cdc77407": "Skicka igen när de visas i utkastet.",
+  "bc6d7c6f8a892c2c": "Dator",
+  "fb616f615ca05b17": ["Mapp på ", ["computer"]],
+  "b1ccbaadc5f22bb5": "Vad Git sa",
+  "0b0329ace454ba61": "Datorn har ingen åtkomst till det här repot. Logga in på den med ett konto som kan se repot och försök sedan igen.",
+  "5cf458151d4d7a1a": "Datorn når inte repots värd. Kontrollera dess nätverk och försök sedan igen.",
+  "933568b7b4e07331": "Det finns inte tillräckligt med utrymme på datorn. Frigör lite utrymme och försök sedan igen.",
+  "34613fb5b3e04075": "Det finns redan något i den här mappen. Välj en annan mapp och försök sedan igen.",
+  "35e8ddb18fb8d1fe": "Den här mappen innehåller redan en utcheckning av det här repot. Du kan använda den som den är.",
+  "19f70ac5298c08ad": "Koden kunde inte hämtas.",
+  "04ea27844d06a34b": ["Kör konfigurering: ", { "i": 1, "v": "v" }],
+  "3bd7aa1c559d338b": ["Konfigureringen är klar: ", { "i": 1, "v": "v" }],
+  "400826fc574d0b8f": "Konfigureringen stoppades. Koden ligger kvar.",
+  "f728d529cc4cc0f2": [
+    "Konfigureringen misslyckades med slutkod ",
+    { "i": 1, "v": "v" },
+    ". Koden ligger kvar."
+  ],
+  "90b0c882e988c2eb": "Konfigureringen kunde inte köras. Koden ligger kvar.",
+  "501491a40c9c2b65": "Öppna dess arbete",
+  "6f3038c897f1e3b9": "Stoppa konfigureringen",
+  "9c432326dd0b87e2": "Avbryt",
+  "bf6369c1104722f3": "Använd den",
+  "b972acb039e3dff0": "Hämta koden",
+  "0c7221e60cc8a505": ["Hämta koden för ", { "i": 1, "v": "v" }],
+  "906c362240c48324": "Ingen dator är ansluten. Anslut en först och börja sedan om.",
+  "b2b04a0494381ff4": [
+    "Den finns ännu inte på någon ansluten dator. Den klonas på grenen",
+    " ",
+    { "i": 1, "v": "v" },
+    " och sedan körs dess konfigurering."
+  ],
+  "9935c06c966cfbe6": "Välj en mapp först.",
+  "bba1e3a22505b87f": "Startar…",
+  "be48a5d2d6ca760b": "Mappen är nu det här projektets kod på den här datorn.",
+  "4f85f7af46f1ade0": ["Koden finns på ", { "i": 1, "v": "v" }, "."],
+  "cf0bf245108a3f38": "Kloningen avbröts.",
+  "2ff9600d12402ef2": "Klonar"
 }
