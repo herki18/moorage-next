@@ -40,7 +40,11 @@ import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { cloneUrlForProtocol, cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
-import { cloneFailureOf, sameRepository } from "../moorage/products/checkout.ts";
+import {
+  asExistingCheckout,
+  cloneFailureOf,
+  fallbackReason,
+} from "../moorage/products/checkout.ts";
 const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
 
 const withReason = (reason: SourceControlRepositoryError["reason"]) =>
@@ -365,43 +369,13 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  // Moorage: a taken folder that already holds this repository can be used as it is.
-  const withExistingCheckout = Effect.fn("SourceControlRepositoryService.withExistingCheckout")(
-    function* (error: SourceControlRepositoryError, input: SourceControlCloneRepositoryInput) {
-      const remoteUrl = input.remoteUrl?.trim();
-      if (error.reason !== "destination-taken" || !remoteUrl) return yield* error;
-      const destination = yield* normalizeDestinationPath(input.destinationPath);
-      // Without its own .git, git would answer for a repository the folder sits in.
-      const isCheckout = yield* fileSystem
-        .exists(path.join(destination, ".git"))
-        .pipe(Effect.orElseSucceed(() => false));
-      if (!isCheckout) return yield* error;
-      const origin = yield* git
-        .execute({
-          operation: "SourceControlRepositoryService.existingCheckout",
-          cwd: destination,
-          args: ["remote", "get-url", "origin"],
-        })
-        .pipe(
-          Effect.map((result) => result.stdout.trim()),
-          Effect.orElseSucceed(() => ""),
-        );
-      if (!sameRepository(origin, remoteUrl)) return yield* error;
-      return yield* new SourceControlRepositoryError({
-        operation: "cloneRepository",
-        provider: error.provider,
-        detail: "Destination path already holds a checkout of this repository.",
-        reason: "existing-checkout",
-      });
-    },
-  );
-
   const prepareClone = Effect.fn("SourceControlRepositoryService.prepareClone")(function* (
     input: SourceControlCloneRepositoryInput,
   ) {
     const preparedDestination = yield* prepareDestination(input.destinationPath).pipe(
       Effect.catchTags({
-        SourceControlRepositoryError: (error) => withExistingCheckout(error, input),
+        SourceControlRepositoryError: (error) =>
+          asExistingCheckout({ fileSystem, path, git }, error, normalizeDestinationPath, input),
       }),
     );
     let repository: SourceControlRepositoryInfo | null = null;
@@ -548,6 +522,7 @@ export const make = Effect.gen(function* () {
               operation: "cloneRepository",
               provider,
               detail: `The clone timed out after ${Duration.format(Duration.millis(timeoutMs))}.`,
+              reason: "unreachable",
             }),
           ),
       }),
@@ -583,7 +558,7 @@ export const make = Effect.gen(function* () {
                       operation: "cloneRepository",
                       provider: primaryError.provider,
                       detail: fallbackFailureDetail(fallback, primaryError, fallbackError),
-                      ...withReason(fallbackError.reason),
+                      ...withReason(fallbackReason(primaryError.reason, fallbackError.reason)),
                       cause: fallbackError.cause,
                     }),
                 ),

@@ -47,6 +47,7 @@ import { cn, newProjectId } from "~/lib/utils";
 import { useProject } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import {
+  holdProjectCloneToasts,
   silenceProjectCloneToasts,
   unsilenceProjectCloneToasts,
   useProjectClone,
@@ -288,12 +289,25 @@ export function FirstStartDialog({
     clone?.phase === "done" ||
     (clone === null && run.kind === "cloning" && checkout?.repositoryIdentity != null);
   const cloneEnded = clone?.phase === "failed" || clone?.phase === "cancelled";
-  const setupRunning = clone?.setup?.phase === "running";
+  // The server forgets a finished clone after a while; a failed setup must still say so.
+  const [lastSetup, setLastSetup] = useState<{
+    readonly ref: ScopedProjectRef;
+    readonly setup: NonNullable<ProjectCloneSnapshot["setup"]>;
+  } | null>(null);
+  if (run.kind === "cloning" && clone?.setup && clone.setup !== lastSetup?.setup) {
+    setLastSetup({ ref: run.ref, setup: clone.setup });
+  }
+  const setup = clone
+    ? clone.setup
+    : run.kind === "cloning" && lastSetup?.ref === run.ref
+      ? lastSetup.setup
+      : undefined;
+  const setupRunning = setup?.phase === "running";
   const locked = run.kind !== "idle" && run.kind !== "refused";
 
   const computerName = computer ? settingsScopeEnvironmentLabel(computer, computers) : null;
   const go = (to: () => Promise<void>) => {
-    onOpenChange(false);
+    close();
     void to();
   };
 
@@ -305,10 +319,15 @@ export function FirstStartDialog({
       return;
     }
     setRun({ kind: "starting" });
+    const projectId = newProjectId();
+    // The clone list can arrive before the start reply; the dialog shows its progress itself.
+    const releaseToastHold = holdProjectCloneToasts(
+      scopeProjectRef(computer.environmentId, projectId),
+    );
     const result = await startClone({
       environmentId: computer.environmentId,
       input: {
-        projectId: newProjectId(),
+        projectId,
         title: project.name,
         createdAt: new Date().toISOString(),
         remoteUrl: repositoryRemote(project.repository),
@@ -318,6 +337,7 @@ export function FirstStartDialog({
       },
     });
     if (result._tag === "Failure") {
+      releaseToastHold();
       if (isAtomCommandInterrupted(result)) return setRun({ kind: "idle" });
       const error = squashAtomCommandFailure(result);
       return setRun({
@@ -329,6 +349,7 @@ export function FirstStartDialog({
     const started = scopeProjectRef(computer.environmentId, result.value.projectId);
     // The dialog shows its progress; once closed, the toasts take over.
     if (!closed.current) silenceProjectCloneToasts(started);
+    releaseToastHold();
     setRun({ kind: "cloning", ref: started });
   };
 
@@ -342,9 +363,10 @@ export function FirstStartDialog({
     });
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
+      // Not `existing-checkout` again: that would hide why and offer "Use it" in a loop.
       return setRun({
         kind: "refused",
-        failure: "existing-checkout",
+        failure: undefined,
         detail: thrownErrorMessage(error, messages) ?? null,
       });
     }
@@ -577,7 +599,7 @@ export function FirstStartDialog({
                 </Step>
               )
             ) : null}
-            {clone?.setup ? <SetupStep setup={clone.setup} /> : null}
+            {setup ? <SetupStep setup={setup} /> : null}
           </DialogPanel>
         )}
         <DialogFooter>

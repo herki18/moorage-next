@@ -27,7 +27,7 @@ export const CheckoutSetupSnapshot = Schema.Struct({
   /** The last lines it printed. */
   output: Schema.Array(
     Schema.String.check(Schema.isMaxLength(CHECKOUT_SETUP_OUTPUT_LINE_MAX_LENGTH)),
-  ),
+  ).check(Schema.isMaxLength(CHECKOUT_SETUP_OUTPUT_LINES)),
   exitCode: Schema.NullOr(Schema.Int),
   /** Why it could not run at all. */
   error: Schema.NullOr(Schema.String.check(Schema.isMaxLength(CHECKOUT_SETUP_COMMAND_MAX_LENGTH))),
