@@ -55,17 +55,16 @@ export const start = Effect.gen(function* () {
     function* (url: string) {
       const ref = yield* refOf(url);
       if (ref === undefined) return;
-      const summary = yield* pullRequests.summary(ref);
+      // A held summary or detail never ages out, so a link first seen open would stay open.
+      const summary = yield* pullRequests.summary(ref, { bypassCache: true });
       if (summary.state !== "merged") {
         return yield* store.recordPullRequestState({ url, state: summary.state });
       }
-      const detail = yield* pullRequests.detail(ref);
-      const activity = yield* pullRequests.activity(ref).pipe(Effect.option);
+      const detail = yield* pullRequests.detail({ ...ref, allowStale: false });
+      // A failed read must fail the check: recording the merge drops the link from later sweeps.
+      const activity = yield* pullRequests.activity(ref);
       const commits = [
-        ...Option.match(activity, {
-          onNone: () => [],
-          onSome: ({ commits }) => commits.map(({ oid }) => oid),
-        }),
+        ...activity.commits.map(({ oid }) => oid),
         detail.headSha,
         detail.mergeCommitSha,
       ].filter((commit): commit is string => commit !== undefined && isCommit(commit));
