@@ -23719,5 +23719,42 @@
   ],
   "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
   "215ec8bfe5df602c": "Ainda inserindo as instruções da habilidade nesta mensagem.",
-  "3f03e263cdc77407": "Envie novamente quando elas aparecerem no rascunho."
+  "3f03e263cdc77407": "Envie novamente quando elas aparecerem no rascunho.",
+  "bc6d7c6f8a892c2c": "Computador",
+  "fb616f615ca05b17": ["Pasta em ", ["computer"]],
+  "b1ccbaadc5f22bb5": "O que o Git disse",
+  "0b0329ace454ba61": "O computador não tem acesso a este repositório. Entre nele com uma conta que possa ver o repositório e tente de novo.",
+  "5cf458151d4d7a1a": "O computador não consegue alcançar o host do repositório. Verifique a rede dele e tente de novo.",
+  "933568b7b4e07331": "Não há espaço suficiente no computador. Libere algum espaço e tente de novo.",
+  "34613fb5b3e04075": "Já existe algo nesta pasta. Escolha outra pasta e tente de novo.",
+  "35e8ddb18fb8d1fe": "Esta pasta já tem uma cópia deste repositório. Você pode usá-la como está.",
+  "19f70ac5298c08ad": "Não foi possível obter o código.",
+  "04ea27844d06a34b": ["Executando a configuração: ", { "i": 1, "v": "v" }],
+  "3bd7aa1c559d338b": ["Configuração concluída: ", { "i": 1, "v": "v" }],
+  "400826fc574d0b8f": "A configuração foi interrompida. O código continua no lugar.",
+  "f728d529cc4cc0f2": [
+    "A configuração falhou com o código de saída ",
+    { "i": 1, "v": "v" },
+    ". O código continua no lugar."
+  ],
+  "90b0c882e988c2eb": "Não foi possível executar a configuração. O código continua no lugar.",
+  "501491a40c9c2b65": "Abrir o trabalho",
+  "6f3038c897f1e3b9": "Interromper a configuração",
+  "9c432326dd0b87e2": "Cancelar",
+  "bf6369c1104722f3": "Usar esta",
+  "b972acb039e3dff0": "Obter o código",
+  "0c7221e60cc8a505": ["Obter o código de ", { "i": 1, "v": "v" }],
+  "906c362240c48324": "Nenhum computador está conectado. Conecte um primeiro e comece de novo.",
+  "b2b04a0494381ff4": [
+    "Ainda não está em nenhum computador conectado. Ele é clonado no branch",
+    " ",
+    { "i": 1, "v": "v" },
+    " e depois a configuração é executada."
+  ],
+  "9935c06c966cfbe6": "Escolha uma pasta primeiro.",
+  "bba1e3a22505b87f": "Iniciando…",
+  "be48a5d2d6ca760b": "Esta pasta agora é o código deste projeto neste computador.",
+  "4f85f7af46f1ade0": ["O código está em ", { "i": 1, "v": "v" }, "."],
+  "cf0bf245108a3f38": "A clonagem foi cancelada.",
+  "2ff9600d12402ef2": "Clonando"
 }

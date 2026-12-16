@@ -23406,5 +23406,42 @@
   ],
   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
   "215ec8bfe5df602c": "Still inserting skill instructions into this message.",
-  "3f03e263cdc77407": "Send again once they appear in the draft."
+  "3f03e263cdc77407": "Send again once they appear in the draft.",
+  "bc6d7c6f8a892c2c": "Computer",
+  "fb616f615ca05b17": ["Folder on ", ["computer"]],
+  "b1ccbaadc5f22bb5": "What Git said",
+  "0b0329ace454ba61": "The computer has no access to this repository. Sign in on it with an account that can see the repository, then try again.",
+  "5cf458151d4d7a1a": "The computer can't reach the repository's host. Check its network, then try again.",
+  "933568b7b4e07331": "There isn't enough room on the computer. Free up some space, then try again.",
+  "34613fb5b3e04075": "Something is already in this folder. Choose another folder, then try again.",
+  "35e8ddb18fb8d1fe": "This folder already holds a checkout of this repository. You can use it as it is.",
+  "19f70ac5298c08ad": "The code could not be fetched.",
+  "04ea27844d06a34b": ["Running setup: ", { "i": 1, "v": "v" }],
+  "3bd7aa1c559d338b": ["Setup finished: ", { "i": 1, "v": "v" }],
+  "400826fc574d0b8f": "Setup was stopped. The code stays in place.",
+  "f728d529cc4cc0f2": [
+    "Setup failed with exit code ",
+    { "i": 1, "v": "v" },
+    ". The code stays in place."
+  ],
+  "90b0c882e988c2eb": "Setup could not run. The code stays in place.",
+  "501491a40c9c2b65": "Open its Work",
+  "6f3038c897f1e3b9": "Stop setup",
+  "9c432326dd0b87e2": "Cancel",
+  "bf6369c1104722f3": "Use it",
+  "b972acb039e3dff0": "Get the code",
+  "0c7221e60cc8a505": ["Get the code of ", { "i": 1, "v": "v" }],
+  "906c362240c48324": "No computer is connected. Connect one first, then start again.",
+  "b2b04a0494381ff4": [
+    "It isn't on a connected computer yet. It is cloned on branch",
+    " ",
+    { "i": 1, "v": "v" },
+    ", then its setup runs."
+  ],
+  "9935c06c966cfbe6": "Choose a folder first.",
+  "bba1e3a22505b87f": "Starting…",
+  "be48a5d2d6ca760b": "The folder is now this Project's code on this computer.",
+  "4f85f7af46f1ade0": ["The code is on ", { "i": 1, "v": "v" }, "."],
+  "cf0bf245108a3f38": "Cloning was cancelled.",
+  "2ff9600d12402ef2": "Cloning"
 }

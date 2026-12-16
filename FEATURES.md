@@ -24,6 +24,11 @@ and desktop app.
   remotes name a fork and its original and no default is set, opening one is refused with how to
   choose, instead of going to the original. (Bug 10005,
   [#35](https://github.com/herki18/moorage-next/pull/35))
+- Get the code clones a Project onto a connected computer you choose, into its code folder by
+  host/owner/name, on the Project's branch, then runs setup (the repository's t3.json setup script,
+  else the Project's setup command) and shows its output. Progress and Cancel are live, failures
+  say why in plain words with Try again, and a folder that already holds the repository can be
+  used as it is. (Story 10011)
 
 ## Work
 

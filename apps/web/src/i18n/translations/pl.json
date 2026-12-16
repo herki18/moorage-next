@@ -25420,5 +25420,42 @@
   ],
   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
   "215ec8bfe5df602c": "Nadal trwa wstawianie instrukcji umiejętności do tej wiadomości.",
-  "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej."
+  "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej.",
+  "bc6d7c6f8a892c2c": "Komputer",
+  "fb616f615ca05b17": ["Folder na ", ["computer"]],
+  "b1ccbaadc5f22bb5": "Co powiedział Git",
+  "0b0329ace454ba61": "Komputer nie ma dostępu do tego repozytorium. Zaloguj się na nim kontem, które widzi repozytorium, a potem spróbuj ponownie.",
+  "5cf458151d4d7a1a": "Komputer nie może połączyć się z hostem repozytorium. Sprawdź jego sieć, a potem spróbuj ponownie.",
+  "933568b7b4e07331": "Na komputerze brakuje miejsca. Zwolnij trochę miejsca, a potem spróbuj ponownie.",
+  "34613fb5b3e04075": "W tym folderze już coś jest. Wybierz inny folder, a potem spróbuj ponownie.",
+  "35e8ddb18fb8d1fe": "Ten folder zawiera już kopię roboczą tego repozytorium. Możesz jej użyć bez zmian.",
+  "19f70ac5298c08ad": "Nie udało się pobrać kodu.",
+  "04ea27844d06a34b": ["Trwa konfiguracja: ", { "i": 1, "v": "v" }],
+  "3bd7aa1c559d338b": ["Konfiguracja zakończona: ", { "i": 1, "v": "v" }],
+  "400826fc574d0b8f": "Konfiguracja została zatrzymana. Kod zostaje na miejscu.",
+  "f728d529cc4cc0f2": [
+    "Konfiguracja nie powiodła się z kodem wyjścia ",
+    { "i": 1, "v": "v" },
+    ". Kod zostaje na miejscu."
+  ],
+  "90b0c882e988c2eb": "Nie udało się uruchomić konfiguracji. Kod zostaje na miejscu.",
+  "501491a40c9c2b65": "Otwórz jego pracę",
+  "6f3038c897f1e3b9": "Zatrzymaj konfigurację",
+  "9c432326dd0b87e2": "Anuluj",
+  "bf6369c1104722f3": "Użyj go",
+  "b972acb039e3dff0": "Pobierz kod",
+  "0c7221e60cc8a505": ["Pobierz kod projektu ", { "i": 1, "v": "v" }],
+  "906c362240c48324": "Żaden komputer nie jest połączony. Najpierw połącz jeden, a potem zacznij od nowa.",
+  "b2b04a0494381ff4": [
+    "Nie ma go jeszcze na żadnym połączonym komputerze. Zostanie sklonowany na gałęzi",
+    " ",
+    { "i": 1, "v": "v" },
+    ", a potem uruchomi się jego konfiguracja."
+  ],
+  "9935c06c966cfbe6": "Najpierw wybierz folder.",
+  "bba1e3a22505b87f": "Uruchamianie…",
+  "be48a5d2d6ca760b": "Ten folder jest teraz kodem tego projektu na tym komputerze.",
+  "4f85f7af46f1ade0": ["Kod jest na ", { "i": 1, "v": "v" }, "."],
+  "cf0bf245108a3f38": "Klonowanie zostało anulowane.",
+  "2ff9600d12402ef2": "Klonowanie"
 }

@@ -23818,5 +23818,42 @@
   ],
   "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
   "215ec8bfe5df602c": "Insertion des instructions de la compétence dans ce message en cours.",
-  "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon."
+  "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon.",
+  "bc6d7c6f8a892c2c": "Ordinateur",
+  "fb616f615ca05b17": ["Dossier sur ", ["computer"]],
+  "b1ccbaadc5f22bb5": "Ce que Git a dit",
+  "0b0329ace454ba61": "L'ordinateur n'a pas accès à ce dépôt. Connectez-vous dessus avec un compte qui peut voir le dépôt, puis réessayez.",
+  "5cf458151d4d7a1a": "L'ordinateur ne parvient pas à joindre l'hôte du dépôt. Vérifiez son réseau, puis réessayez.",
+  "933568b7b4e07331": "Il n'y a pas assez de place sur l'ordinateur. Libérez de l'espace, puis réessayez.",
+  "34613fb5b3e04075": "Ce dossier contient déjà quelque chose. Choisissez un autre dossier, puis réessayez.",
+  "35e8ddb18fb8d1fe": "Ce dossier contient déjà une copie de ce dépôt. Vous pouvez l'utiliser telle quelle.",
+  "19f70ac5298c08ad": "Le code n'a pas pu être récupéré.",
+  "04ea27844d06a34b": ["Configuration en cours : ", { "i": 1, "v": "v" }],
+  "3bd7aa1c559d338b": ["Configuration terminée : ", { "i": 1, "v": "v" }],
+  "400826fc574d0b8f": "La configuration a été arrêtée. Le code reste en place.",
+  "f728d529cc4cc0f2": [
+    "La configuration a échoué avec le code de sortie ",
+    { "i": 1, "v": "v" },
+    ". Le code reste en place."
+  ],
+  "90b0c882e988c2eb": "La configuration n'a pas pu s'exécuter. Le code reste en place.",
+  "501491a40c9c2b65": "Ouvrir son travail",
+  "6f3038c897f1e3b9": "Arrêter la configuration",
+  "9c432326dd0b87e2": "Annuler",
+  "bf6369c1104722f3": "L'utiliser",
+  "b972acb039e3dff0": "Récupérer le code",
+  "0c7221e60cc8a505": ["Récupérer le code de ", { "i": 1, "v": "v" }],
+  "906c362240c48324": "Aucun ordinateur n'est connecté. Connectez-en un d'abord, puis recommencez.",
+  "b2b04a0494381ff4": [
+    "Il n'est encore sur aucun ordinateur connecté. Il est cloné sur la branche",
+    " ",
+    { "i": 1, "v": "v" },
+    ", puis sa configuration s'exécute."
+  ],
+  "9935c06c966cfbe6": "Choisissez d'abord un dossier.",
+  "bba1e3a22505b87f": "Démarrage…",
+  "be48a5d2d6ca760b": "Ce dossier est désormais le code de ce projet sur cet ordinateur.",
+  "4f85f7af46f1ade0": ["Le code est sur ", { "i": 1, "v": "v" }, "."],
+  "cf0bf245108a3f38": "Le clonage a été annulé.",
+  "2ff9600d12402ef2": "Clonage"
 }
