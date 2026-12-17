@@ -14436,5 +14436,14 @@
   ],
   "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
   "184a922d82984a2b": "Essas instruções da habilidade deixariam a mensagem longa demais para enviar. Encurte o rascunho ou escolha uma habilidade mais curta.",
-  "e6fcbe88bc563e2d": "Pasta nova"
+  "e6fcbe88bc563e2d": "Pasta nova",
+  "47977483ea9844e9": "Iniciar mesmo assim",
+  "c555068cd312d7aa": "Atualizar a cópia compartilhada",
+  "f3db1ea3686a0956": "Copiar para uma pasta nova",
+  "748e26bf06b34f61": "Criar um worktree novo",
+  "d3f707ba22328bbf": "Criando uma pasta nova…",
+  "04a98dbdbd2d8f3b": "Pasta nova pronta, falha no script de configuração",
+  "940eb512c4481eee": "Pasta nova pronta",
+  "d1bd4bc26f720d89": "Falha ao configurar a pasta nova",
+  "62277f3be722d5f4": "Configuração da pasta nova cancelada"
 }

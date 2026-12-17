@@ -71,7 +71,7 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
     : // Moorage Next: a fresh folder of its own unless a default workspace was chosen.
       freshFolderEnvMode(
         serverConfig,
-        project?.id ?? null,
+        project,
         resolveNewThreadEnvMode({
           projectSettings,
           workspaceRoot: project?.workspaceRoot ?? null,

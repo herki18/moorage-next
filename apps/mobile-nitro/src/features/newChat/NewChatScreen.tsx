@@ -373,7 +373,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         icon={<WorkspaceIcon worktree={worktree} />}
         label={
           worktree
-            ? freshFoldersOn(context.config, project?.id ?? null)
+            ? freshFoldersOn(context.config, project)
               ? m(msg("Fresh folder"))
               : m(msg("New worktree"))
             : m(msg("Current checkout"))

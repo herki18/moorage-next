@@ -184,7 +184,7 @@ export function defaultWorkspaceMode(
   // Moorage Next: a fresh folder of its own unless a default workspace was chosen.
   return freshFolderEnvMode(
     config,
-    project?.id ?? null,
+    project,
     projectSettingsOf(config, project).defaultThreadEnvMode === "worktree" ? "worktree" : "local",
   );
 }

@@ -120,6 +120,7 @@ import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-
 import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
 import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
+import { useStartAnyway } from "../../moorage/freshFolders";
 import { useProjects, useSideChats } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import {
@@ -1318,6 +1319,18 @@ function ThreadRouteContent(
       ? worktreeSetup.phase === "running" && !worktreeSetupAgentStarted(worktreeSetup)
       : (selectedThreadDetail?.runs.some((run) => run.status === "preparing") ?? false);
   const cancelWorktreeSetup = useAtomCommand(vcsEnvironment.cancelWorktreeSetup);
+  // Moorage Next: a fresh folder whose setup failed can start its agent without setup.
+  const startAnyway = useStartAnyway(
+    selectedThread ?? null,
+    selectedThreadDetail === null
+      ? null
+      : ([
+          ...workspacePreparationRetryRunIds(
+            selectedThreadDetail.runs,
+            selectedThreadDetail.turnItems,
+          ),
+        ].at(-1) ?? null),
+  );
   const handleCancelWorktreeSetup = () => {
     if (!selectedThread) return;
     return cancelWorktreeSetup({
@@ -1652,6 +1665,7 @@ function ThreadRouteContent(
                 turnStarted: setupTurnStartedAt !== null,
                 onCancel: () => void handleCancelWorktreeSetup(),
                 onWorkLocally: setupMessage && selectedThreadProject ? handleWorkLocally : null,
+                onStartAnyway: startAnyway,
               }
             : null
         }

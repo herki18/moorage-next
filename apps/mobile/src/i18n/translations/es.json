@@ -14452,5 +14452,14 @@
   ],
   "1d39176684bf17b3": "No se pudieron insertar las instrucciones de la habilidad. Elige un archivo de habilidad local completo y legible.",
   "184a922d82984a2b": "Estas instrucciones de la habilidad harían que el mensaje fuera demasiado largo para enviarlo. Acorta el borrador o elige una habilidad más corta.",
-  "e6fcbe88bc563e2d": "Carpeta nueva"
+  "e6fcbe88bc563e2d": "Carpeta nueva",
+  "47977483ea9844e9": "Iniciar de todos modos",
+  "c555068cd312d7aa": "Actualizar la copia compartida",
+  "f3db1ea3686a0956": "Copiar a una carpeta nueva",
+  "748e26bf06b34f61": "Crear un worktree nuevo",
+  "d3f707ba22328bbf": "Creando una carpeta nueva…",
+  "04a98dbdbd2d8f3b": "Carpeta nueva lista, falló el script de configuración",
+  "940eb512c4481eee": "Carpeta nueva lista",
+  "d1bd4bc26f720d89": "Falló la configuración de la carpeta nueva",
+  "62277f3be722d5f4": "Configuración de la carpeta nueva cancelada"
 }

@@ -592,7 +592,7 @@ export function NewTaskDraftScreen(props: {
     {
       workspaceMode: flow.workspaceMode,
       worktreePath: flow.selectedWorktreePath,
-      freshFolders: freshFoldersOn(selectedEnvironmentServerConfig, selectedProject?.id ?? null),
+      freshFolders: freshFoldersOn(selectedEnvironmentServerConfig, selectedProject),
     },
     m,
   );

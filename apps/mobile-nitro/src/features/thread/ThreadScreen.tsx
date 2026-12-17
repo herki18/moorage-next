@@ -36,6 +36,7 @@ import {
   threadErrorText,
 } from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
+import { startAnyway } from "../../moorage/freshFolders.ts";
 import {
   buildThreadFeed,
   createThreadFeedCache,
@@ -1258,12 +1259,16 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     setHeldEntry(listsMessage ? null : outboxEntry);
   }
   const pendingEntry = listsMessage ? null : (outboxEntry ?? heldEntry);
-  const retryablePreparation = useMemo(
+  const retryRunIds = useMemo(
     () =>
-      projection !== null &&
-      workspacePreparationRetryRunIds(projection.runs, projection.turnItems).size > 0,
+      projection === null
+        ? null
+        : workspacePreparationRetryRunIds(projection.runs, projection.turnItems),
     [projection],
   );
+  const retryablePreparation = (retryRunIds?.size ?? 0) > 0;
+  // Moorage Next: a fresh folder whose setup failed can start its agent without setup.
+  const retryRunId = retryRunIds === null ? null : ([...retryRunIds].at(-1) ?? null);
   const { visible: worktreeSetupSnapshot } = useWorktreeSetup({
     environmentId,
     threadId,
@@ -1289,8 +1294,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                 { reportFailure: false },
               ),
             onWorkLocally: null,
+            onStartAnyway:
+              retryRunId === null
+                ? null
+                : () => void startAnyway(environmentId, threadId, retryRunId),
           },
-    [worktreeSetupSnapshot, setupTurnStarted, environmentId, threadId],
+    [worktreeSetupSnapshot, setupTurnStarted, environmentId, threadId, retryRunId],
   );
   const preparingWorktree =
     worktreeSetupProps === null &&

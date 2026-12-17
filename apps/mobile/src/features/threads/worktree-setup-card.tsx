@@ -7,6 +7,11 @@ import {
   type WorktreeSetupStage,
 } from "@t3tools/contracts";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import {
+  freshFolderCanStartAnyway,
+  freshFolderHeader,
+  freshFolderStageLabel,
+} from "@t3tools/client-runtime/moorage-fresh-folder-setup";
 import { formatDuration, formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,6 +28,8 @@ export interface WorktreeSetupCardProps {
   turnStarted: boolean;
   onCancel: () => void;
   onWorkLocally: (() => void) | null;
+  /** Moorage Next: a fresh folder whose setup failed starts its agent all the same. */
+  onStartAnyway?: (() => void) | null;
 }
 
 function Elapsed({
@@ -95,18 +102,21 @@ export function WorktreeSetupCard(
 function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsControl) {
   const { snapshot, detailsOpen } = props;
   const gt = useGT();
+  const m = useMessages();
   const running = snapshot.phase === "running";
   const failed =
     snapshot.phase === "failed" || snapshot.stages.some((stage) => stage.status === "failed");
-  const label = running
-    ? gt`Setting up worktree…`
-    : snapshot.phase === "cancelled"
-      ? gt`Worktree setup cancelled`
-      : snapshot.phase === "failed"
-        ? gt`Worktree setup failed`
-        : failed
-          ? gt`Setup script failed`
-          : gt`Worktree ready`;
+  const label =
+    freshFolderHeader(snapshot, m) ??
+    (running
+      ? gt`Setting up worktree…`
+      : snapshot.phase === "cancelled"
+        ? gt`Worktree setup cancelled`
+        : snapshot.phase === "failed"
+          ? gt`Worktree setup failed`
+          : failed
+            ? gt`Setup script failed`
+            : gt`Worktree ready`);
 
   return (
     <View accessibilityLabel={gt`Worktree setup`} className="py-1">
@@ -141,6 +151,7 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
           .map((stage) => (
             <StageRow
               key={stage.id}
+              snapshot={snapshot}
               stage={stage}
               scriptName={snapshot.setupScript?.name ?? null}
               setupEndedAt={snapshot.endedAt}
@@ -193,12 +204,14 @@ export function WorktreeSetupFoldChip(props: WorktreeSetupCardProps & SetupDetai
 function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsControl) {
   const { snapshot } = props;
   const gt = useGT();
+  const m = useMessages();
   const label =
-    snapshot.phase === "failed"
+    freshFolderHeader(snapshot, m) ??
+    (snapshot.phase === "failed"
       ? gt`Worktree setup failed`
       : snapshot.phase === "cancelled"
         ? gt`Worktree setup cancelled`
-        : gt`Worktree ready, setup script failed`;
+        : gt`Worktree ready, setup script failed`);
   return (
     <Pressable
       accessibilityRole="button"
@@ -285,6 +298,7 @@ export function WorktreeSetupDetails({
   turnStarted,
   onCancel,
   onWorkLocally,
+  onStartAnyway,
   onClose,
 }: WorktreeSetupCardProps & { readonly onClose: () => void }) {
   const gt = useGT();
@@ -306,6 +320,7 @@ export function WorktreeSetupDetails({
           .map((stage) => (
             <View key={stage.id}>
               <StageRow
+                snapshot={snapshot}
                 stage={stage}
                 scriptName={snapshot.setupScript?.name ?? null}
                 setupEndedAt={snapshot.endedAt}
@@ -344,18 +359,33 @@ export function WorktreeSetupDetails({
             ) : null}
           </View>
         ) : null}
+        {onStartAnyway && freshFolderCanStartAnyway(snapshot) ? (
+          <View className="mt-3 flex-row items-center justify-end gap-4 border-t border-border pt-1">
+            <Button
+              label={gt`Start anyway`}
+              tone="secondary"
+              icon="play"
+              onPress={() => {
+                onClose();
+                onStartAnyway();
+              }}
+            />
+          </View>
+        ) : null}
       </ScrollView>
     </Sheet>
   );
 }
 
 function StageRow({
+  snapshot,
   stage,
   scriptName,
   setupEndedAt,
   compact = false,
   animate = true,
 }: {
+  snapshot?: WorktreeSetupSnapshot;
   stage: WorktreeSetupStage;
   scriptName: string | null;
   setupEndedAt: string | null;
@@ -367,7 +397,7 @@ function StageRow({
   const label =
     stage.id === "setup-script"
       ? (scriptName ?? m(stageLabels[stage.id]))
-      : m(stageLabels[stage.id]);
+      : ((snapshot && freshFolderStageLabel(snapshot, stage.id, m)) ?? m(stageLabels[stage.id]));
   const detail =
     stage.status === "pending"
       ? null

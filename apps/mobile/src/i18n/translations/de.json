@@ -14489,5 +14489,14 @@
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
   "184a922d82984a2b": "Diese Skill-Anweisungen würden die Nachricht zu lang zum Senden machen. Kürze den Entwurf oder wähle einen kürzeren Skill.",
-  "e6fcbe88bc563e2d": "Frischer Ordner"
+  "e6fcbe88bc563e2d": "Frischer Ordner",
+  "47977483ea9844e9": "Trotzdem starten",
+  "c555068cd312d7aa": "Gemeinsame Kopie aktualisieren",
+  "f3db1ea3686a0956": "In einen frischen Ordner kopieren",
+  "748e26bf06b34f61": "Frischen Worktree anlegen",
+  "d3f707ba22328bbf": "Frischer Ordner wird angelegt…",
+  "04a98dbdbd2d8f3b": "Frischer Ordner bereit, Setup-Skript fehlgeschlagen",
+  "940eb512c4481eee": "Frischer Ordner bereit",
+  "d1bd4bc26f720d89": "Einrichtung des frischen Ordners fehlgeschlagen",
+  "62277f3be722d5f4": "Einrichtung des frischen Ordners abgebrochen"
 }

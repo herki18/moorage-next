@@ -14492,5 +14492,14 @@
   ],
   "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
   "184a922d82984a2b": "Ces instructions de la compétence rendraient le message trop long pour être envoyé. Raccourcissez le brouillon ou choisissez une compétence plus courte.",
-  "e6fcbe88bc563e2d": "Dossier neuf"
+  "e6fcbe88bc563e2d": "Dossier neuf",
+  "47977483ea9844e9": "Démarrer quand même",
+  "c555068cd312d7aa": "Mettre à jour la copie partagée",
+  "f3db1ea3686a0956": "Copier dans un dossier neuf",
+  "748e26bf06b34f61": "Créer un worktree neuf",
+  "d3f707ba22328bbf": "Création d'un dossier neuf…",
+  "04a98dbdbd2d8f3b": "Dossier neuf prêt, échec du script de configuration",
+  "940eb512c4481eee": "Dossier neuf prêt",
+  "d1bd4bc26f720d89": "Échec de la configuration du dossier neuf",
+  "62277f3be722d5f4": "Configuration du dossier neuf annulée"
 }

@@ -14205,5 +14205,14 @@
   ],
   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
   "184a922d82984a2b": "These skill instructions would make the message too long to send. Shorten the draft or choose a shorter skill.",
-  "e6fcbe88bc563e2d": "Fresh folder"
+  "e6fcbe88bc563e2d": "Fresh folder",
+  "47977483ea9844e9": "Start anyway",
+  "c555068cd312d7aa": "Update the shared copy",
+  "f3db1ea3686a0956": "Copy to a fresh folder",
+  "748e26bf06b34f61": "Make a fresh worktree",
+  "d3f707ba22328bbf": "Making a fresh folder…",
+  "04a98dbdbd2d8f3b": "Fresh folder ready, setup script failed",
+  "940eb512c4481eee": "Fresh folder ready",
+  "d1bd4bc26f720d89": "Fresh folder setup failed",
+  "62277f3be722d5f4": "Fresh folder setup cancelled"
 }
