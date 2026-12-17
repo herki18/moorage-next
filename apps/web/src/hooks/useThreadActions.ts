@@ -1,3 +1,4 @@
+import { freshFolderDeleteQuestion, inspectFolder } from "~/moorage/freshFolders/freshFolders";
 import {
   markedTextEnglish,
   type MarkedText,
@@ -726,19 +727,33 @@ export function useThreadActions() {
     const automaticWorktreeCleanup = environmentSettings
       ? resolveWorktreeCleanup(environmentSettings, thread.projectId).worktreeOnDelete
       : false;
-    if (canDeleteWorktree && localApi && !automaticWorktreeCleanup) {
+    // Moorage Next: a fresh folder is named as one, and work only it holds is never deleted unasked.
+    const folderInspection =
+      canDeleteWorktree && orphanedWorktreePath !== null
+        ? await inspectFolder(threadRef.environmentId, orphanedWorktreePath)
+        : null;
+    const freshFolderQuestion = folderInspection?.freshFolder
+      ? freshFolderDeleteQuestion(
+          displayWorktreePath ?? orphanedWorktreePath ?? "",
+          folderInspection,
+          m,
+        )
+      : null;
+    const holdsUnpushedWork = (folderInspection?.unpushedCommits ?? 0) > 0;
+    if (canDeleteWorktree && localApi && (!automaticWorktreeCleanup || holdsUnpushedWork)) {
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
-          [
-            m(msg("This thread is the only one linked to this worktree:")),
-            displayWorktreePath ?? orphanedWorktreePath,
-            "",
-            m(msg("Delete the worktree too?")),
-          ].join("\n"),
+          freshFolderQuestion?.message ??
+            [
+              m(msg("This thread is the only one linked to this worktree:")),
+              displayWorktreePath ?? orphanedWorktreePath,
+              "",
+              m(msg("Delete the worktree too?")),
+            ].join("\n"),
           {
             variant: "destructive",
-            confirmLabel: m(msg("Delete worktree")),
-            cancelLabel: m(msg("Keep worktree")),
+            confirmLabel: freshFolderQuestion?.confirmLabel ?? m(msg("Delete worktree")),
+            cancelLabel: freshFolderQuestion?.cancelLabel ?? m(msg("Keep worktree")),
           },
         ),
       );

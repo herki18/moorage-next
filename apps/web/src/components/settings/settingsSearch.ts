@@ -341,6 +341,27 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "fresh-folder-per-thread",
+    title: msg("Fresh folder for each thread"),
+    to: "/settings/worktrees",
+    scope: "project-defaults",
+    searchTerms: [msg("Fresh folders"), msg("new thread own folder clean copy clone latest main")],
+  },
+  {
+    id: "fresh-folder-make-as",
+    title: msg("Make fresh folders as"),
+    to: "/settings/worktrees",
+    scope: "project-defaults",
+    searchTerms: [msg("Fresh folders"), msg("full copy clone worktree")],
+  },
+  {
+    id: "fresh-folder-location",
+    title: msg("Fresh folder location"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    searchTerms: [msg("Fresh folders"), msg("threads folder directory path code folder")],
+  },
+  {
     id: "storage-worktrees-location",
     title: msg("Worktree location"),
     to: "/settings/worktrees",

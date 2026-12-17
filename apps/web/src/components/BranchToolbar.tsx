@@ -68,6 +68,14 @@ import { type AddProjectTarget, useAddProjectTargets } from "../hooks/useAddProj
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
+import { ContinueInMenuItems } from "~/moorage/freshFolders/ContinueInItems";
+import {
+  type ContinueInSeed,
+  continueInSeedOf,
+  freshFolderLabel,
+  useContinueInSeeds,
+  useFreshFoldersOn,
+} from "~/moorage/freshFolders/freshFolders";
 import { useWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import {
@@ -227,6 +235,10 @@ interface RunContextSelectorProps {
   previousWorktreeLabel: string | null;
   previousWorktreeBranch: string | null;
   onUsePreviousWorktree: () => void;
+  /** Moorage Next: New worktree is a fresh folder, and Continue in lists other threads' folders. */
+  freshFolders: boolean;
+  continueIn: ReadonlyArray<ContinueInSeed>;
+  onContinueIn: (seed: ContinueInSeed) => void;
   addTargets: readonly AddProjectTarget[];
   onAddToMachine: (environmentId: EnvironmentId) => void;
 }
@@ -252,6 +264,9 @@ const RunContextSelector = memo(function RunContextSelector({
   previousWorktreeLabel,
   previousWorktreeBranch,
   onUsePreviousWorktree,
+  freshFolders,
+  continueIn,
+  onContinueIn,
   addTargets,
   onAddToMachine,
 }: RunContextSelectorProps) {
@@ -272,6 +287,7 @@ const RunContextSelector = memo(function RunContextSelector({
   // A folder no worktree can come from runs threads in place, whatever mode was requested.
   const forceNewWorktree = offersWorkspaceModes && requestedForceNewWorktree;
   const effectiveEnvMode = offersWorkspaceModes ? requestedEnvMode : "local";
+  const worktreeLabel = freshFolders ? freshFolderLabel(m) : resolveEnvModeLabel("worktree", m);
   const WorkspaceIcon =
     effectiveEnvMode === "worktree"
       ? FolderGit2Icon
@@ -279,12 +295,20 @@ const RunContextSelector = memo(function RunContextSelector({
         ? FolderGitIcon
         : FolderIcon;
   const workspaceLabel = forceNewWorktree
-    ? resolveEnvModeLabel("worktree", m)
+    ? worktreeLabel
     : envModeLocked
       ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
       : effectiveEnvMode === "worktree"
-        ? resolveEnvModeLabel("worktree", m)
+        ? worktreeLabel
         : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
+  const worktreeItem = (
+    <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <FolderGit2Icon className="size-3" />
+        <span className="min-w-0 truncate">{worktreeLabel}</span>
+      </span>
+    </MenuRadioItem>
+  );
   const isPanel = mode !== "toolbar";
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
   const showWorkspaceMenu =
@@ -408,7 +432,7 @@ const RunContextSelector = memo(function RunContextSelector({
         className={
           isPanel
             ? "w-(--anchor-width)"
-            : previousWorktreeLabel
+            : previousWorktreeLabel || continueIn.length > 0
               ? "w-[min(21rem,calc(100vw-2rem))]"
               : undefined
         }
@@ -531,9 +555,15 @@ const RunContextSelector = memo(function RunContextSelector({
                   onUsePreviousWorktree();
                   return;
                 }
+                const seed = continueInSeedOf(value, continueIn);
+                if (seed) {
+                  onContinueIn(seed);
+                  return;
+                }
                 onEnvModeChange(value as EnvMode);
               }}
             >
+              {freshFolders ? worktreeItem : null}
               <MenuRadioItem
                 disabled={envModeLocked || forceNewWorktree}
                 value="local"
@@ -548,13 +578,10 @@ const RunContextSelector = memo(function RunContextSelector({
                   <MiddleTruncate value={resolveCurrentWorkspaceLabel(activeWorktreePath, m)} />
                 </span>
               </MenuRadioItem>
-              <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <FolderGit2Icon className="size-3" />
-                  <span className="min-w-0 truncate">{resolveEnvModeLabel("worktree", m)}</span>
-                </span>
-              </MenuRadioItem>
-              {previousWorktreeLabel ? (
+              {freshFolders ? null : worktreeItem}
+              {freshFolders ? (
+                <ContinueInMenuItems seeds={continueIn} disabled={envModeLocked} />
+              ) : previousWorktreeLabel ? (
                 <MenuRadioItem disabled={envModeLocked} value="previous-worktree" closeOnClick>
                   <PreviousWorktreeItemContent branch={previousWorktreeBranch} />
                 </MenuRadioItem>
@@ -781,6 +808,20 @@ export const BranchToolbar = memo(function BranchToolbar({
   const previousWorktreeLabel = previousWorktreeSeed
     ? resolvePreviousWorktreeLabel(previousWorktreeSeed, m)
     : null;
+  const freshFolders = useFreshFoldersOn(environmentId, projectId);
+  const continueIn = useContinueInSeeds({
+    enabled: freshFolders && canUsePreviousWorktree,
+    environmentId,
+    projectId,
+    currentWorktreePath: activeWorktreePath,
+  });
+  const onContinueIn = (seed: ContinueInSeed) =>
+    setDraftThreadContext(draftId ?? threadRef, {
+      branch: seed.branch,
+      worktreePath: seed.worktreePath,
+      envMode: "worktree",
+      projectRef: activeProjectRef,
+    });
   const onUsePreviousWorktree = () => {
     if (!previousWorktreeSeed) return;
     setDraftThreadContext(draftId ?? threadRef, {
@@ -856,6 +897,9 @@ export const BranchToolbar = memo(function BranchToolbar({
     previousWorktreeLabel,
     previousWorktreeBranch: previousWorktreeSeed?.branch ?? null,
     onUsePreviousWorktree,
+    freshFolders,
+    continueIn,
+    onContinueIn,
     addTargets,
     onAddToMachine,
   } satisfies RunContextSelectorProps;
@@ -955,6 +999,9 @@ export const BranchToolbar = memo(function BranchToolbar({
               previousWorktreeLabel={previousWorktreeLabel}
               previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
               onUsePreviousWorktree={onUsePreviousWorktree}
+              freshFolders={freshFolders}
+              continueIn={continueIn}
+              onContinueIn={onContinueIn}
             />
           ) : null}
         </div>

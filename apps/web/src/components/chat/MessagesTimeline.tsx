@@ -1,3 +1,4 @@
+import { markStartAnyway } from "~/moorage/freshFolders/freshFolders";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
@@ -2233,8 +2234,20 @@ function WorktreeSetupTimelineRow({
   const terminalId = row.snapshot.setupScript?.terminalId ?? null;
   const openTerminal = ctx.onOpenWorktreeSetupTerminal;
   const onOpenTerminal = openTerminal && terminalId ? () => openTerminal(terminalId) : null;
+  // Moorage Next: a fresh folder whose setup failed can start its agent without setup.
+  const retryRunId = [...ctx.retryableWorkspacePreparationRunIds].at(-1) ?? null;
+  const retry = ctx.onRetryWorkspacePreparation;
+  const threadRef = ctx.threadRef;
+  const onStartAnyway =
+    row.snapshot.freshFolder !== undefined && retryRunId !== null && retry && threadRef
+      ? () =>
+          void markStartAnyway(threadRef.environmentId, threadRef.threadId).then((marked) => {
+            if (marked) retry(retryRunId);
+          })
+      : null;
   return (
     <WorktreeSetupCard
+      onStartAnyway={onStartAnyway}
       snapshot={row.snapshot}
       projectRoot={ctx.workspaceRoot}
       embedded={row.embedded}

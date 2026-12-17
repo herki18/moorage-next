@@ -1,0 +1,171 @@
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  runAtomCommand,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, MoorageFreshFolder, ProjectId } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
+import { T, part, plural, useGT, useMessages } from "gt-react";
+
+import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
+import { Button } from "~/components/ui/button";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { toastManager } from "~/components/ui/toast";
+import { readLocalApi } from "~/localApi";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useThreadShell } from "~/state/entities";
+import { vcsEnvironment } from "~/state/vcs";
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { freshFolderDeleteQuestion, freshFoldersEnvironment } from "./freshFolders";
+
+function FolderRow({
+  environmentId,
+  workspaceRoot,
+  folder,
+  onDeleted,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly workspaceRoot: string;
+  readonly folder: MoorageFreshFolder;
+  readonly onDeleted: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const navigate = useNavigate();
+  const threadRef =
+    folder.threadId === null ? null : scopeThreadRef(environmentId, folder.threadId);
+  const thread = useThreadShell(threadRef);
+  const title =
+    thread?.title ??
+    (folder.threadId === null
+      ? gt`Thread deleted`
+      : folder.archived
+        ? gt`Archived thread`
+        : gt`Thread`);
+  const count = folder.unpushedCommits ?? 0;
+  const state = [
+    ...(folder.archived ? [gt`Archived`] : []),
+    count > 0
+      ? gt`${plural({ count }, { one: part`1 commit not pushed`, other: part`${{ count }} commits not pushed` })}`
+      : folder.merged
+        ? gt`Merged`
+        : folder.unpushedCommits === 0
+          ? gt`Everything pushed`
+          : null,
+    folder.madeAs === "copy" ? gt`Full copy` : gt`Worktree`,
+  ].filter((part) => part !== null);
+
+  const remove = async () => {
+    const api = readLocalApi();
+    if (!api) return;
+    const question = freshFolderDeleteQuestion(
+      folder.path,
+      { freshFolder: true, branch: folder.branch, unpushedCommits: folder.unpushedCommits },
+      m,
+    );
+    const confirmed = await settlePromise(() =>
+      api.dialogs.confirm(question.message, {
+        variant: "destructive",
+        confirmLabel: question.confirmLabel,
+        cancelLabel: question.cancelLabel,
+      }),
+    );
+    if (!(confirmed._tag === "Success" && confirmed.value)) return;
+    const removed = await runAtomCommand(
+      appAtomRegistry,
+      vcsEnvironment.removeWorktree,
+      { environmentId, input: { cwd: workspaceRoot, path: folder.path, force: true } },
+      { reportFailure: false, reportDefect: false },
+    );
+    if (removed._tag === "Failure") {
+      const error = squashAtomCommandFailure(removed);
+      toastManager.add({
+        type: "error",
+        title: gt`The folder was not deleted`,
+        description:
+          error instanceof Error ? (errorDisplayMessage(error, m) ?? error.message) : undefined,
+      });
+    }
+    onDeleted();
+  };
+
+  return (
+    <SettingsRow
+      title={
+        <SharedTooltipTrigger
+          render={<span className="block min-w-0 truncate font-mono text-xs" dir="ltr" />}
+          label={folder.path}
+        >
+          {folder.path}
+        </SharedTooltipTrigger>
+      }
+      description={`${title} · ${state.join(" · ")}`}
+      control={
+        <div className="flex shrink-0 gap-2">
+          {threadRef !== null && thread !== null ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                void navigate({
+                  to: "/$environmentId/$threadId",
+                  params: buildThreadRouteParams(threadRef),
+                })
+              }
+            >
+              <T>Open thread</T>
+            </Button>
+          ) : null}
+          <Button size="xs" variant="destructive-outline" onClick={() => void remove()}>
+            <T context="verb, deletes a thread's folder from disk">Delete</T>
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
+/**
+ * Settings → Products → a Project: the fresh folders a computer made for the threads of one of
+ * its checkouts, with what each holds, and a way to open its thread or delete it.
+ */
+export function ThreadFolders({
+  environmentId,
+  computer,
+  projectId,
+  workspaceRoot,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly computer: string;
+  readonly projectId: ProjectId;
+  readonly workspaceRoot: string;
+}) {
+  const gt = useGT();
+  const atom = freshFoldersEnvironment.list({ environmentId, input: { projectId } });
+  const result = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const folders = Option.getOrNull(AsyncResult.value(result))?.folders ?? [];
+  if (folders.length === 0) return null;
+  const count = folders.length;
+  return (
+    <SettingsSection
+      title={gt`Thread folders on ${{ computer }}`}
+      description={gt`${plural({ count }, { one: part`1 folder`, other: part`${{ count }} folders` })}`}
+    >
+      {folders.map((folder) => (
+        <FolderRow
+          key={folder.path}
+          environmentId={environmentId}
+          workspaceRoot={workspaceRoot}
+          folder={folder}
+          onDeleted={refresh}
+        />
+      ))}
+    </SettingsSection>
+  );
+}

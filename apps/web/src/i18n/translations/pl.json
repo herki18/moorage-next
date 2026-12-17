@@ -25617,5 +25617,104 @@
   "d11277ebd78fed5a": "Domyślna",
   "01a07a3e26c3af43": "Ustaw jako domyślną",
   "7304cb919ff7edfe": "Usuń",
-  "9bd31b8911a11607": "Przywróć"
+  "9bd31b8911a11607": "Przywróć",
+  "c9996d83d5562ae3": "Nowy wątek w tym folderze",
+  "b1300aafd1f80e70": "Uruchom mimo to",
+  "05f27e2b82cdecc4": "Świeży folder dla każdego wątku",
+  "90e28574022a1f20": "Świeże foldery",
+  "64d2e29a8b59744a": "nowy wątek własny folder czysta kopia klon najnowszy main",
+  "444bcc365fe77057": "Twórz świeże foldery jako",
+  "7f11277262928cac": "pełna kopia klon worktree",
+  "39d0fb5a54ee8c77": "Lokalizacja świeżych folderów",
+  "9f21a3ecc171db5f": "threads folder katalog ścieżka folder kodu",
+  "2ad8e9ee6185a317": "Kontynuuj w",
+  "23148db9762805ed": "Pełna kopia",
+  "2b1a46b23880aff7": "Pełna kopia: własny klon, działa na dowolnej gałęzi i niczego nie współdzieli. Worktree: współdzieli historię projektu, więc jest mniejszy i szybciej powstaje.",
+  "b1b9bc33d5a1cd35": "Zostaw puste, aby używać threads/ w folderze kodu tego komputera.",
+  "48eff5ce19d062c1": "Przywróć domyślną lokalizację świeżych folderów",
+  "219255d9eddba937": "Nowe wątki zaczynają we własnym folderze, utworzonym z najnowszego main. Nadal możesz wybrać bieżący checkout lub folder innego wątku. Wyłączone: wątki zaczynają tak, jak uruchamia je T3 Code. Poniższe zasady czyszczenia obejmują też świeże foldery.",
+  "22b5c5557c023abf": "Przywróć domyślne ustawienie świeżego folderu dla każdego wątku",
+  "c2e5434587da5be1": "Wątek usunięty",
+  "512c0fd8ae5f4b68": "Zarchiwizowany",
+  "beec1fb906fa551c": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " commity niewypchnięte"],
+        "many": [["count"], " commitów niewypchniętych"],
+        "one": "1 commit niewypchnięty",
+        "other": [["count"], " commita niewypchniętego"]
+      }
+    ]
+  ],
+  "d60b6b409d88cae5": "Scalony",
+  "ccb5b214c0d1d3e7": "Wszystko wypchnięte",
+  "32919ef58e991aec": "Folder nie został usunięty",
+  "523a5c84fb2290ab": ["Foldery wątków na ", ["computer"]],
+  "7bd14d22a3f4b258": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " foldery"],
+        "many": [["count"], " folderów"],
+        "one": "1 folder",
+        "other": [["count"], " folderu"]
+      }
+    ]
+  ],
+  "6de1b6bd08149452": "Usuń",
+  "e6fcbe88bc563e2d": "Świeży folder",
+  "d39ec9c5e3158187": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " commity nie są wypchnięte. Usunięcie folderu je utraci."],
+        "many": [["count"], " commitów nie jest wypchniętych. Usunięcie folderu je utraci."],
+        "one": "1 commit nie jest wypchnięty. Usunięcie folderu go utraci.",
+        "other": [["count"], " commita nie jest wypchnięte. Usunięcie folderu je utraci."]
+      }
+    ]
+  ],
+  "69591f2a45f9b1ca": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          ["count"],
+          " commity na ",
+          ["branch"],
+          " nie są wypchnięte. Usunięcie folderu je utraci."
+        ],
+        "many": [
+          ["count"],
+          " commitów na ",
+          ["branch"],
+          " nie jest wypchniętych. Usunięcie folderu je utraci."
+        ],
+        "one": ["1 commit na ", ["branch"], " nie jest wypchnięty. Usunięcie folderu go utraci."],
+        "other": [
+          ["count"],
+          " commita na ",
+          ["branch"],
+          " nie jest wypchnięte. Usunięcie folderu je utraci."
+        ]
+      }
+    ]
+  ],
+  "faf6945c561ee7cb": "Tylko ten wątek używa tego folderu:",
+  "ed1d5dd7eded6b2f": "Usunąć również świeży folder?",
+  "84fcf963ae9e83d0": "Usuń folder",
+  "2ea7791af2a7a1d5": "Zachowaj folder",
+  "c555068cd312d7aa": "Aktualizowanie wspólnej kopii",
+  "f3db1ea3686a0956": "Kopiowanie do świeżego folderu",
+  "748e26bf06b34f61": "Tworzenie świeżego worktree",
+  "d3f707ba22328bbf": "Tworzenie świeżego folderu…",
+  "04a98dbdbd2d8f3b": "Świeży folder gotowy, skrypt konfiguracji nie powiódł się",
+  "940eb512c4481eee": "Świeży folder gotowy",
+  "d1bd4bc26f720d89": "Konfiguracja świeżego folderu nie powiodła się",
+  "62277f3be722d5f4": "Konfiguracja świeżego folderu anulowana"
 }
