@@ -1595,8 +1595,10 @@ function OpenCommandPaletteDialog(props: {
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
-  if (projects.length > 0) {
+  // A Project in view is offered even before this computer has any of its code.
+  if (projects.length > 0 || moorageScope !== null) {
     const activeProjectTitle =
+      moorageScope?.name ??
       projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
       currentProject?.title ??
       null;
