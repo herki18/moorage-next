@@ -13,6 +13,7 @@ import {
   type ProjectId,
 } from "@t3tools/contracts";
 
+import type { ChatThreadActionContext } from "~/lib/chatThreadActions";
 import {
   ISSUES_PANEL_REF,
   PULL_REQUESTS_PANEL_REF,
@@ -208,6 +209,24 @@ export function inScope(
         (ref.environmentId === undefined || checkout.environmentId === ref.environmentId),
     )
   );
+}
+
+/**
+ * The thread in view as the place a new thread starts, dropped when it is outside the scope (another
+ * Project's folder, or a checkout a person forgot), so the new thread starts in one of the scope's own.
+ */
+export function contextInScope(
+  scope: ProjectScope | null,
+  context: ChatThreadActionContext,
+): ChatThreadActionContext {
+  if (scope === null) return context;
+  const { activeThread, activeDraftThread } = context;
+  return {
+    ...context,
+    activeThread: activeThread && inScope(scope, activeThread) ? activeThread : undefined,
+    activeDraftThread:
+      activeDraftThread && inScope(scope, activeDraftThread) ? activeDraftThread : null,
+  };
 }
 
 /** The folders a page picks from: every one of them under All, the Project's checkouts under it. */

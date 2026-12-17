@@ -10,7 +10,7 @@ import {
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
 import { startInProject } from "../moorage/products/firstStart";
-import { inScope, useProjectScope } from "../moorage/products/scope";
+import { contextInScope, inScope, useProjectScope } from "../moorage/products/scope";
 import {
   groupsInScope,
   narrowSidebarScope,
@@ -1354,10 +1354,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isMobile) setOpenMobile(false);
     const [entry] = buildSidebarProjectPickerEntries({
       groups: [withMembersInScope(moorageScope, group)],
-      preferredProjectRef: resolveThreadActionProjectRef({
-        ...newThreadContext,
-        activeThread: newThreadContext.activeThread ?? undefined,
-      }),
+      preferredProjectRef: resolveThreadActionProjectRef(
+        contextInScope(moorageScope, {
+          ...newThreadContext,
+          activeThread: newThreadContext.activeThread ?? undefined,
+        }),
+      ),
     });
     const target = entry?.targetProject ?? (moorageScope === null ? group : null);
     if (target === null) return;
@@ -3638,7 +3640,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
-      scopedProjectGroups: boringSidebarEnabled && moorageScope === null ? [] : scopedProjectGroups,
+      scopedProjectGroups:
+        boringSidebarEnabled && moorageScope === null
+          ? []
+          : scopedProjectGroups.map((group) => withMembersInScope(moorageScope, group)),
       viewed: newThreadContext.activeThread ?? newThreadContext.activeDraftThread,
     });
     if (scopedProjectRef) {
@@ -3655,12 +3660,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) {
       if (isMobile) setOpenMobile(false);
       // With no current or open project, such as when every project is archived, pick one.
-      void startNewThreadFromContext({
-        activeDraftThread: newThreadContext.activeDraftThread,
-        activeThread: newThreadContext.activeThread ?? undefined,
-        defaultProjectRef: newThreadContext.defaultProjectRef,
-        handleNewThread,
-      }).then((started) => {
+      void startNewThreadFromContext(
+        contextInScope(moorageScope, {
+          activeDraftThread: newThreadContext.activeDraftThread,
+          activeThread: newThreadContext.activeThread ?? undefined,
+          defaultProjectRef: newThreadContext.defaultProjectRef,
+          handleNewThread,
+        }),
+      ).then((started) => {
         if (!started) openCommandPalette({ open: "new-thread-in" });
       });
       return;

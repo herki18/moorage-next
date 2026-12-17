@@ -31,6 +31,7 @@ import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachment
 import { getClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { readThreadShell, useThreadWorkspace } from "../../state/entities";
 import { resolveThreadActionProjectRef } from "../../lib/chatThreadActions";
+import { contextInScope, useProjectScope } from "../../moorage/products/scope";
 import {
   beginSnapShotAnimation,
   dismissAllSnapShotAnimations,
@@ -297,6 +298,7 @@ function Active({
     handleNewThread,
     routeThreadRef,
   } = useHandleNewThread();
+  const moorageScope = useProjectScope();
   const captureSound = useClientSettings((settings) =>
     settings.snapShotPlaySound ? settings.snapShotSound : null,
   );
@@ -323,12 +325,14 @@ function Active({
       }
       settleTarget(routeTarget, null);
     }
-    const projectRef = resolveThreadActionProjectRef({
-      activeDraftThread,
-      activeThread: activeThread ?? undefined,
-      defaultProjectRef,
-      handleNewThread,
-    });
+    const projectRef = resolveThreadActionProjectRef(
+      contextInScope(moorageScope, {
+        activeDraftThread,
+        activeThread: activeThread ?? undefined,
+        defaultProjectRef,
+        handleNewThread,
+      }),
+    );
     if (!projectRef) return null;
     const created = await handleNewThread(projectRef);
     if (!created) return null;

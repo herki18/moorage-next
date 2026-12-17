@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { MessageSquarePlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -13,6 +13,8 @@ import {
 import { useCommandPaletteThreadItems } from "~/components/CommandPaletteThreadItems";
 import { toastManager } from "~/components/ui/toast";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+import { resolveThreadActionProjectRef } from "~/lib/chatThreadActions";
+import { contextInScope, useProjectScope } from "../../products/scope";
 import type { ArtifactAt } from "../kinds";
 import { ArtifactDialog } from "./ArtifactDialog";
 import { sendArtifact } from "./pendingArtifacts";
@@ -34,8 +36,14 @@ export function SendToThread({
   });
   const { activeThread, activeDraftThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
-  const here = activeThread ?? activeDraftThread;
-  const projectRef = here ? scopeProjectRef(here.environmentId, here.projectId) : defaultProjectRef;
+  const projectRef = resolveThreadActionProjectRef(
+    contextInScope(useProjectScope(), {
+      activeThread: activeThread ?? undefined,
+      activeDraftThread,
+      defaultProjectRef,
+      handleNewThread,
+    }),
+  );
 
   const usedAt = ({ threadSearch }: CommandPaletteActionItem) =>
     threadSearch ? threadRecentUse(threadSearch) : 0;
