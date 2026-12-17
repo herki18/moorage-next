@@ -8442,11 +8442,7 @@
           [
             "term",
             "select",
-            {
-              "cr": "solicitação de alteração",
-              "mr": "merge request",
-              "other": "pull request"
-            }
+            { "cr": "solicitação de alteração", "mr": "merge request", "other": "pull request" }
           ]
         ],
         "other": [
@@ -8455,11 +8451,7 @@
           [
             "term",
             "select",
-            {
-              "cr": "solicitações de alteração",
-              "mr": "merge requests",
-              "other": "pull requests"
-            }
+            { "cr": "solicitações de alteração", "mr": "merge requests", "other": "pull requests" }
           ]
         ]
       }
@@ -11744,8 +11736,8 @@
   "652f4d960cad23e0": "Falha ao reconectar.",
   "491887c4084c9d9a": "Não foi possível desconectar o servidor",
   "edf6969e56e3b571": "Falha ao desconectar.",
-  "8a37e9c4b5370ae3": "Server update failed",
-  "12354e609c14e305": "Failed to start server update.",
+  "8a37e9c4b5370ae3": "Falha ao atualizar o servidor",
+  "12354e609c14e305": "Não foi possível iniciar a atualização do servidor.",
   "bc57fdef2cf44507": ["Servidor ", ["environment"]],
   "b83f5703f97a76a1": "servidor",
   "d64269d2c1506700": "Oculta as threads deste servidor. Ative-o novamente em Ambientes.",
@@ -11760,20 +11752,20 @@
   "8ebd39a6456ca0d9": "Atualizando o servidor",
   "56f4a07d3a111330": "Tentar novamente",
   "382986f47d58627e": [
-    "Server updates after ",
+    "O servidor será atualizado após ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " turn finishes"],
-        "other": [["count"], " turns finish"]
+        "one": [["count"], " turno terminar"],
+        "other": [["count"], " turnos terminarem"]
       }
     ]
   ],
-  "c82661fa0c7225d4": "Your message will send on the new version",
+  "c82661fa0c7225d4": "Sua mensagem será enviada na nova versão",
   "9d743826a077a1dd": "Desconectar servidor",
-  "00513a3b28638818": "View",
-  "b40d0764c867a7e6": "Install now",
+  "00513a3b28638818": "Ver",
+  "b40d0764c867a7e6": "Instalar agora",
   "ae38902a1e844e8a": "Falha ao trocar o checkout",
   "47858a23ae75e538": "Checkout trocado, mas não foi possível atualizar a thread",
   "61538f025c25d18f": "Falha ao parar o trabalho em segundo plano.",
@@ -13684,17 +13676,7 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " quer mesclar em ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
+  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quer mesclar em ", { "i": 2, "v": "v" }],
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0132728080519974": [
     "Falha ao copiar o link ",
@@ -15352,14 +15334,7 @@
   "90084d8fffa782d8": "Vinculado por você",
   "d7ed527e069220cf": "Criado a partir desta thread",
   "8f6d43742110dd63": "Vinculado pelo agente",
-  "a3d03da7c8b9912e": [
-    "vinculado",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "a3d03da7c8b9912e": ["vinculado", " ", { "i": 1, "v": "v" }],
   "3b86a20ad2f01d95": "Encontrado na pilha",
   "edd5611a96a67013": "Dispensado",
   "3d6039f3e56f6448": "Aguardando o estado do host",
@@ -15392,24 +15367,10 @@
   "5f029a6440de2840": "Itens vinculados indisponíveis",
   "f4c3f09d10b451b3": "O ambiente da thread não está disponível.",
   "d2645d42c8609ac7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " vinculado"],
-        "other": [["count"], " vinculados"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " vinculado"], "other": [["count"], " vinculados"] }]
   ],
   "5b244ccb8a5d771e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " aberto"],
-        "other": [["count"], " abertos"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " aberto"], "other": [["count"], " abertos"] }]
   ],
   "106c1bf3308a8c33": "Acompanhando: o agente é ativado quando as verificações terminam, alguém comenta ou o branch entra em conflito",
   "15a560968264b0ed": "Abrir",
@@ -16099,16 +16060,7 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "segundo",
-        "other": "segundos"
-      }
-    ]
-  ],
+  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -18448,8 +18400,8 @@
   "e466d65f3252de93": ["Não foi possível atualizar o ", ["provider"]],
   "f3d22b20bb1626fd": "Não foi possível iniciar o comando de atualização do provedor.",
   "bf8dc75bfb03ff52": "Não foi possível atualizar a instância do provedor",
-  "16cd2351d95d9dbc": "Esta configuração não existe mais na versão do T3 Code que este ambiente executa.",
   "1e152e52e1854268": "Este ambiente não suporta esta configuração. Atualize o T3 Code nele.",
+  "16cd2351d95d9dbc": "Esta configuração não existe mais na versão do T3 Code que este ambiente executa.",
   "169deb753849aaea": ["Remover a instância do provedor ", ["provider"], "?"],
   "c7cbf68c5346e288": "Não foi possível excluir a instância do provedor",
   "e2b388715f77b641": "Provedor excluído, mas os arquivos gerenciados permanecem",
@@ -19077,33 +19029,33 @@
     },
     " e serão removidas. Os segredos em si não são afetados."
   ],
-  "5e45a9270025f5d4": "your message",
-  "9a4e5783aef233dd": "steer message",
-  "51865ac206037b40": "scheduled",
-  "cbc5054cef4b9449": "agent",
-  "76c3a93bad6c8b7a": "Could not start update drain",
-  "ee5bbb5c661a2ca2": "Could not cancel update drain",
-  "e4ae642e346cec73": "Could not stop turn",
-  "51501c6c2d5a471e": "Background task",
-  "53ae11ac35051433": ["+", ["count"], " more"],
-  "a0c9795381330822": ["downloaded ", ["time"]],
-  "b00997b1293e9d0f": ["waiting ", ["duration"]],
-  "76d8499f7db662c0": ["Current ", ["version"]],
-  "f4cba4dba10bcfc5": ["Running turns (", ["count"], ")"],
-  "74c2614da2c2445a": ["Background tasks (", ["count"], ")"],
-  "550499827a9e8eb6": "Pull request watch",
+  "5e45a9270025f5d4": "sua mensagem",
+  "9a4e5783aef233dd": "mensagem de direcionamento",
+  "51865ac206037b40": "agendado",
+  "cbc5054cef4b9449": "agente",
+  "76c3a93bad6c8b7a": "Não foi possível iniciar a espera para atualização",
+  "ee5bbb5c661a2ca2": "Não foi possível cancelar a espera para atualização",
+  "e4ae642e346cec73": "Não foi possível parar o turno",
+  "51501c6c2d5a471e": "Tarefa em segundo plano",
+  "53ae11ac35051433": ["+", ["count"], " mais"],
+  "a0c9795381330822": ["baixada ", ["time"]],
+  "b00997b1293e9d0f": ["aguardando ", ["duration"]],
+  "76d8499f7db662c0": ["Atual ", ["version"]],
+  "f4cba4dba10bcfc5": ["Turnos em andamento (", ["count"], ")"],
+  "74c2614da2c2445a": ["Tarefas em segundo plano (", ["count"], ")"],
+  "550499827a9e8eb6": "Acompanhamento de pull request",
   "a37b028a3cf10cbf": [
     [
       "count",
       "plural",
       {
-        "=0": "Ready to install.",
-        "other": "Ready to install once automatic updates run."
+        "=0": "Pronta para instalar.",
+        "other": "Pronta para instalar quando as atualizações automáticas forem executadas."
       }
     ]
   ],
   "42bf53c8ce90dd24": [
-    "Installing ",
+    "Instalando ",
     {
       "i": 1,
       "v": "v"
@@ -19111,13 +19063,12 @@
     "…"
   ],
   "6cbc2500327e2b65": [
-    "Updating to ",
+    "Atualizando para ",
     {
       "i": 1,
       "v": "v"
     },
-    " after",
-    " ",
+    " após ",
     {
       "t": "Plural",
       "i": 2,
@@ -19131,7 +19082,7 @@
                 "i": 4,
                 "v": "v"
               },
-              " turn finishes"
+              " turno terminar"
             ]
           },
           "other": [
@@ -19139,70 +19090,70 @@
               "i": 3,
               "v": "v"
             },
-            " turns finish"
+            " turnos terminarem"
           ]
         },
         "t": "p"
       }
     }
   ],
-  "50365c0682ca236c": "New messages wait and start by themselves on the new version",
+  "50365c0682ca236c": "Novas mensagens aguardam e iniciam sozinhas na nova versão",
   "a8d52ec29e2e0ff4": [
     {
       "i": 1,
       "v": "v"
     },
-    "m of ",
+    " min de ",
     {
       "i": 2,
       "v": "v"
     },
-    "m limit · ",
+    " min de limite · ",
     {
       "i": 3,
       "v": "v"
     },
-    " of ",
+    " de ",
     {
       "i": 4,
       "v": "v"
     },
-    " done"
+    " concluídos"
   ],
   "d27a561438bfa0c5": [
-    "Installs anyway in ",
+    "Instala mesmo assim em ",
     {
       "i": 1,
       "v": "v"
     },
-    "m"
+    " min"
   ],
-  "582e4d97c7f41132": "Still running",
-  "09eafa066a90e6e9": "longest",
-  "e5ff225a62d928d4": "Open",
-  "845abe52c6dc2913": "Stop",
-  "f0cf1b0adbb5a50d": "Waiting for the update",
-  "23deae793a6272f6": "starts after update",
-  "3d41cc1139ee6de7": "Finished",
+  "582e4d97c7f41132": "Ainda em andamento",
+  "09eafa066a90e6e9": "mais longo",
+  "e5ff225a62d928d4": "Abrir",
+  "845abe52c6dc2913": "Parar",
+  "f0cf1b0adbb5a50d": "Aguardando a atualização",
+  "23deae793a6272f6": "inicia após atualizar",
+  "3d41cc1139ee6de7": "Concluído",
   "5baf82e1d24a905c": [
-    "Update available · ",
+    "Atualização disponível · ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "f95d848d6edec4ef": "Update now",
-  "c31f49e764eda980": "Finish work, then update",
-  "8b8e7946c927cbae": "Not blocking",
-  "21f0795e9dc4c227": "ignored",
-  "267739e688023893": "If work never stops, finish work and update after",
-  "d911efbf0e7f6a34": "Once a downloaded update has waited this long, hold new turns so running work can finish and the server can update.",
-  "02cd7f8c4d5610a6": "Turn on automatic updates to finish work and update on a timer.",
-  "705b1aaa77b65469": "Reset automatic update drain wait to default",
-  "f30dce56558c5f0f": "Automatic update drain wait",
-  "6325b5c3674c7305": "Time limit while draining",
-  "1e5ee5c571b8b1b7": "Install anyway after this time if a turn is still running; cut turns continue on the new version.",
-  "1e14a0025cbcbaf0": "Reset update drain time limit to default",
+  "f95d848d6edec4ef": "Atualizar agora",
+  "c31f49e764eda980": "Concluir trabalho e atualizar",
+  "8b8e7946c927cbae": "Não bloqueia",
+  "21f0795e9dc4c227": "ignorado",
+  "267739e688023893": "Se o trabalho nunca parar, concluir trabalho e atualizar após",
+  "d911efbf0e7f6a34": "Quando uma atualização baixada esperar esse tempo, novos turnos são retidos para que o trabalho em andamento termine e o servidor possa atualizar.",
+  "02cd7f8c4d5610a6": "Ative as atualizações automáticas para concluir o trabalho e atualizar com temporizador.",
+  "705b1aaa77b65469": "Redefinir espera de atualização automática para o padrão",
+  "f30dce56558c5f0f": "Espera da atualização automática",
+  "6325b5c3674c7305": "Tempo limite ao concluir trabalho",
+  "1e5ee5c571b8b1b7": "Instalar mesmo assim após esse tempo se algum turno ainda estiver rodando; turnos interrompidos continuam na nova versão.",
+  "1e14a0025cbcbaf0": "Redefinir tempo limite de atualização para o padrão",
   "1c683ad0ce1116f0": "Permitido",
   "a7074e485249126d": "Não concedido",
   "32659cddbd37d220": "Estas permissões valem para sua rota ativa. Outras rotas podem ter permissões diferentes.",
@@ -19215,8 +19166,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " hour"],
-        "other": [["count"], " hours"]
+        "one": [["count"], " hora"],
+        "other": [["count"], " horas"]
       }
     ]
   ],
@@ -19225,8 +19176,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " minute"],
-        "other": [["count"], " minutes"]
+        "one": [["count"], " minuto"],
+        "other": [["count"], " minutos"]
       }
     ]
   ],
@@ -21513,8 +21464,8 @@
   "f4746c09bca05263": "fila enfileirar direcionar turno em execução enviar comportamento padrão editor de mensagens",
   "638e14382e89a758": "subagente chat paralelo thread vinculada clique painel direito painel lateral visualização principal comando ctrl clique do meio",
   "dc537c6650e2c7b3": "cli instaladas versões mais novas disponíveis codex claude cursor grok fx kiro opencode",
-  "e0a14b45f57bee2e": "automatic server update drain wait delay hold new turns finish running work",
-  "10483348204338b7": "server update drain timeout deadline force restart install anyway minutes",
+  "e0a14b45f57bee2e": "atualização automática servidor espera atraso reter novos turnos concluir trabalho em andamento",
+  "10483348204338b7": "atualização servidor tempo limite prazo forçar reinício instalar mesmo assim minutos",
   "e53f6cbec5550e10": "retomar em execução ativo interrompido trabalho reiniciar reboot máquina falha atualização do desktop automaticamente",
   "613eaeb9848690c9": "caffeinate repouso impedir manter acordado energia notebook tampa inibir",
   "97da9f198299a802": "equilibrado desempenho economia de bateria avançado git fetch verificação de provedores atualizar host energia monitor política de ociosidade",
@@ -21907,8 +21858,8 @@
   "5d4ce58a69bafd3b": "baixando",
   "2aed9f73e41e16ca": ["baixando ", ["percent"], "%"],
   "fe1fbe68bd6d5208": "reinicia depois dos servidores",
-  "9ae0fed0564fb9f9": ["Update waiting · ", ["count"], " running"],
-  "045832306c700df7": "Update waiting",
+  "9ae0fed0564fb9f9": ["Atualização aguardando · ", ["count"], " em andamento"],
+  "045832306c700df7": "Atualização aguardando",
   "e821adbeb7085e2f": "Depois",
   "d6a3ce01f1a7330f": "Este app",
   "013b586a2034d312": "Reiniciar para atualizar",
@@ -23101,14 +23052,7 @@
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Tipo",
   "d912dcb32fa08ba6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " tipo"],
-        "other": [["count"], " tipos"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " tipo"], "other": [["count"], " tipos"] }]
   ],
   "be2cf7354c77a8dd": "ordem decrescente",
   "5263a898435f5cc2": "ordem crescente",
@@ -23974,21 +23918,8 @@
   "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
   "6bfbb7478e35f0f6": "dicionário",
   "08af79b31299d04c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        " via ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    }
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
   ],
   "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
   "215ec8bfe5df602c": "Ainda inserindo as instruções da habilidade nesta mensagem.",

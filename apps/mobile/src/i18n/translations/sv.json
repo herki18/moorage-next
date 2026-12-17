@@ -2876,12 +2876,12 @@
   "cc219dda86f357ab": "Återuppta avbrutna trådar efter en uppdatering eller omstart.",
   "ed2b58aa84b4ca1c": "Håll vaken medan agenter arbetar",
   "6422aaf10e826a7a": "Hindra datorn från att gå i viloläge medan agenter arbetar. Att stänga locket på en bärbar dator försätter den ändå i viloläge.",
-  "5e45a9270025f5d4": "your message",
-  "9a4e5783aef233dd": "steer message",
-  "51865ac206037b40": "scheduled",
+  "5e45a9270025f5d4": "ditt meddelande",
+  "9a4e5783aef233dd": "styrmeddelande",
+  "51865ac206037b40": "schemalagd",
   "cbc5054cef4b9449": "agent",
-  "ac0aa2fe0d6898b5": "Could not start update drain.",
-  "73a66a76df7eb64c": "Could not cancel update drain.",
+  "ac0aa2fe0d6898b5": "Det gick inte att starta uppdateringsväntan.",
+  "73a66a76df7eb64c": "Det gick inte att avbryta uppdateringsväntan.",
   "b35682794f0edef1": "Anslutningar",
   "e629567149ce1724": "T3-konto",
   "d29aa6295b2ed960": "logga in",
@@ -3736,18 +3736,18 @@
   "fab1b6c87b210073": "Stäng utan att svara",
   "c6fddc4b4b84daae": "Den här anslutningen kan inte skicka svar.",
   "382986f47d58627e": [
-    "Server updates after ",
+    "Servern uppdateras när ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " turn finishes"],
-        "other": [["count"], " turns finish"]
+        "one": [["count"], " omgång har slutförts"],
+        "other": [["count"], " omgångar har slutförts"]
       }
     ]
   ],
-  "c82661fa0c7225d4": "Your message will send on the new version",
-  "559b9c2584333c37": "View",
+  "c82661fa0c7225d4": "Ditt meddelande skickas i den nya versionen",
+  "559b9c2584333c37": "Visa",
   "2cbc00fbd0a5f4eb": "Stoppa arbetsflödet?",
   "db2eeccf47a34fa3": "Stoppa agenten?",
   "70bba14fec24ad1c": ["Alla agenter som körs i ", ["label"], " stoppas."],
@@ -7898,49 +7898,49 @@
   "94a4108f41bb9fa7": ["Uppdateringen till t3@", ["version"], " återställdes."],
   "b0e78051d0f50f7d": ["Uppdateringen till t3@", ["version"], " misslyckades."],
   "271334d88b8554f9": "Serveruppdateringen misslyckades.",
-  "dec04658e2d19bfb": "Could not stop turn.",
-  "7d3d2b55a7e5aa76": "Server update",
-  "587a822d7019fa56": ["Installing ", ["version"], "…"],
+  "dec04658e2d19bfb": "Det gick inte att stoppa omgången.",
+  "7d3d2b55a7e5aa76": "Serveruppdatering",
+  "587a822d7019fa56": ["Installerar ", ["version"], "…"],
   "8562e327d01a48ad": [
-    "Updating to ",
+    "Uppdaterar till ",
     ["version"],
-    " after ",
+    " när ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " turn finishes"],
-        "other": [["count"], " turns finish"]
+        "one": [["count"], " omgång har slutförts"],
+        "other": [["count"], " omgångar har slutförts"]
       }
     ]
   ],
-  "888f916efe799433": "New messages wait and start by themselves on the new version",
+  "888f916efe799433": "Nya meddelanden väntar och startar automatiskt i den nya versionen",
   "b89c31752609b976": [
     ["elapsed"],
-    "m of ",
+    " min av ",
     ["limit"],
-    "m limit · ",
+    " min gräns · ",
     ["done"],
-    " of ",
+    " av ",
     ["total"],
-    " done · Installs anyway in ",
+    " klara · Installeras ändå om ",
     ["remaining"],
-    "m"
+    " min"
   ],
-  "7227e6faaa70af8f": "longest",
-  "f5aac6a6e65445a0": "Stop",
-  "1765033b20cad602": "starts after update",
-  "153dca26049e2574": "Finished",
-  "53ae11ac35051433": ["+", ["count"], " more"],
-  "b163685d371e9562": "Install now",
-  "72e4830b33d609c7": ["Update available · ", ["version"]],
-  "76d8499f7db662c0": ["Current ", ["version"]],
-  "b00997b1293e9d0f": ["waiting ", ["duration"]],
-  "51501c6c2d5a471e": "Background task",
-  "550499827a9e8eb6": "Pull request watch",
-  "64dafaa2e6144ae7": "ignored",
-  "d3633b757869be21": "Finish work, then update",
-  "2029bda2eb50edc2": "Update now",
+  "7227e6faaa70af8f": "längst",
+  "f5aac6a6e65445a0": "Stoppa",
+  "1765033b20cad602": "startar efter uppdatering",
+  "153dca26049e2574": "Klar",
+  "53ae11ac35051433": ["+", ["count"], " till"],
+  "b163685d371e9562": "Installera nu",
+  "72e4830b33d609c7": ["Uppdatering tillgänglig · ", ["version"]],
+  "76d8499f7db662c0": ["Nuvarande ", ["version"]],
+  "b00997b1293e9d0f": ["väntat ", ["duration"]],
+  "51501c6c2d5a471e": "Bakgrundsuppgift",
+  "550499827a9e8eb6": "Pull request-bevakning",
+  "64dafaa2e6144ae7": "ignorerad",
+  "d3633b757869be21": "Slutför arbetet, uppdatera sedan",
+  "2029bda2eb50edc2": "Uppdatera nu",
   "65a0c52354e19a48": [
     "Den här ",
     [
@@ -8096,13 +8096,7 @@
   "82aeb2358dc16045": ["Väntar på ", ["groups"]],
   "1bd9dfcadea4c554": ["Kör ", ["groups"]],
   "5caab9cd43475707": ["Väntar på dig · ", ["kind"]],
-  "ece450a743ee54dc": [
-    "Väntar på dig · ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "ece450a743ee54dc": ["Väntar på dig · ", { "i": 1, "v": "v" }],
   "3e1325a7c4923f84": "Behöver dig",
   "94d9357656f20c22": ["Väntar på dig · ", ["tasks"]],
   "d0a56145cb89b208": "Väntar på en subagent",
@@ -12014,11 +12008,11 @@
   "fb3e47fd490abb12": "Rensa trådsökningen",
   "73c444d8a301d049": "Öppna ett formulär för schemalagd uppgift först.",
   "82d19e72f239570e": "Inga matchande trådar",
-  "e5a2c30f2ec3fc56": "Open",
-  "f4cba4dba10bcfc5": ["Running turns (", ["count"], ")"],
-  "74c2614da2c2445a": ["Background tasks (", ["count"], ")"],
+  "e5a2c30f2ec3fc56": "Öppna",
+  "f4cba4dba10bcfc5": ["Pågående omgångar (", ["count"], ")"],
+  "74c2614da2c2445a": ["Bakgrundsuppgifter (", ["count"], ")"],
   "42bf53c8ce90dd24": [
-    "Installing ",
+    "Installerar ",
     {
       "i": 1,
       "v": "v"
@@ -12026,13 +12020,12 @@
     "…"
   ],
   "6cbc2500327e2b65": [
-    "Updating to ",
+    "Uppdaterar till ",
     {
       "i": 1,
       "v": "v"
     },
-    " after",
-    " ",
+    " när ",
     {
       "t": "Plural",
       "i": 2,
@@ -12046,7 +12039,7 @@
                 "i": 4,
                 "v": "v"
               },
-              " turn finishes"
+              " omgång har slutförts"
             ]
           },
           "other": [
@@ -12054,54 +12047,54 @@
               "i": 3,
               "v": "v"
             },
-            " turns finish"
+            " omgångar har slutförts"
           ]
         },
         "t": "p"
       }
     }
   ],
-  "50365c0682ca236c": "New messages wait and start by themselves on the new version",
+  "50365c0682ca236c": "Nya meddelanden väntar och startar automatiskt i den nya versionen",
   "c926d0c534b5746c": [
     {
       "i": 1,
       "v": "v"
     },
-    "m of ",
+    " min av ",
     {
       "i": 2,
       "v": "v"
     },
-    "m limit · ",
+    " min gräns · ",
     {
       "i": 3,
       "v": "v"
     },
-    " of ",
+    " av ",
     {
       "i": 4,
       "v": "v"
     },
-    " done · Installs anyway in ",
+    " klara · Installeras ändå om ",
     {
       "i": 5,
       "v": "v"
     },
-    "m"
+    " min"
   ],
-  "582e4d97c7f41132": "Still running",
-  "f0cf1b0adbb5a50d": "Waiting for the update",
-  "23deae793a6272f6": "starts after update",
-  "3d41cc1139ee6de7": "Finished",
+  "582e4d97c7f41132": "Pågår fortfarande",
+  "f0cf1b0adbb5a50d": "Väntar på uppdateringen",
+  "23deae793a6272f6": "startar efter uppdatering",
+  "3d41cc1139ee6de7": "Klar",
   "5baf82e1d24a905c": [
-    "Update available · ",
+    "Uppdatering tillgänglig · ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "8b8e7946c927cbae": "Not blocking",
-  "21f0795e9dc4c227": "ignored",
+  "8b8e7946c927cbae": "Blockerar inte",
+  "21f0795e9dc4c227": "ignorerad",
   "bff2cac3aec08574": "Laddar ned…",
   "e53efea34895f488": "Uppdatering klar",
   "e0f68c2e11d6a0a1": "Startar om…",
@@ -12778,7 +12771,8 @@
   ],
   "3c7d6219554ab7dc": "För många bilagor.",
   "7a107d22578ec4fd": ["Referens för ", ["label"], " i ", ["source"]],
-  "3f10b2ac8841761b": "Your message will send on the new version",
+  "8a37e9c4b5370ae3": "Serveruppdateringen misslyckades",
+  "3f10b2ac8841761b": "Ditt meddelande skickas i den nya versionen",
   "6de8e51516a62beb": ["Stoppar arbetsflödet ", ["label"]],
   "008cfd4cecc13fd4": ["Stoppa arbetsflödet ", ["label"]],
   "c601a451642efad7": ["Stoppar agenten ", ["label"]],
@@ -13705,14 +13699,7 @@
   "9f93cd2411723c4a": "Tryck länge på en tråd. Välj ”Mer” → ”Lägg till i grupp” eller ”Mer” → ”Grupp” om tråden redan ingår i en grupp. Förgreningar och trådar som agenten startar läggs till automatiskt. Subagenter hålls åtskilda.",
   "3842b7c563d94e76": "Tryck länge på en tråd. Öppna ”Mer” och sedan ”Organisera” om det visas. Välj ”Lägg till i grupp” eller ”Flytta till grupp”. Förgreningar och trådar som agenten startar läggs till automatiskt. Subagenter hålls åtskilda.",
   "47cd1f3aafc890ef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["shown"], " tråd"],
-        "other": [["shown"], " trådar"]
-      }
-    ]
+    ["count", "plural", { "one": [["shown"], " tråd"], "other": [["shown"], " trådar"] }]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Visar gruppens trådar.",

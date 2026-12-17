@@ -3003,12 +3003,12 @@
   "cc219dda86f357ab": "Wznawiaj przerwane wątki po aktualizacji lub ponownym uruchomieniu.",
   "ed2b58aa84b4ca1c": "Nie usypiaj, gdy pracują agenci",
   "6422aaf10e826a7a": "Powstrzymuj komputer przed usypianiem, gdy pracują agenci. Zamknięcie pokrywy laptopa nadal go usypia.",
-  "5e45a9270025f5d4": "your message",
-  "9a4e5783aef233dd": "steer message",
-  "51865ac206037b40": "scheduled",
+  "5e45a9270025f5d4": "Twoja wiadomość",
+  "9a4e5783aef233dd": "wiadomość sterująca",
+  "51865ac206037b40": "zaplanowane",
   "cbc5054cef4b9449": "agent",
-  "ac0aa2fe0d6898b5": "Could not start update drain.",
-  "73a66a76df7eb64c": "Could not cancel update drain.",
+  "ac0aa2fe0d6898b5": "Nie udało się rozpocząć oczekiwania na aktualizację.",
+  "73a66a76df7eb64c": "Nie udało się anulować oczekiwania na aktualizację.",
   "b35682794f0edef1": "Połączenia",
   "e629567149ce1724": "Konto T3",
   "d29aa6295b2ed960": "zaloguj się",
@@ -3886,18 +3886,20 @@
   "fab1b6c87b210073": "Odrzuć bez odpowiadania",
   "c6fddc4b4b84daae": "To połączenie nie może przesłać odpowiedzi.",
   "382986f47d58627e": [
-    "Server updates after ",
+    "Serwer zaktualizuje się po zakończeniu ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " turn finishes"],
-        "other": [["count"], " turns finish"]
+        "one": [["count"], " tury"],
+        "few": [["count"], " tur"],
+        "many": [["count"], " tur"],
+        "other": [["count"], " tur"]
       }
     ]
   ],
-  "c82661fa0c7225d4": "Your message will send on the new version",
-  "559b9c2584333c37": "View",
+  "c82661fa0c7225d4": "Twoja wiadomość zostanie wysłana w nowej wersji",
+  "559b9c2584333c37": "Pokaż",
   "2cbc00fbd0a5f4eb": "Zatrzymać workflow?",
   "db2eeccf47a34fa3": "Zatrzymać agenta?",
   "70bba14fec24ad1c": ["Każdy działający agent w ", ["label"], " zatrzyma się."],
@@ -8701,49 +8703,51 @@
   "94a4108f41bb9fa7": ["Aktualizacja t3@", ["version"], " została wycofana."],
   "b0e78051d0f50f7d": ["Aktualizacja t3@", ["version"], " nie powiodła się."],
   "271334d88b8554f9": "Aktualizacja serwera nie powiodła się.",
-  "dec04658e2d19bfb": "Could not stop turn.",
-  "7d3d2b55a7e5aa76": "Server update",
-  "587a822d7019fa56": ["Installing ", ["version"], "…"],
+  "dec04658e2d19bfb": "Nie udało się zatrzymać tury.",
+  "7d3d2b55a7e5aa76": "Aktualizacja serwera",
+  "587a822d7019fa56": ["Instalowanie ", ["version"], "…"],
   "8562e327d01a48ad": [
-    "Updating to ",
+    "Aktualizacja do ",
     ["version"],
-    " after ",
+    " po zakończeniu ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " turn finishes"],
-        "other": [["count"], " turns finish"]
+        "one": [["count"], " tury"],
+        "few": [["count"], " tur"],
+        "many": [["count"], " tur"],
+        "other": [["count"], " tur"]
       }
     ]
   ],
-  "888f916efe799433": "New messages wait and start by themselves on the new version",
+  "888f916efe799433": "Nowe wiadomości czekają i uruchamiają się same w nowej wersji",
   "b89c31752609b976": [
     ["elapsed"],
-    "m of ",
+    " min z limitu ",
     ["limit"],
-    "m limit · ",
+    " min · ukończono ",
     ["done"],
-    " of ",
+    " z ",
     ["total"],
-    " done · Installs anyway in ",
+    " · Zainstaluje się mimo to za ",
     ["remaining"],
-    "m"
+    " min"
   ],
-  "7227e6faaa70af8f": "longest",
-  "f5aac6a6e65445a0": "Stop",
-  "1765033b20cad602": "starts after update",
-  "153dca26049e2574": "Finished",
-  "53ae11ac35051433": ["+", ["count"], " more"],
-  "b163685d371e9562": "Install now",
-  "72e4830b33d609c7": ["Update available · ", ["version"]],
-  "76d8499f7db662c0": ["Current ", ["version"]],
-  "b00997b1293e9d0f": ["waiting ", ["duration"]],
-  "51501c6c2d5a471e": "Background task",
-  "550499827a9e8eb6": "Pull request watch",
-  "64dafaa2e6144ae7": "ignored",
-  "d3633b757869be21": "Finish work, then update",
-  "2029bda2eb50edc2": "Update now",
+  "7227e6faaa70af8f": "najdłuższa",
+  "f5aac6a6e65445a0": "Zatrzymaj",
+  "1765033b20cad602": "uruchomi się po aktualizacji",
+  "153dca26049e2574": "Ukończono",
+  "53ae11ac35051433": ["+", ["count"], " więcej"],
+  "b163685d371e9562": "Zainstaluj teraz",
+  "72e4830b33d609c7": ["Dostępna aktualizacja · ", ["version"]],
+  "76d8499f7db662c0": ["Obecna ", ["version"]],
+  "b00997b1293e9d0f": ["oczekuje ", ["duration"]],
+  "51501c6c2d5a471e": "Zadanie w tle",
+  "550499827a9e8eb6": "Obserwacja pull requesta",
+  "64dafaa2e6144ae7": "ignorowane",
+  "d3633b757869be21": "Dokończ pracę, potem zaktualizuj",
+  "2029bda2eb50edc2": "Zaktualizuj teraz",
   "65a0c52354e19a48": [
     "Ten build ",
     [
@@ -8913,13 +8917,7 @@
   "82aeb2358dc16045": ["Oczekiwanie na ", ["groups"]],
   "1bd9dfcadea4c554": ["Uruchomiono ", ["groups"]],
   "5caab9cd43475707": ["Czeka na ciebie · ", ["kind"]],
-  "ece450a743ee54dc": [
-    "Czeka na ciebie · ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "ece450a743ee54dc": ["Czeka na ciebie · ", { "i": 1, "v": "v" }],
   "3e1325a7c4923f84": "Czeka na ciebie",
   "94d9357656f20c22": ["Czeka na ciebie · ", ["tasks"]],
   "d0a56145cb89b208": "Oczekiwanie na subagenta",
@@ -13132,11 +13130,11 @@
   "fb3e47fd490abb12": "Wyczyść wyszukiwanie wątków",
   "73c444d8a301d049": "Najpierw otwórz formularz zaplanowanego zadania.",
   "82d19e72f239570e": "Brak pasujących wątków",
-  "e5a2c30f2ec3fc56": "Open",
-  "f4cba4dba10bcfc5": ["Running turns (", ["count"], ")"],
-  "74c2614da2c2445a": ["Background tasks (", ["count"], ")"],
+  "e5a2c30f2ec3fc56": "Otwórz",
+  "f4cba4dba10bcfc5": ["Trwające tury (", ["count"], ")"],
+  "74c2614da2c2445a": ["Zadania w tle (", ["count"], ")"],
   "42bf53c8ce90dd24": [
-    "Installing ",
+    "Instalowanie ",
     {
       "i": 1,
       "v": "v"
@@ -13144,13 +13142,12 @@
     "…"
   ],
   "6cbc2500327e2b65": [
-    "Updating to ",
+    "Aktualizacja do ",
     {
       "i": 1,
       "v": "v"
     },
-    " after",
-    " ",
+    " po zakończeniu ",
     {
       "t": "Plural",
       "i": 2,
@@ -13164,62 +13161,76 @@
                 "i": 4,
                 "v": "v"
               },
-              " turn finishes"
+              " tury"
             ]
           },
+          "few": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " tur"
+          ],
+          "many": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " tur"
+          ],
           "other": [
             {
               "i": 3,
               "v": "v"
             },
-            " turns finish"
+            " tur"
           ]
         },
         "t": "p"
       }
     }
   ],
-  "50365c0682ca236c": "New messages wait and start by themselves on the new version",
+  "50365c0682ca236c": "Nowe wiadomości czekają i uruchamiają się same w nowej wersji",
   "c926d0c534b5746c": [
     {
       "i": 1,
       "v": "v"
     },
-    "m of ",
+    " min z limitu ",
     {
       "i": 2,
       "v": "v"
     },
-    "m limit · ",
+    " min · ukończono ",
     {
       "i": 3,
       "v": "v"
     },
-    " of ",
+    " z ",
     {
       "i": 4,
       "v": "v"
     },
-    " done · Installs anyway in ",
+    " · Zainstaluje się mimo to za ",
     {
       "i": 5,
       "v": "v"
     },
-    "m"
+    " min"
   ],
-  "582e4d97c7f41132": "Still running",
-  "f0cf1b0adbb5a50d": "Waiting for the update",
-  "23deae793a6272f6": "starts after update",
-  "3d41cc1139ee6de7": "Finished",
+  "582e4d97c7f41132": "Nadal trwa",
+  "f0cf1b0adbb5a50d": "Oczekuje na aktualizację",
+  "23deae793a6272f6": "uruchomi się po aktualizacji",
+  "3d41cc1139ee6de7": "Ukończono",
   "5baf82e1d24a905c": [
-    "Update available · ",
+    "Dostępna aktualizacja · ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "8b8e7946c927cbae": "Not blocking",
-  "21f0795e9dc4c227": "ignored",
+  "8b8e7946c927cbae": "Nie blokuje",
+  "21f0795e9dc4c227": "ignorowane",
   "bff2cac3aec08574": "Pobieranie…",
   "e53efea34895f488": "Aktualizacja gotowa",
   "e0f68c2e11d6a0a1": "Ponowne uruchamianie…",
@@ -13903,7 +13914,8 @@
   ],
   "3c7d6219554ab7dc": "Za dużo załączników.",
   "7a107d22578ec4fd": ["odwołanie do ", ["label"], " w ", ["source"]],
-  "3f10b2ac8841761b": "Your message will send on the new version",
+  "8a37e9c4b5370ae3": "Aktualizacja serwera nie powiodła się",
+  "3f10b2ac8841761b": "Twoja wiadomość zostanie wysłana w nowej wersji",
   "6de8e51516a62beb": ["Zatrzymywanie workflow ", ["label"]],
   "008cfd4cecc13fd4": ["Zatrzymaj workflow ", ["label"]],
   "c601a451642efad7": ["Zatrzymywanie agenta ", ["label"]],

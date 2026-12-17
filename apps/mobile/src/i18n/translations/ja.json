@@ -2785,12 +2785,12 @@
   "cc219dda86f357ab": "更新や再起動の後、中断されたスレッドを再開します。",
   "ed2b58aa84b4ca1c": "エージェントの作業中はスリープしない",
   "6422aaf10e826a7a": "エージェントの作業中はコンピューターがスリープしないようにします。ノートパソコンの蓋を閉じた場合はスリープします。",
-  "5e45a9270025f5d4": "your message",
-  "9a4e5783aef233dd": "steer message",
-  "51865ac206037b40": "scheduled",
-  "cbc5054cef4b9449": "agent",
-  "ac0aa2fe0d6898b5": "Could not start update drain.",
-  "73a66a76df7eb64c": "Could not cancel update drain.",
+  "5e45a9270025f5d4": "あなたのメッセージ",
+  "9a4e5783aef233dd": "指示メッセージ",
+  "51865ac206037b40": "スケジュール済み",
+  "cbc5054cef4b9449": "エージェント",
+  "ac0aa2fe0d6898b5": "更新待機を開始できませんでした。",
+  "73a66a76df7eb64c": "更新待機をキャンセルできませんでした。",
   "b35682794f0edef1": "接続",
   "e629567149ce1724": "T3 アカウント",
   "d29aa6295b2ed960": "サインイン",
@@ -3631,18 +3631,16 @@
   "fab1b6c87b210073": "回答せずに閉じる",
   "c6fddc4b4b84daae": "この接続では回答を送信できません。",
   "382986f47d58627e": [
-    "Server updates after ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " turn finishes"],
-        "other": [["count"], " turns finish"]
+        "other": [["count"], " 件のターンが完了した後にサーバーを更新します"]
       }
     ]
   ],
-  "c82661fa0c7225d4": "Your message will send on the new version",
-  "559b9c2584333c37": "View",
+  "c82661fa0c7225d4": "メッセージは新しいバージョンで送信されます",
+  "559b9c2584333c37": "表示",
   "2cbc00fbd0a5f4eb": "ワークフローを停止しますか？",
   "db2eeccf47a34fa3": "エージェントを停止しますか？",
   "70bba14fec24ad1c": [["label"], " で実行中のエージェントはすべて停止します。"],
@@ -7539,49 +7537,48 @@
   "94a4108f41bb9fa7": ["t3@", ["version"], " の更新はロールバックされました。"],
   "b0e78051d0f50f7d": ["t3@", ["version"], " の更新に失敗しました。"],
   "271334d88b8554f9": "サーバーの更新に失敗しました。",
-  "dec04658e2d19bfb": "Could not stop turn.",
-  "7d3d2b55a7e5aa76": "Server update",
-  "587a822d7019fa56": ["Installing ", ["version"], "…"],
+  "dec04658e2d19bfb": "ターンを停止できませんでした。",
+  "7d3d2b55a7e5aa76": "サーバーの更新",
+  "587a822d7019fa56": [["version"], " をインストール中…"],
   "8562e327d01a48ad": [
-    "Updating to ",
-    ["version"],
-    " after ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " turn finishes"],
-        "other": [["count"], " turns finish"]
+        "other": [["count"], " 件のターンが完了したら "]
       }
-    ]
+    ],
+    ["version"],
+    " に更新します"
   ],
-  "888f916efe799433": "New messages wait and start by themselves on the new version",
+  "888f916efe799433": "新しいメッセージは待機し、新バージョンで自動的に開始されます",
   "b89c31752609b976": [
-    ["elapsed"],
-    "m of ",
+    "上限 ",
     ["limit"],
-    "m limit · ",
-    ["done"],
-    " of ",
+    " 分中 ",
+    ["elapsed"],
+    " 分経過 · ",
     ["total"],
-    " done · Installs anyway in ",
+    " 件中 ",
+    ["done"],
+    " 件完了 · あと ",
     ["remaining"],
-    "m"
+    " 分で強制インストール"
   ],
-  "7227e6faaa70af8f": "longest",
-  "f5aac6a6e65445a0": "Stop",
-  "1765033b20cad602": "starts after update",
-  "153dca26049e2574": "Finished",
-  "53ae11ac35051433": ["+", ["count"], " more"],
-  "b163685d371e9562": "Install now",
-  "72e4830b33d609c7": ["Update available · ", ["version"]],
-  "76d8499f7db662c0": ["Current ", ["version"]],
-  "b00997b1293e9d0f": ["waiting ", ["duration"]],
-  "51501c6c2d5a471e": "Background task",
-  "550499827a9e8eb6": "Pull request watch",
-  "64dafaa2e6144ae7": "ignored",
-  "d3633b757869be21": "Finish work, then update",
-  "2029bda2eb50edc2": "Update now",
+  "7227e6faaa70af8f": "最長",
+  "f5aac6a6e65445a0": "停止",
+  "1765033b20cad602": "更新後に開始",
+  "153dca26049e2574": "完了",
+  "53ae11ac35051433": ["ほか ", ["count"], " 件"],
+  "b163685d371e9562": "今すぐインストール",
+  "72e4830b33d609c7": ["更新あり · ", ["version"]],
+  "76d8499f7db662c0": ["現在 ", ["version"]],
+  "b00997b1293e9d0f": ["待機中 ", ["duration"]],
+  "51501c6c2d5a471e": "バックグラウンドタスク",
+  "550499827a9e8eb6": "プルリクエスト監視",
+  "64dafaa2e6144ae7": "無視",
+  "d3633b757869be21": "作業を終えてから更新",
+  "2029bda2eb50edc2": "今すぐ更新",
   "65a0c52354e19a48": [
     "この ",
     [
@@ -7731,13 +7728,7 @@
   "82aeb2358dc16045": [["groups"], " を待っています"],
   "1bd9dfcadea4c554": [["groups"], " を実行中"],
   "5caab9cd43475707": ["あなたの操作待ち · ", ["kind"]],
-  "ece450a743ee54dc": [
-    "あなたの操作待ち · ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "ece450a743ee54dc": ["あなたの操作待ち · ", { "i": 1, "v": "v" }],
   "3e1325a7c4923f84": "対応待ち",
   "94d9357656f20c22": ["あなたの操作待ち · ", ["tasks"]],
   "d0a56145cb89b208": "サブエージェントを待っています",
@@ -11468,25 +11459,17 @@
   "fb3e47fd490abb12": "スレッドの検索をクリア",
   "73c444d8a301d049": "先にスケジュールタスクのフォームを開いてください。",
   "82d19e72f239570e": "一致するスレッドはありません",
-  "e5a2c30f2ec3fc56": "Open",
-  "f4cba4dba10bcfc5": ["Running turns (", ["count"], ")"],
-  "74c2614da2c2445a": ["Background tasks (", ["count"], ")"],
+  "e5a2c30f2ec3fc56": "開く",
+  "f4cba4dba10bcfc5": ["実行中のターン (", ["count"], ")"],
+  "74c2614da2c2445a": ["バックグラウンドタスク (", ["count"], ")"],
   "42bf53c8ce90dd24": [
-    "Installing ",
     {
       "i": 1,
       "v": "v"
     },
-    "…"
+    " をインストール中…"
   ],
   "6cbc2500327e2b65": [
-    "Updating to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " after",
-    " ",
     {
       "t": "Plural",
       "i": 2,
@@ -11500,7 +11483,7 @@
                 "i": 4,
                 "v": "v"
               },
-              " turn finishes"
+              " 件のターンが完了したら "
             ]
           },
           "other": [
@@ -11508,54 +11491,60 @@
               "i": 3,
               "v": "v"
             },
-            " turns finish"
+            " 件のターンが完了したら "
           ]
         },
         "t": "p"
       }
-    }
-  ],
-  "50365c0682ca236c": "New messages wait and start by themselves on the new version",
-  "c926d0c534b5746c": [
+    },
     {
       "i": 1,
       "v": "v"
     },
-    "m of ",
+    " に更新します"
+  ],
+  "50365c0682ca236c": "新しいメッセージは待機し、新バージョンで自動的に開始されます",
+  "c926d0c534b5746c": [
+    "上限 ",
     {
       "i": 2,
       "v": "v"
     },
-    "m limit · ",
+    " 分中 ",
     {
-      "i": 3,
+      "i": 1,
       "v": "v"
     },
-    " of ",
+    " 分経過 · ",
     {
       "i": 4,
       "v": "v"
     },
-    " done · Installs anyway in ",
+    " 件中 ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " 件完了 · あと ",
     {
       "i": 5,
       "v": "v"
     },
-    "m"
+    " 分で強制インストール"
   ],
-  "582e4d97c7f41132": "Still running",
-  "f0cf1b0adbb5a50d": "Waiting for the update",
-  "23deae793a6272f6": "starts after update",
-  "3d41cc1139ee6de7": "Finished",
+  "582e4d97c7f41132": "実行中",
+  "f0cf1b0adbb5a50d": "更新待機中",
+  "23deae793a6272f6": "更新後に開始",
+  "3d41cc1139ee6de7": "完了",
   "5baf82e1d24a905c": [
-    "Update available · ",
+    "更新あり · ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "8b8e7946c927cbae": "Not blocking",
-  "21f0795e9dc4c227": "ignored",
+  "8b8e7946c927cbae": "ブロック対象外",
+  "21f0795e9dc4c227": "無視",
   "bff2cac3aec08574": "ダウンロードしています…",
   "e53efea34895f488": "更新の準備ができました",
   "e0f68c2e11d6a0a1": "再起動しています…",
@@ -12217,7 +12206,8 @@
   ],
   "3c7d6219554ab7dc": "添付ファイルが多すぎます。",
   "7a107d22578ec4fd": [["source"], " 内の ", ["label"], " の参照"],
-  "3f10b2ac8841761b": "Your message will send on the new version",
+  "8a37e9c4b5370ae3": "サーバーの更新に失敗しました",
+  "3f10b2ac8841761b": "メッセージは新しいバージョンで送信されます",
   "6de8e51516a62beb": ["ワークフロー ", ["label"], " を停止しています"],
   "008cfd4cecc13fd4": ["ワークフロー ", ["label"], " を停止"],
   "c601a451642efad7": ["エージェント ", ["label"], " を停止しています"],
@@ -13095,13 +13085,7 @@
   "e94e473de6830d10": "グループ",
   "a65290b28738cfdc": "グループを更新できませんでした",
   "fd27cb192580730f": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 件のスレッドを更新できませんでした"]
-      }
-    ]
+    ["count", "plural", { "other": [["count"], " 件のスレッドを更新できませんでした"] }]
   ],
   "c2cb29128044e0d2": "新しいグループ",
   "2cec26b48868bb17": "作成",
@@ -13109,15 +13093,7 @@
   "3399ff8d8652ca56": "スレッドは現在の一覧に残ります。",
   "9f93cd2411723c4a": "スレッドを長押しし、「その他」→「グループに追加」を選びます。グループ内なら「その他」→「グループ」を選びます。フォークとエージェントが開始したスレッドは自動で加わります。サブエージェントは別扱いです。",
   "3842b7c563d94e76": "スレッドを長押しし、「その他」（「整理」があればその中）で「グループに追加」か「グループに移動」を選びます。フォークとエージェントが開始したスレッドは自動で加わります。サブエージェントは別扱いです。",
-  "47cd1f3aafc890ef": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["スレッド ", ["shown"], " 件"]
-      }
-    ]
-  ],
+  "47cd1f3aafc890ef": [["count", "plural", { "other": ["スレッド ", ["shown"], " 件"] }]],
   "5ca008b1629ffacb": ["プルリクエスト：", ["count"]],
   "3e9a8eef15d24479": "グループのスレッドを表示します。",
   "5de57696f3ecc2e5": "グループのスレッドを隠します。",
@@ -13681,22 +13657,10 @@
   "3b2d9ef9d4799c03": "スレッドを開くとき",
   "a4b4399b75cd2179": "末尾に移動する代わりに、最後に送ったメッセージを上部に表示し、その下に返信を表示します。",
   "d181b3bad4079daa": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 件の T3 フィードバックを作成しました"]
-      }
-    ]
+    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックを作成しました"] }]
   ],
   "e7c9da1231bedb7a": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 件の T3 フィードバックの作成を試みました"]
-      }
-    ]
+    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックの作成を試みました"] }]
   ],
   "99d5c1ebf7b55fa5": [
     [
@@ -13713,22 +13677,10 @@
     ]
   ],
   "7691b8f075264bbf": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["T3 ツールを ", ["count"], " 回検索しました"]
-      }
-    ]
+    ["count", "plural", { "other": ["T3 ツールを ", ["count"], " 回検索しました"] }]
   ],
   "8da6d26f2524bdc3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["T3 ツールの検索を ", ["count"], " 回試みました"]
-      }
-    ]
+    ["count", "plural", { "other": ["T3 ツールの検索を ", ["count"], " 回試みました"] }]
   ],
   "0bbbf11cb77ddc50": [
     [

@@ -2723,12 +2723,12 @@
   "cc219dda86f357ab": "更新或重启后继续被中断的会话。",
   "ed2b58aa84b4ca1c": "智能体工作时保持唤醒",
   "6422aaf10e826a7a": "智能体工作时阻止计算机睡眠。合上笔记本盖子仍会使其睡眠。",
-  "5e45a9270025f5d4": "your message",
-  "9a4e5783aef233dd": "steer message",
-  "51865ac206037b40": "scheduled",
-  "cbc5054cef4b9449": "agent",
-  "ac0aa2fe0d6898b5": "Could not start update drain.",
-  "73a66a76df7eb64c": "Could not cancel update drain.",
+  "5e45a9270025f5d4": "你的消息",
+  "9a4e5783aef233dd": "引导消息",
+  "51865ac206037b40": "定时任务",
+  "cbc5054cef4b9449": "智能体",
+  "ac0aa2fe0d6898b5": "无法开始更新等待。",
+  "73a66a76df7eb64c": "无法取消更新等待。",
   "b35682794f0edef1": "连接",
   "e629567149ce1724": "T3 账户",
   "d29aa6295b2ed960": "登录",
@@ -3538,18 +3538,16 @@
   "fab1b6c87b210073": "不回答并关闭",
   "c6fddc4b4b84daae": "此连接无法提交答案。",
   "382986f47d58627e": [
-    "Server updates after ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " turn finishes"],
-        "other": [["count"], " turns finish"]
+        "other": ["等待 ", ["count"], " 个轮次完成后更新服务器"]
       }
     ]
   ],
-  "c82661fa0c7225d4": "Your message will send on the new version",
-  "559b9c2584333c37": "View",
+  "c82661fa0c7225d4": "你的消息将在新版本上发送",
+  "559b9c2584333c37": "查看",
   "2cbc00fbd0a5f4eb": "停止工作流？",
   "db2eeccf47a34fa3": "停止智能体？",
   "70bba14fec24ad1c": [["label"], " 中所有正在运行的智能体都将停止。"],
@@ -7209,49 +7207,47 @@
   "94a4108f41bb9fa7": ["t3@", ["version"], " 更新已回滚。"],
   "b0e78051d0f50f7d": ["t3@", ["version"], " 更新失败。"],
   "271334d88b8554f9": "服务器更新失败。",
-  "dec04658e2d19bfb": "Could not stop turn.",
-  "7d3d2b55a7e5aa76": "Server update",
-  "587a822d7019fa56": ["Installing ", ["version"], "…"],
+  "dec04658e2d19bfb": "无法停止轮次。",
+  "7d3d2b55a7e5aa76": "服务器更新",
+  "587a822d7019fa56": ["正在安装 ", ["version"], "…"],
   "8562e327d01a48ad": [
-    "Updating to ",
-    ["version"],
-    " after ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " turn finishes"],
-        "other": [["count"], " turns finish"]
+        "other": ["等待 ", ["count"], " 个轮次完成后更新至 "]
       }
-    ]
+    ],
+    ["version"]
   ],
-  "888f916efe799433": "New messages wait and start by themselves on the new version",
+  "888f916efe799433": "新消息会暂存，并在新版本启动后自动开始",
   "b89c31752609b976": [
+    "已用 ",
     ["elapsed"],
-    "m of ",
+    " 分钟 / 上限 ",
     ["limit"],
-    "m limit · ",
+    " 分钟 · 已完成 ",
     ["done"],
-    " of ",
+    " / ",
     ["total"],
-    " done · Installs anyway in ",
+    " · ",
     ["remaining"],
-    "m"
+    " 分钟后强制安装"
   ],
-  "7227e6faaa70af8f": "longest",
-  "f5aac6a6e65445a0": "Stop",
-  "1765033b20cad602": "starts after update",
-  "153dca26049e2574": "Finished",
-  "53ae11ac35051433": ["+", ["count"], " more"],
-  "b163685d371e9562": "Install now",
-  "72e4830b33d609c7": ["Update available · ", ["version"]],
-  "76d8499f7db662c0": ["Current ", ["version"]],
-  "b00997b1293e9d0f": ["waiting ", ["duration"]],
-  "51501c6c2d5a471e": "Background task",
-  "550499827a9e8eb6": "Pull request watch",
-  "64dafaa2e6144ae7": "ignored",
-  "d3633b757869be21": "Finish work, then update",
-  "2029bda2eb50edc2": "Update now",
+  "7227e6faaa70af8f": "耗时最长",
+  "f5aac6a6e65445a0": "停止",
+  "1765033b20cad602": "更新后开始",
+  "153dca26049e2574": "已完成",
+  "53ae11ac35051433": ["另有 ", ["count"], " 项"],
+  "b163685d371e9562": "立即安装",
+  "72e4830b33d609c7": ["有可用更新 · ", ["version"]],
+  "76d8499f7db662c0": ["当前 ", ["version"]],
+  "b00997b1293e9d0f": ["已等待 ", ["duration"]],
+  "51501c6c2d5a471e": "后台任务",
+  "550499827a9e8eb6": "PR 监控",
+  "64dafaa2e6144ae7": "已忽略",
+  "d3633b757869be21": "完成当前工作后更新",
+  "2029bda2eb50edc2": "立即更新",
   "65a0c52354e19a48": [
     "此 ",
     [
@@ -7401,13 +7397,7 @@
   "82aeb2358dc16045": ["正在等待 ", ["groups"]],
   "1bd9dfcadea4c554": ["正在运行 ", ["groups"]],
   "5caab9cd43475707": ["等待你操作 · ", ["kind"]],
-  "ece450a743ee54dc": [
-    "等待你操作 · ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "ece450a743ee54dc": ["等待你操作 · ", { "i": 1, "v": "v" }],
   "3e1325a7c4923f84": "需要你",
   "94d9357656f20c22": ["等待你操作 · ", ["tasks"]],
   "d0a56145cb89b208": "正在等待子智能体",
@@ -11083,11 +11073,11 @@
   "fb3e47fd490abb12": "清除会话搜索",
   "73c444d8a301d049": "请先打开定时任务表单。",
   "82d19e72f239570e": "没有匹配的会话",
-  "e5a2c30f2ec3fc56": "Open",
-  "f4cba4dba10bcfc5": ["Running turns (", ["count"], ")"],
-  "74c2614da2c2445a": ["Background tasks (", ["count"], ")"],
+  "e5a2c30f2ec3fc56": "打开",
+  "f4cba4dba10bcfc5": ["运行中的轮次 (", ["count"], ")"],
+  "74c2614da2c2445a": ["后台任务 (", ["count"], ")"],
   "42bf53c8ce90dd24": [
-    "Installing ",
+    "正在安装 ",
     {
       "i": 1,
       "v": "v"
@@ -11095,13 +11085,6 @@
     "…"
   ],
   "6cbc2500327e2b65": [
-    "Updating to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " after",
-    " ",
     {
       "t": "Plural",
       "i": 2,
@@ -11111,66 +11094,73 @@
             "t": "C3",
             "i": 3,
             "c": [
+              "等待 ",
               {
                 "i": 4,
                 "v": "v"
               },
-              " turn finishes"
+              " 个轮次完成后更新至 "
             ]
           },
           "other": [
+            "等待 ",
             {
               "i": 3,
               "v": "v"
             },
-            " turns finish"
+            " 个轮次完成后更新至 "
           ]
         },
         "t": "p"
       }
+    },
+    {
+      "i": 1,
+      "v": "v"
     }
   ],
-  "50365c0682ca236c": "New messages wait and start by themselves on the new version",
+  "50365c0682ca236c": "新消息会暂存，并在新版本启动后自动开始",
   "c926d0c534b5746c": [
+    "已用 ",
     {
       "i": 1,
       "v": "v"
     },
-    "m of ",
+    " 分钟 / 上限 ",
     {
       "i": 2,
       "v": "v"
     },
-    "m limit · ",
+    " 分钟 · 已完成 ",
     {
       "i": 3,
       "v": "v"
     },
-    " of ",
+    " / ",
     {
       "i": 4,
       "v": "v"
     },
-    " done · Installs anyway in ",
+    " · ",
     {
       "i": 5,
       "v": "v"
     },
-    "m"
+    " 分钟后强制安装"
   ],
-  "582e4d97c7f41132": "Still running",
-  "f0cf1b0adbb5a50d": "Waiting for the update",
-  "23deae793a6272f6": "starts after update",
-  "3d41cc1139ee6de7": "Finished",
+  "582e4d97c7f41132": "仍在运行",
+  "f0cf1b0adbb5a50d": "等待更新",
+  "23deae793a6272f6": "更新后开始",
+  "3d41cc1139ee6de7": "已完成",
   "5baf82e1d24a905c": [
-    "Update available · ",
+    "有可用更新 · ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "8b8e7946c927cbae": "Not blocking",
-  "21f0795e9dc4c227": "ignored",
+  "8b8e7946c927cbae": "不阻塞",
+  "21f0795e9dc4c227": "已忽略",
   "bff2cac3aec08574": "正在下载…",
   "e53efea34895f488": "更新已就绪",
   "e0f68c2e11d6a0a1": "正在重启…",
@@ -11829,7 +11819,8 @@
   ],
   "3c7d6219554ab7dc": "附件过多。",
   "7a107d22578ec4fd": [["source"], " 中的 ", ["label"], " 引用"],
-  "3f10b2ac8841761b": "Your message will send on the new version",
+  "8a37e9c4b5370ae3": "服务器更新失败",
+  "3f10b2ac8841761b": "你的消息将在新版本上发送",
   "6de8e51516a62beb": ["正在停止工作流 ", ["label"]],
   "008cfd4cecc13fd4": ["停止工作流 ", ["label"]],
   "c601a451642efad7": ["正在停止智能体 ", ["label"]],
@@ -12695,30 +12686,14 @@
   "78b96e6088c4cb45": "从分组中移除",
   "e94e473de6830d10": "分组",
   "a65290b28738cfdc": "无法更新分组",
-  "fd27cb192580730f": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 个会话无法更新"]
-      }
-    ]
-  ],
+  "fd27cb192580730f": [["count", "plural", { "other": [["count"], " 个会话无法更新"] }]],
   "c2cb29128044e0d2": "新建分组",
   "2cec26b48868bb17": "创建",
   "24f4b84c739c460f": ["要取消分组「", ["name"], "」吗？"],
   "3399ff8d8652ca56": "会话会留在当前列表中。",
   "9f93cd2411723c4a": "长按会话，选择“更多”→“添加到分组”。已分组的会话请选择“更多”→“分组”。分叉和智能体发起的会话会自动加入分组。子智能体保持独立。",
   "3842b7c563d94e76": "长按会话，打开“更多”，如有“整理”子菜单，请将其打开。选择“添加到分组”或“移到分组”。分叉和智能体发起的会话会自动加入分组。子智能体保持独立。",
-  "47cd1f3aafc890ef": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["shown"], " 个会话"]
-      }
-    ]
-  ],
+  "47cd1f3aafc890ef": [["count", "plural", { "other": [["shown"], " 个会话"] }]],
   "5ca008b1629ffacb": ["PR：", ["count"]],
   "3e9a8eef15d24479": "显示分组中的会话。",
   "5de57696f3ecc2e5": "隐藏分组中的会话。",
@@ -13283,24 +13258,8 @@
   "025dcc42eb22e58a": "在你的最后一条消息处打开线程",
   "3b2d9ef9d4799c03": "打开线程",
   "a4b4399b75cd2179": "将你最后发送的消息显示在顶部、回复显示在其下方，而不是跳到末尾。",
-  "d181b3bad4079daa": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["已撰写 ", ["count"], " 份 T3 反馈"]
-      }
-    ]
-  ],
-  "e7c9da1231bedb7a": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"]
-      }
-    ]
-  ],
+  "d181b3bad4079daa": [["count", "plural", { "other": ["已撰写 ", ["count"], " 份 T3 反馈"] }]],
+  "e7c9da1231bedb7a": [["count", "plural", { "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"] }]],
   "99d5c1ebf7b55fa5": [
     [
       "status",
@@ -13315,24 +13274,8 @@
       }
     ]
   ],
-  "7691b8f075264bbf": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["已搜索 T3 工具 ", ["count"], " 次"]
-      }
-    ]
-  ],
-  "8da6d26f2524bdc3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["尝试搜索 T3 工具 ", ["count"], " 次"]
-      }
-    ]
-  ],
+  "7691b8f075264bbf": [["count", "plural", { "other": ["已搜索 T3 工具 ", ["count"], " 次"] }]],
+  "8da6d26f2524bdc3": [["count", "plural", { "other": ["尝试搜索 T3 工具 ", ["count"], " 次"] }]],
   "0bbbf11cb77ddc50": [
     [
       "status",
