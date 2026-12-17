@@ -15,6 +15,8 @@ export type ModelRowProps = {
   readonly favoritesLoaded: boolean;
   readonly onToggleFavorite: () => void;
   readonly showProvider?: boolean;
+  /** What's left of the account's limit for this model. */
+  readonly usage?: ReactNode;
 };
 
 type RowSelectionProps = {
@@ -128,6 +130,7 @@ export function ModelRowContent(
             </Text>
           ) : null}
         </View>
+        {props.usage}
         {props.trailingSelection}
       </Pressable>
       <Pressable
