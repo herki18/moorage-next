@@ -34,6 +34,7 @@ import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
+import * as UpdateDrainHeldStore from "./UpdateDrainHeldStore.ts";
 import { restartContinuationRun } from "./RestartContinuation.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
@@ -1376,4 +1377,113 @@ it.effect("startup ends the provider turn of a native child root it cancels", ()
       "a root startup recovery cancelled left its provider turn running",
     );
   }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect(
+  "drain-held user runs auto-start across shutdown and startup recovery while non-drain runs stay queueHeld",
+  () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+      const heldStore = yield* UpdateDrainHeldStore.UpdateDrainHeldStore;
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* DateTime.now;
+
+      const drainThreadId = yield* createThread("drain-held-user");
+      const drainQueuedThreadId = yield* createThread("drain-held-queued");
+      const crashThreadId = yield* createThread("crash-held-user");
+      const drainMessageId = MessageId.make(`msg:${drainThreadId}:1`);
+      const drainQueuedMessageId = MessageId.make(`msg:${drainQueuedThreadId}:1`);
+      const crashMessageId = MessageId.make(`msg:${crashThreadId}:1`);
+
+      const drainRunId = yield* createRun(drainThreadId, "starting", {
+        userMessageId: drainMessageId,
+        startedAt: null,
+      });
+      const drainQueuedRunId = yield* createRun(drainQueuedThreadId, "queued", {
+        userMessageId: drainQueuedMessageId,
+        startedAt: null,
+        queuePosition: 1,
+      });
+      const crashRunId = yield* createRun(crashThreadId, "starting", {
+        userMessageId: crashMessageId,
+        startedAt: null,
+      });
+
+      for (const [threadId, runId, messageId, text] of [
+        [drainThreadId, drainRunId, drainMessageId, "Start after update"],
+        [drainQueuedThreadId, drainQueuedRunId, drainQueuedMessageId, "Queued during drain"],
+        [crashThreadId, crashRunId, crashMessageId, "Crashed before send"],
+      ] as const) {
+        yield* projections.apply({
+          id: EventId.make(`event:${threadId}:msg`),
+          type: "message.updated",
+          threadId,
+          runId,
+          occurredAt: now,
+          payload: {
+            id: messageId,
+            threadId,
+            runId,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text,
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+      }
+
+      yield* heldStore.write([drainRunId, drainQueuedRunId]);
+      yield* recovery.reconcile("shutdown");
+
+      // Shutdown keeps drain-held runs unheld while non-drain runs move to queueHeld.
+      const afterShutdownDrain = yield* projections.getThreadProjection(drainThreadId);
+      const afterShutdownQueued = yield* projections.getThreadProjection(drainQueuedThreadId);
+      const afterShutdownCrash = yield* projections.getThreadProjection(crashThreadId);
+      assert.strictEqual(afterShutdownDrain.runs[0]?.status, "starting");
+      assert.strictEqual(afterShutdownQueued.runs[0]?.status, "queued");
+      assert.strictEqual(afterShutdownQueued.runs[0]?.queueHeld, undefined);
+      assert.strictEqual(afterShutdownCrash.runs[0]?.status, "queued");
+      assert.strictEqual(afterShutdownCrash.runs[0]?.queueHeld, true);
+
+      // Startup auto-resends the drain-held starting run, leaves the drain-held queued run unheld, and clears the marker.
+      yield* recovery.reconcile("startup");
+      const afterStartupQueued = yield* projections.getThreadProjection(drainQueuedThreadId);
+      assert.strictEqual(afterStartupQueued.runs[0]?.status, "queued");
+      assert.strictEqual(afterStartupQueued.runs[0]?.queueHeld, undefined);
+      const effects = yield* sql<{ readonly effect_type: string; readonly payload_json: string }>`
+        SELECT effect_type, payload_json
+        FROM orchestration_v2_effect_outbox
+        WHERE thread_id = ${drainThreadId} AND status = 'pending'
+      `;
+      assert.strictEqual(effects.length, 1);
+      assert.strictEqual(effects[0]?.effect_type, "provider-turn.start");
+      assert.strictEqual(JSON.parse(effects[0]!.payload_json).runId, drainRunId);
+      assert.strictEqual((yield* heldStore.read).size, 0);
+    }).pipe(
+      Effect.provide(
+        ProviderRuntimeRecovery.layer.pipe(
+          Layer.provideMerge(
+            EventSink.layer.pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  EventStore.layer,
+                  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+                  EffectOutbox.layer,
+                  IdAllocator.layer,
+                  UpdateDrainHeldStore.layerMemory(),
+                ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+              ),
+            ),
+          ),
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(NodeCrypto.layerSecureRandom),
+        ),
+      ),
+    ),
 );

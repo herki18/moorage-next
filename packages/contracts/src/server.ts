@@ -14,6 +14,7 @@ import {
   PositiveInt,
   ProjectId,
   ProviderThreadId,
+  RunId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -1621,5 +1622,128 @@ export class ServerSelfUpdateError extends Schema.TaggedError<ServerSelfUpdateEr
 ) {
   override get message(): string {
     return `Server update failed: ${this.reason}`;
+  }
+}
+
+export const ServerUpdateBlockerTurn = Schema.Struct({
+  runId: RunId,
+  threadId: ThreadId,
+  threadTitle: Schema.String,
+  projectId: ProjectId,
+  projectTitle: Schema.String,
+  providerInstanceId: ProviderInstanceId,
+  driver: Schema.String,
+  model: Schema.String,
+  startedAt: Schema.String,
+});
+export type ServerUpdateBlockerTurn = typeof ServerUpdateBlockerTurn.Type;
+
+export const ServerUpdateBlockerTask = Schema.Struct({
+  taskId: Schema.String,
+  kind: Schema.String,
+  label: Schema.optionalKey(Schema.String),
+  threadId: ThreadId,
+  threadTitle: Schema.String,
+  projectId: ProjectId,
+  projectTitle: Schema.String,
+  startedAt: Schema.NullOr(Schema.String),
+});
+export type ServerUpdateBlockerTask = typeof ServerUpdateBlockerTask.Type;
+
+export const ServerUpdateNonBlockingWatch = Schema.Struct({
+  threadId: ThreadId,
+  threadTitle: Schema.String,
+  projectId: ProjectId,
+  projectTitle: Schema.String,
+  prNumber: Schema.optionalKey(Schema.Int),
+  prTitle: Schema.optionalKey(Schema.String),
+  repository: Schema.optionalKey(Schema.String),
+  startedAt: Schema.NullOr(Schema.String),
+});
+export type ServerUpdateNonBlockingWatch = typeof ServerUpdateNonBlockingWatch.Type;
+
+export const ServerUpdateDrainWaitingKind = Schema.Literals([
+  "user_message",
+  "steer_message",
+  "scheduled",
+  "agent",
+]);
+export type ServerUpdateDrainWaitingKind = typeof ServerUpdateDrainWaitingKind.Type;
+
+export const ServerUpdateDrainWaitingItem = Schema.Struct({
+  runId: RunId,
+  threadId: ThreadId,
+  threadTitle: Schema.String,
+  projectId: ProjectId,
+  projectTitle: Schema.String,
+  kind: ServerUpdateDrainWaitingKind,
+  queuedAt: Schema.String,
+});
+export type ServerUpdateDrainWaitingItem = typeof ServerUpdateDrainWaitingItem.Type;
+
+export const ServerUpdateDrainFinishedItem = Schema.Struct({
+  runId: RunId,
+  threadId: ThreadId,
+  threadTitle: Schema.String,
+  projectId: ProjectId,
+  projectTitle: Schema.String,
+  driver: Schema.String,
+  model: Schema.String,
+  finishedAt: Schema.String,
+});
+export type ServerUpdateDrainFinishedItem = typeof ServerUpdateDrainFinishedItem.Type;
+
+export const ServerUpdateDrainState = Schema.Struct({
+  targetVersion: TrimmedNonEmptyString,
+  startedAt: Schema.String,
+  deadlineAt: Schema.String,
+  limitMinutes: Schema.Int,
+  automatic: Schema.Boolean,
+  initialTotalCount: NonNegativeInt,
+  waiting: Schema.Array(ServerUpdateDrainWaitingItem),
+  finished: Schema.Array(ServerUpdateDrainFinishedItem),
+});
+export type ServerUpdateDrainState = typeof ServerUpdateDrainState.Type;
+
+export const ServerUpdatePhase = Schema.Literals(["idle", "waiting", "draining", "installing"]);
+export type ServerUpdatePhase = typeof ServerUpdatePhase.Type;
+
+export const ServerUpdateStatus = Schema.Struct({
+  currentVersion: Schema.String,
+  managed: Schema.Boolean,
+  phase: ServerUpdatePhase,
+  availableVersion: Schema.NullOr(TrimmedNonEmptyString),
+  downloadedAt: Schema.NullOr(Schema.String),
+  waitingSince: Schema.NullOr(Schema.String),
+  runningTurns: Schema.Array(ServerUpdateBlockerTurn),
+  backgroundTasks: Schema.Array(ServerUpdateBlockerTask),
+  nonBlockingWatches: Schema.Array(ServerUpdateNonBlockingWatch),
+  drain: Schema.NullOr(ServerUpdateDrainState),
+});
+export type ServerUpdateStatus = typeof ServerUpdateStatus.Type;
+
+export const ServerUpdateStartDrainInput = Schema.Struct({
+  targetVersion: Schema.optionalKey(TrimmedNonEmptyString),
+  limitMinutes: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(480)),
+  ),
+});
+export type ServerUpdateStartDrainInput = typeof ServerUpdateStartDrainInput.Type;
+
+export const ServerUpdateInstallNowInput = Schema.Struct({
+  targetVersion: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type ServerUpdateInstallNowInput = typeof ServerUpdateInstallNowInput.Type;
+
+export class ServerUpdateDrainError extends Schema.TaggedError<ServerUpdateDrainError>()(
+  "ServerUpdateDrainError",
+  {
+    operation: Schema.Literals(["status", "start", "cancel", "install"]),
+    reason: TrimmedNonEmptyString,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.reason;
   }
 }

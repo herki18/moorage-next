@@ -106,6 +106,7 @@ import {
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 import {
   isRestartNoteContinuation,
   pendingRestartCancelledBackgroundWork,
@@ -410,6 +411,18 @@ export const isProviderTurnStartRunStateMissingError = Schema.is(
   ProviderTurnStartRunStateMissingError,
 );
 
+/** A server update drain started before this run transitioned to running; leave it pending. */
+export class ProviderTurnStartHeldForUpdateDrainError extends Schema.TaggedError<ProviderTurnStartHeldForUpdateDrainError>()(
+  "ProviderTurnStartHeldForUpdateDrainError",
+  {
+    runId: RunId,
+  },
+) {}
+
+export const isProviderTurnStartHeldForUpdateDrainError = Schema.is(
+  ProviderTurnStartHeldForUpdateDrainError,
+);
+
 const RESUME_PROMPT = "Continue where you left off.";
 
 const START_GAVE_UP_MESSAGE =
@@ -496,6 +509,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const drainGate = yield* Effect.serviceOption(UpdateDrainGate.UpdateDrainGate);
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -952,6 +966,9 @@ export const layer: Layer.Layer<
       admissionValid: Effect.Effect<boolean> | undefined,
     ) {
       const { runId, threadId } = input;
+      if (Option.isSome(drainGate) && (yield* drainGate.value.isDraining)) {
+        return yield* new ProviderTurnStartHeldForUpdateDrainError({ runId });
+      }
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
       const run = projection.runs.find((candidate) => candidate.id === runId);
       if (run === undefined) {
@@ -3103,13 +3120,20 @@ export const layer: Layer.Layer<
           }
         }
       }
-      const runningWrite = yield* eventSink.writeIfRunCurrent({
+      const writeRunningTransition = eventSink.writeIfRunCurrent({
         threadId: projection.thread.id,
         runId: run.id,
         activeAttemptId: attempt.id,
         expectedStatus: "starting",
         events,
       });
+      const runningWriteOption = Option.isSome(drainGate)
+        ? yield* drainGate.value.withTurnAdmission(writeRunningTransition)
+        : Option.some(yield* writeRunningTransition);
+      if (Option.isNone(runningWriteOption)) {
+        return yield* new ProviderTurnStartHeldForUpdateDrainError({ runId: run.id });
+      }
+      const runningWrite = runningWriteOption.value;
       if (!runningWrite.committed) {
         return;
       }

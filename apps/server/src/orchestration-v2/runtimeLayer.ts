@@ -68,6 +68,8 @@ import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
+import * as UpdateDrainHeldStore from "./UpdateDrainHeldStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
@@ -462,4 +464,7 @@ export const layerProduction = Layer.mergeAll(
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),
+  Layer.provideMerge(EffectOutbox.layer),
+  Layer.provideMerge(UpdateDrainGate.layer),
+  Layer.provideMerge(UpdateDrainHeldStore.layer),
 );

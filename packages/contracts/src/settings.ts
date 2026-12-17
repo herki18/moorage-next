@@ -1505,6 +1505,15 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Moorage Next: install newer releases of this server by itself (apps/server/src/moorage). */
   automaticServerUpdates: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Minutes an update waits before automatically draining work; null disables automatic drain. */
+  automaticUpdateDrainAfterMinutes: Schema.NullOr(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(1440)),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(120))),
+  /** Minutes a drain waits for running work before installing anyway. */
+  updateDrainLimitMinutes: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(1),
+    Schema.isLessThanOrEqualTo(480),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(45))),
   /** Holds an OS sleep inhibitor while any run is active; closing a laptop lid still sleeps it. */
   keepAwakeWhileAgentsWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** New T3 Connect device keys wait for approval from someone already trusted here. */
@@ -2323,6 +2332,14 @@ export const ServerSettingsPatch = Schema.Struct({
   autoUpdateProviders: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   automaticServerUpdates: Schema.optionalKey(Schema.Boolean),
+  automaticUpdateDrainAfterMinutes: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(1440)),
+    ),
+  ),
+  updateDrainLimitMinutes: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(480)),
+  ),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),

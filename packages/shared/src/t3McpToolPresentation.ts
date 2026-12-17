@@ -450,6 +450,22 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
+  t3_server_update_status: tool(
+    ["Check", "Checking", "Checked", "server update status"],
+    "environment-read",
+  ),
+  t3_server_update_drain_start: tool(
+    ["Start", "Starting", "Started", "draining for a server update"],
+    "environment-update",
+  ),
+  t3_server_update_drain_cancel: tool(
+    ["Cancel", "Cancelling", "Cancelled", "the server update drain"],
+    "environment-update",
+  ),
+  t3_server_update_install_now: tool(
+    ["Install", "Installing", "Installed", "the server update"],
+    "environment-update",
+  ),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
   t3_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),

@@ -32,6 +32,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../serverActivation.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 
 export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
@@ -341,6 +342,11 @@ export interface EffectOutboxV2Shape {
     readonly workerId: string;
     readonly waiting: boolean;
   }) => Effect.Effect<void, EffectOutboxError>;
+  /** Returns a claimed turn effect to pending without spending an attempt when a drain starts mid-claim. */
+  readonly deferForDrain: (input: {
+    readonly effectId: string;
+    readonly workerId: string;
+  }) => Effect.Effect<boolean, EffectOutboxError>;
   readonly succeed: (input: {
     readonly effectId: string;
     readonly workerId: string;
@@ -406,6 +412,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
   EffectOutboxV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const drainGate = yield* Effect.serviceOption(UpdateDrainGate.UpdateDrainGate);
+    const isDraining = Option.match(drainGate, {
+      onNone: () => Effect.succeed(false),
+      onSome: (gate) => gate.isDraining,
+    });
     const available = {
       control: yield* Queue.dropping<void>(64),
       turns: yield* Queue.dropping<void>(64),
@@ -440,6 +451,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       excludeRestartContinuations = false,
       lane?: EffectLane,
       delegateFilter?: ClaimOptions["delegateFilter"],
+      draining = false,
     ) =>
       sql`
         ${
@@ -448,6 +460,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             : sql`candidate.available_at <= ${availableBefore}`
         }
         AND candidate.status = 'pending'
+        AND ${
+          draining
+            ? sql`candidate.effect_type NOT IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}`
+            : sql`1 = 1`
+        }
         AND ${
           delegateFilter
             ? sql`NOT EXISTS (
@@ -504,6 +521,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 AND ${
                   excludeRestartContinuations
                     ? sql`active.effect_type != 'provider-runtime.continue'`
+                    : sql`1 = 1`
+                }
+                AND ${
+                  draining
+                    ? sql`active.effect_type NOT IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}`
                     : sql`1 = 1`
                 }
               )
@@ -782,9 +804,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         function* ({ workerId, lane, excludeRestartContinuations = false, delegateFilter }) {
           const now = yield* DateTime.now;
           const nowIso = DateTime.formatIso(now);
+          const draining = yield* isDraining;
           const eligible = sql`
             FROM orchestration_v2_effect_outbox AS candidate
-            WHERE ${claimableCandidatePredicate(nowIso, excludeRestartContinuations, lane, delegateFilter)}
+            WHERE ${claimableCandidatePredicate(nowIso, excludeRestartContinuations, lane, delegateFilter, draining)}
               AND ${excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
           `;
           const first = sql`ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id LIMIT 1`;
@@ -859,10 +882,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       ),
       nextClaimableAt: Effect.fnUntraced(
         function* ({ lane, delegateFilter }: ClaimOptions = {}) {
+          const draining = yield* isDraining;
           const rows = yield* sql<{ readonly available_at: string | null }>`
             SELECT candidate.available_at AS available_at
             FROM orchestration_v2_effect_outbox AS candidate
-            WHERE ${claimableCandidatePredicate(undefined, false, lane, delegateFilter)}
+            WHERE ${claimableCandidatePredicate(undefined, false, lane, delegateFilter, draining)}
             ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id
             LIMIT 1
           `.pipe(NodeSqliteClient.readOnly, Effect.withTracerEnabled(false));
@@ -900,6 +924,35 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           effect.pipe(
             Effect.mapError(
               (cause) => new EffectOutboxError({ operation: "resend-wait", effectId, cause }),
+            ),
+          ),
+      ),
+      deferForDrain: Effect.fn("EffectOutbox.deferForDrain")(
+        function* ({ effectId, workerId }) {
+          const nowIso = DateTime.formatIso(yield* DateTime.now);
+          const rows = yield* sql<{ readonly effect_id: string }>`
+            UPDATE orchestration_v2_effect_outbox
+            SET
+              status = 'pending',
+              attempt_count = MAX(0, attempt_count - 1),
+              available_at = ${nowIso},
+              lease_owner = NULL,
+              updated_at = ${nowIso},
+              last_error = NULL
+            WHERE effect_id = ${effectId}
+              AND status = 'running'
+              AND lease_owner = ${workerId}
+            RETURNING effect_id
+          `;
+          if (rows.length === 1) {
+            cancellationSignals.delete(effectId);
+          }
+          return rows.length === 1;
+        },
+        (effect, { effectId }) =>
+          effect.pipe(
+            Effect.mapError(
+              (cause) => new EffectOutboxError({ operation: "defer-for-drain", effectId, cause }),
             ),
           ),
       ),

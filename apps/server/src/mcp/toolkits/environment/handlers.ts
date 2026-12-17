@@ -16,6 +16,7 @@ import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as Project from "../../../project/ProjectService.ts";
+import * as ServerUpdateDrain from "../../../moorage/ServerUpdateDrain.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -385,6 +386,88 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       return yield* scope.thread === undefined
         ? update
         : executor.withLock(scope.thread.threadId, update);
+    }),
+  ),
+  t3_server_update_status: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      yield* access;
+      const drain = yield* Effect.serviceOption(ServerUpdateDrain.ServerUpdateDrain);
+      if (Option.isNone(drain)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Server update drain status is unavailable on this server.",
+        });
+      }
+      return yield* drain.value.getStatus.pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+        ),
+      );
+    }),
+  ),
+  t3_server_update_drain_start: McpToolAccess.writesEnvironment((input, check) =>
+    Effect.gen(function* () {
+      yield* check;
+      yield* access;
+      const drain = yield* Effect.serviceOption(ServerUpdateDrain.ServerUpdateDrain);
+      if (Option.isNone(drain)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Server update drain is unavailable on this server.",
+        });
+      }
+      return yield* drain.value
+        .startDrain({
+          ...(input.targetVersion === undefined ? {} : { targetVersion: input.targetVersion }),
+          ...(input.limitMinutes === undefined ? {} : { limitMinutes: input.limitMinutes }),
+        })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+          ),
+        );
+    }),
+  ),
+  t3_server_update_drain_cancel: McpToolAccess.writesEnvironment((_input, check) =>
+    Effect.gen(function* () {
+      yield* check;
+      yield* access;
+      const drain = yield* Effect.serviceOption(ServerUpdateDrain.ServerUpdateDrain);
+      if (Option.isNone(drain)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Server update drain is unavailable on this server.",
+        });
+      }
+      return yield* drain.value.cancelDrain.pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+        ),
+      );
+    }),
+  ),
+  t3_server_update_install_now: McpToolAccess.writesEnvironment((input, check) =>
+    Effect.gen(function* () {
+      yield* check;
+      yield* access;
+      const drain = yield* Effect.serviceOption(ServerUpdateDrain.ServerUpdateDrain);
+      if (Option.isNone(drain)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Server update install is unavailable on this server.",
+        });
+      }
+      return yield* drain.value
+        .installNow(input.targetVersion === undefined ? {} : { targetVersion: input.targetVersion })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+          ),
+        );
     }),
   ),
 });
