@@ -1,4 +1,3 @@
-import { freshFolderEnvMode } from "@t3tools/client-runtime/moorage-fresh-folders";
 import { ActiveNewTaskContext } from "../../state/active-new-task";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -416,12 +415,7 @@ export function NewTaskFlowProvider(
   } = useWorktreeRepositoryChoices(props.active === false ? null : selectedProject);
   const projectSettings = projectDefaults.projectSettings;
   const canChooseWorkspace = !isScratchDraft;
-  // Moorage Next: a fresh folder of its own unless a default workspace was chosen.
-  const defaultWorkspaceMode: WorkspaceMode = freshFolderEnvMode(
-    selectedProject ? serverConfigs.get(selectedProject.environmentId) : null,
-    selectedProject?.id ?? null,
-    projectDefaults.defaultWorkspaceMode,
-  );
+  const defaultWorkspaceMode: WorkspaceMode = projectDefaults.defaultWorkspaceMode;
   const branchState = usePaginatedBranches({
     environmentId: selectedProject?.environmentId ?? null,
     cwd: selectedProject?.workspaceRoot || null,

@@ -199,7 +199,8 @@ fork's file.
   `RpcAuthorization.ts`, `ServerEnvironment.ts`; on the web `BranchToolbar.tsx`,
   `BranchToolbarEnvModeSelector.tsx`, `WorktreeSetupCard.tsx`, `MessagesTimeline.tsx`,
   `useThreadActions.ts`, `useThreadActionMenu.ts`, `threadActionMenu.logic.ts`,
-  `useHandleNewThread.ts`, `WorktreesSettings.tsx` and `settingsSearch.ts`; on the phones the new
+  `useHandleNewThread.ts`, `WorktreesSettings.tsx`, `settingsSearch.ts` and a mock in
+  `useThreadActionMenu.test.ts`; on the phones the new
   thread's default and label. Clients check the `moorageFreshFolders` capability, so a T3 Code
   server shows its own choices.
 - Where Products live. Every app shows the list of one server, its home: the app's primary server

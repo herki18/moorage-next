@@ -74,8 +74,8 @@ import {
   continueInSeedOf,
   freshFolderLabel,
   useContinueInSeeds,
-  useFreshFoldersOn,
 } from "~/moorage/freshFolders/freshFolders";
+import { useFreshFoldersOn } from "~/moorage/freshFolders/freshFoldersOn";
 import { useWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import {

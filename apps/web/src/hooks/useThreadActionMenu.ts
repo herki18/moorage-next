@@ -1,4 +1,4 @@
-import { readFreshFoldersOn } from "~/moorage/freshFolders/freshFolders";
+import { readFreshFoldersOn } from "~/moorage/freshFolders/freshFoldersOn";
 import {
   joinableGroups,
   openThreadGroupDialog,

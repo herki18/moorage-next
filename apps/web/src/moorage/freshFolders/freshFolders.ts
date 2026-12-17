@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { freshFoldersOn, freshFoldersServed } from "@t3tools/client-runtime/moorage-fresh-folders";
+import { freshFoldersServed } from "@t3tools/client-runtime/moorage-fresh-folders";
 import { createMoorageFreshFoldersEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-fresh-folders";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
@@ -21,18 +21,6 @@ import { environmentThreadShells } from "~/state/threads";
 export const freshFoldersEnvironment =
   createMoorageFreshFoldersEnvironmentAtoms(connectionAtomRuntime);
 
-/** Whether new threads of the project start in a fresh folder on that computer. */
-export function readFreshFoldersOn(environmentId: EnvironmentId, projectId: ProjectId | null) {
-  return freshFoldersOn(
-    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId),
-    projectId,
-  );
-}
-
-export function useFreshFoldersOn(environmentId: EnvironmentId, projectId: ProjectId | null) {
-  return freshFoldersOn(useAtomValue(environmentServerConfigsAtom).get(environmentId), projectId);
-}
-
 export const freshFolderLabel = (m: M) => m(msg("Fresh folder"));
 
 /** Another thread's folder a new thread can continue in. */
@@ -47,7 +35,7 @@ const NO_SEEDS: ReadonlyArray<ContinueInSeed> = [];
 const EMPTY_SEEDS_ATOM = Atom.make(NO_SEEDS);
 
 /** The project's other threads' folders, newest first, one entry per folder. */
-export function resolveContinueInSeeds(input: {
+function resolveContinueInSeeds(input: {
   readonly threads: ReadonlyArray<{
     readonly title: string;
     readonly branch: string | null;
@@ -148,7 +136,7 @@ export async function inspectFolder(
 }
 
 /** The warning a delete question carries when the folder has commits on no remote. */
-export function unpushedWarning(inspection: MoorageFreshFolderInspection | null, m: M) {
+function unpushedWarning(inspection: MoorageFreshFolderInspection | null, m: M) {
   const count = inspection?.unpushedCommits ?? 0;
   if (count === 0) return null;
   const branch = inspection?.branch ?? "";
