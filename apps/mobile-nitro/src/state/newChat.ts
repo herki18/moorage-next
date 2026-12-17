@@ -1,3 +1,4 @@
+import { freshFolderEnvMode } from "@t3tools/client-runtime/moorage-fresh-folders";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
@@ -180,9 +181,12 @@ export function defaultWorkspaceMode(
   config: ServerConfig | null,
   project: EnvironmentProject | null,
 ): "local" | "worktree" {
-  return projectSettingsOf(config, project).defaultThreadEnvMode === "worktree"
-    ? "worktree"
-    : "local";
+  // Moorage Next: a fresh folder of its own unless a default workspace was chosen.
+  return freshFolderEnvMode(
+    config,
+    project?.id ?? null,
+    projectSettingsOf(config, project).defaultThreadEnvMode === "worktree" ? "worktree" : "local",
+  );
 }
 
 /**

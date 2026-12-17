@@ -1,3 +1,4 @@
+import { freshFoldersOn } from "@t3tools/client-runtime/moorage-fresh-folders";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -591,6 +592,7 @@ export function NewTaskDraftScreen(props: {
     {
       workspaceMode: flow.workspaceMode,
       worktreePath: flow.selectedWorktreePath,
+      freshFolders: freshFoldersOn(selectedEnvironmentServerConfig, selectedProject?.id ?? null),
     },
     m,
   );
