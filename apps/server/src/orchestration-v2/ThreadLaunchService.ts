@@ -1142,11 +1142,12 @@ const make = Effect.gen(function* () {
                 GitManagerServiceError | TaskFolderError
               > =>
                 createdTaskFolder === null
-                  ? // Moorage Next: full copies share no refs, so fresh folders check each other.
+                  ? // Moorage Next: a fresh folder's branch takes its folder's suffix.
                     plannedFreshFolder !== null && freshFolders !== null && !exactName
                     ? freshFolders.renameBranch({
                         sharedCopy: project.workspaceRoot,
                         folder: worktreeCwd,
+                        suffix: plannedFreshFolder.suffix,
                         oldBranch,
                         newBranch,
                       })

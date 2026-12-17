@@ -19,13 +19,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
-import * as Semaphore from "effect/Semaphore";
 
 import { isWithinRoot } from "../../workspace/KnownWorkspaces.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { availableBranchName } from "../../vcs/GitVcsDriverCore.ts";
 import {
   folderKey,
   freshFolderName,
@@ -41,6 +41,8 @@ const CHECKOUT_PROGRESS_LINE = /Updating files:\s+(\d+)%\s+\((\d+)\/(\d+)\)/;
 export interface FreshFolderPlan {
   readonly path: string;
   readonly makeAs: FreshFolderMakeAs;
+  /** The `-N` that kept the folder apart from another with the same words; its branch gets it too. */
+  readonly suffix: number | null;
 }
 
 export class FreshFolders extends Context.Service<
@@ -69,12 +71,13 @@ export class FreshFolders extends Context.Service<
       readonly progress: GitVcsDriver.CreateWorktreeProgress;
     }) => Effect.Effect<{ readonly path: string; readonly refName: string }, GitCommandError>;
     /**
-     * Renames a fresh folder's branch to `newBranch`, or `newBranch-2` and on when the shared copy,
-     * its remotes or another fresh folder of the project has that name; full copies share no refs.
+     * Renames a fresh folder's branch to `newBranch` with the folder's suffix, so fresh folders
+     * keep apart without reading each other, and apart from the shared copy's and its remotes'.
      */
     readonly renameBranch: (input: {
       readonly sharedCopy: string;
       readonly folder: string;
+      readonly suffix: number | null;
       readonly oldBranch: string;
       readonly newBranch: string;
     }) => Effect.Effect<{ readonly branch: string }, GitCommandError>;
@@ -102,8 +105,6 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const startingAnyway = yield* Ref.make<ReadonlySet<ThreadId>>(new Set());
-  // Parallel launches pick names from what the others have not yet taken.
-  const renaming = yield* Semaphore.make(1);
   const isCopy = (folder: string) =>
     isFreshFolderCopy(path, folder).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
 
@@ -169,11 +170,17 @@ const make = Effect.gen(function* () {
       );
       yield* fileSystem.makeDirectory(path.dirname(base), { recursive: true });
       // Making the folder is the reservation: a second launch with the same words gets `-2`.
-      let folder = base;
-      for (let suffix = 2; !(yield* reserve(folder)); suffix++) folder = `${base}-${suffix}`;
-      return { path: folder, makeAs: resolved.freshFolderMakeAs ?? "copy" };
+      let suffix: number | null = null;
+      while (!(yield* reserve(suffix === null ? base : `${base}-${suffix}`)))
+        suffix = (suffix ?? 1) + 1;
+      return {
+        path: suffix === null ? base : `${base}-${suffix}`,
+        makeAs: resolved.freshFolderMakeAs ?? "copy",
+        suffix,
+      };
     },
-    Effect.catchCause((cause) =>
+    // Failures only: a cancelled launch must not go on as a worktree.
+    Effect.catch((cause) =>
       Effect.logWarning("Could not plan a fresh folder; using a worktree", { cause }).pipe(
         Effect.as(null),
       ),
@@ -406,87 +413,65 @@ const make = Effect.gen(function* () {
     },
   );
 
-  /** Branch names in `folder`: its own, and with `remotes`, its remotes' without the remote. */
-  const branchNamesIn = (folder: string, remotes: boolean) =>
-    tryRun("branchNames", folder, [
-      "for-each-ref",
-      "--format=%(refname)",
-      "refs/heads/",
-      ...(remotes ? ["refs/remotes/"] : []),
-    ]).pipe(
-      Effect.map((stdout) =>
-        (stdout ?? "")
+  /** The shared copy's branches and its remotes' without the remote name, or null on failure. */
+  const branchesOfSharedCopy = (sharedCopy: string) =>
+    Effect.all(
+      [
+        run("branchNames.remotes", sharedCopy, ["remote"]),
+        git.execute({
+          operation: "FreshFolders.branchNames",
+          cwd: sharedCopy,
+          args: ["for-each-ref", "--format=%(refname)", "refs/heads/", "refs/remotes/"],
+          timeoutMs: 10_000,
+          // Exceeding the limit fails the read, so no name is picked from a partial list.
+          maxOutputBytes: 16 * 1024 * 1024,
+        }),
+      ],
+      { concurrency: 2 },
+    ).pipe(
+      Effect.map(([remoteOutput, refs]) => {
+        // A remote's name can hold a slash, such as corp/origin.
+        const remotes = remoteOutput
           .split(/\r?\n/)
-          .map((ref) =>
-            ref.startsWith("refs/heads/")
-              ? ref.slice("refs/heads/".length)
-              : ref.split("/").slice(3).join("/"),
-          )
-          .filter((name) => name !== "" && name !== "HEAD"),
-      ),
+          .filter((name) => name !== "")
+          .toSorted((left, right) => right.length - left.length);
+        return refs.stdout.split(/\r?\n/).flatMap((ref) => {
+          if (ref.startsWith("refs/heads/")) return [ref.slice("refs/heads/".length)];
+          const remote = remotes.find((name) => ref.startsWith(`refs/remotes/${name}/`));
+          if (remote === undefined) return [];
+          const name = ref.slice(`refs/remotes/${remote}/`.length);
+          return name === "HEAD" ? [] : [name];
+        });
+      }),
+      Effect.orElseSucceed(() => null),
     );
 
   const renameBranch: FreshFolders["Service"]["renameBranch"] = Effect.fn(
     "FreshFolders.renameBranch",
   )(function* (input) {
-    if (input.oldBranch === input.newBranch) return { branch: input.newBranch };
-    return yield* renaming.withPermits(1)(
-      Effect.gen(function* () {
-        const folderKeyNow = yield* keyOf(input.folder);
-        const directory = path.dirname(input.folder);
-        const siblings = yield* fileSystem
-          .readDirectory(directory)
-          .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-        const copies = yield* Effect.filter(
-          siblings.map((name) => path.join(directory, name)),
-          (sibling) =>
-            Effect.gen(function* () {
-              if ((yield* keyOf(sibling)) === folderKeyNow) return false;
-              return yield* isFullCopyOf(path, sibling, input.sharedCopy).pipe(
-                Effect.provideService(FileSystem.FileSystem, fileSystem),
-              );
-            }),
-        );
-        const taken = [
-          ...(yield* branchNamesIn(input.sharedCopy, true)),
-          ...(yield* branchNamesIn(input.folder, true)),
-          ...(yield* Effect.forEach(copies, (copy) => branchNamesIn(copy, false), {
-            concurrency: 4,
-          })).flat(),
-        ]
-          .filter((name) => name !== input.oldBranch)
-          .map((name) => name.toLowerCase());
-        // Git keeps branches as files, so a name also collides with one it nests under or holds.
-        const collides = (candidate: string) => {
-          const lower = candidate.toLowerCase();
-          return taken.some(
-            (name) =>
-              name === lower || name.startsWith(`${lower}/`) || lower.startsWith(`${name}/`),
-          );
-        };
-        let branch = input.newBranch;
-        // The same suffixes a second folder with the same words gets.
-        for (let suffix = 2; collides(branch); suffix++) branch = `${input.newBranch}-${suffix}`;
-        return yield* git.renameBranch({
-          cwd: input.folder,
-          oldBranch: input.oldBranch,
-          newBranch: branch,
-          exactName: true,
-        });
-      }),
-    );
+    const wanted = input.suffix === null ? input.newBranch : `${input.newBranch}-${input.suffix}`;
+    if (input.oldBranch === wanted) return { branch: wanted };
+    const taken = yield* branchesOfSharedCopy(input.sharedCopy);
+    // Without the shared copy's names, Git's own rename still keeps clear of the folder's.
+    return yield* git.renameBranch({
+      cwd: input.folder,
+      oldBranch: input.oldBranch,
+      newBranch: taken === null ? wanted : availableBranchName(taken, wanted),
+    });
   });
 
   /**
    * Commits on no remote branch, or null when Git cannot tell. A full copy holds every branch it
    * has, and a detached HEAD; a worktree's other branches live on in the shared copy.
    */
-  const unpushedCommits = (folder: string, madeAs: FreshFolderMakeAs) =>
+  const unpushedCommits = (folder: string, madeAs: FreshFolderMakeAs | "detached-worktree") =>
     tryRun("unpushedCommits", folder, [
       "rev-list",
       "--count",
       ...(madeAs === "copy" ? ["--branches", "HEAD"] : ["HEAD"]),
       "--not",
+      // A detached worktree's commits on a branch stay in the shared copy; the rest go with it.
+      ...(madeAs === "detached-worktree" ? ["--branches"] : []),
       "--remotes",
     ]).pipe(
       Effect.map((count) => {
@@ -647,12 +632,18 @@ const make = Effect.gen(function* () {
           localChanges: null,
           threads: [],
         };
+      const branch = yield* currentBranch(resolved);
       return {
         freshFolder: true,
         madeAs: made,
-        branch: yield* currentBranch(resolved),
+        branch,
         // A worktree's branch stays in the shared copy when the folder goes.
-        unpushedCommits: made === "copy" ? yield* unpushedCommits(resolved, "copy") : 0,
+        unpushedCommits:
+          made === "copy"
+            ? yield* unpushedCommits(resolved, "copy")
+            : branch === null
+              ? yield* unpushedCommits(resolved, "detached-worktree")
+              : 0,
         localChanges: yield* localChanges(resolved),
         threads: yield* usersOf(resolved),
       };
