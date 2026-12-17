@@ -434,6 +434,19 @@ export const McpToolUseCase = Schema.Struct({
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
     ),
+    /**
+     * Another service's MCP servers the harness also has, such as a connector the user added: their
+     * instructions join the system prompt and their tools the deferred list. Claude only.
+     */
+    otherMcpServers: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          instructions: Schema.String,
+          tools: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),
+        }),
+      ),
+    ),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
@@ -532,11 +545,13 @@ const CODEX_NAMES: Readonly<Record<string, string>> = {
   write_stdin: "write_stdin",
   web__run: "WebFetch",
 };
+// A case's other MCP servers keep their tools' whole names, so expectations can name them.
+const otherServerTools = new Set<string>();
 export const normalizeToolName = (name: string) => {
   const bare = name.slice(name.lastIndexOf(".") + 1);
-  return isT3Name(bare)
-    ? bare.slice(T3_PREFIX.length)
-    : (CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1));
+  if (isT3Name(bare)) return bare.slice(T3_PREFIX.length);
+  if (otherServerTools.has(bare)) return bare;
+  return CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1);
 };
 export const normalizeToolInput = (name: string, input: unknown) => {
   const decode = t3InputDecoders.get(normalizeToolName(name));
@@ -993,6 +1008,37 @@ const inWorldCwd = (base: Base, cwd: string | undefined): Base =>
           JSON.stringify(cwd).slice(1, -1),
         ),
       ) as Base);
+
+/** Adds other services' MCP servers as Claude Code lists them: instructions, then deferred tools. */
+const withOtherMcpServers = (
+  base: Base,
+  servers: McpToolUseCase["setup"]["otherMcpServers"],
+): Base => {
+  if (servers === undefined || servers.length === 0) return base;
+  if (base.codex) throw new Error("otherMcpServers needs the Claude harness.");
+  const tools = servers.flatMap((server) =>
+    server.tools.map((tool) => ({
+      name: `mcp__${server.name}__${tool.name}`,
+      description: tool.description,
+      input_schema: { type: "object", additionalProperties: true },
+    })),
+  );
+  const sections = servers
+    .map((server) => `## ${server.name}\n${server.instructions}`)
+    .join("\n\n");
+  const system = base.system.map((block, index) => {
+    const listed = valueText(block.text).replace(
+      DEFERRED_LIST,
+      (_: string, header: string, names: string) =>
+        `${header}${[...names.split("\n").filter(Boolean), ...tools.map((tool) => tool.name)].toSorted().join("\n")}\n`,
+    );
+    return index === base.system.length - 1
+      ? text(`${listed}\n\n# MCP Server Instructions\n\n${sections}`)
+      : text(listed);
+  });
+  for (const tool of tools) otherServerTools.add(tool.name);
+  return { ...base, system, deferred: [...base.deferred, ...tools] };
+};
 
 /** Replay prior calls in Codex's wire format, including Claude-shaped file operations. */
 const codexCall = (name: string, input: unknown) => {
@@ -3713,7 +3759,10 @@ const main = Effect.gen(function* () {
     );
   }
   const baseFor = (testCase: McpToolUseCase) =>
-    inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
+    withOtherMcpServers(
+      inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd),
+      testCase.setup.otherMcpServers,
+    );
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.
