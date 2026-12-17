@@ -990,8 +990,9 @@ fn main() {
                 .trim()
                 .split("\n")
                 .map((line) => JSON.parse(line) as { id: number; state: string; exitCode: number });
-              expect(historyLines).toHaveLength(1);
+              expect(historyLines).toHaveLength(2);
               expect(historyLines[0]).toMatchObject({ id: 1, state: "stopped", exitCode: 75 });
+              expect(historyLines[1]).toMatchObject({ id: 2, state: "stopped", exitCode: 75 });
             } finally {
               yield* Effect.promise(() => gate.close());
             }
@@ -1003,7 +1004,8 @@ fn main() {
         () =>
           Effect.gen(function* () {
             const paths = makeIsolatedServicePaths("systemd-sigkill");
-            const slice = makeUniqueTestSlice("sigkill");
+            // The real entry point derives its slice from the state dir; the test's dir is unique per run.
+            const slice = BuildIsolation.ownedBuildSlice(paths.stateDir);
             const binEntry = NodePath.join(REPO_ROOT, "apps", "build-service", "src", "bin.ts");
             const helperPidFile = NodePath.join(suiteRoot, "sigkill-helper.pid");
             const projCrash = NodePath.join(suiteRoot, "proj-sigkill");
@@ -1045,15 +1047,7 @@ fn main() {
             try {
               service1 = spawnCommand(
                 process.execPath,
-                [
-                  binEntry,
-                  "--state-dir",
-                  paths.stateDir,
-                  "--socket",
-                  paths.socketPath,
-                  "--slice",
-                  slice,
-                ],
+                [binEntry, "--state-dir", paths.stateDir, "--socket", paths.socketPath],
                 { cwd: REPO_ROOT, env: baseEnv },
               );
               yield* Effect.promise(() => service1!.waitForStdout("Build service ready:"));
@@ -1087,15 +1081,7 @@ fn main() {
               // Start the next service instance: startup cleanup stops everything left in the slice.
               service2 = spawnCommand(
                 process.execPath,
-                [
-                  binEntry,
-                  "--state-dir",
-                  paths.stateDir,
-                  "--socket",
-                  paths.socketPath,
-                  "--slice",
-                  slice,
-                ],
+                [binEntry, "--state-dir", paths.stateDir, "--socket", paths.socketPath],
                 { cwd: REPO_ROOT, env: baseEnv },
               );
               yield* Effect.promise(() => service2!.waitForStdout("Build service ready:"));

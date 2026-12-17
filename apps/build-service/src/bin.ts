@@ -25,29 +25,11 @@ const PositiveIntSchema = Schema.FiniteFromString.check(
 interface BuildServiceCliOptions {
   readonly stateDir: Option.Option<string>;
   readonly socket: Option.Option<string>;
-  readonly slice: Option.Option<string>;
   readonly maxConcurrent: Option.Option<number>;
   readonly rejoinSeconds: Option.Option<number>;
   readonly hangSeconds: Option.Option<number>;
   readonly maxLogBytes: Option.Option<number>;
 }
-
-const resolveStringConfig = Effect.fn("buildService.resolveStringConfig")(function* (
-  flagValue: Option.Option<string>,
-  envName: string,
-  fallback: string,
-) {
-  if (Option.isSome(flagValue) && flagValue.value.trim().length > 0) {
-    return flagValue.value.trim();
-  }
-  const raw = yield* Config.option(Config.String(envName)).pipe(
-    Effect.orElseSucceed(() => Option.none<string>()),
-  );
-  if (Option.isSome(raw) && raw.value.trim().length > 0) {
-    return raw.value.trim();
-  }
-  return fallback;
-});
 
 const resolvePositiveIntConfig = Effect.fn("buildService.resolvePositiveIntConfig")(function* (
   flagValue: Option.Option<number>,
@@ -92,13 +74,9 @@ const runBuildService = Effect.fn("buildService.run")(function* (options: BuildS
     "MOORAGE_BUILD_MAX_LOG_BYTES",
     BuildLogStore.DEFAULT_MAX_LOG_BYTES,
   );
-  const slice = yield* resolveStringConfig(
-    options.slice,
-    "MOORAGE_BUILD_SLICE",
-    BuildIsolation.DEFAULT_BUILD_SLICE,
-  );
-
-  const isolationLayer = BuildIsolation.layer({ slice });
+  const isolationLayer = BuildIsolation.layer({
+    slice: BuildIsolation.ownedBuildSlice(paths.stateDir),
+  });
   const serviceLayer = BuildQueue.layer({
     maxConcurrent,
     rejoinTimeoutMs: rejoinSeconds * 1000,
@@ -127,12 +105,6 @@ const command = Command.make(
     ),
     socket: Flag.String("socket").pipe(
       Flag.withDescription("Unix domain socket path for build requests and snapshot reads."),
-      Flag.optional,
-    ),
-    slice: Flag.String("slice").pipe(
-      Flag.withDescription(
-        "Systemd user slice used to isolate builds (default: moorage-builds.slice).",
-      ),
       Flag.optional,
     ),
     maxConcurrent: Flag.String("max-concurrent").pipe(

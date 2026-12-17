@@ -618,23 +618,13 @@ export const layer = (config: BuildQueueConfig = {}) =>
               });
             }
 
-            const now = yield* Clock.currentTimeMillis;
             for (const build of snapshotBuilds) {
               if (build.state !== "waiting" || build.endedAt !== undefined) continue;
-              build.endedAt = now;
-              build.state = "stopped";
-              build.why = "";
-              build.pendingEnv = undefined;
-              build.replayBuffer.length = 0;
-              build.replayBufferBytes = 0;
-              yield* cancelAloneTimer(build);
-              yield* cancelHangTimer(build);
-              yield* build.log.close;
-              removeActiveBuild(build);
               for (const caller of build.callers) {
                 caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
               }
               build.callers.clear();
+              yield* finishBuildLocked(build, 75, "stopped", { readmit: false });
             }
           }).pipe(Effect.uninterruptible),
         )

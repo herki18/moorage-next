@@ -684,12 +684,12 @@ describe("BuildQueue", () => {
           expect(
             snap.builds.filter((b) => b.state === "building" || b.state === "waiting"),
           ).toEqual([]);
-          expect(harness.historyStore.entries).toHaveLength(1);
-          expect(harness.historyStore.entries[0]).toMatchObject({
-            id: 1,
-            state: "stopped",
-            exitCode: 75,
-          });
+          expect(
+            harness.historyStore.entries.map((e) => [e.id, e.state, e.exitCode, e.startedAt]),
+          ).toEqual([
+            [1, "stopped", 75, expect.any(Number)],
+            [2, "stopped", 75, undefined],
+          ]);
         }).pipe(Effect.provide(harness.layer));
       }),
   );

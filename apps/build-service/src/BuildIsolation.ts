@@ -18,7 +18,17 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-export const DEFAULT_BUILD_SLICE = "moorage-builds.slice";
+// One slice per state dir: startup kills everything left in it, so two services must never share one.
+// Dashes nest slices, so the name stays under app.slice and clear of the original Moorage's moorage.slice.
+export const ownedBuildSlice = (stateDir: string): string => {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(stateDir)) {
+    hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return `app-mooragebuilds-${hash.toString(16).padStart(16, "0").slice(0, 12)}.slice`;
+};
+
+const SLICE_NAME = /^[A-Za-z0-9_-]+\.slice$/;
 
 const DETACHED_PIPE_DRAIN_FALLBACK_MS = 1_000;
 const SYSTEMCTL_TIMEOUT = Duration.seconds(5);
@@ -48,7 +58,7 @@ export interface BuildScopeMemory {
 export type BuildIsolationBackend = "systemd-scope" | "process-group";
 
 export interface BuildIsolationConfig {
-  readonly slice?: string | undefined;
+  readonly slice: string;
   readonly mode?: "auto" | "process-group" | undefined;
 }
 
@@ -178,13 +188,16 @@ interface ToolRunResult {
   readonly stderr: string;
 }
 
-const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationConfig = {}) {
+const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationConfig) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const layerScope = yield* Scope.Scope;
 
-  const slice = config.slice?.trim() || DEFAULT_BUILD_SLICE;
+  const slice = config.slice;
+  if (!SLICE_NAME.test(slice)) {
+    return yield* Effect.die(new Error(`Invalid build slice name: ${slice}`));
+  }
   const mode = config.mode ?? "auto";
 
   const hostPath = nonEmptyOption(yield* Config.option(Config.String("PATH")));
@@ -467,7 +480,8 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
               cwd: input.cwd,
               env: {
                 ...input.env,
-                ...(input.env.XDG_RUNTIME_DIR ? {} : { XDG_RUNTIME_DIR: systemd.xdgRuntimeDir }),
+                // The startup probe proved the service's runtime dir; a caller's stale one fails the scope.
+                XDG_RUNTIME_DIR: systemd.xdgRuntimeDir,
                 ...(systemd.dbusAddress !== undefined && !input.env.DBUS_SESSION_BUS_ADDRESS
                   ? { DBUS_SESSION_BUS_ADDRESS: systemd.dbusAddress }
                   : {}),
@@ -606,7 +620,4 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
   });
 });
 
-export const layer = (config: BuildIsolationConfig = {}) =>
-  Layer.effect(BuildIsolation, make(config));
-
-export const layerProcessGroup = layer({ mode: "process-group" });
+export const layer = (config: BuildIsolationConfig) => Layer.effect(BuildIsolation, make(config));

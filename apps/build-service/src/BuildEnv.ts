@@ -25,6 +25,7 @@ export const prepareBuildEnv = (
     ? {
         MSBUILDDISABLENODEREUSE: "1",
         UseSharedCompilation: "false",
+        DOTNET_CLI_USE_MSBUILD_SERVER: "0",
       }
     : {}),
 });
