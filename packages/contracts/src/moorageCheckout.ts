@@ -51,7 +51,7 @@ export const CheckoutSetupRequest = Schema.Struct({
 export type CheckoutSetupRequest = typeof CheckoutSetupRequest.Type;
 
 /** Told apart from the person's own scripts, which Moorage never replaces. */
-export const MOORAGE_SETUP_SCRIPT_ID = "moorage-setup";
+const MOORAGE_SETUP_SCRIPT_ID = "moorage-setup";
 
 /**
  * The setup a Project's checkout runs in each new worktree: the repository's own t3.json worktree
