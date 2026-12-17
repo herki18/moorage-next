@@ -1,13 +1,67 @@
-import type { RunId, ServerUpdateStatus, ServerUpdateSummary, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  RunId,
+  ServerUpdateStatus,
+  ServerUpdateSummary,
+  ThreadId,
+} from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+
+import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 
 export const AUTOMATIC_UPDATE_DRAIN_WAIT_OPTIONS = [null, 30, 60, 120, 240, 480] as const;
 export const UPDATE_DRAIN_LIMIT_OPTIONS = [15, 30, 45, 60, 120] as const;
+
+export interface WaitingServerUpdateSummary {
+  readonly environmentId: EnvironmentId;
+  readonly runningCount: number;
+  readonly waitingEnvironmentCount: number;
+}
 
 export function hasWaitingOrDrainingUpdate(
   status: Pick<ServerUpdateSummary, "availableVersion" | "phase"> | null,
 ): boolean {
   if (status === null || status.availableVersion === null) return false;
   return status.phase === "waiting" || status.phase === "draining";
+}
+
+export function createWaitingServerUpdateAtom(input: {
+  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
+  readonly updateSummaryValueAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ServerUpdateSummary | null>;
+}) {
+  let previous: WaitingServerUpdateSummary | null = null;
+  return Atom.make((get): WaitingServerUpdateSummary | null => {
+    let firstEnvironmentId: EnvironmentId | null = null;
+    let runningCount = 0;
+    let waitingEnvironmentCount = 0;
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      const summary = get(input.updateSummaryValueAtom(environmentId));
+      if (summary === null || !hasWaitingOrDrainingUpdate(summary)) continue;
+      firstEnvironmentId ??= environmentId;
+      runningCount += summary.runningCount;
+      waitingEnvironmentCount += 1;
+    }
+    if (firstEnvironmentId === null) {
+      previous = null;
+      return null;
+    }
+    if (
+      previous !== null &&
+      previous.environmentId === firstEnvironmentId &&
+      previous.runningCount === runningCount &&
+      previous.waitingEnvironmentCount === waitingEnvironmentCount
+    ) {
+      return previous;
+    }
+    previous = {
+      environmentId: firstEnvironmentId,
+      runningCount,
+      waitingEnvironmentCount,
+    };
+    return previous;
+  }).pipe(Atom.withLabel("waiting-server-update"));
 }
 
 export function isThreadWaitingForUpdateDrain(

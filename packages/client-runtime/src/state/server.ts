@@ -104,11 +104,13 @@ export * as EnvironmentServers from "./environmentServers.ts";
 export {
   AUTOMATIC_UPDATE_DRAIN_WAIT_OPTIONS,
   UPDATE_DRAIN_LIMIT_OPTIONS,
+  createWaitingServerUpdateAtom,
   formatCompactUpdateDuration,
   hasWaitingOrDrainingUpdate,
   isThreadWaitingForUpdateDrain,
   summarizeUpdateDrainProgress,
   type UpdateDrainProgressSummary,
+  type WaitingServerUpdateSummary,
 } from "./serverUpdateDrain.ts";
 
 function mapLifecycleResult<A, E>(

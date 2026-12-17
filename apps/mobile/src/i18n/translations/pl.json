@@ -15746,5 +15746,7 @@
   "1200e62a6d540c14": [["hop"], " · Nie sprawdzono"],
   "35191466396e93e0": ["+", ["percent"], "% teraz"],
   "eb1790e015a8b351": ["+", ["percent"], "% resetuje się za chwilę"],
-  "8e371011c030c973": ["+", ["percent"], "% za ", ["duration"]]
+  "8e371011c030c973": ["+", ["percent"], "% za ", ["duration"]],
+  "9ae0fed0564fb9f9": ["Aktualizacja czeka · ", ["count"], " w toku"],
+  "045832306c700df7": "Aktualizacja czeka"
 }

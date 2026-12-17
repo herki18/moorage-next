@@ -14647,5 +14647,7 @@
   "1200e62a6d540c14": [["hop"], " · Non vérifié"],
   "35191466396e93e0": ["+", ["percent"], " % maintenant"],
   "eb1790e015a8b351": ["+", ["percent"], " % Réinitialisation imminente"],
-  "8e371011c030c973": ["+", ["percent"], " % dans ", ["duration"]]
+  "8e371011c030c973": ["+", ["percent"], " % dans ", ["duration"]],
+  "9ae0fed0564fb9f9": ["Mise à jour en attente · ", ["count"], " en cours"],
+  "045832306c700df7": "Mise à jour en attente"
 }

@@ -3,7 +3,10 @@ import {
   createOutdatedServerDescriptionCommand,
   createOutdatedServerUpdateCommand,
 } from "@t3tools/client-runtime/state/outdatedServerUpdate";
-import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
+import {
+  createServerEnvironmentAtoms,
+  createWaitingServerUpdateAtom,
+} from "@t3tools/client-runtime/state/server";
 import {
   createEnvironmentSessionAtoms,
   sessionDeniesScope,
@@ -19,6 +22,7 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { environmentCatalog } from "./environmentCatalog.ts";
 import { appAtomRegistry } from "./registry.ts";
 
 export const environmentSession = createEnvironmentSessionAtoms(connectionAtomRuntime);
@@ -30,6 +34,11 @@ export const environmentSession = createEnvironmentSessionAtoms(connectionAtomRu
 export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRuntime, {
   initialConfigValueAtom: environmentSession.initialConfigValueAtom,
   omitRefreshedProviders: true,
+});
+
+export const waitingServerUpdateAtom = createWaitingServerUpdateAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  updateSummaryValueAtom: serverEnvironment.updateSummaryValueAtom,
 });
 
 export const describeOutdatedServer = createOutdatedServerDescriptionCommand(connectionAtomRuntime);

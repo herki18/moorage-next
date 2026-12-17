@@ -113,6 +113,7 @@ import {
 } from "../../state/olderSettledShelf.ts";
 import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
+import { waitingServerUpdateAtom } from "../../state/server.ts";
 import {
   environmentOperateScopesAtom,
   threadShellSyncAtom,
@@ -643,6 +644,7 @@ function ChatsContent() {
   const operateScopes = useAtomValueWhileVisible(environmentOperateScopesAtom, focused);
   const preferences = useAtomValueWhileVisible(preferencesAtom, focused);
   const connectionStatus = useConnectionStatus();
+  const waitingUpdate = useAtomValueWhileVisible(waitingServerUpdateAtom, focused);
   const changeQuery = useCallback((text: string) => {
     setActiveThreadSearch(text);
     setQuery(text);
@@ -1607,6 +1609,35 @@ function ChatsContent() {
   const showSearchRecents = searchOpen && query === "" && searchHistory.length > 0;
   const openEnvironments = () =>
     openAppLink({ kind: "settings", screen: { name: "Environments" } });
+  const openWaitingUpdate = () =>
+    openAppLink({
+      kind: "settings",
+      screen:
+        waitingUpdate !== null && waitingUpdate.waitingEnvironmentCount === 1
+          ? { name: "Environment", environmentId: waitingUpdate.environmentId }
+          : { name: "Environments" },
+    });
+  const headerStatus =
+    connectionStatus !== null
+      ? {
+          label: connectionStatus.label,
+          progress: connectionStatus.showsProgress,
+          syncing: connectionStatus.syncing,
+          onPress: openEnvironments,
+        }
+      : waitingUpdate !== null
+        ? {
+            label:
+              waitingUpdate.runningCount > 0
+                ? m(msg`Update waiting · ${{ count: waitingUpdate.runningCount }} running`)
+                : m(msg("Update waiting")),
+            progress: false,
+            syncing: false,
+            symbol: "arrow.up.circle",
+            accent: true,
+            onPress: openWaitingUpdate,
+          }
+        : null;
   const openAddEnvironment = () =>
     openAppLink({ kind: "settings", screen: { name: "AddEnvironment" } });
   const emptyState = deriveHomeEmptyState(workspaceState, projects.length, m);
@@ -1741,16 +1772,7 @@ function ChatsContent() {
         title={{
           text: "T3 Code",
           brand: true,
-          ...(connectionStatus === null
-            ? {}
-            : {
-                status: {
-                  label: connectionStatus.label,
-                  progress: connectionStatus.showsProgress,
-                  syncing: connectionStatus.syncing,
-                  onPress: openEnvironments,
-                },
-              }),
+          ...(headerStatus === null ? {} : { status: headerStatus }),
         }}
         search={{
           placeholder: m(msg("Search threads")),
