@@ -8,13 +8,22 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
+  canonicalizePath,
   extractRequester,
+  extractSubcommand,
   findProjectRoot,
+  folderSetsConflict,
   formatBuildCommand,
+  formatEstimateKey,
   prepareBuildEnv,
+  resolveBuildFolders,
+  resolveProjectIdentity,
+  type ProjectIdentityInfo,
 } from "./BuildEnv.ts";
+import * as BuildEstimateStore from "./BuildEstimateStore.ts";
 import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
@@ -28,13 +37,18 @@ import {
   type BuildTool,
   type QueueMode,
 } from "./Protocol.ts";
+import * as SystemMemory from "./SystemMemory.ts";
 
-export const DEFAULT_MAX_CONCURRENT = 1;
+export const DEFAULT_MAX_CONCURRENT = 2;
 export const DEFAULT_REJOIN_TIMEOUT_MS = 600_000;
 export const DEFAULT_HANG_TIMEOUT_MS = 20 * 60 * 1000;
+export const DEFAULT_KEEP_FREE_BYTES = 4 * BuildEstimateStore.BYTES_PER_GIB;
+const DEFAULT_MEMORY_CHECK_INTERVAL_MS = 5_000;
+const DEFAULT_MEMORY_SAMPLE_INTERVAL_MS = 1_000;
 
 // Bounded below SocketServer's 4 MiB caller buffer so a full replay + framing never disconnects a rejoining caller.
 const MAX_REPLAY_BUFFER_BYTES = 2 * 1024 * 1024;
+const FIRST_MEMORY_SAMPLE_DELAY_MS = 200;
 const ALONE_WAITING_REASON = "waiting for caller to rejoin";
 const SERVICE_CLOSING_BYPASS_REASON = "the build service is closing";
 const SERVICE_CLOSED_RUNNING_NOTICE = "the build service closed; run the command again.";
@@ -44,6 +58,10 @@ export interface BuildQueueConfig {
   readonly rejoinTimeoutMs?: number | undefined;
   readonly hangTimeoutMs?: number | undefined;
   readonly maxInMemoryHistory?: number | undefined;
+  readonly keepFreeBytes?: number | undefined;
+  readonly defaultEstimateBytes?: number | undefined;
+  readonly memoryCheckIntervalMs?: number | undefined;
+  readonly memorySampleIntervalMs?: number | undefined;
 }
 
 export interface BuildCaller {
@@ -71,7 +89,11 @@ interface ActiveBuild {
   readonly tool: BuildTool;
   readonly real: string;
   readonly cwd: string;
-  readonly projectRoot: string;
+  readonly folders: ReadonlyArray<string>;
+  readonly estimateKey: string;
+  estimateBytes: number;
+  currentMemoryBytes: number | undefined;
+  peakMemoryBytes: number | undefined;
   readonly args: ReadonlyArray<string>;
   readonly command: string;
   readonly askedAt: number;
@@ -81,6 +103,7 @@ interface ActiveBuild {
   replayTruncated: boolean;
   state: BuildState;
   why: string;
+  whyKind: string;
   startedAt: number | undefined;
   lastOutputAt: number | undefined;
   endedAt: number | undefined;
@@ -89,6 +112,7 @@ interface ActiveBuild {
   handle: BuildIsolation.IsolatedBuildHandle | undefined;
   aloneFiber: Fiber.Fiber<void, never> | undefined;
   hangFiber: Fiber.Fiber<void, never> | undefined;
+  memoryFiber: Fiber.Fiber<void, never> | undefined;
   readonly callers: Set<BuildCaller>;
 }
 
@@ -104,6 +128,9 @@ export class BuildQueue extends Context.Service<
     readonly snapshot: Effect.Effect<BuildServiceSnapshot>;
   }
 >()("@t3tools/build-service/BuildQueue") {}
+
+const formatMemoryGb = (bytes: number): string =>
+  `${(Math.max(0, bytes) / BuildEstimateStore.BYTES_PER_GIB).toFixed(1)} GB`;
 
 const formatHangStopMessage = (hangTimeoutMs: number): string => {
   if (hangTimeoutMs % 60_000 === 0) {
@@ -138,6 +165,11 @@ const toBuildRecord = (build: ActiveBuild): BuildRecord => ({
   ...(build.startedAt !== undefined ? { startedAt: build.startedAt } : {}),
   ...(build.endedAt !== undefined ? { endedAt: build.endedAt } : {}),
   ...(build.exitCode !== undefined ? { exitCode: build.exitCode } : {}),
+  estimateBytes: build.estimateBytes,
+  ...(build.state === "building" && build.currentMemoryBytes !== undefined
+    ? { currentMemoryBytes: build.currentMemoryBytes }
+    : {}),
+  ...(build.peakMemoryBytes !== undefined ? { peakMemoryBytes: build.peakMemoryBytes } : {}),
   logPath: build.log.path,
 });
 
@@ -154,6 +186,8 @@ const historyEntryToBuildRecord = (entry: BuildHistoryEntry): BuildRecord => ({
   ...(entry.startedAt !== undefined ? { startedAt: entry.startedAt } : {}),
   endedAt: entry.endedAt,
   exitCode: entry.exitCode,
+  ...(entry.estimateBytes !== undefined ? { estimateBytes: entry.estimateBytes } : {}),
+  ...(entry.peakMemoryBytes !== undefined ? { peakMemoryBytes: entry.peakMemoryBytes } : {}),
   logPath: entry.logPath,
 });
 
@@ -185,6 +219,9 @@ export const layer = (config: BuildQueueConfig = {}) =>
       const isolation = yield* BuildIsolation.BuildIsolation;
       const logStore = yield* BuildLogStore.BuildLogStore;
       const historyStore = yield* BuildHistoryStore.BuildHistoryStore;
+      const estimateStore = yield* BuildEstimateStore.BuildEstimateStore;
+      const systemMemory = yield* SystemMemory.SystemMemory;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const clock = yield* Clock.Clock;
@@ -193,6 +230,22 @@ export const layer = (config: BuildQueueConfig = {}) =>
       const maxConcurrent = Math.max(1, config.maxConcurrent ?? DEFAULT_MAX_CONCURRENT);
       const rejoinTimeoutMs = Math.max(1, config.rejoinTimeoutMs ?? DEFAULT_REJOIN_TIMEOUT_MS);
       const hangTimeoutMs = Math.max(1, config.hangTimeoutMs ?? DEFAULT_HANG_TIMEOUT_MS);
+      const keepFreeBytes = Math.max(
+        0,
+        Math.round(config.keepFreeBytes ?? DEFAULT_KEEP_FREE_BYTES),
+      );
+      const defaultEstimateBytes = Math.max(
+        BuildEstimateStore.MIN_ESTIMATE_BYTES,
+        Math.round(config.defaultEstimateBytes ?? BuildEstimateStore.DEFAULT_ESTIMATE_BYTES),
+      );
+      const memoryCheckIntervalMs = Math.max(
+        1,
+        config.memoryCheckIntervalMs ?? DEFAULT_MEMORY_CHECK_INTERVAL_MS,
+      );
+      const memorySampleIntervalMs = Math.max(
+        1,
+        config.memorySampleIntervalMs ?? DEFAULT_MEMORY_SAMPLE_INTERVAL_MS,
+      );
       const mode: QueueMode = "active";
       const maxInMemoryHistory = Math.max(
         1,
@@ -200,11 +253,42 @@ export const layer = (config: BuildQueueConfig = {}) =>
       );
 
       const loaded = yield* historyStore.load;
+      const loadedEstimates = yield* estimateStore.load.pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Failed to load build memory estimates; starting from defaults.", {
+            errorTag: error._tag,
+          }).pipe(Effect.as(new Map<string, BuildEstimateStore.LearnedBuildEstimate>())),
+        ),
+      );
+      const learnedEstimates = new Map<string, BuildEstimateStore.LearnedBuildEstimate>(
+        loadedEstimates,
+      );
+      const projectIdentityCache = new Map<string, ProjectIdentityInfo>();
+
       let nextId = loaded.nextId;
       let closing = false;
       const completedRecords: Array<BuildRecord> = loaded.entries.map(historyEntryToBuildRecord);
       const activeBuilds: Array<ActiveBuild> = [];
       const gate = yield* Semaphore.make(1);
+      let memoryTimerToken: symbol | undefined;
+      let memoryTimerFiber: Fiber.Fiber<void, never> | undefined;
+
+      const getEstimateBytes = (estimateKey: string): number =>
+        learnedEstimates.get(estimateKey)?.bytes ?? defaultEstimateBytes;
+
+      // Helper shared under BuildQueue.submit's span.
+      const getProjectIdentity = Effect.fnUntraced(function* (canonicalProjectRoot: string) {
+        const cached = projectIdentityCache.get(canonicalProjectRoot);
+        if (cached !== undefined) return cached;
+        const resolved = yield* resolveProjectIdentity({
+          spawner,
+          fs,
+          path,
+          canonicalProjectRoot,
+        });
+        projectIdentityCache.set(canonicalProjectRoot, resolved);
+        return resolved;
+      });
 
       const emitChunk = (build: ActiveBuild, stream: "o" | "e", data: Uint8Array) => {
         if (data.length === 0) return;
@@ -242,6 +326,71 @@ export const layer = (config: BuildQueueConfig = {}) =>
         yield* Fiber.interrupt(fiber);
       });
 
+      const cancelMemorySampler = Effect.fnUntraced(function* (build: ActiveBuild) {
+        const fiber = build.memoryFiber;
+        if (fiber === undefined) return;
+        build.memoryFiber = undefined;
+        yield* Fiber.interrupt(fiber);
+      });
+
+      const updateBuildMemory = Effect.fnUntraced(function* (build: ActiveBuild) {
+        const handle = build.handle;
+        if (handle === undefined) return;
+        const reading = yield* handle.readMemory;
+        if (reading === undefined) return;
+        if (reading.currentBytes !== undefined) {
+          const current = Math.max(0, Math.round(reading.currentBytes));
+          build.currentMemoryBytes = current;
+          build.peakMemoryBytes =
+            build.peakMemoryBytes === undefined
+              ? current
+              : Math.max(build.peakMemoryBytes, current);
+        }
+        if (reading.peakBytes !== undefined) {
+          const peak = Math.max(0, Math.round(reading.peakBytes));
+          build.peakMemoryBytes =
+            build.peakMemoryBytes === undefined ? peak : Math.max(build.peakMemoryBytes, peak);
+        }
+      });
+
+      const computeFreeForBuilds = (
+        availableBytes: number | undefined,
+        runningBuilds: ReadonlyArray<ActiveBuild>,
+      ): number | undefined => {
+        if (availableBytes === undefined) return undefined;
+        let unallocatedReserve = 0;
+        for (const other of runningBuilds) {
+          const current = other.currentMemoryBytes ?? 0;
+          unallocatedReserve += Math.max(0, other.estimateBytes - current);
+        }
+        return availableBytes - keepFreeBytes - unallocatedReserve;
+      };
+
+      const syncMemoryTimerLocked = Effect.fnUntraced(function* (
+        needed: boolean,
+        callerToken?: symbol,
+      ) {
+        if (needed && !closing) {
+          if (memoryTimerToken !== undefined) return;
+          const token = Symbol("memory-timer");
+          memoryTimerToken = token;
+          memoryTimerFiber = yield* Effect.gen(function* () {
+            while (memoryTimerToken === token && !closing) {
+              yield* Effect.sleep(Duration.millis(memoryCheckIntervalMs));
+              if (memoryTimerToken !== token || closing) break;
+              yield* gate.withPermit(admitLocked(token)).pipe(Effect.uninterruptible);
+            }
+          }).pipe(Effect.forkIn(scope));
+          return;
+        }
+        memoryTimerToken = undefined;
+        const fiber = memoryTimerFiber;
+        memoryTimerFiber = undefined;
+        if (fiber !== undefined && callerToken === undefined) {
+          yield* Fiber.interrupt(fiber);
+        }
+      });
+
       const removeActiveBuild = (build: ActiveBuild) => {
         const idx = activeBuilds.indexOf(build);
         if (idx >= 0) {
@@ -268,6 +417,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         build.endedAt = endedAt;
         build.exitCode = exitCode;
         build.why = "";
+        build.whyKind = "";
         build.pendingEnv = undefined;
         build.replayBuffer.length = 0;
         build.replayBufferBytes = 0;
@@ -277,11 +427,41 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
         yield* cancelAloneTimer(build);
         yield* cancelHangTimer(build);
+        yield* cancelMemorySampler(build);
 
         const handle = build.handle;
-        build.handle = undefined;
         if (handle !== undefined) {
+          yield* updateBuildMemory(build);
+          build.handle = undefined;
           yield* handle.terminate;
+        }
+        build.currentMemoryBytes = undefined;
+
+        if (
+          build.startedAt !== undefined &&
+          build.peakMemoryBytes !== undefined &&
+          build.peakMemoryBytes > 0
+        ) {
+          const current = learnedEstimates.get(build.estimateKey);
+          const next = BuildEstimateStore.learnEstimate({
+            current,
+            defaultEstimateBytes,
+            measuredPeakBytes: build.peakMemoryBytes,
+            durationMs: endedAt - build.startedAt,
+            succeeded: finalState === "passed" && exitCode === 0,
+            now: endedAt,
+          });
+          if (next !== undefined && next !== current) {
+            learnedEstimates.set(build.estimateKey, next);
+            yield* estimateStore.save(learnedEstimates).pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("Failed to persist build memory estimates.", {
+                  buildId: build.id,
+                  errorTag: error._tag,
+                }),
+              ),
+            );
+          }
         }
 
         yield* build.log.close;
@@ -298,6 +478,10 @@ export const layer = (config: BuildQueueConfig = {}) =>
           ...(build.startedAt !== undefined ? { startedAt: build.startedAt } : {}),
           endedAt,
           exitCode,
+          estimateBytes: build.estimateBytes,
+          ...(build.peakMemoryBytes !== undefined
+            ? { peakMemoryBytes: build.peakMemoryBytes }
+            : {}),
           logPath: build.log.path,
         };
 
@@ -330,6 +514,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         const hadWaited = build.why.length > 0;
         build.state = "building";
         build.why = "";
+        build.whyKind = "";
         build.startedAt = now;
         build.lastOutputAt = now;
         yield* cancelAloneTimer(build);
@@ -369,6 +554,20 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
         build.handle = spawned.handle;
 
+        const firstSampleDelayMs = Math.min(FIRST_MEMORY_SAMPLE_DELAY_MS, memorySampleIntervalMs);
+        build.memoryFiber = yield* Effect.gen(function* () {
+          if (firstSampleDelayMs < memorySampleIntervalMs) {
+            yield* Effect.sleep(Duration.millis(firstSampleDelayMs));
+            if (build.endedAt !== undefined || build.state !== "building") return;
+            yield* updateBuildMemory(build);
+          }
+          while (build.endedAt === undefined && build.state === "building") {
+            yield* Effect.sleep(Duration.millis(memorySampleIntervalMs));
+            if (build.endedAt !== undefined || build.state !== "building") return;
+            yield* updateBuildMemory(build);
+          }
+        }).pipe(Effect.forkIn(scope));
+
         build.hangFiber = yield* Effect.gen(function* () {
           while (build.endedAt === undefined && build.state === "building") {
             const currentNow = yield* Clock.currentTimeMillis;
@@ -405,29 +604,74 @@ export const layer = (config: BuildQueueConfig = {}) =>
         );
       });
 
-      const admitLocked = Effect.fn("BuildQueue.admit")(function* (): Effect.fn.Return<void> {
-        if (closing) return;
+      const admitLocked = Effect.fn("BuildQueue.admit")(function* (
+        callerToken?: symbol,
+      ): Effect.fn.Return<void> {
+        if (closing) {
+          yield* syncMemoryTimerLocked(false, callerToken);
+          return;
+        }
         const waiting = activeBuilds.filter((b) => b.state === "waiting");
+        const hasActiveWaiter = waiting.some((b) => [...b.callers].some((c) => !c.isClosed()));
+        if (!hasActiveWaiter) {
+          for (const build of waiting) {
+            build.why = ALONE_WAITING_REASON;
+            build.whyKind = "alone";
+          }
+          yield* syncMemoryTimerLocked(false, callerToken);
+          return;
+        }
+
+        const initiallyRunning = activeBuilds.filter((b) => b.state === "building");
+        for (const runningBuild of initiallyRunning) {
+          yield* updateBuildMemory(runningBuild);
+        }
+        const availableBytes = yield* systemMemory.availableBytes;
+
         let blockedByConcurrency = false;
+        let blockedByMemory = false;
+        let anyWaitingForMemory = false;
 
         for (const build of waiting) {
           if (build.state !== "waiting") continue;
+          build.estimateBytes = getEstimateBytes(build.estimateKey);
 
           // An abandoned waiting build keeps its queue slot for rejoin but lets active callers pass ahead.
           if (![...build.callers].some((c) => !c.isClosed())) {
             build.why = ALONE_WAITING_REASON;
+            build.whyKind = "alone";
             continue;
           }
 
           const running = activeBuilds.filter((b) => b.state === "building");
-          const sameProject = running.find((other) => other.projectRoot === build.projectRoot);
+          if (running.length === 0) {
+            yield* startBuildLocked(build);
+            continue;
+          }
+
+          const folderConflict = running.find((other) =>
+            folderSetsConflict(other.folders, build.folders),
+          );
           let why = "";
-          if (sameProject !== undefined) {
-            why = `build ${sameProject.id} is still running in this project`;
-          } else if (blockedByConcurrency) {
+          let whyKind = "";
+          if (folderConflict !== undefined) {
+            why = `build ${folderConflict.id} is still running in this folder`;
+            whyKind = `folder:${folderConflict.id}`;
+          } else if (blockedByConcurrency || blockedByMemory) {
             why = "an older build goes first";
+            whyKind = "older";
           } else if (running.length >= maxConcurrent) {
             why = `${maxConcurrent} ${maxConcurrent === 1 ? "build is" : "builds are"} already running`;
+            whyKind = "concurrency";
+            blockedByConcurrency = true;
+          } else {
+            const freeForBuilds = computeFreeForBuilds(availableBytes, running);
+            if (freeForBuilds !== undefined && freeForBuilds < build.estimateBytes) {
+              why = `needs about ${formatMemoryGb(build.estimateBytes)} of memory, ${formatMemoryGb(freeForBuilds)} is free for builds`;
+              whyKind = "memory";
+              blockedByMemory = true;
+              anyWaitingForMemory = true;
+            }
           }
 
           if (why === "") {
@@ -435,16 +679,16 @@ export const layer = (config: BuildQueueConfig = {}) =>
             continue;
           }
 
-          if (sameProject === undefined) {
-            blockedByConcurrency = true;
-          }
           if (build.why !== why) {
-            if (build.why.slice(0, 12) !== why.slice(0, 12)) {
+            if (build.whyKind !== whyKind) {
               emitNotice(build, `waiting: ${why}.`);
             }
             build.why = why;
+            build.whyKind = whyKind;
           }
         }
+
+        yield* syncMemoryTimerLocked(anyWaitingForMemory, callerToken);
       });
 
       const stopBuildLocked = Effect.fn("BuildQueue.stopBuildLocked")(function* (
@@ -463,9 +707,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
             caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
             return { _tag: "bypassed" } satisfies SubmitOutcome;
           }
-          const canonicalCwd = yield* fs
-            .realPath(request.cwd)
-            .pipe(Effect.orElseSucceed(() => path.resolve(request.cwd)));
+          const canonicalCwd = yield* canonicalizePath(fs, path, request.cwd);
           const projectRoot = yield* findProjectRoot({
             fs,
             path,
@@ -474,6 +716,22 @@ export const layer = (config: BuildQueueConfig = {}) =>
           });
           const requester = extractRequester(request.env);
           const preparedEnv = prepareBuildEnv(request.tool, request.env);
+          const folders = yield* resolveBuildFolders({
+            fs,
+            path,
+            tool: request.tool,
+            canonicalCwd,
+            projectRoot,
+            args: request.args,
+            env: preparedEnv,
+          });
+          const identity = yield* getProjectIdentity(projectRoot);
+          const estimateKey = formatEstimateKey({
+            tool: request.tool,
+            subcommand: extractSubcommand(request.tool, request.args),
+            projectIdentity: identity.projectIdentity,
+            relativeProjectPath: identity.relativeProjectPath,
+          });
 
           return yield* gate.withPermit(
             Effect.gen(function* () {
@@ -537,7 +795,11 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 tool: request.tool,
                 real: request.real,
                 cwd: canonicalCwd,
-                projectRoot,
+                folders,
+                estimateKey,
+                estimateBytes: getEstimateBytes(estimateKey),
+                currentMemoryBytes: undefined,
+                peakMemoryBytes: undefined,
                 args: [...request.args],
                 command: formatBuildCommand(request.tool, request.args),
                 askedAt,
@@ -547,6 +809,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 replayTruncated: false,
                 state: "waiting",
                 why: "",
+                whyKind: "",
                 startedAt: undefined,
                 lastOutputAt: undefined,
                 endedAt: undefined,
@@ -555,6 +818,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 handle: undefined,
                 aloneFiber: undefined,
                 hangFiber: undefined,
+                memoryFiber: undefined,
                 callers: new Set([caller]),
               };
 
@@ -599,6 +863,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
               ),
               Effect.forkIn(scope),
             );
+            yield* admitLocked();
           }).pipe(Effect.uninterruptible),
         );
       });
@@ -607,6 +872,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         .withPermit(
           Effect.gen(function* () {
             closing = true;
+            yield* syncMemoryTimerLocked(false);
             const snapshotBuilds = Array.from(activeBuilds);
 
             // Stop running builds before releasing waiting callers to build directly.
@@ -632,12 +898,23 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
       const snapshot = gate
         .withPermit(
-          Effect.sync((): BuildServiceSnapshot => ({
-            version: 1,
-            mode,
-            maxConcurrent,
-            builds: [...completedRecords, ...activeBuilds.map(toBuildRecord)],
-          })),
+          Effect.gen(function* () {
+            const running = activeBuilds.filter((b) => b.state === "building");
+            for (const build of running) {
+              yield* updateBuildMemory(build);
+            }
+            const availableBytes = yield* systemMemory.availableBytes;
+            const freeForBuilds = computeFreeForBuilds(availableBytes, running);
+            return {
+              version: 1,
+              mode,
+              maxConcurrent,
+              ...(freeForBuilds !== undefined
+                ? { freeForBuildsBytes: Math.max(0, Math.round(freeForBuilds)) }
+                : {}),
+              builds: [...completedRecords, ...activeBuilds.map(toBuildRecord)],
+            } satisfies BuildServiceSnapshot;
+          }),
         )
         .pipe(Effect.withSpan("BuildQueue.snapshot"));
 

@@ -73,7 +73,6 @@ export interface BuildSpawnInput {
 
 export interface IsolatedBuildHandle {
   readonly pid: number | undefined;
-  readonly unit?: string | undefined;
   readonly waitExit: Effect.Effect<number>;
   readonly terminate: Effect.Effect<void>;
   readonly readMemory: Effect.Effect<BuildScopeMemory | undefined>;
@@ -85,7 +84,6 @@ export class BuildIsolation extends Context.Service<
     readonly backend: BuildIsolationBackend;
     readonly slice: string;
     readonly cleanupLeftovers: Effect.Effect<void>;
-    readonly readSliceMemory: Effect.Effect<BuildScopeMemory | undefined>;
     readonly spawn: (
       input: BuildSpawnInput,
     ) => Effect.Effect<IsolatedBuildHandle, BuildIsolationSpawnError>;
@@ -178,8 +176,7 @@ interface SystemdRuntime {
   readonly systemdRun: string;
   readonly systemctl: string;
   readonly xdgRuntimeDir: string;
-  readonly dbusAddress: string | undefined;
-  readonly helperEnv: Readonly<Record<string, string>>;
+  sliceControlGroup: string | undefined;
 }
 
 interface ToolRunResult {
@@ -300,7 +297,12 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
     ]);
     const probeShow =
       probeRun._tag === "Some" && probeRun.value.code === 0
-        ? yield* runTool(systemctl, ["--user", "show", slice, "--property=ActiveState"])
+        ? yield* runTool(systemctl, [
+            "--user",
+            "show",
+            slice,
+            "--property=ActiveState,ControlGroup",
+          ])
         : Option.none<ToolRunResult>();
 
     if (probeShow._tag === "None" || probeShow.value.code !== 0) {
@@ -311,12 +313,14 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       return undefined;
     }
 
+    const sliceControlGroup =
+      parseKeyValues(probeShow.value.stdout).get("ControlGroup") || undefined;
+
     return {
       systemdRun,
       systemctl,
       xdgRuntimeDir,
-      dbusAddress,
-      helperEnv,
+      sliceControlGroup,
     } satisfies SystemdRuntime;
   });
 
@@ -446,13 +450,6 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
     }
   }).pipe(Effect.withSpan("BuildIsolation.cleanupLeftovers"));
 
-  const readSliceMemory: BuildIsolation["Service"]["readSliceMemory"] = Effect.gen(function* () {
-    if (systemd === undefined) return undefined;
-    const state = yield* readUnitState(systemd, slice);
-    if (state === undefined || state.controlGroup.length === 0) return undefined;
-    return yield* readCgroupMemory(state.controlGroup);
-  }).pipe(Effect.withSpan("BuildIsolation.readSliceMemory"));
-
   const spawnBuild = Effect.fn("BuildIsolation.spawn")(function* (
     input: BuildSpawnInput,
   ): Effect.fn.Return<IsolatedBuildHandle, BuildIsolationSpawnError> {
@@ -482,8 +479,8 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
                 ...input.env,
                 // The startup probe proved the service's runtime dir; a caller's stale one fails the scope.
                 XDG_RUNTIME_DIR: systemd.xdgRuntimeDir,
-                ...(systemd.dbusAddress !== undefined && !input.env.DBUS_SESSION_BUS_ADDRESS
-                  ? { DBUS_SESSION_BUS_ADDRESS: systemd.dbusAddress }
+                ...(dbusAddress !== undefined && !input.env.DBUS_SESSION_BUS_ADDRESS
+                  ? { DBUS_SESSION_BUS_ADDRESS: dbusAddress }
                   : {}),
               },
               extendEnv: false,
@@ -532,6 +529,52 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       }),
     ).pipe(Effect.ignore, Effect.forkIn(buildScope));
 
+    let cachedControlGroup: string | undefined;
+    let observedPeakBytes: number | undefined;
+
+    const recordObservedPeak = (reading: BuildScopeMemory) => {
+      if (reading.currentBytes !== undefined) {
+        observedPeakBytes =
+          observedPeakBytes === undefined
+            ? reading.currentBytes
+            : Math.max(observedPeakBytes, reading.currentBytes);
+      }
+      if (reading.peakBytes !== undefined) {
+        observedPeakBytes =
+          observedPeakBytes === undefined
+            ? reading.peakBytes
+            : Math.max(observedPeakBytes, reading.peakBytes);
+      }
+    };
+
+    // Helper shared under readMemory and terminate spans.
+    const sampleLiveMemory = Effect.fnUntraced(function* (): Effect.fn.Return<
+      BuildScopeMemory | undefined
+    > {
+      if (systemd === undefined || unit === undefined) return undefined;
+      if (cachedControlGroup === undefined && systemd.sliceControlGroup !== undefined) {
+        const directPath = path.join(systemd.sliceControlGroup, unit);
+        const directReading = yield* readCgroupMemory(directPath);
+        if (directReading !== undefined) {
+          cachedControlGroup = directPath;
+          recordObservedPeak(directReading);
+          return directReading;
+        }
+      }
+      if (cachedControlGroup === undefined) {
+        const state = yield* readUnitState(systemd, unit);
+        if (state !== undefined && state.controlGroup.length > 0) {
+          cachedControlGroup = state.controlGroup;
+          systemd.sliceControlGroup ??= path.dirname(state.controlGroup);
+        }
+      }
+      if (cachedControlGroup === undefined) return undefined;
+      const reading = yield* readCgroupMemory(cachedControlGroup);
+      if (reading === undefined) return undefined;
+      recordObservedPeak(reading);
+      return reading;
+    });
+
     let terminating = false;
     const terminatedDeferred = yield* Deferred.make<void>();
 
@@ -544,6 +587,7 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
         terminating = true;
         yield* Effect.gen(function* () {
           if (systemd !== undefined && unit !== undefined) {
+            yield* sampleLiveMemory();
             yield* killAndWaitScope(systemd, unit);
             const stillRunning = yield* child.isRunning.pipe(Effect.orElseSucceed(() => false));
             if (stillRunning) {
@@ -562,19 +606,19 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       }),
     ).pipe(Effect.withSpan("BuildIsolation.terminate"));
 
-    let cachedControlGroup: string | undefined;
     const readMemory: Effect.Effect<BuildScopeMemory | undefined> =
       systemd === undefined || unit === undefined
         ? Effect.undefined
         : Effect.gen(function* () {
-            if (cachedControlGroup === undefined) {
-              const state = yield* readUnitState(systemd, unit);
-              if (state !== undefined && state.controlGroup.length > 0) {
-                cachedControlGroup = state.controlGroup;
-              }
+            const live = yield* sampleLiveMemory();
+            if (live !== undefined) return live;
+            if (observedPeakBytes !== undefined) {
+              return {
+                currentBytes: undefined,
+                peakBytes: observedPeakBytes,
+              } satisfies BuildScopeMemory;
             }
-            if (cachedControlGroup === undefined) return undefined;
-            return yield* readCgroupMemory(cachedControlGroup);
+            return undefined;
           }).pipe(Effect.withSpan("BuildIsolation.readMemory"));
 
     const exitDeferred = yield* Deferred.make<number>();
@@ -604,7 +648,6 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
 
     return {
       pid,
-      ...(unit !== undefined ? { unit } : {}),
       waitExit,
       terminate,
       readMemory,
@@ -615,7 +658,6 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
     backend: systemd !== undefined ? "systemd-scope" : "process-group",
     slice,
     cleanupLeftovers,
-    readSliceMemory,
     spawn: spawnBuild,
   });
 });

@@ -10,22 +10,28 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 
+import * as BuildEstimateStore from "./BuildEstimateStore.ts";
 import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
 import * as BuildQueue from "./BuildQueue.ts";
 import { resolveRuntimePaths } from "./RuntimePaths.ts";
 import { startSocketServer } from "./SocketServer.ts";
+import * as SystemMemory from "./SystemMemory.ts";
 
 const PositiveIntSchema = Schema.FiniteFromString.check(
   Schema.isInt(),
   Schema.isGreaterThanOrEqualTo(1),
 );
+const NonNegativeNumberSchema = Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0));
+const PositiveNumberSchema = Schema.FiniteFromString.check(Schema.isGreaterThan(0));
 
 interface BuildServiceCliOptions {
   readonly stateDir: Option.Option<string>;
   readonly socket: Option.Option<string>;
   readonly maxConcurrent: Option.Option<number>;
+  readonly keepFreeGb: Option.Option<number>;
+  readonly estimateGb: Option.Option<number>;
   readonly rejoinSeconds: Option.Option<number>;
   readonly hangSeconds: Option.Option<number>;
   readonly maxLogBytes: Option.Option<number>;
@@ -48,6 +54,29 @@ const resolvePositiveIntConfig = Effect.fn("buildService.resolvePositiveIntConfi
   return fallback;
 });
 
+const resolveNumberConfig = Effect.fn("buildService.resolveNumberConfig")(function* (
+  flagValue: Option.Option<number>,
+  envName: string,
+  fallback: number,
+  allowZero: boolean,
+) {
+  if (Option.isSome(flagValue)) {
+    return flagValue.value;
+  }
+  const raw = yield* Config.option(Config.String(envName)).pipe(
+    Effect.orElseSucceed(() => Option.none<string>()),
+  );
+  if (Option.isSome(raw)) {
+    const parsed = Schema.decodeOption(allowZero ? NonNegativeNumberSchema : PositiveNumberSchema)(
+      raw.value.trim(),
+    );
+    if (Option.isSome(parsed)) {
+      return parsed.value;
+    }
+  }
+  return fallback;
+});
+
 const runBuildService = Effect.fn("buildService.run")(function* (options: BuildServiceCliOptions) {
   const paths = yield* resolveRuntimePaths({
     stateDir: Option.getOrUndefined(options.stateDir),
@@ -58,6 +87,18 @@ const runBuildService = Effect.fn("buildService.run")(function* (options: BuildS
     options.maxConcurrent,
     "MOORAGE_BUILD_MAX_CONCURRENT",
     BuildQueue.DEFAULT_MAX_CONCURRENT,
+  );
+  const keepFreeGb = yield* resolveNumberConfig(
+    options.keepFreeGb,
+    "MOORAGE_BUILD_KEEP_FREE_GB",
+    BuildQueue.DEFAULT_KEEP_FREE_BYTES / BuildEstimateStore.BYTES_PER_GIB,
+    true,
+  );
+  const estimateGb = yield* resolveNumberConfig(
+    options.estimateGb,
+    "MOORAGE_BUILD_ESTIMATE_GB",
+    BuildEstimateStore.DEFAULT_ESTIMATE_BYTES / BuildEstimateStore.BYTES_PER_GIB,
+    false,
   );
   const rejoinSeconds = yield* resolvePositiveIntConfig(
     options.rejoinSeconds,
@@ -79,12 +120,16 @@ const runBuildService = Effect.fn("buildService.run")(function* (options: BuildS
   });
   const serviceLayer = BuildQueue.layer({
     maxConcurrent,
+    keepFreeBytes: Math.round(keepFreeGb * BuildEstimateStore.BYTES_PER_GIB),
+    defaultEstimateBytes: Math.round(estimateGb * BuildEstimateStore.BYTES_PER_GIB),
     rejoinTimeoutMs: rejoinSeconds * 1000,
     hangTimeoutMs: hangSeconds * 1000,
   }).pipe(
     Layer.provideMerge(isolationLayer),
     Layer.provide(BuildLogStore.layerFile({ logsDir: paths.logsDir, maxLogBytes })),
     Layer.provide(BuildHistoryStore.layerFile({ historyPath: paths.historyPath })),
+    Layer.provide(BuildEstimateStore.layerFile({ estimatesPath: paths.estimatesPath })),
+    Layer.provide(SystemMemory.layerProc),
   );
 
   return yield* Effect.scoped(
@@ -109,7 +154,17 @@ const command = Command.make(
     ),
     maxConcurrent: Flag.String("max-concurrent").pipe(
       Flag.withSchema(PositiveIntSchema),
-      Flag.withDescription("Maximum number of builds running concurrently (default: 1)."),
+      Flag.withDescription("Maximum number of builds running concurrently (default: 2)."),
+      Flag.optional,
+    ),
+    keepFreeGb: Flag.String("keep-free-gb").pipe(
+      Flag.withSchema(NonNegativeNumberSchema),
+      Flag.withDescription("Gigabytes of RAM to keep free for the system (default: 4)."),
+      Flag.optional,
+    ),
+    estimateGb: Flag.String("estimate-gb").pipe(
+      Flag.withSchema(PositiveNumberSchema),
+      Flag.withDescription("First-run memory guess in gigabytes for unknown builds (default: 4)."),
       Flag.optional,
     ),
     rejoinSeconds: Flag.String("rejoin-seconds").pipe(

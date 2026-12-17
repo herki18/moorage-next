@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as BuildEstimateStore from "./BuildEstimateStore.ts";
 import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
@@ -17,6 +18,7 @@ import * as BuildQueue from "./BuildQueue.ts";
 import { FRAME_KIND, MAX_REQUEST_FRAME_BYTES, encodeFrame } from "./Protocol.ts";
 import type { RuntimePaths } from "./RuntimePaths.ts";
 import { readBuildServiceSnapshot, startSocketServer } from "./SocketServer.ts";
+import * as SystemMemory from "./SystemMemory.ts";
 
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "../../..");
 const SHIM_MANIFEST = NodePath.join(REPO_ROOT, "native", "build-shim", "Cargo.toml");
@@ -364,6 +366,7 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
       socketPath: NodePath.join(socketDir, "service.sock"),
       lockPath: NodePath.join(stateDir, "service.lock.sqlite"),
       historyPath: NodePath.join(stateDir, "history.jsonl"),
+      estimatesPath: NodePath.join(stateDir, "estimates.json"),
       logsDir: NodePath.join(stateDir, "logs"),
     };
   };
@@ -381,6 +384,8 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
       Layer.provideMerge(isolationLayer),
       Layer.provide(BuildLogStore.layerFile({ logsDir: paths.logsDir })),
       Layer.provide(BuildHistoryStore.layerFile({ historyPath: paths.historyPath })),
+      Layer.provide(BuildEstimateStore.layerFile({ estimatesPath: paths.estimatesPath })),
+      Layer.provide(SystemMemory.layerProc),
       Layer.provide(NodeServices.layer),
     );
 
@@ -1099,6 +1104,90 @@ fn main() {
               yield* Effect.promise(() => gate.close());
             }
           }),
+      );
+
+      it.live(
+        "measures real build peak memory in a systemd scope, exposes it in snapshot, and records it in history",
+        () => {
+          const paths = makeIsolatedServicePaths("systemd-memory-peak");
+          const slice = makeUniqueTestSlice("mempeak");
+          return withService(paths, { maxConcurrent: 2, slice }, (socketPath) =>
+            Effect.gen(function* () {
+              const isolation = yield* BuildIsolation.BuildIsolation;
+              expect(isolation.backend).toBe("systemd-scope");
+
+              const projMem = NodePath.join(suiteRoot, "proj-mem-peak");
+              const gate = yield* Effect.promise(() => makeBuildGate());
+              writeCargoProject(
+                projMem,
+                "proj_mem_peak",
+                'fn main() { println!("mem peak ok"); }',
+                `use std::io::Read;
+use std::net::TcpStream;
+fn main() {
+    println!("cargo::rerun-if-changed=build.rs");
+    let buf = vec![42u8; 24 * 1024 * 1024];
+    std::hint::black_box(&buf);
+    let port = std::env::var("TEST_GATE_PORT").unwrap();
+    let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+    let mut tmp = Vec::new();
+    let _ = s.read_to_end(&mut tmp);
+}`,
+              );
+
+              try {
+                const cmd = spawnCommand("cargo", ["build"], {
+                  cwd: projMem,
+                  env: {
+                    ...baseEnv,
+                    MOORAGE_BUILD_SOCKET: socketPath,
+                    TEST_GATE_PORT: String(gate.port),
+                  },
+                });
+                yield* Effect.promise(() => gate.waitForArrival());
+
+                const snapRunning = yield* readBuildServiceSnapshot(socketPath);
+                expect(snapRunning.freeForBuildsBytes).toBeGreaterThanOrEqual(0);
+                const runningBuild = snapRunning.builds.find((b) => b.id === 1);
+                expect(runningBuild?.state).toBe("building");
+                expect(runningBuild?.estimateBytes).toBe(BuildEstimateStore.DEFAULT_ESTIMATE_BYTES);
+                expect(runningBuild?.currentMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
+                expect(runningBuild?.peakMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
+
+                gate.release();
+                const res = yield* Effect.promise(() => cmd.result);
+                expect(res.code).toBe(0);
+
+                const snapDone = yield* readBuildServiceSnapshot(socketPath);
+                const doneBuild = snapDone.builds.find((b) => b.id === 1);
+                expect(doneBuild?.state).toBe("passed");
+                expect(doneBuild?.currentMemoryBytes).toBeUndefined();
+                expect(doneBuild?.peakMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
+                expect(doneBuild?.estimateBytes).toBe(BuildEstimateStore.DEFAULT_ESTIMATE_BYTES);
+
+                const historyLines = NodeFS.readFileSync(paths.historyPath, "utf8")
+                  .trim()
+                  .split("\n")
+                  .map(
+                    (line) =>
+                      JSON.parse(line) as {
+                        id: number;
+                        estimateBytes?: number;
+                        peakMemoryBytes?: number;
+                      },
+                  );
+                expect(historyLines).toHaveLength(1);
+                expect(historyLines[0]?.estimateBytes).toBe(
+                  BuildEstimateStore.DEFAULT_ESTIMATE_BYTES,
+                );
+                expect(historyLines[0]?.peakMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
+                expect(NodeFS.existsSync(paths.estimatesPath)).toBe(true);
+              } finally {
+                yield* Effect.promise(() => gate.close());
+              }
+            }),
+          );
+        },
       );
     },
   );

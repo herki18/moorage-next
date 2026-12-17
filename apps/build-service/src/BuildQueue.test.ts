@@ -7,8 +7,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as BuildEstimateStore from "./BuildEstimateStore.ts";
 import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
@@ -22,11 +25,16 @@ import {
 } from "./Protocol.ts";
 import { resolveRuntimePaths } from "./RuntimePaths.ts";
 import { acquireServiceLock } from "./ServiceLock.ts";
+import * as SystemMemory from "./SystemMemory.ts";
+
+const GIB = BuildEstimateStore.BYTES_PER_GIB;
+const MIB = 1024 * 1024;
 
 interface FakeSpawnRecord {
   readonly input: BuildIsolation.BuildSpawnInput;
   readonly exitDeferred: Deferred.Deferred<number>;
   readonly emit: (stream: "o" | "e", text: string) => void;
+  readonly setMemory: (reading: BuildIsolation.BuildScopeMemory | undefined) => void;
   readonly complete: (exitCode: number) => Effect.Effect<void>;
   readonly getTerminateCount: () => number;
 }
@@ -38,16 +46,19 @@ const makeFakeIsolation = () => {
     backend: "process-group",
     slice: "test-fake.slice",
     cleanupLeftovers: Effect.void,
-    readSliceMemory: Effect.undefined,
     spawn: Effect.fn("FakeIsolation.spawn")(function* (input) {
       const exitDeferred = yield* Deferred.make<number>();
       let terminateCount = 0;
+      let memoryReading: BuildIsolation.BuildScopeMemory | undefined;
 
       const record: FakeSpawnRecord = {
         input,
         exitDeferred,
         emit: (stream, text) => {
           input.onOutput(stream, Buffer.from(text, "utf8"));
+        },
+        setMemory: (reading) => {
+          memoryReading = reading;
         },
         complete: (exitCode) => Deferred.succeed(exitDeferred, exitCode).pipe(Effect.asVoid),
         getTerminateCount: () => terminateCount,
@@ -60,7 +71,7 @@ const makeFakeIsolation = () => {
         terminate: Effect.sync(() => {
           terminateCount += 1;
         }),
-        readMemory: Effect.undefined,
+        readMemory: Effect.sync(() => memoryReading),
       } satisfies BuildIsolation.IsolatedBuildHandle;
     }),
   });
@@ -131,17 +142,33 @@ const makeRequest = (overrides: Partial<BuildRunRequest> = {}): BuildRunRequest 
   ...overrides,
 });
 
-const makeQueueHarness = (config: BuildQueue.BuildQueueConfig = {}) => {
+const makeQueueHarness = (
+  config: BuildQueue.BuildQueueConfig = {},
+  options: {
+    readonly availableMemoryBytes?: number | undefined;
+    readonly estimateStoreLayer?: Layer.Layer<
+      BuildEstimateStore.BuildEstimateStore,
+      never,
+      FileSystem.FileSystem | Path.Path
+    >;
+  } = {},
+) => {
   const isolation = makeFakeIsolation();
   const logStore = BuildLogStore.makeMemoryLogStore();
   const historyStore = BuildHistoryStore.makeMemoryHistoryStore();
+  const estimateStore = BuildEstimateStore.makeMemoryEstimateStore();
+  const systemMemory = SystemMemory.makeFakeSystemMemory(
+    "availableMemoryBytes" in options ? options.availableMemoryBytes : 64 * GIB,
+  );
   const layer = BuildQueue.layer(config).pipe(
     Layer.provide(isolation.layer),
     Layer.provide(logStore.layer),
     Layer.provide(historyStore.layer),
+    Layer.provide(options.estimateStoreLayer ?? estimateStore.layer),
+    Layer.provide(systemMemory.layer),
     Layer.provide(NodeServices.layer),
   );
-  return { isolation, logStore, historyStore, layer };
+  return { isolation, logStore, historyStore, estimateStore, systemMemory, layer };
 };
 
 describe("BuildQueue", () => {
@@ -254,7 +281,7 @@ describe("BuildQueue", () => {
           expect(r2).toEqual({ _tag: "queued", buildId: 2 });
           expect(r3).toEqual({ _tag: "queued", buildId: 3 });
           expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 3]);
-          expect(c2.stderr()).toContain("build 1 is still running in this project");
+          expect(c2.stderr()).toContain("build 1 is still running in this folder");
 
           yield* harness.isolation.spawns[0]!.complete(0);
           expect(yield* c1.awaitExit).toBe(0);
@@ -289,7 +316,7 @@ describe("BuildQueue", () => {
           );
 
           expect(harness.isolation.spawns.slice(3).map((s) => s.input.buildId)).toEqual([4, 6]);
-          expect(d2.stderr()).toContain("build 4 is still running in this project");
+          expect(d2.stderr()).toContain("build 4 is still running in this folder");
 
           yield* harness.isolation.spawns[3]!.complete(0);
           expect(yield* d1.awaitExit).toBe(0);
@@ -692,6 +719,523 @@ describe("BuildQueue", () => {
           ]);
         }).pipe(Effect.provide(harness.layer));
       }),
+  );
+
+  it.effect(
+    "gates concurrent builds by free memory oldest-first without overtaking, emits one wait line, and re-checks on timer",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeQueueHarness({}, { availableMemoryBytes: 11 * GIB });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+
+          // Seed a small 1 GB learned estimate for /workspace/small so it would fit if overtaking were allowed.
+          const seedCaller = yield* makeRecordedCaller("seed");
+          yield* queue.submit(makeRequest({ cwd: "/workspace/small" }), seedCaller.caller);
+          harness.isolation.spawns[0]!.setMemory({ currentBytes: 1 * GIB, peakBytes: 1 * GIB });
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* harness.isolation.spawns[0]!.complete(0);
+          expect(yield* seedCaller.awaitExit).toBe(0);
+
+          const c1 = yield* makeRecordedCaller("c1");
+          const c2 = yield* makeRecordedCaller("c2");
+          const c3 = yield* makeRecordedCaller("c3");
+
+          // Default maxConcurrent is 2, keepFree is 4 GB, MemAvailable is 11 GB -> 7 GB free for builds.
+          // Build 2 starts (4 GB estimate, 0 current -> 3 GB free for builds left).
+          yield* queue.submit(makeRequest({ cwd: "/workspace/heavy-1" }), c1.caller);
+          // Build 3 needs 4 GB > 3 GB free -> waits for memory.
+          yield* queue.submit(makeRequest({ cwd: "/workspace/heavy-2" }), c2.caller);
+          // Build 4 only needs 1 GB (fits in 3 GB), but MUST NOT overtake older build 3 waiting for memory.
+          yield* queue.submit(makeRequest({ cwd: "/workspace/small" }), c3.caller);
+
+          expect(harness.isolation.spawns.slice(1).map((s) => s.input.buildId)).toEqual([2]);
+          expect(c2.stderr()).toBe(
+            "[builds] waiting: needs about 4.0 GB of memory, 3.0 GB is free for builds.\n",
+          );
+          expect(c3.stderr()).toBe("[builds] waiting: an older build goes first.\n");
+
+          const snapMid = yield* queue.snapshot;
+          expect(snapMid.maxConcurrent).toBe(2);
+          expect(snapMid.freeForBuildsBytes).toBe(3 * GIB);
+          expect(snapMid.builds.find((b) => b.id === 2)?.estimateBytes).toBe(4 * GIB);
+          expect(snapMid.builds.find((b) => b.id === 3)?.why).toBe(
+            "needs about 4.0 GB of memory, 3.0 GB is free for builds",
+          );
+
+          // Memory improves slightly (still short): 5s timer updates snapshot why without repeating the notice.
+          harness.systemMemory.setAvailableBytes(Math.round(11.5 * GIB));
+          yield* TestClock.adjust(Duration.seconds(5));
+          expect(harness.isolation.spawns.slice(1).map((s) => s.input.buildId)).toEqual([2]);
+          expect(c2.stderr().split("\n").filter(Boolean)).toHaveLength(1);
+          expect((yield* queue.snapshot).builds.find((b) => b.id === 3)?.why).toBe(
+            "needs about 4.0 GB of memory, 3.5 GB is free for builds",
+          );
+
+          // Build 2 allocates 2 GB (unallocated reserve drops to 2 GB) and MemAvailable is 10.5 GB ->
+          // freeForBuilds = 10.5 - 4 - (4 - 2) = 4.5 GB >= 4 GB -> Build 3 starts on next 5s check.
+          harness.isolation.spawns[1]!.setMemory({ currentBytes: 2 * GIB, peakBytes: 2 * GIB });
+          harness.systemMemory.setAvailableBytes(Math.round(10.5 * GIB));
+          yield* TestClock.adjust(Duration.seconds(5));
+          expect(harness.isolation.spawns.slice(1).map((s) => s.input.buildId)).toEqual([2, 3]);
+          expect(c2.stderr()).toContain("started after waiting");
+
+          // Build 4 still waits behind concurrency cap of 2 until one finishes.
+          yield* harness.isolation.spawns[1]!.complete(0);
+          expect(yield* c1.awaitExit).toBe(0);
+          expect(harness.isolation.spawns.slice(1).map((s) => s.input.buildId)).toEqual([2, 3, 4]);
+
+          yield* harness.isolation.spawns[2]!.complete(0);
+          yield* harness.isolation.spawns[3]!.complete(0);
+          expect(yield* c2.awaitExit).toBe(0);
+          expect(yield* c3.awaitExit).toBe(0);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "always starts the oldest build when nothing is running even if it exceeds all free memory",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeQueueHarness({}, { availableMemoryBytes: 2 * GIB });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const c1 = yield* makeRecordedCaller("c1");
+          const c2 = yield* makeRecordedCaller("c2");
+
+          // MemAvailable (2 GB) < keepFree (4 GB) -> 0 GB free for builds, yet build 1 starts immediately.
+          yield* queue.submit(makeRequest({ cwd: "/workspace/huge-1" }), c1.caller);
+          expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1]);
+
+          // Build 2 waits for memory while build 1 runs.
+          yield* queue.submit(makeRequest({ cwd: "/workspace/huge-2" }), c2.caller);
+          expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1]);
+          expect(c2.stderr()).toContain("needs about 4.0 GB of memory, 0.0 GB is free for builds.");
+
+          // When build 1 ends, nothing is running so build 2 starts immediately despite 0 GB free.
+          yield* harness.isolation.spawns[0]!.complete(0);
+          expect(yield* c1.awaitExit).toBe(0);
+          expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 2]);
+          yield* harness.isolation.spawns[1]!.complete(0);
+          expect(yield* c2.awaitExit).toBe(0);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "learns memory peaks with raise/lower rules, falls back to current sampling without memory.peak, ignores unmeasured runs, and persists across restarts",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-build-estimates-" });
+        const estimatesPath = path.join(dir, "estimates.json");
+
+        const runSession = <A, E>(
+          availableMemoryBytes: number,
+          body: (
+            harness: ReturnType<typeof makeQueueHarness>,
+          ) => Effect.Effect<A, E, BuildQueue.BuildQueue>,
+        ) => {
+          const harness = makeQueueHarness(
+            {},
+            {
+              availableMemoryBytes,
+              estimateStoreLayer: BuildEstimateStore.layerFile({ estimatesPath }),
+            },
+          );
+          return body(harness).pipe(Effect.provide(harness.layer));
+        };
+
+        yield* runSession(20 * GIB, (harness) =>
+          Effect.gen(function* () {
+            const queue = yield* BuildQueue.BuildQueue;
+
+            // 1) First guess is 4 GB; a 60s full run peaking at 6 GB raises learned estimate to 6 GB.
+            const c1 = yield* makeRecordedCaller("c1");
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-a" }), c1.caller);
+            harness.isolation.spawns[0]!.setMemory({ currentBytes: 3 * GIB, peakBytes: 6 * GIB });
+            yield* TestClock.adjust(Duration.seconds(60));
+            yield* harness.isolation.spawns[0]!.complete(0);
+            expect(yield* c1.awaitExit).toBe(0);
+            expect(harness.historyStore.entries[0]).toMatchObject({
+              id: 1,
+              estimateBytes: 4 * GIB,
+              peakMemoryBytes: 6 * GIB,
+            });
+
+            // 2) Quick no-change run (2s < 30s, peak 400 MB, exit 0) must NOT lower the 6 GB estimate.
+            const c2 = yield* makeRecordedCaller("c2");
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-a" }), c2.caller);
+            harness.isolation.spawns[1]!.setMemory({
+              currentBytes: 400 * MIB,
+              peakBytes: 400 * MIB,
+            });
+            yield* TestClock.adjust(Duration.seconds(2));
+            yield* harness.isolation.spawns[1]!.complete(0);
+            expect(yield* c2.awaitExit).toBe(0);
+            expect(harness.historyStore.entries[1]?.estimateBytes).toBe(6 * GIB);
+
+            // 3) Next full run STILL uses 6 GB (not lowered by quick run), and a long failed run (50s, 2 GB) does NOT lower it.
+            const c3 = yield* makeRecordedCaller("c3");
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-a" }), c3.caller);
+            harness.isolation.spawns[2]!.setMemory({ currentBytes: 2 * GIB, peakBytes: 2 * GIB });
+            yield* TestClock.adjust(Duration.seconds(50));
+            yield* harness.isolation.spawns[2]!.complete(101);
+            expect(yield* c3.awaitExit).toBe(101);
+            expect(harness.historyStore.entries[2]?.estimateBytes).toBe(6 * GIB);
+
+            // 4) Failed heavier run (10s, 7 GB) DOES raise the estimate to 7 GB.
+            const c4 = yield* makeRecordedCaller("c4");
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-a" }), c4.caller);
+            harness.isolation.spawns[3]!.setMemory({ currentBytes: 7 * GIB, peakBytes: 7 * GIB });
+            yield* TestClock.adjust(Duration.seconds(10));
+            yield* harness.isolation.spawns[3]!.complete(101);
+            expect(yield* c4.awaitExit).toBe(101);
+            expect(harness.historyStore.entries[3]?.estimateBytes).toBe(6 * GIB);
+
+            // 5) Unmeasured run (process-group fallback: readMemory returns undefined) does not change estimate or record peak.
+            const c5 = yield* makeRecordedCaller("c5");
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-a" }), c5.caller);
+            yield* TestClock.adjust(Duration.seconds(20));
+            yield* harness.isolation.spawns[4]!.complete(0);
+            expect(yield* c5.awaitExit).toBe(0);
+            expect(harness.historyStore.entries[4]?.estimateBytes).toBe(7 * GIB);
+            expect(harness.historyStore.entries[4]?.peakMemoryBytes).toBeUndefined();
+
+            // 6) Kernel without memory.peak: max of 1s-sampled memory.current is captured (5 GB > 1 GB, 2 GB).
+            const c6 = yield* makeRecordedCaller("c6");
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-sample" }), c6.caller);
+            harness.isolation.spawns[5]!.setMemory({ currentBytes: 1 * GIB, peakBytes: undefined });
+            yield* TestClock.adjust(Duration.seconds(1));
+            harness.isolation.spawns[5]!.setMemory({ currentBytes: 5 * GIB, peakBytes: undefined });
+            yield* TestClock.adjust(Duration.seconds(1));
+            harness.isolation.spawns[5]!.setMemory({ currentBytes: 2 * GIB, peakBytes: undefined });
+            yield* TestClock.adjust(Duration.seconds(1));
+            yield* harness.isolation.spawns[5]!.complete(0);
+            expect(yield* c6.awaitExit).toBe(0);
+            expect(harness.historyStore.entries[5]?.peakMemoryBytes).toBe(5 * GIB);
+
+            // 7) Full successful run (>= half of 10s, exit 0) with 100 MB peak lowers to the 256 MB floor.
+            const c7 = yield* makeRecordedCaller("c7");
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-a" }), c7.caller);
+            harness.isolation.spawns[6]!.setMemory({
+              currentBytes: 100 * MIB,
+              peakBytes: 100 * MIB,
+            });
+            yield* TestClock.adjust(Duration.seconds(10));
+            yield* harness.isolation.spawns[6]!.complete(0);
+            expect(yield* c7.awaitExit).toBe(0);
+          }),
+        );
+
+        // Fresh queue instance loads persisted estimates from disk (256 MB floor for learn-a, 5 GB for learn-sample).
+        yield* runSession(20 * GIB, (harness) =>
+          Effect.gen(function* () {
+            const queue = yield* BuildQueue.BuildQueue;
+            const cA = yield* makeRecordedCaller("cA");
+            const cS = yield* makeRecordedCaller("cS");
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-a" }), cA.caller);
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-sample" }), cS.caller);
+
+            const snap = yield* queue.snapshot;
+            expect(snap.builds.find((b) => b.id === 1)?.estimateBytes).toBe(256 * MIB);
+            expect(snap.builds.find((b) => b.id === 2)?.estimateBytes).toBe(5 * GIB);
+
+            yield* harness.isolation.spawns[0]!.complete(0);
+            yield* harness.isolation.spawns[1]!.complete(0);
+            expect(yield* cA.awaitExit).toBe(0);
+            expect(yield* cS.awaitExit).toBe(0);
+          }),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "shares learned memory across git worktrees and clones while keeping subcommands and sub-projects distinct",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-build-git-id-" });
+
+        const runGit = (cwd: string, args: ReadonlyArray<string>) =>
+          Effect.scoped(
+            spawner
+              .spawn(
+                ChildProcess.make("git", [...args], {
+                  cwd,
+                  stdin: "ignore",
+                  stdout: "ignore",
+                  stderr: "ignore",
+                }),
+              )
+              .pipe(Effect.flatMap((h) => h.exitCode)),
+          );
+
+        // Repo with origin remote: main checkout + linked worktree + separate clone.
+        const originRepo = path.join(root, "origin.git");
+        const repoMain = path.join(root, "repo-main");
+        const repoWt = path.join(root, "repo-wt");
+        const repoClone = path.join(root, "repo-clone");
+        yield* fs.makeDirectory(originRepo, { recursive: true });
+        expect(yield* runGit(originRepo, ["init", "--bare"])).toBe(0);
+        expect(yield* runGit(root, ["clone", originRepo, repoMain])).toBe(0);
+        yield* fs.makeDirectory(path.join(repoMain, "crates", "a"), { recursive: true });
+        yield* fs.makeDirectory(path.join(repoMain, "crates", "b"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(repoMain, "crates", "a", "Cargo.toml"),
+          '[package]\nname = "a"\n[workspace]\n',
+        );
+        yield* fs.writeFileString(
+          path.join(repoMain, "crates", "b", "Cargo.toml"),
+          '[package]\nname = "b"\n[workspace]\n',
+        );
+        expect(yield* runGit(repoMain, ["add", "."])).toBe(0);
+        expect(
+          yield* runGit(repoMain, [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-m",
+            "init",
+          ]),
+        ).toBe(0);
+        expect(yield* runGit(repoMain, ["push", "-u", "origin", "HEAD"])).toBe(0);
+        expect(yield* runGit(repoMain, ["worktree", "add", "-b", "wt-branch", repoWt])).toBe(0);
+        expect(yield* runGit(root, ["clone", originRepo, repoClone])).toBe(0);
+
+        // Local repo without origin remote: main checkout + linked worktree share git common dir.
+        const localRepo = path.join(root, "local-repo");
+        const localWt = path.join(root, "local-wt");
+        yield* fs.makeDirectory(localRepo, { recursive: true });
+        expect(yield* runGit(localRepo, ["init"])).toBe(0);
+        yield* fs.writeFileString(
+          path.join(localRepo, "Cargo.toml"),
+          '[package]\nname = "local"\n[workspace]\n',
+        );
+        expect(yield* runGit(localRepo, ["add", "."])).toBe(0);
+        expect(
+          yield* runGit(localRepo, [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-m",
+            "init",
+          ]),
+        ).toBe(0);
+        expect(yield* runGit(localRepo, ["worktree", "add", "-b", "local-wt", localWt])).toBe(0);
+
+        const harness = makeQueueHarness({}, { availableMemoryBytes: 32 * GIB });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+
+          // Learn 6 GB for crates/a `cargo build` in main checkout.
+          const c1 = yield* makeRecordedCaller("c1");
+          yield* queue.submit(
+            makeRequest({ cwd: path.join(repoMain, "crates", "a"), args: ["build"] }),
+            c1.caller,
+          );
+          harness.isolation.spawns[0]!.setMemory({ currentBytes: 6 * GIB, peakBytes: 6 * GIB });
+          yield* TestClock.adjust(Duration.seconds(30));
+          yield* harness.isolation.spawns[0]!.complete(0);
+          expect(yield* c1.awaitExit).toBe(0);
+
+          // Worktree AND separate clone of crates/a `cargo build` start at 6 GB (not 4 GB).
+          const cWt = yield* makeRecordedCaller("cWt");
+          const cClone = yield* makeRecordedCaller("cClone");
+          yield* queue.submit(
+            makeRequest({ cwd: path.join(repoWt, "crates", "a"), args: ["build"] }),
+            cWt.caller,
+          );
+          yield* queue.submit(
+            makeRequest({ cwd: path.join(repoClone, "crates", "a"), args: ["build"] }),
+            cClone.caller,
+          );
+          const snapShared = yield* queue.snapshot;
+          expect(snapShared.builds.find((b) => b.id === 2)?.estimateBytes).toBe(6 * GIB);
+          expect(snapShared.builds.find((b) => b.id === 3)?.estimateBytes).toBe(6 * GIB);
+          yield* harness.isolation.spawns[1]!.complete(0);
+          yield* harness.isolation.spawns[2]!.complete(0);
+          expect(yield* cWt.awaitExit).toBe(0);
+          expect(yield* cClone.awaitExit).toBe(0);
+
+          // Different subcommand (`cargo test`) and different relative project (`crates/b`) stay at 4 GB.
+          const cTest = yield* makeRecordedCaller("cTest");
+          const cOther = yield* makeRecordedCaller("cOther");
+          yield* queue.submit(
+            makeRequest({ cwd: path.join(repoWt, "crates", "a"), args: ["test"] }),
+            cTest.caller,
+          );
+          yield* queue.submit(
+            makeRequest({ cwd: path.join(repoWt, "crates", "b"), args: ["build"] }),
+            cOther.caller,
+          );
+          const snapDistinct = yield* queue.snapshot;
+          expect(snapDistinct.builds.find((b) => b.id === 4)?.estimateBytes).toBe(4 * GIB);
+          expect(snapDistinct.builds.find((b) => b.id === 5)?.estimateBytes).toBe(4 * GIB);
+          yield* harness.isolation.spawns[3]!.complete(0);
+          yield* harness.isolation.spawns[4]!.complete(0);
+          expect(yield* cTest.awaitExit).toBe(0);
+          expect(yield* cOther.awaitExit).toBe(0);
+
+          // Local repo without origin: worktree shares estimate via canonical git common dir.
+          const cLocal1 = yield* makeRecordedCaller("cLocal1");
+          yield* queue.submit(makeRequest({ cwd: localRepo, args: ["build"] }), cLocal1.caller);
+          harness.isolation.spawns[5]!.setMemory({ currentBytes: 7 * GIB, peakBytes: 7 * GIB });
+          yield* TestClock.adjust(Duration.seconds(20));
+          yield* harness.isolation.spawns[5]!.complete(0);
+          expect(yield* cLocal1.awaitExit).toBe(0);
+
+          const cLocalWt = yield* makeRecordedCaller("cLocalWt");
+          yield* queue.submit(makeRequest({ cwd: localWt, args: ["build"] }), cLocalWt.caller);
+          expect((yield* queue.snapshot).builds.find((b) => b.id === 7)?.estimateBytes).toBe(
+            7 * GIB,
+          );
+          yield* harness.isolation.spawns[6]!.complete(0);
+          expect(yield* cLocalWt.awaitExit).toBe(0);
+        }).pipe(Effect.provide(harness.layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "prevents overlapping folders across nested crates, relative paths, symlinks, trailing slashes, .cargo/config.toml, and dotnet -o",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-build-folders-" });
+
+        // Nested standalone crate inside an outer project folder.
+        const outer = path.join(root, "outer");
+        const nested = path.join(outer, "nested");
+        const unrelated = path.join(root, "outer-2");
+        yield* fs.makeDirectory(nested, { recursive: true });
+        yield* fs.makeDirectory(unrelated, { recursive: true });
+        yield* fs.writeFileString(path.join(outer, "Cargo.toml"), '[package]\nname="outer"\n');
+        yield* fs.writeFileString(
+          path.join(nested, "Cargo.toml"),
+          '[package]\nname="nested"\n[workspace]\n',
+        );
+        yield* fs.writeFileString(
+          path.join(unrelated, "Cargo.toml"),
+          '[package]\nname="unrelated"\n',
+        );
+
+        // Two separate projects sharing a target dir via --target-dir, symlink, CARGO_TARGET_DIR, and .cargo/config.toml.
+        const projA = path.join(root, "proj-a");
+        const projB = path.join(root, "proj-b");
+        const projCfg = path.join(root, "proj-cfg");
+        const cfgSub = path.join(projCfg, "sub");
+        const symRoot = path.join(root, "sym-root");
+        yield* fs.makeDirectory(projA, { recursive: true });
+        yield* fs.makeDirectory(projB, { recursive: true });
+        yield* fs.makeDirectory(path.join(projCfg, ".cargo"), { recursive: true });
+        yield* fs.makeDirectory(cfgSub, { recursive: true });
+        yield* fs.symlink(root, symRoot);
+        yield* fs.writeFileString(path.join(projA, "Cargo.toml"), '[package]\nname="a"\n');
+        yield* fs.writeFileString(path.join(projB, "Cargo.toml"), '[package]\nname="b"\n');
+        yield* fs.writeFileString(path.join(projCfg, "Cargo.toml"), '[package]\nname="cfg"\n');
+        yield* fs.writeFileString(
+          path.join(projCfg, ".cargo", "config.toml"),
+          '[build]\ntarget-dir = "../shared-target"\n',
+        );
+
+        // Dotnet projects sharing an --output/-o folder through a symlink.
+        const dotA = path.join(root, "dot-a");
+        const dotB = path.join(root, "dot-b");
+        yield* fs.makeDirectory(dotA, { recursive: true });
+        yield* fs.makeDirectory(dotB, { recursive: true });
+        yield* fs.writeFileString(path.join(dotA, "A.csproj"), "<Project />");
+        yield* fs.writeFileString(path.join(dotB, "B.csproj"), "<Project />");
+
+        const harness = makeQueueHarness({ maxConcurrent: 2 }, { availableMemoryBytes: 64 * GIB });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+
+          // 1) Outer project and nested standalone crate conflict; sibling `outer-2` does NOT conflict and passes ahead.
+          const cOuter = yield* makeRecordedCaller("cOuter");
+          const cNested = yield* makeRecordedCaller("cNested");
+          const cUnrelated = yield* makeRecordedCaller("cUnrelated");
+          yield* queue.submit(makeRequest({ cwd: outer }), cOuter.caller);
+          yield* queue.submit(makeRequest({ cwd: `${nested}/` }), cNested.caller);
+          yield* queue.submit(makeRequest({ cwd: unrelated }), cUnrelated.caller);
+
+          expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 3]);
+          expect(cNested.stderr()).toContain("build 1 is still running in this folder.");
+          yield* harness.isolation.spawns[0]!.complete(0);
+          expect(yield* cOuter.awaitExit).toBe(0);
+          expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 3, 2]);
+          yield* harness.isolation.spawns[1]!.complete(0);
+          yield* harness.isolation.spawns[2]!.complete(0);
+          expect(yield* cUnrelated.awaitExit).toBe(0);
+          expect(yield* cNested.awaitExit).toBe(0);
+
+          // 2) Shared cargo target dir via relative --target-dir/, symlink CARGO_TARGET_DIR, and .cargo/config.toml.
+          const cA = yield* makeRecordedCaller("cA");
+          const cB = yield* makeRecordedCaller("cB");
+          const cCfg = yield* makeRecordedCaller("cCfg");
+          yield* queue.submit(
+            makeRequest({ cwd: projA, args: ["build", "--target-dir", "../shared-target/"] }),
+            cA.caller,
+          );
+          yield* queue.submit(
+            makeRequest({
+              cwd: projB,
+              env: { PATH: "/usr/bin", CARGO_TARGET_DIR: path.join(symRoot, "shared-target") },
+            }),
+            cB.caller,
+          );
+          yield* queue.submit(makeRequest({ cwd: cfgSub, args: ["build"] }), cCfg.caller);
+
+          expect(harness.isolation.spawns.slice(3).map((s) => s.input.buildId)).toEqual([4]);
+          expect(cB.stderr()).toContain("build 4 is still running in this folder.");
+          expect(cCfg.stderr()).toContain("build 4 is still running in this folder.");
+
+          yield* harness.isolation.spawns[3]!.complete(0);
+          expect(yield* cA.awaitExit).toBe(0);
+          expect(harness.isolation.spawns.slice(3).map((s) => s.input.buildId)).toEqual([4, 5]);
+          yield* harness.isolation.spawns[4]!.complete(0);
+          expect(yield* cB.awaitExit).toBe(0);
+          expect(harness.isolation.spawns.slice(3).map((s) => s.input.buildId)).toEqual([4, 5, 6]);
+          yield* harness.isolation.spawns[5]!.complete(0);
+          expect(yield* cCfg.awaitExit).toBe(0);
+
+          // 3) Dotnet projects sharing -o / --output through symlink + trailing slash serialize.
+          const dA = yield* makeRecordedCaller("dA");
+          const dB = yield* makeRecordedCaller("dB");
+          yield* queue.submit(
+            makeRequest({
+              tool: "dotnet",
+              real: "/usr/bin/dotnet",
+              cwd: dotA,
+              args: ["build", "-o", "../dot-out/"],
+            }),
+            dA.caller,
+          );
+          yield* queue.submit(
+            makeRequest({
+              tool: "dotnet",
+              real: "/usr/bin/dotnet",
+              cwd: dotB,
+              args: ["build", `--output=${path.join(symRoot, "dot-out")}`],
+            }),
+            dB.caller,
+          );
+          expect(harness.isolation.spawns.slice(6).map((s) => s.input.buildId)).toEqual([7]);
+          expect(dB.stderr()).toContain("build 7 is still running in this folder.");
+          yield* harness.isolation.spawns[6]!.complete(0);
+          expect(yield* dA.awaitExit).toBe(0);
+          expect(harness.isolation.spawns.slice(6).map((s) => s.input.buildId)).toEqual([7, 8]);
+          yield* harness.isolation.spawns[7]!.complete(0);
+          expect(yield* dB.awaitExit).toBe(0);
+        }).pipe(Effect.provide(harness.layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
 

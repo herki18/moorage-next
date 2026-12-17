@@ -50,6 +50,9 @@ const BuildRecordSchema = Schema.Struct({
   startedAt: Schema.optionalKey(Schema.Number),
   endedAt: Schema.optionalKey(Schema.Number),
   exitCode: Schema.optionalKey(Schema.Int),
+  estimateBytes: Schema.optionalKey(Schema.Int),
+  currentMemoryBytes: Schema.optionalKey(Schema.Int),
+  peakMemoryBytes: Schema.optionalKey(Schema.Int),
   logPath: Schema.NonEmptyString,
 });
 export type BuildRecord = typeof BuildRecordSchema.Type;
@@ -66,6 +69,8 @@ const BuildHistoryEntrySchema = Schema.Struct({
   startedAt: Schema.optionalKey(Schema.Number),
   endedAt: Schema.Number,
   exitCode: Schema.Int,
+  estimateBytes: Schema.optionalKey(Schema.Int),
+  peakMemoryBytes: Schema.optionalKey(Schema.Int),
   logPath: Schema.NonEmptyString,
 });
 export type BuildHistoryEntry = typeof BuildHistoryEntrySchema.Type;
@@ -74,6 +79,7 @@ const BuildServiceSnapshotSchema = Schema.Struct({
   version: Schema.Literal(1),
   mode: QueueModeSchema,
   maxConcurrent: Schema.Int,
+  freeForBuildsBytes: Schema.optionalKey(Schema.Int),
   builds: Schema.Array(BuildRecordSchema),
 });
 export type BuildServiceSnapshot = typeof BuildServiceSnapshotSchema.Type;
