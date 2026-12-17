@@ -267,6 +267,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   issueTrackerAccounts: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps artifacts and answers `moorage.artifacts.*`. */
   moorageArtifacts: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: makes a fresh folder for each new thread, and answers `moorage.freshFolders.*`. */
+  moorageFreshFolders: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the Products and Projects every app shows, at `moorage.products.*`. */
   moorageProducts: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the Work Items, Milestones and Goals every app shows, at `moorage.work.*`. */

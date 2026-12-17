@@ -1,0 +1,90 @@
+import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import { NonNegativeInt, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+
+/**
+ * Moorage Next: every new thread in a project starts in a fresh folder of its own, made from the
+ * latest base branch. A computer makes them as full copies of its checkout (`copy`), or as
+ * worktrees of it.
+ */
+export const FreshFolderMakeAs = Schema.Literals(["copy", "worktree"]);
+export type FreshFolderMakeAs = typeof FreshFolderMakeAs.Type;
+
+/** Where fresh folders go below a computer's code folder when no location is set. */
+export const FRESH_FOLDERS_DEFAULT_SUBFOLDER = "threads";
+
+export const MOORAGE_FRESH_FOLDERS_WS_METHODS = {
+  moorageFreshFoldersList: "moorage.freshFolders.list",
+  moorageFreshFoldersInspect: "moorage.freshFolders.inspect",
+  moorageFreshFoldersStartAnyway: "moorage.freshFolders.startAnyway",
+} as const;
+
+const FolderPath = TrimmedNonEmptyString.check(Schema.isMaxLength(4096));
+
+export const MoorageFreshFolder = Schema.Struct({
+  path: FolderPath,
+  madeAs: FreshFolderMakeAs,
+  /** The thread working in it, archived ones included; null once that thread is deleted. */
+  threadId: Schema.NullOr(ThreadId),
+  archived: Schema.Boolean,
+  branch: Schema.NullOr(Schema.String),
+  /** Commits on no remote. Null when Git could not tell. */
+  unpushedCommits: Schema.NullOr(NonNegativeInt),
+  /** Its commits are all in the branch it started from on the remote. */
+  merged: Schema.Boolean,
+});
+export type MoorageFreshFolder = typeof MoorageFreshFolder.Type;
+
+export const MoorageFreshFoldersListInput = Schema.Struct({ projectId: ProjectId });
+export type MoorageFreshFoldersListInput = typeof MoorageFreshFoldersListInput.Type;
+
+export const MoorageFreshFoldersList = Schema.Struct({
+  folders: Schema.Array(MoorageFreshFolder),
+});
+export type MoorageFreshFoldersList = typeof MoorageFreshFoldersList.Type;
+
+export const MoorageFreshFolderInspectInput = Schema.Struct({ path: FolderPath });
+export type MoorageFreshFolderInspectInput = typeof MoorageFreshFolderInspectInput.Type;
+
+/** What deleting a thread's folder would lose. */
+export const MoorageFreshFolderInspection = Schema.Struct({
+  freshFolder: Schema.Boolean,
+  branch: Schema.NullOr(Schema.String),
+  unpushedCommits: Schema.NullOr(NonNegativeInt),
+});
+export type MoorageFreshFolderInspection = typeof MoorageFreshFolderInspection.Type;
+
+/** The thread's next retry starts its agent without running setup again. */
+export const MoorageFreshFolderStartAnywayInput = Schema.Struct({ threadId: ThreadId });
+export type MoorageFreshFolderStartAnywayInput = typeof MoorageFreshFolderStartAnywayInput.Type;
+
+export class MoorageFreshFolderError extends Schema.TaggedError<MoorageFreshFolderError>()(
+  "MoorageFreshFolderError",
+  { detail: Schema.String },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+const errors = Schema.Union([MoorageFreshFolderError, EnvironmentAuthorizationError]);
+
+export const MoorageFreshFoldersRpcs = [
+  Rpc.make(MOORAGE_FRESH_FOLDERS_WS_METHODS.moorageFreshFoldersList, {
+    payload: MoorageFreshFoldersListInput,
+    success: MoorageFreshFoldersList,
+    error: errors,
+  }),
+  Rpc.make(MOORAGE_FRESH_FOLDERS_WS_METHODS.moorageFreshFoldersInspect, {
+    payload: MoorageFreshFolderInspectInput,
+    success: MoorageFreshFolderInspection,
+    error: errors,
+  }),
+  Rpc.make(MOORAGE_FRESH_FOLDERS_WS_METHODS.moorageFreshFoldersStartAnyway, {
+    payload: MoorageFreshFolderStartAnywayInput,
+    success: Schema.Void,
+    error: errors,
+  }),
+] as const;

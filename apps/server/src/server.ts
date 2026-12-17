@@ -171,6 +171,7 @@ import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as MoorageLayer from "./moorage/layer.ts";
 import * as ArtifactShareHttp from "./moorage/artifacts/artifactShareHttp.ts";
 import * as MoorageProductsLayer from "./moorage/products/layer.ts";
+import * as FreshFolders from "./moorage/freshFolders/FreshFolders.ts";
 import * as MoorageCheckoutSetup from "./moorage/products/CheckoutSetup.ts";
 import * as MoorageWorkLayer from "./moorage/work/layer.ts";
 import * as MoorageWorkPullRequests from "./moorage/work/WorkPullRequests.ts";
@@ -872,7 +873,15 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
-  Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      layerTaskFolders,
+      LayoutCommandApprovalWrites.layer,
+      FreshFolders.layer.pipe(
+        Layer.provide(Layer.mergeAll(ProjectStore.layer, ProjectionStoreV2.layer)),
+      ),
+    ),
+  ),
   Layer.provideMerge(
     Layer.mergeAll(
       MoorageLayer.layer.pipe(

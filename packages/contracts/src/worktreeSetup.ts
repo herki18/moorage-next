@@ -7,6 +7,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { FreshFolderMakeAs } from "./moorageFreshFolders.ts";
 
 /** Producers clamp free text to these before publishing so encoding never fails. */
 export const WORKTREE_SETUP_DETAIL_MAX_LENGTH = 200;
@@ -67,6 +68,8 @@ export const WorktreeSetupSnapshot = Schema.Struct({
   sequence: NonNegativeInt,
   // Orders snapshots only within one attempt; sequences can restart across attempts.
   attemptId: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Moorage Next: the worktree is a fresh folder of the thread's own, made this way. */
+  freshFolder: Schema.optionalKey(FreshFolderMakeAs),
 });
 export type WorktreeSetupSnapshot = typeof WorktreeSetupSnapshot.Type;
 
