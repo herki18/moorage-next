@@ -63,6 +63,7 @@ backend.
   before reading active work, so no new turn can slip past the idle check. Incoming steers queue
   behind the running turn instead of extending or restarting it; child work spawned on behalf of an
   already running parent is still admitted so waiting parents can finish before the deadline.
-- Drain-held runs are persisted before launcher handoff so startup recovery distinguishes drain-held
-  work (which starts automatically on the new version, after any cut-turn continuation finishes or
-  is skipped) from interrupted user work that stays held for manual release.
+- Shutdown recovery captures drain-held runs while the admission gate is closed so startup recovery
+  distinguishes them (and starts them automatically on the new version, after any cut-turn
+  continuation finishes or is skipped) from interrupted user work that stays held for manual
+  release. A crash skips that capture, so those messages come back held.

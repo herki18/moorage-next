@@ -1725,6 +1725,7 @@ export const ServerUpdateStatus = Schema.Struct({
   availableVersion: Schema.NullOr(TrimmedNonEmptyString),
   downloadedAt: Schema.NullOr(Schema.String),
   waitingSince: Schema.NullOr(Schema.String),
+  lastFailureReason: Schema.NullOr(Schema.String),
   runningTurns: Schema.Array(ServerUpdateBlockerTurn),
   backgroundTasks: Schema.Array(ServerUpdateBlockerTask),
   nonBlockingWatches: Schema.Array(ServerUpdateNonBlockingWatch),
