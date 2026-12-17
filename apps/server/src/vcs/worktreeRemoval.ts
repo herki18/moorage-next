@@ -9,7 +9,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
-import { isFreshFolderCopy } from "../moorage/freshFolders/freshFolderPaths.ts";
+import { removeFullCopy } from "../moorage/freshFolders/freshFolderRemoval.ts";
 
 const INDEX_LIST_MAX_BYTES = 64 * 1024 * 1024;
 const STATUS_CHECK_MAX_BYTES = 64 * 1024;
@@ -156,19 +156,9 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     Effect.orElseSucceed(() => false),
   );
   if (!linked) {
-    // Moorage Next: a fresh folder made as a full copy is a clone of its own, so it goes whole.
-    if (yield* isFreshFolderCopy(path, worktreePath)) {
-      const kept = input.force ? null : yield* freshFolderCopyKeepReason(input, worktreePath);
-      if (kept !== null)
-        return yield* refuse(`'${worktreePath}' ${kept}, use --force to delete it`);
-      const failure = yield* removeFolder(worktreePath).pipe(
-        Effect.mapError((cause) => refuse(`failed to delete '${worktreePath}'`, cause)),
-      );
-      if (failure !== undefined)
-        return yield* refuse(`failed to delete '${worktreePath}'`, failure);
-      // Callers read Git's result; nothing is left for Git to unregister.
-      return yield* input.run(["version"], path.dirname(worktreePath));
-    }
+    // Moorage Next: a fresh folder made as a full copy of `cwd` goes whole (moorage/freshFolders).
+    const copy = yield* removeFullCopy(input, worktreePath, removeFolder, refuse);
+    if (Option.isSome(copy)) return copy.value;
     return yield* input.run(
       [
         // Git's own check honors status.showUntrackedFiles=no and would delete untracked files.
@@ -328,33 +318,3 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     commonDir,
   );
 }, Effect.scoped);
-
-/** Why a full copy stays when removal is not forced: its work exists nowhere else. */
-const freshFolderCopyKeepReason = Effect.fn("WorktreeRemoval.freshFolderCopyKeepReason")(
-  function* (
-    input: {
-      readonly operation: string;
-      readonly execute: GitVcsDriver.GitVcsDriver["Service"]["execute"];
-    },
-    folder: string,
-  ) {
-    const status = yield* input.execute({
-      operation: input.operation,
-      cwd: folder,
-      args: ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"],
-      maxOutputBytes: STATUS_CHECK_MAX_BYTES,
-      appendTruncationMarker: true,
-      timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS,
-    });
-    if (status.stdout !== "" || status.stdoutTruncated)
-      return "contains modified or untracked files";
-    const unpushed = yield* input.execute({
-      operation: input.operation,
-      cwd: folder,
-      args: ["rev-list", "--count", "--branches", "--not", "--remotes"],
-      timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS,
-    });
-    return unpushed.stdout.trim() === "0" ? null : "has commits that are not pushed";
-  },
-  Effect.orElseSucceed(() => "could not be checked"),
-);

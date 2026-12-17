@@ -711,6 +711,8 @@ const make = Effect.gen(function* () {
     let createdWorktreePath: string | null = null;
     let createdBranch: string | null = null;
     let createdTaskFolder: string | null = null;
+    // Moorage Next: the fresh folder this launch planned, and whether it is a full copy.
+    let plannedFreshFolder: FreshFolders.FreshFolderPlan | null = null;
     let setupTerminalId: string | null = null;
     let workspaceRecorded = false;
     let workspaceReleased = false;
@@ -734,6 +736,13 @@ const make = Effect.gen(function* () {
         stages: ["setup-script", "agent"],
         fiber: yield* Effect.fiber,
       });
+      // Moorage Next: a retry in a fresh folder keeps its wording and its Start anyway.
+      const made =
+        freshFolders !== null && input.workspaceStrategy.type === "existing_worktree"
+          ? yield* freshFolders.madeAs(input.workspaceStrategy.worktreePath)
+          : null;
+      if (made !== null)
+        yield* setupTracker.update(threadId, (snapshot) => ({ ...snapshot, freshFolder: made }));
     }
     const projectCommandsNow = projectCommandsFor(input, threadId);
     yield* Effect.gen(function* () {
@@ -845,6 +854,7 @@ const make = Effect.gen(function* () {
                 branch,
               })
             : null;
+        plannedFreshFolder = fresh;
         if (fresh !== null)
           yield* setupTracker.update(threadId, (snapshot) => ({
             ...snapshot,
@@ -1357,6 +1367,9 @@ const make = Effect.gen(function* () {
             yield* terminals
               .close({ threadId, terminalId: setupTerminalId, deleteHistory: true })
               .pipe(Effect.ignore);
+          // Moorage Next: give up a planned fresh folder nothing was made in.
+          if (plannedFreshFolder !== null && createdWorktreePath === null && freshFolders !== null)
+            yield* freshFolders.release(plannedFreshFolder.path);
           if (
             tracked &&
             createdWorktreePath &&
@@ -1378,7 +1391,8 @@ const make = Effect.gen(function* () {
                       })
                       .pipe(
                         Effect.andThen(
-                          removedBranch === null
+                          // Moorage Next: a full copy's branch lived only in the deleted copy.
+                          removedBranch === null || plannedFreshFolder?.makeAs === "copy"
                             ? Effect.void
                             : git
                                 .deleteLocalBranch({

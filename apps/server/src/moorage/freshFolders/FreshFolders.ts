@@ -4,6 +4,7 @@ import {
   type MoorageFreshFolder,
   type MoorageFreshFolderInspection,
   MoorageFreshFolderError,
+  type MoorageFreshFolderUser,
   type MoorageFreshFoldersList,
   type ProjectId,
   type ThreadId,
@@ -18,15 +19,18 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 
+import { isWithinRoot } from "../../workspace/KnownWorkspaces.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import {
+  folderKey,
   freshFolderName,
   freshFoldersRoot,
   fullCopyMarkerPath,
   isFreshFolderCopy,
+  isFullCopyOf,
 } from "./freshFolderPaths.ts";
 
 const CHECKOUT_PROGRESS_LINE = /Updating files:\s+(\d+)%\s+\((\d+)\/(\d+)\)/;
@@ -40,7 +44,10 @@ export interface FreshFolderPlan {
 export class FreshFolders extends Context.Service<
   FreshFolders,
   {
-    /** Null when this computer starts the project's new threads the way T3 Code does. */
+    /**
+     * Null when this computer starts the project's new threads the way T3 Code does. The planned
+     * folder is made empty here, so no other launch can plan the same one; `release` gives it up.
+     */
     readonly plan: (input: {
       readonly projectId: ProjectId;
       readonly projectRoot: string;
@@ -59,6 +66,10 @@ export class FreshFolders extends Context.Service<
       readonly baseRefName: string;
       readonly progress: GitVcsDriver.CreateWorktreeProgress;
     }) => Effect.Effect<{ readonly path: string; readonly refName: string }, GitCommandError>;
+    /** Removes a planned folder nothing was made in. */
+    readonly release: (path: string) => Effect.Effect<void>;
+    /** How `path` was made as a fresh folder, or null when it is none. */
+    readonly madeAs: (path: string) => Effect.Effect<FreshFolderMakeAs | null>;
     /** Notes where a worktree made as a fresh folder started, for telling later if it merged. */
     readonly recordStart: (path: string, branch: string) => Effect.Effect<void>;
     readonly list: (
@@ -97,6 +108,28 @@ const make = Effect.gen(function* () {
     return freshFoldersRoot(settings, path, yield* HostProcess.HomeDirectory);
   });
 
+  const reserve = (folder: string) =>
+    fileSystem.makeDirectory(folder).pipe(
+      Effect.as(true),
+      Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.succeed(false)),
+    );
+
+  const isEmptyFolder = (folder: string) =>
+    fileSystem.readDirectory(folder).pipe(
+      Effect.map((names) => names.length === 0),
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(true)),
+      Effect.orElseSucceed(() => false),
+    );
+
+  const release: FreshFolders["Service"]["release"] = (folder) =>
+    isEmptyFolder(folder).pipe(
+      Effect.flatMap((empty) =>
+        // Node removes no folder without `recursive`, empty or not.
+        empty ? fileSystem.remove(folder, { recursive: true }) : Effect.void,
+      ),
+      Effect.ignore,
+    );
+
   const plan: FreshFolders["Service"]["plan"] = Effect.fn("FreshFolders.plan")(
     function* (input) {
       const settings = yield* serverSettings.getSettings;
@@ -117,8 +150,10 @@ const make = Effect.gen(function* () {
         path.basename(path.resolve(input.projectRoot)),
         freshFolderName(input.message, input.branch),
       );
+      yield* fileSystem.makeDirectory(path.dirname(base), { recursive: true });
+      // Making the folder is the reservation: a second launch with the same words gets `-2`.
       let folder = base;
-      for (let suffix = 2; yield* fileSystem.exists(folder); suffix++) folder = `${base}-${suffix}`;
+      for (let suffix = 2; !(yield* reserve(folder)); suffix++) folder = `${base}-${suffix}`;
       return { path: folder, makeAs: resolved.freshFolderMakeAs ?? "copy" };
     },
     Effect.orElseSucceed(() => null),
@@ -165,6 +200,15 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      // Only a folder this copy fills is removed when the clone fails; `plan` reserved it empty.
+      if (!(yield* isEmptyFolder(input.path))) {
+        return yield* new GitCommandError({
+          operation: "FreshFolders.makeCopy",
+          command: "git clone",
+          cwd: parent,
+          detail: `The folder ${input.path} is already in use.`,
+        });
+      }
       // Objects are hard-linked from the shared copy, so a copy takes a fraction of a second.
       yield* run("makeCopy.clone", parent, [
         "clone",
@@ -194,8 +238,30 @@ const make = Effect.gen(function* () {
         "HEAD",
       ]);
       yield* run("makeCopy.dropShared", input.path, ["remote", "remove", "moorage-shared"]);
-      if (remoteName !== null && remoteUrl !== null) {
-        yield* run("makeCopy.addOrigin", input.path, ["remote", "add", "origin", remoteUrl]);
+      // The base can sit on another remote, such as upstream/main; the copy gets that one too.
+      const remoteNames = ((yield* tryRun("makeCopy.remotes", input.sharedCopy, ["remote"])) ?? "")
+        .split("\n")
+        .filter((name) => name !== "");
+      const baseRemote =
+        remoteNames
+          .filter((name) => input.baseRefName.startsWith(`refs/remotes/${name}/`))
+          .toSorted((left, right) => right.length - left.length)[0] ?? null;
+      const copiedRemotes = new Map<string, string>();
+      if (remoteName !== null) copiedRemotes.set(remoteName, "origin");
+      if (baseRemote !== null && baseRemote !== remoteName && baseRemote !== "origin")
+        copiedRemotes.set(baseRemote, baseRemote);
+      for (const [sharedName, copyName] of copiedRemotes) {
+        const url =
+          sharedName === remoteName
+            ? remoteUrl
+            : yield* git
+                .readConfigValue(input.sharedCopy, `remote.${sharedName}.url`)
+                .pipe(Effect.orElseSucceed(() => null));
+        if (url === null) {
+          copiedRemotes.delete(sharedName);
+          continue;
+        }
+        yield* run("makeCopy.addRemote", input.path, ["remote", "add", "--", copyName, url]);
         // The shared copy has just fetched, so its remote branches are the remote's, without a fetch.
         yield* run("makeCopy.copyRemoteBranches", input.path, [
           "fetch",
@@ -203,24 +269,24 @@ const make = Effect.gen(function* () {
           "--no-tags",
           "--",
           input.sharedCopy,
-          `+refs/remotes/${remoteName}/*:refs/remotes/origin/*`,
+          `+refs/remotes/${sharedName}/*:refs/remotes/${copyName}/*`,
         ]);
         yield* run("makeCopy.dropRemoteHead", input.path, [
           "update-ref",
           "-d",
-          "refs/remotes/origin/HEAD",
+          `refs/remotes/${copyName}/HEAD`,
         ]).pipe(Effect.ignore);
         const remoteHead = yield* tryRun("makeCopy.remoteHead", input.sharedCopy, [
           "symbolic-ref",
           "--quiet",
           "--short",
-          `refs/remotes/${remoteName}/HEAD`,
+          `refs/remotes/${sharedName}/HEAD`,
         ]);
-        if (remoteHead !== null && remoteHead.startsWith(`${remoteName}/`)) {
+        if (remoteHead !== null && remoteHead.startsWith(`${sharedName}/`)) {
           yield* tryRun("makeCopy.setRemoteHead", input.path, [
             "symbolic-ref",
-            "refs/remotes/origin/HEAD",
-            `refs/remotes/origin/${remoteHead.slice(remoteName.length + 1)}`,
+            `refs/remotes/${copyName}/HEAD`,
+            `refs/remotes/${copyName}/${remoteHead.slice(sharedName.length + 1)}`,
           ]);
         }
       }
@@ -233,7 +299,8 @@ const make = Effect.gen(function* () {
           "checkout.workers=0",
           "checkout",
           "--no-track",
-          "-b",
+          // The clone's own branch may share the new branch's name, such as main.
+          "-B",
           input.branch,
           startCommit,
         ],
@@ -259,13 +326,17 @@ const make = Effect.gen(function* () {
           : {}),
       });
       if (clonedBranch !== null && clonedBranch !== input.branch) {
-        yield* tryRun("makeCopy.dropClonedBranch", input.path, ["branch", "-D", clonedBranch]);
+        yield* tryRun("makeCopy.dropClonedBranch", input.path, [
+          "branch",
+          "-D",
+          "--",
+          clonedBranch,
+        ]);
       }
-      const remotePrefix = remoteName === null ? null : `refs/remotes/${remoteName}/`;
       const baseBranch =
-        remotePrefix !== null && input.baseRefName.startsWith(remotePrefix)
-          ? input.baseRefName.slice(remotePrefix.length)
-          : input.baseRefName.replace(/^refs\/heads\//, "");
+        baseRemote !== null
+          ? input.baseRefName.slice(`refs/remotes/${baseRemote}/`.length)
+          : input.baseRefName.replace(/^refs\/(heads|remotes)\//, "");
       // The same keys `git worktree` gets, so pull requests and reviews find the base.
       yield* git
         .writeConfigValue({
@@ -274,12 +345,13 @@ const make = Effect.gen(function* () {
           value: baseBranch,
         })
         .pipe(Effect.ignore);
-      if (remotePrefix !== null && input.baseRefName.startsWith(remotePrefix)) {
+      const baseCopyRemote = baseRemote === null ? undefined : copiedRemotes.get(baseRemote);
+      if (baseCopyRemote !== undefined) {
         yield* git
           .writeConfigValue({
             cwd: input.path,
             key: `branch.${input.branch}.t3-merge-base-ref`,
-            value: `refs/remotes/origin/${baseBranch}`,
+            value: `refs/remotes/${baseCopyRemote}/${baseBranch}`,
           })
           .pipe(Effect.ignore);
       }
@@ -295,17 +367,43 @@ const make = Effect.gen(function* () {
     },
   );
 
-  /** Commits on no remote branch, or null when Git cannot tell. */
-  const unpushedCommits = (folder: string) =>
-    tryRun("unpushedCommits", folder, ["rev-list", "--count", "HEAD", "--not", "--remotes"]).pipe(
+  /**
+   * Commits on no remote branch, or null when Git cannot tell. A full copy holds every branch it
+   * has; a worktree's other branches live on in the shared copy.
+   */
+  const unpushedCommits = (folder: string, madeAs: FreshFolderMakeAs) =>
+    tryRun("unpushedCommits", folder, [
+      "rev-list",
+      "--count",
+      ...(madeAs === "copy" ? ["--branches"] : ["HEAD"]),
+      "--not",
+      "--remotes",
+    ]).pipe(
       Effect.map((count) => {
-        const parsed = count === null ? Number.NaN : Number(count);
+        const parsed = count === null || count === "" ? Number.NaN : Number(count);
         return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
       }),
     );
 
+  /** Whether files are changed or added and not committed, or null when Git cannot tell. */
+  const localChanges = (folder: string) =>
+    tryRun("localChanges", folder, [
+      "status",
+      "--porcelain",
+      "--untracked-files=normal",
+      "--ignore-submodules=none",
+    ]).pipe(Effect.map((status) => (status === null ? null : status !== "")));
+
   const currentBranch = (folder: string) =>
     tryRun("currentBranch", folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+
+  const keyOf = (folder: string) =>
+    folderKey(path, folder).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+
+  const commonDirKey = (folder: string) =>
+    tryRun("commonDir", folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).pipe(
+      Effect.flatMap((commonDir) => (commonDir === null ? Effect.succeed(null) : keyOf(commonDir))),
+    );
 
   const isMerged = Effect.fn("FreshFolders.isMerged")(function* (
     folder: string,
@@ -322,11 +420,43 @@ const make = Effect.gen(function* () {
       .execute({
         operation: "FreshFolders.isMerged.contained",
         cwd: folder,
-        args: ["merge-base", "--is-ancestor", head, baseRef],
+        args: ["merge-base", "--is-ancestor", "--end-of-options", head, baseRef],
         allowNonZeroExit: true,
       })
       .pipe(Effect.orElseSucceed(() => null));
     return contained?.exitCode === 0;
+  });
+
+  const madeAs: FreshFolders["Service"]["madeAs"] = Effect.fn("FreshFolders.madeAs")(
+    function* (folder) {
+      if (yield* isCopy(folder)) return "copy";
+      const folders = yield* root.pipe(Effect.orElseSucceed(() => null));
+      if (folders === null) return null;
+      return isWithinRoot(path, yield* keyOf(folder), yield* keyOf(folders)) ? "worktree" : null;
+    },
+  );
+
+  /** The threads whose folder this is, archived ones included. */
+  const usersOf = Effect.fn("FreshFolders.usersOf")(function* (folder: string) {
+    const key = yield* keyOf(folder);
+    const bindings = yield* projections
+      .getThreadWorktreePaths({ includeArchived: true })
+      .pipe(Effect.orElseSucceed(() => []));
+    const users: Array<MoorageFreshFolderUser> = [];
+    for (const binding of bindings) {
+      if ((yield* keyOf(binding.worktreePath)) !== key) continue;
+      const shell = yield* projections
+        .getThreadShell(binding.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (shell === null) continue;
+      users.push({
+        threadId: binding.threadId,
+        title: shell.title,
+        archived: shell.archivedAt !== null,
+        working: (shell.activityRunStatus ?? null) !== null,
+      });
+    }
+    return users;
   });
 
   const list: FreshFolders["Service"]["list"] = Effect.fn("FreshFolders.list")(
@@ -342,30 +472,42 @@ const make = Effect.gen(function* () {
         projections.getThreadWorktreePaths({ includeArchived: true }),
         projections.getThreadWorktreePaths(),
       ]);
-      const realOf = (target: string) =>
-        fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => path.resolve(target)));
       const bound = new Map<string, ThreadId>();
       for (const binding of all) {
-        const real = yield* realOf(binding.worktreePath);
-        if (!bound.has(real) || live.some((entry) => entry.threadId === binding.threadId))
-          bound.set(real, binding.threadId);
+        const key = yield* keyOf(binding.worktreePath);
+        if (!bound.has(key) || live.some((entry) => entry.threadId === binding.threadId))
+          bound.set(key, binding.threadId);
       }
+      // Another project whose folder has the same name shares this directory.
+      const projectCommonDir = yield* commonDirKey(project.workspaceRoot);
+      const ofThisProject = Effect.fn("FreshFolders.list.ofThisProject")(function* (
+        folder: string,
+        copy: boolean,
+      ) {
+        if (copy)
+          return yield* isFullCopyOf(path, folder, project.workspaceRoot).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+          );
+        return projectCommonDir !== null && (yield* commonDirKey(folder)) === projectCommonDir;
+      });
       const listed = yield* Effect.forEach(
         names.toSorted(),
         (name) =>
           Effect.gen(function* () {
             const folder = path.join(directory, name);
             if (!(yield* fileSystem.exists(path.join(folder, ".git")))) return null;
-            const real = yield* realOf(folder);
-            const threadId = bound.get(real) ?? null;
+            const copy = yield* isCopy(folder);
+            if (!(yield* ofThisProject(folder, copy))) return null;
+            const threadId = bound.get(yield* keyOf(folder)) ?? null;
             const branch = yield* currentBranch(folder);
             const entry: MoorageFreshFolder = {
               path: folder,
-              madeAs: (yield* isCopy(folder)) ? "copy" : "worktree",
+              madeAs: copy ? "copy" : "worktree",
               threadId,
               archived: threadId !== null && !live.some((binding) => binding.threadId === threadId),
               branch,
-              unpushedCommits: yield* unpushedCommits(folder),
+              unpushedCommits: yield* unpushedCommits(folder, copy ? "copy" : "worktree"),
+              localChanges: yield* localChanges(folder),
               merged: yield* isMerged(folder, branch),
             };
             return entry;
@@ -376,22 +518,22 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(
       (cause) =>
-        new MoorageFreshFolderError({
-          detail: `Could not list the thread folders: ${cause instanceof Error ? cause.message : String(cause)}`,
-        }),
+        new MoorageFreshFolderError({ detail: "Could not list the thread folders.", cause }),
     ),
   );
 
   const inspect: FreshFolders["Service"]["inspect"] = Effect.fn("FreshFolders.inspect")(
     function* (folder) {
-      const folders = yield* root.pipe(Effect.orElseSucceed(() => null));
       const resolved = path.resolve(folder);
-      const copy = yield* isCopy(resolved);
+      const made = yield* madeAs(resolved);
       return {
-        freshFolder: copy || (folders !== null && resolved.startsWith(`${folders}${path.sep}`)),
+        freshFolder: made !== null,
+        madeAs: made,
         branch: yield* currentBranch(resolved),
         // A worktree's branch stays in the shared copy when the folder goes.
-        unpushedCommits: copy ? yield* unpushedCommits(resolved) : 0,
+        unpushedCommits: made === "copy" ? yield* unpushedCommits(resolved, "copy") : 0,
+        localChanges: yield* localChanges(resolved),
+        threads: yield* usersOf(resolved),
       };
     },
   );
@@ -409,6 +551,8 @@ const make = Effect.gen(function* () {
 
   return FreshFolders.of({
     plan,
+    release,
+    madeAs,
     makeCopy,
     recordStart,
     list,

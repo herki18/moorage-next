@@ -62,7 +62,7 @@ import { forkParked } from "./serverActivation.ts";
 import * as Settings from "./serverSettings.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import { isFilesystemRoot, managedWorktreesDirectories } from "./worktreesDirectory.ts";
-import { freshFoldersRoot } from "./moorage/freshFolders/freshFolderPaths.ts";
+import { freshFoldersInUse, freshFoldersRoot } from "./moorage/freshFolders/freshFolderPaths.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
@@ -1388,8 +1388,10 @@ const make = Effect.gen(function* () {
     const isWorktreeDevHome =
       (yield* resolveWorktreeT3Home(config.baseDir)) === path.resolve(config.baseDir);
     const home = yield* HostProcess.HomeDirectory;
-    // Moorage Next: the cleanup rules cover fresh folders too.
-    const freshFolders = freshFoldersRoot(serverSettings, path, home);
+    // Moorage Next: the cleanup rules cover fresh folders made as worktrees; full copies stay.
+    const freshFolders = freshFoldersInUse(serverSettings)
+      ? freshFoldersRoot(serverSettings, path, home)
+      : null;
     for (const directory of isWorktreeDevHome
       ? [config.worktreesDir]
       : [

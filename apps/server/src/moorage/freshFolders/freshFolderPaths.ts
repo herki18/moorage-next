@@ -4,6 +4,7 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
@@ -22,6 +23,45 @@ export const isFreshFolderCopy = (path: Path.Path, folder: string) =>
   FileSystem.FileSystem.pipe(
     Effect.flatMap((fileSystem) => fileSystem.exists(fullCopyMarkerPath(path, folder))),
     Effect.orElseSucceed(() => false),
+  );
+
+/** The checkout a full copy was made from, as its marker records it; null for any other folder. */
+export const fullCopySource = (path: Path.Path, folder: string) =>
+  FileSystem.FileSystem.pipe(
+    Effect.flatMap((fileSystem) => fileSystem.readFileString(fullCopyMarkerPath(path, folder))),
+    Effect.map((written): string | null => written.trim() || null),
+    Effect.orElseSucceed(() => null),
+  );
+
+/** A path as compared with others: symlinks resolved, and case folded where Windows ignores it. */
+export const folderKey = Effect.fn("FreshFolderPaths.folderKey")(function* (
+  path: Path.Path,
+  folder: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const resolved = path.resolve(folder);
+  const real = yield* fileSystem.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved));
+  return (yield* HostProcess.isWindows) ? real.toLowerCase() : real;
+});
+
+/** Whether `folder` is a full copy made from `checkout`. */
+export const isFullCopyOf = Effect.fn("FreshFolderPaths.isFullCopyOf")(function* (
+  path: Path.Path,
+  folder: string,
+  checkout: string,
+) {
+  const source = yield* fullCopySource(path, folder);
+  if (source === null) return false;
+  return (yield* folderKey(path, source)) === (yield* folderKey(path, checkout));
+});
+
+/** Whether this computer or any of its projects makes fresh folders. */
+export const freshFoldersInUse = (
+  settings: Pick<ServerSettings, "freshFolderPerThread" | "projectSettingsOverrides">,
+) =>
+  settings.freshFolderPerThread ||
+  Object.values(settings.projectSettingsOverrides).some(
+    (overrides) => overrides?.freshFolderPerThread === true,
   );
 
 /**
@@ -47,6 +87,10 @@ export function freshFoldersRoot(
   return path.dirname(resolved) === resolved ? null : resolved;
 }
 
+const FALLBACK_NAME_LENGTH = 48;
+// Windows refuses these as file names, with or without an extension.
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
 /** A folder name from the first words of the thread's first message, else from its branch. */
 export function freshFolderName(message: string | undefined, branch: string): string {
   const words = (message ?? "")
@@ -62,7 +106,15 @@ export function freshFolderName(message: string | undefined, branch: string): st
     if (next.length > 48) break;
     name = next;
   }
-  if (name !== "") return name;
-  const tail = branch.split("/").at(-1) ?? branch;
-  return tail.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "") || "thread";
+  if (name === "") {
+    const tail = branch.split("/").at(-1) ?? branch;
+    name = tail
+      .replace(/[^A-Za-z0-9._-]/g, "-")
+      .replace(/^[.-]+/, "")
+      .slice(0, FALLBACK_NAME_LENGTH);
+  }
+  // Windows drops trailing dots and spaces, so two names could land in one folder.
+  name = name.replace(/[. ]+$/, "");
+  if (name === "") return "thread";
+  return WINDOWS_RESERVED_NAME.test(name) ? `thread-${name}` : name;
 }

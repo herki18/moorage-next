@@ -30,8 +30,10 @@ export const MoorageFreshFolder = Schema.Struct({
   threadId: Schema.NullOr(ThreadId),
   archived: Schema.Boolean,
   branch: Schema.NullOr(Schema.String),
-  /** Commits on no remote. Null when Git could not tell. */
+  /** Commits on no remote: a full copy's on any branch, a worktree's on its own. Null when Git could not tell. */
   unpushedCommits: Schema.NullOr(NonNegativeInt),
+  /** Files changed or added and not committed. Null when Git could not tell. */
+  localChanges: Schema.NullOr(Schema.Boolean),
   /** Its commits are all in the branch it started from on the remote. */
   merged: Schema.Boolean,
 });
@@ -48,12 +50,26 @@ export type MoorageFreshFoldersList = typeof MoorageFreshFoldersList.Type;
 export const MoorageFreshFolderInspectInput = Schema.Struct({ path: FolderPath });
 export type MoorageFreshFolderInspectInput = typeof MoorageFreshFolderInspectInput.Type;
 
-/** What deleting a thread's folder would lose. */
+/** A thread whose folder this is. */
+export const MoorageFreshFolderUser = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  archived: Schema.Boolean,
+  /** An agent is working in the folder now. */
+  working: Schema.Boolean,
+});
+export type MoorageFreshFolderUser = typeof MoorageFreshFolderUser.Type;
+
+/** What deleting a thread's folder would lose, and who works in it. */
 export const MoorageFreshFolderInspection = Schema.Struct({
   freshFolder: Schema.Boolean,
+  madeAs: Schema.NullOr(FreshFolderMakeAs),
   branch: Schema.NullOr(Schema.String),
   /** Commits deleting the folder loses: a full copy's on no remote. Null when Git cannot tell. */
   unpushedCommits: Schema.NullOr(NonNegativeInt),
+  /** Files changed or added and not committed, which deleting the folder loses. Null when Git cannot tell. */
+  localChanges: Schema.NullOr(Schema.Boolean),
+  threads: Schema.Array(MoorageFreshFolderUser),
 });
 export type MoorageFreshFolderInspection = typeof MoorageFreshFolderInspection.Type;
 
@@ -63,7 +79,7 @@ export type MoorageFreshFolderStartAnywayInput = typeof MoorageFreshFolderStartA
 
 export class MoorageFreshFolderError extends Schema.TaggedError<MoorageFreshFolderError>()(
   "MoorageFreshFolderError",
-  { detail: Schema.String },
+  { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
     return this.detail;

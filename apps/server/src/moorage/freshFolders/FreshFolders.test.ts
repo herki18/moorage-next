@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { EventId, ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -16,7 +17,7 @@ import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as FreshFolders from "./FreshFolders.ts";
 
 const layer = FreshFolders.layer.pipe(
-  Layer.provide(
+  Layer.provideMerge(
     Layer.mergeAll(ServerSettings.layerTest(), ProjectStore.layer, ProjectionStore.layer).pipe(
       Layer.provide(SqlitePersistence.layerMemory),
     ),
@@ -35,7 +36,189 @@ const git = (cwd: string, ...args: ReadonlyArray<string>) =>
     Effect.map((result) => result.stdout.trim()),
   );
 
+/** A shared copy with one pushed commit on main, cloned from a bare remote. */
+const sharedCopy = Effect.fn("FreshFoldersTest.sharedCopy")(function* (root: string, name: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const remote = path.join(root, `${name}-remote.git`);
+  const shared = path.join(root, name, name);
+  yield* fileSystem.makeDirectory(path.dirname(shared), { recursive: true });
+  yield* git(root, "init", "--bare", "--initial-branch=main", remote);
+  yield* git(root, "clone", remote, shared);
+  yield* git(shared, "config", "user.email", "test@test.com");
+  yield* git(shared, "config", "user.name", "Test");
+  yield* fileSystem.writeFileString(path.join(shared, "README.md"), "hello\n");
+  yield* git(shared, "add", "README.md");
+  yield* git(shared, "commit", "-m", "first");
+  yield* git(shared, "push", "origin", "main");
+  yield* git(shared, "fetch", "origin");
+  return shared;
+});
+
+const addProject = Effect.fn("FreshFoldersTest.addProject")(function* (
+  projectId: ProjectId,
+  workspaceRoot: string,
+) {
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  yield* projects.apply({
+    aggregateKind: "project",
+    aggregateId: projectId,
+    sequence: 1,
+    eventId: EventId.make(`event-${projectId}`),
+    type: "project.created",
+    occurredAt: "2026-12-17T00:00:00.000Z",
+    commandId: null,
+    causationEventId: null,
+    correlationId: null,
+    metadata: {},
+    payload: {
+      projectId,
+      title: projectId,
+      workspaceRoot,
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: "2026-12-17T00:00:00.000Z",
+      updatedAt: "2026-12-17T00:00:00.000Z",
+    },
+  });
+});
+
 it.layer(layer)("FreshFolders", (it) => {
+  it.effect("two launches with the same first words get two folders", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const freshFolders = yield* FreshFolders.FreshFolders;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "fresh-folders-" });
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+        freshFoldersDirectory: path.join(root, "threads"),
+      });
+      const input = {
+        projectId: ProjectId.make("project:plan"),
+        projectRoot: path.join(root, "app"),
+        message: "Fix the crash",
+        branch: "t3/fix",
+      };
+      const [first, second] = yield* Effect.all(
+        [freshFolders.plan(input), freshFolders.plan(input)],
+        { concurrency: 2 },
+      );
+      const planned = [first?.path, second?.path].toSorted();
+      assert.deepStrictEqual(planned, [
+        path.join(root, "threads", "app", "fix-the-crash"),
+        path.join(root, "threads", "app", "fix-the-crash-2"),
+      ]);
+
+      // A folder already in use is never cloned into, nor removed.
+      yield* fileSystem.writeFileString(path.join(planned[0]!, "work.txt"), "mine\n");
+      const refused = yield* freshFolders
+        .makeCopy({
+          sharedCopy: yield* sharedCopy(root, "app"),
+          path: planned[0]!,
+          branch: "t3/fix",
+          startRef: "refs/remotes/origin/main",
+          baseRefName: "refs/remotes/origin/main",
+          progress: {},
+        })
+        .pipe(Effect.flip);
+      assert.include(refused.detail, "already in use");
+      assert.isTrue(yield* fileSystem.exists(path.join(planned[0]!, "work.txt")));
+
+      yield* freshFolders.release(planned[1]!);
+      assert.isFalse(yield* fileSystem.exists(planned[1]!));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a copy warns of uncommitted files and of unpushed commits on any branch", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const freshFolders = yield* FreshFolders.FreshFolders;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "fresh-folders-" });
+      const shared = yield* sharedCopy(root, "app");
+      const folder = path.join(root, "threads", "app", "main");
+      // The new branch shares the clone's own branch name.
+      yield* freshFolders.makeCopy({
+        sharedCopy: shared,
+        path: folder,
+        branch: "main",
+        startRef: "refs/remotes/origin/main",
+        baseRefName: "refs/remotes/origin/main",
+        progress: {},
+      });
+      assert.strictEqual(yield* git(folder, "branch", "--show-current"), "main");
+      const clean = yield* freshFolders.inspect(folder);
+      assert.strictEqual(clean.madeAs, "copy");
+      assert.strictEqual(clean.unpushedCommits, 0);
+      assert.isFalse(clean.localChanges);
+
+      yield* fileSystem.writeFileString(path.join(folder, "notes.txt"), "draft\n");
+      assert.isTrue((yield* freshFolders.inspect(folder)).localChanges);
+      yield* fileSystem.remove(path.join(folder, "notes.txt"));
+
+      yield* git(folder, "config", "user.email", "test@test.com");
+      yield* git(folder, "config", "user.name", "Test");
+      yield* git(folder, "switch", "-c", "side");
+      yield* git(folder, "commit", "--allow-empty", "-m", "side work");
+      yield* git(folder, "switch", "main");
+      assert.strictEqual((yield* freshFolders.inspect(folder)).unpushedCommits, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a project lists only its own folders when another's folder has its name", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const freshFolders = yield* FreshFolders.FreshFolders;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "fresh-folders-" });
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+        freshFoldersDirectory: path.join(root, "threads"),
+      });
+      const ours = yield* sharedCopy(path.join(root, "a"), "app");
+      const theirs = yield* sharedCopy(path.join(root, "b"), "app");
+      const projectId = ProjectId.make("project:list-ours");
+      yield* addProject(projectId, ours);
+      for (const [shared, name] of [
+        [ours, "ours"],
+        [theirs, "theirs"],
+      ] as const) {
+        yield* freshFolders.makeCopy({
+          sharedCopy: shared,
+          path: path.join(root, "threads", "app", name),
+          branch: `t3/${name}`,
+          startRef: "refs/remotes/origin/main",
+          baseRefName: "refs/remotes/origin/main",
+          progress: {},
+        });
+      }
+      yield* git(
+        ours,
+        "worktree",
+        "add",
+        "-b",
+        "t3/tree",
+        path.join(root, "threads", "app", "tree"),
+      );
+      yield* git(
+        theirs,
+        "worktree",
+        "add",
+        "-b",
+        "t3/other",
+        path.join(root, "threads", "app", "other"),
+      );
+
+      const listed = yield* freshFolders.list(projectId);
+      assert.deepStrictEqual(
+        listed.folders.map((folder) => [path.basename(folder.path), folder.madeAs]),
+        [
+          ["ours", "copy"],
+          ["tree", "worktree"],
+        ],
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "a full copy is a clone of its own on a new branch, and keeps unpushed work unless forced",
     () =>
@@ -76,8 +259,11 @@ it.layer(layer)("FreshFolders", (it) => {
         );
         assert.deepStrictEqual(yield* freshFolders.inspect(folder), {
           freshFolder: true,
+          madeAs: "copy",
           branch: "t3/fix-the-crash",
           unpushedCommits: 0,
+          localChanges: false,
+          threads: [],
         });
 
         yield* git(folder, "config", "user.email", "test@test.com");
