@@ -41,6 +41,8 @@ import {
   enrichedModelDetails,
   enrichedModelReference,
   enrichedLinkVariantPattern,
+  enrichedWorkReference,
+  markdownWithWorkLinksAsText,
 } from "../lib/enrichedLinkPresentation";
 
 function enrichedStyle(
@@ -270,25 +272,26 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     }),
     [gt],
   );
-  const { windowsDrivePaths } = props;
+  const { windowsDrivePaths, workItems } = props;
   const { markdown, fileHrefs } = useMemo(() => {
     const fileLink = inlineCodeFileLinkRegexFor(windowsDrivePaths);
+    const source = markdownWithWorkLinksAsText(props.markdown, workItems);
     if (!fileEmbedLabel) {
       return {
         markdown: markdownWithTextDirection(
-          markdownForNativeRendering(props.markdown, fileLink),
+          markdownForNativeRendering(source, fileLink),
           mathEnabled,
         ),
         fileHrefs: new Set<string>(),
       };
     }
-    const content = markdownWithInlineFileLinks(markdownForNativeParsing(props.markdown), fileLink);
+    const content = markdownWithInlineFileLinks(markdownForNativeParsing(source), fileLink);
     const files = markdownWithFileEmbeds(content, fileEmbedLabel);
     return {
       ...files,
       markdown: markdownWithTextDirection(markdownWithTableBreaks(files.markdown), mathEnabled),
     };
-  }, [props.markdown, fileEmbedLabel, mathEnabled, windowsDrivePaths]);
+  }, [props.markdown, fileEmbedLabel, mathEnabled, windowsDrivePaths, workItems]);
   const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);
   const onLinksChange = (links: MarkdownLinkOccurrence[]) => {
     const urls = [...new Set(links.map((link) => link.url))];
@@ -299,8 +302,8 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     );
   };
   const textLinkRegex = useMemo(
-    () => enrichedTextLinkRegex(props.skills, props.models),
-    [props.skills, props.models],
+    () => enrichedTextLinkRegex(props.skills, props.models, props.workItems),
+    [props.skills, props.models, props.workItems],
   );
   // Recognized text links are added as the text is drawn, so
   // onLinksChange never reports them. Joined so a streaming tick keeps the value.
@@ -322,6 +325,11 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   } | null>(null);
   const { fileContextMenu, onFileContextMenuAction } = props;
   const onLinkPress = (url: string) => {
+    const workItem = enrichedWorkReference(url, props.workItems);
+    if (workItem) {
+      workItem.open();
+      return;
+    }
     const model = enrichedModelReference(url, props.models);
     if (model) {
       Dialog.alert(model.label, enrichedModelDetails(model));

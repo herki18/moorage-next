@@ -159,10 +159,12 @@ export function useMoorageMention(
   const asText =
     marked || read?.type === "work" || (read?.type === "titled" && !href) ? <>{children}</> : null;
   if (shown === null || threadRef === undefined) return asText;
+  const label = hastPlainTextDeep(node);
   const copy =
     shown.type === "work" || shown.type === "titled"
-      ? hastPlainTextDeep(node)
-      : `[${hastPlainTextDeep(node) || shown.href}](${shown.href})`;
+      ? label
+      : `[${label || shown.href}](${shown.href})`;
+  const titled = label !== "" && workMentionInLabel(label) === null;
   if (wanted !== null)
     return artifact ? (
       <ArtifactChip artifact={artifact} threadRef={threadRef} copy={copy} />
@@ -176,6 +178,7 @@ export function useMoorageMention(
         item={{ ...row, name: itemName(row), status: itemStatus(row) }}
         onOpen={() => openWorkItemBeside(threadRef, row)}
         copy={copy}
+        titled={titled}
       />
     );
   const found = taskOf(items, products, shown);
@@ -192,15 +195,20 @@ export function useMoorageMention(
       }}
       onOpen={() => openWorkItemBeside(threadRef, parent)}
       copy={copy}
+      titled={titled}
     />
   );
 }
 
-/** As the thread's Linked items show it: its kind's icon in its status's colour, number and title. */
+/**
+ * Its kind's icon in its status's colour and its name, as the sentence names it ("Bug 233"), so it
+ * reads as a word; its title only when the link's text went on to give it.
+ */
 function WorkItemChip({
   item,
   onOpen,
   copy,
+  titled,
 }: {
   readonly item: {
     readonly kind: keyof typeof KIND_ICON;
@@ -211,21 +219,28 @@ function WorkItemChip({
   };
   readonly onOpen: () => void;
   readonly copy: string;
+  readonly titled: boolean;
 }) {
   const Icon = KIND_ICON[item.kind];
   const { status } = item;
   return (
     <SharedTooltipTrigger
-      label={`${item.name} · ${status.label}`}
+      label={`${item.name} · ${status.label} · ${item.title}`}
       render={
         <ContextChip
+          className="bg-foreground/6 px-1 hover:bg-foreground/10"
           render={<button type="button" onClick={onOpen} />}
           aria-label={`${item.name}, ${status.label}: ${item.title}`}
           data-markdown-copy={copy}
         >
           <Icon aria-hidden className={STATUS_LOOK[status.key].text} />
-          <span className="tabular-nums opacity-70">{item.number}</span>
-          <ContextChipLabel>{item.title}</ContextChipLabel>
+          {/* Chat text may break anywhere, so the name has to refuse it. */}
+          <span className="shrink-0 whitespace-nowrap tabular-nums">{item.name}</span>
+          {titled ? (
+            <ContextChipLabel className="max-w-56 font-normal opacity-70">
+              {item.title}
+            </ContextChipLabel>
+          ) : null}
         </ContextChip>
       }
     />
