@@ -104,9 +104,13 @@ export function ProjectCheckouts({ project }: { readonly project: ProjectEntry }
           ]),
       ...(others === 0
         ? []
-        : [
-            gt`${plural({ count: others }, { one: part`So does its archived or older thread.`, other: part`So do its ${{ count: others }} archived or older threads.` })}`,
-          ]),
+        : count === 0
+          ? [
+              gt`${plural({ count: others }, { one: part`Its archived or older thread stays too, under All instead of this project.`, other: part`Its ${{ count: others }} archived or older threads stay too, under All instead of this project.` })}`,
+            ]
+          : [
+              gt`${plural({ count: others }, { one: part`So does its archived or older thread.`, other: part`So do its ${{ count: others }} archived or older threads.` })}`,
+            ]),
     ];
     const confirmed = await settlePromise(() =>
       api.dialogs.confirm(message.join("\n"), { variant: "destructive" }),

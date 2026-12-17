@@ -23929,6 +23929,20 @@
       }
     ]
   ],
+  "729db3574767cd90": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sein archivierter oder älterer Thread bleibt auch, unter All statt unter diesem Projekt.",
+        "other": [
+          "Seine ",
+          ["count"],
+          " archivierten oder älteren Threads bleiben auch, unter All statt unter diesem Projekt."
+        ]
+      }
+    ]
+  ],
   "b1780cbd16cb95d8": [
     [
       "count",

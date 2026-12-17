@@ -23974,6 +23974,20 @@
       }
     ]
   ],
+  "729db3574767cd90": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Son fil archivé ou plus ancien reste aussi, sous All plutôt que sous ce projet.",
+        "other": [
+          "Ses ",
+          ["count"],
+          " fils archivés ou plus anciens restent aussi, sous All plutôt que sous ce projet."
+        ]
+      }
+    ]
+  ],
   "b1780cbd16cb95d8": [
     [
       "count",
