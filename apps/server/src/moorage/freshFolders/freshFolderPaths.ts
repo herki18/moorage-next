@@ -26,7 +26,7 @@ export const isFreshFolderCopy = (path: Path.Path, folder: string) =>
   );
 
 /** The checkout a full copy was made from, as its marker records it; null for any other folder. */
-export const fullCopySource = (path: Path.Path, folder: string) =>
+const fullCopySource = (path: Path.Path, folder: string) =>
   FileSystem.FileSystem.pipe(
     Effect.flatMap((fileSystem) => fileSystem.readFileString(fullCopyMarkerPath(path, folder))),
     Effect.map((written): string | null => written.trim() || null),

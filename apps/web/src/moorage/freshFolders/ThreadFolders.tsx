@@ -70,11 +70,7 @@ function FolderRow({
     const api = readLocalApi();
     if (!api || deleting) return;
     setDeleting(true);
-    try {
-      await confirmAndRemove(api);
-    } finally {
-      setDeleting(false);
-    }
+    await confirmAndRemove(api).finally(() => setDeleting(false));
   };
 
   const confirmAndRemove = async (api: LocalApi) => {
