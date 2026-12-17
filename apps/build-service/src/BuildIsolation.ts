@@ -45,7 +45,6 @@ export class BuildIsolation extends Context.Service<
     readonly spawn: (
       input: BuildSpawnInput,
     ) => Effect.Effect<IsolatedBuildHandle, BuildIsolationSpawnError>;
-    readonly cleanupLeftovers: Effect.Effect<void>;
   }
 >()("@t3tools/build-service/BuildIsolation") {}
 
@@ -164,6 +163,5 @@ export const layerProcessGroup = Layer.succeed(
   BuildIsolation,
   BuildIsolation.of({
     spawn: spawnProcessGroup,
-    cleanupLeftovers: Effect.void,
   }),
 );

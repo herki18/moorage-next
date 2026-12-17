@@ -1,13 +1,14 @@
 import * as Schema from "effect/Schema";
 
 export const MAX_REQUEST_FRAME_BYTES = 1024 * 1024;
-export const MAX_OUTPUT_CHUNK_BYTES = 64 * 1024;
+const MAX_OUTPUT_CHUNK_BYTES = 64 * 1024;
 export const MAX_RESPONSE_FRAME_BYTES = 4 * 1024 * 1024;
-export const FRAME_HEADER_BYTES = 5;
+const FRAME_HEADER_BYTES = 5;
 
 export const FRAME_KIND = {
   RUN_REQUEST: 0x52, // 'R'
   SNAPSHOT_REQUEST: 0x53, // 'S'
+  ACK: 0x61, // 'a'
   STDOUT: 0x6f, // 'o'
   STDERR: 0x65, // 'e'
   EXIT: 0x78, // 'x'
@@ -18,22 +19,16 @@ export const FRAME_KIND = {
 
 export type FrameKind = (typeof FRAME_KIND)[keyof typeof FRAME_KIND];
 
-export const BuildToolSchema = Schema.Literals(["cargo", "dotnet"]);
+const BuildToolSchema = Schema.Literals(["cargo", "dotnet"]);
 export type BuildTool = typeof BuildToolSchema.Type;
 
-export const BuildStateSchema = Schema.Literals([
-  "waiting",
-  "building",
-  "passed",
-  "failed",
-  "stopped",
-]);
+const BuildStateSchema = Schema.Literals(["waiting", "building", "passed", "failed", "stopped"]);
 export type BuildState = typeof BuildStateSchema.Type;
 
-export const QueueModeSchema = Schema.Literals(["active", "bypass"]);
+const QueueModeSchema = Schema.Literals(["active", "bypass"]);
 export type QueueMode = typeof QueueModeSchema.Type;
 
-export const BuildRunRequestSchema = Schema.Struct({
+const BuildRunRequestSchema = Schema.Struct({
   tool: BuildToolSchema,
   real: Schema.NonEmptyString,
   cwd: Schema.NonEmptyString,
@@ -42,7 +37,7 @@ export const BuildRunRequestSchema = Schema.Struct({
 });
 export type BuildRunRequest = typeof BuildRunRequestSchema.Type;
 
-export const BuildRecordSchema = Schema.Struct({
+const BuildRecordSchema = Schema.Struct({
   id: Schema.Int,
   requester: Schema.NonEmptyString,
   tool: BuildToolSchema,
@@ -55,12 +50,11 @@ export const BuildRecordSchema = Schema.Struct({
   startedAt: Schema.optionalKey(Schema.Number),
   endedAt: Schema.optionalKey(Schema.Number),
   exitCode: Schema.optionalKey(Schema.Int),
-  alone: Schema.Boolean,
   logPath: Schema.NonEmptyString,
 });
 export type BuildRecord = typeof BuildRecordSchema.Type;
 
-export const BuildHistoryEntrySchema = Schema.Struct({
+const BuildHistoryEntrySchema = Schema.Struct({
   id: Schema.Int,
   requester: Schema.NonEmptyString,
   tool: BuildToolSchema,
@@ -76,7 +70,7 @@ export const BuildHistoryEntrySchema = Schema.Struct({
 });
 export type BuildHistoryEntry = typeof BuildHistoryEntrySchema.Type;
 
-export const BuildServiceSnapshotSchema = Schema.Struct({
+const BuildServiceSnapshotSchema = Schema.Struct({
   version: Schema.Literal(1),
   mode: QueueModeSchema,
   maxConcurrent: Schema.Int,
@@ -106,7 +100,7 @@ export class FrameDecodeError extends Schema.TaggedError<FrameDecodeError>()("Fr
   }
 }
 
-export interface DecodedFrame {
+interface DecodedFrame {
   readonly kind: FrameKind;
   readonly payload: Uint8Array;
 }
@@ -130,12 +124,12 @@ export const splitOutputChunks = (data: Uint8Array): ReadonlyArray<Uint8Array> =
   return chunks;
 };
 
-export type FrameFeedResult =
+type FrameFeedResult =
   | { readonly _tag: "incomplete" }
   | { readonly _tag: "frame"; readonly frame: DecodedFrame }
   | { readonly _tag: "error"; readonly error: FrameDecodeError };
 
-export interface SingleFrameReader {
+interface SingleFrameReader {
   readonly push: (chunk: Uint8Array) => FrameFeedResult;
   readonly eof: () => FrameDecodeError;
 }

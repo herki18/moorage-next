@@ -206,16 +206,13 @@ const sendRawFrameAndReadResponse = (
     });
   });
 
-describe("BuildService end-to-end integration", () => {
+describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires cargo)", () => {
   let suiteRoot = "";
   let shimBinary = "";
   let binDir = "";
   let baseEnv: Record<string, string> = {};
 
   beforeAll(() => {
-    if (!REAL_CARGO) {
-      throw new Error("cargo is required to run BuildService integration tests.");
-    }
     suiteRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-build-int-"));
     const shimTargetDir = NodePath.join(suiteRoot, "shim-target");
 
@@ -229,7 +226,7 @@ describe("BuildService end-to-end integration", () => {
     delete buildEnv.RUSTC_WRAPPER;
 
     const build = NodeChildProcess.spawnSync(
-      REAL_CARGO,
+      REAL_CARGO!,
       ["build", "--locked", "--manifest-path", SHIM_MANIFEST, "--target-dir", shimTargetDir],
       {
         cwd: REPO_ROOT,
@@ -248,7 +245,7 @@ describe("BuildService end-to-end integration", () => {
     NodeFS.symlinkSync(shimBinary, NodePath.join(binDir, "cargo"));
     NodeFS.symlinkSync(shimBinary, NodePath.join(binDir, "dotnet"));
 
-    const cargoBinDir = NodePath.dirname(REAL_CARGO);
+    const cargoBinDir = NodePath.dirname(REAL_CARGO!);
     const dotnetBinDir = REAL_DOTNET ? NodePath.dirname(REAL_DOTNET) : "";
     const pathParts = [binDir, cargoBinDir, dotnetBinDir, process.env.PATH ?? ""].filter(Boolean);
 
@@ -596,13 +593,17 @@ fn main() {
           });
           yield* Effect.promise(() => secondB.waitForStderr("back in the queue at your old place"));
 
-          // Release Build A's gate; secondA receives live output emitted after rejoin + exit 0, then B runs.
+          // Release Build A's gate; secondA receives earlier output replayed before live output + exit 0, then B runs.
           gate.release();
           const [resA2, resB2] = yield* Effect.promise(() =>
             Promise.all([secondA.result, secondB.result]),
           );
           expect(resA2.code).toBe(0);
-          expect(resA2.stderr).toContain("live-line-after-rejoin");
+          const replayedIndex = resA2.stderr.indexOf("Compiling rejoin_a");
+          const liveIndex = resA2.stderr.indexOf("live-line-after-rejoin");
+          expect(replayedIndex).toBeGreaterThan(-1);
+          expect(liveIndex).toBeGreaterThan(replayedIndex);
+          expect(resA2.stderr.split("Compiling rejoin_a")).toHaveLength(2);
           expect(resB2.code).toBe(0);
 
           // Only 2 builds total in history (not 4): A was joined while building, B kept its place while waiting.
@@ -620,7 +621,7 @@ fn main() {
   });
 
   it.live.skipIf(!REAL_DOTNET)(
-    "queues dotnet build and dotnet run build phase through the service (Reqs 1, 3)",
+    "queues dotnet build and dotnet run build phase through the service (requires dotnet; Reqs 1, 3)",
     () => {
       const paths = makeIsolatedServicePaths("dotnet-flow");
       return withService(paths, { maxConcurrent: 1 }, (socketPath) =>

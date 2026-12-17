@@ -135,12 +135,14 @@ export const layerFile = (options: {
 export const makeMemoryLogStore = (options?: { readonly maxLogBytes?: number | undefined }) => {
   const maxLogBytes = options?.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
   const logs = new Map<number, Array<Uint8Array>>();
+  const closedIds = new Set<number>();
 
   const service = BuildLogStore.of({
     open: Effect.fn("BuildLogStore.open")((buildId) =>
       Effect.sync(() => {
         const chunks: Array<Uint8Array> = [];
         logs.set(buildId, chunks);
+        closedIds.delete(buildId);
         let bytesWritten = 0;
         let truncated = false;
         let closed = false;
@@ -167,6 +169,7 @@ export const makeMemoryLogStore = (options?: { readonly maxLogBytes?: number | u
           },
           close: Effect.sync(() => {
             closed = true;
+            closedIds.add(buildId);
           }),
         } satisfies BuildLogWriter;
       }),
@@ -176,5 +179,7 @@ export const makeMemoryLogStore = (options?: { readonly maxLogBytes?: number | u
   const readText = (buildId: number): string =>
     Buffer.concat(logs.get(buildId) ?? []).toString("utf8");
 
-  return { service, layer: Layer.succeed(BuildLogStore, service), readText };
+  const isClosed = (buildId: number): boolean => closedIds.has(buildId);
+
+  return { service, layer: Layer.succeed(BuildLogStore, service), readText, isClosed };
 };

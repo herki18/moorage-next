@@ -1,7 +1,7 @@
 //! Stand-in binary for build tools (`cargo`, `dotnet`) on Linux.
 //! Sends heavy commands through the build service queue and runs everything else directly.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::fs;
@@ -11,12 +11,15 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, exit};
+use std::time::Duration;
 
 const INSIDE_ENV: &str = "MOORAGE_BUILD_INSIDE";
 const SOCKET_ENV: &str = "MOORAGE_BUILD_SOCKET";
+const SHIM_VISITED_ENV: &str = "MOORAGE_BUILD_SHIM_VISITED";
 const CARGO_TARGET_DIR_ENVS: &[&str] = &["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"];
 
 const FRAME_RUN_REQUEST: u8 = b'R';
+const FRAME_ACK: u8 = b'a';
 const FRAME_STDOUT: u8 = b'o';
 const FRAME_STDERR: u8 = b'e';
 const FRAME_EXIT: u8 = b'x';
@@ -25,6 +28,16 @@ const FRAME_ERROR: u8 = b'E';
 
 const MAX_REQUEST_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_RESPONSE_FRAME_BYTES: usize = 4 * 1024 * 1024;
+const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
+
+unsafe extern "C" {
+    fn getuid() -> u32;
+}
+
+fn current_uid() -> u32 {
+    // SAFETY: POSIX getuid() takes no arguments and cannot fail.
+    unsafe { getuid() }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -54,7 +67,50 @@ fn is_executable_file(path: &Path) -> Option<fs::Metadata> {
     Some(meta)
 }
 
-fn find_real_tool_in_dirs(tool: &str, own: &Path, dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+fn parse_visited_identities(raw: Option<&str>) -> HashSet<(u64, u64)> {
+    let mut visited = HashSet::new();
+    let Some(raw) = raw else {
+        return visited;
+    };
+    for token in raw.split(',') {
+        let Some((dev, ino)) = token.trim().split_once(':') else {
+            continue;
+        };
+        if let (Ok(dev), Ok(ino)) = (dev.parse::<u64>(), ino.parse::<u64>()) {
+            visited.insert((dev, ino));
+        }
+    }
+    visited
+}
+
+fn next_visited_env(own: &Path, existing: Option<&str>) -> Option<String> {
+    let own_identity = fs::metadata(own).ok().map(|m| (m.dev(), m.ino()));
+    let mut entries: Vec<String> = existing
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .collect();
+    if let Some((dev, ino)) = own_identity {
+        let token = format!("{dev}:{ino}");
+        if !entries.iter().any(|item| item == &token) {
+            entries.push(token);
+        }
+    }
+    if entries.is_empty() {
+        None
+    } else {
+        Some(entries.join(","))
+    }
+}
+
+fn find_real_tool_in_dirs(
+    tool: &str,
+    own: &Path,
+    visited: &HashSet<(u64, u64)>,
+    dirs: impl IntoIterator<Item = PathBuf>,
+) -> Option<PathBuf> {
     let own_canonical = fs::canonicalize(own).ok();
     let own_identity = fs::metadata(own).ok().map(|m| (m.dev(), m.ino()));
 
@@ -66,10 +122,8 @@ fn find_real_tool_in_dirs(tool: &str, own: &Path, dirs: impl IntoIterator<Item =
         let Some(meta) = is_executable_file(&candidate) else {
             continue;
         };
-        if let Some((dev, ino)) = own_identity
-            && meta.dev() == dev
-            && meta.ino() == ino
-        {
+        let identity = (meta.dev(), meta.ino());
+        if own_identity == Some(identity) || visited.contains(&identity) {
             continue;
         }
         if let Some(ref own_canon) = own_canonical
@@ -82,7 +136,7 @@ fn find_real_tool_in_dirs(tool: &str, own: &Path, dirs: impl IntoIterator<Item =
     None
 }
 
-fn real_tool(tool: &str, own: &Path) -> Option<PathBuf> {
+fn real_tool(tool: &str, own: &Path, visited: &HashSet<(u64, u64)>) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = env::var_os("PATH")
         .map(|p| env::split_paths(&p).collect())
         .unwrap_or_default();
@@ -104,7 +158,7 @@ fn real_tool(tool: &str, own: &Path) -> Option<PathBuf> {
         }
     }
 
-    find_real_tool_in_dirs(tool, own, dirs)
+    find_real_tool_in_dirs(tool, own, visited, dirs)
 }
 
 fn is_help_flag(tool: &str, arg: &str) -> bool {
@@ -145,27 +199,60 @@ fn subcommand_index(tool: &str, before_sep: &[String]) -> Option<usize> {
     None
 }
 
-fn is_heavy_subcommand(tool: &str, subcmd: &str) -> bool {
+fn is_small_subcommand(tool: &str, subcmd: &str) -> bool {
     match tool {
         "cargo" => matches!(
             subcmd,
-            "build"
-                | "b"
-                | "check"
-                | "c"
-                | "test"
-                | "t"
-                | "clippy"
-                | "doc"
-                | "d"
-                | "bench"
-                | "rustc"
-                | "install"
-                | "nextest"
-                | "miri"
+            "version"
+                | "help"
+                | "tree"
+                | "fmt"
+                | "metadata"
+                | "locate-project"
+                | "pkgid"
+                | "read-manifest"
+                | "verify-project"
+                | "search"
+                | "login"
+                | "logout"
+                | "owner"
+                | "yank"
+                | "config"
+                | "new"
+                | "init"
+                | "add"
+                | "remove"
+                | "update"
+                | "generate-lockfile"
+                | "fetch"
+                | "vendor"
+                | "info"
+                | "report"
+                | "clean"
+                | "uninstall"
         ),
-        "dotnet" => matches!(subcmd, "build" | "test" | "publish" | "pack" | "msbuild"),
-        _ => false,
+        "dotnet" => {
+            matches!(
+                subcmd,
+                "new"
+                    | "help"
+                    | "sln"
+                    | "solution"
+                    | "add"
+                    | "remove"
+                    | "list"
+                    | "nuget"
+                    | "tool"
+                    | "workload"
+                    | "dev-certs"
+                    | "user-secrets"
+                    | "user-jwts"
+                    | "sdk"
+                    | "clean"
+                    | "exec"
+            ) || subcmd.to_ascii_lowercase().ends_with(".dll")
+        }
+        _ => true,
     }
 }
 
@@ -321,7 +408,7 @@ fn translate_dotnet_run(args: &[String], at: usize, sep: usize) -> Option<Action
 }
 
 fn classify_command(tool: &str, args: &[String], inside: bool) -> Action {
-    if inside {
+    if inside || !matches!(tool, "cargo" | "dotnet") {
         return Action::Direct;
     }
     let sep = args.iter().position(|a| a == "--").unwrap_or(args.len());
@@ -344,10 +431,10 @@ fn classify_command(tool: &str, args: &[String], inside: bool) -> Action {
     if tool == "dotnet" && subcmd == "run" {
         return translate_dotnet_run(args, at, sep).unwrap_or(Action::Direct);
     }
-    if is_heavy_subcommand(tool, subcmd) {
-        return Action::Queue;
+    if is_small_subcommand(tool, subcmd) {
+        return Action::Direct;
     }
-    Action::Direct
+    Action::Queue
 }
 
 fn normalize_lexical(path: &Path) -> PathBuf {
@@ -389,7 +476,6 @@ fn resolve_path_with_existing_prefix(path: &Path) -> PathBuf {
 
 fn find_cargo_project_root(canonical_cwd: &Path) -> PathBuf {
     let mut nearest_manifest: Option<PathBuf> = None;
-    let mut workspace_root: Option<PathBuf> = None;
 
     for dir in canonical_cwd.ancestors() {
         let manifest = dir.join("Cargo.toml");
@@ -400,14 +486,12 @@ fn find_cargo_project_root(canonical_cwd: &Path) -> PathBuf {
             if let Ok(content) = fs::read_to_string(&manifest)
                 && content.lines().any(|line| line.trim().starts_with("[workspace]"))
             {
-                workspace_root = Some(dir.to_path_buf());
+                return dir.to_path_buf();
             }
         }
     }
 
-    workspace_root
-        .or(nearest_manifest)
-        .unwrap_or_else(|| canonical_cwd.to_path_buf())
+    nearest_manifest.unwrap_or_else(|| canonical_cwd.to_path_buf())
 }
 
 fn should_keep_cargo_target_dir(target_dir: &str, canonical_cwd: &Path) -> bool {
@@ -496,38 +580,44 @@ fn encode_run_request_json(
     out
 }
 
-fn default_socket_address() -> String {
-    if let Ok(explicit) = env::var(SOCKET_ENV)
-        && !explicit.trim().is_empty()
-    {
-        return explicit;
+fn is_usable_run_user_dir(dir: &Path, uid: u32) -> bool {
+    fs::symlink_metadata(dir)
+        .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_dir() && meta.uid() == uid)
+}
+
+fn resolve_socket_address(
+    explicit_socket: Option<&str>,
+    uid: u32,
+    run_user_base: &Path,
+    home: &Path,
+) -> String {
+    if let Some(explicit) = explicit_socket.map(str::trim).filter(|s| !s.is_empty()) {
+        return explicit.to_string();
     }
-    if let Ok(runtime_dir) = env::var("XDG_RUNTIME_DIR")
-        && !runtime_dir.trim().is_empty()
-    {
-        return PathBuf::from(runtime_dir)
+    let run_user_dir = run_user_base.join(uid.to_string());
+    if is_usable_run_user_dir(&run_user_dir, uid) {
+        return run_user_dir
             .join("moorage-builds")
             .join("service.sock")
             .to_string_lossy()
             .into_owned();
     }
-    if let Ok(state_home) = env::var("XDG_STATE_HOME")
-        && !state_home.trim().is_empty()
-    {
-        return PathBuf::from(state_home)
-            .join("moorage-builds")
-            .join("service.sock")
-            .to_string_lossy()
-            .into_owned();
-    }
-    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home)
-        .join(".local")
+    home.join(".local")
         .join("state")
         .join("moorage-builds")
         .join("service.sock")
         .to_string_lossy()
         .into_owned()
+}
+
+fn default_socket_address() -> String {
+    let explicit = env::var(SOCKET_ENV).ok();
+    let home = env::var("HOME")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map_or_else(|| PathBuf::from("."), PathBuf::from);
+    resolve_socket_address(explicit.as_deref(), current_uid(), Path::new("/run/user"), &home)
 }
 
 fn write_frame(conn: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()> {
@@ -550,16 +640,34 @@ fn read_response_loop(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
     redirect_stdout_to_stderr: bool,
+    mut on_acknowledged: impl FnMut(),
 ) -> ServiceOutcome {
     let mut head = [0u8; 5];
+    let mut acknowledged = false;
+
     loop {
-        if conn.read_exact(&mut head).is_err() {
+        if let Err(err) = conn.read_exact(&mut head) {
+            if !acknowledged {
+                if matches!(err.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) {
+                    return ServiceOutcome::Bypass(
+                        "build service did not respond in time".to_string(),
+                    );
+                }
+                return ServiceOutcome::Bypass(
+                    "build service closed before accepting request".to_string(),
+                );
+            }
             let _ = writeln!(stderr, "[builds] the build service went away; run the command again.");
             return ServiceOutcome::Exited(75);
         }
         let kind = head[0];
         let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
         if len > MAX_RESPONSE_FRAME_BYTES {
+            if !acknowledged {
+                return ServiceOutcome::Bypass(format!(
+                    "build service sent an oversized frame ({len} bytes)"
+                ));
+            }
             let _ = writeln!(
                 stderr,
                 "[builds] build service sent an oversized frame ({len} bytes); run the command again."
@@ -567,16 +675,42 @@ fn read_response_loop(
             return ServiceOutcome::Exited(75);
         }
         let mut data = vec![0u8; len];
-        if len > 0 && conn.read_exact(&mut data).is_err() {
+        if len > 0
+            && let Err(err) = conn.read_exact(&mut data)
+        {
+            if !acknowledged {
+                if matches!(err.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) {
+                    return ServiceOutcome::Bypass(
+                        "build service did not respond in time".to_string(),
+                    );
+                }
+                return ServiceOutcome::Bypass(
+                    "build service closed before accepting request".to_string(),
+                );
+            }
             let _ = writeln!(stderr, "[builds] the build service went away; run the command again.");
             return ServiceOutcome::Exited(75);
         }
         match kind {
+            FRAME_ACK => {
+                if !acknowledged {
+                    acknowledged = true;
+                    on_acknowledged();
+                }
+            }
             FRAME_STDOUT => {
+                if !acknowledged {
+                    acknowledged = true;
+                    on_acknowledged();
+                }
                 let target: &mut dyn Write = if redirect_stdout_to_stderr { stderr } else { stdout };
                 let _ = target.write_all(&data).and_then(|()| target.flush());
             }
             FRAME_STDERR => {
+                if !acknowledged {
+                    acknowledged = true;
+                    on_acknowledged();
+                }
                 let _ = stderr.write_all(&data).and_then(|()| stderr.flush());
             }
             FRAME_EXIT => {
@@ -588,11 +722,20 @@ fn read_response_loop(
                 return ServiceOutcome::Bypass(reason);
             }
             FRAME_ERROR => {
-                let msg = String::from_utf8_lossy(&data);
-                let _ = writeln!(stderr, "[builds] build service rejected request: {}", msg.trim());
-                return ServiceOutcome::Exited(75);
+                let msg = String::from_utf8_lossy(&data).trim().to_string();
+                let reason = if msg.is_empty() {
+                    "build service error".to_string()
+                } else {
+                    format!("build service error ({msg})")
+                };
+                return ServiceOutcome::Bypass(reason);
             }
             _ => {
+                if !acknowledged {
+                    return ServiceOutcome::Bypass(format!(
+                        "build service sent an unknown frame type ({kind})"
+                    ));
+                }
                 let _ = writeln!(
                     stderr,
                     "[builds] build service sent an unknown frame type ({kind}); run the command again."
@@ -603,29 +746,65 @@ fn read_response_loop(
     }
 }
 
-fn through_service(
-    address: &str,
-    tool: &str,
-    real: &Path,
-    cwd: &Path,
-    args: &[String],
-    env_map: &BTreeMap<String, String>,
+struct ServiceRequest<'a> {
+    tool: &'a str,
+    real: &'a Path,
+    cwd: &'a Path,
+    args: &'a [String],
+    env_map: &'a BTreeMap<String, String>,
     redirect_stdout_to_stderr: bool,
+}
+
+fn through_service_stream(
+    conn: &mut UnixStream,
+    request: &ServiceRequest<'_>,
+    first_frame_timeout: Duration,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
 ) -> ServiceOutcome {
+    let payload = encode_run_request_json(
+        request.tool,
+        request.real,
+        request.cwd,
+        request.args,
+        request.env_map,
+    );
+    if payload.len() > MAX_REQUEST_FRAME_BYTES {
+        return ServiceOutcome::Bypass("request exceeds size limit".to_string());
+    }
+    let _ = conn.set_write_timeout(Some(first_frame_timeout));
+    if write_frame(conn, FRAME_RUN_REQUEST, payload.as_bytes()).is_err() {
+        return ServiceOutcome::Bypass("build service did not accept request".to_string());
+    }
+    let _ = conn.set_write_timeout(None);
+    let _ = conn.set_read_timeout(Some(first_frame_timeout));
+    let clear_conn = conn.try_clone().ok();
+    read_response_loop(
+        conn,
+        stdout,
+        stderr,
+        request.redirect_stdout_to_stderr,
+        || {
+            if let Some(ref cloned) = clear_conn {
+                let _ = cloned.set_read_timeout(None);
+            }
+        },
+    )
+}
+
+fn through_service(address: &str, request: &ServiceRequest<'_>) -> ServiceOutcome {
     let Ok(mut conn) = UnixStream::connect(address) else {
         return ServiceOutcome::NoService;
     };
-    let payload = encode_run_request_json(tool, real, cwd, args, env_map);
-    if payload.len() > MAX_REQUEST_FRAME_BYTES {
-        eprintln!("[builds] request exceeds size limit; building directly.");
-        return ServiceOutcome::Bypass("request too large".to_string());
-    }
-    if write_frame(&mut conn, FRAME_RUN_REQUEST, payload.as_bytes()).is_err() {
-        return ServiceOutcome::NoService;
-    }
     let mut stdout = io::stdout();
     let mut stderr = io::stderr();
-    read_response_loop(&mut conn, &mut stdout, &mut stderr, redirect_stdout_to_stderr)
+    through_service_stream(
+        &mut conn,
+        request,
+        FIRST_FRAME_TIMEOUT,
+        &mut stdout,
+        &mut stderr,
+    )
 }
 
 fn collect_env() -> BTreeMap<String, String> {
@@ -634,12 +813,20 @@ fn collect_env() -> BTreeMap<String, String> {
         .collect()
 }
 
-fn run_real(real: &Path, args: &[String], env_override: Option<&BTreeMap<String, String>>) -> ! {
+fn run_real(
+    real: &Path,
+    args: &[String],
+    env_override: Option<&BTreeMap<String, String>>,
+    visited_env: Option<&str>,
+) -> ! {
     let mut command = Command::new(real);
     command.args(args);
     if let Some(env_map) = env_override {
         command.env_clear();
         command.envs(env_map);
+    }
+    if let Some(visited) = visited_env {
+        command.env(SHIM_VISITED_ENV, visited);
     }
     let error = command.exec();
     eprintln!("[builds] could not start {}: {error}", real.display());
@@ -659,7 +846,11 @@ fn main() {
         .map(|a: OsString| a.to_string_lossy().into_owned())
         .collect();
 
-    let Some(real) = real_tool(&tool, &own) else {
+    let existing_visited = env::var(SHIM_VISITED_ENV).ok();
+    let visited = parse_visited_identities(existing_visited.as_deref());
+    let next_visited = next_visited_env(&own, existing_visited.as_deref());
+
+    let Some(real) = real_tool(&tool, &own, &visited) else {
         eprintln!("[builds] {tool} is not installed, or not on PATH.");
         exit(127)
     };
@@ -667,28 +858,40 @@ fn main() {
     let inside = env::var_os(INSIDE_ENV).is_some_and(|v| !v.is_empty());
     let action = classify_command(&tool, &args, inside);
     if action == Action::Direct {
-        run_real(&real, &args, None);
+        run_real(&real, &args, None, next_visited.as_deref());
     }
 
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut env_map = collect_env();
     sanitize_cargo_env(&tool, &cwd, &mut env_map);
+    if let Some(ref next) = next_visited {
+        env_map.insert(SHIM_VISITED_ENV.to_string(), next.clone());
+    }
     let address = default_socket_address();
 
     match action {
-        Action::Direct => run_real(&real, &args, None),
-        Action::Queue => match through_service(&address, &tool, &real, &cwd, &args, &env_map, false)
-        {
+        Action::Direct => run_real(&real, &args, None, next_visited.as_deref()),
+        Action::Queue => match through_service(
+            &address,
+            &ServiceRequest {
+                tool: &tool,
+                real: &real,
+                cwd: &cwd,
+                args: &args,
+                env_map: &env_map,
+                redirect_stdout_to_stderr: false,
+            },
+        ) {
             ServiceOutcome::Exited(code) => exit(code),
             ServiceOutcome::NoService => {
                 eprintln!("[builds] no build service is running; building directly.");
-                run_real(&real, &args, Some(&env_map));
+                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
             }
             ServiceOutcome::Bypass(reason) => {
                 if !reason.is_empty() {
                     eprintln!("[builds] {reason}; building directly.");
                 }
-                run_real(&real, &args, Some(&env_map));
+                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
             }
         },
         Action::BuildThenRun {
@@ -696,27 +899,29 @@ fn main() {
             run_args_after_build,
         } => match through_service(
             &address,
-            &tool,
-            &real,
-            &cwd,
-            &build_args,
-            &env_map,
-            // dotnet build writes MSBuild progress to stdout; keep stdout clean for the app run.
-            tool == "dotnet",
+            &ServiceRequest {
+                tool: &tool,
+                real: &real,
+                cwd: &cwd,
+                args: &build_args,
+                env_map: &env_map,
+                // dotnet build writes MSBuild progress to stdout; keep stdout clean for the app run.
+                redirect_stdout_to_stderr: tool == "dotnet",
+            },
         ) {
             ServiceOutcome::Exited(0) => {
-                run_real(&real, &run_args_after_build, Some(&env_map));
+                run_real(&real, &run_args_after_build, Some(&env_map), next_visited.as_deref());
             }
             ServiceOutcome::Exited(code) => exit(code),
             ServiceOutcome::NoService => {
                 eprintln!("[builds] no build service is running; building directly.");
-                run_real(&real, &args, Some(&env_map));
+                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
             }
             ServiceOutcome::Bypass(reason) => {
                 if !reason.is_empty() {
                     eprintln!("[builds] {reason}; building directly.");
                 }
-                run_real(&real, &args, Some(&env_map));
+                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
             }
         },
     }
@@ -727,6 +932,7 @@ mod tests {
     use super::*;
     use std::io::Cursor;
     use std::os::unix::fs::symlink;
+    use std::thread;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn s(items: &[&str]) -> Vec<String> {
@@ -744,22 +950,27 @@ mod tests {
     }
 
     #[test]
-    fn skips_symlink_to_self_and_non_executable_files() {
+    fn skips_symlink_to_self_visited_shim_copies_and_non_executable_files() {
         let root = make_temp_dir("real-tool");
-        let shim_dir = root.join("shim");
+        let shim1_dir = root.join("shim1");
+        let shim2_dir = root.join("shim2");
         let link_dir = root.join("links");
         let non_exec_dir = root.join("nonexec");
         let real_dir = root.join("real");
-        for dir in [&shim_dir, &link_dir, &non_exec_dir, &real_dir] {
+        for dir in [&shim1_dir, &shim2_dir, &link_dir, &non_exec_dir, &real_dir] {
             fs::create_dir_all(dir).unwrap();
         }
 
-        let own = shim_dir.join("t3-build-shim");
-        fs::write(&own, "#!/bin/sh\nexit 0\n").unwrap();
-        fs::set_permissions(&own, fs::Permissions::from_mode(0o755)).unwrap();
+        let shim1 = shim1_dir.join("cargo");
+        fs::write(&shim1, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&shim1, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let shim2 = shim2_dir.join("cargo");
+        fs::write(&shim2, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&shim2, fs::Permissions::from_mode(0o755)).unwrap();
 
         let link = link_dir.join("cargo");
-        symlink(&own, &link).unwrap();
+        symlink(&shim1, &link).unwrap();
 
         let non_exec = non_exec_dir.join("cargo");
         fs::write(&non_exec, "not executable").unwrap();
@@ -769,37 +980,124 @@ mod tests {
         fs::write(&real, "#!/bin/sh\nexit 0\n").unwrap();
         fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
 
-        let found = find_real_tool_in_dirs(
-            "cargo",
-            &own,
-            vec![PathBuf::new(), link_dir, non_exec_dir, real_dir.clone()],
-        );
-        assert_eq!(found, Some(real));
+        let dirs = vec![
+            PathBuf::new(),
+            link_dir.clone(),
+            shim1_dir.clone(),
+            shim2_dir.clone(),
+            non_exec_dir.clone(),
+            real_dir.clone(),
+        ];
+
+        // First shim skips itself and its symlink, finding the second copy on PATH.
+        let visited0 = parse_visited_identities(None);
+        let first_hop = find_real_tool_in_dirs("cargo", &shim1, &visited0, dirs.clone());
+        assert_eq!(first_hop, Some(shim2.clone()));
+
+        // Second shim receives MOORAGE_BUILD_SHIM_VISITED from shim1 so it skips shim1 and finds real cargo.
+        let visited1_raw = next_visited_env(&shim1, None);
+        let visited1 = parse_visited_identities(visited1_raw.as_deref());
+        let second_hop = find_real_tool_in_dirs("cargo", &shim2, &visited1, dirs.clone());
+        assert_eq!(second_hop, Some(real));
+
+        // If no real cargo exists on PATH, the second shim returns None instead of looping back to shim1.
+        let only_shims = vec![shim1_dir, shim2_dir];
+        let exhausted = find_real_tool_in_dirs("cargo", &shim2, &visited1, only_shims);
+        assert_eq!(exhausted, None);
 
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn classifies_help_small_nested_and_heavy_commands() {
-        assert_eq!(classify_command("cargo", &s(&["--version"]), false), Action::Direct);
-        assert_eq!(classify_command("cargo", &s(&["tree"]), false), Action::Direct);
-        assert_eq!(classify_command("cargo", &s(&["fmt"]), false), Action::Direct);
-        assert_eq!(classify_command("cargo", &s(&["metadata"]), false), Action::Direct);
-        assert_eq!(classify_command("cargo", &s(&["build", "--help"]), false), Action::Direct);
-        assert_eq!(classify_command("cargo", &s(&["test", "-h"]), false), Action::Direct);
-        assert_eq!(classify_command("cargo", &s(&["build"]), true), Action::Direct);
-        assert_eq!(classify_command("cargo", &s(&["build", "--release"]), false), Action::Queue);
-        assert_eq!(
-            classify_command("cargo", &s(&["+nightly", "-C", "sub", "check"]), false),
-            Action::Queue
-        );
+    fn queues_by_default_and_runs_only_small_commands_directly() {
+        // Small / non-compiling cargo commands go direct.
+        for args in [
+            &["--version"][..],
+            &["-V"][..],
+            &["version"][..],
+            &["--list"][..],
+            &["help", "build"][..],
+            &["tree"][..],
+            &["fmt", "--check"][..],
+            &["metadata"][..],
+            &["locate-project"][..],
+            &["pkgid"][..],
+            &["clean"][..],
+            &["add", "serde"][..],
+            &["fetch"][..],
+            &["build", "--help"][..],
+            &["test", "-h"][..],
+        ] {
+            assert_eq!(
+                classify_command("cargo", &s(args), false),
+                Action::Direct,
+                "expected cargo {args:?} to be Direct"
+            );
+        }
 
-        assert_eq!(classify_command("dotnet", &s(&["--version"]), false), Action::Direct);
-        assert_eq!(classify_command("dotnet", &s(&["build", "--help"]), false), Action::Direct);
-        assert_eq!(classify_command("dotnet", &s(&["build", "-h"]), false), Action::Direct);
-        assert_eq!(classify_command("dotnet", &s(&["build", "-?"]), false), Action::Direct);
-        assert_eq!(classify_command("dotnet", &s(&["build"]), false), Action::Queue);
-        assert_eq!(classify_command("dotnet", &s(&["test"]), false), Action::Queue);
+        // Compiling, custom, alias, and unknown cargo subcommands queue by default.
+        for args in [
+            &["build", "--release"][..],
+            &["+nightly", "-C", "sub", "check"][..],
+            &["fix", "--allow-dirty"][..],
+            &["package"][..],
+            &["publish"][..],
+            &["install", "ripgrep"][..],
+            &["llvm-cov"][..],
+            &["xtask", "codegen"][..],
+            &["my-custom-alias"][..],
+        ] {
+            assert_eq!(
+                classify_command("cargo", &s(args), false),
+                Action::Queue,
+                "expected cargo {args:?} to Queue"
+            );
+        }
+        assert_eq!(classify_command("cargo", &s(&["build"]), true), Action::Direct);
+
+        // Small / non-compiling dotnet commands go direct.
+        for args in [
+            &["--version"][..],
+            &["--info"][..],
+            &["--list-sdks"][..],
+            &["--list-runtimes"][..],
+            &["new", "console"][..],
+            &["help", "build"][..],
+            &["sln", "list"][..],
+            &["add", "package", "Newtonsoft.Json"][..],
+            &["nuget", "locals", "all", "--list"][..],
+            &["tool", "list"][..],
+            &["workload", "list"][..],
+            &["dev-certs", "https"][..],
+            &["clean"][..],
+            &["exec", "App.dll"][..],
+            &["bin/Debug/net10.0/App.dll"][..],
+            &["build", "--help"][..],
+            &["build", "-h"][..],
+            &["build", "-?"][..],
+        ] {
+            assert_eq!(
+                classify_command("dotnet", &s(args), false),
+                Action::Direct,
+                "expected dotnet {args:?} to be Direct"
+            );
+        }
+
+        // Heavy / MSBuild dotnet commands queue by default, including restore.
+        for args in [
+            &["build"][..],
+            &["test"][..],
+            &["publish"][..],
+            &["pack"][..],
+            &["msbuild"][..],
+            &["restore"][..],
+        ] {
+            assert_eq!(
+                classify_command("dotnet", &s(args), false),
+                Action::Queue,
+                "expected dotnet {args:?} to Queue"
+            );
+        }
         assert_eq!(classify_command("dotnet", &s(&["build"]), true), Action::Direct);
     }
 
@@ -869,6 +1167,44 @@ mod tests {
     }
 
     #[test]
+    fn resolves_socket_path_without_xdg_runtime_dir() {
+        let root = make_temp_dir("socket-path");
+        let run_user_base = root.join("run-user");
+        let home = root.join("home");
+        let uid = current_uid();
+        let uid_dir = run_user_base.join(uid.to_string());
+        fs::create_dir_all(&uid_dir).unwrap();
+
+        // Explicit MOORAGE_BUILD_SOCKET always wins.
+        assert_eq!(
+            resolve_socket_address(Some("/custom/service.sock"), uid, &run_user_base, &home),
+            "/custom/service.sock"
+        );
+
+        // When /run/user/<uid> exists and is owned by uid, uses it.
+        assert_eq!(
+            resolve_socket_address(None, uid, &run_user_base, &home),
+            uid_dir
+                .join("moorage-builds")
+                .join("service.sock")
+                .to_string_lossy()
+        );
+
+        // When /run/user/<uid> does not exist, falls back to ~/.local/state/moorage-builds/service.sock.
+        let missing_base = root.join("missing-run-user");
+        assert_eq!(
+            resolve_socket_address(None, uid, &missing_base, &home),
+            home.join(".local")
+                .join("state")
+                .join("moorage-builds")
+                .join("service.sock")
+                .to_string_lossy()
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn sanitizes_cargo_target_dir_outside_project_but_keeps_inside_project() {
         let root = make_temp_dir("target-dir");
         let project = root.join("proj");
@@ -891,15 +1227,90 @@ mod tests {
     }
 
     #[test]
+    fn falls_back_to_direct_on_error_frame_and_first_frame_timeout() {
+        // Error frame returns Bypass so main() prints one [builds] line and runs directly instead of exiting 75.
+        let err_msg = b"Build service could not open build log.";
+        let mut raw = Vec::new();
+        raw.push(FRAME_ERROR);
+        raw.extend_from_slice(&(err_msg.len() as u32).to_le_bytes());
+        raw.extend_from_slice(err_msg);
+
+        let mut cursor = Cursor::new(raw);
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false, || {});
+        assert_eq!(
+            outcome,
+            ServiceOutcome::Bypass(
+                "build service error (Build service could not open build log.)".to_string()
+            )
+        );
+        assert!(err.is_empty());
+
+        // No first frame before timeout -> falls back to direct build.
+        let (mut client, _silent_server) = UnixStream::pair().unwrap();
+        let env_map = BTreeMap::new();
+        let args = s(&["build"]);
+        let request = ServiceRequest {
+            tool: "cargo",
+            real: Path::new("/usr/bin/cargo"),
+            cwd: Path::new("/tmp"),
+            args: &args,
+            env_map: &env_map,
+            redirect_stdout_to_stderr: false,
+        };
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let timed_out = through_service_stream(
+            &mut client,
+            &request,
+            Duration::from_millis(40),
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(
+            timed_out,
+            ServiceOutcome::Bypass("build service did not respond in time".to_string())
+        );
+
+        // Once ACK arrives, timeout is cleared so longer queue/build waits succeed.
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        let server_thread = thread::spawn(move || {
+            let mut head = [0u8; 5];
+            server.read_exact(&mut head).unwrap();
+            let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
+            let mut req = vec![0u8; len];
+            server.read_exact(&mut req).unwrap();
+            write_frame(&mut server, FRAME_ACK, b"1").unwrap();
+            thread::sleep(Duration::from_millis(80));
+            write_frame(&mut server, FRAME_EXIT, b"0").unwrap();
+        });
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let acked = through_service_stream(
+            &mut client,
+            &request,
+            Duration::from_millis(40),
+            &mut out,
+            &mut err,
+        );
+        server_thread.join().unwrap();
+        assert_eq!(acked, ServiceOutcome::Exited(0));
+    }
+
+    #[test]
     fn rejects_oversized_response_frame_without_allocating() {
         let mut raw = Vec::new();
+        raw.push(FRAME_ACK);
+        raw.extend_from_slice(&1u32.to_le_bytes());
+        raw.push(b'1');
         raw.push(FRAME_STDOUT);
         raw.extend_from_slice(&((MAX_RESPONSE_FRAME_BYTES as u32) + 1).to_le_bytes());
 
         let mut cursor = Cursor::new(raw);
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false);
+        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false, || {});
         assert_eq!(outcome, ServiceOutcome::Exited(75));
         assert!(String::from_utf8_lossy(&err).contains("oversized frame"));
     }
@@ -915,7 +1326,7 @@ mod tests {
         let mut cursor = Cursor::new(raw);
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false);
+        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false, || {});
         assert_eq!(outcome, ServiceOutcome::Bypass("build queue is off".to_string()));
     }
 

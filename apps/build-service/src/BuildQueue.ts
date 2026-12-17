@@ -9,7 +9,12 @@ import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
-import { extractRequester, formatBuildCommand, prepareBuildEnv } from "./BuildEnv.ts";
+import {
+  extractRequester,
+  findProjectRoot,
+  formatBuildCommand,
+  prepareBuildEnv,
+} from "./BuildEnv.ts";
 import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
@@ -27,24 +32,31 @@ import {
 export const DEFAULT_MAX_CONCURRENT = 1;
 export const DEFAULT_REJOIN_TIMEOUT_MS = 600_000;
 
+// Bounded below SocketServer's 4 MiB caller buffer so a full replay + framing never disconnects a rejoining caller.
+const MAX_REPLAY_BUFFER_BYTES = 2 * 1024 * 1024;
+const ALONE_WAITING_REASON = "waiting for caller to rejoin";
+
 export interface BuildQueueConfig {
   readonly maxConcurrent?: number | undefined;
   readonly rejoinTimeoutMs?: number | undefined;
-  readonly mode?: QueueMode | undefined;
   readonly maxInMemoryHistory?: number | undefined;
 }
 
 export interface BuildCaller {
   readonly id: string;
+  readonly sendAck: (buildId: number) => void;
   readonly sendOutput: (stream: "o" | "e", data: Uint8Array) => void;
   readonly sendExit: (exitCode: number) => void;
-  readonly sendBypass: (reason: string) => void;
 }
 
 export type SubmitOutcome =
-  | { readonly _tag: "bypass" }
   | { readonly _tag: "queued"; readonly buildId: number }
   | { readonly _tag: "joined"; readonly buildId: number };
+
+interface ReplayChunk {
+  readonly stream: "o" | "e";
+  readonly data: Uint8Array;
+}
 
 interface ActiveBuild {
   readonly id: number;
@@ -52,10 +64,14 @@ interface ActiveBuild {
   readonly tool: BuildTool;
   readonly real: string;
   readonly cwd: string;
+  readonly projectRoot: string;
   readonly args: ReadonlyArray<string>;
   readonly command: string;
   readonly askedAt: number;
   readonly log: BuildLogStore.BuildLogWriter;
+  readonly replayBuffer: Array<ReplayChunk>;
+  replayBufferBytes: number;
+  replayTruncated: boolean;
   state: BuildState;
   why: string;
   startedAt: number | undefined;
@@ -75,7 +91,6 @@ export class BuildQueue extends Context.Service<
       caller: BuildCaller,
     ) => Effect.Effect<SubmitOutcome, BuildLogStore.BuildLogOpenError>;
     readonly detachCaller: (buildId: number, caller: BuildCaller) => Effect.Effect<void>;
-    readonly stopBuild: (buildId: number, reason: string) => Effect.Effect<void>;
     readonly stopAll: (reason: string) => Effect.Effect<void>;
     readonly snapshot: Effect.Effect<BuildServiceSnapshot>;
   }
@@ -102,7 +117,6 @@ const toBuildRecord = (build: ActiveBuild): BuildRecord => ({
   ...(build.startedAt !== undefined ? { startedAt: build.startedAt } : {}),
   ...(build.endedAt !== undefined ? { endedAt: build.endedAt } : {}),
   ...(build.exitCode !== undefined ? { exitCode: build.exitCode } : {}),
-  alone: (build.state === "waiting" || build.state === "building") && build.callers.size === 0,
   logPath: build.log.path,
 });
 
@@ -119,9 +133,29 @@ const historyEntryToBuildRecord = (entry: BuildHistoryEntry): BuildRecord => ({
   ...(entry.startedAt !== undefined ? { startedAt: entry.startedAt } : {}),
   endedAt: entry.endedAt,
   exitCode: entry.exitCode,
-  alone: false,
   logPath: entry.logPath,
 });
+
+const appendReplayChunk = (build: ActiveBuild, stream: "o" | "e", piece: Uint8Array) => {
+  const copy = new Uint8Array(piece);
+  if (copy.length >= MAX_REPLAY_BUFFER_BYTES) {
+    build.replayBuffer.length = 0;
+    build.replayBuffer.push({
+      stream,
+      data: copy.subarray(copy.length - MAX_REPLAY_BUFFER_BYTES),
+    });
+    build.replayBufferBytes = MAX_REPLAY_BUFFER_BYTES;
+    build.replayTruncated = true;
+    return;
+  }
+  build.replayBuffer.push({ stream, data: copy });
+  build.replayBufferBytes += copy.length;
+  while (build.replayBufferBytes > MAX_REPLAY_BUFFER_BYTES && build.replayBuffer.length > 0) {
+    const dropped = build.replayBuffer.shift()!;
+    build.replayBufferBytes -= dropped.data.length;
+    build.replayTruncated = true;
+  }
+};
 
 export const layer = (config: BuildQueueConfig = {}) =>
   Layer.effect(
@@ -136,7 +170,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
       const maxConcurrent = Math.max(1, config.maxConcurrent ?? DEFAULT_MAX_CONCURRENT);
       const rejoinTimeoutMs = Math.max(1, config.rejoinTimeoutMs ?? DEFAULT_REJOIN_TIMEOUT_MS);
-      const mode: QueueMode = config.mode ?? "active";
+      const mode: QueueMode = "active";
       const maxInMemoryHistory = Math.max(
         1,
         config.maxInMemoryHistory ?? BuildHistoryStore.DEFAULT_MAX_IN_MEMORY_HISTORY,
@@ -152,6 +186,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         if (data.length === 0) return;
         build.log.write(data);
         for (const piece of splitOutputChunks(data)) {
+          appendReplayChunk(build, stream, piece);
           for (const caller of build.callers) {
             caller.sendOutput(stream, piece);
           }
@@ -168,6 +203,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         caller.sendOutput("e", bytes);
       };
 
+      // Helper shared under BuildQueue operations' spans.
       const cancelAloneTimer = Effect.fnUntraced(function* (build: ActiveBuild) {
         const fiber = build.aloneFiber;
         if (fiber === undefined) return;
@@ -202,6 +238,8 @@ export const layer = (config: BuildQueueConfig = {}) =>
         build.exitCode = exitCode;
         build.why = "";
         build.pendingEnv = undefined;
+        build.replayBuffer.length = 0;
+        build.replayBufferBytes = 0;
         const finalState: "passed" | "failed" | "stopped" =
           forcedState ?? (exitCode === 0 ? "passed" : "failed");
         build.state = finalState;
@@ -311,11 +349,17 @@ export const layer = (config: BuildQueueConfig = {}) =>
         for (const build of waiting) {
           if (build.state !== "waiting") continue;
 
+          // An abandoned waiting build keeps its queue slot for rejoin but lets active callers pass ahead.
+          if (build.callers.size === 0) {
+            build.why = ALONE_WAITING_REASON;
+            continue;
+          }
+
           const running = activeBuilds.filter((b) => b.state === "building");
-          const sameFolder = running.find((other) => other.cwd === build.cwd);
+          const sameProject = running.find((other) => other.projectRoot === build.projectRoot);
           let why = "";
-          if (sameFolder !== undefined) {
-            why = `build ${sameFolder.id} is still running in this folder`;
+          if (sameProject !== undefined) {
+            why = `build ${sameProject.id} is still running in this project`;
           } else if (blockedByConcurrency) {
             why = "an older build goes first";
           } else if (running.length >= maxConcurrent) {
@@ -327,7 +371,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
             continue;
           }
 
-          if (sameFolder === undefined) {
+          if (sameProject === undefined) {
             blockedByConcurrency = true;
           }
           if (build.why !== why) {
@@ -342,30 +386,26 @@ export const layer = (config: BuildQueueConfig = {}) =>
       const stopBuildLocked = Effect.fn("BuildQueue.stopBuildLocked")(function* (
         build: ActiveBuild,
         reason: string,
+        options?: { readonly readmit?: boolean },
       ) {
         if (build.endedAt !== undefined) return;
         emitNotice(build, reason);
-        yield* finishBuildLocked(build, 130, "stopped");
+        yield* finishBuildLocked(build, 130, "stopped", options);
       });
 
       const submit: BuildQueue["Service"]["submit"] = Effect.fn("BuildQueue.submit")(
         function* (request, caller) {
-          if (mode === "bypass") {
-            caller.sendBypass("build queue is off");
-            return { _tag: "bypass" } satisfies SubmitOutcome;
-          }
-
           const canonicalCwd = yield* fs
             .realPath(request.cwd)
             .pipe(Effect.orElseSucceed(() => path.resolve(request.cwd)));
-          const requester = extractRequester(request.env);
-          const preparedEnv = yield* prepareBuildEnv({
+          const projectRoot = yield* findProjectRoot({
             fs,
             path,
             tool: request.tool,
             canonicalCwd,
-            rawEnv: request.env,
           });
+          const requester = extractRequester(request.env);
+          const preparedEnv = prepareBuildEnv(request.env);
 
           return yield* gate.withPermit(
             Effect.gen(function* () {
@@ -381,16 +421,35 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
               if (existing !== undefined) {
                 yield* cancelAloneTimer(existing);
-                existing.callers.add(caller);
+                caller.sendAck(existing.id);
                 if (existing.state === "waiting") {
-                  const reason = existing.why.length > 0 ? `; waiting: ${existing.why}` : "";
+                  existing.callers.add(caller);
+                  const reason =
+                    existing.why.length > 0 && existing.why !== ALONE_WAITING_REASON
+                      ? `; waiting: ${existing.why}`
+                      : "";
                   emitCallerNotice(
                     existing,
                     caller,
                     `back in the queue at your old place${reason}.`,
                   );
+                  yield* admitLocked();
                 } else {
+                  // Replay buffered output and attach synchronously so no chunk is missed or duplicated at the seam.
                   emitCallerNotice(existing, caller, `joined running build #${existing.id}.`);
+                  if (existing.replayTruncated) {
+                    caller.sendOutput(
+                      "e",
+                      Buffer.from(
+                        "[builds] earlier output truncated; showing recent output.\n",
+                        "utf8",
+                      ),
+                    );
+                  }
+                  for (const chunk of existing.replayBuffer) {
+                    caller.sendOutput(chunk.stream, chunk.data);
+                  }
+                  existing.callers.add(caller);
                 }
                 return { _tag: "joined", buildId: existing.id } satisfies SubmitOutcome;
               }
@@ -406,10 +465,14 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 tool: request.tool,
                 real: request.real,
                 cwd: canonicalCwd,
+                projectRoot,
                 args: [...request.args],
                 command: formatBuildCommand(request.tool, request.args),
                 askedAt,
                 log,
+                replayBuffer: [],
+                replayBufferBytes: 0,
+                replayTruncated: false,
                 state: "waiting",
                 why: "",
                 startedAt: undefined,
@@ -422,9 +485,10 @@ export const layer = (config: BuildQueueConfig = {}) =>
               };
 
               activeBuilds.push(build);
+              caller.sendAck(id);
               yield* admitLocked();
               return { _tag: "queued", buildId: id } satisfies SubmitOutcome;
-            }),
+            }).pipe(Effect.uninterruptible),
           );
         },
       );
@@ -446,6 +510,8 @@ export const layer = (config: BuildQueueConfig = {}) =>
               Effect.andThen(
                 gate.withPermit(
                   Effect.gen(function* () {
+                    // Clear before stopping so finishBuildLocked's cancelAloneTimer does not self-interrupt.
+                    build.aloneFiber = undefined;
                     if (
                       build.endedAt !== undefined ||
                       build.state !== "waiting" ||
@@ -454,26 +520,14 @@ export const layer = (config: BuildQueueConfig = {}) =>
                       return;
                     }
                     yield* stopBuildLocked(build, "stopped: nobody asked for it again.");
-                  }),
+                  }).pipe(Effect.uninterruptible),
                 ),
               ),
               Effect.forkIn(scope),
             );
-          }),
+          }).pipe(Effect.uninterruptible),
         );
       });
-
-      const stopBuild: BuildQueue["Service"]["stopBuild"] = Effect.fn("BuildQueue.stopBuild")(
-        function* (buildId, reason) {
-          yield* gate.withPermit(
-            Effect.gen(function* () {
-              const build = activeBuilds.find((b) => b.id === buildId);
-              if (build === undefined) return;
-              yield* stopBuildLocked(build, reason);
-            }),
-          );
-        },
-      );
 
       const stopAll: BuildQueue["Service"]["stopAll"] = Effect.fn("BuildQueue.stopAll")(
         function* (reason) {
@@ -481,9 +535,9 @@ export const layer = (config: BuildQueueConfig = {}) =>
             Effect.gen(function* () {
               const snapshotBuilds = Array.from(activeBuilds);
               for (const build of snapshotBuilds) {
-                yield* stopBuildLocked(build, reason);
+                yield* stopBuildLocked(build, reason, { readmit: false });
               }
-            }),
+            }).pipe(Effect.uninterruptible),
           );
         },
       );
@@ -502,7 +556,6 @@ export const layer = (config: BuildQueueConfig = {}) =>
       return BuildQueue.of({
         submit,
         detachCaller,
-        stopBuild,
         stopAll,
         snapshot,
       });

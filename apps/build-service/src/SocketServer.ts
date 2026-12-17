@@ -5,6 +5,7 @@ import * as NodeNet from "node:net";
 
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FiberSet from "effect/FiberSet";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
@@ -33,7 +34,7 @@ const SNAPSHOT_RESPONSE_KINDS = new Set<number>([FRAME_KIND.SNAPSHOT, FRAME_KIND
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 const MAX_CALLER_BUFFER_BYTES = 4 * 1024 * 1024;
-const DEFAULT_SHUTDOWN_DRAIN_MS = 150;
+const DEFAULT_SHUTDOWN_DRAIN_MS = 2_000;
 
 export class SocketServerListenError extends Schema.TaggedError<SocketServerListenError>()(
   "SocketServerListenError",
@@ -67,6 +68,7 @@ const decodeSnapshot = Schema.decodeUnknownEffect(BuildServiceSnapshotJson);
 interface CallerWriter {
   readonly caller: BuildQueue.BuildCaller;
   readonly isClosed: () => boolean;
+  readonly isEnding: () => boolean;
 }
 
 const makeCallerWriter = (id: string, socket: NodeNet.Socket): CallerWriter => {
@@ -141,17 +143,18 @@ const makeCallerWriter = (id: string, socket: NodeNet.Socket): CallerWriter => {
   return {
     caller: {
       id,
+      sendAck: (buildId) => {
+        enqueueFrame(FRAME_KIND.ACK, String(buildId), false);
+      },
       sendOutput: (stream, data) => {
         enqueueFrame(stream === "o" ? FRAME_KIND.STDOUT : FRAME_KIND.STDERR, data, false);
       },
       sendExit: (exitCode) => {
         enqueueFrame(FRAME_KIND.EXIT, String(exitCode), true);
       },
-      sendBypass: (reason) => {
-        enqueueFrame(FRAME_KIND.BYPASS, reason, true);
-      },
     },
     isClosed: () => closed || socket.destroyed,
+    isEnding: () => ending || socket.writableEnded,
   };
 };
 
@@ -198,21 +201,27 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
     }
   });
 
-  const activeSockets = new Set<NodeNet.Socket>();
-  let nextCallerSeq = 1;
+  const handlerFibers = yield* FiberSet.make<void, never>();
+  const runHandler = yield* FiberSet.runtime(handlerFibers)<never>();
 
-  const services = yield* Effect.context<never>();
-  const runEffectWithServices = Effect.runPromiseWith(services);
-  const runEffect = (effect: Effect.Effect<void, never, never>) => {
-    void runEffectWithServices(effect).catch(() => {});
-  };
+  const activeSockets = new Set<NodeNet.Socket>();
+  const pendingRequestSockets = new Map<NodeNet.Socket, () => void>();
+  const callerWriters = new Map<NodeNet.Socket, CallerWriter>();
+  let accepting = true;
+  let nextCallerSeq = 1;
 
   const server = yield* Effect.acquireRelease(
     Effect.callback<NodeNet.Server, SocketServerListenError>((resume) => {
       const srv = NodeNet.createServer((socket) => {
+        if (!accepting) {
+          socket.destroy();
+          return;
+        }
         activeSockets.add(socket);
         socket.once("close", () => {
           activeSockets.delete(socket);
+          pendingRequestSockets.delete(socket);
+          callerWriters.delete(socket);
         });
         socket.on("error", () => {});
 
@@ -225,13 +234,16 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
         const timeout = setTimeout(() => {
           if (handled) return;
           handled = true;
+          pendingRequestSockets.delete(socket);
           sendProtocolErrorAndClose(socket, "Request timed out before a complete frame arrived.");
         }, requestTimeoutMs);
         timeout.unref();
 
         const clearRequestTimeout = () => {
           clearTimeout(timeout);
+          pendingRequestSockets.delete(socket);
         };
+        pendingRequestSockets.set(socket, clearRequestTimeout);
 
         socket.once("end", () => {
           if (handled) return;
@@ -243,6 +255,12 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
 
         socket.on("data", (chunk: Buffer) => {
           if (handled) return;
+          if (!accepting) {
+            handled = true;
+            clearRequestTimeout();
+            sendProtocolErrorAndClose(socket, "Build service is closing.");
+            return;
+          }
           const result = reader.push(chunk);
           if (result._tag === "incomplete") return;
           handled = true;
@@ -254,7 +272,7 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
           }
 
           if (result.frame.kind === FRAME_KIND.SNAPSHOT_REQUEST) {
-            runEffect(
+            runHandler(
               queue.snapshot.pipe(
                 Effect.flatMap(encodeSnapshot),
                 Effect.tap((json) =>
@@ -277,18 +295,20 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
           const rawText = Buffer.from(result.frame.payload).toString("utf8");
           const callerId = `caller-${nextCallerSeq++}`;
           const writer = makeCallerWriter(callerId, socket);
+          callerWriters.set(socket, writer);
 
-          runEffect(
+          runHandler(
             decodeRunRequest(rawText).pipe(
               Effect.flatMap((request) => queue.submit(request, writer.caller)),
               Effect.flatMap((outcome) => {
-                if (outcome._tag === "bypass") return Effect.void;
                 if (writer.isClosed()) {
                   return queue.detachCaller(outcome.buildId, writer.caller);
                 }
                 return Effect.sync(() => {
                   socket.once("close", () => {
-                    runEffect(queue.detachCaller(outcome.buildId, writer.caller));
+                    if (accepting) {
+                      runHandler(queue.detachCaller(outcome.buildId, writer.caller));
+                    }
                   });
                 });
               }),
@@ -339,23 +359,58 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
     }),
     (srv) =>
       Effect.gen(function* () {
-        yield* queue.stopAll("stopped: the build service is closing.");
-        const closeServer = Effect.callback<void>((resume) => {
-          srv.close(() => {
-            resume(Effect.void);
-          });
+        accepting = false;
+        let resolveServerClosed!: () => void;
+        const serverClosed = new Promise<void>((resolve) => {
+          resolveServerClosed = resolve;
         });
-        yield* Effect.timeoutOption(closeServer, Duration.millis(DEFAULT_SHUTDOWN_DRAIN_MS));
+
+        // Stop accepting first so no new submit can start while stopping builds.
         yield* Effect.sync(() => {
-          for (const socket of activeSockets) {
-            socket.destroy();
-          }
-          activeSockets.clear();
+          srv.close(() => {
+            resolveServerClosed();
+          });
           try {
             NodeFS.unlinkSync(paths.socketPath);
           } catch {
             // Socket file may already be removed.
           }
+          for (const [socket, clearTimer] of pendingRequestSockets) {
+            clearTimer();
+            sendProtocolErrorAndClose(socket, "Build service is closing.");
+          }
+          pendingRequestSockets.clear();
+        });
+
+        // Interrupt and drain in-flight request handlers before stopping builds.
+        yield* FiberSet.clear(handlerFibers);
+
+        yield* queue.stopAll("stopped: the build service is closing.");
+
+        // End any remaining non-build sockets so callers with exit 130 can flush and close cleanly.
+        yield* Effect.sync(() => {
+          for (const socket of activeSockets) {
+            const writer = callerWriters.get(socket);
+            if (writer !== undefined && writer.isEnding()) {
+              continue;
+            }
+            if (!socket.destroyed && !socket.writableEnded) {
+              sendProtocolErrorAndClose(socket, "Build service is closing.");
+            }
+          }
+        });
+
+        yield* Effect.timeoutOption(
+          Effect.promise(() => serverClosed),
+          Duration.millis(DEFAULT_SHUTDOWN_DRAIN_MS),
+        );
+
+        yield* Effect.sync(() => {
+          for (const socket of activeSockets) {
+            socket.destroy();
+          }
+          activeSockets.clear();
+          callerWriters.clear();
         });
       }),
   );

@@ -50,7 +50,7 @@ const isSqliteBusy = (cause: unknown): boolean =>
   (("errcode" in cause && cause.errcode === 5) ||
     ("code" in cause && cause.code === "SQLITE_BUSY"));
 
-export const ensurePrivateDirectory = Effect.fn("ServiceLock.ensurePrivateDirectory")(function* (
+const ensurePrivateDirectory = Effect.fn("ServiceLock.ensurePrivateDirectory")(function* (
   directory: string,
 ) {
   return yield* Effect.try({
