@@ -10,8 +10,12 @@ import { dispatchPreviewAction, type PreviewAction } from "../components/preview
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
 import { startInProject } from "../moorage/products/firstStart";
-import { foldersInScope, readProjectScope } from "../moorage/products/scope";
-import { narrowSidebarScope, WHOLE_SIDEBAR } from "../moorage/products/sidebarScope";
+import { contextInScope, foldersInScope, readProjectScope } from "../moorage/products/scope";
+import {
+  narrowSidebarScope,
+  WHOLE_SIDEBAR,
+  withMembersInScope,
+} from "../moorage/products/sidebarScope";
 import {
   resolveScopedNewThreadProjectRef,
   shouldCreateNewThreadInCurrentProject,
@@ -129,8 +133,12 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
 
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
+    const moorageScope = readProjectScope();
+    const context = readThreadContext();
+    const viewed = context.activeThread ?? context.activeDraftThread;
+    if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread)) return;
     // With no current or open project, such as when every project is archived, pick one.
-    void startNewThreadFromContext(readThreadContext()).then((started) => {
+    void startNewThreadFromContext(contextInScope(moorageScope, context)).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
     });
   };
@@ -183,7 +191,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
                     projectGroups: pickable.filter((group) => scopeKeys.includes(group.projectKey)),
                   },
                   pickable,
-                ).projectGroups,
+                ).projectGroups.map((group) => withMembersInScope(moorageScope, group)),
           viewed: activeThread ?? activeDraftThread,
         });
         if (scopedProjectRef) {

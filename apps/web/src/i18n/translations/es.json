@@ -23866,6 +23866,20 @@
       }
     ]
   ],
+  "729db3574767cd90": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Su hilo archivado o más antiguo también se queda, en All en lugar de en este proyecto.",
+        "other": [
+          "Sus ",
+          ["count"],
+          " hilos archivados o más antiguos también se quedan, en All en lugar de en este proyecto."
+        ]
+      }
+    ]
+  ],
   "b1780cbd16cb95d8": [
     [
       "count",

@@ -23707,6 +23707,20 @@
       }
     ]
   ],
+  "729db3574767cd90": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Dess arkiverade eller äldre tråd stannar också, under All i stället för det här projektet.",
+        "other": [
+          "Dess ",
+          ["count"],
+          " arkiverade eller äldre trådar stannar också, under All i stället för det här projektet."
+        ]
+      }
+    ]
+  ],
   "b1780cbd16cb95d8": [
     [
       "count",

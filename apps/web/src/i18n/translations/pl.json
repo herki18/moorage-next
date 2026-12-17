@@ -25570,6 +25570,30 @@
       }
     ]
   ],
+  "729db3574767cd90": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Jej zarchiwizowany lub starszy wątek też zostaje, w All zamiast w tym projekcie.",
+        "few": [
+          "Jej ",
+          ["count"],
+          " zarchiwizowane lub starsze wątki też zostają, w All zamiast w tym projekcie."
+        ],
+        "many": [
+          "Jej ",
+          ["count"],
+          " zarchiwizowanych lub starszych wątków też zostaje, w All zamiast w tym projekcie."
+        ],
+        "other": [
+          "Jej ",
+          ["count"],
+          " zarchiwizowanego lub starszego wątku też zostaje, w All zamiast w tym projekcie."
+        ]
+      }
+    ]
+  ],
   "b1780cbd16cb95d8": [
     [
       "count",

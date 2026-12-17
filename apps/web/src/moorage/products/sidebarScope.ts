@@ -1,5 +1,5 @@
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
-import { inScope, type ProjectScope } from "./scope";
+import { checkoutOn, inScope, type ProjectScope } from "./scope";
 
 interface SidebarScope {
   readonly projectScopeKeys: string[];
@@ -26,18 +26,39 @@ export function groupsInScope(
 
 /**
  * The group with only the checkouts in scope, so a new thread never starts in another Project's
- * folder or a forgotten one. Only for starting threads: pinning and settings act on the whole group.
+ * folder or a forgotten one. A group shown by a checkout out of scope is shown by the Project's
+ * default among the rest. Only for starting threads: pinning and settings act on the whole group.
  */
 export function withMembersInScope(
   scope: ProjectScope | null,
   group: SidebarProjectSnapshot,
 ): SidebarProjectSnapshot {
   if (scope === null) return group;
+  const same = (
+    a: { environmentId: string; id: string },
+    b: { environmentId: string; id: string },
+  ) => a.environmentId === b.environmentId && a.id === b.id;
+  const memberProjects = group.memberProjects.filter((member) =>
+    inScope(scope, { environmentId: member.environmentId, projectId: member.id }),
+  );
+  const shown = memberProjects.some((member) => same(member, group));
+  const kept = shown
+    ? undefined
+    : checkoutOn(
+        group.environmentId,
+        scope.checkouts.filter((checkout) =>
+          memberProjects.some((member) => same(member, checkout)),
+        ),
+        scope.projects,
+      );
+  const standIn = shown
+    ? undefined
+    : (memberProjects.find((member) => kept !== undefined && same(member, kept)) ??
+      memberProjects[0]);
   return {
     ...group,
-    memberProjects: group.memberProjects.filter((member) =>
-      inScope(scope, { environmentId: member.environmentId, projectId: member.id }),
-    ),
+    ...standIn,
+    memberProjects,
     memberProjectRefs: group.memberProjectRefs.filter((ref) => inScope(scope, ref)),
   };
 }

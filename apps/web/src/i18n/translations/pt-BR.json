@@ -23875,6 +23875,20 @@
       }
     ]
   ],
+  "729db3574767cd90": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sua conversa arquivada ou mais antiga também fica, em All em vez deste projeto.",
+        "other": [
+          "Suas ",
+          ["count"],
+          " conversas arquivadas ou mais antigas também ficam, em All em vez deste projeto."
+        ]
+      }
+    ]
+  ],
   "b1780cbd16cb95d8": [
     [
       "count",
