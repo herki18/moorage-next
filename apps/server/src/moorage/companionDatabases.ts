@@ -92,3 +92,9 @@ export async function discardCompanionDatabases(backupDir: string): Promise<void
     await NodeFSP.rm(path, { recursive: true, force: true }).catch(() => undefined);
   }
 }
+
+/** Kept with T3 Code's backup after an undone update, so its cleanup of `.retained` removes both. */
+export async function retainCompanionDatabases(backupDir: string): Promise<void> {
+  const saved = companionsDir(backupDir);
+  await NodeFSP.rename(saved, `${saved}.retained`).catch(() => undefined);
+}

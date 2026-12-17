@@ -12,6 +12,7 @@
     "./state/moorage-products": "./src/state/moorageProducts.ts",
     "./state/moorage-work": "./src/state/moorageWork.ts",
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",
+    "./list-format": "./src/listFormat.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
     "./navigation-entries": {
