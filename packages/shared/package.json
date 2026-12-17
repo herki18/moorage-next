@@ -506,6 +506,10 @@
       "types": "./src/usageLimits.ts",
       "import": "./src/usageLimits.ts"
     },
+    "./moorageAccountUsage": {
+      "types": "./src/moorageAccountUsage.ts",
+      "import": "./src/moorageAccountUsage.ts"
+    },
     "./desktopAppControl": {
       "types": "./src/desktopAppControl.ts",
       "import": "./src/desktopAppControl.ts"
