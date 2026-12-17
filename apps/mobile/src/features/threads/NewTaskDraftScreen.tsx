@@ -588,11 +588,12 @@ export function NewTaskDraftScreen(props: {
     },
     m,
   );
+  const freshFolders = freshFoldersOn(selectedEnvironmentServerConfig, selectedProject);
   const workspaceLabel = resolveNewTaskWorkspaceLabel(
     {
       workspaceMode: flow.workspaceMode,
       worktreePath: flow.selectedWorktreePath,
-      freshFolders: freshFoldersOn(selectedEnvironmentServerConfig, selectedProject),
+      freshFolders,
     },
     m,
   );
@@ -940,9 +941,11 @@ export function NewTaskDraftScreen(props: {
     <View className="flex-row flex-wrap items-center gap-x-1 px-2">
       <ComposerInlineControl
         accessibilityHint={
-          flow.workspaceMode === "local"
-            ? gt`Switches to a new worktree`
-            : gt`Switches to the current checkout`
+          flow.workspaceMode !== "local"
+            ? gt`Switches to the current checkout`
+            : freshFolders
+              ? gt`Switches to a fresh folder`
+              : gt`Switches to a new worktree`
         }
         accessibilityLabel={workspaceLabel}
         disabled={isComposerInteractionLocked || !(flow.isGitRepo || flow.tracksGitRepositories)}

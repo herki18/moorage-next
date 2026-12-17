@@ -12423,6 +12423,7 @@
   "55c1f1fbda09abfe": ["Project: ", ["project"]],
   "38b8880647a409b9": "Switches to a new worktree",
   "7c5f3c52380bc996": "Switches to the current checkout",
+  "5f5d744be7b96e5d": "Switches to a fresh folder",
   "53d01f19a9e8e793": "Chooses the repositories the new worktree holds",
   "720e66619feea1db": ["Repositories in the new worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Base branch: ", ["branch"]],

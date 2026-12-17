@@ -13648,6 +13648,7 @@
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
   "38b8880647a409b9": "Przełącza na nowy worktree",
   "7c5f3c52380bc996": "Przełącza na bieżący checkout",
+  "5f5d744be7b96e5d": "Przełącza na świeży folder",
   "53d01f19a9e8e793": "Wybiera repozytoria zawarte w nowym worktree",
   "720e66619feea1db": ["Repozytoria w nowym worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Gałąź bazowa: ", ["branch"]],

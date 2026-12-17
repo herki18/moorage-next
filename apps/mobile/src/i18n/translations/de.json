@@ -12668,6 +12668,7 @@
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
   "38b8880647a409b9": "Wechselt zu einem neuen Worktree",
   "7c5f3c52380bc996": "Wechselt zum aktuellen Checkout",
+  "5f5d744be7b96e5d": "Wechselt zu einem frischen Ordner",
   "53d01f19a9e8e793": "Wählt die Repositorys aus, die der neue Worktree enthält",
   "720e66619feea1db": ["Repositorys im neuen Worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Basis-Branch: ", ["branch"]],

@@ -12527,6 +12527,7 @@
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
   "38b8880647a409b9": "Byter till en ny worktree",
   "7c5f3c52380bc996": "Byter till den aktuella utcheckningen",
+  "5f5d744be7b96e5d": "Byter till en ny mapp",
   "53d01f19a9e8e793": "Väljer vilka repon den nya worktreen innehåller",
   "720e66619feea1db": ["Repon i den nya worktreen: ", ["selection"]],
   "d9c09b63603efb6d": ["Basgren: ", ["branch"]],
