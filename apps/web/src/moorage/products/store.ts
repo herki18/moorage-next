@@ -17,6 +17,7 @@ import {
   type MoorageProductsList,
   type MoorageWorkList,
   type MoorageWorkSummary,
+  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -453,8 +454,13 @@ export async function addProject(input: {
 export async function claimDefaultCheckout(
   project: string,
   checkout: MoorageDefaultCheckout,
+  replaces?: ProjectId,
 ): Promise<MoorageDefaultCheckout | null> {
-  const sent = await send(productsEnvironment.claimDefaultCheckout, { project, checkout });
+  const sent = await send(productsEnvironment.claimDefaultCheckout, {
+    project,
+    checkout,
+    ...(replaces === undefined ? {} : { replaces }),
+  });
   return "value" in sent ? sent.value : null;
 }
 
