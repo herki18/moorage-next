@@ -112,6 +112,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "scheduled-tasks";
     case "HomeWidgets":
       return "home-widgets";
+    case "Builds":
+      return "builds";
     case "Projects":
     case "Project":
       return "projects";
@@ -464,6 +466,19 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`start from remote`,
           ],
           open: serverPage("worktrees"),
+        },
+        {
+          id: "builds",
+          icon: "hammer",
+          title: m(msg({ context: "sidebar link to the build queue" })`Builds`),
+          disabled: noServer,
+          terms: [
+            msg({ context: "settings search keyword" })`builds`,
+            msg({ context: "settings search keyword" })`build queue`,
+            "cargo",
+            "dotnet",
+          ],
+          open: openPage("Builds"),
         },
       ],
     },

@@ -399,6 +399,13 @@ export function CommandPalette(props: {
         run: () => openSettings(navigation, "SettingsUsage"),
       },
       {
+        key: "builds",
+        kind: "action",
+        title: gt({ context: "command, opens builds queue" })`Builds`,
+        searchTerms: ["build", "queue", "cargo", "dotnet"],
+        run: () => openSettings(navigation, "SettingsBuilds"),
+      },
+      {
         key: "archive",
         kind: "action",
         title: gt`Archived threads`,

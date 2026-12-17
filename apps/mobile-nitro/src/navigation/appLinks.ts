@@ -145,6 +145,7 @@ const SETTINGS_PAGES: Readonly<Record<string, SettingsLinkScreen>> = {
   maintenance: { name: "ServerSettings", page: "maintenance" },
   "scheduled-tasks": { name: "ScheduledTasks" },
   "home-widgets": { name: "HomeWidgets" },
+  builds: { name: "Builds" },
   project: { name: "Projects" },
   about: { name: "About" },
   "client-storage": { name: "ClientStorage" },

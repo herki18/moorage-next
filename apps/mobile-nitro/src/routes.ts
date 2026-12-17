@@ -349,6 +349,7 @@ export type SettingsRoutes = {
   };
   ScheduledTasks: undefined;
   HomeWidgets: undefined;
+  Builds: undefined;
   ScheduledTask: { readonly environmentId: EnvironmentId; readonly taskId: string | null };
   ScheduledTaskBranch: undefined;
   ScheduledTaskThread: undefined;
