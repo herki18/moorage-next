@@ -1622,7 +1622,8 @@ function OpenCommandPaletteDialog(props: {
     const activeProjectTitle =
       (startsInProject(moorageScope) ? moorageScope.name : null) ??
       newThreadPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
-      currentProject?.title ??
+      // Under a Project the viewed thread's project may be another or forgotten, so it names nothing.
+      (moorageScope === null ? currentProject?.title : undefined) ??
       null;
 
     if (activeProjectTitle) {

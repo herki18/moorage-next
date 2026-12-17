@@ -1,5 +1,7 @@
+import { isPickableProjectMember } from "@t3tools/client-runtime/state/project-grouping";
+
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
-import { checkoutOn, inScope, type ProjectScope } from "./scope";
+import { defaultCheckout, inScope, type ProjectScope } from "./scope";
 
 interface SidebarScope {
   readonly projectScopeKeys: string[];
@@ -42,19 +44,18 @@ export function withMembersInScope(
     inScope(scope, { environmentId: member.environmentId, projectId: member.id }),
   );
   const shown = memberProjects.some((member) => same(member, group));
+  // An archived checkout never stands in, and the default may be on another computer.
+  const candidates = memberProjects.filter(isPickableProjectMember);
   const kept = shown
     ? undefined
-    : checkoutOn(
+    : defaultCheckout(
+        scope.checkouts.filter((checkout) => candidates.some((member) => same(member, checkout))),
         group.environmentId,
-        scope.checkouts.filter((checkout) =>
-          memberProjects.some((member) => same(member, checkout)),
-        ),
         scope.projects,
       );
   const standIn = shown
     ? undefined
-    : (memberProjects.find((member) => kept !== undefined && same(member, kept)) ??
-      memberProjects[0]);
+    : (candidates.find((member) => kept !== undefined && same(member, kept)) ?? candidates[0]);
   return {
     ...group,
     ...standIn,
