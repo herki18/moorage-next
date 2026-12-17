@@ -30,7 +30,7 @@ export const resolveGitWorktreePath = Effect.fn("devHome.resolveGitWorktreePath"
 });
 
 /** The root of the git checkout `cwd` is in: a linked worktree or a main checkout. */
-export const resolveGitCheckoutPath = Effect.fn("devHome.resolveGitCheckoutPath")(function* (
+const resolveGitCheckoutPath = Effect.fn("devHome.resolveGitCheckoutPath")(function* (
   cwd: string,
 ): Effect.fn.Return<string | undefined, never, FileSystem.FileSystem | Path.Path> {
   return yield* findCheckout(cwd, true);
