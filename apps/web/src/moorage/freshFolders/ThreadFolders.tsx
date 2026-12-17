@@ -83,6 +83,8 @@ function FolderRow({
         title: gt`The folder was not deleted`,
         description: gt`Could not check which threads use this folder. Try again.`,
       });
+      // It is gone or no longer a fresh folder: show the list as it is now.
+      if (inspection !== null) onDeleted();
       return;
     }
     const working = inspection.threads.find((user) => user.working);

@@ -108,9 +108,20 @@ const make = Effect.gen(function* () {
   const isCopy = (folder: string) =>
     isFreshFolderCopy(path, folder).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
 
-  const run = (operation: string, cwd: string, args: ReadonlyArray<string>) =>
+  // Git's default timeout, unless a copy needs longer: only a clone or copied refs pass null.
+  const run = (
+    operation: string,
+    cwd: string,
+    args: ReadonlyArray<string>,
+    timeoutMs?: number | null,
+  ) =>
     git
-      .execute({ operation: `FreshFolders.${operation}`, cwd, args, timeoutMs: null })
+      .execute({
+        operation: `FreshFolders.${operation}`,
+        cwd,
+        args,
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      })
       .pipe(Effect.map((result) => result.stdout.trim()));
   const tryRun = (operation: string, cwd: string, args: ReadonlyArray<string>) =>
     run(operation, cwd, args).pipe(
@@ -242,17 +253,22 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           // Objects are hard-linked from the shared copy, so a copy takes a fraction of a second.
           yield* restore(
-            run("makeCopy.clone", parent, [
-              "clone",
-              "--local",
-              "--no-checkout",
-              "--quiet",
-              "--origin",
-              "moorage-shared",
-              "--",
-              input.sharedCopy,
-              input.path,
-            ]),
+            run(
+              "makeCopy.clone",
+              parent,
+              [
+                "clone",
+                "--local",
+                "--no-checkout",
+                "--quiet",
+                "--origin",
+                "moorage-shared",
+                "--",
+                input.sharedCopy,
+                input.path,
+              ],
+              null,
+            ),
           );
           // Unmarked, the copy would pass for a worktree and hide its unpushed commits.
           yield* fileSystem
@@ -309,14 +325,19 @@ const make = Effect.gen(function* () {
         }
         yield* run("makeCopy.addRemote", input.path, ["remote", "add", "--", copyName, url]);
         // The shared copy has just fetched, so its remote branches are the remote's, without a fetch.
-        yield* run("makeCopy.copyRemoteBranches", input.path, [
-          "fetch",
-          "--quiet",
-          "--no-tags",
-          "--",
-          input.sharedCopy,
-          `+refs/remotes/${sharedName}/*:refs/remotes/${copyName}/*`,
-        ]);
+        yield* run(
+          "makeCopy.copyRemoteBranches",
+          input.path,
+          [
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--",
+            input.sharedCopy,
+            `+refs/remotes/${sharedName}/*:refs/remotes/${copyName}/*`,
+          ],
+          null,
+        );
         yield* run("makeCopy.dropRemoteHead", input.path, [
           "update-ref",
           "-d",

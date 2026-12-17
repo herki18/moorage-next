@@ -845,16 +845,20 @@ const make = Effect.gen(function* () {
         // A plain project folder has no branch of its own to fetch or start from.
         const projectIsRepository = taskPlan === null || taskPlan.projectIsRepository;
         // Moorage Next: a folder of its own, from the latest base branch (moorage/freshFolders).
+        // Recorded in the same uninterruptible step, so a cancel still releases the reserved folder.
         const fresh =
           freshFolders !== null && taskPlan === null && branch !== null
-            ? yield* freshFolders.plan({
-                projectId: project.id,
-                projectRoot: project.workspaceRoot,
-                message: initialMessage?.text,
-                branch,
-              })
+            ? yield* Effect.uninterruptible(
+                freshFolders
+                  .plan({
+                    projectId: project.id,
+                    projectRoot: project.workspaceRoot,
+                    message: initialMessage?.text,
+                    branch,
+                  })
+                  .pipe(Effect.tap((planned) => Effect.sync(() => (plannedFreshFolder = planned)))),
+              )
             : null;
-        plannedFreshFolder = fresh;
         if (fresh !== null)
           yield* setupTracker.update(threadId, (snapshot) => ({
             ...snapshot,
