@@ -178,6 +178,8 @@ import {
 } from "./composerLocalCommands.ts";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
+import { UsageBar } from "../../moorage/accountUsage.tsx";
+import { useSelectedAccountUsageMark } from "../../moorage/useAccountUsage.ts";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 import {
@@ -474,12 +476,18 @@ function ComposerNotice(props: {
 }
 
 /** The model the next message runs on; opens the picker. Spelled out only on a multi-line draft. */
-function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compact: boolean }) {
+function ModelChip(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly compact: boolean;
+  readonly onLongPress: (() => void) | undefined;
+}) {
   const theme = useTheme();
   const summary = useModelSummary(props.threadRef);
+  const usage = useSelectedAccountUsageMark(props.threadRef);
   return (
     <Pressable
       onPress={() => openModelPicker(props.threadRef)}
+      onLongPress={props.onLongPress}
       layout={{
         flexDirection: "row",
         alignItems: "center",
@@ -492,7 +500,12 @@ function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compac
         minWidth: 0,
       }}
     >
-      {summary.driver === null ? null : <ProviderIcon driver={summary.driver} size={16} />}
+      {summary.driver === null ? null : (
+        <View layout={{ width: 16, height: 22, justifyContent: "center" }}>
+          <ProviderIcon driver={summary.driver} size={16} />
+          <UsageBar mark={usage} driver={summary.driver} inset={0} bottom={0} />
+        </View>
+      )}
       {props.compact ? null : (
         <Text
           fontSize={13}
@@ -1469,7 +1482,11 @@ export const Composer = memo(function Composer(props: {
     <>
       {compactControl}
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
-      <ModelChip threadRef={props.threadRef} compact={!expanded} />
+      <ModelChip
+        threadRef={props.threadRef}
+        compact={!expanded}
+        onLongPress={local.offersUsageLimits ? () => setUsageOpenedAt(Date.now()) : undefined}
+      />
       {expanded ? <View layout={{ flex: 1 }} /> : null}
       {dictation.isAvailable || dictating ? (
         <RoundButton

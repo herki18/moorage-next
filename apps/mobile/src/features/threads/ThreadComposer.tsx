@@ -106,6 +106,8 @@ import { fileRoutePathSegments } from "../files/filePath";
 import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { ComposerModelControl } from "../../components/ComposerModelControl";
+import { useNowMinuteMs } from "../../lib/clock";
+import { accountUsageFromConfig } from "../../moorage/modelPicker/AccountUsage";
 import {
   composerStripAttachments,
   type DraftComposerFileAttachment,
@@ -787,6 +789,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const openSettings = () => {
     settingsSheetPresentation.open();
   };
+  const usageNow = useNowMinuteMs();
 
   useFocusEffect(() => {
     if (!settingsRoutePresentedRef.current) {
@@ -868,6 +871,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded}
         onPress={openSettings}
+        usage={accountUsageFromConfig(
+          props.serverConfig,
+          currentModelSelection.instanceId,
+          currentModelSelection.model,
+          usageNow,
+        )}
+        onLongPress={usageLimitsOffered ? openUsageLimits : undefined}
       />
     </View>
   );

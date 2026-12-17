@@ -130,7 +130,7 @@ export function ComposerUsageLimits(props: {
   );
 }
 
-function AccountLimits(props: {
+export function AccountLimits(props: {
   readonly account: Account;
   readonly environmentId: EnvironmentId;
   readonly now: number;
