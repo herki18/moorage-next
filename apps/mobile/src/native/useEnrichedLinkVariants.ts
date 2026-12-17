@@ -26,6 +26,7 @@ import {
   enrichedModelReference,
   enrichedSkillReference,
   enrichedThreadLinkPresentation,
+  enrichedWorkReference,
 } from "../lib/enrichedLinkPresentation";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 
@@ -68,10 +69,20 @@ export function withChipIcon(
 
 function presentation(
   url: string,
-  props: Pick<SelectableMarkdownTextProps, "linkCustomization" | "skills" | "models" | "textStyle">,
+  props: Pick<
+    SelectableMarkdownTextProps,
+    "linkCustomization" | "skills" | "models" | "workItems" | "textStyle"
+  >,
 ): MarkdownLinkCustomization | undefined {
   const custom = props.linkCustomization?.(url);
   if (custom) return custom;
+  const workItem = enrichedWorkReference(url, props.workItems);
+  if (workItem)
+    return {
+      label: workItem.label,
+      icon: CONTEXT_CHIP_ICON_SOURCES[workItem.icon],
+      chip: { accent: workItem.color, tintsIcon: true },
+    };
   const citation = parseAssistantCitationHref(url);
   if (citation)
     return {
@@ -122,7 +133,7 @@ export function useEnrichedLinkVariants(
   props: SelectableMarkdownTextProps,
   fileHrefs: ReadonlySet<string>,
 ) {
-  const { linkCustomization, skills, models, textStyle, fileEmbedLabel } = props;
+  const { linkCustomization, skills, models, workItems, textStyle, fileEmbedLabel } = props;
   const theme = useUniwindTheme();
   const { fontFamilies } = useAppearancePreferences();
   const links = useMemo(() => {
@@ -136,11 +147,11 @@ export function useEnrichedLinkVariants(
             color: textStyle.fileTextColor,
             icon: markdownFileIconSource(resolveMarkdownFileIcon(label)),
           }
-        : presentation(url, { linkCustomization, skills, models, textStyle });
+        : presentation(url, { linkCustomization, skills, models, workItems, textStyle });
       if (value) byUrl.set(url, value);
     }
     return byUrl;
-  }, [urls, linkCustomization, skills, models, textStyle, fileHrefs, fileEmbedLabel]);
+  }, [urls, linkCustomization, skills, models, workItems, textStyle, fileHrefs, fileEmbedLabel]);
   const chipForegrounds = useMemo(
     () =>
       new Map(

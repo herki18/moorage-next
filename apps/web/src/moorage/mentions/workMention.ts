@@ -1,46 +1,22 @@
 import type { Element, ElementContent, Root } from "hast";
+import {
+  WORK_MENTION_BEFORE,
+  WORK_MENTION_WORDS as WORDS,
+  workMentionOf as mentionOf,
+  type WorkMention,
+} from "@t3tools/client-runtime/moorage-work-mentions";
 
-export type WorkKind = "bug" | "story" | "feature" | "epic" | "task";
+export type { WorkMention };
+export { isTitleOf, workMentionWithTitle } from "@t3tools/client-runtime/moorage-work-mentions";
 
-/** A Work Item as a message names it. A kind's word only names an item of that kind. */
-export interface WorkMention {
-  readonly kind: WorkKind | null;
-  readonly number: number;
-}
-
-// "Bug 233", "Story #12", "Task#7", "Work Item 7". A bare `#233` is left alone: it means a pull
-// request too. "Task 1.2" and "Bug 233.ts" name no item.
-const WORDS = String.raw`(Bug|Story|Feature|Epic|Task|Work Item)(?:[  ]#?|#)(\d{1,9})(?![\p{L}\p{N}_]|\.[\p{L}\p{N}])`;
-const IN_TEXT = new RegExp(String.raw`(?<![\p{L}\p{N}_#/.-])${WORDS}`, "gu");
+const IN_TEXT = new RegExp(WORK_MENTION_BEFORE + WORDS, "gu");
 const AS_LABEL = new RegExp(String.raw`^\s*${WORDS}[\s\p{P}]*$`, "u");
-const WITH_TITLE = new RegExp(String.raw`^\s*${WORDS}(.+)$`, "su");
-
-const mentionOf = (word: string, number: string): WorkMention => {
-  const kind = word.toLowerCase();
-  return { kind: kind === "work item" ? null : (kind as WorkKind), number: Number(number) };
-};
 
 /** A link's whole text, when it names an item. */
 export function workMentionInLabel(label: string): WorkMention | null {
   const [, word, number] = AS_LABEL.exec(label) ?? [];
   return word === undefined || number === undefined ? null : mentionOf(word, number);
 }
-
-const bare = (text: string) =>
-  text.replace(/\s+/g, " ").replace(/^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu, "");
-
-/** A link's text that names an item and goes on, as `Bug 233, "Its title"`. */
-export function workMentionWithTitle(
-  label: string,
-): (WorkMention & { readonly title: string }) | null {
-  const [, word, number, rest] = WITH_TITLE.exec(label) ?? [];
-  if (word === undefined || number === undefined || rest === undefined) return null;
-  return { ...mentionOf(word, number), title: bare(rest) };
-}
-
-/** Whether the words after an item's name are its own title, so the link names only it. */
-export const isTitleOf = (written: string, title: string) =>
-  written !== "" && written === bare(title);
 
 const SKIPPED = new Set(["a", "code", "pre", "kbd", "svg", "math", "script", "style"]);
 
