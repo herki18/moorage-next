@@ -386,13 +386,12 @@ const make = Effect.gen(function* () {
     function* (folder) {
       const folders = yield* root.pipe(Effect.orElseSucceed(() => null));
       const resolved = path.resolve(folder);
-      const freshFolder =
-        folders !== null &&
-        (resolved.startsWith(`${folders}${path.sep}`) || (yield* isCopy(resolved)));
+      const copy = yield* isCopy(resolved);
       return {
-        freshFolder,
+        freshFolder: copy || (folders !== null && resolved.startsWith(`${folders}${path.sep}`)),
         branch: yield* currentBranch(resolved),
-        unpushedCommits: yield* unpushedCommits(resolved),
+        // A worktree's branch stays in the shared copy when the folder goes.
+        unpushedCommits: copy ? yield* unpushedCommits(resolved) : 0,
       };
     },
   );

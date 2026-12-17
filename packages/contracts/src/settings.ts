@@ -2299,7 +2299,7 @@ export const ServerSettingsPatch = Schema.Struct({
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   automaticServerUpdates: Schema.optionalKey(Schema.Boolean),
   freshFolderPerThread: Schema.optionalKey(Schema.Boolean),
-  freshFolderMakeAs: Schema.optionalKey(FreshFolderMakeAs),
+  freshFolderMakeAs: Schema.optionalKey(Schema.NullOr(FreshFolderMakeAs)),
   freshFoldersDirectory: Schema.optionalKey(TrimmedString),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),

@@ -52,6 +52,7 @@ export type MoorageFreshFolderInspectInput = typeof MoorageFreshFolderInspectInp
 export const MoorageFreshFolderInspection = Schema.Struct({
   freshFolder: Schema.Boolean,
   branch: Schema.NullOr(Schema.String),
+  /** Commits deleting the folder loses: a full copy's on no remote. Null when Git cannot tell. */
   unpushedCommits: Schema.NullOr(NonNegativeInt),
 });
 export type MoorageFreshFolderInspection = typeof MoorageFreshFolderInspection.Type;
