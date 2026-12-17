@@ -1,0 +1,697 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Real-process integration tests spawn the Rust shim, cargo, dotnet, and raw Unix sockets.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as BuildHistoryStore from "./BuildHistoryStore.ts";
+import * as BuildIsolation from "./BuildIsolation.ts";
+import * as BuildLogStore from "./BuildLogStore.ts";
+import * as BuildQueue from "./BuildQueue.ts";
+import { FRAME_KIND, MAX_REQUEST_FRAME_BYTES, encodeFrame } from "./Protocol.ts";
+import type { RuntimePaths } from "./RuntimePaths.ts";
+import { readBuildServiceSnapshot, startSocketServer } from "./SocketServer.ts";
+
+const REPO_ROOT = NodePath.resolve(import.meta.dirname, "../../..");
+const SHIM_MANIFEST = NodePath.join(REPO_ROOT, "native", "build-shim", "Cargo.toml");
+
+const findExecutable = (name: string, fallbacks: ReadonlyArray<string>): string | undefined => {
+  const pathDirs = (process.env.PATH ?? "").split(NodePath.delimiter).filter(Boolean);
+  for (const dir of [...pathDirs, ...fallbacks]) {
+    const candidate = NodePath.join(dir, name);
+    try {
+      const stat = NodeFS.statSync(candidate);
+      if (stat.isFile() && (stat.mode & 0o111) !== 0) {
+        return candidate;
+      }
+    } catch {
+      // Not present in this directory.
+    }
+  }
+  return undefined;
+};
+
+const REAL_CARGO = findExecutable("cargo", [
+  NodePath.join(process.env.CARGO_HOME ?? NodePath.join(NodeOS.homedir(), ".cargo"), "bin"),
+]);
+const REAL_DOTNET = findExecutable("dotnet", [
+  process.env.DOTNET_ROOT ?? NodePath.join(NodeOS.homedir(), ".dotnet"),
+]);
+
+interface RunResult {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+interface RunningCommand {
+  readonly child: NodeChildProcess.ChildProcess;
+  readonly result: Promise<RunResult>;
+  readonly waitForStderr: (needle: string) => Promise<void>;
+}
+
+const spawnCommand = (
+  command: string,
+  args: ReadonlyArray<string>,
+  options: {
+    readonly cwd: string;
+    readonly env: Record<string, string>;
+  },
+): RunningCommand => {
+  const child = NodeChildProcess.spawn(command, [...args], {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  let stdout = "";
+  let stderr = "";
+  const waiters: Array<{ readonly needle: string; readonly resolve: () => void }> = [];
+
+  child.stdout.on("data", (chunk: Buffer) => {
+    stdout += chunk.toString("utf8");
+  });
+  child.stderr.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString("utf8");
+    for (let i = waiters.length - 1; i >= 0; i -= 1) {
+      if (stderr.includes(waiters[i]!.needle)) {
+        const [matched] = waiters.splice(i, 1);
+        matched!.resolve();
+      }
+    }
+  });
+
+  const result = new Promise<RunResult>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code, signal) => {
+      resolve({ code, signal, stdout, stderr });
+    });
+  });
+
+  const waitForStderr = (needle: string): Promise<void> => {
+    if (stderr.includes(needle)) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      waiters.push({ needle, resolve });
+      void result.then(() => {
+        if (stderr.includes(needle)) {
+          resolve();
+        } else {
+          reject(
+            new Error(`Command exited before stderr contained "${needle}".\nstderr:\n${stderr}`),
+          );
+        }
+      });
+    });
+  };
+
+  return { child, result, waitForStderr };
+};
+
+interface BuildGate {
+  readonly port: number;
+  readonly waitForArrival: () => Promise<void>;
+  readonly release: () => void;
+  readonly close: () => Promise<void>;
+}
+
+const makeBuildGate = (): Promise<BuildGate> =>
+  new Promise((resolve, reject) => {
+    let arrivedSocket: NodeNet.Socket | undefined;
+    let arrivalResolve: (() => void) | undefined;
+    let released = false;
+
+    const server = NodeNet.createServer((socket) => {
+      arrivedSocket = socket;
+      socket.on("error", () => {});
+      if (released) {
+        socket.end();
+      }
+      if (arrivalResolve) {
+        arrivalResolve();
+        arrivalResolve = undefined;
+      }
+    });
+
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        reject(new Error("Failed to bind gate TCP server."));
+        return;
+      }
+      resolve({
+        port: address.port,
+        waitForArrival: () =>
+          arrivedSocket
+            ? Promise.resolve()
+            : new Promise<void>((res) => {
+                arrivalResolve = res;
+              }),
+        release: () => {
+          released = true;
+          arrivedSocket?.end();
+        },
+        close: () =>
+          new Promise<void>((res) => {
+            arrivedSocket?.destroy();
+            server.close(() => res());
+          }),
+      });
+    });
+  });
+
+const writeCargoProject = (dir: string, name: string, mainRs: string, buildRs?: string) => {
+  NodeFS.mkdirSync(NodePath.join(dir, "src"), { recursive: true });
+  NodeFS.writeFileSync(
+    NodePath.join(dir, "Cargo.toml"),
+    `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n`,
+  );
+  NodeFS.writeFileSync(NodePath.join(dir, "src", "main.rs"), mainRs);
+  if (buildRs !== undefined) {
+    NodeFS.writeFileSync(NodePath.join(dir, "build.rs"), buildRs);
+  }
+};
+
+const sendRawFrameAndReadResponse = (
+  socketPath: string,
+  rawBytes: Buffer,
+): Promise<{ readonly kind: number; readonly body: string }> =>
+  new Promise((resolve, reject) => {
+    const socket = NodeNet.createConnection(socketPath);
+    const chunks: Array<Buffer> = [];
+    socket.once("error", reject);
+    socket.once("connect", () => {
+      socket.write(rawBytes);
+    });
+    socket.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    socket.once("end", () => {
+      const full = Buffer.concat(chunks);
+      if (full.length < 5) {
+        reject(new Error(`Expected framed error response, got ${full.length} bytes.`));
+        return;
+      }
+      const kind = full[0]!;
+      const len = full.readUInt32LE(1);
+      const body = full.subarray(5, 5 + len).toString("utf8");
+      resolve({ kind, body });
+    });
+  });
+
+describe("BuildService end-to-end integration", () => {
+  let suiteRoot = "";
+  let shimBinary = "";
+  let binDir = "";
+  let baseEnv: Record<string, string> = {};
+
+  beforeAll(() => {
+    if (!REAL_CARGO) {
+      throw new Error("cargo is required to run BuildService integration tests.");
+    }
+    suiteRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-build-int-"));
+    const shimTargetDir = NodePath.join(suiteRoot, "shim-target");
+
+    const buildEnv: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined) buildEnv[key] = value;
+    }
+    delete buildEnv.CARGO_TARGET_DIR;
+    delete buildEnv.CARGO_BUILD_TARGET_DIR;
+    delete buildEnv.MOORAGE_BUILD_INSIDE;
+    delete buildEnv.RUSTC_WRAPPER;
+
+    const build = NodeChildProcess.spawnSync(
+      REAL_CARGO,
+      ["build", "--locked", "--manifest-path", SHIM_MANIFEST, "--target-dir", shimTargetDir],
+      {
+        cwd: REPO_ROOT,
+        env: buildEnv,
+        encoding: "utf8",
+      },
+    );
+    if (build.status !== 0) {
+      throw new Error(`Failed to build native/build-shim:\n${build.stderr}\n${build.stdout}`);
+    }
+
+    shimBinary = NodePath.join(shimTargetDir, "debug", "t3-build-shim");
+    binDir = NodePath.join(suiteRoot, "bin");
+    NodeFS.mkdirSync(binDir, { recursive: true });
+    // Install as symlinks so every test also exercises symlink self-exec loop protection.
+    NodeFS.symlinkSync(shimBinary, NodePath.join(binDir, "cargo"));
+    NodeFS.symlinkSync(shimBinary, NodePath.join(binDir, "dotnet"));
+
+    const cargoBinDir = NodePath.dirname(REAL_CARGO);
+    const dotnetBinDir = REAL_DOTNET ? NodePath.dirname(REAL_DOTNET) : "";
+    const pathParts = [binDir, cargoBinDir, dotnetBinDir, process.env.PATH ?? ""].filter(Boolean);
+
+    baseEnv = {
+      ...buildEnv,
+      PATH: pathParts.join(NodePath.delimiter),
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+      DOTNET_NOLOGO: "1",
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1",
+    };
+    delete baseEnv.T3CODE_THREAD_ID;
+  });
+
+  afterAll(() => {
+    if (suiteRoot) {
+      NodeFS.rmSync(suiteRoot, { recursive: true, force: true });
+    }
+  });
+
+  const makeIsolatedServicePaths = (name: string): RuntimePaths => {
+    const root = NodePath.join(suiteRoot, name);
+    const stateDir = NodePath.join(root, "state");
+    const socketDir = NodePath.join(root, "run");
+    return {
+      stateDir,
+      socketDir,
+      socketPath: NodePath.join(socketDir, "service.sock"),
+      lockPath: NodePath.join(stateDir, "service.lock.sqlite"),
+      historyPath: NodePath.join(stateDir, "history.jsonl"),
+      logsDir: NodePath.join(stateDir, "logs"),
+    };
+  };
+
+  const withService = <A, E>(
+    paths: RuntimePaths,
+    config: BuildQueue.BuildQueueConfig,
+    run: (socketPath: string) => Effect.Effect<A, E, BuildQueue.BuildQueue>,
+  ) => {
+    const queueLayer = BuildQueue.layer(config).pipe(
+      Layer.provide(BuildIsolation.layerProcessGroup),
+      Layer.provide(BuildLogStore.layerFile({ logsDir: paths.logsDir })),
+      Layer.provide(BuildHistoryStore.layerFile({ historyPath: paths.historyPath })),
+      Layer.provide(NodeServices.layer),
+    );
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const running = yield* startSocketServer(paths);
+        return yield* run(running.socketPath);
+      }),
+    ).pipe(Effect.provide(queueLayer));
+  };
+
+  it.live("builds directly when no service is running (Req 4)", () =>
+    Effect.gen(function* () {
+      const proj = NodePath.join(suiteRoot, "direct-proj");
+      writeCargoProject(proj, "direct_proj", 'fn main() { println!("direct ok"); }');
+      const missingSocket = NodePath.join(suiteRoot, "missing-service.sock");
+
+      const run = yield* Effect.promise(
+        () =>
+          spawnCommand("cargo", ["build"], {
+            cwd: proj,
+            env: { ...baseEnv, MOORAGE_BUILD_SOCKET: missingSocket },
+          }).result,
+      );
+
+      expect(run.code).toBe(0);
+      expect(run.stderr).toContain("no build service is running; building directly.");
+      expect(NodeFS.existsSync(NodePath.join(proj, "target"))).toBe(true);
+    }),
+  );
+
+  it.live(
+    "queues heavy cargo builds for both agents and owner, skips small/nested commands, handles cargo run, CARGO_TARGET_DIR, and malformed frames (Reqs 1, 2, 3, 6, 7, 8)",
+    () => {
+      const paths = makeIsolatedServicePaths("core-flow");
+      return withService(paths, { maxConcurrent: 1 }, (socketPath) =>
+        Effect.gen(function* () {
+          const envFor = (extra: Record<string, string> = {}) => ({
+            ...baseEnv,
+            MOORAGE_BUILD_SOCKET: socketPath,
+            ...extra,
+          });
+
+          const projA = NodePath.join(suiteRoot, "proj-a");
+          const projB = NodePath.join(suiteRoot, "proj-b");
+          const projBad = NodePath.join(suiteRoot, "proj-bad");
+          const projNested = NodePath.join(suiteRoot, "proj-nested");
+          const innerTarget = NodePath.join(suiteRoot, "nested-inner-target");
+
+          const gate = yield* Effect.promise(() => makeBuildGate());
+          try {
+            writeCargoProject(
+              projA,
+              "proj_a",
+              'fn main() { println!("hi from a"); }',
+              `use std::io::Read;
+use std::net::TcpStream;
+fn main() {
+    println!("cargo::rerun-if-changed=build.rs");
+    if let Ok(port) = std::env::var("TEST_GATE_PORT") {
+        let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+        let mut buf = Vec::new();
+        let _ = s.read_to_end(&mut buf);
+    }
+    println!("cargo::warning=gate-a-finished");
+}`,
+            );
+            writeCargoProject(
+              projB,
+              "proj_b",
+              'fn main() { let args: Vec<String> = std::env::args().skip(1).collect(); println!("hi from b: {}", args.join(" ")); }',
+            );
+            writeCargoProject(projBad, "proj_bad", 'fn main() { let _x: u8 = "no"; }');
+            writeCargoProject(
+              projNested,
+              "proj_nested",
+              "fn main() {}",
+              `fn main() {
+    let status = std::process::Command::new("cargo")
+        .args(["build", "--manifest-path", "${NodePath.join(projB, "Cargo.toml")}", "--target-dir", "${innerTarget}"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}`,
+            );
+
+            // Req 1: Queue agent build (T3CODE_THREAD_ID) and owner build (no T3CODE_THREAD_ID -> "you").
+            const cmdA = spawnCommand("cargo", ["build"], {
+              cwd: projA,
+              env: envFor({
+                T3CODE_THREAD_ID: "thread-alpha",
+                TEST_GATE_PORT: String(gate.port),
+              }),
+            });
+            yield* Effect.promise(() => gate.waitForArrival());
+
+            const cmdB = spawnCommand("cargo", ["build"], {
+              cwd: projB,
+              env: envFor(),
+            });
+            yield* Effect.promise(() => cmdB.waitForStderr("waiting: 1 build is already running."));
+
+            // Req 2: Small commands and --help/-h skip the queue even while A holds the single slot.
+            for (const smallArgs of [
+              ["--version"],
+              ["tree"],
+              ["metadata", "--format-version", "1"],
+              ["build", "--help"],
+              ["build", "-h"],
+            ]) {
+              const small = yield* Effect.promise(
+                () => spawnCommand("cargo", smallArgs, { cwd: projB, env: envFor() }).result,
+              );
+              expect(small.code).toBe(0);
+            }
+
+            // Req 7: Malformed and oversized frames are refused without harming in-flight builds.
+            const badKind = yield* Effect.promise(() =>
+              sendRawFrameAndReadResponse(socketPath, encodeFrame(FRAME_KIND.STDOUT, "bad")),
+            );
+            expect(badKind.kind).toBe(FRAME_KIND.ERROR);
+
+            const badJson = yield* Effect.promise(() =>
+              sendRawFrameAndReadResponse(
+                socketPath,
+                encodeFrame(FRAME_KIND.RUN_REQUEST, "{not valid json"),
+              ),
+            );
+            expect(badJson.kind).toBe(FRAME_KIND.ERROR);
+
+            const oversizedHeader = Buffer.alloc(5);
+            oversizedHeader[0] = FRAME_KIND.RUN_REQUEST;
+            oversizedHeader.writeUInt32LE(MAX_REQUEST_FRAME_BYTES + 1024, 1);
+            const oversizedResp = yield* Effect.promise(() =>
+              sendRawFrameAndReadResponse(socketPath, oversizedHeader),
+            );
+            expect(oversizedResp.kind).toBe(FRAME_KIND.ERROR);
+
+            // Socket snapshot read API sees A building (thread-alpha) and B waiting ("you"), and NO small commands.
+            const midSnap = yield* readBuildServiceSnapshot(socketPath);
+            expect(midSnap.mode).toBe("active");
+            expect(midSnap.maxConcurrent).toBe(1);
+            expect(midSnap.builds).toHaveLength(2);
+            expect(midSnap.builds.map((b) => [b.requester, b.state])).toEqual([
+              ["thread-alpha", "building"],
+              ["you", "waiting"],
+            ]);
+
+            gate.release();
+            const [resA, resB] = yield* Effect.promise(() =>
+              Promise.all([cmdA.result, cmdB.result]),
+            );
+            expect(resA.code).toBe(0);
+            expect(resA.stderr).toContain("gate-a-finished");
+            expect(resB.code).toBe(0);
+            expect(resB.stderr).toContain("waiting: 1 build is already running.");
+            expect(resB.stderr).toContain("started after waiting");
+
+            // Req 1: Failing build returns real exit code 101 and real compiler error.
+            const resBad = yield* Effect.promise(
+              () => spawnCommand("cargo", ["build"], { cwd: projBad, env: envFor() }).result,
+            );
+            expect(resBad.code).toBe(101);
+            expect(resBad.stderr).toContain("E0308");
+
+            // Req 2: Nested build inside build.rs skips the queue (no deadlock at maxConcurrent=1).
+            const resNested = yield* Effect.promise(
+              () => spawnCommand("cargo", ["build"], { cwd: projNested, env: envFor() }).result,
+            );
+            expect(resNested.code).toBe(0);
+
+            // Req 3: cargo run builds through queue then runs binary in caller's own shell (preserving -- --help).
+            const resRun = yield* Effect.promise(
+              () =>
+                spawnCommand("cargo", ["run", "--", "--help"], { cwd: projB, env: envFor() })
+                  .result,
+            );
+            expect(resRun.code).toBe(0);
+            expect(resRun.stdout.trim()).toBe("hi from b: --help");
+
+            // Req 6: Outside-project CARGO_TARGET_DIR is stripped; inside-project CARGO_TARGET_DIR is kept.
+            const sharedTarget = NodePath.join(suiteRoot, "shared-everyone");
+            const customInsideTarget = NodePath.join(projB, "target-custom");
+            NodeFS.rmSync(NodePath.join(projB, "target"), { recursive: true, force: true });
+
+            const resShared = yield* Effect.promise(
+              () =>
+                spawnCommand("cargo", ["build"], {
+                  cwd: projB,
+                  env: envFor({ CARGO_TARGET_DIR: sharedTarget }),
+                }).result,
+            );
+            expect(resShared.code).toBe(0);
+            expect(NodeFS.existsSync(NodePath.join(projB, "target"))).toBe(true);
+            expect(NodeFS.existsSync(sharedTarget)).toBe(false);
+
+            const resInside = yield* Effect.promise(
+              () =>
+                spawnCommand("cargo", ["build"], {
+                  cwd: projB,
+                  env: envFor({ CARGO_TARGET_DIR: customInsideTarget }),
+                }).result,
+            );
+            expect(resInside.code).toBe(0);
+            expect(NodeFS.existsSync(customInsideTarget)).toBe(true);
+
+            // Req 8: Snapshot records requester, canonical cwd, command, times, state, exitCode.
+            const finalSnap = yield* readBuildServiceSnapshot(socketPath);
+            const runRecord = finalSnap.builds.find(
+              (b) =>
+                b.cwd === NodeFS.realpathSync(projB) &&
+                b.command === "cargo build" &&
+                b.state === "passed",
+            );
+            expect(runRecord).toBeDefined();
+            expect(runRecord?.askedAt).toBeGreaterThan(0);
+            expect(runRecord?.startedAt).toBeGreaterThanOrEqual(runRecord!.askedAt);
+            expect(runRecord?.endedAt).toBeGreaterThanOrEqual(runRecord!.startedAt!);
+            expect(runRecord?.exitCode).toBe(0);
+
+            // Single-instance lock: a second socket server on the same paths fails cleanly.
+            const duplicateTag = yield* Effect.scoped(startSocketServer(paths)).pipe(
+              Effect.as("started"),
+              Effect.catch((error) => Effect.succeed(error._tag)),
+            );
+            expect(duplicateTag).toBe("BuildServiceAlreadyRunningError");
+          } finally {
+            yield* Effect.promise(() => gate.close());
+          }
+        }),
+      );
+    },
+  );
+
+  it.live("rejoins a cut-off command both while building and while waiting (Req 5)", () => {
+    const paths = makeIsolatedServicePaths("rejoin-flow");
+    return withService(paths, { maxConcurrent: 1, rejoinTimeoutMs: 60_000 }, (socketPath) =>
+      Effect.gen(function* () {
+        const envFor = (extra: Record<string, string> = {}) => ({
+          ...baseEnv,
+          MOORAGE_BUILD_SOCKET: socketPath,
+          ...extra,
+        });
+
+        const projA = NodePath.join(suiteRoot, "rejoin-a");
+        const projB = NodePath.join(suiteRoot, "rejoin-b");
+        const gate = yield* Effect.promise(() => makeBuildGate());
+
+        try {
+          writeCargoProject(
+            projA,
+            "rejoin_a",
+            'fn main() { println!("rejoin a"); }',
+            `use std::io::Read;
+use std::net::TcpStream;
+fn main() {
+    println!("cargo::rerun-if-changed=build.rs");
+    let port = std::env::var("TEST_GATE_PORT").unwrap();
+    let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+    let mut buf = Vec::new();
+    let _ = s.read_to_end(&mut buf);
+    println!("cargo::warning=live-line-after-rejoin");
+}`,
+          );
+          writeCargoProject(projB, "rejoin_b", 'fn main() { println!("rejoin b"); }');
+
+          // Start Build A and wait until it is actively building in build.rs.
+          const firstA = spawnCommand("cargo", ["build"], {
+            cwd: projA,
+            env: envFor({
+              T3CODE_THREAD_ID: "thread-rejoin",
+              TEST_GATE_PORT: String(gate.port),
+            }),
+          });
+          yield* Effect.promise(() => gate.waitForArrival());
+
+          // Queue Build B while Build A holds the slot.
+          const firstB = spawnCommand("cargo", ["build"], {
+            cwd: projB,
+            env: envFor({ T3CODE_THREAD_ID: "thread-rejoin" }),
+          });
+          yield* Effect.promise(() => firstB.waitForStderr("waiting: 1 build is already running."));
+
+          // Cut off BOTH callers (A while building, B while waiting).
+          firstA.child.kill("SIGTERM");
+          firstB.child.kill("SIGTERM");
+          yield* Effect.promise(() => Promise.all([firstA.result, firstB.result]));
+
+          // Re-run A -> joins the running build without spawning a second one.
+          const secondA = spawnCommand("cargo", ["build"], {
+            cwd: projA,
+            env: envFor({
+              T3CODE_THREAD_ID: "thread-rejoin",
+              TEST_GATE_PORT: String(gate.port),
+            }),
+          });
+          yield* Effect.promise(() => secondA.waitForStderr("joined running build #1."));
+
+          // Re-run B -> rejoins the queued build at its old place.
+          const secondB = spawnCommand("cargo", ["build"], {
+            cwd: projB,
+            env: envFor({ T3CODE_THREAD_ID: "thread-rejoin" }),
+          });
+          yield* Effect.promise(() => secondB.waitForStderr("back in the queue at your old place"));
+
+          // Release Build A's gate; secondA receives live output emitted after rejoin + exit 0, then B runs.
+          gate.release();
+          const [resA2, resB2] = yield* Effect.promise(() =>
+            Promise.all([secondA.result, secondB.result]),
+          );
+          expect(resA2.code).toBe(0);
+          expect(resA2.stderr).toContain("live-line-after-rejoin");
+          expect(resB2.code).toBe(0);
+
+          // Only 2 builds total in history (not 4): A was joined while building, B kept its place while waiting.
+          const snap = yield* readBuildServiceSnapshot(socketPath);
+          expect(snap.builds).toHaveLength(2);
+          expect(snap.builds.map((b) => [b.id, b.state, b.exitCode])).toEqual([
+            [1, "passed", 0],
+            [2, "passed", 0],
+          ]);
+        } finally {
+          yield* Effect.promise(() => gate.close());
+        }
+      }),
+    );
+  });
+
+  it.live.skipIf(!REAL_DOTNET)(
+    "queues dotnet build and dotnet run build phase through the service (Reqs 1, 3)",
+    () => {
+      const paths = makeIsolatedServicePaths("dotnet-flow");
+      return withService(paths, { maxConcurrent: 1 }, (socketPath) =>
+        Effect.gen(function* () {
+          const envFor = (extra: Record<string, string> = {}) => ({
+            ...baseEnv,
+            MOORAGE_BUILD_SOCKET: socketPath,
+            ...extra,
+          });
+
+          const versionRes = NodeChildProcess.spawnSync(REAL_DOTNET!, ["--version"], {
+            encoding: "utf8",
+          });
+          const major = versionRes.stdout.trim().split(".")[0] ?? "10";
+          const tfm = `net${major}.0`;
+
+          const projNet = NodePath.join(suiteRoot, "dotnet-app");
+          NodeFS.mkdirSync(projNet, { recursive: true });
+          NodeFS.writeFileSync(
+            NodePath.join(projNet, "DotnetApp.csproj"),
+            `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>${tfm}</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>
+`,
+          );
+          NodeFS.writeFileSync(
+            NodePath.join(projNet, "Program.cs"),
+            'Console.WriteLine("hi from dotnet: " + string.Join(" ", args));\n',
+          );
+
+          // Small command skips the queue.
+          const helpRes = yield* Effect.promise(
+            () =>
+              spawnCommand("dotnet", ["build", "--help"], { cwd: projNet, env: envFor() }).result,
+          );
+          expect(helpRes.code).toBe(0);
+
+          // dotnet build goes through the queue.
+          const buildRes = yield* Effect.promise(
+            () =>
+              spawnCommand("dotnet", ["build", "--disable-build-servers"], {
+                cwd: projNet,
+                env: envFor({ T3CODE_THREAD_ID: "thread-dotnet" }),
+              }).result,
+          );
+          expect(buildRes.code).toBe(0);
+
+          // dotnet run queues its build phase, then executes the app in caller's own shell.
+          const runRes = yield* Effect.promise(
+            () =>
+              spawnCommand("dotnet", ["run", "--disable-build-servers", "--", "--hello-arg"], {
+                cwd: projNet,
+                env: envFor(),
+              }).result,
+          );
+          expect(runRes.code).toBe(0);
+          expect(runRes.stdout.trim()).toBe("hi from dotnet: --hello-arg");
+
+          const snap = yield* readBuildServiceSnapshot(socketPath);
+          expect(snap.builds).toHaveLength(2);
+          expect(snap.builds.map((b) => [b.tool, b.requester, b.state, b.exitCode])).toEqual([
+            ["dotnet", "thread-dotnet", "passed", 0],
+            ["dotnet", "you", "passed", 0],
+          ]);
+        }),
+      );
+    },
+  );
+});
