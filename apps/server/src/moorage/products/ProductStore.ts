@@ -154,24 +154,31 @@ const make = Effect.gen(function* () {
     SELECT list_revision FROM products_state
   `.pipe(Effect.map(([row]) => row!.list_revision));
 
-  /** Commits, then tells the apps that the list changed. */
-  const committing = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+  /** Commits, then tells the apps that the list changed, unless `body` says it changed nothing. */
+  const committingIf = <A, E, R>(
+    body: Effect.Effect<{ readonly value: A; readonly changed: boolean }, E, R>,
+  ) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
-          const value = yield* body;
+          const result = yield* body;
+          if (!result.changed) return { value: result.value, revision: null };
           const [row] = yield* sql<{ readonly list_revision: number }>`
             UPDATE products_state SET list_revision = list_revision + 1 RETURNING list_revision
           `;
-          return { value, revision: row!.list_revision };
+          return { value: result.value, revision: row!.list_revision };
         }),
       )
       .pipe(
-        Effect.tap(({ revision }) => PubSub.publish(changed, { revision })),
+        Effect.tap(({ revision }) =>
+          revision === null ? Effect.void : PubSub.publish(changed, { revision }),
+        ),
         Effect.map(({ value }) => value),
         Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(unavailable("write")(cause))),
         Effect.uninterruptible,
       );
+  const committing = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+    committingIf(Effect.map(body, (value) => ({ value, changed: true })));
 
   const productRow = (slug: string) =>
     sql<ProductRow>`
@@ -438,25 +445,27 @@ const make = Effect.gen(function* () {
     input: MoorageClaimDefaultCheckoutInput,
   ) {
     const { checkout } = input;
-    // Nothing changes, so nobody is told the list changed.
-    const kept = yield* keptDefault(input.project, checkout.environmentId).pipe(
-      Effect.mapError(unavailable("read")),
-    );
-    if (kept !== undefined && (input.replaces === undefined || kept.project_id !== input.replaces))
-      return defaultCheckoutOf(kept);
-    return yield* committing(
+    // Decided inside the transaction, so a claim that lost a race changes nothing and tells no one.
+    return yield* committingIf(
       Effect.gen(function* () {
         yield* existing("project", input.project, yield* projectRow(input.project));
+        const kept = yield* keptDefault(input.project, checkout.environmentId);
+        if (
+          kept !== undefined &&
+          (input.replaces === undefined || kept.project_id !== input.replaces)
+        )
+          return { value: defaultCheckoutOf(kept), changed: false };
         const row = {
           project_slug: input.project,
           environment_id: checkout.environmentId,
           project_id: checkout.projectId,
           workspace_root: checkout.workspaceRoot,
         };
-        yield* kept === undefined
+        const written = yield* kept === undefined
           ? sql`
               INSERT INTO default_checkouts ${sql.insert(row)}
               ON CONFLICT (project_slug, environment_id) DO NOTHING
+              RETURNING project_id
             `
           : sql`
               UPDATE default_checkouts
@@ -464,8 +473,12 @@ const make = Effect.gen(function* () {
               WHERE project_slug = ${row.project_slug}
                 AND environment_id = ${row.environment_id}
                 AND project_id = ${kept.project_id}
+              RETURNING project_id
             `;
-        return defaultCheckoutOf((yield* keptDefault(input.project, checkout.environmentId))!);
+        return {
+          value: defaultCheckoutOf((yield* keptDefault(input.project, checkout.environmentId))!),
+          changed: written.length > 0,
+        };
       }),
     );
   });
