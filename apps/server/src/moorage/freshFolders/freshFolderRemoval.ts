@@ -31,7 +31,8 @@ const keepReason = Effect.fn("FreshFolderRemoval.keepReason")(
     const unpushed = yield* input.execute({
       operation: input.operation,
       cwd: folder,
-      args: ["rev-list", "--count", "--branches", "--not", "--remotes"],
+      // HEAD counts commits made on a detached HEAD; an unborn one fails, so it is not checked.
+      args: ["rev-list", "--count", "--branches", "HEAD", "--not", "--remotes"],
       timeoutMs: CHECK_TIMEOUT_MS,
     });
     return unpushed.stdout.trim() === "0" ? null : "has commits that are not pushed";

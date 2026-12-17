@@ -1,6 +1,7 @@
 import {
   type FreshFolderMakeAs,
   GitCommandError,
+  isLiveSubagentShell,
   type MoorageFreshFolder,
   type MoorageFreshFolderInspection,
   MoorageFreshFolderError,
@@ -18,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as Semaphore from "effect/Semaphore";
 
 import { isWithinRoot } from "../../workspace/KnownWorkspaces.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
@@ -66,6 +68,16 @@ export class FreshFolders extends Context.Service<
       readonly baseRefName: string;
       readonly progress: GitVcsDriver.CreateWorktreeProgress;
     }) => Effect.Effect<{ readonly path: string; readonly refName: string }, GitCommandError>;
+    /**
+     * Renames a fresh folder's branch to `newBranch`, or `newBranch-2` and on when the shared copy,
+     * its remotes or another fresh folder of the project has that name; full copies share no refs.
+     */
+    readonly renameBranch: (input: {
+      readonly sharedCopy: string;
+      readonly folder: string;
+      readonly oldBranch: string;
+      readonly newBranch: string;
+    }) => Effect.Effect<{ readonly branch: string }, GitCommandError>;
     /** Removes a planned folder nothing was made in. */
     readonly release: (path: string) => Effect.Effect<void>;
     /** How `path` was made as a fresh folder, or null when it is none. */
@@ -90,6 +102,8 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const startingAnyway = yield* Ref.make<ReadonlySet<ThreadId>>(new Set());
+  // Parallel launches pick names from what the others have not yet taken.
+  const renaming = yield* Semaphore.make(1);
   const isCopy = (folder: string) =>
     isFreshFolderCopy(path, folder).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
 
@@ -159,7 +173,11 @@ const make = Effect.gen(function* () {
       for (let suffix = 2; !(yield* reserve(folder)); suffix++) folder = `${base}-${suffix}`;
       return { path: folder, makeAs: resolved.freshFolderMakeAs ?? "copy" };
     },
-    Effect.orElseSucceed(() => null),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not plan a fresh folder; using a worktree", { cause }).pipe(
+        Effect.as(null),
+      ),
+    ),
   );
 
   const recordStart: FreshFolders["Service"]["recordStart"] = (folder, branch) =>
@@ -212,27 +230,45 @@ const make = Effect.gen(function* () {
           detail: `The folder ${input.path} is already in use.`,
         });
       }
-      // Objects are hard-linked from the shared copy, so a copy takes a fraction of a second.
-      yield* run("makeCopy.clone", parent, [
-        "clone",
-        "--local",
-        "--no-checkout",
-        "--quiet",
-        "--origin",
-        "moorage-shared",
-        "--",
-        input.sharedCopy,
-        input.path,
-      ]).pipe(
-        Effect.onError(() =>
-          fileSystem.remove(input.path, { recursive: true }).pipe(Effect.ignore),
+      // Until the launch knows the path, only this removes a failed or interrupted copy.
+      yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          // Objects are hard-linked from the shared copy, so a copy takes a fraction of a second.
+          yield* restore(
+            run("makeCopy.clone", parent, [
+              "clone",
+              "--local",
+              "--no-checkout",
+              "--quiet",
+              "--origin",
+              "moorage-shared",
+              "--",
+              input.sharedCopy,
+              input.path,
+            ]),
+          );
+          // Unmarked, the copy would pass for a worktree and hide its unpushed commits.
+          yield* fileSystem
+            .writeFileString(fullCopyMarkerPath(path, input.path), `${input.sharedCopy}\n`)
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new GitCommandError({
+                    operation: "FreshFolders.makeCopy",
+                    command: "git clone",
+                    cwd: input.path,
+                    detail: `Could not mark ${input.path} as a fresh folder.`,
+                    cause,
+                  }),
+              ),
+            );
+          if (input.progress.onWorktreeClaimed) yield* input.progress.onWorktreeClaimed(input.path);
+        }).pipe(
+          Effect.onError(() =>
+            fileSystem.remove(input.path, { recursive: true }).pipe(Effect.ignore),
+          ),
         ),
       );
-      yield* fileSystem
-        .writeFileString(fullCopyMarkerPath(path, input.path), `${input.sharedCopy}\n`)
-        .pipe(Effect.ignore);
-      if (input.progress.onWorktreeClaimed)
-        yield* Effect.uninterruptible(input.progress.onWorktreeClaimed(input.path));
 
       const clonedBranch = yield* tryRun("makeCopy.clonedBranch", input.path, [
         "symbolic-ref",
@@ -243,7 +279,7 @@ const make = Effect.gen(function* () {
       yield* run("makeCopy.dropShared", input.path, ["remote", "remove", "moorage-shared"]);
       // The base can sit on another remote, such as upstream/main; the copy gets that one too.
       const remoteNames = ((yield* tryRun("makeCopy.remotes", input.sharedCopy, ["remote"])) ?? "")
-        .split("\n")
+        .split(/\r?\n/)
         .filter((name) => name !== "");
       const baseRemote =
         remoteNames
@@ -370,15 +406,86 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** Branch names in `folder`: its own, and with `remotes`, its remotes' without the remote. */
+  const branchNamesIn = (folder: string, remotes: boolean) =>
+    tryRun("branchNames", folder, [
+      "for-each-ref",
+      "--format=%(refname)",
+      "refs/heads/",
+      ...(remotes ? ["refs/remotes/"] : []),
+    ]).pipe(
+      Effect.map((stdout) =>
+        (stdout ?? "")
+          .split(/\r?\n/)
+          .map((ref) =>
+            ref.startsWith("refs/heads/")
+              ? ref.slice("refs/heads/".length)
+              : ref.split("/").slice(3).join("/"),
+          )
+          .filter((name) => name !== "" && name !== "HEAD"),
+      ),
+    );
+
+  const renameBranch: FreshFolders["Service"]["renameBranch"] = Effect.fn(
+    "FreshFolders.renameBranch",
+  )(function* (input) {
+    if (input.oldBranch === input.newBranch) return { branch: input.newBranch };
+    return yield* renaming.withPermits(1)(
+      Effect.gen(function* () {
+        const folderKeyNow = yield* keyOf(input.folder);
+        const directory = path.dirname(input.folder);
+        const siblings = yield* fileSystem
+          .readDirectory(directory)
+          .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+        const copies = yield* Effect.filter(
+          siblings.map((name) => path.join(directory, name)),
+          (sibling) =>
+            Effect.gen(function* () {
+              if ((yield* keyOf(sibling)) === folderKeyNow) return false;
+              return yield* isFullCopyOf(path, sibling, input.sharedCopy).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+              );
+            }),
+        );
+        const taken = [
+          ...(yield* branchNamesIn(input.sharedCopy, true)),
+          ...(yield* branchNamesIn(input.folder, true)),
+          ...(yield* Effect.forEach(copies, (copy) => branchNamesIn(copy, false), {
+            concurrency: 4,
+          })).flat(),
+        ]
+          .filter((name) => name !== input.oldBranch)
+          .map((name) => name.toLowerCase());
+        // Git keeps branches as files, so a name also collides with one it nests under or holds.
+        const collides = (candidate: string) => {
+          const lower = candidate.toLowerCase();
+          return taken.some(
+            (name) =>
+              name === lower || name.startsWith(`${lower}/`) || lower.startsWith(`${name}/`),
+          );
+        };
+        let branch = input.newBranch;
+        // The same suffixes a second folder with the same words gets.
+        for (let suffix = 2; collides(branch); suffix++) branch = `${input.newBranch}-${suffix}`;
+        return yield* git.renameBranch({
+          cwd: input.folder,
+          oldBranch: input.oldBranch,
+          newBranch: branch,
+          exactName: true,
+        });
+      }),
+    );
+  });
+
   /**
    * Commits on no remote branch, or null when Git cannot tell. A full copy holds every branch it
-   * has; a worktree's other branches live on in the shared copy.
+   * has, and a detached HEAD; a worktree's other branches live on in the shared copy.
    */
   const unpushedCommits = (folder: string, madeAs: FreshFolderMakeAs) =>
     tryRun("unpushedCommits", folder, [
       "rev-list",
       "--count",
-      ...(madeAs === "copy" ? ["--branches"] : ["HEAD"]),
+      ...(madeAs === "copy" ? ["--branches", "HEAD"] : ["HEAD"]),
       "--not",
       "--remotes",
     ]).pipe(
@@ -435,7 +542,8 @@ const make = Effect.gen(function* () {
       if (yield* isCopy(folder)) return "copy";
       const folders = yield* root.pipe(Effect.orElseSucceed(() => null));
       if (folders === null) return null;
-      return isWithinRoot(path, yield* keyOf(folder), yield* keyOf(folders)) ? "worktree" : null;
+      const [key, rootKey] = [yield* keyOf(folder), yield* keyOf(folders)];
+      return key !== rootKey && isWithinRoot(path, key, rootKey) ? "worktree" : null;
     },
   );
 
@@ -456,7 +564,7 @@ const make = Effect.gen(function* () {
         threadId: binding.threadId,
         title: shell.title,
         archived: shell.archivedAt !== null,
-        working: (shell.activityRunStatus ?? null) !== null,
+        working: isLiveSubagentShell(shell) || (shell.runningSubagentCount ?? 0) > 0,
       });
     }
     return users;
@@ -529,8 +637,18 @@ const make = Effect.gen(function* () {
     function* (folder) {
       const resolved = path.resolve(folder);
       const made = yield* madeAs(resolved);
+      // Git runs only in fresh folders, so this cannot probe any other repository.
+      if (made === null)
+        return {
+          freshFolder: false,
+          madeAs: null,
+          branch: null,
+          unpushedCommits: null,
+          localChanges: null,
+          threads: [],
+        };
       return {
-        freshFolder: made !== null,
+        freshFolder: true,
         madeAs: made,
         branch: yield* currentBranch(resolved),
         // A worktree's branch stays in the shared copy when the folder goes.
@@ -554,6 +672,7 @@ const make = Effect.gen(function* () {
 
   return FreshFolders.of({
     plan,
+    renameBranch,
     release,
     madeAs,
     makeCopy,

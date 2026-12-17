@@ -1142,12 +1142,20 @@ const make = Effect.gen(function* () {
                 GitManagerServiceError | TaskFolderError
               > =>
                 createdTaskFolder === null
-                  ? git.renameBranch({
-                      cwd: worktreeCwd,
-                      oldBranch,
-                      newBranch,
-                      ...(exactName ? { exactName: true } : {}),
-                    })
+                  ? // Moorage Next: full copies share no refs, so fresh folders check each other.
+                    plannedFreshFolder !== null && freshFolders !== null && !exactName
+                    ? freshFolders.renameBranch({
+                        sharedCopy: project.workspaceRoot,
+                        folder: worktreeCwd,
+                        oldBranch,
+                        newBranch,
+                      })
+                    : git.renameBranch({
+                        cwd: worktreeCwd,
+                        oldBranch,
+                        newBranch,
+                        ...(exactName ? { exactName: true } : {}),
+                      })
                   : taskFolders.renameBranch({
                       root: createdTaskFolder,
                       oldBranch,

@@ -268,6 +268,8 @@ it.layer(layer)("FreshFolders", (it) => {
 
         yield* git(folder, "config", "user.email", "test@test.com");
         yield* git(folder, "config", "user.name", "Test");
+        // Work on a detached HEAD is on no branch, and still only here.
+        yield* git(folder, "checkout", "--detach");
         yield* git(folder, "commit", "--allow-empty", "-m", "work");
         assert.strictEqual((yield* freshFolders.inspect(folder)).unpushedCommits, 1);
         const refused = yield* driver
@@ -278,6 +280,51 @@ it.layer(layer)("FreshFolders", (it) => {
 
         yield* driver.removeWorktree({ cwd: shared, path: folder, force: true });
         assert.isFalse(yield* fileSystem.exists(folder));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a branch name taken by the shared copy, its remote or another copy gets a suffix",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const freshFolders = yield* FreshFolders.FreshFolders;
+        const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "fresh-folders-" });
+        const shared = yield* sharedCopy(root, "app");
+        yield* git(shared, "branch", "t3/kept");
+        const copy = (name: string) =>
+          freshFolders
+            .makeCopy({
+              sharedCopy: shared,
+              path: path.join(root, "threads", "app", name),
+              branch: `t3/tmp-${name}`,
+              startRef: "refs/remotes/origin/main",
+              baseRefName: "refs/remotes/origin/main",
+              progress: {},
+            })
+            .pipe(Effect.map((made) => made.path));
+        const [first, second] = [yield* copy("fix"), yield* copy("fix-2")];
+        const rename = (folder: string, oldBranch: string, newBranch: string) =>
+          freshFolders
+            .renameBranch({ sharedCopy: shared, folder, oldBranch, newBranch })
+            .pipe(Effect.map((renamed) => renamed.branch));
+
+        assert.strictEqual(yield* rename(first, "t3/tmp-fix", "t3/fix"), "t3/fix");
+        assert.strictEqual(yield* rename(second, "t3/tmp-fix-2", "t3/fix"), "t3/fix-2");
+        assert.strictEqual(yield* git(second, "branch", "--show-current"), "t3/fix-2");
+        assert.strictEqual(yield* rename(second, "t3/fix-2", "t3/kept"), "t3/kept-2");
+        assert.strictEqual(yield* rename(second, "t3/kept-2", "main"), "main-2");
+
+        // Git runs in no folder that is not a fresh folder.
+        assert.deepStrictEqual(yield* freshFolders.inspect(shared), {
+          freshFolder: false,
+          madeAs: null,
+          branch: null,
+          unpushedCommits: null,
+          localChanges: null,
+          threads: [],
+        });
       }).pipe(Effect.scoped),
   );
 });
