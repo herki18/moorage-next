@@ -15,7 +15,7 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
-export const MAX_BUILD_LOG_VIEW_BYTES = 2 * 1024 * 1024;
+const MAX_BUILD_LOG_VIEW_BYTES = 2 * 1024 * 1024;
 const BYTES_PER_GIB = 1024 * 1024 * 1024;
 const BYTES_PER_MIB = 1024 * 1024;
 
@@ -36,7 +36,7 @@ export interface BuildLogView {
   readonly eof: boolean;
 }
 
-export function applyBuildsPageEvent(
+function applyBuildsPageEvent(
   current: BuildsPageSnapshot | null,
   event: BuildsPageEvent,
 ): BuildsPageSnapshot {
@@ -94,10 +94,7 @@ export function applyBuildsPageEvent(
 
 let nextChunkSeq = 1;
 
-export function applyBuildLogChunk(
-  current: BuildLogView | null,
-  chunk: BuildLogChunk,
-): BuildLogView {
+function applyBuildLogChunk(current: BuildLogView | null, chunk: BuildLogChunk): BuildLogView {
   const base: BuildLogView =
     current !== null && current.buildId === chunk.buildId
       ? current

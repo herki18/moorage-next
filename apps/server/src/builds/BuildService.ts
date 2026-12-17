@@ -116,9 +116,7 @@ const recordToBuildItem = (record: BuildRecord): BuildItem => ({
   ...(record.callerCount !== undefined ? { callerCount: Math.max(0, record.callerCount) } : {}),
 });
 
-export const unavailableBuildsPage = (
-  state: "not-installed" | "not-running",
-): BuildsPageSnapshot => ({
+const unavailableBuildsPage = (state: "not-installed" | "not-running"): BuildsPageSnapshot => ({
   type: "snapshot",
   state,
   mode: null,
@@ -168,7 +166,7 @@ export const snapshotToBuildsPage = (snapshot: BuildServiceSnapshot): BuildsPage
   };
 };
 
-export const summaryFromPage = (page: BuildsPageSnapshot): BuildsSummary => {
+const summaryFromPage = (page: BuildsPageSnapshot): BuildsSummary => {
   if (page.state !== "ok") {
     return {
       state: page.state,
@@ -397,7 +395,7 @@ const makeLiveClient = Effect.gen(function* () {
   });
 });
 
-export const layerClientLive = Layer.effect(BuildServiceClient, makeLiveClient);
+const layerClientLive = Layer.effect(BuildServiceClient, makeLiveClient);
 
 interface WatchHubState {
   readonly retainCount: number;
