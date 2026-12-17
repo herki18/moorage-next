@@ -1,6 +1,7 @@
 import { useKeepsArtifacts } from "~/moorage/artifacts/data";
 import { openThreadArtifacts } from "~/moorage/artifacts/thread/openArtifact";
 import { useThreadWorkCount } from "~/moorage/panel/threadWorkCount";
+import { cloneStartedHere } from "~/moorage/products/firstStart";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -2162,9 +2163,12 @@ export default function ChatView(props: ChatViewProps) {
     }
   }, [environmentId, gitStatusCwd, liveIsGitRepo]);
   // A clone's folder is no repository until it ends; the server then gives its worktree a base.
-  const knownIsGitRepo = projectCloning
-    ? undefined
-    : (liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd));
+  // A clone this client just started counts before its progress arrives.
+  const knownIsGitRepo =
+    projectCloning ||
+    (activeProjectRef !== null && cloneStartedHere(activeProjectRef) && liveIsGitRepo !== true)
+      ? undefined
+      : (liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd));
   const isGitRepo = knownIsGitRepo ?? true;
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
   const diffAvailable =

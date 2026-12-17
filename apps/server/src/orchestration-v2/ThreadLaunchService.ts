@@ -60,8 +60,6 @@ import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { parseGitCloneProgressLine } from "../project/gitCloneProgress.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
-import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
-import { repositorySetupScript } from "../moorage/products/CheckoutSetup.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -362,7 +360,6 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const projectFiles = yield* T3ProjectFileLoader.make;
   /** Its code is still on the way; a launch waits for it instead of reading the empty folder. */
   const isCloning = (projectId: ProjectId) =>
     cloneTracker
@@ -694,7 +691,7 @@ const make = Effect.gen(function* () {
     runId: RunId | null,
     releaseWorkspace: Effect.Effect<void>,
   ) {
-    const project = yield* projects.getById(input.projectId).pipe(
+    const readProject = projects.getById(input.projectId).pipe(
       Effect.mapError(mapError(input, "resolve-project", threadId)),
       Effect.flatMap(
         Option.match({
@@ -704,6 +701,7 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+    let project = yield* readProject;
 
     const reused = input.reusedWorktree;
     const tracked = input.workspaceStrategy.type === "worktree" || reused !== undefined;
@@ -737,7 +735,15 @@ const make = Effect.gen(function* () {
     const projectCommandsNow = projectCommandsFor(input, threadId);
     yield* Effect.gen(function* () {
       // The thread and its message wait here, kept by the server, until the clone is done.
-      yield* cloneTracker.awaitCloned(project.id);
+      if ((yield* cloneTracker.awaitCloned(project.id)) === "removed") {
+        return yield* mapError(
+          input,
+          "resolve-project",
+          threadId,
+        )("The project's clone was removed.");
+      }
+      // The clone may have moved its folder into a subdirectory and given it setup scripts.
+      project = yield* readProject;
       const initialMessage = input.initialMessage;
       const generateBranchNameFor = Effect.fn("ThreadLaunchService.generateBranchNameFor")(
         function* (cwd: string, message: ThreadLaunchInitialMessage) {
@@ -1199,15 +1205,11 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
       }
       yield* setupTracker.stageStatus(threadId, "setup-script", "running");
-      // The repository's own t3.json setup wins over the project's, as it does for a clone.
-      const repositoryScript =
-        worktreePath === null ? null : yield* repositorySetupScript(projectFiles, worktreePath);
       const setup =
         worktreePath === null || (yield* projectCommandsNow) !== "permitted"
           ? ({ status: "no-script" } as const)
           : yield* setupScripts
               .runForThread({
-                ...(repositoryScript === null ? {} : { script: repositoryScript }),
                 threadId,
                 projectId: input.projectId,
                 projectCwd: project.workspaceRoot,
@@ -1567,6 +1569,17 @@ const make = Effect.gen(function* () {
         (yield* managedFolders.isScratchProject(request.projectId))
           ? { ...request, workspaceStrategy: { type: "root" } }
           : request;
+      // A thread with a first message waits on the server for its project's clone, in a worktree
+      // of it; anything else is refused while the project is cloning.
+      const waitsForClone =
+        input.workspaceStrategy.type === "worktree" &&
+        input.initialMessage !== undefined &&
+        (yield* cloneTracker.get(input.projectId))?.phase === "running";
+      if (!waitsForClone)
+        yield* ProjectCloneTracker.rejectCommandsDuringClone(cloneTracker, {
+          type: "thread.create",
+          projectId: input.projectId,
+        }).pipe(Effect.mapError(mapError(input, "resolve-project")));
       const project = yield* projects.getById(input.projectId).pipe(
         Effect.mapError(mapError(input, "resolve-project")),
         Effect.flatMap(

@@ -76,15 +76,36 @@ describe("ProductStore", () => {
         projectId: ProjectId.make(id),
         workspaceRoot: `/code/${id}`,
       });
+      const gone = checkout("linux", "gone");
+      assert.deepStrictEqual(
+        yield* store.claimDefaultCheckout({ project: project.slug, checkout: gone }),
+        gone,
+      );
+      // A claim that changes nothing tells no app to read the list again.
+      const revision = (yield* store.list).revision;
+      assert.deepStrictEqual(
+        yield* store.claimDefaultCheckout({
+          project: project.slug,
+          checkout: checkout("linux", "app-2"),
+        }),
+        gone,
+      );
+      assert.strictEqual((yield* store.list).revision, revision);
+      // A default whose T3 Code project was removed gives way to the one that replaces it.
       const first = checkout("linux", "app");
       assert.deepStrictEqual(
-        yield* store.claimDefaultCheckout({ project: project.slug, checkout: first }),
+        yield* store.claimDefaultCheckout({
+          project: project.slug,
+          checkout: first,
+          replaces: gone.projectId,
+        }),
         first,
       );
       assert.deepStrictEqual(
         yield* store.claimDefaultCheckout({
           project: project.slug,
           checkout: checkout("linux", "app-2"),
+          replaces: gone.projectId,
         }),
         first,
       );

@@ -428,29 +428,47 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const claimDefaultCheckout = Effect.fn("ProductStore.claimDefaultCheckout")(
-    (input: MoorageClaimDefaultCheckoutInput) =>
-      committing(
-        Effect.gen(function* () {
-          yield* existing("project", input.project, yield* projectRow(input.project));
-          const { checkout } = input;
-          yield* sql`
-            INSERT INTO default_checkouts ${sql.insert({
-              project_slug: input.project,
-              environment_id: checkout.environmentId,
-              project_id: checkout.projectId,
-              workspace_root: checkout.workspaceRoot,
-            })}
-            ON CONFLICT (project_slug, environment_id) DO NOTHING
-          `;
-          const [kept] = yield* sql<DefaultCheckoutRow>`
-            SELECT * FROM default_checkouts
-            WHERE project_slug = ${input.project} AND environment_id = ${checkout.environmentId}
-          `;
-          return defaultCheckoutOf(kept!);
-        }),
-      ),
-  );
+  const keptDefault = (project: string, environmentId: string) =>
+    sql<DefaultCheckoutRow>`
+      SELECT * FROM default_checkouts
+      WHERE project_slug = ${project} AND environment_id = ${environmentId}
+    `.pipe(Effect.map(([row]) => row));
+
+  const claimDefaultCheckout = Effect.fn("ProductStore.claimDefaultCheckout")(function* (
+    input: MoorageClaimDefaultCheckoutInput,
+  ) {
+    const { checkout } = input;
+    // Nothing changes, so nobody is told the list changed.
+    const kept = yield* keptDefault(input.project, checkout.environmentId).pipe(
+      Effect.mapError(unavailable("read")),
+    );
+    if (kept !== undefined && (input.replaces === undefined || kept.project_id !== input.replaces))
+      return defaultCheckoutOf(kept);
+    return yield* committing(
+      Effect.gen(function* () {
+        yield* existing("project", input.project, yield* projectRow(input.project));
+        const row = {
+          project_slug: input.project,
+          environment_id: checkout.environmentId,
+          project_id: checkout.projectId,
+          workspace_root: checkout.workspaceRoot,
+        };
+        yield* kept === undefined
+          ? sql`
+              INSERT INTO default_checkouts ${sql.insert(row)}
+              ON CONFLICT (project_slug, environment_id) DO NOTHING
+            `
+          : sql`
+              UPDATE default_checkouts
+              SET project_id = ${row.project_id}, workspace_root = ${row.workspace_root}
+              WHERE project_slug = ${row.project_slug}
+                AND environment_id = ${row.environment_id}
+                AND project_id = ${kept.project_id}
+            `;
+        return defaultCheckoutOf((yield* keptDefault(input.project, checkout.environmentId))!);
+      }),
+    );
+  });
 
   return ProductStore.of({
     list,

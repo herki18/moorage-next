@@ -137,6 +137,8 @@ export type MoorageChangeProjectInput = typeof MoorageChangeProjectInput.Type;
 export const MoorageClaimDefaultCheckoutInput = Schema.Struct({
   project: MoorageProductSlug,
   checkout: MoorageDefaultCheckout,
+  /** The computer's default to replace: a T3 Code project that no longer exists there. */
+  replaces: Schema.optionalKey(ProjectId),
 });
 export type MoorageClaimDefaultCheckoutInput = typeof MoorageClaimDefaultCheckoutInput.Type;
 

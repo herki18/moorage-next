@@ -32,9 +32,9 @@ and desktop app.
 - Each computer has one default checkout of each Project, kept with the Products: the first one
   made or found there. A new thread in a Project (sidebar, shortcut, command palette, a Work Item's
   Work on it) starts in that computer's default checkout in its own worktree, where setup runs
-  (t3.json's setup script, else the Project's). With no checkout there yet, the thread clones one
-  and shows Cloning; the server keeps its first message and sends it once the code is there, even
-  if the page reloads. The phone does not start threads in a Project yet. (Story 10012)
+  (the checkout's own t3.json setup script, else the Project's). With no checkout there yet, the
+  thread clones one and shows Cloning; the server keeps its first message and sends it once the
+  code is there, even if the page reloads. The phone does not start threads in a Project yet. (Story 10012)
 
 ## Work
 

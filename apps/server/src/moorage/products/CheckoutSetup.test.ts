@@ -22,7 +22,12 @@ it.effect("runs the repository's t3.json setup script instead of the Project's c
               Effect.succeedSome({
                 scripts: [
                   { name: "Lint", command: "vp lint" },
-                  { name: "Install", command: "pnpm install", runOnWorktreeCreate: true },
+                  {
+                    name: "Install",
+                    command: "pnpm install",
+                    runOnWorktreeCreate: true,
+                    async: false,
+                  },
                 ],
               }),
           }),
@@ -63,6 +68,33 @@ it.effect("runs the repository's t3.json setup script instead of the Project's c
     });
     assert.strictEqual(started?.command, "pnpm install");
     assert.deepStrictEqual(ran, ["pnpm install"]);
+    // The checkout's worktrees get the same script, waited for as t3.json asks.
+    const lint = {
+      id: "lint",
+      name: "Lint",
+      command: "vp lint",
+      icon: "lint",
+      runOnWorktreeCreate: false,
+    } as const;
+    const worktreeScripts = { checkoutPath: "/code/github.com/o/n", command: "make setup" };
+    assert.deepStrictEqual(yield* setup.worktreeScripts({ ...worktreeScripts, scripts: [lint] }), [
+      lint,
+      {
+        id: "moorage-setup",
+        name: "Install",
+        command: "pnpm install",
+        icon: "configure",
+        runOnWorktreeCreate: true,
+        async: false,
+      },
+    ]);
+    // A setup script of the person's own stays.
+    assert.isNull(
+      yield* setup.worktreeScripts({
+        ...worktreeScripts,
+        scripts: [{ ...lint, runOnWorktreeCreate: true }],
+      }),
+    );
   }).pipe(Effect.provide(layer));
 });
 
