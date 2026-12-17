@@ -5,7 +5,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { BuildHistoryEntryJson, type BuildHistoryEntry } from "./Protocol.ts";
+import {
+  BuildHistoryEntryJson,
+  type BuildHistoryEntry,
+} from "@t3tools/build-service-client/protocol";
 
 export const DEFAULT_MAX_IN_MEMORY_HISTORY = 200;
 

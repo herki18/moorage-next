@@ -7,6 +7,9 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -17,15 +20,26 @@ import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
 import * as BuildQueue from "./BuildQueue.ts";
-import { readControlKey } from "./ControlKey.ts";
-import { FRAME_KIND, MAX_REQUEST_FRAME_BYTES, encodeFrame } from "./Protocol.ts";
-import * as QueueStateStore from "./QueueStateStore.ts";
-import type { RuntimePaths } from "./RuntimePaths.ts";
 import {
+  readBuildServiceLog,
   readBuildServiceSnapshot,
   sendBuildServiceControl,
-  startSocketServer,
-} from "./SocketServer.ts";
+  sendBuildServiceStop,
+  watchBuildServiceSnapshots,
+} from "@t3tools/build-service-client/client";
+import { readControlKey } from "@t3tools/build-service-client/control-key";
+import type { RuntimePaths } from "@t3tools/build-service-client/paths";
+import {
+  FRAME_KIND,
+  MAX_REQUEST_FRAME_BYTES,
+  MAX_RESPONSE_FRAME_BYTES,
+  encodeFrame,
+  makeMultiFrameReader,
+  type BuildRunRequest,
+  type BuildServiceSnapshot,
+} from "@t3tools/build-service-client/protocol";
+import * as QueueStateStore from "./QueueStateStore.ts";
+import { startSocketServer } from "./SocketServer.ts";
 import * as SystemMemory from "./SystemMemory.ts";
 
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "../../..");
@@ -1339,6 +1353,180 @@ fn main() {
             expect(afterRestart.mode).toBe("paused");
             expect(afterRestart.reason).toBe("releasing and restarting");
             expect(afterRestart.drainRemaining).toBe(0);
+          }),
+        );
+      }),
+  );
+
+  it.live(
+    "supports watch snapshots, incremental log reads across restarts, and stopping running/waiting builds",
+    () =>
+      Effect.gen(function* () {
+        const paths = makeIsolatedServicePaths("watch-log-stop");
+        const projectDir = NodePath.join(paths.stateDir, "..", "project");
+        NodeFS.mkdirSync(projectDir, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(projectDir, "Cargo.toml"), '[package]\nname = "demo"\n');
+
+        const slowTool = NodePath.join(paths.stateDir, "..", "slow-cargo.sh");
+        NodeFS.writeFileSync(slowTool, ["#!/bin/sh", "echo 'line-one'", "sleep 30"].join("\n"), {
+          mode: 0o755,
+        });
+
+        const openRunConnection = (socketPath: string, request: BuildRunRequest) => {
+          let stdout = "";
+          let stderr = "";
+          let exitCode: number | undefined;
+          const done = new Promise<{
+            readonly stdout: string;
+            readonly stderr: string;
+            readonly exitCode: number | undefined;
+          }>((resolve, reject) => {
+            const socket = NodeNet.createConnection(socketPath);
+            const reader = makeMultiFrameReader({
+              allowedKinds: new Set<number>([
+                FRAME_KIND.ACK,
+                FRAME_KIND.STDOUT,
+                FRAME_KIND.STDERR,
+                FRAME_KIND.EXIT,
+                FRAME_KIND.BYPASS,
+                FRAME_KIND.ERROR,
+              ]),
+              maxBytes: MAX_RESPONSE_FRAME_BYTES,
+            });
+            socket.once("error", reject);
+            socket.once("connect", () => {
+              socket.write(encodeFrame(FRAME_KIND.RUN_REQUEST, JSON.stringify(request)));
+            });
+            socket.on("data", (chunk: Buffer) => {
+              for (const event of reader.push(chunk)) {
+                if (event._tag === "error") {
+                  reject(event.error);
+                  return;
+                }
+                const text = Buffer.from(event.frame.payload).toString("utf8");
+                if (event.frame.kind === FRAME_KIND.STDOUT) stdout += text;
+                else if (event.frame.kind === FRAME_KIND.STDERR) stderr += text;
+                else if (event.frame.kind === FRAME_KIND.EXIT) exitCode = Number(text);
+              }
+            });
+            socket.once("close", () => {
+              resolve({ stdout, stderr, exitCode });
+            });
+          });
+          return { done };
+        };
+
+        let stoppedBuildId = 0;
+        let waitingBuildId = 0;
+
+        yield* withService(paths, { maxConcurrent: 1 }, (socketPath) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const key = yield* readControlKey(paths.controlKeyPath);
+              const watchQueue = yield* Queue.unbounded<BuildServiceSnapshot>();
+
+              const watchFiber = yield* watchBuildServiceSnapshots(socketPath).pipe(
+                Stream.runForEach((snap) => Queue.offer(watchQueue, snap)),
+                Effect.forkScoped,
+              );
+
+              // Initial watch snapshot arrives immediately.
+              let latestSnap = yield* Queue.take(watchQueue);
+              expect(latestSnap.mode).toBe("running");
+
+              // Start build 1 (running) and build 2 (waiting).
+              const caller1 = openRunConnection(socketPath, {
+                tool: "cargo",
+                real: slowTool,
+                cwd: projectDir,
+                args: ["build"],
+                env: { T3CODE_THREAD_ID: "thread-1" },
+              });
+              const caller2 = openRunConnection(socketPath, {
+                tool: "cargo",
+                real: slowTool,
+                cwd: projectDir,
+                args: ["test"],
+                env: { T3CODE_THREAD_ID: "thread-2" },
+              });
+
+              // Wait via pushed watch snapshots until build 1 is building with output and build 2 is waiting.
+              while (
+                !latestSnap.builds.some(
+                  (b) => b.state === "building" && (b.logBytes ?? 0) >= "line-one\n".length,
+                ) ||
+                !latestSnap.builds.some((b) => b.state === "waiting")
+              ) {
+                latestSnap = yield* Queue.take(watchQueue);
+              }
+
+              const running = latestSnap.builds.find((b) => b.state === "building")!;
+              const waiting = latestSnap.builds.find((b) => b.state === "waiting")!;
+              stoppedBuildId = running.id;
+              waitingBuildId = waiting.id;
+
+              // Read live log chunk incrementally.
+              const liveChunk = yield* readBuildServiceLog({
+                socketPath,
+                buildId: running.id,
+                offset: 0,
+                maxBytes: 4096,
+              });
+              expect(Buffer.from(liveChunk.dataBase64, "base64").toString("utf8")).toContain(
+                "line-one",
+              );
+              expect(liveChunk.eof).toBe(false);
+
+              // Stop waiting build first: caller gets notice and exit 130.
+              yield* sendBuildServiceStop({ socketPath, key, buildId: waiting.id });
+              const waitingResult = yield* Effect.promise(() => caller2.done);
+              expect(waitingResult.exitCode).toBe(130);
+              expect(waitingResult.stderr).toContain("[builds] stopped from the Builds page.");
+
+              // Stop running build: caller gets notice and exit 130.
+              yield* sendBuildServiceStop({ socketPath, key, buildId: running.id });
+              const runningResult = yield* Effect.promise(() => caller1.done);
+              expect(runningResult.exitCode).toBe(130);
+              expect(runningResult.stderr).toContain("[builds] stopped from the Builds page.");
+
+              // Read remaining bytes of stopped running build log from previous offset.
+              const tailChunk = yield* readBuildServiceLog({
+                socketPath,
+                buildId: running.id,
+                offset: liveChunk.nextOffset,
+                maxBytes: 4096,
+              });
+              expect(Buffer.from(tailChunk.dataBase64, "base64").toString("utf8")).toContain(
+                "[builds] stopped from the Builds page.",
+              );
+              expect(tailChunk.eof).toBe(true);
+
+              yield* Fiber.interrupt(watchFiber);
+            }),
+          ),
+        );
+
+        // After restart, history and logs remain readable.
+        yield* withService(paths, { maxConcurrent: 1 }, (socketPath) =>
+          Effect.gen(function* () {
+            const snap = yield* readBuildServiceSnapshot(socketPath);
+            expect(snap.builds.some((b) => b.id === stoppedBuildId && b.state === "stopped")).toBe(
+              true,
+            );
+            expect(snap.builds.some((b) => b.id === waitingBuildId && b.state === "stopped")).toBe(
+              true,
+            );
+
+            const afterRestartLog = yield* readBuildServiceLog({
+              socketPath,
+              buildId: stoppedBuildId,
+              offset: 0,
+              maxBytes: 4096,
+            });
+            const text = Buffer.from(afterRestartLog.dataBase64, "base64").toString("utf8");
+            expect(text).toContain("line-one");
+            expect(text).toContain("[builds] stopped from the Builds page.");
+            expect(afterRestartLog.eof).toBe(true);
           }),
         );
       }),

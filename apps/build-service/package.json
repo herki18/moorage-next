@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@t3tools/build-service-client": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

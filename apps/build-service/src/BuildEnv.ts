@@ -6,7 +6,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import type { BuildTool } from "./Protocol.ts";
+import type { BuildTool } from "@t3tools/build-service-client/protocol";
 
 const OWNER_REQUESTER = "you";
 const INSIDE_BUILD_ENV = "MOORAGE_BUILD_INSIDE";

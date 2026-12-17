@@ -15,15 +15,15 @@ import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
 import * as BuildQueue from "./BuildQueue.ts";
-import { readControlKey } from "./ControlKey.ts";
-import type { BuildServiceSnapshot, QueueMode } from "./Protocol.ts";
-import * as QueueStateStore from "./QueueStateStore.ts";
-import { resolveRuntimePaths } from "./RuntimePaths.ts";
 import {
   readBuildServiceSnapshot,
   sendBuildServiceControl,
-  startSocketServer,
-} from "./SocketServer.ts";
+} from "@t3tools/build-service-client/client";
+import { readControlKey } from "@t3tools/build-service-client/control-key";
+import { resolveRuntimePaths } from "@t3tools/build-service-client/paths";
+import type { BuildServiceSnapshot, QueueMode } from "@t3tools/build-service-client/protocol";
+import * as QueueStateStore from "./QueueStateStore.ts";
+import { startSocketServer } from "./SocketServer.ts";
 import * as SystemMemory from "./SystemMemory.ts";
 
 const PositiveIntSchema = Schema.FiniteFromString.check(
