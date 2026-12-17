@@ -57,6 +57,14 @@ export const workEnvironment = createMoorageWorkEnvironmentAtoms(connectionAtomR
 
 const HOME_KEY = "moorage:products:home";
 const LAST_PROJECT = "moorage:last-project";
+/**
+ * Each tab keeps its own scope, so choosing one in a tab never moves another. A new tab starts at
+ * the scope chosen last in any tab, which is all `localStorage` is for here.
+ */
+let tabScope: string | null =
+  globalThis.sessionStorage?.getItem(LAST_PROJECT) ??
+  globalThis.localStorage?.getItem(LAST_PROJECT) ??
+  null;
 
 interface Server {
   readonly id: EnvironmentId;
@@ -460,8 +468,9 @@ function closeTabsOf(slugs: ReadonlySet<string>) {
 /** `scopes` are the removed Projects' slugs, and the Product's scope when it went too. */
 function forget(scopes: ReadonlyArray<string>) {
   // Adding the same repository again must not bring its scope back by itself.
+  if (tabScope && scopes.includes(tabScope)) rememberScope(ALL_SCOPE);
   const last = globalThis.localStorage?.getItem(LAST_PROJECT);
-  if (last && scopes.includes(last)) rememberScope(ALL_SCOPE);
+  if (last && scopes.includes(last)) globalThis.localStorage?.setItem(LAST_PROJECT, ALL_SCOPE);
   closeTabsOf(new Set(scopes));
 }
 
@@ -655,10 +664,9 @@ appAtomRegistry.subscribe(
 );
 appAtomRegistry.subscribe(productsStateAtom, () => void tieSentDrafts(), { immediate: true });
 
-/** The scope used last. While the list is still being read, a saved Project counts as there. */
+/** The tab's scope. While the list is still being read, a saved Project counts as there. */
 export function lastScopeSlug(): string {
-  const saved = globalThis.localStorage?.getItem(LAST_PROJECT);
-  return saved && (readProductsState().loading || findScope(saved)) ? saved : ALL_SCOPE;
+  return tabScope && (readProductsState().loading || findScope(tabScope)) ? tabScope : ALL_SCOPE;
 }
 
 const lastListeners = new Set<() => void>();
@@ -681,7 +689,9 @@ export function useLastScopeSlug(): string {
 }
 
 export function rememberScope(slug: string) {
-  if (globalThis.localStorage?.getItem(LAST_PROJECT) === slug) return;
+  if (tabScope === slug) return;
+  tabScope = slug;
+  globalThis.sessionStorage?.setItem(LAST_PROJECT, slug);
   globalThis.localStorage?.setItem(LAST_PROJECT, slug);
   for (const listener of lastListeners) listener();
 }
