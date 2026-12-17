@@ -3,6 +3,9 @@ import {
   type MoorageAddProjectInput,
   type MoorageChangeProductInput,
   type MoorageChangeProjectInput,
+  type MoorageCheckoutInput,
+  type MoorageCheckoutRef,
+  type MoorageChooseDefaultCheckoutInput,
   type MoorageClaimDefaultCheckoutInput,
   type MoorageDefaultCheckout,
   EnvironmentId,
@@ -59,6 +62,16 @@ export class ProductStore extends Context.Service<
     readonly claimDefaultCheckout: (
       input: MoorageClaimDefaultCheckoutInput,
     ) => Effect.Effect<MoorageDefaultCheckout, ChangeError>;
+    /** The person's choice: replaces whatever default the computer had, and brings it back. */
+    readonly chooseDefaultCheckout: (
+      input: MoorageChooseDefaultCheckoutInput,
+    ) => Effect.Effect<MoorageDefaultCheckout, ChangeError>;
+    /**
+     * Stops the checkout counting as the Project's, and as its computer's default. Only this list
+     * changes: the T3 Code project, its folder and its threads stay as they are.
+     */
+    readonly forgetCheckout: (input: MoorageCheckoutInput) => Effect.Effect<void, ChangeError>;
+    readonly bringBackCheckout: (input: MoorageCheckoutInput) => Effect.Effect<void, ChangeError>;
   }
 >()("t3/moorage/products/ProductStore") {}
 
@@ -86,6 +99,17 @@ interface DefaultCheckoutRow {
   readonly project_id: string;
   readonly workspace_root: string;
 }
+
+interface ForgottenCheckoutRow {
+  readonly project_slug: string;
+  readonly environment_id: string;
+  readonly project_id: string;
+}
+
+const checkoutRefOf = (row: ForgottenCheckoutRow): MoorageCheckoutRef => ({
+  environmentId: EnvironmentId.make(row.environment_id),
+  projectId: ProjectId.make(row.project_id),
+});
 
 const defaultCheckoutOf = (row: DefaultCheckoutRow): MoorageDefaultCheckout => ({
   environmentId: EnvironmentId.make(row.environment_id),
@@ -116,6 +140,7 @@ const nameOfRepository = (label: string) =>
 const projectOf = (
   row: ProjectRow,
   defaults: ReadonlyArray<DefaultCheckoutRow> = [],
+  forgotten: ReadonlyArray<ForgottenCheckoutRow> = [],
 ): MoorageProject => ({
   slug: row.slug,
   name: row.name,
@@ -127,6 +152,9 @@ const projectOf = (
   defaultCheckouts: defaults
     .filter((entry) => entry.project_slug === row.slug)
     .map(defaultCheckoutOf),
+  forgottenCheckouts: forgotten
+    .filter((entry) => entry.project_slug === row.slug)
+    .map(checkoutRefOf),
   revision: row.revision,
 });
 
@@ -195,11 +223,15 @@ const make = Effect.gen(function* () {
       SELECT c.* FROM default_checkouts c JOIN projects p ON p.slug = c.project_slug
       WHERE p.product_slug = ${row.slug} ORDER BY c.rowid
     `;
+    const forgotten = yield* sql<ForgottenCheckoutRow>`
+      SELECT f.* FROM forgotten_checkouts f JOIN projects p ON p.slug = f.project_slug
+      WHERE p.product_slug = ${row.slug} ORDER BY f.rowid
+    `;
     return {
       slug: row.slug,
       name: row.name,
       areas: decodeAreas(row.areas_json),
-      projects: projects.map((project) => projectOf(project, defaults)),
+      projects: projects.map((project) => projectOf(project, defaults, forgotten)),
       revision: row.revision,
     } satisfies MoorageProduct;
   });
@@ -416,7 +448,10 @@ const make = Effect.gen(function* () {
           const defaults = yield* sql<DefaultCheckoutRow>`
             SELECT * FROM default_checkouts WHERE project_slug = ${input.slug} ORDER BY rowid
           `;
-          return projectOf((yield* projectRow(input.slug))!, defaults);
+          const forgotten = yield* sql<ForgottenCheckoutRow>`
+            SELECT * FROM forgotten_checkouts WHERE project_slug = ${input.slug} ORDER BY rowid
+          `;
+          return projectOf((yield* projectRow(input.slug))!, defaults, forgotten);
         }),
       ),
   );
@@ -483,6 +518,72 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const bringBack = (project: string, checkout: MoorageCheckoutRef) =>
+    sql`
+      DELETE FROM forgotten_checkouts
+      WHERE project_slug = ${project}
+        AND environment_id = ${checkout.environmentId}
+        AND project_id = ${checkout.projectId}
+      RETURNING project_id
+    `;
+
+  const chooseDefaultCheckout = Effect.fn("ProductStore.chooseDefaultCheckout")(
+    (input: MoorageChooseDefaultCheckoutInput) =>
+      committing(
+        Effect.gen(function* () {
+          yield* existing("project", input.project, yield* projectRow(input.project));
+          const { checkout } = input;
+          yield* bringBack(input.project, checkout);
+          yield* sql`
+            INSERT INTO default_checkouts ${sql.insert({
+              project_slug: input.project,
+              environment_id: checkout.environmentId,
+              project_id: checkout.projectId,
+              workspace_root: checkout.workspaceRoot,
+            })}
+            ON CONFLICT (project_slug, environment_id) DO UPDATE SET
+              project_id = excluded.project_id,
+              workspace_root = excluded.workspace_root
+          `;
+          return checkout;
+        }),
+      ),
+  );
+
+  const forgetCheckout = Effect.fn("ProductStore.forgetCheckout")((input: MoorageCheckoutInput) =>
+    committing(
+      Effect.gen(function* () {
+        yield* existing("project", input.project, yield* projectRow(input.project));
+        const { checkout } = input;
+        yield* sql`
+          INSERT INTO forgotten_checkouts ${sql.insert({
+            project_slug: input.project,
+            environment_id: checkout.environmentId,
+            project_id: checkout.projectId,
+          })}
+          ON CONFLICT DO NOTHING
+        `;
+        yield* sql`
+          DELETE FROM default_checkouts
+          WHERE project_slug = ${input.project}
+            AND environment_id = ${checkout.environmentId}
+            AND project_id = ${checkout.projectId}
+        `;
+      }),
+    ),
+  );
+
+  const bringBackCheckout = Effect.fn("ProductStore.bringBackCheckout")(
+    (input: MoorageCheckoutInput) =>
+      committingIf(
+        Effect.gen(function* () {
+          yield* existing("project", input.project, yield* projectRow(input.project));
+          const removed = yield* bringBack(input.project, input.checkout);
+          return { value: undefined, changed: removed.length > 0 };
+        }),
+      ),
+  );
+
   return ProductStore.of({
     list,
     changes,
@@ -493,6 +594,9 @@ const make = Effect.gen(function* () {
     changeProject,
     removeProject,
     claimDefaultCheckout,
+    chooseDefaultCheckout,
+    forgetCheckout,
+    bringBackCheckout,
   });
 });
 

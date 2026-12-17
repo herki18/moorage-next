@@ -23842,5 +23842,38 @@
   "be48a5d2d6ca760b": "La carpeta es ahora el código de este proyecto en este equipo.",
   "4f85f7af46f1ade0": ["El código está en ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "Se canceló la clonación.",
-  "2ff9600d12402ef2": "Clonando"
+  "2ff9600d12402ef2": "Clonando",
+  "09eceda83cf2e2d6": [["titles"], " y ", ["more"], " más"],
+  "bf7c1266e9cde3a9": ["¿Quitar ", ["folder"], " de ", ["project"], "?"],
+  "0a6b2a9ce6833221": [
+    "La carpeta y sus archivos se quedan en ",
+    ["computer"],
+    ". «Usarla» en «Obtener el código» con la misma carpeta la recupera."
+  ],
+  "922672f569063d48": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Su hilo también se queda, en All en lugar de en este proyecto: ", ["named"], "."],
+        "other": [
+          "Sus ",
+          ["count"],
+          " hilos también se quedan, en All en lugar de en este proyecto: ",
+          ["named"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "f08bb0df3c33db37": "No se quitó la copia",
+  "a82ef5445c127b56": "Aquí no hay predeterminada. Elige la copia en la que empiezan los hilos nuevos.",
+  "973e279a41de3c8e": "Aquí aún no hay código",
+  "3f6a648807caf22c": "No se cambió la predeterminada",
+  "54c868ac96d48759": "Quitada de este proyecto. La carpeta y sus hilos siguen ahí.",
+  "7d4eb76c741a4588": "No se recuperó la copia",
+  "d11277ebd78fed5a": "Predeterminada",
+  "01a07a3e26c3af43": "Hacer predeterminada",
+  "7304cb919ff7edfe": "Quitar",
+  "9bd31b8911a11607": "Recuperar"
 }

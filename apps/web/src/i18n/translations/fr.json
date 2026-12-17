@@ -23950,5 +23950,38 @@
   "be48a5d2d6ca760b": "Ce dossier est désormais le code de ce projet sur cet ordinateur.",
   "4f85f7af46f1ade0": ["Le code est sur ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "Le clonage a été annulé.",
-  "2ff9600d12402ef2": "Clonage"
+  "2ff9600d12402ef2": "Clonage",
+  "09eceda83cf2e2d6": [["titles"], " et ", ["more"], " de plus"],
+  "bf7c1266e9cde3a9": ["Retirer ", ["folder"], " de ", ["project"], " ?"],
+  "0a6b2a9ce6833221": [
+    "Le dossier et ses fichiers restent sur ",
+    ["computer"],
+    ". « L'utiliser » dans « Récupérer le code » sur le même dossier le ramène."
+  ],
+  "922672f569063d48": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Son fil reste aussi, sous All plutôt que sous ce projet : ", ["named"], "."],
+        "other": [
+          "Ses ",
+          ["count"],
+          " fils restent aussi, sous All plutôt que sous ce projet : ",
+          ["named"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "f08bb0df3c33db37": "La copie n'a pas été retirée",
+  "a82ef5445c127b56": "Pas de copie par défaut ici. Choisissez celle où démarrent les nouveaux fils.",
+  "973e279a41de3c8e": "Pas encore de code ici",
+  "3f6a648807caf22c": "La copie par défaut n'a pas changé",
+  "54c868ac96d48759": "Retirée de ce projet. Le dossier et ses fils sont toujours là.",
+  "7d4eb76c741a4588": "La copie n'a pas été ramenée",
+  "d11277ebd78fed5a": "Par défaut",
+  "01a07a3e26c3af43": "Mettre par défaut",
+  "7304cb919ff7edfe": "Retirer",
+  "9bd31b8911a11607": "Ramener"
 }

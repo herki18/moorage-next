@@ -10,10 +10,11 @@ import {
 import {
   resolveEnvironmentMachineKind,
   type CheckoutFailure,
+  type EnvironmentId,
   type ProjectCloneSnapshot,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
-import { resolvePastedPath } from "@t3tools/shared/path";
+import { normalizeProjectPathForComparison, resolvePastedPath } from "@t3tools/shared/path";
 import { useNavigate } from "@tanstack/react-router";
 import { T, Var, useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
@@ -44,7 +45,7 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 import { useRemoveClonedProject } from "~/hooks/useRemoveClonedProject";
 import { cn, newProjectId } from "~/lib/utils";
-import { useProject } from "~/state/entities";
+import { readProjects, useProject } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import {
   holdProjectCloneToasts,
@@ -60,6 +61,7 @@ import { CrumbIcon } from "./Crumbs";
 import type { ProjectEntry } from "./data";
 import { claimDefault, maySaveSetup, worktreeScriptsOf } from "./firstStart";
 import { chooseScope } from "./scope";
+import { bringBackCheckout } from "./store";
 
 /** Where the dialog is: what Start began, or why it was refused before any clone. */
 type Run =
@@ -233,13 +235,34 @@ function SetupStep({ setup }: { readonly setup: NonNullable<ProjectCloneSnapshot
   );
 }
 
+/** The T3 Code project already in `folder` on the computer, such as a forgotten checkout. */
+function projectInFolder(
+  environmentId: EnvironmentId,
+  folder: string,
+  homeDirectory: string | undefined,
+) {
+  const path =
+    homeDirectory !== undefined && (folder === "~" || folder.startsWith("~/"))
+      ? homeDirectory + folder.slice(1)
+      : folder;
+  const key = normalizeProjectPathForComparison(path);
+  return readProjects().find(
+    (entry) =>
+      entry.environmentId === environmentId &&
+      normalizeProjectPathForComparison(entry.workspaceRoot) === key,
+  );
+}
+
 export function FirstStartDialog({
   projects,
+  computer: initialComputer,
   open,
   onOpenChange,
 }: {
   /** More than one for a whole Product, to choose from. */
   readonly projects: ReadonlyArray<ProjectEntry>;
+  /** The computer to get it onto; by default the primary one. */
+  readonly computer?: EnvironmentId;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
@@ -252,7 +275,7 @@ export function FirstStartDialog({
   const computers = environments.filter(
     (environment) => environment.connection.phase === "connected",
   );
-  const [pickedComputer, setPickedComputer] = useState<string | null>(null);
+  const [pickedComputer, setPickedComputer] = useState<string | null>(initialComputer ?? null);
   const computer =
     computers.find((entry) => entry.environmentId === pickedComputer) ??
     computers.find((entry) => entry.environmentId === primaryEnvironmentId) ??
@@ -365,6 +388,25 @@ export function FirstStartDialog({
   const adoptExisting = async () => {
     if (!computer) return;
     setRun({ kind: "starting" });
+    // A forgotten checkout is still a T3 Code project there, with its threads: it comes back.
+    const existing = projectInFolder(
+      computer.environmentId,
+      folder.trim(),
+      computer.serverConfig?.homeDirectory,
+    );
+    if (existing) {
+      const refused = await bringBackCheckout(project.slug, {
+        environmentId: existing.environmentId,
+        projectId: existing.id,
+      });
+      if (refused !== null) return setRun({ kind: "refused", failure: undefined, detail: refused });
+      void claimDefault(project, {
+        environmentId: existing.environmentId,
+        projectId: existing.id,
+        workspaceRoot: existing.workspaceRoot,
+      });
+      return setRun({ kind: "adopted", ref: scopeProjectRef(existing.environmentId, existing.id) });
+    }
     const projectId = newProjectId();
     // An adopted checkout's worktrees run the Project's setup, as a cloned one's do.
     const scripts = await worktreeScriptsOf(

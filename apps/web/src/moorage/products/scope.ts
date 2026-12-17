@@ -48,13 +48,27 @@ export interface ProjectScope {
 const keysOf = (projects: ReadonlyArray<ProjectEntry>) =>
   projects.flatMap((project) => repositoryKey(project.repository) ?? []);
 
-/** The folders that are checkouts of any of these Projects. */
+/** Whether a person took the folder off one of these Projects. */
+export function isForgotten(
+  projects: ReadonlyArray<ProjectEntry>,
+  folder: { readonly environmentId: EnvironmentId; readonly id: ProjectId },
+): boolean {
+  return projects.some((project) =>
+    (project.forgottenCheckouts ?? []).some(
+      (entry) => entry.environmentId === folder.environmentId && entry.projectId === folder.id,
+    ),
+  );
+}
+
+/** The folders that are checkouts of any of these Projects, less those a person forgot. */
 export function checkoutsOf(
   projects: ReadonlyArray<ProjectEntry>,
   folders: ReadonlyArray<EnvironmentProject>,
 ): ReadonlyArray<EnvironmentProject> {
   const keys = keysOf(projects);
-  return folders.filter((folder) => keys.some((key) => isCheckoutOf(key, folder)));
+  return folders.filter(
+    (folder) => keys.some((key) => isCheckoutOf(key, folder)) && !isForgotten(projects, folder),
+  );
 }
 
 export function scopeOf(

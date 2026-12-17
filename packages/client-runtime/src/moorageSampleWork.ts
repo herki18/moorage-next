@@ -5,6 +5,7 @@
  * own items, turned into these shapes by moorageWork.ts.
  */
 import type {
+  MoorageCheckoutRef,
   MoorageDefaultCheckout,
   MoorageWorkItem,
   MoorageWorkThreadTie,
@@ -92,6 +93,8 @@ export interface ProjectEntry {
   readonly milestones: ReadonlyArray<Milestone>;
   /** The checkout each computer starts new threads in. */
   readonly defaultCheckouts?: ReadonlyArray<MoorageDefaultCheckout>;
+  /** Checkouts taken off the Project, which stay on disk with their threads. */
+  readonly forgottenCheckouts?: ReadonlyArray<MoorageCheckoutRef>;
   /** The server's; send it back with a change. */
   readonly revision: number;
 }
