@@ -1708,6 +1708,16 @@ export type ServerUpdateDrainState = typeof ServerUpdateDrainState.Type;
 export const ServerUpdatePhase = Schema.Literals(["idle", "waiting", "draining", "installing"]);
 export type ServerUpdatePhase = typeof ServerUpdatePhase.Type;
 
+export const ServerUpdateSummary = Schema.Struct({
+  currentVersion: Schema.String,
+  managed: Schema.Boolean,
+  phase: ServerUpdatePhase,
+  availableVersion: Schema.NullOr(TrimmedNonEmptyString),
+  runningCount: NonNegativeInt,
+  waitingThreadIds: Schema.Array(ThreadId),
+});
+export type ServerUpdateSummary = typeof ServerUpdateSummary.Type;
+
 export const ServerUpdateStatus = Schema.Struct({
   currentVersion: Schema.String,
   managed: Schema.Boolean,

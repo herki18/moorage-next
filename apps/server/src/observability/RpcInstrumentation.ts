@@ -72,6 +72,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverCommitDesktopUpdate]: "server",
   [WS_METHODS.serverGetUpdateStatus]: "server",
   [WS_METHODS.serverSubscribeUpdateStatus]: "server",
+  [WS_METHODS.serverSubscribeUpdateSummary]: "server",
   [WS_METHODS.serverStartUpdateDrain]: "server",
   [WS_METHODS.serverCancelUpdateDrain]: "server",
   [WS_METHODS.serverInstallUpdateNow]: "server",

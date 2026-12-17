@@ -429,6 +429,7 @@ import {
   ServerUpdateInstallNowInput,
   ServerUpdateStartDrainInput,
   ServerUpdateStatus,
+  ServerUpdateSummary,
   ServerTraceDiagnosticsResult,
   ServerProcessDiagnosticsResult,
   ServerProcessResourceHistoryInput,
@@ -663,6 +664,7 @@ export const WS_METHODS = {
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
   serverGetUpdateStatus: "server.getUpdateStatus",
   serverSubscribeUpdateStatus: "server.subscribeUpdateStatus",
+  serverSubscribeUpdateSummary: "server.subscribeUpdateSummary",
   serverStartUpdateDrain: "server.startUpdateDrain",
   serverCancelUpdateDrain: "server.cancelUpdateDrain",
   serverInstallUpdateNow: "server.installUpdateNow",
@@ -1044,6 +1046,13 @@ const WsServerGetUpdateStatusRpc = Rpc.make(WS_METHODS.serverGetUpdateStatus, {
 const WsServerSubscribeUpdateStatusRpc = Rpc.make(WS_METHODS.serverSubscribeUpdateStatus, {
   payload: Schema.Struct({}),
   success: ServerUpdateStatus,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsServerSubscribeUpdateSummaryRpc = Rpc.make(WS_METHODS.serverSubscribeUpdateSummary, {
+  payload: Schema.Struct({}),
+  success: ServerUpdateSummary,
   error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
   stream: true,
 });
@@ -2859,6 +2868,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCommitDesktopUpdateRpc,
   WsServerGetUpdateStatusRpc,
   WsServerSubscribeUpdateStatusRpc,
+  WsServerSubscribeUpdateSummaryRpc,
   WsServerStartUpdateDrainRpc,
   WsServerCancelUpdateDrainRpc,
   WsServerInstallUpdateNowRpc,

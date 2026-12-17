@@ -500,6 +500,10 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+  readonly resumeQueuedRun: (
+    threadId: ThreadId,
+    options?: { readonly ignoreContinueEffectId?: string },
+  ) => Effect.Effect<boolean, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -1909,7 +1913,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const projects = yield* ProjectStore.ProjectStoreV2;
   const taskFolderStore = yield* TaskFolderStore.TaskFolderStore;
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
-  const drainGate = yield* Effect.serviceOption(UpdateDrainGate.UpdateDrainGate);
+  const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
   const projectionStore = yield* ProjectionStoreV2;
   const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
   const nextTurnItemOrdinal = (
@@ -2861,9 +2865,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         /** Treat the latest executed run as the one that just ended, as its run-end handler would. */
         readonly latestRunEnded?: boolean;
         readonly userStarted?: boolean;
+        readonly ignoreContinueEffectId?: string;
       },
     ) {
-      if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
+      if (
+        !(yield* projectionStore.canStartQueuedRun(
+          threadId,
+          options?.ignoreContinueEffectId === undefined
+            ? undefined
+            : { ignoreContinueEffectId: options.ignoreContinueEffectId },
+        ))
+      )
+        return;
       const recentRuns: ProjectionRecordFilter["recentCommandRuns"] = {
         omitOlderCompletedRuns: true,
         keepRunIds: [options?.failedRunId, options?.endedRunId, options?.queuedRunId].flatMap(
@@ -4268,15 +4281,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
+  const resumeQueuedRun: OrchestratorV2Shape["resumeQueuedRun"] = Effect.fn(
+    "Orchestrator.resumeQueuedRun",
+  )(function* (threadId, options) {
+    return yield* Effect.gen(function* () {
+      if (!(yield* projectionStore.canStartQueuedRun(threadId, options))) return false;
+      yield* threadDispatch.withLock(threadId, startNextQueuedRun(threadId, options));
+      return true;
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new OrchestratorDispatchError({
+            commandId: CommandId.make("command:system:resume-queued-run"),
+            commandType: "message.dispatch",
+            cause,
+          }),
+      ),
+    );
+  });
+
   const resumeQueuedRuns = Effect.gen(function* () {
     const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
     let resumed = 0;
     for (const threadId of threadIds) {
-      const resumedThread = yield* Effect.gen(function* () {
-        if (!(yield* projectionStore.canStartQueuedRun(threadId))) return false;
-        yield* threadDispatch.withLock(threadId, startNextQueuedRun(threadId));
-        return true;
-      }).pipe(
+      const resumedThread = yield* resumeQueuedRun(threadId).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Failed to resume queued V2 run after recovery", {
             threadId,
@@ -9071,11 +9099,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     let steerWhenReadyRunId: RunId | undefined;
     if (
       (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") &&
-      Option.isSome(drainGate) &&
-      (yield* drainGate.value.isDraining)
+      (yield* drainGate.isDraining)
     ) {
       // A steer during an update drain must not extend or restart a running turn; queue it for after the update.
-      yield* drainGate.value.recordSteerMessage(command.messageId);
+      yield* drainGate.recordSteerMessage(command.messageId);
       dispatchMode = { type: "queue_after_active" };
     }
     if (dispatchMode.type === "steer_active") {
@@ -13774,8 +13801,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: "Automatic completion deliveries cannot be promoted to Steer.",
       });
     }
-    if (Option.isSome(drainGate) && (yield* drainGate.value.isDraining)) {
-      yield* drainGate.value.recordSteerMessage(queuedMessage.id);
+    if (yield* drainGate.isDraining) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
@@ -20118,6 +20144,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   return OrchestratorV2.of({
     resumeQueuedRuns,
+    resumeQueuedRun,
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,
@@ -20419,6 +20446,7 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2
+  | UpdateDrainGate.UpdateDrainGate
 > = Layer.effect(OrchestratorV2, makeOrchestrator()).pipe(
   // Layers memoize by reference, so this is the tracker ThreadLaunchService holds workspaces in.
   Layer.provide(Layer.merge(ThreadCommandExecutor.layer, WorktreeSetupTracker.layer)),

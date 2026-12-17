@@ -34,6 +34,7 @@ import * as ThreadLaunchService from "../src/orchestration-v2/ThreadLaunchServic
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
 import * as TurnItemPositionStore from "../src/orchestration-v2/TurnItemPositionStore.ts";
+import * as UpdateDrainGate from "../src/orchestration-v2/UpdateDrainGate.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
 import * as ManagedProjectFolders from "../src/project/ManagedProjectFolders.ts";
@@ -180,7 +181,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
     CommandReceiptStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
     EffectOutbox.layer,
     TurnItemPositionStore.layer,
-  );
+  ).pipe(Layer.provide(UpdateDrainGate.layer));
   const layerEventSink = EventSink.layerFromStores.pipe(
     Layer.provide(Layer.mergeAll(layerStores, ProjectionStore.layer, ThreadViewers.layer)),
   );
@@ -240,7 +241,10 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
     Layer.provide(NodeCrypto.layerDigest),
     Layer.provide(layerDatabase),
   );
-  const layerOutbox = EffectOutbox.layer.pipe(Layer.provide(layerDatabase));
+  const layerOutbox = EffectOutbox.layer.pipe(
+    Layer.provide(layerDatabase),
+    Layer.provide(UpdateDrainGate.layer),
+  );
 
   const layerBaseThreadManagement = Layer.fresh(
     ThreadManagementService.layerWithLegacyImporter,

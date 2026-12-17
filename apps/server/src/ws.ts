@@ -4256,6 +4256,7 @@ const layerWsRpc = (
             serverSelfUpdate.commitDesktopUpdate(input.requestId),
           [WS_METHODS.serverGetUpdateStatus]: () => serverUpdateDrain.getStatus,
           [WS_METHODS.serverSubscribeUpdateStatus]: () => serverUpdateDrain.subscribeStatus,
+          [WS_METHODS.serverSubscribeUpdateSummary]: () => serverUpdateDrain.subscribeSummary,
           [WS_METHODS.serverStartUpdateDrain]: (input) => serverUpdateDrain.startDrain(input),
           [WS_METHODS.serverCancelUpdateDrain]: () => serverUpdateDrain.cancelDrain,
           [WS_METHODS.serverInstallUpdateNow]: (input) => serverUpdateDrain.installNow(input),

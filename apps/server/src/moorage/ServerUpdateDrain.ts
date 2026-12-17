@@ -4,6 +4,7 @@ import {
   RunId,
   type ServerSelfUpdateError,
   type ServerSelfUpdateResult,
+  type ServerSettings,
   type ServerUpdateBlockerTask,
   type ServerUpdateBlockerTurn,
   ServerUpdateDrainError,
@@ -14,6 +15,7 @@ import {
   type ServerUpdateNonBlockingWatch,
   type ServerUpdateStartDrainInput,
   type ServerUpdateStatus,
+  type ServerUpdateSummary,
   ThreadId,
   type MessageId,
   type OrchestrationV2DomainEvent,
@@ -37,6 +39,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { HttpClient } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
+import {
+  hasPendingBackgroundTasksArraySql,
+  pendingBackgroundTaskJsonSql,
+} from "../background/KeepAwake.ts";
 import { resolveNewestVersion } from "../cli/update.ts";
 import * as SelfUpdate from "../cloud/selfUpdate.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
@@ -55,6 +61,8 @@ import * as Settings from "../serverSettings.ts";
 
 const FIRST_CHECK_DELAY = Duration.minutes(1);
 const CHECK_INTERVAL = Duration.minutes(10);
+const WORK_CHANGE_DEBOUNCE = Duration.millis(150);
+const INSTALL_WATCHDOG_TIMEOUT = Duration.minutes(3);
 const EVENT_STREAM_BACKOFF = Schedule.exponential("2 seconds").pipe(
   Schedule.modifyDelay(({ duration }) =>
     Effect.succeed(Duration.min(duration, Duration.minutes(2))),
@@ -98,6 +106,7 @@ interface DrainInternalState {
   readonly drain: ActiveDrain | null;
   readonly installing: boolean;
   readonly autoDrainFiber: Fiber.Fiber<void, never> | null;
+  readonly installWatchdogFiber: Fiber.Fiber<void, never> | null;
 }
 
 const INITIAL_INTERNAL_STATE: DrainInternalState = {
@@ -105,6 +114,7 @@ const INITIAL_INTERNAL_STATE: DrainInternalState = {
   drain: null,
   installing: false,
   autoDrainFiber: null,
+  installWatchdogFiber: null,
 };
 
 interface WorkSnapshot {
@@ -114,14 +124,43 @@ interface WorkSnapshot {
   readonly waiting: ReadonlyArray<ServerUpdateDrainWaitingItem>;
 }
 
+const EMPTY_WORK_SNAPSHOT: WorkSnapshot = {
+  runningTurns: [],
+  backgroundTasks: [],
+  nonBlockingWatches: [],
+  waiting: [],
+};
+
 const isBlockingWorkEmpty = (snapshot: WorkSnapshot): boolean =>
   snapshot.runningTurns.length === 0 && snapshot.backgroundTasks.length === 0;
+
+const summarizeStatus = (status: ServerUpdateStatus): ServerUpdateSummary => ({
+  currentVersion: status.currentVersion,
+  managed: status.managed,
+  phase: status.phase,
+  availableVersion: status.availableVersion,
+  runningCount: status.runningTurns.length + status.backgroundTasks.length,
+  waitingThreadIds:
+    status.drain === null
+      ? []
+      : Array.from(new Set(status.drain.waiting.map((item) => item.threadId))),
+});
+
+const summariesEqual = (left: ServerUpdateSummary, right: ServerUpdateSummary): boolean =>
+  left.currentVersion === right.currentVersion &&
+  left.managed === right.managed &&
+  left.phase === right.phase &&
+  left.availableVersion === right.availableVersion &&
+  left.runningCount === right.runningCount &&
+  left.waitingThreadIds.length === right.waitingThreadIds.length &&
+  left.waitingThreadIds.every((id, index) => id === right.waitingThreadIds[index]);
 
 export class ServerUpdateDrain extends Context.Service<
   ServerUpdateDrain,
   {
     readonly getStatus: Effect.Effect<ServerUpdateStatus, ServerUpdateDrainError>;
     readonly subscribeStatus: Stream.Stream<ServerUpdateStatus, ServerUpdateDrainError>;
+    readonly subscribeSummary: Stream.Stream<ServerUpdateSummary, ServerUpdateDrainError>;
     readonly startDrain: (
       input?: ServerUpdateStartDrainInput,
     ) => Effect.Effect<ServerUpdateStatus, ServerUpdateDrainError>;
@@ -152,6 +191,7 @@ const make = Effect.gen(function* () {
   const stateRef = yield* Ref.make<DrainInternalState>(INITIAL_INTERNAL_STATE);
   const stateLock = yield* Semaphore.make(1);
   const statusPubSub = yield* PubSub.sliding<ServerUpdateStatus>(16);
+  const summaryPubSub = yield* PubSub.sliding<ServerUpdateSummary>(16);
 
   const readWorkSnapshot = Effect.fn("ServerUpdateDrain.readWorkSnapshot")(function* (
     draining: boolean,
@@ -173,6 +213,8 @@ const make = Effect.gen(function* () {
         readonly userMessageId: string | null;
         readonly messageCreatedBy: string | null;
         readonly messageScheduledTaskId: string | null;
+        readonly hasPendingHeldEffect: number;
+        readonly admittedDuringDrain: number;
       }>`
         SELECT
           run.run_id AS runId,
@@ -195,7 +237,21 @@ const make = Effect.gen(function* () {
           CASE WHEN json_valid(msg.payload_json)
             THEN json_extract(msg.payload_json, '$.createdBy') END AS messageCreatedBy,
           CASE WHEN json_valid(msg.payload_json)
-            THEN json_extract(msg.payload_json, '$.scheduledTaskId') END AS messageScheduledTaskId
+            THEN json_extract(msg.payload_json, '$.scheduledTaskId') END AS messageScheduledTaskId,
+          EXISTS (
+            SELECT 1
+            FROM orchestration_v2_effect_outbox AS pending_effect
+            WHERE pending_effect.thread_id = run.thread_id
+              AND pending_effect.status = 'pending'
+              AND (
+                (
+                  pending_effect.effect_type IN ('provider-turn.start', 'provider-turn.restart')
+                  AND json_extract(pending_effect.payload_json, '$.runId') = run.run_id
+                )
+                OR pending_effect.effect_type = 'provider-runtime.continue'
+              )
+          ) AS hasPendingHeldEffect,
+          ${UpdateDrainGate.isAdmittedChildRunRowSql(sql)} AS admittedDuringDrain
         FROM orchestration_v2_projection_runs AS run
           INDEXED BY orchestration_v2_projection_runs_recovery_idx
         LEFT JOIN orchestration_v2_projection_threads AS thread
@@ -241,14 +297,9 @@ const make = Effect.gen(function* () {
           THEN provider_thread.payload_json ELSE '{}' END,
           '$.pendingBackgroundTasks'
         ) AS task
-        WHERE (CASE WHEN json_valid(provider_thread.payload_json)
-               THEN json_array_length(provider_thread.payload_json, '$.pendingBackgroundTasks') > 0
-               ELSE 0 END)
+        WHERE ${hasPendingBackgroundTasksArraySql(sql)}
           AND thread.deleted_at IS NULL
-          AND (
-            json_extract(task.value, '$.awaited') = 1
-            OR json_extract(task.value, '$.kind') IN ('subagent', 'background_task')
-          )
+          AND ${pendingBackgroundTaskJsonSql(sql)}
       `.pipe(NodeSqliteClient.readOnly),
       sql<{
         readonly threadId: string;
@@ -304,10 +355,17 @@ const make = Effect.gen(function* () {
     const runningTurns: Array<ServerUpdateBlockerTurn> = [];
     const waiting: Array<ServerUpdateDrainWaitingItem> = [];
     for (const row of runRows) {
+      // A starting run whose start effect is still pending in the outbox cannot advance during a
+      // drain unless it is an admitted child of an active parent turn.
+      const heldStartingDuringDrain =
+        draining &&
+        row.status === "starting" &&
+        row.admittedDuringDrain !== 1 &&
+        (row.startedAt === null || row.hasPendingHeldEffect === 1);
       const isRunning = draining
         ? row.status === "preparing" ||
           row.status === "running" ||
-          (row.status === "starting" && row.startedAt !== null)
+          (row.status === "starting" && !heldStartingDuringDrain)
         : row.status === "preparing" || row.status === "starting" || row.status === "running";
       if (isRunning) {
         runningTurns.push({
@@ -324,9 +382,7 @@ const make = Effect.gen(function* () {
         continue;
       }
       if (!draining) continue;
-      const isWaiting =
-        (row.status === "starting" && row.startedAt === null) ||
-        (row.status === "queued" && row.queueHeld !== 1);
+      const isWaiting = heldStartingDuringDrain || (row.status === "queued" && row.queueHeld !== 1);
       if (!isWaiting) continue;
       const isSteer =
         row.userMessageId !== null &&
@@ -350,10 +406,18 @@ const make = Effect.gen(function* () {
       });
     }
 
-    const backgroundTasks: Array<ServerUpdateBlockerTask> = taskRows.map((row, index) => {
+    const seenFallbackTaskKeys = new Map<string, number>();
+    const backgroundTasks: Array<ServerUpdateBlockerTask> = taskRows.map((row) => {
       const label = row.label ?? row.description ?? undefined;
+      let taskId = row.taskId;
+      if (taskId === null) {
+        const baseKey = [row.threadId, row.kind, row.startedAt ?? "", label ?? ""].join(":");
+        const seenCount = seenFallbackTaskKeys.get(baseKey) ?? 0;
+        seenFallbackTaskKeys.set(baseKey, seenCount + 1);
+        taskId = seenCount === 0 ? baseKey : `${baseKey}#${seenCount}`;
+      }
       return {
-        taskId: row.taskId ?? `${row.threadId}:task:${index}`,
+        taskId,
         kind: row.kind,
         ...(label === undefined ? {} : { label }),
         threadId: ThreadId.make(row.threadId),
@@ -429,10 +493,23 @@ const make = Effect.gen(function* () {
     return { internal, snapshot, status: buildStatus(internal, snapshot) };
   });
 
+  const readSummary = Effect.fn("ServerUpdateDrain.readSummary")(function* () {
+    const internal = yield* Ref.get(stateRef);
+    if (
+      !launcher.managed ||
+      (internal.staged === null && internal.drain === null && !internal.installing)
+    ) {
+      return summarizeStatus(buildStatus(internal, EMPTY_WORK_SNAPSHOT));
+    }
+    const snapshot = yield* readWorkSnapshot(internal.drain !== null);
+    return summarizeStatus(buildStatus(internal, snapshot));
+  });
+
   const publishStatus = Effect.fn("ServerUpdateDrain.publishStatus")(function* (
     status: ServerUpdateStatus,
   ) {
     yield* PubSub.publish(statusPubSub, status);
+    yield* PubSub.publish(summaryPubSub, summarizeStatus(status));
   });
 
   const alreadyFailed = (version: string) =>
@@ -449,11 +526,85 @@ const make = Effect.gen(function* () {
   const interruptFiber = (fiber: Fiber.Fiber<void, never> | null) =>
     fiber === null ? Effect.void : Fiber.interrupt(fiber).pipe(Effect.ignore);
 
+  const abortInstall: (input: {
+    readonly releaseGate: boolean;
+    readonly targetVersion: string;
+    readonly reason: string;
+    readonly cause?: unknown;
+    readonly fromWatchdog?: boolean;
+  }) => Effect.Effect<void> = Effect.fn("ServerUpdateDrain.abortInstall")(function* (input) {
+    yield* Effect.logWarning(input.reason, {
+      targetVersion: input.targetVersion,
+      ...(input.cause === undefined ? {} : { cause: input.cause }),
+    });
+    const recovered = yield* stateLock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* Ref.get(stateRef);
+        if (input.fromWatchdog && !current.installing) return null;
+        if (!input.fromWatchdog) {
+          yield* interruptFiber(current.installWatchdogFiber);
+        }
+        yield* interruptFiber(current.drain?.deadlineFiber ?? null);
+        const next: DrainInternalState = {
+          ...current,
+          drain: null,
+          installing: false,
+          installWatchdogFiber: null,
+        };
+        yield* Ref.set(stateRef, next);
+        return next;
+      }),
+    );
+    if (recovered === null) return;
+    if (input.releaseGate) {
+      yield* drainHeldStore.clear;
+      yield* drainGate.endDrain;
+      yield* outbox.notifyAvailable(["turns"], 64);
+    }
+    const snapshot = yield* readWorkSnapshot(false).pipe(
+      Effect.orElseSucceed(() => EMPTY_WORK_SNAPSHOT),
+    );
+    yield* publishStatus(buildStatus(recovered, snapshot));
+    yield* scheduleAutoDrainTimer();
+  });
+
+  const armInstallWatchdog = Effect.fn("ServerUpdateDrain.armInstallWatchdog")(function* (input: {
+    readonly targetVersion: string;
+    readonly releaseGate: boolean;
+  }) {
+    const fiber = yield* Effect.sleep(INSTALL_WATCHDOG_TIMEOUT).pipe(
+      Effect.andThen(
+        abortInstall({
+          releaseGate: input.releaseGate,
+          targetVersion: input.targetVersion,
+          reason:
+            "Server update handoff timed out waiting for process restart; reopening admission gate.",
+          fromWatchdog: true,
+        }),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Server update install watchdog failed", { cause }),
+      ),
+      Effect.forkIn(scope),
+    );
+    yield* stateLock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* Ref.get(stateRef);
+        yield* interruptFiber(current.installWatchdogFiber);
+        if (!current.installing) {
+          yield* interruptFiber(fiber);
+          return;
+        }
+        yield* Ref.set(stateRef, { ...current, installWatchdogFiber: fiber });
+      }),
+    );
+  });
+
   const performInstall = Effect.fn("ServerUpdateDrain.performInstall")(function* (input: {
     readonly targetVersion: string;
-    readonly useStaged: boolean;
     readonly persistHeldRuns: boolean;
     readonly waitingRunIds: ReadonlyArray<RunId>;
+    readonly releaseGateOnTimeout: boolean;
   }) {
     if (input.persistHeldRuns && input.waitingRunIds.length > 0) {
       yield* drainHeldStore.write(input.waitingRunIds);
@@ -465,9 +616,12 @@ const make = Effect.gen(function* () {
       targetVersion: input.targetVersion,
       heldRunCount: input.persistHeldRuns ? input.waitingRunIds.length : 0,
     });
-    return input.useStaged
-      ? yield* selfUpdate.installStaged(input.targetVersion)
-      : yield* selfUpdate.update({ targetVersion: input.targetVersion });
+    const result = yield* selfUpdate.update({ targetVersion: input.targetVersion });
+    yield* armInstallWatchdog({
+      targetVersion: input.targetVersion,
+      releaseGate: input.releaseGateOnTimeout,
+    });
+    return result;
   });
 
   /**
@@ -500,41 +654,16 @@ const make = Effect.gen(function* () {
     yield* interruptFiber(planned.deadlineFiber);
     yield* performInstall({
       targetVersion: planned.targetVersion,
-      useStaged: true,
       persistHeldRuns: true,
       waitingRunIds: planned.waitingRunIds,
+      releaseGateOnTimeout: true,
     }).pipe(
       Effect.catchCause((cause) =>
-        Effect.gen(function* () {
-          yield* Effect.logWarning("Failed to install server update after drain.", {
-            targetVersion: planned.targetVersion,
-            reason,
-            cause,
-          });
-          const recovered = yield* stateLock.withPermits(1)(
-            Effect.gen(function* () {
-              const current = yield* Ref.get(stateRef);
-              const next: DrainInternalState = {
-                ...current,
-                drain: null,
-                installing: false,
-              };
-              yield* Ref.set(stateRef, next);
-              return next;
-            }),
-          );
-          yield* drainHeldStore.clear;
-          yield* drainGate.endDrain;
-          yield* outbox.notifyAvailable(["turns"], 64);
-          const snapshot = yield* readWorkSnapshot(false).pipe(
-            Effect.orElseSucceed((): WorkSnapshot => ({
-              runningTurns: [],
-              backgroundTasks: [],
-              nonBlockingWatches: [],
-              waiting: [],
-            })),
-          );
-          yield* publishStatus(buildStatus(recovered, snapshot));
+        abortInstall({
+          releaseGate: true,
+          targetVersion: planned.targetVersion,
+          reason: `Failed to install server update after drain (${reason}).`,
+          cause,
         }),
       ),
     );
@@ -543,11 +672,14 @@ const make = Effect.gen(function* () {
   const forkDeadlineTimer = Effect.fn("ServerUpdateDrain.forkDeadlineTimer")(function* (
     deadlineAtIso: string,
   ) {
-    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const deadlineMs = DateTime.toEpochMillis(DateTime.makeUnsafe(deadlineAtIso));
-    const delayMs = Math.max(0, deadlineMs - nowMs);
-    return yield* Effect.sleep(Duration.millis(delayMs)).pipe(
-      Effect.andThen(finishDrainAndInstall("deadline")),
+    return yield* Effect.gen(function* () {
+      const remainingMs = deadlineMs - DateTime.toEpochMillis(yield* DateTime.now);
+      if (remainingMs > 0) {
+        yield* Effect.sleep(Duration.millis(remainingMs));
+      }
+      yield* finishDrainAndInstall("deadline");
+    }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Server update drain deadline handler failed", { cause }),
       ),
@@ -699,28 +831,27 @@ const make = Effect.gen(function* () {
     if (outcome.installImmediately) {
       yield* performInstall({
         targetVersion: resolvedVersion,
-        useStaged: true,
         persistHeldRuns: true,
         waitingRunIds: outcome.waitingRunIds,
+        releaseGateOnTimeout: true,
       }).pipe(
         Effect.catchCause((cause) =>
-          Effect.gen(function* () {
-            yield* stateLock.withPermits(1)(
-              Ref.update(stateRef, (current) => ({
-                ...current,
-                drain: null,
-                installing: false,
-              })),
-            );
-            yield* drainHeldStore.clear;
-            yield* drainGate.endDrain;
-            yield* outbox.notifyAvailable(["turns"], 64);
-            return yield* new ServerUpdateDrainError({
-              operation: "start",
-              reason: "Failed to install the server update.",
-              cause,
-            });
-          }),
+          abortInstall({
+            releaseGate: true,
+            targetVersion: resolvedVersion,
+            reason: "Failed to install the server update immediately on drain start.",
+            cause,
+          }).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new ServerUpdateDrainError({
+                  operation: "start",
+                  reason: "Failed to install the server update.",
+                  cause,
+                }),
+              ),
+            ),
+          ),
         ),
       );
     }
@@ -751,10 +882,12 @@ const make = Effect.gen(function* () {
             DateTime.makeUnsafe(current.staged.autoDrainAnchorAt),
           );
           const targetMs = anchorMs + currentSettings.automaticUpdateDrainAfterMinutes * 60_000;
-          const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-          const delayMs = Math.max(0, targetMs - nowMs);
           const targetVersion = current.staged.version;
-          const trigger = Effect.gen(function* () {
+          const fiber = yield* Effect.gen(function* () {
+            const remainingMs = targetMs - DateTime.toEpochMillis(yield* DateTime.now);
+            if (remainingMs > 0) {
+              yield* Effect.sleep(Duration.millis(remainingMs));
+            }
             const latestSettings = yield* settings.getSettings.pipe(
               Effect.orElseSucceed(() => null),
             );
@@ -766,12 +899,7 @@ const make = Effect.gen(function* () {
               return;
             }
             yield* startDrainInternal({ targetVersion, automatic: true });
-          });
-          const fiber = yield* (
-            delayMs > 0
-              ? Effect.sleep(Duration.millis(delayMs)).pipe(Effect.andThen(trigger))
-              : trigger
-          ).pipe(
+          }).pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("Automatic server update drain failed", { cause }),
             ),
@@ -818,55 +946,33 @@ const make = Effect.gen(function* () {
     );
     if (decision === null) return false;
 
-    const installed = yield* performInstall({
+    return yield* performInstall({
       targetVersion,
-      useStaged: true,
       persistHeldRuns: decision.waitingRunIds.length > 0,
       waitingRunIds: decision.waitingRunIds,
+      releaseGateOnTimeout: true,
     }).pipe(
       Effect.as(true),
       Effect.catchCause((cause) =>
-        Effect.gen(function* () {
-          yield* Effect.logWarning("Automatic idle server update install failed", {
-            targetVersion,
-            cause,
-          });
-          const recovered = yield* stateLock.withPermits(1)(
-            Effect.gen(function* () {
-              const current = yield* Ref.get(stateRef);
-              const next: DrainInternalState = { ...current, installing: false };
-              yield* Ref.set(stateRef, next);
-              return next;
-            }),
-          );
-          yield* drainHeldStore.clear;
-          yield* drainGate.endDrain;
-          yield* outbox.notifyAvailable(["turns"], 64);
-          const snapshot = yield* readWorkSnapshot(false).pipe(
-            Effect.orElseSucceed((): WorkSnapshot => ({
-              runningTurns: [],
-              backgroundTasks: [],
-              nonBlockingWatches: [],
-              waiting: [],
-            })),
-          );
-          yield* publishStatus(buildStatus(recovered, snapshot));
-          return false;
-        }),
+        abortInstall({
+          releaseGate: true,
+          targetVersion,
+          reason: "Automatic idle server update install failed.",
+          cause,
+        }).pipe(Effect.as(false)),
       ),
     );
-    if (!installed) {
-      yield* scheduleAutoDrainTimer();
-    }
-    return installed;
   });
 
   const handleWorkChange = Effect.fn("ServerUpdateDrain.handleWorkChange")(function* () {
     const action = yield* stateLock.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* Ref.get(stateRef);
+        if (current.installing || (current.staged === null && current.drain === null)) {
+          return null;
+        }
         const snapshot = yield* readWorkSnapshot(current.drain !== null);
-        if (current.drain !== null && !current.installing) {
+        if (current.drain !== null) {
           const activeRunIds = new Set(snapshot.runningTurns.map((turn) => turn.runId));
           const alreadyFinished = new Set(current.drain.finished.map((item) => item.runId));
           const nowIso = DateTime.formatIso(yield* DateTime.now);
@@ -904,7 +1010,7 @@ const make = Effect.gen(function* () {
 
         const status = buildStatus(current, snapshot);
         yield* publishStatus(status);
-        if (current.staged !== null && !current.installing && isBlockingWorkEmpty(snapshot)) {
+        if (current.staged !== null && isBlockingWorkEmpty(snapshot)) {
           return { kind: "try-idle-install", targetVersion: current.staged.version } as const;
         }
         return null;
@@ -918,15 +1024,53 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const handleSettingsChange = Effect.fn("ServerUpdateDrain.handleSettingsChange")(function* (
-    nextSettings: Settings.ServerSettingsService["Service"]["getSettings"] extends Effect.Effect<
-      infer S,
-      infer _E,
-      infer _R
-    >
-      ? S
-      : never,
+  const cancelDrainInternal = Effect.fn("ServerUpdateDrain.cancelDrainInternal")(function* (
+    onlyIfAutomatic: boolean,
   ) {
+    const status = yield* stateLock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* Ref.get(stateRef);
+        if (
+          current.drain === null ||
+          current.installing ||
+          (onlyIfAutomatic && !current.drain.automatic)
+        ) {
+          const snapshot = yield* readWorkSnapshot(current.drain !== null);
+          return buildStatus(current, snapshot);
+        }
+        yield* interruptFiber(current.drain.deadlineFiber);
+        const nowIso = DateTime.formatIso(yield* DateTime.now);
+        const next: DrainInternalState = {
+          ...current,
+          drain: null,
+          staged:
+            current.staged === null
+              ? null
+              : {
+                  ...current.staged,
+                  autoDrainAnchorAt: nowIso,
+                },
+        };
+        yield* Ref.set(stateRef, next);
+        yield* drainGate.endDrain;
+        yield* outbox.notifyAvailable(["turns"], 64);
+        const snapshot = yield* readWorkSnapshot(false);
+        const built = buildStatus(next, snapshot);
+        yield* publishStatus(built);
+        return built;
+      }),
+    );
+    yield* scheduleAutoDrainTimer();
+    return status;
+  });
+
+  const handleSettingsChange = Effect.fn("ServerUpdateDrain.handleSettingsChange")(function* (
+    nextSettings: ServerSettings,
+  ) {
+    if (!nextSettings.automaticServerUpdates) {
+      // Turning automatic updates off cancels an in-flight automatic drain, leaving manual drains intact.
+      yield* cancelDrainInternal(true);
+    }
     yield* stateLock.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* Ref.get(stateRef);
@@ -970,8 +1114,6 @@ const make = Effect.gen(function* () {
 
   const checkForNewRelease = Effect.fn("ServerUpdateDrain.checkForNewRelease")(function* () {
     if (!launcher.managed) return;
-    const currentSettings = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
-    if (currentSettings === null || !currentSettings.automaticServerUpdates) return;
     const targetVersion = yield* resolveNewestVersion(cliReleaseChannelOf(currentVersion)).pipe(
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
@@ -1009,50 +1151,56 @@ const make = Effect.gen(function* () {
     }
   });
 
-  // React to work changes as soon as runs or background tasks start/stop.
-  yield* forkParked(
-    Stream.unwrap(
-      events.latestApplicationSequence.pipe(
-        Effect.map((afterSequence) =>
-          events
-            .streamApplicationEvents({ afterSequence })
-            .pipe(
-              Stream.filter((stored) => "event" in stored && WORK_EVENTS.has(stored.event.type)),
-            ),
-        ),
-      ),
-    ).pipe(
-      Stream.mapEffect(() =>
-        handleWorkChange().pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Server update drain work watcher failed", { cause }),
-          ),
-        ),
-      ),
-      Stream.tapCause((cause) =>
-        Effect.logWarning("Server update drain event stream failed", { cause }),
-      ),
-      Stream.retry(EVENT_STREAM_BACKOFF),
-      Stream.runDrain,
-    ),
-  );
-
-  // React to settings changes (automatic updates toggle, wait delay, drain limit).
-  yield* forkParked(
-    Stream.unwrap(settings.subscribeChanges).pipe(
-      Stream.mapEffect((nextSettings) =>
-        handleSettingsChange(nextSettings).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Server update drain settings watcher failed", { cause }),
-          ),
-        ),
-      ),
-      Stream.runDrain,
-    ),
-  );
-
-  // Periodically check and stage new releases when managed by the launcher.
+  // Skip watchers and release polling altogether when this server cannot self-update.
   if (launcher.managed) {
+    yield* forkParked(
+      Stream.unwrap(
+        events.latestApplicationSequence.pipe(
+          Effect.map((afterSequence) =>
+            events
+              .streamApplicationEvents({ afterSequence })
+              .pipe(
+                Stream.filter((stored) => "event" in stored && WORK_EVENTS.has(stored.event.type)),
+              ),
+          ),
+        ),
+      ).pipe(
+        Stream.filterEffect(() =>
+          Ref.get(stateRef).pipe(
+            Effect.map(
+              (state) => !state.installing && (state.staged !== null || state.drain !== null),
+            ),
+          ),
+        ),
+        Stream.debounce(WORK_CHANGE_DEBOUNCE),
+        Stream.mapEffect(() =>
+          handleWorkChange().pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Server update drain work watcher failed", { cause }),
+            ),
+          ),
+        ),
+        Stream.tapCause((cause) =>
+          Effect.logWarning("Server update drain event stream failed", { cause }),
+        ),
+        Stream.retry(EVENT_STREAM_BACKOFF),
+        Stream.runDrain,
+      ),
+    );
+
+    yield* forkParked(
+      Stream.unwrap(settings.subscribeChanges).pipe(
+        Stream.mapEffect((nextSettings) =>
+          handleSettingsChange(nextSettings).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Server update drain settings watcher failed", { cause }),
+            ),
+          ),
+        ),
+        Stream.runDrain,
+      ),
+    );
+
     yield* forkParked(
       Effect.sleep(FIRST_CHECK_DELAY).pipe(
         Effect.andThen(
@@ -1083,6 +1231,16 @@ const make = Effect.gen(function* () {
     }),
   );
 
+  const subscribeSummary: ServerUpdateDrain["Service"]["subscribeSummary"] = Stream.unwrap(
+    Effect.gen(function* () {
+      const subscription = yield* PubSub.subscribe(summaryPubSub);
+      const initial = yield* readSummary();
+      return Stream.concat(Stream.succeed(initial), Stream.fromSubscription(subscription)).pipe(
+        Stream.changesWith(summariesEqual),
+      );
+    }),
+  );
+
   const startDrain: ServerUpdateDrain["Service"]["startDrain"] = Effect.fn(
     "ServerUpdateDrain.startDrain",
   )(function* (input) {
@@ -1094,37 +1252,7 @@ const make = Effect.gen(function* () {
   });
 
   const cancelDrain = Effect.fn("ServerUpdateDrain.cancelDrain")(function* () {
-    const status = yield* stateLock.withPermits(1)(
-      Effect.gen(function* () {
-        const current = yield* Ref.get(stateRef);
-        if (current.drain === null || current.installing) {
-          const snapshot = yield* readWorkSnapshot(current.drain !== null);
-          return buildStatus(current, snapshot);
-        }
-        yield* interruptFiber(current.drain.deadlineFiber);
-        const nowIso = DateTime.formatIso(yield* DateTime.now);
-        const next: DrainInternalState = {
-          ...current,
-          drain: null,
-          staged:
-            current.staged === null
-              ? null
-              : {
-                  ...current.staged,
-                  autoDrainAnchorAt: nowIso,
-                },
-        };
-        yield* Ref.set(stateRef, next);
-        yield* drainGate.endDrain;
-        yield* outbox.notifyAvailable(["turns"], 64);
-        const snapshot = yield* readWorkSnapshot(false);
-        const built = buildStatus(next, snapshot);
-        yield* publishStatus(built);
-        return built;
-      }),
-    );
-    yield* scheduleAutoDrainTimer();
-    return status;
+    return yield* cancelDrainInternal(false);
   });
 
   const installNow: ServerUpdateDrain["Service"]["installNow"] = Effect.fn(
@@ -1150,6 +1278,10 @@ const make = Effect.gen(function* () {
         const wasDraining = current.drain !== null;
         yield* interruptFiber(current.autoDrainFiber);
         yield* interruptFiber(current.drain?.deadlineFiber ?? null);
+        // Close admission before preflight so no new turn slips in while validating the staged runtime.
+        if (!wasDraining) {
+          yield* drainGate.beginDrain;
+        }
         const snapshot = yield* readWorkSnapshot(wasDraining);
         const next: DrainInternalState = {
           ...current,
@@ -1160,7 +1292,6 @@ const make = Effect.gen(function* () {
         yield* publishStatus(buildStatus(next, snapshot));
         return {
           targetVersion,
-          useStaged: current.staged?.version === targetVersion,
           wasDraining,
           waitingRunIds: snapshot.waiting.map((item) => item.runId),
         };
@@ -1169,39 +1300,16 @@ const make = Effect.gen(function* () {
 
     return yield* performInstall({
       targetVersion: planned.targetVersion,
-      useStaged: planned.useStaged,
       persistHeldRuns: planned.wasDraining,
       waitingRunIds: planned.waitingRunIds,
+      releaseGateOnTimeout: true,
     }).pipe(
-      Effect.tapError(() =>
-        Effect.gen(function* () {
-          const recovered = yield* stateLock.withPermits(1)(
-            Effect.gen(function* () {
-              const current = yield* Ref.get(stateRef);
-              const next: DrainInternalState = {
-                ...current,
-                drain: null,
-                installing: false,
-              };
-              yield* Ref.set(stateRef, next);
-              return next;
-            }),
-          );
-          if (planned.wasDraining) {
-            yield* drainHeldStore.clear;
-            yield* drainGate.endDrain;
-            yield* outbox.notifyAvailable(["turns"], 64);
-          }
-          const snapshot = yield* readWorkSnapshot(false).pipe(
-            Effect.orElseSucceed((): WorkSnapshot => ({
-              runningTurns: [],
-              backgroundTasks: [],
-              nonBlockingWatches: [],
-              waiting: [],
-            })),
-          );
-          yield* publishStatus(buildStatus(recovered, snapshot));
-          yield* scheduleAutoDrainTimer();
+      Effect.tapError((cause) =>
+        abortInstall({
+          releaseGate: true,
+          targetVersion: planned.targetVersion,
+          reason: "Manual server update install failed.",
+          cause,
         }),
       ),
     );
@@ -1210,6 +1318,7 @@ const make = Effect.gen(function* () {
   return ServerUpdateDrain.of({
     getStatus: getStatus(),
     subscribeStatus,
+    subscribeSummary,
     startDrain,
     cancelDrain: cancelDrain(),
     installNow,
@@ -1217,3 +1326,46 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(ServerUpdateDrain, make);
+
+export const layerTest = (
+  overrides: Partial<ServerUpdateDrain["Service"]> = {},
+): Layer.Layer<ServerUpdateDrain> => {
+  const idleStatus: ServerUpdateStatus = {
+    currentVersion: packageJson.version,
+    managed: false,
+    phase: "idle",
+    availableVersion: null,
+    downloadedAt: null,
+    waitingSince: null,
+    runningTurns: [],
+    backgroundTasks: [],
+    nonBlockingWatches: [],
+    drain: null,
+  };
+  return Layer.succeed(
+    ServerUpdateDrain,
+    ServerUpdateDrain.of({
+      getStatus: Effect.succeed(idleStatus),
+      subscribeStatus: Stream.succeed(idleStatus),
+      subscribeSummary: Stream.succeed(summarizeStatus(idleStatus)),
+      startDrain: Effect.fn("ServerUpdateDrain.startDrain")(() =>
+        Effect.fail(
+          new ServerUpdateDrainError({
+            operation: "start",
+            reason: "No server update is available to install.",
+          }),
+        ),
+      ),
+      cancelDrain: Effect.succeed(idleStatus),
+      installNow: Effect.fn("ServerUpdateDrain.installNow")(() =>
+        Effect.fail(
+          new ServerUpdateDrainError({
+            operation: "install",
+            reason: "No server update version is available to install.",
+          }),
+        ),
+      ),
+      ...overrides,
+    }),
+  );
+};

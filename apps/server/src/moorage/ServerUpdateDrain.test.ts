@@ -6,6 +6,7 @@ import {
   MessageId,
   ProviderInstanceId,
   RunId,
+  ServerSelfUpdateError,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -15,6 +16,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -33,13 +35,15 @@ import * as ServerUpdateDrain from "./ServerUpdateDrain.ts";
 
 interface HarnessOptions {
   readonly settings?: Parameters<typeof Settings.layerTest>[0];
+  readonly managed?: boolean;
+  readonly failInstall?: boolean;
 }
 
 const makeHarness = (options: HarnessOptions = {}) =>
   Effect.gen(function* () {
     const stagedQueue = yield* Queue.unbounded<string>();
-    const installedQueue = yield* Queue.unbounded<string>();
     const fullUpdateCalls = yield* Queue.unbounded<string>();
+    const failInstallRef = yield* Ref.make(options.failInstall ?? false);
 
     const layerSelfUpdate = Layer.succeed(
       ServerSelfUpdate.ServerSelfUpdate,
@@ -49,21 +53,21 @@ const makeHarness = (options: HarnessOptions = {}) =>
             yield* Queue.offer(stagedQueue, input.targetVersion);
             return { targetVersion: input.targetVersion, method: "boot-service" as const };
           }
+          if (yield* Ref.get(failInstallRef)) {
+            return yield* new ServerSelfUpdateError({ reason: "Preflight failed" });
+          }
           yield* Queue.offer(fullUpdateCalls, input.targetVersion);
           return { targetVersion: input.targetVersion, method: "boot-service" as const };
-        }),
-        installStaged: Effect.fn(function* (targetVersion) {
-          yield* Queue.offer(installedQueue, targetVersion);
-          return { targetVersion, method: "boot-service" as const };
         }),
         commitDesktopUpdate: () => Effect.never,
       }),
     );
+    const managed = options.managed ?? true;
     const layerLauncher = Layer.succeed(
       ServiceLauncherClient.ServiceLauncherClient,
       ServiceLauncherClient.ServiceLauncherClient.of({
-        managed: true,
-        protocol: 4,
+        managed,
+        protocol: managed ? 4 : undefined,
         requestUpdate: () => Effect.never,
         prepareTrial: () => Effect.undefined,
       }),
@@ -98,8 +102,8 @@ const makeHarness = (options: HarnessOptions = {}) =>
     return {
       layer: fullLayer,
       stagedQueue,
-      installedQueue,
       fullUpdateCalls,
+      failInstallRef,
     };
   });
 
@@ -125,6 +129,34 @@ const seedProjectAndThread = Effect.fn(function* (input: {
     VALUES
       (${input.threadId}, ${input.projectId}, ${input.threadTitle}, 'codex', 'full-access', 'default',
        ${now}, ${now}, ${JSON.stringify(input.threadPayload ?? {})})
+  `;
+});
+
+const insertMessage = Effect.fn(function* (input: {
+  readonly messageId: string;
+  readonly threadId: string;
+  readonly runId?: string | null;
+  readonly createdBy?: "user" | "agent";
+  readonly scheduledTaskId?: string;
+  readonly senderThreadId?: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const payload = {
+    id: input.messageId,
+    threadId: input.threadId,
+    runId: input.runId ?? null,
+    role: "user",
+    createdBy: input.createdBy ?? "user",
+    ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),
+    ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
+    text: "prompt",
+  };
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_messages
+      (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+    VALUES
+      (${input.messageId}, ${input.threadId}, ${input.runId ?? null}, 'user', 0, ${now}, ${now}, ${JSON.stringify(payload)})
   `;
 });
 
@@ -190,7 +222,7 @@ const emitWorkEvent = Effect.fn(function* (threadId: string, runId: string) {
 });
 
 it.effect(
-  "PR watches do not block updates and reactive idle installs staged runtime without preflight",
+  "PR watches do not block updates and reactive idle installs through update() with fresh preflight",
   () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
@@ -230,7 +262,7 @@ it.effect(
         // Trigger initial release check (stages 999.0.0; blocked by run-1, not by PR watch).
         yield* TestClock.adjust("1 minute");
         expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
-        expect(yield* Queue.size(harness.installedQueue)).toBe(0);
+        expect(yield* Queue.size(harness.fullUpdateCalls)).toBe(0);
 
         const waitingStatus = yield* drain.getStatus;
         expect(waitingStatus.phase).toBe("waiting");
@@ -241,11 +273,11 @@ it.effect(
         expect(waitingStatus.nonBlockingWatches).toHaveLength(1);
         expect(waitingStatus.nonBlockingWatches[0]?.prNumber).toBe(42);
 
-        // Complete the running turn while the PR watch is still pending: update installs reactively via installStaged.
+        // Complete the running turn while the PR watch is still pending: installs reactively through update().
         yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-1'`;
         yield* emitWorkEvent("thread-run", "run-1");
-        expect(yield* Queue.take(harness.installedQueue)).toBe("999.0.0");
-        expect(yield* Queue.size(harness.fullUpdateCalls)).toBe(0);
+        yield* TestClock.adjust("200 millis");
+        expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
       }).pipe(Effect.provide(harness.layer));
     }),
 );
@@ -304,13 +336,20 @@ it.effect(
         const drainingStatus = yield* Fiber.join(startDrainFiber);
         expect(drainingStatus.phase).toBe("draining");
 
-        // Enqueue a new turn on thread-b while draining: outbox must hold it, control keeps running.
+        // Enqueue a new user turn on thread-b while draining: outbox must hold it, control keeps running.
+        yield* insertMessage({
+          messageId: "msg-waiting",
+          threadId: "thread-b",
+          runId: "run-waiting",
+          createdBy: "user",
+        });
         yield* insertRun({
           runId: "run-waiting",
           threadId: "thread-b",
           ordinal: 1,
           status: "starting",
           startedAt: null,
+          userMessageId: "msg-waiting",
         });
         yield* outbox.enqueue([
           {
@@ -327,7 +366,7 @@ it.effect(
           },
         ]);
 
-        // Turns lane refuses to claim the held start; control lane still claims!
+        // Turns lane refuses to claim the held start; control lane still claims.
         expect(Option.isNone(yield* outbox.claimNext({ workerId: "w1", lane: "turns" }))).toBe(
           true,
         );
@@ -340,6 +379,17 @@ it.effect(
         expect(midStatus.runningTurns.map((t) => t.runId)).toEqual([RunId.make("run-running")]);
         expect(midStatus.drain?.waiting.map((w) => w.runId)).toEqual([RunId.make("run-waiting")]);
 
+        // Lightweight summary stream emits phase, runningCount, and waitingThreadIds without full lists.
+        const summaryOpt = yield* drain.subscribeSummary.pipe(Stream.runHead);
+        expect(Option.getOrThrow(summaryOpt)).toEqual({
+          currentVersion: midStatus.currentVersion,
+          managed: true,
+          phase: "draining",
+          availableVersion: "999.0.0",
+          runningCount: 1,
+          waitingThreadIds: [ThreadId.make("thread-b")],
+        });
+
         // Cancelling the drain makes the held turn immediately claimable.
         const cancelledStatus = yield* drain.cancelDrain;
         expect(cancelledStatus.phase).toBe("waiting");
@@ -351,7 +401,8 @@ it.effect(
         yield* drain.startDrain();
         yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-running'`;
         yield* emitWorkEvent("thread-a", "run-running");
-        expect(yield* Queue.take(harness.installedQueue)).toBe("999.0.0");
+        yield* TestClock.adjust("200 millis");
+        expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
         const persistedHeld = yield* heldStore.read;
         expect(persistedHeld.has(RunId.make("run-waiting"))).toBe(true);
       }).pipe(Effect.provide(harness.layer));
@@ -359,12 +410,217 @@ it.effect(
 );
 
 it.effect(
-  "automatic drain triggers after wait delay, respects drain limit, and stays off when automatic updates are disabled",
+  "draining admits delegated child turns of an active parent while holding user, scheduled, and top-level turns",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* Effect.gen(function* () {
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId: "thread-parent",
+          threadTitle: "Parent Thread",
+        });
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId: "thread-child",
+          threadTitle: "Delegated Child",
+          threadPayload: {
+            lineage: {
+              parentThreadId: "thread-parent",
+              relationshipToParent: "subagent",
+              rootThreadId: "thread-parent",
+            },
+          },
+        });
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId: "thread-top-agent",
+          threadTitle: "New Top-Level Agent Thread",
+        });
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId: "thread-sched",
+          threadTitle: "Scheduled Task Thread",
+        });
+
+        yield* insertRun({
+          runId: "run-parent",
+          threadId: "thread-parent",
+          ordinal: 1,
+          status: "running",
+        });
+
+        yield* TestClock.adjust("1 minute");
+        expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+        yield* drain.startDrain();
+
+        // 1) Delegated child of the active parent -> ADMITTED.
+        yield* insertMessage({
+          messageId: "msg-child",
+          threadId: "thread-child",
+          runId: "run-child",
+          createdBy: "agent",
+          senderThreadId: "thread-parent",
+        });
+        yield* insertRun({
+          runId: "run-child",
+          threadId: "thread-child",
+          ordinal: 1,
+          status: "starting",
+          startedAt: null,
+          userMessageId: "msg-child",
+        });
+        // 2) New top-level thread created by agent -> HELD.
+        yield* insertMessage({
+          messageId: "msg-top-agent",
+          threadId: "thread-top-agent",
+          runId: "run-top-agent",
+          createdBy: "agent",
+        });
+        yield* insertRun({
+          runId: "run-top-agent",
+          threadId: "thread-top-agent",
+          ordinal: 1,
+          status: "starting",
+          startedAt: null,
+          userMessageId: "msg-top-agent",
+        });
+        // 3) Scheduled task -> HELD.
+        yield* insertMessage({
+          messageId: "msg-sched",
+          threadId: "thread-sched",
+          runId: "run-sched",
+          createdBy: "agent",
+          scheduledTaskId: "sched-1",
+        });
+        yield* insertRun({
+          runId: "run-sched",
+          threadId: "thread-sched",
+          ordinal: 1,
+          status: "starting",
+          startedAt: null,
+          userMessageId: "msg-sched",
+        });
+
+        yield* outbox.enqueue([
+          {
+            id: "effect:start-top-agent",
+            commandId: CommandId.make("cmd:top-agent"),
+            threadId: ThreadId.make("thread-top-agent"),
+            request: { type: "provider-turn.start", runId: RunId.make("run-top-agent") },
+          },
+          {
+            id: "effect:start-sched",
+            commandId: CommandId.make("cmd:sched"),
+            threadId: ThreadId.make("thread-sched"),
+            request: { type: "provider-turn.start", runId: RunId.make("run-sched") },
+          },
+          {
+            id: "effect:start-child",
+            commandId: CommandId.make("cmd:child"),
+            threadId: ThreadId.make("thread-child"),
+            request: { type: "provider-turn.start", runId: RunId.make("run-child") },
+          },
+        ]);
+
+        // Only the delegated child turn is claimable during drain!
+        const claimed = yield* outbox.claimNext({ workerId: "w1", lane: "turns" });
+        expect(Option.isSome(claimed)).toBe(true);
+        expect(Option.getOrThrow(claimed).id).toBe("effect:start-child");
+        // No other turns are claimable.
+        expect(Option.isNone(yield* outbox.claimNext({ workerId: "w2", lane: "turns" }))).toBe(
+          true,
+        );
+
+        // Status counts the admitted child as running (not waiting), and the other two as waiting.
+        const status = yield* drain.getStatus;
+        expect(status.runningTurns.map((t) => t.runId)).toEqual([
+          RunId.make("run-parent"),
+          RunId.make("run-child"),
+        ]);
+        expect(status.drain?.waiting.map((w) => w.runId).toSorted()).toEqual([
+          RunId.make("run-sched"),
+          RunId.make("run-top-agent"),
+        ]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "prepared restart continuation with non-null startedAt and held effect counts as waiting and does not stall drain",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId: "thread-running",
+          threadTitle: "Active Turn",
+        });
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId: "thread-cont",
+          threadTitle: "Prepared Continuation",
+        });
+        yield* insertRun({
+          runId: "run-active",
+          threadId: "thread-running",
+          ordinal: 1,
+          status: "running",
+        });
+        // A prepared continuation run can have status='starting' with non-null startedAt while its
+        // outbox effect is still pending and held by the drain gate.
+        yield* insertRun({
+          runId: "run-cont",
+          threadId: "thread-cont",
+          ordinal: 1,
+          status: "starting",
+        });
+        yield* outbox.enqueue([
+          {
+            id: "effect:cont-start",
+            commandId: CommandId.make("cmd:cont-start"),
+            threadId: ThreadId.make("thread-cont"),
+            request: { type: "provider-turn.start", runId: RunId.make("run-cont") },
+          },
+        ]);
+
+        yield* TestClock.adjust("1 minute");
+        expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+
+        const status = yield* drain.startDrain();
+        expect(status.runningTurns.map((t) => t.runId)).toEqual([RunId.make("run-active")]);
+        expect(status.drain?.waiting.map((w) => w.runId)).toEqual([RunId.make("run-cont")]);
+
+        // When run-active finishes, the drain completes immediately without stalling on run-cont!
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-active'`;
+        yield* emitWorkEvent("thread-running", "run-active");
+        yield* TestClock.adjust("200 millis");
+        expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "stages updates when automaticServerUpdates is off, allows manual drain, and cancels only automatic drains when disabled",
   () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
         settings: {
-          automaticServerUpdates: true,
+          automaticServerUpdates: false,
           automaticUpdateDrainAfterMinutes: 5,
           updateDrainLimitMinutes: 10,
         },
@@ -377,49 +633,130 @@ it.effect(
           projectId: "project-1",
           projectTitle: "Moorage",
           threadId: "thread-busy",
-          threadTitle: "Endless Turn",
+          threadTitle: "Busy Turn",
         });
         yield* insertRun({
-          runId: "run-endless",
+          runId: "run-busy",
           threadId: "thread-busy",
           ordinal: 1,
           status: "running",
         });
 
+        // With automatic updates off, the update is still learned and staged so Settings shows it.
         yield* TestClock.adjust("1 minute");
         expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+        const waiting = yield* drain.getStatus;
+        expect(waiting.phase).toBe("waiting");
+        expect(waiting.availableVersion).toBe("999.0.0");
 
-        // Disable automatic updates before the 5m wait expires: no automatic drain starts.
-        yield* settings.updateSettings({ automaticServerUpdates: false });
+        // No automatic drain triggers after 6m.
         yield* TestClock.adjust("6 minutes");
         expect((yield* drain.getStatus).phase).toBe("waiting");
-        expect(yield* Queue.size(harness.installedQueue)).toBe(0);
+        expect(yield* Queue.size(harness.fullUpdateCalls)).toBe(0);
 
-        // Re-enable automatic updates: elapsed wait is already > 5m, so automatic drain starts now.
-        const drainStarted = yield* drain.subscribeStatus.pipe(
-          Stream.filter((next) => next.phase === "draining"),
+        // Manual drain works even with automaticServerUpdates off.
+        const manualDraining = yield* drain.startDrain();
+        expect(manualDraining.phase).toBe("draining");
+        expect(manualDraining.drain?.automatic).toBe(false);
+        yield* drain.cancelDrain;
+
+        // Re-enable automatic updates -> automatic drain triggers after wait delay.
+        const autoDrainStarted = yield* drain.subscribeStatus.pipe(
+          Stream.filter((next) => next.phase === "draining" && next.drain?.automatic === true),
           Stream.runHead,
           Effect.forkChild,
         );
         yield* Effect.yieldNow;
         yield* settings.updateSettings({ automaticServerUpdates: true });
-        const drainingOption = yield* Fiber.join(drainStarted);
-        expect(Option.isSome(drainingOption)).toBe(true);
-        const status = Option.getOrThrow(drainingOption);
-        expect(status.phase).toBe("draining");
-        expect(status.drain?.automatic).toBe(true);
+        yield* TestClock.adjust("5 minutes");
+        expect(Option.isSome(yield* Fiber.join(autoDrainStarted))).toBe(true);
 
-        // Shorten the drain limit to 2m: the active drain installs at the new 2m deadline.
-        const limitUpdated = yield* drain.subscribeStatus.pipe(
-          Stream.filter((next) => next.drain?.limitMinutes === 2),
+        // Turning automatic updates off during an automatic drain cancels it.
+        const cancelledByToggle = yield* drain.subscribeStatus.pipe(
+          Stream.filter((next) => next.phase === "waiting" && next.drain === null),
           Stream.runHead,
           Effect.forkChild,
         );
         yield* Effect.yieldNow;
-        yield* settings.updateSettings({ updateDrainLimitMinutes: 2 });
-        expect(Option.isSome(yield* Fiber.join(limitUpdated))).toBe(true);
+        yield* settings.updateSettings({ automaticServerUpdates: false });
+        expect(Option.isSome(yield* Fiber.join(cancelledByToggle))).toBe(true);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "install watchdog reopens the gate and clears installing if launcher never stops the server",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* Effect.gen(function* () {
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+        const heldStore = yield* UpdateDrainHeldStore.UpdateDrainHeldStore;
+
+        yield* TestClock.adjust("1 minute");
+        expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+
+        // Idle server: startDrain installs immediately and arms the watchdog.
+        const status = yield* drain.startDrain();
+        expect(status.phase).toBe("installing");
+        expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
+        expect(yield* drainGate.isDraining).toBe(true);
+
+        // Launcher accepted the install but process never exited: after 3 minutes watchdog recovers.
+        yield* TestClock.adjust("3 minutes");
+        expect(yield* drainGate.isDraining).toBe(false);
+        expect((yield* drain.getStatus).phase).toBe("waiting");
+        expect((yield* heldStore.read).size).toBe(0);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "background task fallback ids stay stable when earlier tasks finish, and unmanaged servers skip watchers",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ managed: false });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const now = DateTime.formatIso(yield* DateTime.now);
+
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId: "thread-tasks",
+          threadTitle: "Tasks Thread",
+        });
+        const initialTasks = [
+          { kind: "background_task", label: "Task A", startedAt: "2026-12-17T00:00:00.000Z" },
+          { kind: "background_task", label: "Task B", startedAt: "2026-12-17T00:01:00.000Z" },
+        ];
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_provider_threads
+            (provider_thread_id, thread_id, provider, provider_instance_id, status, updated_at, payload_json)
+          VALUES
+            ('pt-1', 'thread-tasks', 'codex', 'codex', 'active', ${now}, ${JSON.stringify({ pendingBackgroundTasks: initialTasks })})
+        `;
+
+        // Unmanaged server never stages or watches.
         yield* TestClock.adjust("2 minutes");
-        expect(yield* Queue.take(harness.installedQueue)).toBe("999.0.0");
+        expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
+
+        const first = yield* drain.getStatus;
+        expect(first.managed).toBe(false);
+        expect(first.backgroundTasks).toHaveLength(2);
+        const taskBIdBefore = first.backgroundTasks[1]!.taskId;
+
+        // Remove Task A: Task B's fallback taskId must not shift!
+        yield* sql`
+          UPDATE orchestration_v2_projection_provider_threads
+          SET payload_json = ${JSON.stringify({ pendingBackgroundTasks: [initialTasks[1]] })}
+          WHERE provider_thread_id = 'pt-1'
+        `;
+        const second = yield* drain.getStatus;
+        expect(second.backgroundTasks).toHaveLength(1);
+        expect(second.backgroundTasks[0]!.taskId).toBe(taskBIdBefore);
       }).pipe(Effect.provide(harness.layer));
     }),
 );

@@ -70,13 +70,6 @@ export class ServerSelfUpdate extends Context.Service<
       ) => Effect.Effect<void, ServerSelfUpdateError>,
       onHandoffAccepted?: () => Effect.Effect<void>,
     ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
-    /**
-     * Hands an already staged and preflighted boot-service runtime directly to the launcher
-     * without re-running the full preflight subprocess between idle-seen and restart.
-     */
-    readonly installStaged: (
-      targetVersion: string,
-    ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
     readonly commitDesktopUpdate: (
       requestId: string,
       onHandoffAccepted?: () => Effect.Effect<void>,
@@ -163,6 +156,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
   const httpClient = yield* HttpClient.HttpClient;
+  const scope = yield* Effect.scope;
   const mirror = managedUpdateMirror(policy.document);
   const releaseBaseUrl =
     mirror?.feedUrl ??
@@ -307,6 +301,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         targetVersion,
         runtimePath: paths.entryPath,
       });
+      // If the launcher accepted the handoff but failed to stop this process, release the lock.
+      yield* Effect.sleep("3 minutes").pipe(
+        Effect.andThen(Ref.set(installing, false)),
+        Effect.forkIn(scope),
+      );
       return { targetVersion, method: "boot-service" as const, updateId };
     }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
   });
@@ -349,65 +348,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     );
   }
 
-  const installStaged: ServerSelfUpdate["Service"]["installStaged"] = Effect.fn(
-    "cloud.server_self_update.install_staged",
-  )(function* (rawTargetVersion: string) {
-    const targetVersion = rawTargetVersion.trim();
-    const policyRefusal = managedUpdateRefusal(
-      policy.document,
-      capability === "boot-service" ? cliReleaseChannelOf(targetVersion) : undefined,
-    );
-    if (policyRefusal !== undefined) {
-      return yield* failWith(policyRefusal);
-    }
-    const launcherProtocol = launcher.protocol;
-    if (capability !== "boot-service" || launcherProtocol === undefined) {
-      return yield* update({ targetVersion });
-    }
-    if (!isExactServiceVersion(targetVersion)) {
-      return yield* failWith(`'${targetVersion}' is not an exact t3 version.`);
-    }
-    const paths = pinnedRuntimePaths(path, serverConfig.baseDir, targetVersion, platform);
-    const [entryExists, sentinel] = yield* Effect.all([
-      fs.exists(paths.entryPath).pipe(Effect.orElseSucceed(() => false)),
-      fs.readFileString(paths.sentinelPath).pipe(Effect.option),
-    ]);
-    if (!entryExists || Option.isNone(sentinel) || sentinel.value.trim() !== targetVersion) {
-      return yield* update({ targetVersion });
-    }
-    if (yield* Ref.getAndSet(installing, true)) {
-      return yield* failWith("A server update is already in progress.");
-    }
-    return yield* Effect.gen(function* () {
-      const updateId = yield* Effect.uninterruptible(
-        launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
-          Effect.mapError((error) =>
-            failWith(
-              error._tag === "ServiceLauncherRejectedError"
-                ? error.reason
-                : "Could not ask the service launcher to activate the prepared update.",
-              error,
-            ),
-          ),
-          Effect.tap(() =>
-            DesktopUpdateMarker.publish(
-              path.join(serverConfig.baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),
-            ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore({ log: true })),
-          ),
-        ),
-      );
-      yield* Effect.logInfo("Staged server update handed off to the service launcher.", {
-        updateId,
-        targetVersion,
-        runtimePath: paths.entryPath,
-      });
-      return { targetVersion, method: "boot-service" as const, updateId };
-    }).pipe(Effect.onError(() => Ref.set(installing, false)));
-  });
-
   return ServerSelfUpdate.of({
     update,
-    installStaged,
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
         return desktopAppUpdate.commit(requestId, onHandoffAccepted);

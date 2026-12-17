@@ -32,6 +32,7 @@ import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
 import * as TurnItemPositionStore from "../src/orchestration-v2/TurnItemPositionStore.ts";
+import * as UpdateDrainGate from "../src/orchestration-v2/UpdateDrainGate.ts";
 import * as PullRequestFilesViewed from "../src/persistence/PullRequestFilesViewed.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 import * as ProjectEnrichmentService from "../src/project/ProjectEnrichmentService.ts";
@@ -152,7 +153,7 @@ export function makePullRequestServiceHarness(
       CommandReceiptStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
       EffectOutbox.layer,
       TurnItemPositionStore.layer,
-    );
+    ).pipe(Layer.provide(UpdateDrainGate.layer));
     const layerEventSink = EventSink.layerFromStores.pipe(
       Layer.provide(Layer.mergeAll(layerStores, ProjectionStore.layer, ThreadViewers.layer)),
     );

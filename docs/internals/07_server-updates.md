@@ -57,20 +57,12 @@ backend.
 
 ## Update drain and admission gate
 
-- Automatic updates ([`ServerUpdateDrain.ts`](../../apps/server/src/moorage/ServerUpdateDrain.ts))
-  stage a newer release once, react to orchestration work events instead of polling idle windows,
-  and hand already-staged runtimes directly to the launcher without re-running preflight. Only
-  running turns and awaited/subagent background tasks hold an update; pull request watches survive
-  restarts and do not block.
-- Draining flips [`UpdateDrainGate.ts`](../../apps/server/src/orchestration-v2/UpdateDrainGate.ts)
-  atomically and awaits any in-flight `starting -> running` commit before inspecting running work.
-  While draining, the outbox holds `provider-turn.start`, `provider-turn.restart`,
-  `provider-turn.steer`, and `provider-runtime.continue`, and incoming steers queue behind the
-  running turn instead of extending or restarting it. Control, interrupts, and housekeeping keep
-  running.
-- Before launcher handoff, drain-held run IDs are written to `runtime/update-drain-held.json`
-  ([`UpdateDrainHeldStore.ts`](../../apps/server/src/orchestration-v2/UpdateDrainHeldStore.ts)).
-  Shutdown and startup recovery preserve those runs unheld and re-enqueue their starts automatically
-  on the new version, while non-drain restarts keep user-created unstarted and queued runs in
-  `queueHeld: true`. Startup queue resumption waits while a `provider-runtime.continue` effect is
-  pending on the same thread so cut-turn continuations run before queued follow-ups.
+- Updates react to orchestration work changes instead of polling idle windows, and pull request
+  watches do not block an update because their watches survive restarts.
+- Entering a drain closes turn admission atomically and waits for any in-flight turn-start commit
+  before reading active work, so no new turn can slip past the idle check. Incoming steers queue
+  behind the running turn instead of extending or restarting it; child work spawned on behalf of an
+  already running parent is still admitted so waiting parents can finish before the deadline.
+- Drain-held runs are persisted before launcher handoff so startup recovery distinguishes drain-held
+  work (which starts automatically on the new version, after any cut-turn continuation finishes or
+  is skipped) from interrupted user work that stays held for manual release.

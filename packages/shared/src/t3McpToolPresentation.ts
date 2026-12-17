@@ -454,16 +454,8 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Check", "Checking", "Checked", "server update status"],
     "environment-read",
   ),
-  t3_server_update_drain_start: tool(
-    ["Start", "Starting", "Started", "draining for a server update"],
-    "environment-update",
-  ),
-  t3_server_update_drain_cancel: tool(
-    ["Cancel", "Cancelling", "Cancelled", "the server update drain"],
-    "environment-update",
-  ),
-  t3_server_update_install_now: tool(
-    ["Install", "Installing", "Installed", "the server update"],
+  t3_server_update: tool(
+    ["Update", "Updating", "Updated", "server update drain"],
     "environment-update",
   ),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),

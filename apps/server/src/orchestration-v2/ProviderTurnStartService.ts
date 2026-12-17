@@ -485,6 +485,7 @@ export const layer: Layer.Layer<
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | TaskFolders.TaskFolders
   | ThreadWorktreeRestore
+  | UpdateDrainGate.UpdateDrainGate
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
@@ -509,7 +510,48 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
-    const drainGate = yield* Effect.serviceOption(UpdateDrainGate.UpdateDrainGate);
+    const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+
+    const isAdmittedDuringDrain = Effect.fn("ProviderTurnStartService.isAdmittedDuringDrain")(
+      function* (
+        thread: {
+          readonly lineage: {
+            readonly relationshipToParent: "fork" | "subagent" | null;
+            readonly parentThreadId: ThreadId | null;
+          };
+        },
+        userMessage:
+          | {
+              readonly createdBy: string;
+              readonly scheduledTaskId?: unknown;
+              readonly senderThreadId?: ThreadId | undefined;
+            }
+          | undefined,
+      ) {
+        if (
+          userMessage === undefined ||
+          userMessage.createdBy !== "agent" ||
+          userMessage.scheduledTaskId !== undefined ||
+          thread.lineage.relationshipToParent !== "subagent"
+        ) {
+          return false;
+        }
+        const parentThreadId = thread.lineage.parentThreadId ?? userMessage.senderThreadId;
+        if (parentThreadId == null) return false;
+        return yield* projectionStore
+          .getThreadRecords(parentThreadId, ["runs"], {
+            runStatuses: ["preparing", "running"],
+          })
+          .pipe(
+            Effect.map((parent) =>
+              parent.runs.some(
+                (candidate) => candidate.status === "preparing" || candidate.status === "running",
+              ),
+            ),
+            Effect.orElseSucceed(() => false),
+          );
+      },
+    );
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -966,9 +1008,6 @@ export const layer: Layer.Layer<
       admissionValid: Effect.Effect<boolean> | undefined,
     ) {
       const { runId, threadId } = input;
-      if (Option.isSome(drainGate) && (yield* drainGate.value.isDraining)) {
-        return yield* new ProviderTurnStartHeldForUpdateDrainError({ runId });
-      }
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
       const run = projection.runs.find((candidate) => candidate.id === runId);
       if (run === undefined) {
@@ -977,13 +1016,19 @@ export const layer: Layer.Layer<
       if (projection.thread.deletedAt != null || run.status !== "starting") {
         return;
       }
+      const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+      if (
+        (yield* drainGate.isDraining) &&
+        !(yield* isAdmittedDuringDrain(projection.thread, message))
+      ) {
+        return yield* new ProviderTurnStartHeldForUpdateDrainError({ runId });
+      }
       captureStartingRun(run);
       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
       const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
       const providerThread = projection.providerThreads.find(
         (candidate) => candidate.id === run.providerThreadId,
       );
-      const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
       const checkpointScope = projection.checkpointScopes.find(
         (candidate) => candidate.id === rootNode?.checkpointScopeId,
       );
@@ -3127,9 +3172,11 @@ export const layer: Layer.Layer<
         expectedStatus: "starting",
         events,
       });
-      const runningWriteOption = Option.isSome(drainGate)
-        ? yield* drainGate.value.withTurnAdmission(writeRunningTransition)
-        : Option.some(yield* writeRunningTransition);
+      const allowDuringDrain =
+        (yield* drainGate.isDraining) && (yield* isAdmittedDuringDrain(projection.thread, message));
+      const runningWriteOption = yield* drainGate.withTurnAdmission(writeRunningTransition, {
+        allowDuringDrain,
+      });
       if (Option.isNone(runningWriteOption)) {
         return yield* new ProviderTurnStartHeldForUpdateDrainError({ runId: run.id });
       }

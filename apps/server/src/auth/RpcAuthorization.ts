@@ -108,6 +108,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverCommitDesktopUpdate]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverGetUpdateStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.serverSubscribeUpdateStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverSubscribeUpdateSummary]: AuthOrchestrationReadScope,
   [WS_METHODS.serverStartUpdateDrain]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCancelUpdateDrain]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverInstallUpdateNow]: AuthEnvironmentMaintainScope,

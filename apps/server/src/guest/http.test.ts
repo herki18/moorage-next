@@ -36,6 +36,7 @@ import * as ServerConfig from "../config.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
+import * as UpdateDrainGate from "../orchestration-v2/UpdateDrainGate.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -76,7 +77,7 @@ const makeLayerGuest = () => {
   const layerOrchestration = Layer.mergeAll(
     layerDatabase,
     ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
-    EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+    EffectOutbox.layer.pipe(Layer.provide(layerDatabase), Layer.provide(UpdateDrainGate.layer)),
     ProviderReplayHarness.layerWithRegistry(
       { name: "guest-http" },
       ProviderAdapterRegistry.layerFromAdapters([adapter]),

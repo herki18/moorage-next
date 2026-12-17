@@ -6,6 +6,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
+import type * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 
 export const DRAIN_HELD_EFFECT_TYPES = [
   "provider-turn.start",
@@ -13,6 +15,77 @@ export const DRAIN_HELD_EFFECT_TYPES = [
   "provider-turn.steer",
   "provider-runtime.continue",
 ] as const;
+
+/**
+ * Effects whose per-thread ordering relative to an earlier pending turn start must stay intact
+ * even while that turn start is held by an update drain.
+ */
+export const DRAIN_ORDER_SENSITIVE_EFFECT_TYPES = [
+  "provider-thread.rollback",
+  "provider-session.apply-model-selection",
+] as const;
+
+/**
+ * SQL predicate for whether a `provider-turn.start` outbox row belongs to a child/subagent run
+ * spawned by an agent on behalf of an already running parent turn. Those starts are admitted
+ * during a drain so parents waiting on delegated children can finish before the deadline.
+ */
+export const isAdmittedChildTurnStartEffectSql = (
+  sql: SqlClient.SqlClient,
+  alias: "candidate" | "active",
+): Statement.Fragment => {
+  const effectType = alias === "candidate" ? sql`candidate.effect_type` : sql`active.effect_type`;
+  const payloadJson =
+    alias === "candidate" ? sql`candidate.payload_json` : sql`active.payload_json`;
+  return sql`(
+    ${effectType} = 'provider-turn.start'
+    AND EXISTS (
+      SELECT 1
+      FROM orchestration_v2_projection_runs AS child_run
+      JOIN orchestration_v2_projection_threads AS child_thread
+        ON child_thread.thread_id = child_run.thread_id
+      JOIN orchestration_v2_projection_messages AS child_msg
+        ON child_msg.message_id = json_extract(child_run.payload_json, '$.userMessageId')
+      WHERE child_run.run_id = json_extract(${payloadJson}, '$.runId')
+        AND json_valid(child_run.payload_json)
+        AND json_valid(child_thread.payload_json)
+        AND json_valid(child_msg.payload_json)
+        AND json_extract(child_msg.payload_json, '$.createdBy') = 'agent'
+        AND json_extract(child_msg.payload_json, '$.scheduledTaskId') IS NULL
+        AND json_extract(child_thread.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+        AND EXISTS (
+          SELECT 1
+          FROM orchestration_v2_projection_runs AS parent_run
+          WHERE parent_run.thread_id = COALESCE(
+            json_extract(child_thread.payload_json, '$.lineage.parentThreadId'),
+            json_extract(child_msg.payload_json, '$.senderThreadId')
+          )
+            AND parent_run.status IN ('preparing', 'running')
+        )
+    )
+  )`;
+};
+
+/**
+ * SQL predicate matching `isAdmittedChildTurnStartEffectSql` against already-joined `run`, `thread`,
+ * and `msg` rows in `ServerUpdateDrain.readWorkSnapshot`.
+ */
+export const isAdmittedChildRunRowSql = (sql: SqlClient.SqlClient): Statement.Fragment => sql`(
+  json_valid(thread.payload_json)
+  AND json_valid(msg.payload_json)
+  AND json_extract(msg.payload_json, '$.createdBy') = 'agent'
+  AND json_extract(msg.payload_json, '$.scheduledTaskId') IS NULL
+  AND json_extract(thread.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+  AND EXISTS (
+    SELECT 1
+    FROM orchestration_v2_projection_runs AS parent_run
+    WHERE parent_run.thread_id = COALESCE(
+      json_extract(thread.payload_json, '$.lineage.parentThreadId'),
+      json_extract(msg.payload_json, '$.senderThreadId')
+    )
+      AND parent_run.status IN ('preparing', 'running')
+  )
+)`;
 
 interface DrainGateState {
   readonly draining: boolean;
@@ -41,11 +114,13 @@ export class UpdateDrainGate extends Context.Service<
     readonly beginDrain: Effect.Effect<void>;
     readonly endDrain: Effect.Effect<void>;
     /**
-     * Runs `effect` inside the turn-admission critical section if not draining.
-     * Returns `Option.none()` without executing `effect` when draining has begun.
+     * Runs `effect` inside the turn-admission critical section if not draining (or if
+     * `allowDuringDrain` is set for child work owned by an already running parent).
+     * Returns `Option.none()` without executing `effect` when draining blocks admission.
      */
     readonly withTurnAdmission: <A, E, R>(
       effect: Effect.Effect<A, E, R>,
+      options?: { readonly allowDuringDrain?: boolean },
     ) => Effect.Effect<Option.Option<A>, E, R>;
     /** Remembers a message originally submitted as a steer while draining. */
     readonly recordSteerMessage: (messageId: MessageId) => Effect.Effect<void>;
@@ -101,13 +176,14 @@ const make = Effect.gen(function* () {
 
   const withTurnAdmission: UpdateDrainGate["Service"]["withTurnAdmission"] = <A, E, R>(
     effect: Effect.Effect<A, E, R>,
+    options?: { readonly allowDuringDrain?: boolean },
   ): Effect.Effect<Option.Option<A>, E, R> =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const admitted = yield* lock.withPermits(1)(
           Effect.gen(function* () {
             const current = yield* Ref.get(stateRef);
-            if (current.draining) return false;
+            if (current.draining && options?.allowDuringDrain !== true) return false;
             yield* Ref.set(stateRef, {
               ...current,
               inFlightAdmissions: current.inFlightAdmissions + 1,

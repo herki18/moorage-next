@@ -24,6 +24,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ServerConfig from "../config.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
+import * as UpdateDrainGate from "../orchestration-v2/UpdateDrainGate.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
@@ -229,7 +230,7 @@ const makeHarness = Effect.fn(function* (options: {
         EventStore.layer,
         ProjectStore.layer,
         CommandReceiptStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
-        EffectOutbox.layer,
+        EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
         TurnItemPositionStore.layer,
         layerProjectionStore,
         ThreadViewers.layer,

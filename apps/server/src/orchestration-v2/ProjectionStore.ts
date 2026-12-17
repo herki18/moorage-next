@@ -1106,6 +1106,7 @@ export interface ProjectionStoreV2Shape {
   >;
   readonly canStartQueuedRun: (
     threadId: ThreadId,
+    options?: { readonly ignoreContinueEffectId?: string },
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly getHeldQueuedRuns: (
     threadId: ThreadId,
@@ -8798,7 +8799,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )
         .pipe(Effect.mapError(controlReadError(threadId)));
 
-    const canStartQueuedRun: ProjectionStoreV2Shape["canStartQueuedRun"] = (threadId) =>
+    const canStartQueuedRun: ProjectionStoreV2Shape["canStartQueuedRun"] = (threadId, options) =>
       sql
         .withTransaction(
           Effect.gen(function* () {
@@ -8815,7 +8816,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND NOT EXISTS (SELECT 1 FROM orchestration_v2_effect_outbox
               WHERE thread_id = ${threadId}
                 AND status IN ('pending', 'running')
-                AND effect_type = 'provider-runtime.continue')`;
+                AND effect_type = 'provider-runtime.continue'
+                AND ${
+                  options?.ignoreContinueEffectId === undefined
+                    ? sql`1 = 1`
+                    : sql`effect_id != ${options.ignoreContinueEffectId}`
+                })`;
             return rows.length > 0;
           }),
         )

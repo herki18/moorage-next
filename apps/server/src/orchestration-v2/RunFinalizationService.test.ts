@@ -23,6 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CheckpointCapture from "./CheckpointCaptureService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -59,7 +60,10 @@ const rollbackEffect = (restoreFiles: boolean | undefined) => ({
   },
 });
 
-const layerOutbox = EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory));
+const layerOutbox = EffectOutbox.layer.pipe(
+  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(UpdateDrainGate.layer),
+);
 
 it.effect(
   "blocks next-turn starts and file-restoring rollbacks during capture, but not conversation-only rollbacks",

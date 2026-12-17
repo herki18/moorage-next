@@ -391,14 +391,8 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
   t3_server_update_status: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       yield* access;
-      const drain = yield* Effect.serviceOption(ServerUpdateDrain.ServerUpdateDrain);
-      if (Option.isNone(drain)) {
-        return yield* new OrchestratorMcpFailure({
-          code: "capability_denied",
-          message: "Server update drain status is unavailable on this server.",
-        });
-      }
-      return yield* drain.value.getStatus.pipe(
+      const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+      return yield* drain.getStatus.pipe(
         Effect.mapError(
           (error) =>
             new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
@@ -406,68 +400,27 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       );
     }),
   ),
-  t3_server_update_drain_start: McpToolAccess.writesEnvironment((input, check) =>
+  t3_server_update: McpToolAccess.writesEnvironment((input, check) =>
     Effect.gen(function* () {
       yield* check;
       yield* access;
-      const drain = yield* Effect.serviceOption(ServerUpdateDrain.ServerUpdateDrain);
-      if (Option.isNone(drain)) {
-        return yield* new OrchestratorMcpFailure({
-          code: "capability_denied",
-          message: "Server update drain is unavailable on this server.",
-        });
+      const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+      const mapFailure = (error: { readonly message: string }) =>
+        new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
+      if (input.action === "drain") {
+        return yield* drain
+          .startDrain({
+            ...(input.targetVersion === undefined ? {} : { targetVersion: input.targetVersion }),
+            ...(input.limitMinutes === undefined ? {} : { limitMinutes: input.limitMinutes }),
+          })
+          .pipe(Effect.mapError(mapFailure));
       }
-      return yield* drain.value
-        .startDrain({
-          ...(input.targetVersion === undefined ? {} : { targetVersion: input.targetVersion }),
-          ...(input.limitMinutes === undefined ? {} : { limitMinutes: input.limitMinutes }),
-        })
-        .pipe(
-          Effect.mapError(
-            (error) =>
-              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
-          ),
-        );
-    }),
-  ),
-  t3_server_update_drain_cancel: McpToolAccess.writesEnvironment((_input, check) =>
-    Effect.gen(function* () {
-      yield* check;
-      yield* access;
-      const drain = yield* Effect.serviceOption(ServerUpdateDrain.ServerUpdateDrain);
-      if (Option.isNone(drain)) {
-        return yield* new OrchestratorMcpFailure({
-          code: "capability_denied",
-          message: "Server update drain is unavailable on this server.",
-        });
+      if (input.action === "cancel") {
+        return yield* drain.cancelDrain.pipe(Effect.mapError(mapFailure));
       }
-      return yield* drain.value.cancelDrain.pipe(
-        Effect.mapError(
-          (error) =>
-            new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
-        ),
-      );
-    }),
-  ),
-  t3_server_update_install_now: McpToolAccess.writesEnvironment((input, check) =>
-    Effect.gen(function* () {
-      yield* check;
-      yield* access;
-      const drain = yield* Effect.serviceOption(ServerUpdateDrain.ServerUpdateDrain);
-      if (Option.isNone(drain)) {
-        return yield* new OrchestratorMcpFailure({
-          code: "capability_denied",
-          message: "Server update install is unavailable on this server.",
-        });
-      }
-      return yield* drain.value
+      return yield* drain
         .installNow(input.targetVersion === undefined ? {} : { targetVersion: input.targetVersion })
-        .pipe(
-          Effect.mapError(
-            (error) =>
-              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
-          ),
-        );
+        .pipe(Effect.mapError(mapFailure));
     }),
   ),
 });

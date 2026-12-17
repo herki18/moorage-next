@@ -54,6 +54,7 @@ import {
 } from "./Adapters/CodexAdapterSupport.ts";
 import { normalizeCodexThreadLoadModelSelection } from "./Adapters/CodexAdapter.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -831,7 +832,7 @@ function layerTest(input: {
     layerTestStores,
     layerConfiguredEventSink,
     layerTestProjectService,
-    EffectOutbox.layer.pipe(Layer.provide(layerTestDatabase)),
+    EffectOutbox.layer.pipe(Layer.provide(layerTestDatabase), Layer.provide(UpdateDrainGate.layer)),
     IdAllocator.layer,
     layerConfiguredMcpRegistry,
     McpProviderSessions.layer,

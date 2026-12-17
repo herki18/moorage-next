@@ -182,7 +182,7 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
-  const drainHeldStore = yield* Effect.serviceOption(UpdateDrainHeldStore.UpdateDrainHeldStore);
+  const drainHeldStore = yield* UpdateDrainHeldStore.UpdateDrainHeldStore;
   type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState["providerSessions"][number];
   /** Shared sessions stop on their first recovered thread; later threads still decide wakes from pre-recovery liveness. */
   const sessionsLiveAtStart = (
@@ -1161,9 +1161,7 @@ export const make = Effect.gen(function* () {
       }
     }
     const continueAfterRestart = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
-    const drainHeldRunIds = Option.isSome(drainHeldStore)
-      ? yield* drainHeldStore.value.read
-      : new Set<OrchestrationV2ThreadProjection["runs"][number]["id"]>();
+    const drainHeldRunIds = yield* drainHeldStore.read;
     const threadIds = yield* projections
       .getRecoveryThreadIds("runtime")
       .pipe(
@@ -1244,8 +1242,8 @@ export const make = Effect.gen(function* () {
           ),
         );
     }
-    if (trigger === "startup" && Option.isSome(drainHeldStore) && drainHeldRunIds.size > 0) {
-      yield* drainHeldStore.value.clear;
+    if (trigger === "startup" && drainHeldRunIds.size > 0) {
+      yield* drainHeldStore.clear;
     }
     return {
       terminalizedRuns,

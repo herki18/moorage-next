@@ -45,6 +45,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -1678,7 +1679,7 @@ export const layer: Layer.Layer<
   Layer.provide(
     Layer.mergeAll(
       CommandReceiptStore.layer,
-      EffectOutbox.layer,
+      EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
       ProjectStore.layer,
       TurnItemPositionStore.layer,
       ThreadViewers.layer,

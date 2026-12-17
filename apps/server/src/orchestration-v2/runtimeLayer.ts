@@ -104,7 +104,7 @@ const layerStores = Layer.mergeAll(
   layerCommandReceiptStoreProvided,
   EffectOutbox.layer,
   TurnItemPositionStore.layer,
-);
+).pipe(Layer.provide(UpdateDrainGate.layer));
 
 // The server provides this same layer to thread subscriptions; memoized, they share one registry.
 export const layerEventSink = EventSink.layerFromStores.pipe(
@@ -194,6 +194,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
       layerProviderAuthServiceProvided,
       layerRunExecutionServiceProvided,
       TurnItemPositionStore.layer,
+      UpdateDrainGate.layer,
     ),
   ),
 );
@@ -250,6 +251,7 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       ProviderSwitchService.layer,
       layerRunExecutionServiceProvided,
       ThreadForkService.layer,
+      UpdateDrainGate.layer,
     ),
   ),
 );
@@ -410,6 +412,7 @@ const layerMcpSignInProvided = McpSignIn.layer.pipe(
 export const layerCore = Layer.mergeAll(
   DelegateLaunches.layer,
   BackgroundCompactionService.layer,
+  EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
   layerOrchestratorProvided,
   layerMcpAppRequestsProvided,
   layerMcpSignInProvided,
@@ -417,7 +420,7 @@ export const layerCore = Layer.mergeAll(
   layerEffectWorkerProvided,
   layerProviderSessionManagerProvided,
   layerProviderAuthServiceProvided,
-  layerProviderRuntimeRecoveryProvided,
+  layerProviderRuntimeRecoveryProvided.pipe(Layer.provide(UpdateDrainHeldStore.layer)),
   layerProjectionMaintenanceProvided,
   layerLegacyV1ThreadImporterProvided,
   layerProviderContinuationWorkerProvided,
@@ -457,14 +460,15 @@ export const layerProduction = Layer.mergeAll(
   ),
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,
-  EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
+  EffectOutbox.layerPruneWorker.pipe(
+    Layer.provide(EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer))),
+  ),
 ).pipe(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
   Layer.provideMerge(layerLeaves),
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),
-  Layer.provideMerge(EffectOutbox.layer),
   Layer.provideMerge(UpdateDrainGate.layer),
   Layer.provideMerge(UpdateDrainHeldStore.layer),
 );

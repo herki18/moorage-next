@@ -5,6 +5,7 @@ import {
   CommandId,
   EventId,
   NodeId,
+  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -31,6 +32,8 @@ import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
+import * as UpdateDrainHeldStore from "./UpdateDrainHeldStore.ts";
 import {
   makePersistenceLayers,
   makeProviderSession,
@@ -45,7 +48,9 @@ import {
 } from "../../testkit/PersistenceFixtures.ts";
 
 const { layerDatabase, layerEffectOutbox, layerAll: layerTest } = makePersistenceLayers();
-const layerIsolatedOutbox = Layer.fresh(EffectOutbox.layer.pipe(Layer.provideMerge(layerDatabase)));
+const layerIsolatedOutbox = Layer.fresh(
+  EffectOutbox.layer.pipe(Layer.provideMerge(layerDatabase), Layer.provide(UpdateDrainGate.layer)),
+);
 
 function makeWorkerLayer(
   workerId: string,
@@ -1184,7 +1189,12 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
           threadId,
         );
         const recovery = yield* ProviderRuntimeRecovery.make.pipe(
-          Effect.provide(ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true })),
+          Effect.provide(
+            Layer.merge(
+              ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+              UpdateDrainHeldStore.layerMemory(),
+            ),
+          ),
         );
         yield* recovery.prepareForShutdown;
         yield* recovery.prepareForShutdown;
@@ -1285,5 +1295,102 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
         assert.equal(reclaimed.attemptCount, 2);
         yield* outbox.succeed({ effectId: reclaimed.id, workerId: "recovery-worker" });
       }),
+  );
+
+  it.effect(
+    "during an update drain, interrupts overtake held turn starts while rollback and model selection stay blocked behind them",
+    () =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+        const threadInterrupt = ThreadId.make("thread:drain-ordering-interrupt");
+        const threadGuarded = ThreadId.make("thread:drain-ordering-guarded");
+        const commandId = CommandId.make("command:drain-ordering");
+
+        yield* drainGate.beginDrain;
+        yield* outbox.enqueue([
+          {
+            id: "effect:drain-order-int-1-start",
+            commandId,
+            threadId: threadInterrupt,
+            request: { type: "provider-turn.start", runId: RunId.make("run:drain-order-int") },
+          },
+          {
+            id: "effect:drain-order-int-2-interrupt",
+            commandId,
+            threadId: threadInterrupt,
+            request: {
+              type: "provider-turn.interrupt",
+              providerSessionId: ProviderSessionId.make("ps:drain-order"),
+              providerThreadId: ProviderThreadId.make("pt:drain-order"),
+              providerTurnId: ProviderTurnId.make("turn:drain-order"),
+            },
+          },
+          {
+            id: "effect:drain-order-1-start",
+            commandId,
+            threadId: threadGuarded,
+            request: { type: "provider-turn.start", runId: RunId.make("run:drain-order") },
+          },
+          {
+            id: "effect:drain-order-2-rollback",
+            commandId,
+            threadId: threadGuarded,
+            request: {
+              type: "provider-thread.rollback",
+              providerThreadId: ProviderThreadId.make("pt:drain-order"),
+              checkpointId: CheckpointId.make("cp:drain-order"),
+              scopeId: CheckpointScopeId.make("scope:drain-order"),
+            },
+          },
+          {
+            id: "effect:drain-order-3-model",
+            commandId,
+            threadId: threadGuarded,
+            request: {
+              type: "provider-session.apply-model-selection",
+              providerSessionId: ProviderSessionId.make("ps:drain-order"),
+              providerThreadId: ProviderThreadId.make("pt:drain-order"),
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("codex"),
+                model: "gpt-5.4",
+              },
+            },
+          },
+        ]);
+
+        // Interrupt is allowed to overtake the drain-held turn start on its thread.
+        const firstClaim = Option.getOrThrow(yield* outbox.claimNext({ workerId: "w-drain" }));
+        assert.equal(firstClaim.id, "effect:drain-order-int-2-interrupt");
+        yield* outbox.succeed({ effectId: firstClaim.id, workerId: "w-drain" });
+
+        // Rollback and model-selection apply must NOT overtake the held turn start.
+        assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "w-drain" })));
+
+        // Ending the drain releases all held work in strict FIFO order per thread.
+        yield* drainGate.endDrain;
+        const startClaim = Option.getOrThrow(yield* outbox.claimNext({ workerId: "w-drain" }));
+        assert.equal(startClaim.id, "effect:drain-order-1-start");
+        yield* outbox.succeed({ effectId: startClaim.id, workerId: "w-drain" });
+
+        const rollbackClaim = Option.getOrThrow(yield* outbox.claimNext({ workerId: "w-drain" }));
+        assert.equal(rollbackClaim.id, "effect:drain-order-2-rollback");
+        yield* outbox.succeed({ effectId: rollbackClaim.id, workerId: "w-drain" });
+
+        const modelClaim = Option.getOrThrow(yield* outbox.claimNext({ workerId: "w-drain" }));
+        assert.equal(modelClaim.id, "effect:drain-order-3-model");
+        yield* outbox.succeed({ effectId: modelClaim.id, workerId: "w-drain" });
+
+        const intStartClaim = Option.getOrThrow(yield* outbox.claimNext({ workerId: "w-drain" }));
+        assert.equal(intStartClaim.id, "effect:drain-order-int-1-start");
+        yield* outbox.succeed({ effectId: intStartClaim.id, workerId: "w-drain" });
+      }).pipe(
+        Effect.provide(
+          EffectOutbox.layer.pipe(
+            Layer.provideMerge(UpdateDrainGate.layer),
+            Layer.provide(layerDatabase),
+          ),
+        ),
+      ),
   );
 });

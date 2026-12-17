@@ -24,6 +24,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
@@ -95,7 +96,7 @@ function makeHarness(
     layer: Layer.mergeAll(
       layerOrchestrator,
       layerProject,
-      EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+      EffectOutbox.layer.pipe(Layer.provide(layerDatabase), Layer.provide(UpdateDrainGate.layer)),
       layerDatabase,
     ),
     generateThreadTitle,

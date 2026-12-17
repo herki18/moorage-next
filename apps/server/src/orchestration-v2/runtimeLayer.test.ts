@@ -98,6 +98,9 @@ import * as ProjectionReplay from "../../testkit/ProjectionReplay.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { resolveAutoSettlementAt } from "./ThreadSettlementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
@@ -402,7 +405,7 @@ const layerTest = Layer.mergeAll(
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
   ProjectionStore.layer,
-  EffectOutbox.layer,
+  EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
   ThreadCommandExecutor.layer,
 ).pipe(
   Layer.provide(layerGitWorkflowTest),
@@ -500,7 +503,7 @@ const layerBaseRuntime = Layer.mergeAll(
   RuntimeLayer.layer,
   RuntimeLayer.layerEventSink,
   RuntimeLayer.layerEventInfrastructure,
-  EffectOutbox.layer,
+  EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
   ProjectionStore.layer,
   ThreadCommandExecutor.layer,
 );
@@ -5708,7 +5711,7 @@ const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
   ProjectionStore.layer,
-  EffectOutbox.layer,
+  EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
   ThreadCommandExecutor.layer,
 ).pipe(
   Layer.provide(layerGitWorkflowTest),
@@ -5899,5 +5902,293 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
         assert.equal(after.runs.find((run) => run.id === queuedRun.id)?.status, "queued");
       }),
     );
+  },
+);
+
+const drainTestInstanceId = ProviderInstanceId.make("codex");
+
+const makeDrainTestAdapter = (
+  onEnsureThread?: () => Effect.Effect<void>,
+): ProviderAdapter.ProviderAdapter["Service"] => ({
+  instanceId: drainTestInstanceId,
+  driver: ProviderDriverKind.make("codex"),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+  openSession: (sessionInput) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const providerSession: ProviderAdapter.ProviderAdapterSessionRuntime["providerSession"] = {
+        id: sessionInput.providerSessionId,
+        driver: ProviderDriverKind.make("codex"),
+        providerInstanceId: drainTestInstanceId,
+        status: "ready",
+        cwd: sessionInput.runtimePolicy.cwd ?? process.cwd(),
+        model: "gpt-5.4",
+        capabilities: CodexProviderCapabilities,
+        createdAt: now,
+        updatedAt: now,
+        lastError: null,
+      };
+      return {
+        instanceId: drainTestInstanceId,
+        driver: ProviderDriverKind.make("codex"),
+        providerSessionId: sessionInput.providerSessionId,
+        providerSession,
+        events: Stream.empty,
+        ensureThread: (threadInput) =>
+          Effect.gen(function* () {
+            if (onEnsureThread) yield* onEnsureThread();
+            const createdAt = yield* DateTime.now;
+            const nativeThreadId = `codex:${threadInput.threadId}`;
+            return {
+              id: ProviderThreadId.make(`provider-thread:${nativeThreadId}`),
+              driver: ProviderDriverKind.make("codex"),
+              providerInstanceId: drainTestInstanceId,
+              providerSessionId: sessionInput.providerSessionId,
+              appThreadId: threadInput.threadId,
+              ownerNodeId: null,
+              nativeThreadRef: {
+                driver: ProviderDriverKind.make("codex"),
+                nativeId: nativeThreadId,
+                strength: "strong" as const,
+              },
+              nativeConversationHeadRef: null,
+              status: "idle" as const,
+              firstRunOrdinal: null,
+              lastRunOrdinal: null,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt,
+              updatedAt: createdAt,
+            };
+          }),
+        resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+        startTurn: () => Effect.void,
+        steerTurn: () => Effect.void,
+        interruptTurn: () => Effect.void,
+        respondToRuntimeRequest: () => Effect.void,
+        readThreadSnapshot: () => Effect.die("unused"),
+        rollbackThread: () => Effect.die("unused"),
+        forkThread: () => Effect.die("unused"),
+      };
+    }),
+});
+
+it.effect(
+  "reroutes steer to queue during drain, does not record rejected promote-to-steer, and resumes queued run when continuation is skipped",
+  () => {
+    const layerDatabase = SqlitePersistence.layerMemory;
+    const layerDrainSteer = Layer.mergeAll(
+      layerDatabase,
+      ProviderReplayHarness.layerWithRegistry(
+        { name: "drain-steer" },
+        ProviderAdapterRegistry.layerFromAdapters([makeDrainTestAdapter()]),
+        {
+          databaseLayer: layerDatabase,
+          runEffectWorker: false,
+          continueThreadsAfterServerUpdate: false,
+        },
+      ),
+    );
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:drain-steer-and-skip");
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make("project:drain-steer"),
+        title: "Drain Steer Thread",
+        modelSelection: { instanceId: drainTestInstanceId, model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:active`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:msg:active`),
+        text: "Active turn",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+      });
+      // Queue a normal follow-up before drain begins.
+      const queuedMessageId = MessageId.make(`${threadId}:msg:queued`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:queued`),
+        threadId,
+        messageId: queuedMessageId,
+        text: "Queued follow-up",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+
+      const beforeDrain = yield* orchestrator.getThreadProjection(threadId);
+      const activeRun = beforeDrain.runs.find((run) => run.status !== "queued")!;
+      const queuedRun = beforeDrain.runs.find((run) => run.status === "queued")!;
+
+      yield* drainGate.beginDrain;
+
+      // 1) Submitting a steer during a drain reroutes it to the queue and records it as a steer.
+      const steerMessageId = MessageId.make(`${threadId}:msg:steer`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:steer`),
+        threadId,
+        messageId: steerMessageId,
+        text: "Steer during drain",
+        attachments: [],
+        dispatchMode: { type: "steer_active", targetRunId: activeRun.id },
+      });
+      assert.isTrue(yield* drainGate.isSteerMessage(steerMessageId));
+      const afterSteer = yield* orchestrator.getThreadProjection(threadId);
+      const steerRun = afterSteer.runs.find((run) => run.userMessageId === steerMessageId);
+      assert.equal(steerRun?.status, "queued");
+
+      // 2) Promoting a queued message to steer during a drain is rejected and NOT recorded as a steer.
+      const promoteError = yield* orchestrator
+        .dispatch({
+          type: "queued-message.promote-to-steer",
+          commandId: CommandId.make(`${threadId}:promote`),
+          threadId,
+          queuedRunId: queuedRun.id,
+          targetRunId: activeRun.id,
+        })
+        .pipe(Effect.flip);
+      assert.include(String(promoteError.cause), "finishing work for an update");
+      assert.isFalse(yield* drainGate.isSteerMessage(queuedMessageId));
+
+      yield* drainGate.endDrain;
+
+      // 3) Simulate the active turn being cut by the deadline and a restart continuation being skipped:
+      //    when `provider-runtime.continue` skips, the unheld queued run starts automatically.
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make(`${threadId}:active-cut`),
+        type: "run.updated",
+        threadId,
+        runId: activeRun.id,
+        occurredAt: now,
+        payload: { ...activeRun, status: "interrupted", completedAt: now },
+      });
+      yield* outbox.enqueue([
+        {
+          id: `effect:restart-continuation:${activeRun.id}`,
+          commandId: CommandId.make(`${threadId}:continue`),
+          threadId,
+          request: {
+            type: "provider-runtime.continue",
+            sourceRunId: activeRun.id,
+            processLossCount: 0,
+          },
+        },
+      ]);
+      // While the continuation effect is pending, startup resume leaves the queued run queued.
+      assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.id === queuedRun.id,
+        )?.status,
+        "queued",
+      );
+      // Run the continuation effect: continueThreadsAfterServerUpdate is false so it skips and
+      // must immediately promote queuedRun to starting with a pending provider-turn.start effect.
+      assert.isTrue(yield* worker.runOnce({ lane: "turns" }));
+      const afterContinueSkip = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(
+        afterContinueSkip.runs.find((run) => run.id === queuedRun.id)?.status,
+        "starting",
+      );
+      const nextClaim = yield* outbox.claimNext({ workerId: "verify", lane: "turns" });
+      assert.isTrue(Option.isSome(nextClaim));
+      const nextRequest = Option.getOrThrow(nextClaim).request;
+      assert.equal(nextRequest.type, "provider-turn.start");
+      assert.equal(
+        nextRequest.type === "provider-turn.start" ? nextRequest.runId : null,
+        queuedRun.id,
+      );
+    }).pipe(Effect.provide(layerDrainSteer));
+  },
+);
+
+it.effect(
+  "refused admission in ProviderTurnStartService defers the outbox effect via EffectWorker without spending an attempt",
+  () => {
+    const layerDatabase = SqlitePersistence.layerMemory;
+    let onStartHook: (() => Effect.Effect<void>) | undefined;
+    const layerRace = Layer.mergeAll(
+      layerDatabase,
+      ProviderReplayHarness.layerWithRegistry(
+        { name: "drain-race" },
+        ProviderAdapterRegistry.layerFromAdapters([
+          makeDrainTestAdapter(() => (onStartHook ? onStartHook() : Effect.void)),
+        ]),
+        { databaseLayer: layerDatabase, runEffectWorker: false },
+      ),
+    );
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+      const threadId = ThreadId.make("thread:drain-refused-admission");
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make("project:drain-refused"),
+        title: "Refused Admission Thread",
+        modelSelection: { instanceId: drainTestInstanceId, model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:send`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:msg:1`),
+        text: "Racing turn start",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+
+      const startEffect = (yield* outbox.listByCommandId(CommandId.make(`${threadId}:send`))).find(
+        (effect) => effect.request.type === "provider-turn.start",
+      )!;
+
+      onStartHook = () => drainGate.beginDrain;
+      assert.isFalse(yield* worker.runOnce({ lane: "turns" }));
+      const deferredEffect = Option.getOrThrow(yield* outbox.get(startEffect.id));
+      assert.equal(deferredEffect.status, "pending");
+      assert.equal(deferredEffect.attemptCount, 0);
+      assert.isNull(deferredEffect.lastError);
+
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(after.runs[0]?.status, "starting");
+      yield* drainGate.endDrain;
+    }).pipe(Effect.provide(layerRace));
   },
 );

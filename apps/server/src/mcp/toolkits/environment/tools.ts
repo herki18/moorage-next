@@ -11,7 +11,6 @@ import {
   ServerSettings,
   SecretRef,
   ServerSettingsPatch,
-  ServerUpdateInstallNowInput,
   ServerUpdateStartDrainInput,
   ServerUpdateStatus,
   TrimmedNonEmptyString,
@@ -20,6 +19,7 @@ import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
+import * as ServerUpdateDrain from "../../../moorage/ServerUpdateDrain.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -154,44 +154,30 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
-const ServerUpdateStatusTool = Tool.make("t3_server_update_status", {
+const serverUpdateShared = {
   ...shared,
-  description:
-    "Read this server's pending update state, what running turns or background tasks are holding it, non-blocking pull request watches, and any active drain progress.",
+  dependencies: [...shared.dependencies, ServerUpdateDrain.ServerUpdateDrain],
+};
+const ServerUpdateStatusTool = Tool.make("t3_server_update_status", {
+  ...serverUpdateShared,
+  description: "Read pending server update status, blocking turns and tasks, and drain progress.",
   parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
   success: ServerUpdateStatus,
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 
-const ServerUpdateDrainStartTool = Tool.make("t3_server_update_drain_start", {
-  ...shared,
+const ServerUpdateTool = Tool.make("t3_server_update", {
+  ...serverUpdateShared,
   description:
-    "Finish running work on this server, hold new turns so they start automatically on the new version, and install the waiting server update once work finishes or the time limit expires.",
+    "Control a pending server update: `drain` running work then update, `cancel` a drain, or `install` now.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
+    action: Schema.Literals(["drain", "cancel", "install"]),
     targetVersion: ServerUpdateStartDrainInput.fields.targetVersion,
     limitMinutes: ServerUpdateStartDrainInput.fields.limitMinutes,
   }),
-  success: ServerUpdateStatus,
-}).annotate(Tool.Destructive, true);
-
-const ServerUpdateDrainCancelTool = Tool.make("t3_server_update_drain_cancel", {
-  ...shared,
-  description:
-    "Cancel an active server update drain and immediately start held turns on the current server version.",
-  parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
-  success: ServerUpdateStatus,
-}).annotate(Tool.Destructive, true);
-
-const ServerUpdateInstallNowTool = Tool.make("t3_server_update_install_now", {
-  ...shared,
-  description: "Install the waiting or draining server update immediately, restarting this server.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    targetVersion: ServerUpdateInstallNowInput.fields.targetVersion,
-  }),
-  success: ServerSelfUpdateResult,
+  success: Schema.Union([ServerUpdateStatus, ServerSelfUpdateResult]),
 }).annotate(Tool.Destructive, true);
 
 export const EnvironmentToolkit = Toolkit.make(
@@ -200,7 +186,5 @@ export const EnvironmentToolkit = Toolkit.make(
   McpServersReadTool,
   McpServerUpdateTool,
   ServerUpdateStatusTool,
-  ServerUpdateDrainStartTool,
-  ServerUpdateDrainCancelTool,
-  ServerUpdateInstallNowTool,
+  ServerUpdateTool,
 );

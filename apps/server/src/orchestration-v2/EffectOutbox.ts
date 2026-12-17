@@ -408,15 +408,16 @@ const rowToEffect = (row: EffectRow) =>
     })),
   );
 
-export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = Layer.effect(
+export const layer: Layer.Layer<
+  EffectOutboxV2,
+  never,
+  SqlClient.SqlClient | UpdateDrainGate.UpdateDrainGate
+> = Layer.effect(
   EffectOutboxV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const drainGate = yield* Effect.serviceOption(UpdateDrainGate.UpdateDrainGate);
-    const isDraining = Option.match(drainGate, {
-      onNone: () => Effect.succeed(false),
-      onSome: (gate) => gate.isDraining,
-    });
+    const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+    const isDraining = drainGate.isDraining;
     const available = {
       control: yield* Queue.dropping<void>(64),
       turns: yield* Queue.dropping<void>(64),
@@ -462,7 +463,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         AND candidate.status = 'pending'
         AND ${
           draining
-            ? sql`candidate.effect_type NOT IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}`
+            ? sql`(
+                candidate.effect_type NOT IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}
+                OR ${UpdateDrainGate.isAdmittedChildTurnStartEffectSql(sql, "candidate")}
+              )`
             : sql`1 = 1`
         }
         AND ${
@@ -525,7 +529,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 }
                 AND ${
                   draining
-                    ? sql`active.effect_type NOT IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}`
+                    ? sql`(
+                        active.effect_type NOT IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}
+                        OR ${UpdateDrainGate.isAdmittedChildTurnStartEffectSql(sql, "active")}
+                        OR candidate.effect_type IN ${sql.in(UpdateDrainGate.DRAIN_ORDER_SENSITIVE_EFFECT_TYPES)}
+                      )`
                     : sql`1 = 1`
                 }
               )

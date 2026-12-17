@@ -41,6 +41,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -74,7 +75,7 @@ const makeTestLayer = (
   Layer.mergeAll(
     layerDatabase,
     ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
-    EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+    EffectOutbox.layer.pipe(Layer.provide(layerDatabase), Layer.provide(UpdateDrainGate.layer)),
     ProviderReplayHarness.layerWithRegistry(
       { name: "control-reads" },
       ProviderAdapterRegistry.layerFromAdapters([adapter]),
@@ -256,7 +257,7 @@ it.effect.each(
           Layer.provide(NodeCrypto.layerDigest),
           Layer.provide(layerDatabase),
         ),
-        EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+        EffectOutbox.layer.pipe(Layer.provide(layerDatabase), Layer.provide(UpdateDrainGate.layer)),
         ProviderReplayHarness.layerWithRegistry(
           { name: "instance-switch" },
           ProviderAdapterRegistry.layerFromAdapters([

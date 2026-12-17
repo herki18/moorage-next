@@ -189,6 +189,9 @@ export const layerExecutor: Layer.Layer<
         switch (effect.request.type) {
           case "provider-runtime.continue": {
             const sourceRunId = effect.request.sourceRunId;
+            const resumeQueuedAfterContinue = threads
+              .resumeQueuedRun(effect.threadId, { ignoreContinueEffectId: effect.id })
+              .pipe(Effect.ignoreCause({ log: true }));
             return continueRestartedRun({
               threadId: effect.threadId,
               sourceRunId,
@@ -199,10 +202,14 @@ export const layerExecutor: Layer.Layer<
             }).pipe(
               Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
               Effect.provideService(ServerSettings.ServerSettingsService, settings),
+              // If the continuation was skipped, any drain-held queued run on this thread can start now.
+              Effect.tap(() => resumeQueuedAfterContinue),
               Effect.tapError(() =>
                 willRetry
                   ? Effect.void
-                  : threads.recoverDelegatedTask(effect.threadId, { sourceRunId }),
+                  : threads
+                      .recoverDelegatedTask(effect.threadId, { sourceRunId })
+                      .pipe(Effect.andThen(resumeQueuedAfterContinue)),
               ),
               Effect.mapError(
                 (cause) =>
