@@ -275,6 +275,108 @@ describe("WorkStore", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("counts a landing's commit found on the Project's branch as merged", () =>
+    Effect.gen(function* () {
+      yield* withProject;
+      const work = yield* WorkStore.WorkStore;
+      const bug = yield* work.create(
+        {
+          project: "wayfarer-app",
+          kind: "bug",
+          title: "Links never end",
+          requirements: [{ text: "Links end.", deferred: false }],
+          acceptance: [{ text: "An old link fails.", covers: [1] }],
+        },
+        PERSON,
+      );
+      yield* work.decide({ number: bug.number, expectedRevision: 1, decision: "accept" }, PERSON);
+      // A newer landing of the same line replaces this one, which is no longer looked for.
+      yield* work.recordLanding({ number: bug.number, line: 1, commit: "b".repeat(40) }, AGENT);
+      const landed = yield* work.recordLanding(
+        { number: bug.number, line: 1, commit: COMMIT },
+        AGENT,
+      );
+      assert.strictEqual(landed.state, "in_progress");
+      assert.deepStrictEqual(yield* work.unmergedLandings, [
+        { project: "wayfarer-app", commit: COMMIT },
+      ]);
+
+      const reference = `https://github.com/example/wayfarer-app/commit/${COMMIT}`;
+      const { moved } = yield* work.recordOnBranch(
+        { merged: [{ commit: COMMIT, reference }] },
+        AGENT,
+      );
+      assert.deepStrictEqual(moved, [bug.number]);
+      const merged = (yield* work.get(bug.number)).item;
+      assert.strictEqual(merged.state, "landed");
+      assert.deepInclude(merged.timeline.at(-1), { fact: { kind: "commit", reference } });
+      assert.deepStrictEqual(yield* work.unmergedLandings, []);
+      const done = yield* work.markDone(
+        { number: bug.number, expectedRevision: merged.revision },
+        PERSON,
+      );
+      assert.strictEqual(done.state, "done");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("shows a Story In progress while a thread works on it or a line has landed", () =>
+    Effect.gen(function* () {
+      yield* withProject;
+      const work = yield* WorkStore.WorkStore;
+      const story = yield* work.create(
+        {
+          project: "wayfarer-app",
+          kind: "story",
+          title: "Share",
+          requirements: [{ text: "Links end.", deferred: false }],
+          acceptance: [
+            { text: "An old link fails.", covers: [1] },
+            { text: "A new link opens.", covers: [1] },
+          ],
+        },
+        PERSON,
+      );
+      const here = { number: story.number, environmentId: HOME, threadId: THREAD };
+      // Working on a Proposed item does not accept it.
+      yield* work.tie({ ...here, how: "filed" }, AGENT);
+      yield* work.tie({ ...here, how: "worked_on" }, AGENT);
+      assert.strictEqual((yield* work.get(story.number)).item.state, "proposed");
+      // The accept finds the thread already on it.
+      yield* work.decide({ number: story.number, expectedRevision: 1, decision: "accept" }, PERSON);
+      assert.strictEqual((yield* work.get(story.number)).item.state, "in_progress");
+      yield* work.untie(here, AGENT);
+      assert.strictEqual((yield* work.get(story.number)).item.state, "accepted");
+
+      // Taking off a thread that only filed it changes nothing.
+      const filer = { ...here, threadId: ThreadId.make("thread-2") };
+      yield* work.tie({ ...here, how: "filed" }, AGENT);
+      assert.strictEqual((yield* work.get(story.number)).item.state, "accepted");
+      const tie = yield* work.tie({ ...here, how: "worked_on" }, AGENT);
+      assert.strictEqual(tie.how, "worked_on");
+      yield* work.tie({ ...filer, how: "filed" }, AGENT);
+      yield* work.untie(filer, PERSON);
+      const started = (yield* work.get(story.number)).item;
+      assert.strictEqual(started.state, "in_progress");
+      assert.deepInclude(started.timeline.at(-1), {
+        from: "accepted",
+        to: "in_progress",
+        by: AGENT,
+      });
+
+      yield* work.untie(here, PERSON);
+      const letGo = (yield* work.get(story.number)).item;
+      assert.strictEqual(letGo.state, "accepted");
+      assert.deepInclude(letGo.timeline.at(-1), { why: "No thread works on it any more." });
+
+      yield* work.recordLanding({ number: story.number, line: 1, commit: COMMIT }, AGENT);
+      assert.strictEqual((yield* work.get(story.number)).item.state, "in_progress");
+      // A landed line keeps it In progress when its thread lets it go.
+      yield* work.tie({ ...here, how: "worked_on" }, AGENT);
+      yield* work.untie(here, PERSON);
+      assert.strictEqual((yield* work.get(story.number)).item.state, "in_progress");
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "ties items and threads both ways, keeps the ties through a copy, and takes them off",
     () =>
@@ -323,8 +425,8 @@ describe("WorkStore", () => {
         );
         assert.strictEqual((yield* work.list).threads?.length, 3);
 
-        yield* work.untie({ number: story.number, ...here });
-        yield* work.untie({ number: story.number, ...here });
+        yield* work.untie({ number: story.number, ...here }, PERSON);
+        yield* work.untie({ number: story.number, ...here }, PERSON);
         assert.deepStrictEqual(
           ((yield* work.list).threads ?? []).map(({ number, environmentId }) => [
             number,

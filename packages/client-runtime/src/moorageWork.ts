@@ -94,12 +94,22 @@ function eventsOf(item: MoorageWorkItem, now: number): ReadonlyArray<WorkEvent> 
   const decided = new Map(item.decisions.map((decision) => [decision.sequence, decision]));
   const events: Array<WorkEvent & { readonly at: number }> = [];
   for (const entry of item.timeline) {
-    const kind = entry.from === null ? "filed" : TIMELINE_EVENT[entry.to];
+    // Back to Ready from In progress is no new accept.
+    const kind =
+      entry.from === null
+        ? "filed"
+        : entry.from === "in_progress" && entry.to === "accepted"
+          ? "stopped"
+          : TIMELINE_EVENT[entry.to];
     if (kind === undefined) continue;
     const decision = entry.decision === null ? undefined : decided.get(entry.decision);
     const words = decision?.words ?? entry.why ?? undefined;
     const pullRequest =
       entry.fact?.kind === "pull_request" ? pullRequestNumber(entry.fact.reference) : 0;
+    const commit =
+      entry.fact?.kind === "commit"
+        ? /([0-9a-f]{40,64})\/?$/.exec(entry.fact.reference)?.[1]?.slice(0, 8)
+        : undefined;
     events.push({
       kind,
       at: entry.at,
@@ -108,6 +118,7 @@ function eventsOf(item: MoorageWorkItem, now: number): ReadonlyArray<WorkEvent> 
       ...(words ? { words } : {}),
       ...(decision?.way === "work_on_it" ? { byWorkOnIt: true as const } : {}),
       ...(pullRequest > 0 ? { pullRequest } : {}),
+      ...(commit ? { commit } : {}),
     });
   }
   for (const link of item.development) {
