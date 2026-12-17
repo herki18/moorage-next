@@ -71,6 +71,12 @@ export const MoorageProject = Schema.Struct({
    * count as the Project's. Older servers omit it.
    */
   forgottenCheckouts: Schema.optionalKey(Schema.Array(MoorageCheckoutRef)),
+  /**
+   * Computers where the person chose no default, by forgetting the one they had. A found checkout
+   * does not become the default there; choosing one or making a new checkout does. Older servers
+   * omit it.
+   */
+  noDefaultOn: Schema.optionalKey(Schema.Array(EnvironmentId)),
   /** Send it back with a change, so a change made meanwhile is not overwritten. */
   revision: PositiveInt,
 });
@@ -154,6 +160,8 @@ export const MoorageClaimDefaultCheckoutInput = Schema.Struct({
   checkout: MoorageDefaultCheckout,
   /** The computer's default to replace: a T3 Code project that no longer exists there. */
   replaces: Schema.optionalKey(ProjectId),
+  /** A checkout just made there, by a clone or Use it, which also ends a choice of no default. */
+  made: Schema.optionalKey(Schema.Literal(true)),
 });
 export type MoorageClaimDefaultCheckoutInput = typeof MoorageClaimDefaultCheckoutInput.Type;
 
@@ -299,7 +307,8 @@ export const MoorageProductsRpcs = [
   /** Answers with the computer's default, which is an earlier one when it had one. */
   Rpc.make(MOORAGE_PRODUCTS_WS_METHODS.moorageProductsClaimDefaultCheckout, {
     payload: MoorageClaimDefaultCheckoutInput,
-    success: MoorageDefaultCheckout,
+    /** Null when the computer has no default, as the person chose or the checkout was forgotten. */
+    success: Schema.NullOr(MoorageDefaultCheckout),
     error: changeError,
   }),
   Rpc.make(MOORAGE_PRODUCTS_WS_METHODS.moorageProductsChooseDefaultCheckout, {
