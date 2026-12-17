@@ -216,7 +216,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       // Moorage Next: a fresh folder of its own, unless a default workspace was chosen.
       freshFolderEnvMode(
         environmentServerConfigs.get(projectRef.environmentId),
-        project?.id ?? null,
+        project ?? null,
         resolveNewThreadEnvMode({
           projectSettings: resolveProjectSettings(
             targetServerSettings,

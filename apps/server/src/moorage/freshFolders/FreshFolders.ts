@@ -135,6 +135,9 @@ const make = Effect.gen(function* () {
       const settings = yield* serverSettings.getSettings;
       const resolved = resolveProjectSettings(settings, input.projectId).settings;
       if (!resolved.freshFolderPerThread) return null;
+      // A project that tracks other repositories gets a task folder; the apps read the same rule.
+      const project = Option.getOrNull(yield* projects.getShell(input.projectId));
+      if ((project?.trackedFolders?.length ?? 0) > 0) return null;
       const folders = freshFoldersRoot(settings, path, yield* HostProcess.HomeDirectory);
       if (folders === null) {
         yield* Effect.logWarning(

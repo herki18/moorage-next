@@ -1,13 +1,12 @@
 import type { WorktreeSetupSnapshot, WorktreeSetupStageId } from "@t3tools/contracts";
-import { msg } from "gt-react";
-
-import type { MessageResolver } from "~/i18n/messages";
+import { msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 /** A fresh folder's own name for a setup stage, or null where the worktree's name fits. */
 export function freshFolderStageLabel(
   snapshot: WorktreeSetupSnapshot,
   id: WorktreeSetupStageId,
-  resolve: MessageResolver,
+  resolve: M,
 ): string | null {
   if (snapshot.freshFolder === undefined) return null;
   switch (id) {
@@ -23,10 +22,7 @@ export function freshFolderStageLabel(
 }
 
 /** The setup card's heading for a fresh folder, or null for a worktree. */
-export function freshFolderHeader(
-  snapshot: WorktreeSetupSnapshot,
-  resolve: MessageResolver,
-): string | null {
+export function freshFolderHeader(snapshot: WorktreeSetupSnapshot, resolve: M): string | null {
   if (snapshot.freshFolder === undefined) return null;
   switch (snapshot.phase) {
     case "running":
@@ -41,3 +37,9 @@ export function freshFolderHeader(
       return resolve(msg("Fresh folder setup cancelled"));
   }
 }
+
+/** Whether the card offers Start anyway: a fresh folder whose setup script failed the launch. */
+export const freshFolderCanStartAnyway = (snapshot: WorktreeSetupSnapshot) =>
+  snapshot.freshFolder !== undefined &&
+  snapshot.phase === "failed" &&
+  snapshot.stages.some((stage) => stage.id === "setup-script" && stage.status === "failed");

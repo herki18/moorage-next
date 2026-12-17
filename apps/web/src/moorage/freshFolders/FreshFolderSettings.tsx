@@ -149,7 +149,7 @@ export function FreshFolderSettings() {
         serverScoped
         settingKeys={["freshFolderPerThread"]}
         {...searchableSetting("fresh-folder-per-thread")}
-        description={gt`New threads start in a folder of their own, made from the latest main. You can still pick the current checkout or another thread's folder. Off: threads start the way T3 Code starts them. The cleanup rules below cover fresh folders too.`}
+        description={gt`New threads start in a folder of their own, made from the latest main. You can still pick the current checkout or another thread's folder. Off: threads start the way T3 Code starts them. The cleanup rules below cover fresh folders made as worktrees; full copies stay until you delete them.`}
         resetAction={
           settings.freshFolderPerThread !== DEFAULT_UNIFIED_SETTINGS.freshFolderPerThread ? (
             <SettingResetButton

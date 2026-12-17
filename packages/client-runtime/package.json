@@ -6,6 +6,7 @@
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
     "./moorage-code-folder": "./src/moorageCodeFolder.ts",
     "./moorage-fresh-folders": "./src/moorageFreshFolders.ts",
+    "./moorage-fresh-folder-setup": "./src/moorageFreshFolderSetup.ts",
     "./moorage-repositories": "./src/moorageRepositories.ts",
     "./moorage-sample-work": "./src/moorageSampleWork.ts",
     "./moorage-products": "./src/moorageProducts.ts",

@@ -23979,7 +23979,6 @@
   "2b1a46b23880aff7": "Vollständige Kopie: ein eigener Klon, funktioniert mit jedem Branch und teilt nichts. Worktree: teilt die Historie des Projekts, ist daher kleiner und schneller angelegt.",
   "b1b9bc33d5a1cd35": "Leer lassen, um threads/ im Code-Ordner dieses Computers zu verwenden.",
   "48eff5ce19d062c1": "Speicherort frischer Ordner auf Standard zurücksetzen",
-  "219255d9eddba937": "Neue Threads starten in einem eigenen Ordner, angelegt aus dem neuesten main. Du kannst weiterhin den aktuellen Checkout oder den Ordner eines anderen Threads wählen. Aus: Threads starten so, wie T3 Code sie startet. Die Aufräumregeln unten gelten auch für frische Ordner.",
   "22b5c5557c023abf": "Frischer Ordner für jeden Thread auf Standard zurücksetzen",
   "c2e5434587da5be1": "Thread gelöscht",
   "512c0fd8ae5f4b68": "Archiviert",
@@ -24040,5 +24039,17 @@
   "04a98dbdbd2d8f3b": "Frischer Ordner bereit, Setup-Skript fehlgeschlagen",
   "940eb512c4481eee": "Frischer Ordner bereit",
   "d1bd4bc26f720d89": "Einrichtung des frischen Ordners fehlgeschlagen",
-  "62277f3be722d5f4": "Einrichtung des frischen Ordners abgebrochen"
+  "62277f3be722d5f4": "Einrichtung des frischen Ordners abgebrochen",
+  "df3ff5070a4a7670": "Neue Threads starten in einem eigenen Ordner, angelegt aus dem neuesten main. Du kannst weiterhin den aktuellen Checkout oder den Ordner eines anderen Threads wählen. Aus: Threads starten so, wie T3 Code sie startet. Die Aufräumregeln unten gelten für frische Ordner, die als Worktrees angelegt sind; vollständige Kopien bleiben, bis du sie löschst.",
+  "5c5cb83fa1af034b": "Änderungen nicht committet",
+  "710881f360e2b6f1": "Ungesicherte Arbeit konnte nicht geprüft werden",
+  "58e21274f87c6ca1": [
+    ["title"],
+    " arbeitet in diesem Ordner. Lösche ihn, wenn der Agent fertig ist."
+  ],
+  "5cbe38722930211e": "Er enthält Änderungen, die nicht committet sind. Beim Löschen des Ordners gehen sie verloren.",
+  "38a0e4f008de618d": "Der Ordner konnte nicht auf Arbeit geprüft werden, die nicht committet oder gepusht ist. Beim Löschen kann diese Arbeit verloren gehen.",
+  "156b51f428cd39f7": "Kein Thread verwendet diesen Ordner:",
+  "9142522afebc041f": "Diese Threads verwenden diesen Ordner:",
+  "f00d7aef855de9f8": [["title"], " (archiviert)"]
 }

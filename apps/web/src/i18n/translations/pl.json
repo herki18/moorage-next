@@ -25632,7 +25632,6 @@
   "2b1a46b23880aff7": "Pełna kopia: własny klon, działa na dowolnej gałęzi i niczego nie współdzieli. Worktree: współdzieli historię projektu, więc jest mniejszy i szybciej powstaje.",
   "b1b9bc33d5a1cd35": "Zostaw puste, aby używać threads/ w folderze kodu tego komputera.",
   "48eff5ce19d062c1": "Przywróć domyślną lokalizację świeżych folderów",
-  "219255d9eddba937": "Nowe wątki zaczynają we własnym folderze, utworzonym z najnowszego main. Nadal możesz wybrać bieżący checkout lub folder innego wątku. Wyłączone: wątki zaczynają tak, jak uruchamia je T3 Code. Poniższe zasady czyszczenia obejmują też świeże foldery.",
   "22b5c5557c023abf": "Przywróć domyślne ustawienie świeżego folderu dla każdego wątku",
   "c2e5434587da5be1": "Wątek usunięty",
   "512c0fd8ae5f4b68": "Zarchiwizowany",
@@ -25716,5 +25715,14 @@
   "04a98dbdbd2d8f3b": "Świeży folder gotowy, skrypt konfiguracji nie powiódł się",
   "940eb512c4481eee": "Świeży folder gotowy",
   "d1bd4bc26f720d89": "Konfiguracja świeżego folderu nie powiodła się",
-  "62277f3be722d5f4": "Konfiguracja świeżego folderu anulowana"
+  "62277f3be722d5f4": "Konfiguracja świeżego folderu anulowana",
+  "df3ff5070a4a7670": "Nowe wątki zaczynają we własnym folderze, utworzonym z najnowszego main. Nadal możesz wybrać bieżący checkout lub folder innego wątku. Wyłączone: wątki zaczynają tak, jak uruchamia je T3 Code. Poniższe zasady czyszczenia obejmują świeże foldery utworzone jako worktree; pełne kopie zostają, dopóki ich nie usuniesz.",
+  "5c5cb83fa1af034b": "Niezatwierdzone zmiany",
+  "710881f360e2b6f1": "Nie udało się sprawdzić niezapisanej pracy",
+  "58e21274f87c6ca1": [["title"], " pracuje w tym folderze. Usuń go, gdy agent skończy."],
+  "5cbe38722930211e": "Zawiera niezatwierdzone zmiany. Usunięcie folderu je utraci.",
+  "38a0e4f008de618d": "Nie udało się sprawdzić, czy folder zawiera niezatwierdzoną lub niewypchniętą pracę. Usunięcie go może ją utracić.",
+  "156b51f428cd39f7": "Żaden wątek nie używa tego folderu:",
+  "9142522afebc041f": "Ten folder jest używany przez te wątki:",
+  "f00d7aef855de9f8": [["title"], " (zarchiwizowany)"]
 }

@@ -23916,7 +23916,6 @@
   "2b1a46b23880aff7": "Copia completa: su propio clon, funciona con cualquier rama y no comparte nada. Worktree: comparte el historial del proyecto, así que es más pequeño y rápido de crear.",
   "b1b9bc33d5a1cd35": "Déjalo vacío para usar threads/ dentro de la carpeta de código de este equipo.",
   "48eff5ce19d062c1": "Restablecer la ubicación de las carpetas nuevas",
-  "219255d9eddba937": "Los hilos nuevos empiezan en una carpeta propia, creada a partir del main más reciente. Aún puedes elegir el checkout actual o la carpeta de otro hilo. Desactivado: los hilos empiezan como los inicia T3 Code. Las reglas de limpieza de abajo también se aplican a las carpetas nuevas.",
   "22b5c5557c023abf": "Restablecer carpeta nueva para cada hilo",
   "c2e5434587da5be1": "Hilo eliminado",
   "512c0fd8ae5f4b68": "Archivado",
@@ -23976,5 +23975,17 @@
   "04a98dbdbd2d8f3b": "Carpeta nueva lista, falló el script de configuración",
   "940eb512c4481eee": "Carpeta nueva lista",
   "d1bd4bc26f720d89": "Falló la configuración de la carpeta nueva",
-  "62277f3be722d5f4": "Configuración de la carpeta nueva cancelada"
+  "62277f3be722d5f4": "Configuración de la carpeta nueva cancelada",
+  "df3ff5070a4a7670": "Los hilos nuevos empiezan en una carpeta propia, creada a partir del main más reciente. Aún puedes elegir el checkout actual o la carpeta de otro hilo. Desactivado: los hilos empiezan como los inicia T3 Code. Las reglas de limpieza de abajo se aplican a las carpetas nuevas creadas como worktrees; las copias completas se quedan hasta que las elimines.",
+  "5c5cb83fa1af034b": "Cambios sin confirmar",
+  "710881f360e2b6f1": "No se pudo comprobar si hay trabajo sin guardar",
+  "58e21274f87c6ca1": [
+    ["title"],
+    " está trabajando en esta carpeta. Elimínala cuando el agente termine."
+  ],
+  "5cbe38722930211e": "Tiene cambios sin confirmar. Al eliminar la carpeta se pierden.",
+  "38a0e4f008de618d": "No se pudo comprobar si la carpeta tiene trabajo sin confirmar o sin enviar. Al eliminarla se podría perder ese trabajo.",
+  "156b51f428cd39f7": "Ningún hilo usa esta carpeta:",
+  "9142522afebc041f": "Estos hilos usan esta carpeta:",
+  "f00d7aef855de9f8": [["title"], " (archivado)"]
 }

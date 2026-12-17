@@ -24,7 +24,11 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { cn } from "~/lib/utils";
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { WorkLogRow } from "./WorkLog";
-import { freshFolderHeader, freshFolderStageLabel } from "~/moorage/freshFolders/setupLabels";
+import {
+  freshFolderCanStartAnyway,
+  freshFolderHeader,
+  freshFolderStageLabel,
+} from "@t3tools/client-runtime/moorage-fresh-folder-setup";
 
 interface WorktreeSetupCardProps {
   snapshot: WorktreeSetupSnapshot;
@@ -406,7 +410,7 @@ export function WorktreeSetupCard({
             <T>Open terminal</T>
           </Button>
         ) : null}
-        {onStartAnyway && setupStage?.status === "failed" && snapshot.phase === "failed" ? (
+        {onStartAnyway && freshFolderCanStartAnyway(snapshot) ? (
           <Button type="button" size="xs" variant="ghost-muted" onClick={onStartAnyway}>
             <PlayIcon aria-hidden />
             <T>Start anyway</T>

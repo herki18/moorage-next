@@ -1,4 +1,4 @@
-import { freshFolderDeleteQuestion, inspectFolder } from "~/moorage/freshFolders/freshFolders";
+import { threadFolderDeleteQuestion } from "~/moorage/freshFolders/freshFolders";
 import {
   markedTextEnglish,
   type MarkedText,
@@ -727,20 +727,21 @@ export function useThreadActions() {
     const automaticWorktreeCleanup = environmentSettings
       ? resolveWorktreeCleanup(environmentSettings, thread.projectId).worktreeOnDelete
       : false;
-    // Moorage Next: a fresh folder is named as one, and work only it holds is never deleted unasked.
-    const folderInspection =
+    // Moorage Next: names a fresh folder and warns of work only it holds (moorage/freshFolders).
+    const freshFolderQuestion =
       canDeleteWorktree && orphanedWorktreePath !== null
-        ? await inspectFolder(threadRef.environmentId, orphanedWorktreePath)
+        ? await threadFolderDeleteQuestion(
+            threadRef.environmentId,
+            orphanedWorktreePath,
+            displayWorktreePath ?? orphanedWorktreePath,
+            m,
+          )
         : null;
-    const freshFolderQuestion = folderInspection?.freshFolder
-      ? freshFolderDeleteQuestion(
-          displayWorktreePath ?? orphanedWorktreePath ?? "",
-          folderInspection,
-          m,
-        )
-      : null;
-    const holdsUnpushedWork = (folderInspection?.unpushedCommits ?? 0) > 0;
-    if (canDeleteWorktree && localApi && (!automaticWorktreeCleanup || holdsUnpushedWork)) {
+    if (
+      canDeleteWorktree &&
+      localApi &&
+      (!automaticWorktreeCleanup || freshFolderQuestion?.mustAsk === true)
+    ) {
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
           freshFolderQuestion?.message ??

@@ -71,12 +71,14 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   const showPreviousWorktree =
     !freshFolders && Boolean(previousWorktreeLabel && onUsePreviousWorktree);
   const worktreeLabel = freshFolders ? freshFolderLabel(m) : resolveEnvModeLabel("worktree", m);
+  const worktreeEntry = { value: "worktree", label: worktreeLabel };
   const envModeItems = [
+    ...(freshFolders ? [worktreeEntry] : []),
     {
       value: "local",
       label: resolveCurrentWorkspaceLabel(activeWorktreePath, m),
     },
-    { value: "worktree", label: worktreeLabel },
+    ...(freshFolders ? [] : [worktreeEntry]),
     ...(showPreviousWorktree && previousWorktreeLabel
       ? [{ value: PREVIOUS_WORKTREE_SELECT_VALUE, label: previousWorktreeLabel }]
       : []),
@@ -84,6 +86,15 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
       ? continueIn.map((seed) => ({ value: continueInValue(seed), label: seed.title }))
       : []),
   ];
+
+  const worktreeItem = (
+    <SelectItem value="worktree">
+      <span className="inline-flex items-center gap-1.5">
+        <FolderGit2Icon className="size-3" />
+        {worktreeLabel}
+      </span>
+    </SelectItem>
+  );
 
   const stopContextMenuMouseDown = (event: ReactMouseEvent) => {
     if (event.button !== 0 || event.ctrlKey) {
@@ -187,6 +198,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           <SelectGroupLabel>
             <T>Workspace</T>
           </SelectGroupLabel>
+          {freshFolders ? worktreeItem : null}
           <SelectItem value="local">
             <span className="inline-flex items-center gap-1.5">
               {activeWorktreePath ? (
@@ -197,12 +209,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
               {resolveCurrentWorkspaceLabel(activeWorktreePath, m)}
             </span>
           </SelectItem>
-          <SelectItem value="worktree">
-            <span className="inline-flex items-center gap-1.5">
-              <FolderGit2Icon className="size-3" />
-              {worktreeLabel}
-            </span>
-          </SelectItem>
+          {freshFolders ? null : worktreeItem}
           {showPreviousWorktree && previousWorktreeLabel ? (
             <SelectItem value={PREVIOUS_WORKTREE_SELECT_VALUE}>
               <PreviousWorktreeItemContent branch={previousWorktreeBranch} />

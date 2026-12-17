@@ -135,31 +135,142 @@ export async function inspectFolder(
   return result._tag === "Success" ? result.value : null;
 }
 
-/** The warning a delete question carries when the folder has commits on no remote. */
-function unpushedWarning(inspection: MoorageFreshFolderInspection | null, m: M) {
+/** The warnings a delete question carries for work only the folder holds. */
+function workWarnings(inspection: MoorageFreshFolderInspection | null, m: M): string[] {
   const count = inspection?.unpushedCommits ?? 0;
-  if (count === 0) return null;
+  const unknown =
+    inspection === null ||
+    inspection.localChanges === null ||
+    (inspection.madeAs === "copy" && inspection.unpushedCommits === null);
   const branch = inspection?.branch ?? "";
-  return branch === ""
-    ? m(
-        msg`${plural(
-          { count },
-          {
-            one: part`1 commit is not pushed. Deleting the folder loses it.`,
-            other: part`${{ count }} commits are not pushed. Deleting the folder loses them.`,
-          },
-        )}`,
-      )
-    : m(
-        msg`${plural(
-          { count },
-          {
-            one: part`1 commit on ${{ branch }} is not pushed. Deleting the folder loses it.`,
-            other: part`${{ count }} commits on ${{ branch }} are not pushed. Deleting the folder loses them.`,
-          },
-        )}`,
-      );
+  return [
+    ...(count === 0
+      ? []
+      : [
+          branch === ""
+            ? m(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`1 commit is not pushed. Deleting the folder loses it.`,
+                    other: part`${{ count }} commits are not pushed. Deleting the folder loses them.`,
+                  },
+                )}`,
+              )
+            : m(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`1 commit on ${{ branch }} is not pushed. Deleting the folder loses it.`,
+                    other: part`${{ count }} commits on ${{ branch }} are not pushed. Deleting the folder loses them.`,
+                  },
+                )}`,
+              ),
+        ]),
+    ...(inspection?.localChanges === true
+      ? [m(msg("It has changes that are not committed. Deleting the folder loses them."))]
+      : []),
+    ...(unknown
+      ? [
+          m(
+            msg(
+              "Could not check this folder for work that is not committed or pushed. Deleting it may lose that work.",
+            ),
+          ),
+        ]
+      : []),
+  ];
 }
+
+/** Whether deleting the folder could lose work, as far as anyone can tell. */
+const mayLoseWork = (inspection: MoorageFreshFolderInspection | null) =>
+  inspection === null || inspection.localChanges !== false || inspection.unpushedCommits !== 0;
+
+function deleteQuestion(
+  intro: ReadonlyArray<string>,
+  inspection: MoorageFreshFolderInspection | null,
+  m: M,
+) {
+  const warnings = workWarnings(inspection, m);
+  const fresh = inspection?.freshFolder === true;
+  return {
+    message: [
+      ...intro,
+      ...(warnings.length === 0 ? [] : ["", ...warnings]),
+      "",
+      fresh ? m(msg("Delete the fresh folder too?")) : m(msg("Delete the worktree too?")),
+    ].join("\n"),
+    confirmLabel: fresh ? m(msg("Delete folder")) : m(msg("Delete worktree")),
+    cancelLabel: fresh ? m(msg("Keep folder")) : m(msg("Keep worktree")),
+  };
+}
+
+/**
+ * Moorage Next: the question deleting a thread asks about the folder only it uses, naming a fresh
+ * folder as one and warning of work only the folder holds. `mustAsk` overrides automatic cleanup,
+ * which keeps full copies and must never take unsaved work. Null where the computer makes no fresh
+ * folders, so T3 Code's own question stands.
+ */
+export async function threadFolderDeleteQuestion(
+  environmentId: EnvironmentId,
+  folder: string,
+  displayPath: string,
+  m: M,
+) {
+  const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
+  if (!freshFoldersServed(config)) return null;
+  const inspection = await inspectFolder(environmentId, folder);
+  if (inspection !== null && !inspection.freshFolder) return null;
+  return {
+    ...deleteQuestion(
+      [
+        inspection === null
+          ? m(msg("This thread is the only one linked to this worktree:"))
+          : m(msg("This thread is the only one using this folder:")),
+        displayPath,
+      ],
+      inspection,
+      m,
+    ),
+    mustAsk: inspection?.madeAs === "copy" || mayLoseWork(inspection),
+  };
+}
+
+/** Settings' question before deleting a fresh folder: who uses it, and what it alone holds. */
+export function freshFolderDeleteQuestion(
+  folder: string,
+  inspection: MoorageFreshFolderInspection | null,
+  m: M,
+) {
+  const users = inspection?.threads ?? [];
+  return deleteQuestion(
+    [
+      users.length === 0
+        ? m(msg("No thread uses this folder:"))
+        : m(msg("These threads use this folder:")),
+      folder,
+      ...(users.length === 0
+        ? []
+        : [
+            "",
+            ...users.map((user) =>
+              user.archived ? m(msg`${{ title: user.title }} (archived)`) : user.title,
+            ),
+          ]),
+    ],
+    { ...(inspection ?? NOT_INSPECTED), freshFolder: true },
+    m,
+  );
+}
+
+const NOT_INSPECTED: MoorageFreshFolderInspection = {
+  freshFolder: true,
+  madeAs: null,
+  branch: null,
+  unpushedCommits: null,
+  localChanges: null,
+  threads: [],
+};
 
 /** Starts a thread's agent in its folder although setup failed; the retry skips setup. */
 export async function markStartAnyway(environmentId: EnvironmentId, threadId: ThreadId) {
@@ -170,24 +281,4 @@ export async function markStartAnyway(environmentId: EnvironmentId, threadId: Th
     { reportFailure: true, reportDefect: true },
   );
   return result._tag === "Success";
-}
-
-/** The question deleting a thread asks about its fresh folder, warning of work only it holds. */
-export function freshFolderDeleteQuestion(
-  folder: string,
-  inspection: MoorageFreshFolderInspection | null,
-  m: M,
-) {
-  const warning = unpushedWarning(inspection, m);
-  return {
-    message: [
-      m(msg("This thread is the only one using this folder:")),
-      folder,
-      ...(warning === null ? [] : ["", warning]),
-      "",
-      m(msg("Delete the fresh folder too?")),
-    ].join("\n"),
-    confirmLabel: m(msg("Delete folder")),
-    cancelLabel: m(msg("Keep folder")),
-  };
 }

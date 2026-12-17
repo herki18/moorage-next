@@ -6,11 +6,12 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, MoorageFreshFolder, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, LocalApi, MoorageFreshFolder, ProjectId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { T, part, plural, useGT, useMessages } from "gt-react";
+import { useState } from "react";
 
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
@@ -21,7 +22,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useThreadShell } from "~/state/entities";
 import { vcsEnvironment } from "~/state/vcs";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { freshFolderDeleteQuestion, freshFoldersEnvironment } from "./freshFolders";
+import { freshFolderDeleteQuestion, freshFoldersEnvironment, inspectFolder } from "./freshFolders";
 
 function FolderRow({
   environmentId,
@@ -47,27 +48,48 @@ function FolderRow({
       : folder.archived
         ? gt`Archived thread`
         : gt`Thread`);
+  const canDelete = useAtomValue(vcsEnvironment.removeWorktree.permissionAtom(environmentId));
+  const [deleting, setDeleting] = useState(false);
   const count = folder.unpushedCommits ?? 0;
   const state = [
     ...(folder.archived ? [gt`Archived`] : []),
+    ...(folder.localChanges === true ? [gt`Changes not committed`] : []),
     count > 0
       ? gt`${plural({ count }, { one: part`1 commit not pushed`, other: part`${{ count }} commits not pushed` })}`
-      : folder.merged
-        ? gt`Merged`
-        : folder.unpushedCommits === 0
-          ? gt`Everything pushed`
-          : null,
+      : folder.unpushedCommits === null || folder.localChanges === null
+        ? gt`Could not check for unsaved work`
+        : folder.merged
+          ? gt`Merged`
+          : folder.localChanges === false
+            ? gt`Everything pushed`
+            : null,
     folder.madeAs === "copy" ? gt`Full copy` : gt`Worktree`,
   ].filter((part) => part !== null);
 
   const remove = async () => {
     const api = readLocalApi();
-    if (!api) return;
-    const question = freshFolderDeleteQuestion(
-      folder.path,
-      { freshFolder: true, branch: folder.branch, unpushedCommits: folder.unpushedCommits },
-      m,
-    );
+    if (!api || deleting) return;
+    setDeleting(true);
+    try {
+      await confirmAndRemove(api);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const confirmAndRemove = async (api: LocalApi) => {
+    // What the page showed may be stale: ask again what the folder holds and who works in it.
+    const inspection = await inspectFolder(environmentId, folder.path);
+    const working = inspection?.threads.find((user) => user.working);
+    if (working) {
+      toastManager.add({
+        type: "error",
+        title: gt`The folder was not deleted`,
+        description: gt`${{ title: working.title }} is working in this folder. Delete it when the agent is done.`,
+      });
+      return;
+    }
+    const question = freshFolderDeleteQuestion(folder.path, inspection, m);
     const confirmed = await settlePromise(() =>
       api.dialogs.confirm(question.message, {
         variant: "destructive",
@@ -121,7 +143,12 @@ function FolderRow({
               <T>Open thread</T>
             </Button>
           ) : null}
-          <Button size="xs" variant="destructive-outline" onClick={() => void remove()}>
+          <Button
+            size="xs"
+            variant="destructive-outline"
+            disabled={!canDelete || deleting}
+            onClick={() => void remove()}
+          >
             <T context="verb, deletes a thread's folder from disk">Delete</T>
           </Button>
         </div>

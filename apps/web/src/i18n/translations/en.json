@@ -23611,7 +23611,6 @@
   "2b1a46b23880aff7": "Full copy: its own clone, works on any branch and shares nothing. Worktree: shares the project's history, so it is smaller and quicker to make.",
   "b1b9bc33d5a1cd35": "Leave empty to use threads/ inside this computer's code folder.",
   "48eff5ce19d062c1": "Reset fresh folder location to default",
-  "219255d9eddba937": "New threads start in a folder of their own, made from the latest main. You can still pick the current checkout or another thread's folder. Off: threads start the way T3 Code starts them. The cleanup rules below cover fresh folders too.",
   "22b5c5557c023abf": "Reset fresh folder for each thread to default",
   "c2e5434587da5be1": "Thread deleted",
   "512c0fd8ae5f4b68": "Archived",
@@ -23667,5 +23666,14 @@
   "04a98dbdbd2d8f3b": "Fresh folder ready, setup script failed",
   "940eb512c4481eee": "Fresh folder ready",
   "d1bd4bc26f720d89": "Fresh folder setup failed",
-  "62277f3be722d5f4": "Fresh folder setup cancelled"
+  "62277f3be722d5f4": "Fresh folder setup cancelled",
+  "df3ff5070a4a7670": "New threads start in a folder of their own, made from the latest main. You can still pick the current checkout or another thread's folder. Off: threads start the way T3 Code starts them. The cleanup rules below cover fresh folders made as worktrees; full copies stay until you delete them.",
+  "5c5cb83fa1af034b": "Changes not committed",
+  "710881f360e2b6f1": "Could not check for unsaved work",
+  "58e21274f87c6ca1": [["title"], " is working in this folder. Delete it when the agent is done."],
+  "5cbe38722930211e": "It has changes that are not committed. Deleting the folder loses them.",
+  "38a0e4f008de618d": "Could not check this folder for work that is not committed or pushed. Deleting it may lose that work.",
+  "156b51f428cd39f7": "No thread uses this folder:",
+  "9142522afebc041f": "These threads use this folder:",
+  "f00d7aef855de9f8": [["title"], " (archived)"]
 }

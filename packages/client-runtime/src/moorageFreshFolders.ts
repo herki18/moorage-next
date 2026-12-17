@@ -8,21 +8,28 @@ export interface FreshFoldersConfig {
   readonly settings: ServerSettings;
 }
 
+/** The project a new thread starts in, as fresh folders need it. */
+export interface FreshFoldersProject {
+  readonly id: ProjectId;
+  readonly trackedFolders?: ReadonlyArray<unknown> | undefined;
+}
+
 /** Whether the computer makes fresh folders at all, whatever its settings. */
 export const freshFoldersServed = (config: FreshFoldersConfig | null | undefined): boolean =>
   config?.environment?.capabilities?.moorageFreshFolders === true;
 
 /**
- * Whether a new thread in `projectId` starts in a fresh folder of its own on this computer: the
- * server makes them, and the computer or project has not turned them off. Off, the apps show
- * T3 Code's own choices.
+ * Whether a new thread in `project` starts in a fresh folder of its own on this computer: the
+ * server makes them, the computer or project has not turned them off, and the project tracks no
+ * other repositories, which get a task folder instead. Off, the apps show T3 Code's own choices.
  */
 export function freshFoldersOn(
   config: FreshFoldersConfig | null | undefined,
-  projectId: ProjectId | null,
+  project: FreshFoldersProject | null | undefined,
 ): boolean {
-  if (!config || !freshFoldersServed(config)) return false;
-  return resolveProjectSettings(config.settings, projectId).settings.freshFolderPerThread;
+  if (!config || !project || !freshFoldersServed(config)) return false;
+  if ((project.trackedFolders?.length ?? 0) > 0) return false;
+  return resolveProjectSettings(config.settings, project.id).settings.freshFolderPerThread;
 }
 
 /**
@@ -31,11 +38,11 @@ export function freshFoldersOn(
  */
 export function freshFolderEnvMode(
   config: FreshFoldersConfig | null | undefined,
-  projectId: ProjectId | null,
+  project: FreshFoldersProject | null | undefined,
   upstream: ThreadEnvMode,
 ): ThreadEnvMode {
-  if (!config || !freshFoldersOn(config, projectId)) return upstream;
-  const resolved = resolveProjectSettings(config.settings, projectId);
+  if (!config || !project || !freshFoldersOn(config, project)) return upstream;
+  const resolved = resolveProjectSettings(config.settings, project.id);
   const chosen =
     resolved.sources.defaultThreadEnvMode === "project" ||
     config.settings.defaultThreadEnvMode !== null;

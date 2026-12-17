@@ -23925,7 +23925,6 @@
   "2b1a46b23880aff7": "Cópia completa: um clone próprio, funciona em qualquer branch e não compartilha nada. Worktree: compartilha o histórico do projeto, então é menor e mais rápido de criar.",
   "b1b9bc33d5a1cd35": "Deixe vazio para usar threads/ dentro da pasta de código deste computador.",
   "48eff5ce19d062c1": "Redefinir o local das pastas novas",
-  "219255d9eddba937": "Novas threads começam em uma pasta própria, criada a partir do main mais recente. Você ainda pode escolher o checkout atual ou a pasta de outra thread. Desativado: as threads começam como o T3 Code as inicia. As regras de limpeza abaixo também valem para pastas novas.",
   "22b5c5557c023abf": "Redefinir pasta nova para cada thread",
   "c2e5434587da5be1": "Thread excluída",
   "512c0fd8ae5f4b68": "Arquivada",
@@ -23986,5 +23985,17 @@
   "04a98dbdbd2d8f3b": "Pasta nova pronta, falha no script de configuração",
   "940eb512c4481eee": "Pasta nova pronta",
   "d1bd4bc26f720d89": "Falha ao configurar a pasta nova",
-  "62277f3be722d5f4": "Configuração da pasta nova cancelada"
+  "62277f3be722d5f4": "Configuração da pasta nova cancelada",
+  "df3ff5070a4a7670": "Novas threads começam em uma pasta própria, criada a partir do main mais recente. Você ainda pode escolher o checkout atual ou a pasta de outra thread. Desativado: as threads começam como o T3 Code as inicia. As regras de limpeza abaixo valem para pastas novas criadas como worktrees; cópias completas ficam até você excluí-las.",
+  "5c5cb83fa1af034b": "Alterações sem commit",
+  "710881f360e2b6f1": "Não foi possível verificar trabalho não salvo",
+  "58e21274f87c6ca1": [
+    ["title"],
+    " está trabalhando nesta pasta. Exclua-a quando o agente terminar."
+  ],
+  "5cbe38722930211e": "Ela tem alterações sem commit. Excluir a pasta faz perdê-las.",
+  "38a0e4f008de618d": "Não foi possível verificar se esta pasta tem trabalho sem commit ou sem envio. Excluí-la pode perder esse trabalho.",
+  "156b51f428cd39f7": "Nenhuma thread usa esta pasta:",
+  "9142522afebc041f": "Estas threads usam esta pasta:",
+  "f00d7aef855de9f8": [["title"], " (arquivada)"]
 }
