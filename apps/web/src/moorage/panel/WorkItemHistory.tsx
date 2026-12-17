@@ -7,6 +7,7 @@ import {
   PlayIcon,
   PlusIcon,
   RocketIcon,
+  RotateCcwIcon,
   ServerIcon,
   XIcon,
   type LucideIcon,
@@ -25,6 +26,7 @@ const EVENTS: Record<WorkEvent["kind"], { icon: LucideIcon; title: (event: WorkE
       title: (event) => (event.byWorkOnIt ? "Accepted by Work on it" : "Accepted"),
     },
     started: { icon: PlayIcon, title: () => "Started" },
+    stopped: { icon: RotateCcwIcon, title: () => "Back to Ready" },
     "pull-request": {
       icon: PullRequestGlyph.pullRequest,
       title: (event) => `Opened pull request ${event.pullRequest}`,
@@ -33,7 +35,12 @@ const EVENTS: Record<WorkEvent["kind"], { icon: LucideIcon; title: (event: WorkE
     spec: { icon: ListChecksIcon, title: () => "Changed a rule" },
     merged: {
       icon: PullRequestGlyph.merged,
-      title: (event) => `Merged pull request ${event.pullRequest}`,
+      title: (event) =>
+        event.pullRequest
+          ? `Merged pull request ${event.pullRequest}`
+          : event.commit
+            ? `Merged as commit ${event.commit}`
+            : "Merged",
     },
     "on-dev": { icon: ServerIcon, title: () => "Put on dev" },
     released: { icon: RocketIcon, title: () => "Released" },

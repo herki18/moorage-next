@@ -14,7 +14,7 @@ import { setFirstStart } from "../products/firstStart";
 import type { WorkRowView } from "../products/model";
 import { defaultCheckout, useCheckouts } from "../products/scope";
 import { tieWhenSent } from "../products/store";
-import { itemStatus } from "../shared/look";
+import { itemStatus, waitsForPerson } from "../shared/look";
 import { useOpenTiedThread } from "./threadTies";
 import { confirmAccept, confirmDone, RejectDialog } from "./WorkDialogs";
 import { decide, useMayChangeWork } from "./workActions";
@@ -38,7 +38,7 @@ export function WorkItemStrip({ row }: { readonly row: WorkRowView }) {
   const openThread = useOpenTiedThread();
   const readOnly = !useMayChangeWork();
   const { title, note, actions } = nextStep(row);
-  const needsYou = itemStatus(row).key === "needs-you";
+  const needsYou = waitsForPerson(itemStatus(row));
   const agree = linesToAgree(row);
   const name = itemName(row);
   /**

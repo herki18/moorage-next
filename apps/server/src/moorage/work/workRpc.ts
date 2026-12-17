@@ -72,6 +72,6 @@ export const makeWorkRpcHandlers = Effect.gen(function* () {
     [WS_METHODS.moorageWorkTie]: (input: MoorageWorkTieInput) =>
       withStore((service) => service.tie(input, PERSON)),
     [WS_METHODS.moorageWorkUntie]: (input: MoorageWorkUntieInput) =>
-      withStore((service) => service.untie(input)),
+      withStore((service) => service.untie(input, PERSON)),
   };
 });

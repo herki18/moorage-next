@@ -162,7 +162,8 @@ function readyFeature(row: WorkRowView): NextStep {
   const named = (state: WorkRowView["state"]) =>
     under.filter((entry) => entry.state === state).map(itemName);
   const building = named("in_progress");
-  const waiting = [...named("proposed"), ...named("released")];
+  const waiting = named("proposed");
+  const checking = [...named("landed"), ...named("on_dev"), ...named("released")];
   const ready = named("accepted");
   return {
     title:
@@ -172,9 +173,11 @@ function readyFeature(row: WorkRowView): NextStep {
     note:
       waiting.length > 0
         ? `${listed(waiting)} ${waiting.length === 1 ? "needs" : "need"} your yes`
-        : ready.length > 0
-          ? `${listed(ready)} ${ready.length === 1 ? "is" : "are"} ready to start`
-          : NOTHING_TO_DO,
+        : checking.length > 0
+          ? `${listed(checking)} ${checking.length === 1 ? "waits" : "wait"} for your check`
+          : ready.length > 0
+            ? `${listed(ready)} ${ready.length === 1 ? "is" : "are"} ready to start`
+            : NOTHING_TO_DO,
     actions: [],
   };
 }
@@ -239,9 +242,12 @@ function stepOf(row: WorkRowView): NextStep {
       };
     }
     case "landed":
-      return { title: "Merged, waiting for a release", note: NOTHING_TO_DO, actions: [] };
     case "on_dev":
-      return { title: "On dev, waiting for a release", note: NOTHING_TO_DO, actions: [] };
+      return {
+        title: "Does it work for you?",
+        note: `${row.state === "landed" ? "Merged" : "On dev"}. Check it, then mark it done`,
+        actions: ["mark-done"],
+      };
     case "released": {
       const released = lastEvent(row, "released");
       return {

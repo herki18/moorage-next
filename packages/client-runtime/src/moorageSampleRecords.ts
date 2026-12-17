@@ -49,6 +49,7 @@ export interface WorkEvent {
     | "filed"
     | "accepted"
     | "started"
+    | "stopped"
     | "pull-request"
     | "note"
     | "spec"
@@ -65,6 +66,8 @@ export interface WorkEvent {
   readonly byWorkOnIt?: true;
   readonly thread?: string;
   readonly pullRequest?: number;
+  /** The merged commit, shortened, where no pull request carried it. */
+  readonly commit?: string;
   /** A changed spec line; the event's words say why. */
   readonly specLine?: { readonly number: number; readonly was: string; readonly now: string };
 }
