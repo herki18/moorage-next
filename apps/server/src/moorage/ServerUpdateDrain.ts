@@ -511,6 +511,7 @@ const make = Effect.gen(function* () {
       waitingSince: internal.available?.waitingSince ?? null,
       lastFailureReason:
         internal.lastFailure !== null &&
+        internal.installingVersion === null &&
         (availableVersion === null || internal.lastFailure.failedVersion === availableVersion)
           ? internal.lastFailure.failureReason
           : null,

@@ -293,7 +293,7 @@ export function ServerUpdateDrainSection(props: { readonly environmentId: Enviro
           tone="danger"
         />
       )}
-      {error === null || error === status.lastFailureReason ? null : (
+      {error === null || status.lastFailureReason !== null ? null : (
         <TextBlock lines={[error]} tone="danger" />
       )}
       {status.runningTurns.map((turn) => {

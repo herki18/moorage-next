@@ -360,7 +360,7 @@ export function ServerUpdateDrainSection({
           </Text>
         ) : null}
 
-        {error && error !== status.lastFailureReason ? (
+        {error && !status.lastFailureReason ? (
           <Text selectable className="text-sm text-danger-foreground">
             {error}
           </Text>
