@@ -1181,7 +1181,8 @@ fn main() {
                   BuildEstimateStore.DEFAULT_ESTIMATE_BYTES,
                 );
                 expect(historyLines[0]?.peakMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
-                expect(NodeFS.existsSync(paths.estimatesPath)).toBe(true);
+                // A first run below the 4 GB first guess can't tell a full build from a no-change one.
+                expect(NodeFS.existsSync(paths.estimatesPath)).toBe(false);
               } finally {
                 yield* Effect.promise(() => gate.close());
               }

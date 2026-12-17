@@ -39,7 +39,9 @@ interface FakeSpawnRecord {
   readonly getTerminateCount: () => number;
 }
 
-const makeFakeIsolation = () => {
+const makeFakeIsolation = (
+  options: { readonly terminateDelay?: Duration.Duration | undefined } = {},
+) => {
   const spawns: Array<FakeSpawnRecord> = [];
 
   const service = BuildIsolation.BuildIsolation.of({
@@ -68,9 +70,13 @@ const makeFakeIsolation = () => {
       return {
         pid: 1000 + spawns.length,
         waitExit: Deferred.await(exitDeferred),
-        terminate: Effect.sync(() => {
-          terminateCount += 1;
-        }),
+        terminate: Effect.sleep(options.terminateDelay ?? Duration.zero).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              terminateCount += 1;
+            }),
+          ),
+        ),
         readMemory: Effect.sync(() => memoryReading),
       } satisfies BuildIsolation.IsolatedBuildHandle;
     }),
@@ -151,9 +157,10 @@ const makeQueueHarness = (
       never,
       FileSystem.FileSystem | Path.Path
     >;
+    readonly terminateDelay?: Duration.Duration;
   } = {},
 ) => {
-  const isolation = makeFakeIsolation();
+  const isolation = makeFakeIsolation({ terminateDelay: options.terminateDelay });
   const logStore = BuildLogStore.makeMemoryLogStore();
   const historyStore = BuildHistoryStore.makeMemoryHistoryStore();
   const estimateStore = BuildEstimateStore.makeMemoryEstimateStore();
@@ -729,27 +736,30 @@ describe("BuildQueue", () => {
         yield* Effect.gen(function* () {
           const queue = yield* BuildQueue.BuildQueue;
 
-          // Seed a small 1 GB learned estimate for /workspace/small so it would fit if overtaking were allowed.
-          const seedCaller = yield* makeRecordedCaller("seed");
-          yield* queue.submit(makeRequest({ cwd: "/workspace/small" }), seedCaller.caller);
-          harness.isolation.spawns[0]!.setMemory({ currentBytes: 1 * GIB, peakBytes: 1 * GIB });
-          yield* TestClock.adjust(Duration.seconds(10));
-          yield* harness.isolation.spawns[0]!.complete(0);
-          expect(yield* seedCaller.awaitExit).toBe(0);
+          // Seed a small 1 GB learned estimate for /workspace/small so it would fit if overtaking were allowed:
+          // a first run can only raise the figure, and an equally long run then lowers it.
+          for (const peakBytes of [5 * GIB, 1 * GIB]) {
+            const seedCaller = yield* makeRecordedCaller("seed");
+            yield* queue.submit(makeRequest({ cwd: "/workspace/small" }), seedCaller.caller);
+            harness.isolation.spawns.at(-1)!.setMemory({ currentBytes: peakBytes, peakBytes });
+            yield* TestClock.adjust(Duration.seconds(10));
+            yield* harness.isolation.spawns.at(-1)!.complete(0);
+            expect(yield* seedCaller.awaitExit).toBe(0);
+          }
 
           const c1 = yield* makeRecordedCaller("c1");
           const c2 = yield* makeRecordedCaller("c2");
           const c3 = yield* makeRecordedCaller("c3");
 
           // Default maxConcurrent is 2, keepFree is 4 GB, MemAvailable is 11 GB -> 7 GB free for builds.
-          // Build 2 starts (4 GB estimate, 0 current -> 3 GB free for builds left).
+          // Build 3 starts (4 GB estimate, 0 current -> 3 GB free for builds left).
           yield* queue.submit(makeRequest({ cwd: "/workspace/heavy-1" }), c1.caller);
-          // Build 3 needs 4 GB > 3 GB free -> waits for memory.
+          // Build 4 needs 4 GB > 3 GB free -> waits for memory.
           yield* queue.submit(makeRequest({ cwd: "/workspace/heavy-2" }), c2.caller);
-          // Build 4 only needs 1 GB (fits in 3 GB), but MUST NOT overtake older build 3 waiting for memory.
+          // Build 5 only needs 1 GB (fits in 3 GB), but MUST NOT overtake older build 4 waiting for memory.
           yield* queue.submit(makeRequest({ cwd: "/workspace/small" }), c3.caller);
 
-          expect(harness.isolation.spawns.slice(1).map((s) => s.input.buildId)).toEqual([2]);
+          expect(harness.isolation.spawns.slice(2).map((s) => s.input.buildId)).toEqual([3]);
           expect(c2.stderr()).toBe(
             "[builds] waiting: needs about 4.0 GB of memory, 3.0 GB is free for builds.\n",
           );
@@ -758,37 +768,67 @@ describe("BuildQueue", () => {
           const snapMid = yield* queue.snapshot;
           expect(snapMid.maxConcurrent).toBe(2);
           expect(snapMid.freeForBuildsBytes).toBe(3 * GIB);
-          expect(snapMid.builds.find((b) => b.id === 2)?.estimateBytes).toBe(4 * GIB);
-          expect(snapMid.builds.find((b) => b.id === 3)?.why).toBe(
+          expect(snapMid.builds.find((b) => b.id === 3)?.estimateBytes).toBe(4 * GIB);
+          expect(snapMid.builds.find((b) => b.id === 4)?.why).toBe(
             "needs about 4.0 GB of memory, 3.0 GB is free for builds",
           );
 
           // Memory improves slightly (still short): 5s timer updates snapshot why without repeating the notice.
           harness.systemMemory.setAvailableBytes(Math.round(11.5 * GIB));
           yield* TestClock.adjust(Duration.seconds(5));
-          expect(harness.isolation.spawns.slice(1).map((s) => s.input.buildId)).toEqual([2]);
+          expect(harness.isolation.spawns.slice(2).map((s) => s.input.buildId)).toEqual([3]);
           expect(c2.stderr().split("\n").filter(Boolean)).toHaveLength(1);
-          expect((yield* queue.snapshot).builds.find((b) => b.id === 3)?.why).toBe(
+          expect((yield* queue.snapshot).builds.find((b) => b.id === 4)?.why).toBe(
             "needs about 4.0 GB of memory, 3.5 GB is free for builds",
           );
 
-          // Build 2 allocates 2 GB (unallocated reserve drops to 2 GB) and MemAvailable is 10.5 GB ->
-          // freeForBuilds = 10.5 - 4 - (4 - 2) = 4.5 GB >= 4 GB -> Build 3 starts on next 5s check.
-          harness.isolation.spawns[1]!.setMemory({ currentBytes: 2 * GIB, peakBytes: 2 * GIB });
+          // Build 3 allocates 2 GB (unallocated reserve drops to 2 GB) and MemAvailable is 10.5 GB ->
+          // freeForBuilds = 10.5 - 4 - (4 - 2) = 4.5 GB >= 4 GB -> Build 4 starts on next 5s check.
+          harness.isolation.spawns[2]!.setMemory({ currentBytes: 2 * GIB, peakBytes: 2 * GIB });
           harness.systemMemory.setAvailableBytes(Math.round(10.5 * GIB));
           yield* TestClock.adjust(Duration.seconds(5));
-          expect(harness.isolation.spawns.slice(1).map((s) => s.input.buildId)).toEqual([2, 3]);
+          expect(harness.isolation.spawns.slice(2).map((s) => s.input.buildId)).toEqual([3, 4]);
           expect(c2.stderr()).toContain("started after waiting");
 
-          // Build 4 still waits behind concurrency cap of 2 until one finishes.
-          yield* harness.isolation.spawns[1]!.complete(0);
-          expect(yield* c1.awaitExit).toBe(0);
-          expect(harness.isolation.spawns.slice(1).map((s) => s.input.buildId)).toEqual([2, 3, 4]);
-
+          // Build 5 still waits behind concurrency cap of 2 until one finishes.
           yield* harness.isolation.spawns[2]!.complete(0);
+          expect(yield* c1.awaitExit).toBe(0);
+          expect(harness.isolation.spawns.slice(2).map((s) => s.input.buildId)).toEqual([3, 4, 5]);
+
           yield* harness.isolation.spawns[3]!.complete(0);
+          yield* harness.isolation.spawns[4]!.complete(0);
           expect(yield* c2.awaitExit).toBe(0);
           expect(yield* c3.awaitExit).toBe(0);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "keeps working when the memory re-check wakes while a finishing build holds the queue",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeQueueHarness(
+          {},
+          { availableMemoryBytes: 11 * GIB, terminateDelay: Duration.seconds(10) },
+        );
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const c1 = yield* makeRecordedCaller("c1");
+          const c2 = yield* makeRecordedCaller("c2");
+          yield* queue.submit(makeRequest({ cwd: "/workspace/heavy-1" }), c1.caller);
+          yield* queue.submit(makeRequest({ cwd: "/workspace/heavy-2" }), c2.caller);
+          expect(harness.isolation.spawns).toHaveLength(1);
+
+          // Build 1's stop outlasts the 5 s re-check, which then waits for the queue.
+          yield* harness.isolation.spawns[0]!.complete(0);
+          yield* TestClock.adjust(Duration.seconds(1));
+          yield* TestClock.adjust(Duration.seconds(9));
+          expect(yield* c1.awaitExit).toBe(0);
+          expect(harness.isolation.spawns).toHaveLength(2);
+          expect((yield* queue.snapshot).builds.find((b) => b.id === 2)?.state).toBe("building");
+          yield* harness.isolation.spawns[1]!.complete(0);
+          yield* TestClock.adjust(Duration.seconds(10));
+          expect(yield* c2.awaitExit).toBe(0);
         }).pipe(Effect.provide(harness.layer));
       }),
   );
@@ -885,7 +925,7 @@ describe("BuildQueue", () => {
             expect(yield* c3.awaitExit).toBe(101);
             expect(harness.historyStore.entries[2]?.estimateBytes).toBe(6 * GIB);
 
-            // 4) Failed heavier run (10s, 7 GB) DOES raise the estimate to 7 GB.
+            // 4) Failed heavier run (10s, 7 GB) DOES raise the estimate to 7 GB and keeps the 60s full-run length.
             const c4 = yield* makeRecordedCaller("c4");
             yield* queue.submit(makeRequest({ cwd: "/workspace/learn-a" }), c4.caller);
             harness.isolation.spawns[3]!.setMemory({ currentBytes: 7 * GIB, peakBytes: 7 * GIB });
@@ -916,14 +956,14 @@ describe("BuildQueue", () => {
             expect(yield* c6.awaitExit).toBe(0);
             expect(harness.historyStore.entries[5]?.peakMemoryBytes).toBe(5 * GIB);
 
-            // 7) Full successful run (>= half of 10s, exit 0) with 100 MB peak lowers to the 256 MB floor.
+            // 7) Full successful run (>= half of the 60s run, exit 0) with 100 MB peak lowers to the 256 MB floor.
             const c7 = yield* makeRecordedCaller("c7");
             yield* queue.submit(makeRequest({ cwd: "/workspace/learn-a" }), c7.caller);
             harness.isolation.spawns[6]!.setMemory({
               currentBytes: 100 * MIB,
               peakBytes: 100 * MIB,
             });
-            yield* TestClock.adjust(Duration.seconds(10));
+            yield* TestClock.adjust(Duration.seconds(30));
             yield* harness.isolation.spawns[6]!.complete(0);
             expect(yield* c7.awaitExit).toBe(0);
           }),

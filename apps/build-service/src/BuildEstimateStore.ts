@@ -71,15 +71,20 @@ export const learnEstimate = (input: {
   const clampedPeak = Math.max(MIN_ESTIMATE_BYTES, Math.round(input.measuredPeakBytes));
   const durationMs = Math.max(0, input.durationMs);
 
+  // Without a full run to compare against, a run can't tell full from no-change: only raise.
   if (input.current === undefined) {
-    if (clampedPeak > input.defaultEstimateBytes || input.succeeded) {
+    if (clampedPeak > input.defaultEstimateBytes) {
       return { bytes: clampedPeak, durationMs, updatedAt: input.now };
     }
     return undefined;
   }
 
   if (clampedPeak > input.current.bytes) {
-    return { bytes: clampedPeak, durationMs, updatedAt: input.now };
+    return {
+      bytes: clampedPeak,
+      durationMs: Math.max(durationMs, input.current.durationMs),
+      updatedAt: input.now,
+    };
   }
 
   if (

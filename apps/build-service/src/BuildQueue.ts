@@ -378,7 +378,9 @@ export const layer = (config: BuildQueueConfig = {}) =>
             while (memoryTimerToken === token && !closing) {
               yield* Effect.sleep(Duration.millis(memoryCheckIntervalMs));
               if (memoryTimerToken !== token || closing) break;
-              yield* gate.withPermit(admitLocked(token)).pipe(Effect.uninterruptible);
+              // Only the body is uninterruptible: the wait for the gate must stay interruptible,
+              // since admits stop this fiber while holding the gate.
+              yield* gate.withPermit(admitLocked(token).pipe(Effect.uninterruptible));
             }
           }).pipe(Effect.forkIn(scope));
           return;
