@@ -58,7 +58,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { STATUS_LOOK } from "../shared/look";
 import { CrumbIcon } from "./Crumbs";
 import type { ProjectEntry } from "./data";
-import { claimDefault, mayRunCommands, worktreeSetupOf } from "./firstStart";
+import { claimDefault, maySaveSetup, worktreeScriptsOf } from "./firstStart";
 import { chooseScope } from "./scope";
 
 /** Where the dialog is: what Start began, or why it was refused before any clone. */
@@ -334,8 +334,8 @@ export function FirstStartDialog({
         remoteUrl: repositoryRemote(project.repository),
         destinationPath,
         ...(project.branch.trim() ? { branch: project.branch.trim() } : {}),
-        // Setup runs commands; a session without that right still gets the code.
-        ...(mayRunCommands(computer.environmentId)
+        // Setup is saved as a project script; a session without that right still gets the code.
+        ...(maySaveSetup(computer.environmentId)
           ? { setup: project.setup.trim() ? { command: project.setup.trim() } : {} }
           : {}),
       },
@@ -367,14 +367,19 @@ export function FirstStartDialog({
     setRun({ kind: "starting" });
     const projectId = newProjectId();
     // An adopted checkout's worktrees run the Project's setup, as a cloned one's do.
-    const setup = await worktreeSetupOf(computer.environmentId, folder.trim(), project.setup);
+    const scripts = await worktreeScriptsOf(
+      computer.environmentId,
+      { id: projectId, scripts: [] },
+      folder.trim(),
+      project.setup,
+    );
     const result = await createProject({
       environmentId: computer.environmentId,
       input: {
         projectId,
         title: project.name,
         workspaceRoot: folder.trim(),
-        ...(setup ? { scripts: [setup] } : {}),
+        ...(scripts ? { scripts } : {}),
       },
     });
     if (result._tag === "Failure") {

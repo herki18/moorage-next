@@ -51,14 +51,18 @@ export function useProjectCloneBanner(activeProjectRef: ScopedProjectRef | null)
   };
   const runProjectCloneActionStable = useStableCallback(runProjectCloneAction);
   const activeProjectFileCopy = useProjectFileCopy(activeProjectRef);
-  // A message sent while cloning waits on the server and is sent once the code is there.
   const projectCloning = activeProjectClone?.phase === "running";
-  const projectCloneSendBlockReason =
-    activeProjectClone !== null && activeProjectClone.phase !== "done" && !projectCloning
-      ? gt`Repository not cloned`
-      : activeProjectFileCopy?.phase === "copying"
-        ? gt`Copying files`
-        : null;
+  // A send that makes a worktree waits on the server until the code is there; any other cannot.
+  const projectCloneSendBlockReason = (worktreeSend: boolean) =>
+    projectCloning
+      ? worktreeSend
+        ? null
+        : gt`Cloning repository`
+      : activeProjectClone !== null && activeProjectClone.phase !== "done"
+        ? gt`Repository not cloned`
+        : activeProjectFileCopy?.phase === "copying"
+          ? gt`Copying files`
+          : null;
   const projectCloneBannerItem = (() => {
     if (activeProjectFileCopy?.phase === "failed" && activeProjectRef) {
       return {

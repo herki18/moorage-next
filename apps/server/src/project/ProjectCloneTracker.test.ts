@@ -172,7 +172,7 @@ describe("ProjectCloneTracker", () => {
       const failed = yield* awaitPhase(tracker, projectId, "failed");
       expect(failed).toMatchObject({ phase: "failed", error: "fatal: repository not found" });
 
-      expect(yield* tracker.retry(projectId, harness.hooks.runSetup)).toBe(true);
+      expect(yield* tracker.retry(projectId, () => Effect.succeed(harness.hooks))).toBe(true);
       expect(harness.discarded).toEqual(["/workspace/t3code"]);
       expect((yield* awaitPhase(tracker, projectId, "done")).phase).toBe("done");
       expect(protocols).toEqual(["ssh", "ssh"]);
@@ -210,7 +210,7 @@ describe("ProjectCloneTracker", () => {
       expect((yield* tracker.get(projectId))?.phase).toBe("cancelled");
       expect(harness.discarded).toEqual(["/workspace/t3code"]);
       expect(yield* tracker.cancel(projectId)).toBe(false);
-      expect(yield* tracker.retry(projectId, harness.hooks.runSetup)).toBe(true);
+      expect(yield* tracker.retry(projectId, () => Effect.succeed(harness.hooks))).toBe(true);
     }).pipe(Effect.provide(harness.layer));
   });
 
@@ -243,7 +243,7 @@ describe("ProjectCloneTracker", () => {
           .awaitCloned(projectId)
           .pipe(Effect.forkChild({ startImmediately: true }));
         yield* tracker.cancel(projectId);
-        yield* tracker.retry(projectId, harness.hooks.runSetup);
+        yield* tracker.retry(projectId, () => Effect.succeed(harness.hooks));
         yield* Effect.yieldNow;
         expect(waiting.pollUnsafe()).toBeUndefined();
         yield* Deferred.succeed(release, undefined);
