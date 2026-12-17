@@ -16,14 +16,25 @@ export interface RuntimePaths {
   readonly logsDir: string;
 }
 
+const nonEmptyString = (raw: string | undefined): string | undefined => {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+};
+
 const nonEmpty = (value: Option.Option<string>): string | undefined =>
   Option.match(value, {
     onNone: () => undefined,
-    onSome: (raw) => {
-      const trimmed = raw.trim();
-      return trimmed.length > 0 ? trimmed : undefined;
-    },
+    onSome: nonEmptyString,
   });
+
+const resolvePasswdHomeDir = (): string | undefined => {
+  try {
+    return nonEmptyString(NodeOS.userInfo().homedir);
+  } catch {
+    return undefined;
+  }
+};
 
 const isUsableRunUserDir = (dir: string, uid: number): boolean => {
   try {
@@ -43,7 +54,11 @@ export const resolveRuntimePaths = Effect.fn("RuntimePaths.resolve")(function* (
   const path = yield* Path.Path;
   const envStateRoot = nonEmpty(yield* Config.option(Config.String("MOORAGE_BUILD_ROOT")));
   const envSocket = nonEmpty(yield* Config.option(Config.String("MOORAGE_BUILD_SOCKET")));
-  const home = nonEmpty(yield* Config.option(Config.String("HOME"))) ?? NodeOS.homedir();
+  const home =
+    nonEmpty(yield* Config.option(Config.String("HOME"))) ??
+    nonEmptyString(NodeOS.homedir()) ??
+    resolvePasswdHomeDir() ??
+    NodeOS.tmpdir();
 
   const defaultStateDir = path.join(home, ".local", "state", "moorage-builds");
   const stateDir = path.resolve(overrides?.stateDir ?? envStateRoot ?? defaultStateDir);
@@ -57,7 +72,18 @@ export const resolveRuntimePaths = Effect.fn("RuntimePaths.resolve")(function* (
       ? path.join(runUserDir, "moorage-builds", "service.sock")
       : path.join(defaultStateDir, "service.sock");
 
-  const socketPath = path.resolve(overrides?.socketPath ?? envSocket ?? defaultSocketPath);
+  let validEnvSocket: string | undefined;
+  if (envSocket !== undefined) {
+    if (path.isAbsolute(envSocket)) {
+      validEnvSocket = path.resolve(envSocket);
+    } else {
+      yield* Effect.logWarning(
+        "Ignoring relative MOORAGE_BUILD_SOCKET; an absolute path is required.",
+      );
+    }
+  }
+
+  const socketPath = path.resolve(overrides?.socketPath ?? validEnvSocket ?? defaultSocketPath);
   const socketDir = path.dirname(socketPath);
 
   return {

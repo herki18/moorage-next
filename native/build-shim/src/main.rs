@@ -3,14 +3,16 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{CStr, OsStr, OsString, c_char, c_int};
 use std::fs;
 use std::io::{self, Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, exit};
+use std::ptr;
 use std::time::Duration;
 
 const INSIDE_ENV: &str = "MOORAGE_BUILD_INSIDE";
@@ -30,13 +32,83 @@ const MAX_REQUEST_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_RESPONSE_FRAME_BYTES: usize = 4 * 1024 * 1024;
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 
+#[repr(C)]
+struct Passwd {
+    pw_name: *mut c_char,
+    pw_passwd: *mut c_char,
+    pw_uid: u32,
+    pw_gid: u32,
+    pw_gecos: *mut c_char,
+    pw_dir: *mut c_char,
+    pw_shell: *mut c_char,
+}
+
+const ERANGE: c_int = 34;
+
 unsafe extern "C" {
     fn getuid() -> u32;
+    fn getpwuid_r(
+        uid: u32,
+        pwd: *mut Passwd,
+        buf: *mut c_char,
+        buflen: usize,
+        result: *mut *mut Passwd,
+    ) -> c_int;
 }
 
 fn current_uid() -> u32 {
     // SAFETY: POSIX getuid() takes no arguments and cannot fail.
     unsafe { getuid() }
+}
+
+fn passwd_home_dir(uid: u32) -> Option<PathBuf> {
+    let mut buf_len = 4096usize;
+    while buf_len <= 64 * 1024 {
+        let mut pwd = Passwd {
+            pw_name: ptr::null_mut(),
+            pw_passwd: ptr::null_mut(),
+            pw_uid: 0,
+            pw_gid: 0,
+            pw_gecos: ptr::null_mut(),
+            pw_dir: ptr::null_mut(),
+            pw_shell: ptr::null_mut(),
+        };
+        let mut buf = vec![0u8; buf_len];
+        let mut result: *mut Passwd = ptr::null_mut();
+        // SAFETY: `pwd`, `buf`, and `result` are valid for the call and Linux `struct passwd` matches `Passwd`.
+        let rc = unsafe {
+            getpwuid_r(
+                uid,
+                &mut pwd,
+                buf.as_mut_ptr().cast::<c_char>(),
+                buf.len(),
+                &mut result,
+            )
+        };
+        if rc == ERANGE {
+            buf_len *= 2;
+            continue;
+        }
+        if rc != 0 || result.is_null() || pwd.pw_dir.is_null() {
+            return None;
+        }
+        // SAFETY: `getpwuid_r` populated a NUL-terminated string inside `buf`.
+        let bytes = unsafe { CStr::from_ptr(pwd.pw_dir) }.to_bytes();
+        if bytes.is_empty() {
+            return None;
+        }
+        return Some(PathBuf::from(OsStr::from_bytes(bytes)));
+    }
+    None
+}
+
+fn resolve_home_dir(uid: u32) -> Option<PathBuf> {
+    env::var("HOME")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| passwd_home_dir(uid))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -142,19 +214,20 @@ fn real_tool(tool: &str, own: &Path, visited: &HashSet<(u64, u64)>) -> Option<Pa
         .unwrap_or_default();
 
     // Login shells can drop user toolchain folders from PATH.
+    let home = resolve_home_dir(current_uid());
     if tool == "cargo" {
         if let Some(cargo_home) = env::var_os("CARGO_HOME").filter(|v| !v.is_empty()) {
             dirs.push(PathBuf::from(cargo_home).join("bin"));
         }
-        if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {
-            dirs.push(PathBuf::from(home).join(".cargo").join("bin"));
+        if let Some(ref home_dir) = home {
+            dirs.push(home_dir.join(".cargo").join("bin"));
         }
     } else if tool == "dotnet" {
         if let Some(dotnet_root) = env::var_os("DOTNET_ROOT").filter(|v| !v.is_empty()) {
             dirs.push(PathBuf::from(dotnet_root));
         }
-        if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {
-            dirs.push(PathBuf::from(home).join(".dotnet"));
+        if let Some(ref home_dir) = home {
+            dirs.push(home_dir.join(".dotnet"));
         }
     }
 
@@ -610,39 +683,50 @@ fn resolve_socket_address(
     explicit_socket: Option<&str>,
     uid: u32,
     run_user_base: &Path,
-    home: &Path,
-) -> String {
+    home: Option<&Path>,
+    warn_stderr: &mut impl Write,
+) -> Option<String> {
     if let Some(explicit) = explicit_socket.map(str::trim).filter(|s| !s.is_empty()) {
-        return explicit.to_string();
+        if Path::new(explicit).is_absolute() {
+            return Some(explicit.to_string());
+        }
+        let _ = writeln!(
+            warn_stderr,
+            "[builds] ignoring relative {SOCKET_ENV}; an absolute path is required."
+        );
     }
     let run_user_dir = run_user_base.join(uid.to_string());
     if is_usable_run_user_dir(&run_user_dir, uid) {
-        return run_user_dir
+        return Some(
+            run_user_dir
+                .join("moorage-builds")
+                .join("service.sock")
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    home.map(|home_dir| {
+        home_dir
+            .join(".local")
+            .join("state")
             .join("moorage-builds")
             .join("service.sock")
             .to_string_lossy()
-            .into_owned();
-    }
-    home.join(".local")
-        .join("state")
-        .join("moorage-builds")
-        .join("service.sock")
-        .to_string_lossy()
-        .into_owned()
+            .into_owned()
+    })
 }
 
-fn default_socket_address() -> String {
+fn default_socket_address() -> Option<String> {
     let explicit = env::var(SOCKET_ENV).ok();
-    let home = env::var("HOME")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
+    let uid = current_uid();
+    let home = resolve_home_dir(uid);
+    let mut stderr = io::stderr();
     resolve_socket_address(
         explicit.as_deref(),
-        current_uid(),
+        uid,
         Path::new("/run/user"),
-        &home,
+        home.as_deref(),
+        &mut stderr,
     )
 }
 
@@ -688,7 +772,7 @@ fn read_response_loop(
             }
             let _ = writeln!(
                 stderr,
-                "[builds] the build service went away; run the command again."
+                "[builds] the build service stopped; run the command again."
             );
             return ServiceOutcome::Exited(75);
         }
@@ -725,7 +809,7 @@ fn read_response_loop(
             }
             let _ = writeln!(
                 stderr,
-                "[builds] the build service went away; run the command again."
+                "[builds] the build service stopped; run the command again."
             );
             return ServiceOutcome::Exited(75);
         }
@@ -837,7 +921,10 @@ fn through_service_stream(
     )
 }
 
-fn through_service(address: &str, request: &ServiceRequest<'_>) -> ServiceOutcome {
+fn through_service(address: Option<&str>, request: &ServiceRequest<'_>) -> ServiceOutcome {
+    let Some(address) = address else {
+        return ServiceOutcome::NoService;
+    };
     let Ok(mut conn) = UnixStream::connect(address) else {
         return ServiceOutcome::NoService;
     };
@@ -922,7 +1009,7 @@ fn main() {
     match action {
         Action::Direct => run_real(&real, &args, None, next_visited.as_deref()),
         Action::Queue => match through_service(
-            &address,
+            address.as_deref(),
             &ServiceRequest {
                 tool: &tool,
                 real: &real,
@@ -948,7 +1035,7 @@ fn main() {
             build_args,
             run_args_after_build,
         } => match through_service(
-            &address,
+            address.as_deref(),
             &ServiceRequest {
                 tool: &tool,
                 real: &real,
@@ -1244,31 +1331,75 @@ mod tests {
         let uid_dir = run_user_base.join(uid.to_string());
         fs::create_dir_all(&uid_dir).unwrap();
 
-        // Explicit MOORAGE_BUILD_SOCKET always wins.
+        let mut warn = Vec::new();
+        // Explicit absolute MOORAGE_BUILD_SOCKET always wins.
         assert_eq!(
-            resolve_socket_address(Some("/custom/service.sock"), uid, &run_user_base, &home),
-            "/custom/service.sock"
+            resolve_socket_address(
+                Some("/custom/service.sock"),
+                uid,
+                &run_user_base,
+                Some(&home),
+                &mut warn,
+            ),
+            Some("/custom/service.sock".to_string())
         );
+        assert!(warn.is_empty());
 
+        // Relative MOORAGE_BUILD_SOCKET is ignored with a warning and falls back to the default path.
+        assert_eq!(
+            resolve_socket_address(
+                Some("relative/service.sock"),
+                uid,
+                &run_user_base,
+                Some(&home),
+                &mut warn,
+            ),
+            Some(
+                uid_dir
+                    .join("moorage-builds")
+                    .join("service.sock")
+                    .to_string_lossy()
+                    .into_owned()
+            )
+        );
+        assert!(String::from_utf8_lossy(&warn).contains("ignoring relative MOORAGE_BUILD_SOCKET"));
+
+        warn.clear();
         // When /run/user/<uid> exists and is owned by uid, uses it.
         assert_eq!(
-            resolve_socket_address(None, uid, &run_user_base, &home),
-            uid_dir
-                .join("moorage-builds")
-                .join("service.sock")
-                .to_string_lossy()
+            resolve_socket_address(None, uid, &run_user_base, Some(&home), &mut warn),
+            Some(
+                uid_dir
+                    .join("moorage-builds")
+                    .join("service.sock")
+                    .to_string_lossy()
+                    .into_owned()
+            )
         );
 
         // When /run/user/<uid> does not exist, falls back to ~/.local/state/moorage-builds/service.sock.
         let missing_base = root.join("missing-run-user");
         assert_eq!(
-            resolve_socket_address(None, uid, &missing_base, &home),
-            home.join(".local")
-                .join("state")
-                .join("moorage-builds")
-                .join("service.sock")
-                .to_string_lossy()
+            resolve_socket_address(None, uid, &missing_base, Some(&home), &mut warn),
+            Some(
+                home.join(".local")
+                    .join("state")
+                    .join("moorage-builds")
+                    .join("service.sock")
+                    .to_string_lossy()
+                    .into_owned()
+            )
         );
+
+        // With neither /run/user/<uid> nor a home directory, returns None so the shim builds directly.
+        assert_eq!(
+            resolve_socket_address(None, uid, &missing_base, None, &mut warn),
+            None
+        );
+
+        // Passwd lookup resolves an absolute home directory for the current user.
+        let passwd_home = passwd_home_dir(uid);
+        assert!(passwd_home.as_ref().is_some_and(|p| p.is_absolute()));
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -1406,6 +1537,22 @@ mod tests {
         assert_eq!(
             outcome,
             ServiceOutcome::Bypass("build queue is off".to_string())
+        );
+
+        // Socket drop after ACK tells the caller the build service stopped and exits 75.
+        let mut ack_only = Vec::new();
+        ack_only.push(FRAME_ACK);
+        ack_only.extend_from_slice(&1u32.to_le_bytes());
+        ack_only.push(b'1');
+
+        let mut cursor = Cursor::new(ack_only);
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let dropped = read_response_loop(&mut cursor, &mut out, &mut err, false, || {});
+        assert_eq!(dropped, ServiceOutcome::Exited(75));
+        assert!(
+            String::from_utf8_lossy(&err)
+                .contains("[builds] the build service stopped; run the command again.")
         );
     }
 

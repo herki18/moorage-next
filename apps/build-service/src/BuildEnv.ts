@@ -12,12 +12,21 @@ export const extractRequester = (env: Readonly<Record<string, string>>): string 
   return raw && raw.length > 0 ? raw : OWNER_REQUESTER;
 };
 
-// Keep caller env intact so queued builds match direct builds; only set the nested-build marker.
+// Keep caller env intact so queued builds match direct builds; only set the nested-build marker
+// and, for dotnet, disable MSBuild node reuse and shared compilation so queued builds never start
+// long-lived MSBuild/VBCSCompiler daemons that an IDE build might later share and lose mid-compile.
 export const prepareBuildEnv = (
+  tool: BuildTool,
   rawEnv: Readonly<Record<string, string>>,
 ): Record<string, string> => ({
   ...rawEnv,
   [INSIDE_BUILD_ENV]: "1",
+  ...(tool === "dotnet"
+    ? {
+        MSBUILDDISABLENODEREUSE: "1",
+        UseSharedCompilation: "false",
+      }
+    : {}),
 });
 
 // Helper shared under BuildQueue.submit's span.

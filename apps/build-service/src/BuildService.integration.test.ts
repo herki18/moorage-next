@@ -43,6 +43,69 @@ const REAL_CARGO = findExecutable("cargo", [
 const REAL_DOTNET = findExecutable("dotnet", [
   process.env.DOTNET_ROOT ?? NodePath.join(NodeOS.homedir(), ".dotnet"),
 ]);
+const SYSTEMD_RUN = findExecutable("systemd-run", []);
+const SYSTEMCTL = findExecutable("systemctl", []);
+
+let testSliceSeq = 0;
+
+const makeUniqueTestSlice = (label: string): string => {
+  testSliceSeq += 1;
+  return `t3buildtest_${label}_${process.pid}_${testSliceSeq}.slice`;
+};
+
+const stopTestSlice = (slice: string) => {
+  if (!SYSTEMCTL) return;
+  NodeChildProcess.spawnSync(SYSTEMCTL, ["--user", "kill", "--signal=SIGKILL", slice], {
+    stdio: "ignore",
+  });
+  NodeChildProcess.spawnSync(SYSTEMCTL, ["--user", "stop", slice], { stdio: "ignore" });
+};
+
+const probeSystemdUserSession = (): boolean => {
+  if (!process.env.XDG_RUNTIME_DIR || !SYSTEMD_RUN || !SYSTEMCTL) {
+    return false;
+  }
+  const probeSlice = makeUniqueTestSlice("probe");
+  try {
+    const res = NodeChildProcess.spawnSync(
+      SYSTEMD_RUN,
+      [
+        "--user",
+        "--scope",
+        "--quiet",
+        "--collect",
+        "--no-ask-password",
+        `--slice=${probeSlice}`,
+        "--",
+        "true",
+      ],
+      { stdio: "ignore", timeout: 5_000 },
+    );
+    return res.status === 0;
+  } finally {
+    stopTestSlice(probeSlice);
+  }
+};
+
+const HAS_SYSTEMD_USER_SESSION = probeSystemdUserSession();
+
+const isPidAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const killPidSafely = (pid: number | undefined) => {
+  if (pid === undefined) return;
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // Process already exited.
+  }
+};
 
 interface RunResult {
   readonly code: number | null;
@@ -54,6 +117,7 @@ interface RunResult {
 interface RunningCommand {
   readonly child: NodeChildProcess.ChildProcess;
   readonly result: Promise<RunResult>;
+  readonly waitForStdout: (needle: string) => Promise<void>;
   readonly waitForStderr: (needle: string) => Promise<void>;
 }
 
@@ -73,16 +137,23 @@ const spawnCommand = (
 
   let stdout = "";
   let stderr = "";
-  const waiters: Array<{ readonly needle: string; readonly resolve: () => void }> = [];
+  const stdoutWaiters: Array<{ readonly needle: string; readonly resolve: () => void }> = [];
+  const stderrWaiters: Array<{ readonly needle: string; readonly resolve: () => void }> = [];
 
   child.stdout.on("data", (chunk: Buffer) => {
     stdout += chunk.toString("utf8");
+    for (let i = stdoutWaiters.length - 1; i >= 0; i -= 1) {
+      if (stdout.includes(stdoutWaiters[i]!.needle)) {
+        const [matched] = stdoutWaiters.splice(i, 1);
+        matched!.resolve();
+      }
+    }
   });
   child.stderr.on("data", (chunk: Buffer) => {
     stderr += chunk.toString("utf8");
-    for (let i = waiters.length - 1; i >= 0; i -= 1) {
-      if (stderr.includes(waiters[i]!.needle)) {
-        const [matched] = waiters.splice(i, 1);
+    for (let i = stderrWaiters.length - 1; i >= 0; i -= 1) {
+      if (stderr.includes(stderrWaiters[i]!.needle)) {
+        const [matched] = stderrWaiters.splice(i, 1);
         matched!.resolve();
       }
     }
@@ -95,10 +166,28 @@ const spawnCommand = (
     });
   });
 
+  const waitForStdout = (needle: string): Promise<void> => {
+    if (stdout.includes(needle)) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      stdoutWaiters.push({ needle, resolve });
+      void result.then(() => {
+        if (stdout.includes(needle)) {
+          resolve();
+        } else {
+          reject(
+            new Error(
+              `Command exited before stdout contained "${needle}".\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+            ),
+          );
+        }
+      });
+    });
+  };
+
   const waitForStderr = (needle: string): Promise<void> => {
     if (stderr.includes(needle)) return Promise.resolve();
     return new Promise((resolve, reject) => {
-      waiters.push({ needle, resolve });
+      stderrWaiters.push({ needle, resolve });
       void result.then(() => {
         if (stderr.includes(needle)) {
           resolve();
@@ -111,7 +200,7 @@ const spawnCommand = (
     });
   };
 
-  return { child, result, waitForStderr };
+  return { child, result, waitForStdout, waitForStderr };
 };
 
 interface BuildGate {
@@ -281,11 +370,15 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
 
   const withService = <A, E>(
     paths: RuntimePaths,
-    config: BuildQueue.BuildQueueConfig,
-    run: (socketPath: string) => Effect.Effect<A, E, BuildQueue.BuildQueue>,
+    config: BuildQueue.BuildQueueConfig & { readonly slice?: string | undefined },
+    run: (
+      socketPath: string,
+    ) => Effect.Effect<A, E, BuildQueue.BuildQueue | BuildIsolation.BuildIsolation>,
   ) => {
+    const slice = config.slice ?? makeUniqueTestSlice("svc");
+    const isolationLayer = BuildIsolation.layer({ slice });
     const queueLayer = BuildQueue.layer(config).pipe(
-      Layer.provide(BuildIsolation.layerProcessGroup),
+      Layer.provideMerge(isolationLayer),
       Layer.provide(BuildLogStore.layerFile({ logsDir: paths.logsDir })),
       Layer.provide(BuildHistoryStore.layerFile({ historyPath: paths.historyPath })),
       Layer.provide(NodeServices.layer),
@@ -296,7 +389,7 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
         const running = yield* startSocketServer(paths);
         return yield* run(running.socketPath);
       }),
-    ).pipe(Effect.provide(queueLayer));
+    ).pipe(Effect.provide(queueLayer), Effect.ensuring(Effect.sync(() => stopTestSlice(slice))));
   };
 
   it.live("builds directly when no service is running (Req 4)", () =>
@@ -664,10 +757,11 @@ fn main() {
           );
           expect(helpRes.code).toBe(0);
 
-          // dotnet build goes through the queue.
+          // dotnet build goes through the queue without --disable-build-servers; the service sets
+          // MSBUILDDISABLENODEREUSE=1 and UseSharedCompilation=false so no compiler daemon stays behind.
           const buildRes = yield* Effect.promise(
             () =>
-              spawnCommand("dotnet", ["build", "--disable-build-servers"], {
+              spawnCommand("dotnet", ["build"], {
                 cwd: projNet,
                 env: envFor({ T3CODE_THREAD_ID: "thread-dotnet" }),
               }).result,
@@ -677,7 +771,7 @@ fn main() {
           // dotnet run queues its build phase, then executes the app in caller's own shell.
           const runRes = yield* Effect.promise(
             () =>
-              spawnCommand("dotnet", ["run", "--disable-build-servers", "--", "--hello-arg"], {
+              spawnCommand("dotnet", ["run", "--", "--hello-arg"], {
                 cwd: projNet,
                 env: envFor(),
               }).result,
@@ -691,7 +785,334 @@ fn main() {
             ["dotnet", "thread-dotnet", "passed", 0],
             ["dotnet", "you", "passed", 0],
           ]);
+
+          // No leftover processes remain in the build slice after dotnet builds finish.
+          const isolation = yield* BuildIsolation.BuildIsolation;
+          if (isolation.backend === "systemd-scope" && SYSTEMCTL) {
+            const shown = NodeChildProcess.spawnSync(
+              SYSTEMCTL,
+              ["--user", "show", isolation.slice, "--property=ControlGroup", "--value"],
+              { encoding: "utf8" },
+            );
+            const cg = shown.stdout.trim();
+            if (cg.length > 0 && NodeFS.existsSync(NodePath.join("/sys/fs/cgroup", cg))) {
+              const events = NodeFS.readFileSync(
+                NodePath.join("/sys/fs/cgroup", cg, "cgroup.events"),
+                "utf8",
+              );
+              expect(events).toContain("populated 0");
+            }
+          }
         }),
+      );
+    },
+  );
+
+  describe.skipIf(!HAS_SYSTEMD_USER_SESSION)(
+    "systemd user scope cleanup (requires systemd user session)",
+    () => {
+      it.live(
+        "stops a double-forked detached helper when its build ends, reads scope memory, and leaves an external process running (Reqs 1, 5)",
+        () => {
+          const paths = makeIsolatedServicePaths("systemd-detached");
+          const slice = makeUniqueTestSlice("detached");
+          return withService(paths, { maxConcurrent: 1, slice }, (socketPath) =>
+            Effect.gen(function* () {
+              const isolation = yield* BuildIsolation.BuildIsolation;
+              expect(isolation.backend).toBe("systemd-scope");
+
+              // Start a long-lived process outside the build slice (simulating an IDE language server).
+              const external = NodeChildProcess.spawn("sleep", ["60"], { stdio: "ignore" });
+              const externalPid = external.pid!;
+              expect(isPidAlive(externalPid)).toBe(true);
+
+              const helperPidFile = NodePath.join(suiteRoot, "detached-helper.pid");
+              const projDetached = NodePath.join(suiteRoot, "proj-detached");
+              writeCargoProject(
+                projDetached,
+                "proj_detached",
+                'fn main() { println!("detached test"); }',
+                `use std::process::Command;
+fn main() {
+    println!("cargo::rerun-if-changed=build.rs");
+    let pid_file = std::env::var("HELPER_PID_FILE").unwrap();
+    let status = Command::new("/bin/sh")
+        .args([
+            "-c",
+            "setsid sleep 60 </dev/null >/dev/null 2>&1 & pid=$!; echo \\"$pid\\" > \\"$1.tmp\\" && mv \\"$1.tmp\\" \\"$1\\"",
+            "sh",
+            &pid_file,
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}`,
+              );
+
+              try {
+                // Verify the memory-reading seam returns real cgroup bytes while a scope is active.
+                const memGate = yield* Effect.promise(() => makeBuildGate());
+                try {
+                  const memHandle = yield* isolation.spawn({
+                    buildId: 999,
+                    real: "/bin/sh",
+                    cwd: suiteRoot,
+                    args: [
+                      "-c",
+                      `node -e "const n=require('node:net');const s=n.createConnection(${memGate.port},'127.0.0.1');s.on('end',()=>process.exit(0));"`,
+                    ],
+                    env: { PATH: baseEnv.PATH ?? "/usr/bin:/bin" },
+                    onOutput: () => {},
+                  });
+                  yield* Effect.promise(() => memGate.waitForArrival());
+                  const mem = yield* memHandle.readMemory;
+                  expect(mem?.currentBytes).toBeGreaterThan(0);
+                  expect(mem?.peakBytes).toBeGreaterThan(0);
+                  memGate.release();
+                  expect(yield* memHandle.waitExit).toBe(0);
+                } finally {
+                  yield* Effect.promise(() => memGate.close());
+                }
+
+                const res = yield* Effect.promise(
+                  () =>
+                    spawnCommand("cargo", ["build"], {
+                      cwd: projDetached,
+                      env: {
+                        ...baseEnv,
+                        MOORAGE_BUILD_SOCKET: socketPath,
+                        HELPER_PID_FILE: helperPidFile,
+                      },
+                    }).result,
+                );
+                expect(res.code).toBe(0);
+
+                const helperPid = Number(NodeFS.readFileSync(helperPidFile, "utf8").trim());
+                expect(Number.isInteger(helperPid) && helperPid > 0).toBe(true);
+                expect(isPidAlive(helperPid)).toBe(false);
+                expect(isPidAlive(externalPid)).toBe(true);
+              } finally {
+                killPidSafely(externalPid);
+              }
+            }),
+          );
+        },
+      );
+
+      it.live(
+        "stops running builds with exit 75 and releases waiting callers to build directly when closing (Req 3)",
+        () =>
+          Effect.gen(function* () {
+            const paths = makeIsolatedServicePaths("systemd-shutdown");
+            const slice = makeUniqueTestSlice("shutdown");
+            const helperPidFile = NodePath.join(suiteRoot, "shutdown-helper.pid");
+            const projRun = NodePath.join(suiteRoot, "proj-shutdown-run");
+            const projWait = NodePath.join(suiteRoot, "proj-shutdown-wait");
+            const gate = yield* Effect.promise(() => makeBuildGate());
+
+            writeCargoProject(
+              projRun,
+              "proj_shutdown_run",
+              'fn main() { println!("run"); }',
+              `use std::io::Read;
+use std::net::TcpStream;
+use std::process::Command;
+fn main() {
+    println!("cargo::rerun-if-changed=build.rs");
+    let pid_file = std::env::var("HELPER_PID_FILE").unwrap();
+    let status = Command::new("/bin/sh")
+        .args([
+            "-c",
+            "setsid sleep 60 </dev/null >/dev/null 2>&1 & pid=$!; echo \\"$pid\\" > \\"$1.tmp\\" && mv \\"$1.tmp\\" \\"$1\\"",
+            "sh",
+            &pid_file,
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let port = std::env::var("TEST_GATE_PORT").unwrap();
+    let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+    let mut buf = Vec::new();
+    let _ = s.read_to_end(&mut buf);
+}`,
+            );
+            writeCargoProject(projWait, "proj_shutdown_wait", 'fn main() { println!("wait"); }');
+
+            let cmdRun!: RunningCommand;
+            let cmdWait!: RunningCommand;
+
+            try {
+              yield* withService(paths, { maxConcurrent: 1, slice }, (socketPath) =>
+                Effect.gen(function* () {
+                  cmdRun = spawnCommand("cargo", ["build"], {
+                    cwd: projRun,
+                    env: {
+                      ...baseEnv,
+                      MOORAGE_BUILD_SOCKET: socketPath,
+                      HELPER_PID_FILE: helperPidFile,
+                      TEST_GATE_PORT: String(gate.port),
+                    },
+                  });
+                  yield* Effect.promise(() => gate.waitForArrival());
+
+                  cmdWait = spawnCommand("cargo", ["build"], {
+                    cwd: projWait,
+                    env: {
+                      ...baseEnv,
+                      MOORAGE_BUILD_SOCKET: socketPath,
+                    },
+                  });
+                  yield* Effect.promise(() =>
+                    cmdWait.waitForStderr("waiting: 1 build is already running."),
+                  );
+                  // Exiting withService closes the server scope cleanly while build 1 is running and build 2 is waiting.
+                }),
+              );
+
+              const [resRun, resWait] = yield* Effect.promise(() =>
+                Promise.all([cmdRun.result, cmdWait.result]),
+              );
+              expect(resRun.code).toBe(75);
+              expect(resRun.stderr).toContain(
+                "[builds] the build service closed; run the command again.",
+              );
+
+              const helperPid = Number(NodeFS.readFileSync(helperPidFile, "utf8").trim());
+              expect(isPidAlive(helperPid)).toBe(false);
+
+              expect(resWait.code).toBe(0);
+              expect(resWait.stderr).toContain(
+                "[builds] the build service is closing; building directly.",
+              );
+
+              // History records only build 1 as stopped (exit 75); build 2 was never started by the service.
+              const historyLines = NodeFS.readFileSync(paths.historyPath, "utf8")
+                .trim()
+                .split("\n")
+                .map((line) => JSON.parse(line) as { id: number; state: string; exitCode: number });
+              expect(historyLines).toHaveLength(1);
+              expect(historyLines[0]).toMatchObject({ id: 1, state: "stopped", exitCode: 75 });
+            } finally {
+              yield* Effect.promise(() => gate.close());
+            }
+          }),
+      );
+
+      it.live(
+        "tells callers when the service is SIGKILLed and stops leftover scopes on next startup without touching external processes (Reqs 4, 5)",
+        () =>
+          Effect.gen(function* () {
+            const paths = makeIsolatedServicePaths("systemd-sigkill");
+            const slice = makeUniqueTestSlice("sigkill");
+            const binEntry = NodePath.join(REPO_ROOT, "apps", "build-service", "src", "bin.ts");
+            const helperPidFile = NodePath.join(suiteRoot, "sigkill-helper.pid");
+            const projCrash = NodePath.join(suiteRoot, "proj-sigkill");
+            const gate = yield* Effect.promise(() => makeBuildGate());
+
+            writeCargoProject(
+              projCrash,
+              "proj_sigkill",
+              'fn main() { println!("sigkill"); }',
+              `use std::io::Read;
+use std::net::TcpStream;
+use std::process::Command;
+fn main() {
+    println!("cargo::rerun-if-changed=build.rs");
+    let pid_file = std::env::var("HELPER_PID_FILE").unwrap();
+    let status = Command::new("/bin/sh")
+        .args([
+            "-c",
+            "setsid sleep 60 </dev/null >/dev/null 2>&1 & pid=$!; echo \\"$pid\\" > \\"$1.tmp\\" && mv \\"$1.tmp\\" \\"$1\\"",
+            "sh",
+            &pid_file,
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let port = std::env::var("TEST_GATE_PORT").unwrap();
+    let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+    let mut buf = Vec::new();
+    let _ = s.read_to_end(&mut buf);
+}`,
+            );
+
+            // External process started outside the build slice must survive SIGKILL recovery.
+            const external = NodeChildProcess.spawn("sleep", ["60"], { stdio: "ignore" });
+            const externalPid = external.pid!;
+            let service1: RunningCommand | undefined;
+            let service2: RunningCommand | undefined;
+
+            try {
+              service1 = spawnCommand(
+                process.execPath,
+                [
+                  binEntry,
+                  "--state-dir",
+                  paths.stateDir,
+                  "--socket",
+                  paths.socketPath,
+                  "--slice",
+                  slice,
+                ],
+                { cwd: REPO_ROOT, env: baseEnv },
+              );
+              yield* Effect.promise(() => service1!.waitForStdout("Build service ready:"));
+
+              const cmd = spawnCommand("cargo", ["build"], {
+                cwd: projCrash,
+                env: {
+                  ...baseEnv,
+                  MOORAGE_BUILD_SOCKET: paths.socketPath,
+                  HELPER_PID_FILE: helperPidFile,
+                  TEST_GATE_PORT: String(gate.port),
+                },
+              });
+              yield* Effect.promise(() => gate.waitForArrival());
+
+              const helperPid = Number(NodeFS.readFileSync(helperPidFile, "utf8").trim());
+              expect(isPidAlive(helperPid)).toBe(true);
+
+              // Crash the first build service with SIGKILL.
+              service1.child.kill("SIGKILL");
+              yield* Effect.promise(() => service1!.result);
+
+              const shimResult = yield* Effect.promise(() => cmd.result);
+              expect(shimResult.code).toBe(75);
+              expect(shimResult.stderr).toContain(
+                "[builds] the build service stopped; run the command again.",
+              );
+              // Orphaned helper is still alive in the systemd slice until the next service starts.
+              expect(isPidAlive(helperPid)).toBe(true);
+
+              // Start the next service instance: startup cleanup stops everything left in the slice.
+              service2 = spawnCommand(
+                process.execPath,
+                [
+                  binEntry,
+                  "--state-dir",
+                  paths.stateDir,
+                  "--socket",
+                  paths.socketPath,
+                  "--slice",
+                  slice,
+                ],
+                { cwd: REPO_ROOT, env: baseEnv },
+              );
+              yield* Effect.promise(() => service2!.waitForStdout("Build service ready:"));
+
+              expect(isPidAlive(helperPid)).toBe(false);
+              expect(isPidAlive(externalPid)).toBe(true);
+
+              service2.child.kill("SIGTERM");
+              yield* Effect.promise(() => service2!.result);
+            } finally {
+              killPidSafely(service1?.child.pid);
+              killPidSafely(service2?.child.pid);
+              killPidSafely(externalPid);
+              stopTestSlice(slice);
+              yield* Effect.promise(() => gate.close());
+            }
+          }),
       );
     },
   );

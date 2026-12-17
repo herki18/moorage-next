@@ -35,6 +35,10 @@ const makeFakeIsolation = () => {
   const spawns: Array<FakeSpawnRecord> = [];
 
   const service = BuildIsolation.BuildIsolation.of({
+    backend: "process-group",
+    slice: "test-fake.slice",
+    cleanupLeftovers: Effect.void,
+    readSliceMemory: Effect.undefined,
     spawn: Effect.fn("FakeIsolation.spawn")(function* (input) {
       const exitDeferred = yield* Deferred.make<number>();
       let terminateCount = 0;
@@ -56,6 +60,7 @@ const makeFakeIsolation = () => {
         terminate: Effect.sync(() => {
           terminateCount += 1;
         }),
+        readMemory: Effect.undefined,
       } satisfies BuildIsolation.IsolatedBuildHandle;
     }),
   });
@@ -72,6 +77,7 @@ interface RecordedCaller {
   readonly stdout: () => string;
   readonly stderr: () => string;
   readonly exitCodes: Array<number>;
+  readonly bypasses: Array<string>;
   readonly awaitExit: Effect.Effect<number>;
 }
 
@@ -83,6 +89,7 @@ const makeRecordedCaller = Effect.fn("Test.makeRecordedCaller")(function* (
   const stdoutChunks: Array<Uint8Array> = [];
   const stderrChunks: Array<Uint8Array> = [];
   const exitCodes: Array<number> = [];
+  const bypasses: Array<string> = [];
   const exitDeferred = yield* Deferred.make<number>();
 
   const caller: BuildQueue.BuildCaller = {
@@ -98,6 +105,9 @@ const makeRecordedCaller = Effect.fn("Test.makeRecordedCaller")(function* (
       exitCodes.push(code);
       Deferred.doneUnsafe(exitDeferred, Effect.succeed(code));
     },
+    sendBypass: (reason) => {
+      bypasses.push(reason);
+    },
     isClosed: () => options.closed ?? false,
   };
 
@@ -107,6 +117,7 @@ const makeRecordedCaller = Effect.fn("Test.makeRecordedCaller")(function* (
     stdout: () => Buffer.concat(stdoutChunks).toString("utf8"),
     stderr: () => Buffer.concat(stderrChunks).toString("utf8"),
     exitCodes,
+    bypasses,
     awaitExit: Deferred.await(exitDeferred),
   } satisfies RecordedCaller;
 });
@@ -353,7 +364,7 @@ describe("BuildQueue", () => {
           expect(c2.stdout()).toBe("before detach\nwhile alone\nlive after rejoin\n");
           expect(harness.isolation.spawns[0]!.getTerminateCount()).toBe(1);
 
-          yield* queue.stopAll("done");
+          yield* queue.shutdown;
         }).pipe(Effect.provide(harness.layer));
       }),
   );
@@ -436,8 +447,11 @@ describe("BuildQueue", () => {
         // The shim already gave up and built directly; starting here would build the same target twice.
         const outcome = yield* queue.submit(makeRequest(), gone.caller);
         expect(harness.isolation.spawns).toHaveLength(0);
+        expect(outcome._tag).toBe("queued");
 
-        yield* queue.detachCaller(outcome.buildId, gone.caller);
+        if (outcome._tag === "queued") {
+          yield* queue.detachCaller(outcome.buildId, gone.caller);
+        }
         yield* TestClock.adjust(Duration.millis(5_000));
         const [entry] = harness.historyStore.entries;
         expect(entry?.state).toBe("stopped");
@@ -550,6 +564,8 @@ describe("BuildQueue", () => {
           expect(spawnEnv.GITHUB_TOKEN).toBe("ghp_caller_val");
           expect(spawnEnv.MY_API_SECRET).toBe("build-script-var");
           expect(spawnEnv.MOORAGE_BUILD_INSIDE).toBe("1");
+          expect(spawnEnv.MSBUILDDISABLENODEREUSE).toBeUndefined();
+          expect(spawnEnv.UseSharedCompilation).toBeUndefined();
 
           const snapDuring = JSON.stringify(yield* queue.snapshot);
           expect(snapDuring).not.toContain("sk-caller-val");
@@ -559,9 +575,121 @@ describe("BuildQueue", () => {
           yield* harness.isolation.spawns[0]!.complete(0);
           expect(yield* c1.awaitExit).toBe(0);
 
+          // Queued dotnet builds disable MSBuild node reuse and shared compilation.
+          const d1 = yield* makeRecordedCaller("d1");
+          yield* queue.submit(
+            makeRequest({
+              tool: "dotnet",
+              real: "/usr/bin/dotnet",
+              cwd: "/workspace/dotnet-a",
+              env: {
+                PATH: "/usr/bin",
+                MSBUILDDISABLENODEREUSE: "0",
+                UseSharedCompilation: "true",
+              },
+            }),
+            d1.caller,
+          );
+          const dotnetEnv = harness.isolation.spawns[1]!.input.env;
+          expect(dotnetEnv.MOORAGE_BUILD_INSIDE).toBe("1");
+          expect(dotnetEnv.MSBUILDDISABLENODEREUSE).toBe("1");
+          expect(dotnetEnv.UseSharedCompilation).toBe("false");
+          yield* harness.isolation.spawns[1]!.complete(0);
+          expect(yield* d1.awaitExit).toBe(0);
+
           const historyJson = JSON.stringify(harness.historyStore.entries);
           expect(historyJson).not.toContain("sk-caller-val");
           expect(historyJson).not.toContain("ghp_caller_val");
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "stops a build with no output for 20 minutes (exit 124), resets on output, and admits waiting builds",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeQueueHarness({ maxConcurrent: 1 });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const c1 = yield* makeRecordedCaller("c1");
+          const c2 = yield* makeRecordedCaller("c2");
+
+          yield* queue.submit(makeRequest({ cwd: "/workspace/silent" }), c1.caller);
+          yield* queue.submit(makeRequest({ cwd: "/workspace/next" }), c2.caller);
+          expect(harness.isolation.spawns).toHaveLength(1);
+
+          // Output at 15 minutes resets the 20-minute silence deadline.
+          yield* TestClock.adjust(Duration.minutes(15));
+          expect(harness.isolation.spawns[0]!.getTerminateCount()).toBe(0);
+          harness.isolation.spawns[0]!.emit("o", "still compiling\n");
+
+          // 19 minutes after output (34m total) is still alive.
+          yield* TestClock.adjust(Duration.minutes(19));
+          expect(harness.isolation.spawns[0]!.getTerminateCount()).toBe(0);
+          expect(c1.exitCodes).toEqual([]);
+
+          // At 20 minutes of silence, the build is stopped with exit 124 and build 2 starts.
+          yield* TestClock.adjust(Duration.minutes(1));
+          expect(yield* c1.awaitExit).toBe(124);
+          expect(harness.isolation.spawns[0]!.getTerminateCount()).toBe(1);
+          expect(c1.stderr()).toContain("[builds] stopped: no output in 20 minutes.");
+          expect(harness.historyStore.entries.find((e) => e.id === 1)).toMatchObject({
+            id: 1,
+            state: "stopped",
+            exitCode: 124,
+          });
+
+          expect(harness.isolation.spawns).toHaveLength(2);
+          yield* harness.isolation.spawns[1]!.complete(0);
+          expect(yield* c2.awaitExit).toBe(0);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "shutdown stops running builds with exit 75, bypasses waiting callers, and starts nothing on the way out",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeQueueHarness({ maxConcurrent: 1 });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const c1 = yield* makeRecordedCaller("c1");
+          const c2 = yield* makeRecordedCaller("c2");
+          const c3 = yield* makeRecordedCaller("c3");
+
+          yield* queue.submit(makeRequest({ cwd: "/workspace/running" }), c1.caller);
+          yield* queue.submit(makeRequest({ cwd: "/workspace/waiting" }), c2.caller);
+          expect(harness.isolation.spawns).toHaveLength(1);
+
+          yield* queue.shutdown;
+
+          expect(harness.isolation.spawns).toHaveLength(1);
+          expect(harness.isolation.spawns[0]!.getTerminateCount()).toBe(1);
+          expect(yield* c1.awaitExit).toBe(75);
+          expect(c1.stderr()).toContain(
+            "[builds] the build service closed; run the command again.",
+          );
+
+          expect(c2.exitCodes).toEqual([]);
+          expect(c2.bypasses).toEqual(["the build service is closing"]);
+          expect(harness.logStore.isClosed(2)).toBe(true);
+
+          // Requests arriving during or after shutdown bypass without starting anything.
+          const after = yield* queue.submit(makeRequest({ cwd: "/workspace/late" }), c3.caller);
+          expect(after).toEqual({ _tag: "bypassed" });
+          expect(c3.bypasses).toEqual(["the build service is closing"]);
+          expect(harness.isolation.spawns).toHaveLength(1);
+
+          const snap = yield* queue.snapshot;
+          expect(
+            snap.builds.filter((b) => b.state === "building" || b.state === "waiting"),
+          ).toEqual([]);
+          expect(harness.historyStore.entries).toHaveLength(1);
+          expect(harness.historyStore.entries[0]).toMatchObject({
+            id: 1,
+            state: "stopped",
+            exitCode: 75,
+          });
         }).pipe(Effect.provide(harness.layer));
       }),
   );
@@ -612,7 +740,7 @@ describe("Protocol, paths, storage, and lock hardening", () => {
         path.join(home, ".local", "state", "moorage-builds", "service.sock"),
       );
 
-      // MOORAGE_BUILD_SOCKET overrides.
+      // Absolute MOORAGE_BUILD_SOCKET overrides; relative MOORAGE_BUILD_SOCKET is ignored.
       const explicitPath = path.join(root, "custom.sock");
       const explicit = yield* resolveRuntimePaths({ uid, runUserBaseDir: runUserBase }).pipe(
         Effect.provide(
@@ -624,7 +752,51 @@ describe("Protocol, paths, storage, and lock hardening", () => {
         ),
       );
       expect(explicit.socketPath).toBe(explicitPath);
+
+      const relativeIgnored = yield* resolveRuntimePaths({ uid, runUserBaseDir: runUserBase }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: { HOME: home, MOORAGE_BUILD_SOCKET: "relative/service.sock" },
+            }),
+          ),
+        ),
+      );
+      expect(relativeIgnored.socketPath).toBe(path.join(uidDir, "moorage-builds", "service.sock"));
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("falls back to process-group isolation when no systemd user session is available", () =>
+    Effect.gen(function* () {
+      const isolation = yield* BuildIsolation.BuildIsolation;
+      expect(isolation.backend).toBe("process-group");
+      const chunks: Array<Uint8Array> = [];
+      const handle = yield* isolation.spawn({
+        buildId: 1,
+        real: "/bin/sh",
+        cwd: "/tmp",
+        args: ["-c", "echo fallback-ok"],
+        env: { PATH: "/usr/bin:/bin" },
+        onOutput: (_stream, data) => {
+          chunks.push(new Uint8Array(data));
+        },
+      });
+      const exitCode = yield* handle.waitExit;
+      expect(exitCode).toBe(0);
+      expect(Buffer.concat(chunks).toString("utf8").trim()).toBe("fallback-ok");
+      expect(yield* handle.readMemory).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        BuildIsolation.layer({ slice: "t3buildtest_fallback.slice" }).pipe(
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { PATH: "", XDG_RUNTIME_DIR: "" } }),
+            ),
+          ),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    ),
   );
 
   it("rejects unknown frame kinds, oversized frames on header, and truncated frames", () => {

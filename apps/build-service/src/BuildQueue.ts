@@ -31,14 +31,18 @@ import {
 
 export const DEFAULT_MAX_CONCURRENT = 1;
 export const DEFAULT_REJOIN_TIMEOUT_MS = 600_000;
+export const DEFAULT_HANG_TIMEOUT_MS = 20 * 60 * 1000;
 
 // Bounded below SocketServer's 4 MiB caller buffer so a full replay + framing never disconnects a rejoining caller.
 const MAX_REPLAY_BUFFER_BYTES = 2 * 1024 * 1024;
 const ALONE_WAITING_REASON = "waiting for caller to rejoin";
+const SERVICE_CLOSING_BYPASS_REASON = "the build service is closing";
+const SERVICE_CLOSED_RUNNING_NOTICE = "the build service closed; run the command again.";
 
 export interface BuildQueueConfig {
   readonly maxConcurrent?: number | undefined;
   readonly rejoinTimeoutMs?: number | undefined;
+  readonly hangTimeoutMs?: number | undefined;
   readonly maxInMemoryHistory?: number | undefined;
 }
 
@@ -47,12 +51,14 @@ export interface BuildCaller {
   readonly sendAck: (buildId: number) => void;
   readonly sendOutput: (stream: "o" | "e", data: Uint8Array) => void;
   readonly sendExit: (exitCode: number) => void;
+  readonly sendBypass: (reason: string) => void;
   readonly isClosed: () => boolean;
 }
 
 export type SubmitOutcome =
   | { readonly _tag: "queued"; readonly buildId: number }
-  | { readonly _tag: "joined"; readonly buildId: number };
+  | { readonly _tag: "joined"; readonly buildId: number }
+  | { readonly _tag: "bypassed" };
 
 interface ReplayChunk {
   readonly stream: "o" | "e";
@@ -76,11 +82,13 @@ interface ActiveBuild {
   state: BuildState;
   why: string;
   startedAt: number | undefined;
+  lastOutputAt: number | undefined;
   endedAt: number | undefined;
   exitCode: number | undefined;
   pendingEnv: Record<string, string> | undefined;
   handle: BuildIsolation.IsolatedBuildHandle | undefined;
   aloneFiber: Fiber.Fiber<void, never> | undefined;
+  hangFiber: Fiber.Fiber<void, never> | undefined;
   readonly callers: Set<BuildCaller>;
 }
 
@@ -92,10 +100,22 @@ export class BuildQueue extends Context.Service<
       caller: BuildCaller,
     ) => Effect.Effect<SubmitOutcome, BuildLogStore.BuildLogOpenError>;
     readonly detachCaller: (buildId: number, caller: BuildCaller) => Effect.Effect<void>;
-    readonly stopAll: (reason: string) => Effect.Effect<void>;
+    readonly shutdown: Effect.Effect<void>;
     readonly snapshot: Effect.Effect<BuildServiceSnapshot>;
   }
 >()("@t3tools/build-service/BuildQueue") {}
+
+const formatHangStopMessage = (hangTimeoutMs: number): string => {
+  if (hangTimeoutMs % 60_000 === 0) {
+    const minutes = hangTimeoutMs / 60_000;
+    return `stopped: no output in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+  }
+  if (hangTimeoutMs % 1_000 === 0) {
+    const seconds = hangTimeoutMs / 1_000;
+    return `stopped: no output in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
+  }
+  return `stopped: no output in ${hangTimeoutMs} ms.`;
+};
 
 const argsEqual = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean => {
   if (a.length !== b.length) return false;
@@ -167,10 +187,12 @@ export const layer = (config: BuildQueueConfig = {}) =>
       const historyStore = yield* BuildHistoryStore.BuildHistoryStore;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
+      const clock = yield* Clock.Clock;
       const scope = yield* Scope.Scope;
 
       const maxConcurrent = Math.max(1, config.maxConcurrent ?? DEFAULT_MAX_CONCURRENT);
       const rejoinTimeoutMs = Math.max(1, config.rejoinTimeoutMs ?? DEFAULT_REJOIN_TIMEOUT_MS);
+      const hangTimeoutMs = Math.max(1, config.hangTimeoutMs ?? DEFAULT_HANG_TIMEOUT_MS);
       const mode: QueueMode = "active";
       const maxInMemoryHistory = Math.max(
         1,
@@ -179,6 +201,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
       const loaded = yield* historyStore.load;
       let nextId = loaded.nextId;
+      let closing = false;
       const completedRecords: Array<BuildRecord> = loaded.entries.map(historyEntryToBuildRecord);
       const activeBuilds: Array<ActiveBuild> = [];
       const gate = yield* Semaphore.make(1);
@@ -204,11 +227,18 @@ export const layer = (config: BuildQueueConfig = {}) =>
         caller.sendOutput("e", bytes);
       };
 
-      // Helper shared under BuildQueue operations' spans.
+      // Helpers shared under BuildQueue operations' spans.
       const cancelAloneTimer = Effect.fnUntraced(function* (build: ActiveBuild) {
         const fiber = build.aloneFiber;
         if (fiber === undefined) return;
         build.aloneFiber = undefined;
+        yield* Fiber.interrupt(fiber);
+      });
+
+      const cancelHangTimer = Effect.fnUntraced(function* (build: ActiveBuild) {
+        const fiber = build.hangFiber;
+        if (fiber === undefined) return;
+        build.hangFiber = undefined;
         yield* Fiber.interrupt(fiber);
       });
 
@@ -246,6 +276,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         build.state = finalState;
 
         yield* cancelAloneTimer(build);
+        yield* cancelHangTimer(build);
 
         const handle = build.handle;
         build.handle = undefined;
@@ -282,7 +313,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         removeActiveBuild(build);
         recordCompleted(build);
 
-        if (options?.readmit !== false) {
+        if (!closing && options?.readmit !== false) {
           yield* admitLocked();
         }
 
@@ -300,6 +331,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         build.state = "building";
         build.why = "";
         build.startedAt = now;
+        build.lastOutputAt = now;
         yield* cancelAloneTimer(build);
 
         // Drop env from the build record immediately before spawning so neither running nor finished builds retain it.
@@ -319,6 +351,8 @@ export const layer = (config: BuildQueueConfig = {}) =>
             args: build.args,
             env: spawnEnv,
             onOutput: (stream, data) => {
+              if (data.length === 0) return;
+              build.lastOutputAt = clock.currentTimeMillisUnsafe();
               emitChunk(build, stream, data);
             },
           })
@@ -335,6 +369,34 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
         build.handle = spawned.handle;
 
+        build.hangFiber = yield* Effect.gen(function* () {
+          while (build.endedAt === undefined && build.state === "building") {
+            const currentNow = yield* Clock.currentTimeMillis;
+            const lastOutputAt = build.lastOutputAt ?? build.startedAt ?? currentNow;
+            const remainingMs = hangTimeoutMs - (currentNow - lastOutputAt);
+            if (remainingMs <= 0) {
+              yield* gate.withPermit(
+                Effect.gen(function* () {
+                  if (build.endedAt !== undefined || build.state !== "building") return;
+                  const checkedNow = yield* Clock.currentTimeMillis;
+                  const checkedLast = build.lastOutputAt ?? build.startedAt ?? checkedNow;
+                  if (checkedNow - checkedLast < hangTimeoutMs) return;
+                  // Clear before stopping so finishBuildLocked does not self-interrupt.
+                  build.hangFiber = undefined;
+                  yield* stopBuildLocked(build, formatHangStopMessage(hangTimeoutMs), {
+                    exitCode: 124,
+                  });
+                }).pipe(Effect.uninterruptible),
+              );
+              if (build.endedAt !== undefined || build.hangFiber === undefined) {
+                return;
+              }
+              continue;
+            }
+            yield* Effect.sleep(Duration.millis(remainingMs));
+          }
+        }).pipe(Effect.forkIn(scope));
+
         yield* spawned.handle.waitExit.pipe(
           Effect.flatMap((exitCode) =>
             gate.withPermit(finishBuildLocked(build, exitCode)).pipe(Effect.uninterruptible),
@@ -344,6 +406,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
       });
 
       const admitLocked = Effect.fn("BuildQueue.admit")(function* (): Effect.fn.Return<void> {
+        if (closing) return;
         const waiting = activeBuilds.filter((b) => b.state === "waiting");
         let blockedByConcurrency = false;
 
@@ -387,15 +450,19 @@ export const layer = (config: BuildQueueConfig = {}) =>
       const stopBuildLocked = Effect.fn("BuildQueue.stopBuildLocked")(function* (
         build: ActiveBuild,
         reason: string,
-        options?: { readonly readmit?: boolean },
+        options?: { readonly exitCode?: number; readonly readmit?: boolean },
       ) {
         if (build.endedAt !== undefined) return;
         emitNotice(build, reason);
-        yield* finishBuildLocked(build, 130, "stopped", options);
+        yield* finishBuildLocked(build, options?.exitCode ?? 130, "stopped", options);
       });
 
       const submit: BuildQueue["Service"]["submit"] = Effect.fn("BuildQueue.submit")(
         function* (request, caller) {
+          if (closing) {
+            caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
+            return { _tag: "bypassed" } satisfies SubmitOutcome;
+          }
           const canonicalCwd = yield* fs
             .realPath(request.cwd)
             .pipe(Effect.orElseSucceed(() => path.resolve(request.cwd)));
@@ -406,10 +473,14 @@ export const layer = (config: BuildQueueConfig = {}) =>
             canonicalCwd,
           });
           const requester = extractRequester(request.env);
-          const preparedEnv = prepareBuildEnv(request.env);
+          const preparedEnv = prepareBuildEnv(request.tool, request.env);
 
           return yield* gate.withPermit(
             Effect.gen(function* () {
+              if (closing) {
+                caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
+                return { _tag: "bypassed" } satisfies SubmitOutcome;
+              }
               const existing = activeBuilds.find(
                 (b) =>
                   b.endedAt === undefined &&
@@ -477,11 +548,13 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 state: "waiting",
                 why: "",
                 startedAt: undefined,
+                lastOutputAt: undefined,
                 endedAt: undefined,
                 exitCode: undefined,
                 pendingEnv: preparedEnv,
                 handle: undefined,
                 aloneFiber: undefined,
+                hangFiber: undefined,
                 callers: new Set([caller]),
               };
 
@@ -530,18 +603,42 @@ export const layer = (config: BuildQueueConfig = {}) =>
         );
       });
 
-      const stopAll: BuildQueue["Service"]["stopAll"] = Effect.fn("BuildQueue.stopAll")(
-        function* (reason) {
-          yield* gate.withPermit(
-            Effect.gen(function* () {
-              const snapshotBuilds = Array.from(activeBuilds);
-              for (const build of snapshotBuilds) {
-                yield* stopBuildLocked(build, reason, { readmit: false });
+      const shutdown: BuildQueue["Service"]["shutdown"] = gate
+        .withPermit(
+          Effect.gen(function* () {
+            closing = true;
+            const snapshotBuilds = Array.from(activeBuilds);
+
+            // Stop running builds before releasing waiting callers to build directly.
+            for (const build of snapshotBuilds) {
+              if (build.state !== "building" || build.endedAt !== undefined) continue;
+              yield* stopBuildLocked(build, SERVICE_CLOSED_RUNNING_NOTICE, {
+                exitCode: 75,
+                readmit: false,
+              });
+            }
+
+            const now = yield* Clock.currentTimeMillis;
+            for (const build of snapshotBuilds) {
+              if (build.state !== "waiting" || build.endedAt !== undefined) continue;
+              build.endedAt = now;
+              build.state = "stopped";
+              build.why = "";
+              build.pendingEnv = undefined;
+              build.replayBuffer.length = 0;
+              build.replayBufferBytes = 0;
+              yield* cancelAloneTimer(build);
+              yield* cancelHangTimer(build);
+              yield* build.log.close;
+              removeActiveBuild(build);
+              for (const caller of build.callers) {
+                caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
               }
-            }).pipe(Effect.uninterruptible),
-          );
-        },
-      );
+              build.callers.clear();
+            }
+          }).pipe(Effect.uninterruptible),
+        )
+        .pipe(Effect.withSpan("BuildQueue.shutdown"));
 
       const snapshot = gate
         .withPermit(
@@ -557,7 +654,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
       return BuildQueue.of({
         submit,
         detachCaller,
-        stopAll,
+        shutdown,
         snapshot,
       });
     }),

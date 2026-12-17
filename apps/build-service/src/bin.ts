@@ -25,10 +25,29 @@ const PositiveIntSchema = Schema.FiniteFromString.check(
 interface BuildServiceCliOptions {
   readonly stateDir: Option.Option<string>;
   readonly socket: Option.Option<string>;
+  readonly slice: Option.Option<string>;
   readonly maxConcurrent: Option.Option<number>;
   readonly rejoinSeconds: Option.Option<number>;
+  readonly hangSeconds: Option.Option<number>;
   readonly maxLogBytes: Option.Option<number>;
 }
+
+const resolveStringConfig = Effect.fn("buildService.resolveStringConfig")(function* (
+  flagValue: Option.Option<string>,
+  envName: string,
+  fallback: string,
+) {
+  if (Option.isSome(flagValue) && flagValue.value.trim().length > 0) {
+    return flagValue.value.trim();
+  }
+  const raw = yield* Config.option(Config.String(envName)).pipe(
+    Effect.orElseSucceed(() => Option.none<string>()),
+  );
+  if (Option.isSome(raw) && raw.value.trim().length > 0) {
+    return raw.value.trim();
+  }
+  return fallback;
+});
 
 const resolvePositiveIntConfig = Effect.fn("buildService.resolvePositiveIntConfig")(function* (
   flagValue: Option.Option<number>,
@@ -63,17 +82,29 @@ const runBuildService = Effect.fn("buildService.run")(function* (options: BuildS
     "MOORAGE_BUILD_REJOIN_SECONDS",
     Math.round(BuildQueue.DEFAULT_REJOIN_TIMEOUT_MS / 1000),
   );
+  const hangSeconds = yield* resolvePositiveIntConfig(
+    options.hangSeconds,
+    "MOORAGE_BUILD_HANG_SECONDS",
+    Math.round(BuildQueue.DEFAULT_HANG_TIMEOUT_MS / 1000),
+  );
   const maxLogBytes = yield* resolvePositiveIntConfig(
     options.maxLogBytes,
     "MOORAGE_BUILD_MAX_LOG_BYTES",
     BuildLogStore.DEFAULT_MAX_LOG_BYTES,
   );
+  const slice = yield* resolveStringConfig(
+    options.slice,
+    "MOORAGE_BUILD_SLICE",
+    BuildIsolation.DEFAULT_BUILD_SLICE,
+  );
 
+  const isolationLayer = BuildIsolation.layer({ slice });
   const serviceLayer = BuildQueue.layer({
     maxConcurrent,
     rejoinTimeoutMs: rejoinSeconds * 1000,
+    hangTimeoutMs: hangSeconds * 1000,
   }).pipe(
-    Layer.provide(BuildIsolation.layerProcessGroup),
+    Layer.provideMerge(isolationLayer),
     Layer.provide(BuildLogStore.layerFile({ logsDir: paths.logsDir, maxLogBytes })),
     Layer.provide(BuildHistoryStore.layerFile({ historyPath: paths.historyPath })),
   );
@@ -98,6 +129,12 @@ const command = Command.make(
       Flag.withDescription("Unix domain socket path for build requests and snapshot reads."),
       Flag.optional,
     ),
+    slice: Flag.String("slice").pipe(
+      Flag.withDescription(
+        "Systemd user slice used to isolate builds (default: moorage-builds.slice).",
+      ),
+      Flag.optional,
+    ),
     maxConcurrent: Flag.String("max-concurrent").pipe(
       Flag.withSchema(PositiveIntSchema),
       Flag.withDescription("Maximum number of builds running concurrently (default: 1)."),
@@ -106,6 +143,11 @@ const command = Command.make(
     rejoinSeconds: Flag.String("rejoin-seconds").pipe(
       Flag.withSchema(PositiveIntSchema),
       Flag.withDescription("Seconds an abandoned queued build waits for a caller to rejoin."),
+      Flag.optional,
+    ),
+    hangSeconds: Flag.String("hang-seconds").pipe(
+      Flag.withSchema(PositiveIntSchema),
+      Flag.withDescription("Seconds of silence before a running build is stopped (default: 1200)."),
       Flag.optional,
     ),
     maxLogBytes: Flag.String("max-log-bytes").pipe(

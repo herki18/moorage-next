@@ -9,6 +9,7 @@ import * as FiberSet from "effect/FiberSet";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
+import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildQueue from "./BuildQueue.ts";
 import {
   BuildRunRequestJson,
@@ -152,6 +153,9 @@ const makeCallerWriter = (id: string, socket: NodeNet.Socket): CallerWriter => {
       sendExit: (exitCode) => {
         enqueueFrame(FRAME_KIND.EXIT, String(exitCode), true);
       },
+      sendBypass: (reason) => {
+        enqueueFrame(FRAME_KIND.BYPASS, reason, true);
+      },
       isClosed: () => closed || socket.destroyed,
     },
     isClosed: () => closed || socket.destroyed,
@@ -182,9 +186,10 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
   | UnsafeRuntimeDirectoryError
   | ServiceLockError
   | SocketServerListenError,
-  BuildQueue.BuildQueue | Scope.Scope
+  BuildQueue.BuildQueue | BuildIsolation.BuildIsolation | Scope.Scope
 > {
   const queue = yield* BuildQueue.BuildQueue;
+  const isolation = yield* BuildIsolation.BuildIsolation;
   const requestTimeoutMs = options?.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
   yield* acquireServiceLock({
@@ -192,6 +197,9 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
     socketDir: paths.socketDir,
     lockPath: paths.lockPath,
   });
+
+  // Safe to stop leftover build scopes now that this instance holds the exclusive service lock.
+  yield* isolation.cleanupLeftovers;
 
   // Safe to remove stale socket path because we hold the exclusive service lock.
   yield* Effect.sync(() => {
@@ -310,6 +318,7 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
             decodeRunRequest(rawText).pipe(
               Effect.flatMap((request) => queue.submit(request, writer.caller)),
               Effect.flatMap((outcome) => {
+                if (outcome._tag === "bypassed") return Effect.void;
                 submittedBuildId = outcome.buildId;
                 return writer.isClosed()
                   ? queue.detachCaller(outcome.buildId, writer.caller)
@@ -385,12 +394,11 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
           pendingRequestSockets.clear();
         });
 
-        // Interrupt and drain in-flight request handlers before stopping builds.
+        // Stop running builds and release waiting callers before clearing handlers so nothing starts on the way out.
+        yield* queue.shutdown;
         yield* FiberSet.clear(handlerFibers);
 
-        yield* queue.stopAll("stopped: the build service is closing.");
-
-        // End any remaining non-build sockets so callers with exit 130 can flush and close cleanly.
+        // End any remaining non-build sockets so callers with exit/bypass frames can flush and close cleanly.
         yield* Effect.sync(() => {
           for (const socket of activeSockets) {
             const writer = callerWriters.get(socket);
