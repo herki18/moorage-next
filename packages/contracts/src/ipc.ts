@@ -1475,6 +1475,10 @@ export interface ConfirmDialogOptions {
   readonly variant?: ConfirmDialogVariant;
   /** Which button takes focus on open. Defaults to Cancel; destructive confirms always keep Cancel. */
   readonly initialFocus?: "confirm" | "cancel";
+  /** Button text for a choice that is not a plain confirm, such as "Delete worktree". */
+  readonly confirmLabel?: string;
+  /** Closing the dialog still answers false, so this must name the safe choice. */
+  readonly cancelLabel?: string;
 }
 
 export interface LocalApi {
