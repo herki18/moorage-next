@@ -1,6 +1,7 @@
 import { moorageArtifactsPaletteItems, moorageWorkPaletteItem } from "../moorage/panel/palette";
 import { startInProject, startsInProject } from "../moorage/products/firstStart";
 import { inScope, useProjectScope } from "../moorage/products/scope";
+import { withMembersInScope } from "../moorage/products/sidebarScope";
 import { threadWorkCount } from "../moorage/panel/threadWorkCount";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -778,14 +779,28 @@ function OpenCommandPaletteDialog(props: {
     preferredProjectRef: contextualProjectRef,
   });
   const moorageScope = useProjectScope();
-  const pickerProjects = projectPickerEntries.map(({ group, targetProject }) => ({
-    ...targetProject,
-    displayName: group.displayName,
-  }));
+  // A new thread under a Project picks only from its checkouts, never a forgotten one.
+  const newThreadPickerEntries =
+    moorageScope === null
+      ? projectPickerEntries
+      : buildSidebarProjectPickerEntries({
+          groups: pickableProjectGroups(projectGroups).map((group) =>
+            withMembersInScope(moorageScope, group),
+          ),
+          preferredProjectRef: contextualProjectRef,
+        });
+  const pickerProjectsOf = (entries: typeof projectPickerEntries) =>
+    entries.map(({ group, targetProject }) => ({
+      ...targetProject,
+      displayName: group.displayName,
+    }));
+  const pickerProjects = pickerProjectsOf(projectPickerEntries);
+  const newThreadProjects = pickerProjectsOf(newThreadPickerEntries);
+  const wholeGroupByKey = new Map(projectGroups.map((group) => [group.projectKey, group]));
   const projectGroupByTargetKey = new Map(
-    projectPickerEntries.map(({ group, targetProject }) => [
+    [...newThreadPickerEntries, ...projectPickerEntries].map(({ group, targetProject }) => [
       `${targetProject.environmentId}:${targetProject.id}`,
-      group,
+      wholeGroupByKey.get(group.projectKey) ?? group,
     ]),
   );
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
@@ -1108,9 +1123,9 @@ function OpenCommandPaletteDialog(props: {
       const currentEntry =
         currentProjectId === null
           ? undefined
-          : projectPickerEntries.find((entry) => entry.isPreferred);
+          : newThreadPickerEntries.find((entry) => entry.isPreferred);
       const checkoutItems = buildNewThreadInProjectItems({
-        projects: pickerProjects.filter(
+        projects: newThreadProjects.filter(
           (project) =>
             !isScratch(project) &&
             inScope(moorageScope, { environmentId: project.environmentId, projectId: project.id }),
@@ -1126,6 +1141,7 @@ function OpenCommandPaletteDialog(props: {
           const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
           const contextualProjectIsEligible =
             contextualProjectRef !== null &&
+            inScope(moorageScope, contextualProjectRef) &&
             group?.memberProjects.some(
               (member) =>
                 member.environmentId === contextualProjectRef.environmentId &&

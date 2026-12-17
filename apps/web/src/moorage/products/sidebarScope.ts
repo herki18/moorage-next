@@ -25,6 +25,24 @@ export function groupsInScope(
 }
 
 /**
+ * The group with only the checkouts in scope, so a new thread never starts in another Project's
+ * folder or a forgotten one. Only for starting threads: pinning and settings act on the whole group.
+ */
+export function withMembersInScope(
+  scope: ProjectScope | null,
+  group: SidebarProjectSnapshot,
+): SidebarProjectSnapshot {
+  if (scope === null) return group;
+  return {
+    ...group,
+    memberProjects: group.memberProjects.filter((member) =>
+      inScope(scope, { environmentId: member.environmentId, projectId: member.id }),
+    ),
+    memberProjectRefs: group.memberProjectRefs.filter((ref) => inScope(scope, ref)),
+  };
+}
+
+/**
  * T3 Code's thread filter narrowed to the breadcrumb's Project: its own choice counts within the
  * Project, and one that names only other projects is left alone until the scope is All again.
  */

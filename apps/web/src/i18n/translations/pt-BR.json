@@ -23875,6 +23875,16 @@
       }
     ]
   ],
+  "b1780cbd16cb95d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Assim como sua conversa arquivada ou mais antiga.",
+        "other": ["Assim como suas ", ["count"], " conversas arquivadas ou mais antigas."]
+      }
+    ]
+  ],
   "f08bb0df3c33db37": "A cópia não foi removida",
   "a82ef5445c127b56": "Sem padrão aqui. Escolha a cópia em que as novas conversas começam.",
   "973e279a41de3c8e": "Ainda não há código aqui",

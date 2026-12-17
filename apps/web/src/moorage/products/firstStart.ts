@@ -28,7 +28,7 @@ import { environmentServerConfigsAtom } from "~/state/server";
 import { readEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import type { ProjectEntry } from "./data";
-import { checkoutOn, type ProjectScope } from "./scope";
+import { checkoutOn, isForgotten, type ProjectScope } from "./scope";
 import { claimDefaultCheckout } from "./store";
 
 /** The Projects the open "Start work on" dialog offers, from whichever page or shortcut asked. */
@@ -99,7 +99,10 @@ function staleDefault(project: ProjectEntry, environmentId: EnvironmentId): Proj
   return kept.projectId;
 }
 
-/** Makes the checkout the computer's default for the Project, replacing one that is gone. */
+/**
+ * Makes the checkout the computer's default for the Project, replacing one that is gone. `made`
+ * is a checkout just made there (a clone or Use it), which also ends the person's choice of none.
+ */
 export function claimDefault(
   project: ProjectEntry,
   checkout: {
@@ -107,9 +110,10 @@ export function claimDefault(
     readonly projectId: ProjectId;
     readonly workspaceRoot: string;
   },
+  made?: true,
 ) {
   const replaces = staleDefault(project, checkout.environmentId);
-  return claimDefaultCheckout(project.slug, checkout, replaces);
+  return claimDefaultCheckout(project.slug, checkout, { replaces, ...(made ? { made } : {}) });
 }
 
 /**
@@ -194,7 +198,11 @@ async function startClone(
   if (started._tag === "Failure") return null;
   const { cwd } = started.value;
   const ref = scopeProjectRef(environmentId, started.value.projectId);
-  await claimDefault(project, { environmentId, projectId: ref.projectId, workspaceRoot: cwd });
+  await claimDefault(
+    project,
+    { environmentId, projectId: ref.projectId, workspaceRoot: cwd },
+    true,
+  );
   return ref;
 }
 
@@ -241,15 +249,17 @@ export function startThreadIn(
   const openIn = (ref: ScopedProjectRef) => void open(ref, { envMode: envModeOf(ref) });
   // A checkout still cloning has no repository yet, so it is found by the default kept for it.
   const kept = project.defaultCheckouts?.find((entry) => entry.environmentId === environmentId);
-  if (kept && staleDefault(project, environmentId) === undefined)
+  if (
+    kept &&
+    staleDefault(project, environmentId) === undefined &&
+    !isForgotten([project], { environmentId, id: kept.projectId })
+  )
     return openIn(scopeProjectRef(environmentId, kept.projectId));
   const checkout = checkoutOn(environmentId, checkouts, [project]);
   if (checkout) {
-    // A computer whose person forgot a checkout there keeps no default until they choose one.
-    const chosenNone = project.forgottenCheckouts?.some(
-      (entry) => entry.environmentId === environmentId,
-    );
-    if (chosenNone) return openIn(scopeProjectRef(environmentId, checkout.id));
+    // The person chose no default here: the thread starts in a checkout without making it one.
+    if (project.noDefaultOn?.includes(environmentId))
+      return openIn(scopeProjectRef(environmentId, checkout.id));
     // A checkout found or kept by another client gets the Project's setup, as a clone does.
     void claimDefault(project, {
       environmentId,

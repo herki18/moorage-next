@@ -23974,6 +23974,16 @@
       }
     ]
   ],
+  "b1780cbd16cb95d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Son fil archivé ou plus ancien aussi.",
+        "other": ["Ses ", ["count"], " fils archivés ou plus anciens aussi."]
+      }
+    ]
+  ],
   "f08bb0df3c33db37": "La copie n'a pas été retirée",
   "a82ef5445c127b56": "Pas de copie par défaut ici. Choisissez celle où démarrent les nouveaux fils.",
   "973e279a41de3c8e": "Pas encore de code ici",

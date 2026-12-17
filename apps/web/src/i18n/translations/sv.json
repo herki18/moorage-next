@@ -23707,6 +23707,16 @@
       }
     ]
   ],
+  "b1780cbd16cb95d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Det gör även dess arkiverade eller äldre tråd.",
+        "other": ["Det gör även dess ", ["count"], " arkiverade eller äldre trådar."]
+      }
+    ]
+  ],
   "f08bb0df3c33db37": "Utcheckningen togs inte bort",
   "a82ef5445c127b56": "Ingen standard här. Välj utcheckningen som nya trådar startar i.",
   "973e279a41de3c8e": "Ingen kod här än",
