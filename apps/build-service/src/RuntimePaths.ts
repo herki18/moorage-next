@@ -14,6 +14,8 @@ export interface RuntimePaths {
   readonly lockPath: string;
   readonly historyPath: string;
   readonly estimatesPath: string;
+  readonly queueStatePath: string;
+  readonly controlKeyPath: string;
   readonly logsDir: string;
 }
 
@@ -94,6 +96,8 @@ export const resolveRuntimePaths = Effect.fn("RuntimePaths.resolve")(function* (
     lockPath: path.join(stateDir, "service.lock.sqlite"),
     historyPath: path.join(stateDir, "history.jsonl"),
     estimatesPath: path.join(stateDir, "estimates.json"),
+    queueStatePath: path.join(stateDir, "queue-state.json"),
+    controlKeyPath: path.join(stateDir, "control.key"),
     logsDir: path.join(stateDir, "logs"),
   } satisfies RuntimePaths;
 });

@@ -8,12 +8,14 @@ const FRAME_HEADER_BYTES = 5;
 export const FRAME_KIND = {
   RUN_REQUEST: 0x52, // 'R'
   SNAPSHOT_REQUEST: 0x53, // 'S'
+  CONTROL_REQUEST: 0x43, // 'C'
   ACK: 0x61, // 'a'
   STDOUT: 0x6f, // 'o'
   STDERR: 0x65, // 'e'
   EXIT: 0x78, // 'x'
   BYPASS: 0x62, // 'b'
   SNAPSHOT: 0x73, // 's'
+  CONTROL_REPLY: 0x63, // 'c'
   ERROR: 0x45, // 'E'
 } as const;
 
@@ -25,8 +27,25 @@ export type BuildTool = typeof BuildToolSchema.Type;
 const BuildStateSchema = Schema.Literals(["waiting", "building", "passed", "failed", "stopped"]);
 export type BuildState = typeof BuildStateSchema.Type;
 
-const QueueModeSchema = Schema.Literals(["active", "bypass"]);
+export const QueueModeSchema = Schema.Literals(["running", "paused", "draining", "off"]);
 export type QueueMode = typeof QueueModeSchema.Type;
+
+export const MAX_QUEUE_REASON_CHARS = 300;
+
+export const normalizeQueueReason = (raw: string | undefined): string | undefined => {
+  if (raw === undefined) return undefined;
+  const singleLine = raw.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
+  if (singleLine.length === 0) return undefined;
+  const bounded = singleLine.slice(0, MAX_QUEUE_REASON_CHARS).trim();
+  return bounded.length > 0 ? bounded : undefined;
+};
+
+const QueueControlRequestSchema = Schema.Struct({
+  key: Schema.optionalKey(Schema.String),
+  mode: QueueModeSchema,
+  reason: Schema.optionalKey(Schema.String),
+});
+export type QueueControlRequest = typeof QueueControlRequestSchema.Type;
 
 const BuildRunRequestSchema = Schema.Struct({
   tool: BuildToolSchema,
@@ -78,6 +97,9 @@ export type BuildHistoryEntry = typeof BuildHistoryEntrySchema.Type;
 const BuildServiceSnapshotSchema = Schema.Struct({
   version: Schema.Literal(1),
   mode: QueueModeSchema,
+  reason: Schema.optionalKey(Schema.String),
+  changedAt: Schema.optionalKey(Schema.Number),
+  drainRemaining: Schema.Int,
   maxConcurrent: Schema.Int,
   freeForBuildsBytes: Schema.optionalKey(Schema.Int),
   builds: Schema.Array(BuildRecordSchema),
@@ -87,6 +109,7 @@ export type BuildServiceSnapshot = typeof BuildServiceSnapshotSchema.Type;
 export const BuildRunRequestJson = Schema.fromJsonString(BuildRunRequestSchema);
 export const BuildHistoryEntryJson = Schema.fromJsonString(BuildHistoryEntrySchema);
 export const BuildServiceSnapshotJson = Schema.fromJsonString(BuildServiceSnapshotSchema);
+export const QueueControlRequestJson = Schema.fromJsonString(QueueControlRequestSchema);
 
 export class FrameDecodeError extends Schema.TaggedError<FrameDecodeError>()("FrameDecodeError", {
   reason: Schema.Literals(["unknown-kind", "oversized", "truncated"]),

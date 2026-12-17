@@ -6,6 +6,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -28,6 +29,7 @@ import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
 import {
+  normalizeQueueReason,
   splitOutputChunks,
   type BuildHistoryEntry,
   type BuildRecord,
@@ -37,6 +39,7 @@ import {
   type BuildTool,
   type QueueMode,
 } from "./Protocol.ts";
+import * as QueueStateStore from "./QueueStateStore.ts";
 import * as SystemMemory from "./SystemMemory.ts";
 
 export const DEFAULT_MAX_CONCURRENT = 2;
@@ -114,6 +117,16 @@ interface ActiveBuild {
   hangFiber: Fiber.Fiber<void, never> | undefined;
   memoryFiber: Fiber.Fiber<void, never> | undefined;
   readonly callers: Set<BuildCaller>;
+  readonly heldNotifiedCallers: Set<BuildCaller>;
+}
+
+export class BuildQueueClosingError extends Schema.TaggedError<BuildQueueClosingError>()(
+  "BuildQueueClosingError",
+  {},
+) {
+  override get message(): string {
+    return "Build service is closing.";
+  }
 }
 
 export class BuildQueue extends Context.Service<
@@ -124,10 +137,22 @@ export class BuildQueue extends Context.Service<
       caller: BuildCaller,
     ) => Effect.Effect<SubmitOutcome, BuildLogStore.BuildLogOpenError>;
     readonly detachCaller: (buildId: number, caller: BuildCaller) => Effect.Effect<void>;
+    readonly setMode: (input: {
+      readonly mode: QueueMode;
+      readonly reason?: string | undefined;
+    }) => Effect.Effect<BuildServiceSnapshot, BuildQueueClosingError>;
     readonly shutdown: Effect.Effect<void>;
     readonly snapshot: Effect.Effect<BuildServiceSnapshot>;
   }
 >()("@t3tools/build-service/BuildQueue") {}
+
+const formatHeldNotice = (reason: string | undefined): string =>
+  reason !== undefined
+    ? `builds are held: ${reason}. Wait here, or come back later and run the same command again.`
+    : "builds are held for now. Wait here, or try again later.";
+
+const formatHeldWhy = (reason: string | undefined): string =>
+  reason !== undefined ? `builds are held: ${reason}` : "builds are held for now";
 
 const formatMemoryGb = (bytes: number): string =>
   `${(Math.max(0, bytes) / BuildEstimateStore.BYTES_PER_GIB).toFixed(1)} GB`;
@@ -220,6 +245,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
       const logStore = yield* BuildLogStore.BuildLogStore;
       const historyStore = yield* BuildHistoryStore.BuildHistoryStore;
       const estimateStore = yield* BuildEstimateStore.BuildEstimateStore;
+      const queueStateStore = yield* QueueStateStore.QueueStateStore;
       const systemMemory = yield* SystemMemory.SystemMemory;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const fs = yield* FileSystem.FileSystem;
@@ -246,7 +272,24 @@ export const layer = (config: BuildQueueConfig = {}) =>
         1,
         config.memorySampleIntervalMs ?? DEFAULT_MEMORY_SAMPLE_INTERVAL_MS,
       );
-      const mode: QueueMode = "active";
+      const loadedQueueState = yield* queueStateStore.load.pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Failed to load build queue state; starting in running mode.", {
+            errorTag: error._tag,
+          }).pipe(
+            Effect.as({
+              mode: "running" as QueueMode,
+              reason: undefined,
+              changedAt: undefined,
+            }),
+          ),
+        ),
+      );
+      let mode: QueueMode = loadedQueueState.mode === "draining" ? "paused" : loadedQueueState.mode;
+      let modeReason: string | undefined =
+        mode === "paused" ? normalizeQueueReason(loadedQueueState.reason) : undefined;
+      let modeChangedAt: number | undefined = loadedQueueState.changedAt;
+      const drainBuildIds = new Set<number>();
       const maxInMemoryHistory = Math.max(
         1,
         config.maxInMemoryHistory ?? BuildHistoryStore.DEFAULT_MAX_IN_MEMORY_HISTORY,
@@ -310,6 +353,69 @@ export const layer = (config: BuildQueueConfig = {}) =>
         build.log.write(bytes);
         caller.sendOutput("e", bytes);
       };
+
+      const isBuildHeld = (build: ActiveBuild): boolean =>
+        mode === "paused" || (mode === "draining" && !drainBuildIds.has(build.id));
+
+      const notifyHeldCallers = (build: ActiveBuild) => {
+        const unnotified: Array<BuildCaller> = [];
+        for (const caller of build.callers) {
+          if (!caller.isClosed() && !build.heldNotifiedCallers.has(caller)) {
+            unnotified.push(caller);
+          }
+        }
+        if (unnotified.length === 0) return;
+        const bytes = Buffer.from(`[builds] ${formatHeldNotice(modeReason)}\n`, "utf8");
+        build.log.write(bytes);
+        for (const caller of unnotified) {
+          build.heldNotifiedCallers.add(caller);
+          caller.sendOutput("e", bytes);
+        }
+      };
+
+      const persistQueueStateLocked = Effect.fnUntraced(function* () {
+        yield* queueStateStore
+          .save({
+            mode,
+            reason: modeReason,
+            changedAt: modeChangedAt,
+          })
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Failed to persist build queue state.", {
+                errorTag: error._tag,
+              }),
+            ),
+          );
+      });
+
+      const buildSnapshotLocked = Effect.fnUntraced(
+        function* (): Effect.fn.Return<BuildServiceSnapshot> {
+          const running = activeBuilds.filter((b) => b.state === "building");
+          for (const build of running) {
+            yield* updateBuildMemory(build);
+          }
+          const availableBytes = yield* systemMemory.availableBytes;
+          const freeForBuilds = computeFreeForBuilds(availableBytes, running);
+          const drainRemaining =
+            mode === "draining"
+              ? activeBuilds.filter((b) => b.endedAt === undefined && drainBuildIds.has(b.id))
+                  .length
+              : 0;
+          return {
+            version: 1,
+            mode,
+            ...(modeReason !== undefined ? { reason: modeReason } : {}),
+            ...(modeChangedAt !== undefined ? { changedAt: modeChangedAt } : {}),
+            drainRemaining,
+            maxConcurrent,
+            ...(freeForBuilds !== undefined
+              ? { freeForBuildsBytes: Math.max(0, Math.round(freeForBuilds)) }
+              : {}),
+            builds: [...completedRecords, ...activeBuilds.map(toBuildRecord)],
+          } satisfies BuildServiceSnapshot;
+        },
+      );
 
       // Helpers shared under BuildQueue operations' spans.
       const cancelAloneTimer = Effect.fnUntraced(function* (build: ActiveBuild) {
@@ -499,6 +605,13 @@ export const layer = (config: BuildQueueConfig = {}) =>
         removeActiveBuild(build);
         recordCompleted(build);
 
+        drainBuildIds.delete(build.id);
+        if (!closing && mode === "draining" && drainBuildIds.size === 0) {
+          mode = "paused";
+          modeChangedAt = endedAt;
+          yield* persistQueueStateLocked();
+        }
+
         if (!closing && options?.readmit !== false) {
           yield* admitLocked();
         }
@@ -507,6 +620,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
           caller.sendExit(exitCode);
         }
         build.callers.clear();
+        build.heldNotifiedCallers.clear();
       });
 
       const startBuildLocked = Effect.fn("BuildQueue.startBuild")(function* (
@@ -609,14 +723,37 @@ export const layer = (config: BuildQueueConfig = {}) =>
       const admitLocked = Effect.fn("BuildQueue.admit")(function* (
         callerToken?: symbol,
       ): Effect.fn.Return<void> {
-        if (closing) {
+        if (closing || mode === "off") {
           yield* syncMemoryTimerLocked(false, callerToken);
           return;
         }
         const waiting = activeBuilds.filter((b) => b.state === "waiting");
-        const hasActiveWaiter = waiting.some((b) => [...b.callers].some((c) => !c.isClosed()));
+        const heldWaiting: Array<ActiveBuild> = [];
+        const eligibleWaiting: Array<ActiveBuild> = [];
+        for (const build of waiting) {
+          if (isBuildHeld(build)) {
+            heldWaiting.push(build);
+          } else {
+            eligibleWaiting.push(build);
+          }
+        }
+
+        for (const build of heldWaiting) {
+          if (![...build.callers].some((c) => !c.isClosed())) {
+            build.why = ALONE_WAITING_REASON;
+            build.whyKind = "alone";
+            continue;
+          }
+          build.why = formatHeldWhy(modeReason);
+          build.whyKind = "held";
+          notifyHeldCallers(build);
+        }
+
+        const hasActiveWaiter = eligibleWaiting.some((b) =>
+          [...b.callers].some((c) => !c.isClosed()),
+        );
         if (!hasActiveWaiter) {
-          for (const build of waiting) {
+          for (const build of eligibleWaiting) {
             build.why = ALONE_WAITING_REASON;
             build.whyKind = "alone";
           }
@@ -634,7 +771,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         let blockedByMemory = false;
         let anyWaitingForMemory = false;
 
-        for (const build of waiting) {
+        for (const build of eligibleWaiting) {
           if (build.state !== "waiting") continue;
           build.estimateBytes = getEstimateBytes(build.estimateKey);
 
@@ -709,6 +846,30 @@ export const layer = (config: BuildQueueConfig = {}) =>
             caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
             return { _tag: "bypassed" } satisfies SubmitOutcome;
           }
+          if (
+            mode === "off" &&
+            !activeBuilds.some((b) => b.endedAt === undefined && b.state === "building")
+          ) {
+            const bypassed = yield* gate.withPermit(
+              Effect.sync(() => {
+                if (closing) {
+                  caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
+                  return true;
+                }
+                if (
+                  mode === "off" &&
+                  !activeBuilds.some((b) => b.endedAt === undefined && b.state === "building")
+                ) {
+                  caller.sendBypass("");
+                  return true;
+                }
+                return false;
+              }).pipe(Effect.uninterruptible),
+            );
+            if (bypassed) {
+              return { _tag: "bypassed" } satisfies SubmitOutcome;
+            }
+          }
           const canonicalCwd = yield* canonicalizePath(fs, path, request.cwd);
           const projectRoot = yield* findProjectRoot({
             fs,
@@ -756,15 +917,19 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 caller.sendAck(existing.id);
                 if (existing.state === "waiting") {
                   existing.callers.add(caller);
-                  const reason =
-                    existing.why.length > 0 && existing.why !== ALONE_WAITING_REASON
-                      ? `; waiting: ${existing.why}`
-                      : "";
-                  emitCallerNotice(
-                    existing,
-                    caller,
-                    `back in the queue at your old place${reason}.`,
-                  );
+                  if (isBuildHeld(existing)) {
+                    emitCallerNotice(existing, caller, "back in the queue at your old place.");
+                  } else {
+                    const reason =
+                      existing.why.length > 0 && existing.why !== ALONE_WAITING_REASON
+                        ? `; waiting: ${existing.why}`
+                        : "";
+                    emitCallerNotice(
+                      existing,
+                      caller,
+                      `back in the queue at your old place${reason}.`,
+                    );
+                  }
                   yield* admitLocked();
                 } else {
                   // Replay buffered output and attach synchronously so no chunk is missed or duplicated at the seam.
@@ -784,6 +949,11 @@ export const layer = (config: BuildQueueConfig = {}) =>
                   existing.callers.add(caller);
                 }
                 return { _tag: "joined", buildId: existing.id } satisfies SubmitOutcome;
+              }
+
+              if (mode === "off") {
+                caller.sendBypass("");
+                return { _tag: "bypassed" } satisfies SubmitOutcome;
               }
 
               const id = nextId;
@@ -822,6 +992,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 hangFiber: undefined,
                 memoryFiber: undefined,
                 callers: new Set([caller]),
+                heldNotifiedCallers: new Set(),
               };
 
               activeBuilds.push(build);
@@ -841,6 +1012,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
             const build = activeBuilds.find((b) => b.id === buildId);
             if (build === undefined) return;
             if (!build.callers.delete(caller)) return;
+            build.heldNotifiedCallers.delete(caller);
             if (build.endedAt !== undefined || build.callers.size > 0) return;
             // Only queued builds expire when abandoned; running builds finish so callers can rejoin.
             if (build.state !== "waiting") return;
@@ -869,6 +1041,90 @@ export const layer = (config: BuildQueueConfig = {}) =>
           }).pipe(Effect.uninterruptible),
         );
       });
+
+      const setMode: BuildQueue["Service"]["setMode"] = Effect.fn("BuildQueue.setMode")(
+        function* (input) {
+          return yield* gate.withPermit(
+            Effect.gen(function* () {
+              if (closing) {
+                return yield* new BuildQueueClosingError({});
+              }
+              const now = yield* Clock.currentTimeMillis;
+              const nextReason =
+                input.mode === "paused" || input.mode === "draining"
+                  ? normalizeQueueReason(input.reason)
+                  : undefined;
+
+              if (input.mode === "off") {
+                mode = "off";
+                modeReason = undefined;
+                modeChangedAt = now;
+                drainBuildIds.clear();
+                yield* syncMemoryTimerLocked(false);
+                const waitingBuilds = activeBuilds.filter(
+                  (b) => b.state === "waiting" && b.endedAt === undefined,
+                );
+                for (const build of waitingBuilds) {
+                  for (const caller of build.callers) {
+                    caller.sendBypass("");
+                  }
+                  build.callers.clear();
+                  yield* finishBuildLocked(build, 75, "stopped", { readmit: false });
+                }
+                yield* persistQueueStateLocked();
+                return yield* buildSnapshotLocked();
+              }
+
+              if (input.mode === "running") {
+                mode = "running";
+                modeReason = undefined;
+                modeChangedAt = now;
+                drainBuildIds.clear();
+                for (const build of activeBuilds) {
+                  if (build.state === "waiting") {
+                    build.heldNotifiedCallers.clear();
+                  }
+                }
+                yield* persistQueueStateLocked();
+                yield* admitLocked();
+                return yield* buildSnapshotLocked();
+              }
+
+              if (input.mode === "paused") {
+                mode = "paused";
+                modeReason = nextReason;
+                modeChangedAt = now;
+                drainBuildIds.clear();
+                yield* persistQueueStateLocked();
+                yield* admitLocked();
+                return yield* buildSnapshotLocked();
+              }
+
+              if (mode !== "draining") {
+                drainBuildIds.clear();
+                for (const build of activeBuilds) {
+                  if (
+                    build.endedAt === undefined &&
+                    (build.state === "building" || build.state === "waiting")
+                  ) {
+                    drainBuildIds.add(build.id);
+                    if (build.state === "waiting") {
+                      build.heldNotifiedCallers.clear();
+                    }
+                  }
+                }
+              }
+
+              modeReason = nextReason;
+              modeChangedAt = now;
+              mode = drainBuildIds.size === 0 ? "paused" : "draining";
+              yield* persistQueueStateLocked();
+              yield* admitLocked();
+              return yield* buildSnapshotLocked();
+            }).pipe(Effect.uninterruptible),
+          );
+        },
+      );
 
       const shutdown: BuildQueue["Service"]["shutdown"] = gate
         .withPermit(
@@ -899,30 +1155,13 @@ export const layer = (config: BuildQueueConfig = {}) =>
         .pipe(Effect.withSpan("BuildQueue.shutdown"));
 
       const snapshot = gate
-        .withPermit(
-          Effect.gen(function* () {
-            const running = activeBuilds.filter((b) => b.state === "building");
-            for (const build of running) {
-              yield* updateBuildMemory(build);
-            }
-            const availableBytes = yield* systemMemory.availableBytes;
-            const freeForBuilds = computeFreeForBuilds(availableBytes, running);
-            return {
-              version: 1,
-              mode,
-              maxConcurrent,
-              ...(freeForBuilds !== undefined
-                ? { freeForBuildsBytes: Math.max(0, Math.round(freeForBuilds)) }
-                : {}),
-              builds: [...completedRecords, ...activeBuilds.map(toBuildRecord)],
-            } satisfies BuildServiceSnapshot;
-          }),
-        )
+        .withPermit(buildSnapshotLocked())
         .pipe(Effect.withSpan("BuildQueue.snapshot"));
 
       return BuildQueue.of({
         submit,
         detachCaller,
+        setMode,
         shutdown,
         snapshot,
       });

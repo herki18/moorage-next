@@ -15,8 +15,15 @@ import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
 import * as BuildQueue from "./BuildQueue.ts";
+import { readControlKey } from "./ControlKey.ts";
+import type { BuildServiceSnapshot, QueueMode } from "./Protocol.ts";
+import * as QueueStateStore from "./QueueStateStore.ts";
 import { resolveRuntimePaths } from "./RuntimePaths.ts";
-import { startSocketServer } from "./SocketServer.ts";
+import {
+  readBuildServiceSnapshot,
+  sendBuildServiceControl,
+  startSocketServer,
+} from "./SocketServer.ts";
 import * as SystemMemory from "./SystemMemory.ts";
 
 const PositiveIntSchema = Schema.FiniteFromString.check(
@@ -129,6 +136,7 @@ const runBuildService = Effect.fn("buildService.run")(function* (options: BuildS
     Layer.provide(BuildLogStore.layerFile({ logsDir: paths.logsDir, maxLogBytes })),
     Layer.provide(BuildHistoryStore.layerFile({ historyPath: paths.historyPath })),
     Layer.provide(BuildEstimateStore.layerFile({ estimatesPath: paths.estimatesPath })),
+    Layer.provide(QueueStateStore.layerFile({ statePath: paths.queueStatePath })),
     Layer.provide(SystemMemory.layerProc),
   );
 
@@ -141,17 +149,157 @@ const runBuildService = Effect.fn("buildService.run")(function* (options: BuildS
   ).pipe(Effect.provide(serviceLayer));
 });
 
+interface QueueLocationOptions {
+  readonly stateDir: Option.Option<string>;
+  readonly socket: Option.Option<string>;
+}
+
+const formatQueueStatus = (snapshot: BuildServiceSnapshot): string => {
+  let running = 0;
+  let waiting = 0;
+  for (const build of snapshot.builds) {
+    if (build.state === "building") running += 1;
+    else if (build.state === "waiting") waiting += 1;
+  }
+  const lines = [
+    `mode: ${snapshot.mode}`,
+    ...(snapshot.reason !== undefined ? [`reason: ${snapshot.reason}`] : []),
+    `drainRemaining: ${snapshot.drainRemaining}`,
+    `running: ${running}`,
+    `waiting: ${waiting}`,
+  ];
+  return lines.join("\n");
+};
+
+const refuseIfAgentThread = Effect.fn("buildService.refuseIfAgentThread")(function* () {
+  const threadId = yield* Config.option(Config.String("T3CODE_THREAD_ID")).pipe(
+    Effect.orElseSucceed(() => Option.none<string>()),
+  );
+  if (Option.isSome(threadId) && threadId.value.trim().length > 0) {
+    yield* Console.error("Refusing to change the build queue from inside an agent thread.");
+    process.exitCode = 2;
+    return true;
+  }
+  return false;
+});
+
+const runQueueStatus = Effect.fn("buildService.queueStatus")(function* (
+  options: QueueLocationOptions,
+) {
+  const paths = yield* resolveRuntimePaths({
+    stateDir: Option.getOrUndefined(options.stateDir),
+    socketPath: Option.getOrUndefined(options.socket),
+  });
+  yield* readBuildServiceSnapshot(paths.socketPath).pipe(
+    Effect.flatMap((snapshot) => Console.log(formatQueueStatus(snapshot))),
+    Effect.catch((error) =>
+      Console.error(error.message).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            process.exitCode = 1;
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+const runQueueControl = Effect.fn("buildService.queueControl")(function* (
+  options: QueueLocationOptions,
+  mode: QueueMode,
+  reason?: Option.Option<string>,
+) {
+  if (yield* refuseIfAgentThread()) return;
+  const paths = yield* resolveRuntimePaths({
+    stateDir: Option.getOrUndefined(options.stateDir),
+    socketPath: Option.getOrUndefined(options.socket),
+  });
+  yield* readControlKey(paths.controlKeyPath).pipe(
+    Effect.flatMap((key) =>
+      sendBuildServiceControl({
+        socketPath: paths.socketPath,
+        key,
+        mode,
+        reason: reason !== undefined ? Option.getOrUndefined(reason) : undefined,
+      }),
+    ),
+    Effect.flatMap((snapshot) => Console.log(formatQueueStatus(snapshot))),
+    Effect.catch((error) =>
+      Console.error(error.message).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            process.exitCode = 1;
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+const locationFlags = {
+  stateDir: Flag.String("state-dir").pipe(
+    Flag.withDescription("Directory for build history, logs, and ownership lock."),
+    Flag.optional,
+  ),
+  socket: Flag.String("socket").pipe(
+    Flag.withDescription("Unix domain socket path for build requests and snapshot reads."),
+    Flag.optional,
+  ),
+};
+
+const reasonFlag = Flag.String("reason").pipe(
+  Flag.withDescription("Optional reason shown to waiting callers."),
+  Flag.optional,
+);
+
+const queueStatusCommand = Command.make("status", locationFlags, (options) =>
+  runQueueStatus(options),
+).pipe(Command.withDescription("Show build queue mode, reason, drain progress, and build counts."));
+
+const queueOnCommand = Command.make("on", locationFlags, (options) =>
+  runQueueControl(options, "running"),
+).pipe(Command.withDescription("Turn the build queue on."));
+
+const queueOffCommand = Command.make("off", locationFlags, (options) =>
+  runQueueControl(options, "off"),
+).pipe(Command.withDescription("Turn the build queue off so builds run directly."));
+
+const queuePauseCommand = Command.make(
+  "pause",
+  { ...locationFlags, reason: reasonFlag },
+  (options) => runQueueControl(options, "paused", options.reason),
+).pipe(Command.withDescription("Pause starting new builds while running builds finish."));
+
+const queueDrainCommand = Command.make(
+  "drain",
+  { ...locationFlags, reason: reasonFlag },
+  (options) => runQueueControl(options, "draining", options.reason),
+).pipe(
+  Command.withDescription(
+    "Let running and waiting builds finish, hold new builds, then stay paused.",
+  ),
+);
+
+const queueResumeCommand = Command.make("resume", locationFlags, (options) =>
+  runQueueControl(options, "running"),
+).pipe(Command.withDescription("Resume a paused or draining build queue."));
+
+const queueCommand = Command.make("queue").pipe(
+  Command.withDescription("Inspect or change the build queue mode."),
+  Command.withSubcommands([
+    queueStatusCommand,
+    queueOnCommand,
+    queueOffCommand,
+    queuePauseCommand,
+    queueDrainCommand,
+    queueResumeCommand,
+  ]),
+);
+
 const command = Command.make(
   "t3-build-service",
   {
-    stateDir: Flag.String("state-dir").pipe(
-      Flag.withDescription("Directory for build history, logs, and ownership lock."),
-      Flag.optional,
-    ),
-    socket: Flag.String("socket").pipe(
-      Flag.withDescription("Unix domain socket path for build requests and snapshot reads."),
-      Flag.optional,
-    ),
+    ...locationFlags,
     maxConcurrent: Flag.String("max-concurrent").pipe(
       Flag.withSchema(PositiveIntSchema),
       Flag.withDescription("Maximum number of builds running concurrently (default: 2)."),
@@ -184,7 +332,10 @@ const command = Command.make(
     ),
   },
   (options) => runBuildService(options),
-).pipe(Command.withDescription("Queue and coordinate heavy cargo and dotnet builds."));
+).pipe(
+  Command.withDescription("Queue and coordinate heavy cargo and dotnet builds."),
+  Command.withSubcommands([queueCommand]),
+);
 
 if (import.meta.main) {
   Command.run(command, { version: "0.0.0" }).pipe(

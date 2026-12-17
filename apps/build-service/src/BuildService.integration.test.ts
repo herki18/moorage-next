@@ -8,16 +8,24 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import type * as Path from "effect/Path";
 
 import * as BuildEstimateStore from "./BuildEstimateStore.ts";
 import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
 import * as BuildQueue from "./BuildQueue.ts";
+import { readControlKey } from "./ControlKey.ts";
 import { FRAME_KIND, MAX_REQUEST_FRAME_BYTES, encodeFrame } from "./Protocol.ts";
+import * as QueueStateStore from "./QueueStateStore.ts";
 import type { RuntimePaths } from "./RuntimePaths.ts";
-import { readBuildServiceSnapshot, startSocketServer } from "./SocketServer.ts";
+import {
+  readBuildServiceSnapshot,
+  sendBuildServiceControl,
+  startSocketServer,
+} from "./SocketServer.ts";
 import * as SystemMemory from "./SystemMemory.ts";
 
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "../../..");
@@ -367,6 +375,8 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
       lockPath: NodePath.join(stateDir, "service.lock.sqlite"),
       historyPath: NodePath.join(stateDir, "history.jsonl"),
       estimatesPath: NodePath.join(stateDir, "estimates.json"),
+      queueStatePath: NodePath.join(stateDir, "queue-state.json"),
+      controlKeyPath: NodePath.join(stateDir, "control.key"),
       logsDir: NodePath.join(stateDir, "logs"),
     };
   };
@@ -376,7 +386,11 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
     config: BuildQueue.BuildQueueConfig & { readonly slice?: string | undefined },
     run: (
       socketPath: string,
-    ) => Effect.Effect<A, E, BuildQueue.BuildQueue | BuildIsolation.BuildIsolation>,
+    ) => Effect.Effect<
+      A,
+      E,
+      BuildQueue.BuildQueue | BuildIsolation.BuildIsolation | FileSystem.FileSystem | Path.Path
+    >,
   ) => {
     const slice = config.slice ?? makeUniqueTestSlice("svc");
     const isolationLayer = BuildIsolation.layer({ slice });
@@ -385,8 +399,9 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
       Layer.provide(BuildLogStore.layerFile({ logsDir: paths.logsDir })),
       Layer.provide(BuildHistoryStore.layerFile({ historyPath: paths.historyPath })),
       Layer.provide(BuildEstimateStore.layerFile({ estimatesPath: paths.estimatesPath })),
+      Layer.provide(QueueStateStore.layerFile({ statePath: paths.queueStatePath })),
       Layer.provide(SystemMemory.layerProc),
-      Layer.provide(NodeServices.layer),
+      Layer.provideMerge(NodeServices.layer),
     );
 
     return Effect.scoped(
@@ -526,7 +541,7 @@ fn main() {
 
             // Socket snapshot read API sees A building (thread-alpha) and B waiting ("you"), and NO small commands.
             const midSnap = yield* readBuildServiceSnapshot(socketPath);
-            expect(midSnap.mode).toBe("active");
+            expect(midSnap.mode).toBe("running");
             expect(midSnap.maxConcurrent).toBe(1);
             expect(midSnap.builds).toHaveLength(2);
             expect(midSnap.builds.map((b) => [b.requester, b.state])).toEqual([
@@ -1191,5 +1206,141 @@ fn main() {
         },
       );
     },
+  );
+
+  it.live(
+    "enforces control key on socket control frames, runs cargo directly without [builds] lines when off, persists across restart, and guards CLI mutations in agent threads",
+    () =>
+      Effect.gen(function* () {
+        const paths = makeIsolatedServicePaths("queue-control");
+        const proj = NodePath.join(suiteRoot, "proj-off-mode");
+        writeCargoProject(proj, "proj_off_mode", 'fn main() { println!("off ok"); }');
+        const binEntry = NodePath.join(REPO_ROOT, "apps", "build-service", "src", "bin.ts");
+
+        yield* withService(paths, { maxConcurrent: 1 }, (socketPath) =>
+          Effect.gen(function* () {
+            const keyStat = NodeFS.statSync(paths.controlKeyPath);
+            expect(keyStat.mode & 0o777).toBe(0o600);
+            const controlKey = yield* readControlKey(paths.controlKeyPath);
+            expect(controlKey).toMatch(/^[0-9a-f]{64}$/);
+
+            // Missing or wrong key is rejected while snapshot reads remain open.
+            const missingKeyRes = yield* Effect.promise(() =>
+              sendRawFrameAndReadResponse(
+                socketPath,
+                encodeFrame(FRAME_KIND.CONTROL_REQUEST, JSON.stringify({ mode: "paused" })),
+              ),
+            );
+            expect(missingKeyRes.kind).toBe(FRAME_KIND.ERROR);
+            expect(missingKeyRes.body).toContain("Unauthorized");
+
+            const wrongKeyErr = yield* sendBuildServiceControl({
+              socketPath,
+              key: "0".repeat(64),
+              mode: "paused",
+            }).pipe(Effect.flip);
+            expect(wrongKeyErr.reason).toBe("unauthorized");
+
+            const snapStillRunning = yield* readBuildServiceSnapshot(socketPath);
+            expect(snapStillRunning.mode).toBe("running");
+
+            // Right key switches to off -> real cargo build runs directly with zero [builds] lines.
+            const offSnap = yield* sendBuildServiceControl({
+              socketPath,
+              key: controlKey,
+              mode: "off",
+            });
+            expect(offSnap.mode).toBe("off");
+
+            const offRun = yield* Effect.promise(
+              () =>
+                spawnCommand("cargo", ["build"], {
+                  cwd: proj,
+                  env: { ...baseEnv, MOORAGE_BUILD_SOCKET: socketPath },
+                }).result,
+            );
+            expect(offRun.code).toBe(0);
+            expect(offRun.stderr).not.toContain("[builds]");
+
+            // CLI refuses mutations inside an agent thread (exit 2, one line) while status still works.
+            const agentPause = yield* Effect.promise(
+              () =>
+                spawnCommand(
+                  process.execPath,
+                  [
+                    binEntry,
+                    "queue",
+                    "pause",
+                    "--state-dir",
+                    paths.stateDir,
+                    "--socket",
+                    socketPath,
+                  ],
+                  {
+                    cwd: REPO_ROOT,
+                    env: { ...baseEnv, T3CODE_THREAD_ID: "thread-agent-1" },
+                  },
+                ).result,
+            );
+            expect(agentPause.code).toBe(2);
+            expect(agentPause.stderr.trim().split("\n")).toHaveLength(1);
+
+            const agentStatus = yield* Effect.promise(
+              () =>
+                spawnCommand(
+                  process.execPath,
+                  [
+                    binEntry,
+                    "queue",
+                    "status",
+                    "--state-dir",
+                    paths.stateDir,
+                    "--socket",
+                    socketPath,
+                  ],
+                  {
+                    cwd: REPO_ROOT,
+                    env: { ...baseEnv, T3CODE_THREAD_ID: "thread-agent-1" },
+                  },
+                ).result,
+            );
+            expect(agentStatus.code).toBe(0);
+            expect(agentStatus.stdout).toContain("mode: off");
+
+            // Owner CLI can pause with a reason.
+            const ownerPause = yield* Effect.promise(
+              () =>
+                spawnCommand(
+                  process.execPath,
+                  [
+                    binEntry,
+                    "queue",
+                    "pause",
+                    "--reason",
+                    "releasing and restarting",
+                    "--state-dir",
+                    paths.stateDir,
+                    "--socket",
+                    socketPath,
+                  ],
+                  { cwd: REPO_ROOT, env: baseEnv },
+                ).result,
+            );
+            expect(ownerPause.code).toBe(0);
+            expect(ownerPause.stdout).toContain("mode: paused");
+            expect(ownerPause.stdout).toContain("reason: releasing and restarting");
+          }),
+        );
+
+        // Restarting the service against the same stateDir preserves paused state and reason.
+        yield* withService(paths, { maxConcurrent: 1 }, (socketPath) =>
+          Effect.gen(function* () {
+            const afterRestart = yield* readBuildServiceSnapshot(socketPath);
+            expect(afterRestart.mode).toBe("paused");
+            expect(afterRestart.reason).toBe("releasing and restarting");
+            expect(afterRestart.drainRemaining).toBe(0);
+          }),
+        );
+      }),
   );
 });

@@ -6,21 +6,26 @@ import * as NodeNet from "node:net";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
+import type * as FileSystem from "effect/FileSystem";
+import type * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildQueue from "./BuildQueue.ts";
+import { constantTimeEqual, ensureControlKey, type ControlKeyError } from "./ControlKey.ts";
 import {
   BuildRunRequestJson,
   BuildServiceSnapshotJson,
   FRAME_KIND,
   MAX_REQUEST_FRAME_BYTES,
   MAX_RESPONSE_FRAME_BYTES,
+  QueueControlRequestJson,
   encodeFrame,
   makeSingleFrameReader,
   type BuildServiceSnapshot,
   type FrameKind,
+  type QueueMode,
 } from "./Protocol.ts";
 import type { RuntimePaths } from "./RuntimePaths.ts";
 import {
@@ -30,8 +35,14 @@ import {
   type UnsafeRuntimeDirectoryError,
 } from "./ServiceLock.ts";
 
-const REQUEST_FRAME_KINDS = new Set<number>([FRAME_KIND.RUN_REQUEST, FRAME_KIND.SNAPSHOT_REQUEST]);
+const REQUEST_FRAME_KINDS = new Set<number>([
+  FRAME_KIND.RUN_REQUEST,
+  FRAME_KIND.SNAPSHOT_REQUEST,
+  FRAME_KIND.CONTROL_REQUEST,
+]);
 const SNAPSHOT_RESPONSE_KINDS = new Set<number>([FRAME_KIND.SNAPSHOT, FRAME_KIND.ERROR]);
+const CONTROL_RESPONSE_KINDS = new Set<number>([FRAME_KIND.CONTROL_REPLY, FRAME_KIND.ERROR]);
+const UNAUTHORIZED_CONTROL_ERROR = "Unauthorized control request.";
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 const MAX_CALLER_BUFFER_BYTES = 4 * 1024 * 1024;
@@ -62,7 +73,25 @@ export class BuildServiceSnapshotError extends Schema.TaggedError<BuildServiceSn
   }
 }
 
+export class BuildServiceControlError extends Schema.TaggedError<BuildServiceControlError>()(
+  "BuildServiceControlError",
+  {
+    socketPath: Schema.String,
+    reason: Schema.Literals(["connect", "protocol", "decode", "unauthorized", "server-error"]),
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    if (this.reason === "unauthorized") {
+      return `Build service rejected the control key for ${this.socketPath}.`;
+    }
+    return `Failed to update build service queue at ${this.socketPath} (${this.reason}).`;
+  }
+}
+
 const decodeRunRequest = Schema.decodeUnknownEffect(BuildRunRequestJson);
+const decodeControlRequest = Schema.decodeUnknownEffect(QueueControlRequestJson);
+const encodeControlRequest = Schema.encodeEffect(QueueControlRequestJson);
 const encodeSnapshot = Schema.encodeEffect(BuildServiceSnapshotJson);
 const decodeSnapshot = Schema.decodeUnknownEffect(BuildServiceSnapshotJson);
 
@@ -185,8 +214,13 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
   | BuildServiceAlreadyRunningError
   | UnsafeRuntimeDirectoryError
   | ServiceLockError
+  | ControlKeyError
   | SocketServerListenError,
-  BuildQueue.BuildQueue | BuildIsolation.BuildIsolation | Scope.Scope
+  | BuildQueue.BuildQueue
+  | BuildIsolation.BuildIsolation
+  | FileSystem.FileSystem
+  | Path.Path
+  | Scope.Scope
 > {
   const queue = yield* BuildQueue.BuildQueue;
   const isolation = yield* BuildIsolation.BuildIsolation;
@@ -197,6 +231,8 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
     socketDir: paths.socketDir,
     lockPath: paths.lockPath,
   });
+
+  const controlKey = yield* ensureControlKey(paths.controlKeyPath);
 
   // Safe to stop leftover build scopes now that this instance holds the exclusive service lock.
   yield* isolation.cleanupLeftovers;
@@ -294,6 +330,58 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
                 Effect.catch(() =>
                   Effect.sync(() => {
                     sendProtocolErrorAndClose(socket, "Failed to encode build service snapshot.");
+                  }),
+                ),
+              ),
+            );
+            return;
+          }
+
+          if (result.frame.kind === FRAME_KIND.CONTROL_REQUEST) {
+            const rawText = Buffer.from(result.frame.payload).toString("utf8");
+            runHandler(
+              decodeControlRequest(rawText).pipe(
+                Effect.flatMap((request) => {
+                  // Key check only prevents agents' ordinary build commands from mutating state.
+                  if (request.key === undefined || !constantTimeEqual(request.key, controlKey)) {
+                    return Effect.sync(() => {
+                      sendProtocolErrorAndClose(socket, UNAUTHORIZED_CONTROL_ERROR);
+                    });
+                  }
+                  return queue
+                    .setMode({
+                      mode: request.mode,
+                      reason: request.reason,
+                    })
+                    .pipe(
+                      Effect.flatMap((snapshot) =>
+                        encodeSnapshot(snapshot).pipe(
+                          Effect.tap((json) =>
+                            Effect.sync(() => {
+                              if (!socket.destroyed && !socket.writableEnded) {
+                                socket.end(encodeFrame(FRAME_KIND.CONTROL_REPLY, json));
+                              }
+                            }),
+                          ),
+                          Effect.catch(() =>
+                            Effect.sync(() => {
+                              sendProtocolErrorAndClose(
+                                socket,
+                                "Failed to encode build service snapshot.",
+                              );
+                            }),
+                          ),
+                        ),
+                      ),
+                    );
+                }),
+                Effect.catch((error) =>
+                  Effect.sync(() => {
+                    const message =
+                      error._tag === "BuildQueueClosingError"
+                        ? "Build service is closing."
+                        : "Malformed control request payload.";
+                    sendProtocolErrorAndClose(socket, message);
                   }),
                 ),
               ),
@@ -518,6 +606,119 @@ export const readBuildServiceSnapshot = Effect.fn("SocketServer.readSnapshot")(f
       (cause) =>
         new BuildServiceSnapshotError({
           socketPath,
+          reason: "decode",
+          cause,
+        }),
+    ),
+  );
+});
+
+export const sendBuildServiceControl = Effect.fn("SocketServer.sendControl")(function* (input: {
+  readonly socketPath: string;
+  readonly key: string;
+  readonly mode: QueueMode;
+  readonly reason?: string | undefined;
+}): Effect.fn.Return<BuildServiceSnapshot, BuildServiceControlError> {
+  const payload = yield* encodeControlRequest({
+    key: input.key,
+    mode: input.mode,
+    ...(input.reason !== undefined ? { reason: input.reason } : {}),
+  }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new BuildServiceControlError({
+          socketPath: input.socketPath,
+          reason: "protocol",
+          cause,
+        }),
+    ),
+  );
+
+  const framePayload = yield* Effect.callback<string, BuildServiceControlError>((resume) => {
+    let settled = false;
+    const settle = (effect: Effect.Effect<string, BuildServiceControlError>) => {
+      if (settled) return;
+      settled = true;
+      resume(effect);
+    };
+
+    const socket = NodeNet.createConnection(input.socketPath);
+    const reader = makeSingleFrameReader({
+      allowedKinds: CONTROL_RESPONSE_KINDS,
+      maxBytes: MAX_RESPONSE_FRAME_BYTES,
+    });
+
+    socket.once("error", (cause) => {
+      settle(
+        Effect.fail(
+          new BuildServiceControlError({
+            socketPath: input.socketPath,
+            reason: "connect",
+            cause,
+          }),
+        ),
+      );
+    });
+
+    socket.once("connect", () => {
+      socket.write(encodeFrame(FRAME_KIND.CONTROL_REQUEST, payload));
+    });
+
+    socket.on("data", (chunk: Buffer) => {
+      const result = reader.push(chunk);
+      if (result._tag === "incomplete") return;
+      socket.destroy();
+      if (result._tag === "error") {
+        settle(
+          Effect.fail(
+            new BuildServiceControlError({
+              socketPath: input.socketPath,
+              reason: "protocol",
+              cause: result.error,
+            }),
+          ),
+        );
+        return;
+      }
+      const text = Buffer.from(result.frame.payload).toString("utf8");
+      if (result.frame.kind === FRAME_KIND.ERROR) {
+        settle(
+          Effect.fail(
+            new BuildServiceControlError({
+              socketPath: input.socketPath,
+              reason: text.trim() === UNAUTHORIZED_CONTROL_ERROR ? "unauthorized" : "server-error",
+            }),
+          ),
+        );
+        return;
+      }
+      settle(Effect.succeed(text));
+    });
+
+    socket.once("end", () => {
+      if (settled) return;
+      const err = reader.eof();
+      settle(
+        Effect.fail(
+          new BuildServiceControlError({
+            socketPath: input.socketPath,
+            reason: "protocol",
+            cause: err,
+          }),
+        ),
+      );
+    });
+
+    return Effect.sync(() => {
+      socket.destroy();
+    });
+  });
+
+  return yield* decodeSnapshot(framePayload).pipe(
+    Effect.mapError(
+      (cause) =>
+        new BuildServiceControlError({
+          socketPath: input.socketPath,
           reason: "decode",
           cause,
         }),

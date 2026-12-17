@@ -6,6 +6,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -23,6 +24,7 @@ import {
   makeSingleFrameReader,
   type BuildRunRequest,
 } from "./Protocol.ts";
+import * as QueueStateStore from "./QueueStateStore.ts";
 import { resolveRuntimePaths } from "./RuntimePaths.ts";
 import { acquireServiceLock } from "./ServiceLock.ts";
 import * as SystemMemory from "./SystemMemory.ts";
@@ -157,6 +159,11 @@ const makeQueueHarness = (
       never,
       FileSystem.FileSystem | Path.Path
     >;
+    readonly queueStateStoreLayer?: Layer.Layer<
+      QueueStateStore.QueueStateStore,
+      never,
+      FileSystem.FileSystem | Path.Path
+    >;
     readonly terminateDelay?: Duration.Duration;
   } = {},
 ) => {
@@ -164,6 +171,7 @@ const makeQueueHarness = (
   const logStore = BuildLogStore.makeMemoryLogStore();
   const historyStore = BuildHistoryStore.makeMemoryHistoryStore();
   const estimateStore = BuildEstimateStore.makeMemoryEstimateStore();
+  const queueStateStore = QueueStateStore.makeMemoryQueueStateStore();
   const systemMemory = SystemMemory.makeFakeSystemMemory(
     "availableMemoryBytes" in options ? options.availableMemoryBytes : 64 * GIB,
   );
@@ -172,10 +180,19 @@ const makeQueueHarness = (
     Layer.provide(logStore.layer),
     Layer.provide(historyStore.layer),
     Layer.provide(options.estimateStoreLayer ?? estimateStore.layer),
+    Layer.provide(options.queueStateStoreLayer ?? queueStateStore.layer),
     Layer.provide(systemMemory.layer),
     Layer.provide(NodeServices.layer),
   );
-  return { isolation, logStore, historyStore, estimateStore, systemMemory, layer };
+  return {
+    isolation,
+    logStore,
+    historyStore,
+    estimateStore,
+    queueStateStore,
+    systemMemory,
+    layer,
+  };
 };
 
 describe("BuildQueue", () => {
@@ -1275,6 +1292,337 @@ describe("BuildQueue", () => {
           yield* harness.isolation.spawns[7]!.complete(0);
           expect(yield* dB.awaitExit).toBe(0);
         }).pipe(Effect.provide(harness.layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "off mode bypasses waiting and new builds with empty reason, lets running builds finish and rejoin, and drops abandoned waiters",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeQueueHarness({ maxConcurrent: 1, rejoinTimeoutMs: 5_000 });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const c1 = yield* makeRecordedCaller("c1");
+          const c1Rejoin = yield* makeRecordedCaller("c1-rejoin");
+          const c2 = yield* makeRecordedCaller("c2");
+          const c3 = yield* makeRecordedCaller("c3");
+          const c4 = yield* makeRecordedCaller("c4");
+          const c5 = yield* makeRecordedCaller("c5");
+
+          yield* queue.submit(makeRequest({ cwd: "/workspace/off-1" }), c1.caller);
+          yield* queue.submit(makeRequest({ cwd: "/workspace/off-2" }), c2.caller);
+          yield* queue.submit(makeRequest({ cwd: "/workspace/off-3" }), c3.caller);
+          yield* queue.detachCaller(3, c3.caller);
+          expect(harness.isolation.spawns).toHaveLength(1);
+
+          const offSnap = yield* queue.setMode({ mode: "off" });
+          expect(offSnap.mode).toBe("off");
+          expect(offSnap.reason).toBeUndefined();
+          expect(offSnap.drainRemaining).toBe(0);
+          expect(c2.bypasses).toEqual([""]);
+          expect(c3.bypasses).toEqual([]);
+          expect(harness.logStore.isClosed(2)).toBe(true);
+          expect(harness.logStore.isClosed(3)).toBe(true);
+          expect(
+            harness.historyStore.entries.map((entry) => [entry.id, entry.state, entry.exitCode]),
+          ).toEqual([
+            [2, "stopped", 75],
+            [3, "stopped", 75],
+          ]);
+
+          // New request while off gets empty-reason bypass without spawning.
+          const bypassWhileRunning = yield* queue.submit(
+            makeRequest({ cwd: "/workspace/off-new" }),
+            c4.caller,
+          );
+          expect(bypassWhileRunning).toEqual({ _tag: "bypassed" });
+          expect(c4.bypasses).toEqual([""]);
+          expect(harness.isolation.spawns).toHaveLength(1);
+
+          // Rejoin of an already-running build still attaches while off.
+          yield* queue.detachCaller(1, c1.caller);
+          harness.isolation.spawns[0]!.emit("o", "still running\n");
+          const joined = yield* queue.submit(
+            makeRequest({ cwd: "/workspace/off-1" }),
+            c1Rejoin.caller,
+          );
+          expect(joined).toEqual({ _tag: "joined", buildId: 1 });
+          yield* harness.isolation.spawns[0]!.complete(0);
+          expect(yield* c1Rejoin.awaitExit).toBe(0);
+          expect(c1Rejoin.stdout()).toBe("still running\n");
+
+          // Idle off bypasses cleanly, and turning back on resumes queueing.
+          const idleBypass = yield* queue.submit(
+            makeRequest({ cwd: "/workspace/off-idle" }),
+            c5.caller,
+          );
+          expect(idleBypass).toEqual({ _tag: "bypassed" });
+          expect(c5.bypasses).toEqual([""]);
+
+          const onSnap = yield* queue.setMode({ mode: "running" });
+          expect(onSnap.mode).toBe("running");
+          const c6 = yield* makeRecordedCaller("c6");
+          const queued = yield* queue.submit(
+            makeRequest({ cwd: "/workspace/on-again" }),
+            c6.caller,
+          );
+          expect(queued).toEqual({ _tag: "queued", buildId: 4 });
+          expect(harness.isolation.spawns).toHaveLength(2);
+          yield* harness.isolation.spawns[1]!.complete(0);
+          expect(yield* c6.awaitExit).toBe(0);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "paused mode holds waiting builds with one notice per caller, honors default and updated reasons, expires abandoned builds, and resumes FIFO",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeQueueHarness({ maxConcurrent: 1, rejoinTimeoutMs: 5_000 });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const c1 = yield* makeRecordedCaller("c1");
+          const c2 = yield* makeRecordedCaller("c2");
+          const c3 = yield* makeRecordedCaller("c3");
+          const c3Rejoin = yield* makeRecordedCaller("c3-rejoin");
+          const c4 = yield* makeRecordedCaller("c4");
+
+          yield* queue.submit(makeRequest({ cwd: "/workspace/p1" }), c1.caller);
+          // c2 is already waiting before the pause starts.
+          yield* queue.submit(makeRequest({ cwd: "/workspace/p2" }), c2.caller);
+          const pausedSnap = yield* queue.setMode({
+            mode: "paused",
+            reason: "releasing and restarting",
+          });
+          expect(pausedSnap.mode).toBe("paused");
+          expect(pausedSnap.reason).toBe("releasing and restarting");
+          expect(pausedSnap.drainRemaining).toBe(0);
+
+          const heldLine =
+            "[builds] builds are held: releasing and restarting. Wait here, or come back later and run the same command again.\n";
+          expect(c2.stderr()).toContain(heldLine);
+          expect(c2.stderr().match(/builds are held/g)).toHaveLength(1);
+
+          // Builds arriving while paused wait with one held line and no normal waiting line.
+          yield* queue.submit(makeRequest({ cwd: "/workspace/p3" }), c3.caller);
+          yield* queue.submit(makeRequest({ cwd: "/workspace/p4" }), c4.caller);
+          expect(harness.isolation.spawns).toHaveLength(1);
+          expect(c3.stderr()).toBe(heldLine);
+          expect(c3.stderr()).not.toContain("waiting:");
+
+          // Updating the reason updates the snapshot without repeating the held line.
+          const updatedSnap = yield* queue.setMode({
+            mode: "paused",
+            reason: "still deploying",
+          });
+          expect(updatedSnap.reason).toBe("still deploying");
+          expect(c2.stderr().match(/builds are held/g)).toHaveLength(1);
+          expect(c3.stderr()).toBe(heldLine);
+
+          // Running build finishes; held builds stay held without extra held or waiting lines.
+          yield* harness.isolation.spawns[0]!.complete(0);
+          expect(yield* c1.awaitExit).toBe(0);
+          expect(harness.isolation.spawns).toHaveLength(1);
+          expect(c3.stderr()).toBe(heldLine);
+
+          // Rejoining caller during hold gets one held line; abandoned held build expires.
+          yield* queue.detachCaller(3, c3.caller);
+          yield* queue.detachCaller(4, c4.caller);
+          yield* TestClock.adjust(Duration.seconds(2));
+          const rejoined3 = yield* queue.submit(
+            makeRequest({ cwd: "/workspace/p3" }),
+            c3Rejoin.caller,
+          );
+          expect(rejoined3).toEqual({ _tag: "joined", buildId: 3 });
+          expect(c3Rejoin.stderr()).toContain(
+            "[builds] builds are held: still deploying. Wait here, or come back later and run the same command again.",
+          );
+          expect(c3Rejoin.stderr().match(/builds are held/g)).toHaveLength(1);
+
+          yield* TestClock.adjust(Duration.seconds(4));
+          const afterExpire = yield* queue.snapshot;
+          expect(afterExpire.builds.find((b) => b.id === 4)?.state).toBe("stopped");
+
+          // Pause without a reason uses the default held line for new callers.
+          yield* queue.setMode({ mode: "paused" });
+          const c5 = yield* makeRecordedCaller("c5");
+          yield* queue.submit(makeRequest({ cwd: "/workspace/p5" }), c5.caller);
+          expect(c5.stderr()).toBe(
+            "[builds] builds are held for now. Wait here, or try again later.\n",
+          );
+          expect(c2.stderr().match(/builds are held/g)).toHaveLength(1);
+
+          // Resuming admits held builds in FIFO order with the normal started-after-waiting notice.
+          yield* TestClock.adjust(Duration.seconds(3));
+          const resumedSnap = yield* queue.setMode({ mode: "running" });
+          expect(resumedSnap.mode).toBe("running");
+          expect(resumedSnap.reason).toBeUndefined();
+          expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 2]);
+          expect(c2.stderr()).toContain("started after waiting");
+
+          yield* harness.isolation.spawns[1]!.complete(0);
+          expect(yield* c2.awaitExit).toBe(0);
+          expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 2, 3]);
+
+          yield* harness.isolation.spawns[2]!.complete(0);
+          expect(yield* c3Rejoin.awaitExit).toBe(0);
+          expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 2, 3, 5]);
+
+          yield* harness.isolation.spawns[3]!.complete(0);
+          expect(yield* c5.awaitExit).toBe(0);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "draining finishes running and waiting builds in order, holds newer builds, and switches to paused when empty",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeQueueHarness({ maxConcurrent: 1 });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+
+          // Draining an empty queue immediately enters paused with the same reason.
+          const emptyDrain = yield* queue.setMode({ mode: "draining", reason: "maintenance" });
+          expect(emptyDrain.mode).toBe("paused");
+          expect(emptyDrain.reason).toBe("maintenance");
+          expect(emptyDrain.drainRemaining).toBe(0);
+
+          yield* queue.setMode({ mode: "running" });
+
+          const c1 = yield* makeRecordedCaller("c1");
+          const c2 = yield* makeRecordedCaller("c2");
+          const c3 = yield* makeRecordedCaller("c3");
+
+          yield* queue.submit(makeRequest({ cwd: "/workspace/d1" }), c1.caller);
+          yield* queue.submit(makeRequest({ cwd: "/workspace/d2" }), c2.caller);
+          expect(harness.isolation.spawns).toHaveLength(1);
+
+          const drainSnap = yield* queue.setMode({
+            mode: "draining",
+            reason: "releasing and restarting",
+          });
+          expect(drainSnap.mode).toBe("draining");
+          expect(drainSnap.reason).toBe("releasing and restarting");
+          expect(drainSnap.drainRemaining).toBe(2);
+
+          // Third build arriving during drain is held and gets one held notice.
+          yield* queue.submit(makeRequest({ cwd: "/workspace/d3" }), c3.caller);
+          const heldLine =
+            "[builds] builds are held: releasing and restarting. Wait here, or come back later and run the same command again.\n";
+          expect(c3.stderr()).toBe(heldLine);
+          expect((yield* queue.snapshot).drainRemaining).toBe(2);
+
+          // Build 1 finishes -> build 2 starts as part of the drain; build 3 stays held.
+          yield* harness.isolation.spawns[0]!.complete(0);
+          expect(yield* c1.awaitExit).toBe(0);
+          expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 2]);
+          const midDrain = yield* queue.snapshot;
+          expect(midDrain.mode).toBe("draining");
+          expect(midDrain.drainRemaining).toBe(1);
+
+          // Build 2 finishes -> drain is complete, mode becomes paused keeping reason, build 3 still waits without repeat notice.
+          yield* harness.isolation.spawns[1]!.complete(0);
+          expect(yield* c2.awaitExit).toBe(0);
+          expect(harness.isolation.spawns).toHaveLength(2);
+          const doneDrain = yield* queue.snapshot;
+          expect(doneDrain.mode).toBe("paused");
+          expect(doneDrain.reason).toBe("releasing and restarting");
+          expect(doneDrain.drainRemaining).toBe(0);
+          expect(c3.stderr()).toBe(heldLine);
+
+          yield* queue.setMode({ mode: "running" });
+          expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 2, 3]);
+          yield* harness.isolation.spawns[2]!.complete(0);
+          expect(yield* c3.awaitExit).toBe(0);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "persists queue mode and reason across restarts, loads draining as paused, and falls back to running on corrupt state",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-build-qstate-" });
+        const statePath = path.join(dir, "queue-state.json");
+
+        // 1) Paused with reason survives restart (trimmed, single line, capped at 300 chars).
+        const first = makeQueueHarness(
+          { maxConcurrent: 1 },
+          { queueStateStoreLayer: QueueStateStore.layerFile({ statePath }) },
+        );
+        const savedSnap = yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const overlong = yield* queue.setMode({
+            mode: "paused",
+            reason: `  ${"x".repeat(350)}  `,
+          });
+          expect(overlong.reason).toHaveLength(300);
+          return yield* queue.setMode({
+            mode: "paused",
+            reason: "  releasing\nand restarting  ",
+          });
+        }).pipe(Effect.provide(first.layer));
+        expect(savedSnap.mode).toBe("paused");
+        expect(savedSnap.reason).toBe("releasing and restarting");
+        expect(savedSnap.changedAt).toEqual(expect.any(Number));
+
+        const restarted = makeQueueHarness(
+          { maxConcurrent: 1 },
+          { queueStateStoreLayer: QueueStateStore.layerFile({ statePath }) },
+        );
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const snap = yield* queue.snapshot;
+          expect(snap.mode).toBe("paused");
+          expect(snap.reason).toBe("releasing and restarting");
+          expect(snap.changedAt).toBe(savedSnap.changedAt);
+
+          // 2) Switch to draining while a build is active, then restart -> loads as paused with same reason.
+          yield* queue.setMode({ mode: "running" });
+          const c1 = yield* makeRecordedCaller("c1");
+          yield* queue.submit(makeRequest({ cwd: "/workspace/restart-drain" }), c1.caller);
+          const drainingSnap = yield* queue.setMode({
+            mode: "draining",
+            reason: "rebooting host",
+          });
+          expect(drainingSnap.mode).toBe("draining");
+          yield* queue.shutdown;
+        }).pipe(Effect.provide(restarted.layer));
+
+        const afterDrainRestart = makeQueueHarness(
+          { maxConcurrent: 1 },
+          { queueStateStoreLayer: QueueStateStore.layerFile({ statePath }) },
+        );
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const snap = yield* queue.snapshot;
+          expect(snap.mode).toBe("paused");
+          expect(snap.reason).toBe("rebooting host");
+          expect(snap.drainRemaining).toBe(0);
+        }).pipe(Effect.provide(afterDrainRestart.layer));
+
+        // 3) Corrupt queue-state.json falls back to running with one warning.
+        yield* fs.writeFileString(statePath, "{corrupt json");
+        const warnings: Array<string> = [];
+        const captureLogger = Logger.make(({ logLevel, message }) => {
+          if (logLevel === "Warn") {
+            warnings.push(String(message));
+          }
+        });
+        const afterCorrupt = makeQueueHarness(
+          { maxConcurrent: 1 },
+          { queueStateStoreLayer: QueueStateStore.layerFile({ statePath }) },
+        );
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const snap = yield* queue.snapshot;
+          expect(snap.mode).toBe("running");
+          expect(snap.reason).toBeUndefined();
+        }).pipe(Effect.provide(Layer.provide(afterCorrupt.layer, Logger.layer([captureLogger]))));
+        expect(warnings).toHaveLength(1);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
