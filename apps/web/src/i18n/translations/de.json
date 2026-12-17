@@ -23905,5 +23905,38 @@
   "be48a5d2d6ca760b": "Der Ordner ist jetzt der Code dieses Projekts auf diesem Computer.",
   "4f85f7af46f1ade0": ["Der Code ist auf ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "Das Klonen wurde abgebrochen.",
-  "2ff9600d12402ef2": "Wird geklont"
+  "2ff9600d12402ef2": "Wird geklont",
+  "09eceda83cf2e2d6": [["titles"], " und ", ["more"], " weitere"],
+  "bf7c1266e9cde3a9": [["folder"], " aus ", ["project"], " entfernen?"],
+  "0a6b2a9ce6833221": [
+    "Der Ordner und seine Dateien bleiben auf ",
+    ["computer"],
+    ". „Verwenden“ in „Code holen“ für denselben Ordner holt ihn zurück."
+  ],
+  "922672f569063d48": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sein Thread bleibt auch, unter All statt unter diesem Projekt: ", ["named"], "."],
+        "other": [
+          "Seine ",
+          ["count"],
+          " Threads bleiben auch, unter All statt unter diesem Projekt: ",
+          ["named"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "f08bb0df3c33db37": "Der Checkout wurde nicht entfernt",
+  "a82ef5445c127b56": "Hier gibt es keinen Standard. Wähle den Checkout, in dem neue Threads starten.",
+  "973e279a41de3c8e": "Hier ist noch kein Code",
+  "3f6a648807caf22c": "Der Standard wurde nicht geändert",
+  "54c868ac96d48759": "Aus diesem Projekt entfernt. Der Ordner und seine Threads sind noch da.",
+  "7d4eb76c741a4588": "Der Checkout wurde nicht zurückgeholt",
+  "d11277ebd78fed5a": "Standard",
+  "01a07a3e26c3af43": "Als Standard",
+  "7304cb919ff7edfe": "Entfernen",
+  "9bd31b8911a11607": "Zurückholen"
 }

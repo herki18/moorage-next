@@ -13,6 +13,7 @@ import {
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import {
   EnvironmentId,
+  type MoorageCheckoutRef,
   type MoorageDefaultCheckout,
   type MoorageProductsList,
   type MoorageWorkList,
@@ -462,6 +463,46 @@ export async function claimDefaultCheckout(
     ...(replaces === undefined ? {} : { replaces }),
   });
   return "value" in sent ? sent.value : null;
+}
+
+const sameCheckout = (left: MoorageCheckoutRef) => (right: MoorageCheckoutRef) =>
+  left.environmentId === right.environmentId && left.projectId === right.projectId;
+
+const listedProject = (products: ReadonlyArray<ProductEntry>, slug: string) =>
+  allProjects(products).find((entry) => entry.slug === slug);
+
+/** Makes the checkout its computer's default, whatever it had. Null once the list shows it. */
+export async function chooseDefaultCheckout(
+  project: string,
+  checkout: MoorageDefaultCheckout,
+): Promise<Problem> {
+  const sent = await send(productsEnvironment.chooseDefaultCheckout, { project, checkout });
+  return saved(sent, (products) =>
+    (listedProject(products, project)?.defaultCheckouts ?? []).some(sameCheckout(checkout)),
+  );
+}
+
+/** Takes the checkout off the Project. Its folder and threads stay. Null once the list shows it. */
+export async function forgetCheckout(
+  project: string,
+  checkout: MoorageCheckoutRef,
+): Promise<Problem> {
+  const sent = await send(productsEnvironment.forgetCheckout, { project, checkout });
+  return saved(sent, (products) =>
+    (listedProject(products, project)?.forgottenCheckouts ?? []).some(sameCheckout(checkout)),
+  );
+}
+
+export async function bringBackCheckout(
+  project: string,
+  checkout: MoorageCheckoutRef,
+): Promise<Problem> {
+  const sent = await send(productsEnvironment.bringBackCheckout, { project, checkout });
+  return saved(
+    sent,
+    (products) =>
+      !(listedProject(products, project)?.forgottenCheckouts ?? []).some(sameCheckout(checkout)),
+  );
 }
 
 /** Closes the Work items, lists and Milestones of removed Projects, wherever they were docked. */

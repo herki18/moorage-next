@@ -35,6 +35,12 @@ and desktop app.
   (the checkout's own t3.json setup script, else the Project's). With no checkout there yet, the
   thread clones one and shows Cloning; the server keeps its first message and sends it once the
   code is there, even if the page reloads. The phone does not start threads in a Project yet. (Story 10012)
+- A Project's settings list each connected computer with its checkouts of the Project and its
+  default, with Get the code where it has none. Make default picks another checkout there. Remove
+  only forgets a checkout: its folder, files and threads stay, and its threads show under All
+  instead of the Project. A forgotten checkout comes back with Bring back, or with Get the code's
+  Use it on its folder. Forgetting a computer's default leaves it with none until one is chosen or
+  a new checkout is made. Not on the phone apps yet. (Story 10013)
 
 ## Work
 

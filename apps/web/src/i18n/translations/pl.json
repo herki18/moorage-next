@@ -25532,5 +25532,52 @@
   "be48a5d2d6ca760b": "Ten folder jest teraz kodem tego projektu na tym komputerze.",
   "4f85f7af46f1ade0": ["Kod jest na ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "Klonowanie zostało anulowane.",
-  "2ff9600d12402ef2": "Klonowanie"
+  "2ff9600d12402ef2": "Klonowanie",
+  "09eceda83cf2e2d6": [["titles"], " i ", ["more"], " więcej"],
+  "bf7c1266e9cde3a9": ["Usunąć ", ["folder"], " z ", ["project"], "?"],
+  "0a6b2a9ce6833221": [
+    "Folder i jego pliki zostają na ",
+    ["computer"],
+    ". „Użyj go” w „Pobierz kod” na tym samym folderze przywraca go."
+  ],
+  "922672f569063d48": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Jej wątek też zostaje, w All zamiast w tym projekcie: ", ["named"], "."],
+        "few": [
+          "Jej ",
+          ["count"],
+          " wątki też zostają, w All zamiast w tym projekcie: ",
+          ["named"],
+          "."
+        ],
+        "many": [
+          "Jej ",
+          ["count"],
+          " wątków też zostaje, w All zamiast w tym projekcie: ",
+          ["named"],
+          "."
+        ],
+        "other": [
+          "Jej ",
+          ["count"],
+          " wątki też zostają, w All zamiast w tym projekcie: ",
+          ["named"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "f08bb0df3c33db37": "Kopia nie została usunięta",
+  "a82ef5445c127b56": "Brak domyślnej. Wybierz kopię, w której zaczynają się nowe wątki.",
+  "973e279a41de3c8e": "Nie ma tu jeszcze kodu",
+  "3f6a648807caf22c": "Domyślna nie została zmieniona",
+  "54c868ac96d48759": "Usunięta z tego projektu. Folder i jego wątki nadal tam są.",
+  "7d4eb76c741a4588": "Kopia nie została przywrócona",
+  "d11277ebd78fed5a": "Domyślna",
+  "01a07a3e26c3af43": "Ustaw jako domyślną",
+  "7304cb919ff7edfe": "Usuń",
+  "9bd31b8911a11607": "Przywróć"
 }

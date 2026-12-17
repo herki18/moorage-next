@@ -23679,5 +23679,42 @@
   "be48a5d2d6ca760b": "Mappen är nu det här projektets kod på den här datorn.",
   "4f85f7af46f1ade0": ["Koden finns på ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "Kloningen avbröts.",
-  "2ff9600d12402ef2": "Klonar"
+  "2ff9600d12402ef2": "Klonar",
+  "09eceda83cf2e2d6": [["titles"], " och ", ["more"], " till"],
+  "bf7c1266e9cde3a9": ["Ta bort ", ["folder"], " från ", ["project"], "?"],
+  "0a6b2a9ce6833221": [
+    "Mappen och dess filer stannar på ",
+    ["computer"],
+    ". ”Använd den” i ”Hämta koden” på samma mapp tar tillbaka den."
+  ],
+  "922672f569063d48": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Dess tråd stannar också, under All i stället för det här projektet: ",
+          ["named"],
+          "."
+        ],
+        "other": [
+          "Dess ",
+          ["count"],
+          " trådar stannar också, under All i stället för det här projektet: ",
+          ["named"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "f08bb0df3c33db37": "Utcheckningen togs inte bort",
+  "a82ef5445c127b56": "Ingen standard här. Välj utcheckningen som nya trådar startar i.",
+  "973e279a41de3c8e": "Ingen kod här än",
+  "3f6a648807caf22c": "Standarden ändrades inte",
+  "54c868ac96d48759": "Borttagen från det här projektet. Mappen och dess trådar finns kvar.",
+  "7d4eb76c741a4588": "Utcheckningen togs inte tillbaka",
+  "d11277ebd78fed5a": "Standard",
+  "01a07a3e26c3af43": "Gör till standard",
+  "7304cb919ff7edfe": "Ta bort",
+  "9bd31b8911a11607": "Ta tillbaka"
 }

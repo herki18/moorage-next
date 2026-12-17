@@ -21,6 +21,9 @@ export const MOORAGE_PRODUCTS_WS_METHODS = {
   moorageProductsChangeProject: "moorage.products.changeProject",
   moorageProductsRemoveProject: "moorage.products.removeProject",
   moorageProductsClaimDefaultCheckout: "moorage.products.claimDefaultCheckout",
+  moorageProductsChooseDefaultCheckout: "moorage.products.chooseDefaultCheckout",
+  moorageProductsForgetCheckout: "moorage.products.forgetCheckout",
+  moorageProductsBringBackCheckout: "moorage.products.bringBackCheckout",
 } as const;
 
 /** Made from the name when it is added, and kept when it is renamed. */
@@ -44,6 +47,13 @@ export const MoorageDefaultCheckout = Schema.Struct({
 });
 export type MoorageDefaultCheckout = typeof MoorageDefaultCheckout.Type;
 
+/** A T3 Code project on one computer that is a checkout of a Project. */
+export const MoorageCheckoutRef = Schema.Struct({
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+});
+export type MoorageCheckoutRef = typeof MoorageCheckoutRef.Type;
+
 export const MoorageProject = Schema.Struct({
   slug: MoorageProductSlug,
   name: Schema.String,
@@ -56,6 +66,11 @@ export const MoorageProject = Schema.Struct({
   checks: Schema.String,
   /** At most one per computer. Older servers omit it. */
   defaultCheckouts: Schema.optionalKey(Schema.Array(MoorageDefaultCheckout)),
+  /**
+   * Checkouts the person took off the Project. They stay on disk with their threads, but no longer
+   * count as the Project's. Older servers omit it.
+   */
+  forgottenCheckouts: Schema.optionalKey(Schema.Array(MoorageCheckoutRef)),
   /** Send it back with a change, so a change made meanwhile is not overwritten. */
   revision: PositiveInt,
 });
@@ -141,6 +156,20 @@ export const MoorageClaimDefaultCheckoutInput = Schema.Struct({
   replaces: Schema.optionalKey(ProjectId),
 });
 export type MoorageClaimDefaultCheckoutInput = typeof MoorageClaimDefaultCheckoutInput.Type;
+
+/** Makes the checkout its computer's default for the Project, whatever that computer had. */
+export const MoorageChooseDefaultCheckoutInput = Schema.Struct({
+  project: MoorageProductSlug,
+  checkout: MoorageDefaultCheckout,
+});
+export type MoorageChooseDefaultCheckoutInput = typeof MoorageChooseDefaultCheckoutInput.Type;
+
+/** Forgets a checkout, or brings a forgotten one back. Its folder and threads are never touched. */
+export const MoorageCheckoutInput = Schema.Struct({
+  project: MoorageProductSlug,
+  checkout: MoorageCheckoutRef,
+});
+export type MoorageCheckoutInput = typeof MoorageCheckoutInput.Type;
 
 const Kind = Schema.Literals(["product", "project"]);
 
@@ -271,6 +300,20 @@ export const MoorageProductsRpcs = [
   Rpc.make(MOORAGE_PRODUCTS_WS_METHODS.moorageProductsClaimDefaultCheckout, {
     payload: MoorageClaimDefaultCheckoutInput,
     success: MoorageDefaultCheckout,
+    error: changeError,
+  }),
+  Rpc.make(MOORAGE_PRODUCTS_WS_METHODS.moorageProductsChooseDefaultCheckout, {
+    payload: MoorageChooseDefaultCheckoutInput,
+    success: MoorageDefaultCheckout,
+    error: changeError,
+  }),
+  /** Also takes it off as its computer's default, leaving that computer with none. */
+  Rpc.make(MOORAGE_PRODUCTS_WS_METHODS.moorageProductsForgetCheckout, {
+    payload: MoorageCheckoutInput,
+    error: changeError,
+  }),
+  Rpc.make(MOORAGE_PRODUCTS_WS_METHODS.moorageProductsBringBackCheckout, {
+    payload: MoorageCheckoutInput,
     error: changeError,
   }),
 ] as const;

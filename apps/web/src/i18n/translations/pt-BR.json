@@ -23851,5 +23851,38 @@
   "be48a5d2d6ca760b": "Esta pasta agora é o código deste projeto neste computador.",
   "4f85f7af46f1ade0": ["O código está em ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "A clonagem foi cancelada.",
-  "2ff9600d12402ef2": "Clonando"
+  "2ff9600d12402ef2": "Clonando",
+  "09eceda83cf2e2d6": [["titles"], " e mais ", ["more"]],
+  "bf7c1266e9cde3a9": ["Remover ", ["folder"], " de ", ["project"], "?"],
+  "0a6b2a9ce6833221": [
+    "A pasta e seus arquivos ficam em ",
+    ["computer"],
+    ". \"Usar esta\" em \"Obter o código\" na mesma pasta a traz de volta."
+  ],
+  "922672f569063d48": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sua conversa também fica, em All em vez deste projeto: ", ["named"], "."],
+        "other": [
+          "Suas ",
+          ["count"],
+          " conversas também ficam, em All em vez deste projeto: ",
+          ["named"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "f08bb0df3c33db37": "A cópia não foi removida",
+  "a82ef5445c127b56": "Sem padrão aqui. Escolha a cópia em que as novas conversas começam.",
+  "973e279a41de3c8e": "Ainda não há código aqui",
+  "3f6a648807caf22c": "O padrão não foi alterado",
+  "54c868ac96d48759": "Removida deste projeto. A pasta e suas conversas continuam lá.",
+  "7d4eb76c741a4588": "A cópia não foi trazida de volta",
+  "d11277ebd78fed5a": "Padrão",
+  "01a07a3e26c3af43": "Tornar padrão",
+  "7304cb919ff7edfe": "Remover",
+  "9bd31b8911a11607": "Trazer de volta"
 }

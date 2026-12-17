@@ -245,6 +245,11 @@ export function startThreadIn(
     return openIn(scopeProjectRef(environmentId, kept.projectId));
   const checkout = checkoutOn(environmentId, checkouts, [project]);
   if (checkout) {
+    // A computer whose person forgot a checkout there keeps no default until they choose one.
+    const chosenNone = project.forgottenCheckouts?.some(
+      (entry) => entry.environmentId === environmentId,
+    );
+    if (chosenNone) return openIn(scopeProjectRef(environmentId, checkout.id));
     // A checkout found or kept by another client gets the Project's setup, as a clone does.
     void claimDefault(project, {
       environmentId,

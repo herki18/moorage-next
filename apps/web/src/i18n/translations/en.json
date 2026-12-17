@@ -23537,5 +23537,38 @@
   "be48a5d2d6ca760b": "The folder is now this Project's code on this computer.",
   "4f85f7af46f1ade0": ["The code is on ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "Cloning was cancelled.",
-  "2ff9600d12402ef2": "Cloning"
+  "2ff9600d12402ef2": "Cloning",
+  "09eceda83cf2e2d6": [["titles"], " and ", ["more"], " more"],
+  "bf7c1266e9cde3a9": ["Remove ", ["folder"], " from ", ["project"], "?"],
+  "0a6b2a9ce6833221": [
+    "Its folder and files stay on ",
+    ["computer"],
+    ". Get the code's Use it on the same folder brings it back."
+  ],
+  "922672f569063d48": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Its thread stays too, under All instead of this project: ", ["named"], "."],
+        "other": [
+          "Its ",
+          ["count"],
+          " threads stay too, under All instead of this project: ",
+          ["named"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "f08bb0df3c33db37": "The checkout was not removed",
+  "a82ef5445c127b56": "No default here. Choose the checkout new threads start in.",
+  "973e279a41de3c8e": "No code here yet",
+  "3f6a648807caf22c": "The default was not changed",
+  "54c868ac96d48759": "Removed from this project. The folder and its threads are still there.",
+  "7d4eb76c741a4588": "The checkout was not brought back",
+  "d11277ebd78fed5a": "Default",
+  "01a07a3e26c3af43": "Make default",
+  "7304cb919ff7edfe": "Remove",
+  "9bd31b8911a11607": "Bring back"
 }
