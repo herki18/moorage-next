@@ -12642,6 +12642,7 @@
   "55c1f1fbda09abfe": ["Proyecto: ", ["project"]],
   "38b8880647a409b9": "Cambia a un worktree nuevo",
   "7c5f3c52380bc996": "Cambia al checkout actual",
+  "5f5d744be7b96e5d": "Cambia a una carpeta nueva",
   "53d01f19a9e8e793": "Elige los repositorios que contiene el nuevo worktree",
   "720e66619feea1db": ["Repositorios en el nuevo worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Rama base: ", ["branch"]],
@@ -14451,5 +14452,15 @@
     "»."
   ],
   "1d39176684bf17b3": "No se pudieron insertar las instrucciones de la habilidad. Elige un archivo de habilidad local completo y legible.",
-  "184a922d82984a2b": "Estas instrucciones de la habilidad harían que el mensaje fuera demasiado largo para enviarlo. Acorta el borrador o elige una habilidad más corta."
+  "184a922d82984a2b": "Estas instrucciones de la habilidad harían que el mensaje fuera demasiado largo para enviarlo. Acorta el borrador o elige una habilidad más corta.",
+  "e6fcbe88bc563e2d": "Carpeta nueva",
+  "47977483ea9844e9": "Iniciar de todos modos",
+  "c555068cd312d7aa": "Actualizar la copia compartida",
+  "f3db1ea3686a0956": "Copiar a una carpeta nueva",
+  "748e26bf06b34f61": "Crear un worktree nuevo",
+  "d3f707ba22328bbf": "Creando una carpeta nueva…",
+  "04a98dbdbd2d8f3b": "Carpeta nueva lista, falló el script de configuración",
+  "940eb512c4481eee": "Carpeta nueva lista",
+  "d1bd4bc26f720d89": "Falló la configuración de la carpeta nueva",
+  "62277f3be722d5f4": "Configuración de la carpeta nueva cancelada"
 }

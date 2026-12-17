@@ -77,6 +77,8 @@ export interface SettingsSearchItem {
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
+  /** Moorage Next: shown where a connected computer makes fresh folders. */
+  readonly freshFoldersOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
@@ -94,6 +96,7 @@ export interface SettingsSearchAvailability {
   readonly hasPeerLinkHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
+  readonly hasFreshFoldersEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
@@ -339,6 +342,30 @@ const SETTINGS_SEARCH_ITEMS = [
         "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom",
       ),
     ],
+  },
+  {
+    id: "fresh-folder-per-thread",
+    freshFoldersOnly: true,
+    title: msg("Fresh folder for each thread"),
+    to: "/settings/worktrees",
+    scope: "project-defaults",
+    searchTerms: [msg("Fresh folders"), msg("new thread own folder clean copy clone latest main")],
+  },
+  {
+    id: "fresh-folder-make-as",
+    freshFoldersOnly: true,
+    title: msg("Make fresh folders as"),
+    to: "/settings/worktrees",
+    scope: "project-defaults",
+    searchTerms: [msg("Fresh folders"), msg("full copy clone worktree")],
+  },
+  {
+    id: "fresh-folder-location",
+    freshFoldersOnly: true,
+    title: msg("Fresh folder location"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    searchTerms: [msg("Fresh folders"), msg("threads folder directory path code folder")],
   },
   {
     id: "storage-worktrees-location",
@@ -1934,6 +1961,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
+      (!item.freshFoldersOnly || availability.hasFreshFoldersEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),

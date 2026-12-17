@@ -13648,6 +13648,7 @@
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
   "38b8880647a409b9": "Przełącza na nowy worktree",
   "7c5f3c52380bc996": "Przełącza na bieżący checkout",
+  "5f5d744be7b96e5d": "Przełącza na świeży folder",
   "53d01f19a9e8e793": "Wybiera repozytoria zawarte w nowym worktree",
   "720e66619feea1db": ["Repozytoria w nowym worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Gałąź bazowa: ", ["branch"]],
@@ -15556,5 +15557,15 @@
     "”."
   ],
   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
-  "184a922d82984a2b": "Te instrukcje umiejętności sprawiłyby, że wiadomość byłaby zbyt długa do wysłania. Skróć wersję roboczą lub wybierz krótszą umiejętność."
+  "184a922d82984a2b": "Te instrukcje umiejętności sprawiłyby, że wiadomość byłaby zbyt długa do wysłania. Skróć wersję roboczą lub wybierz krótszą umiejętność.",
+  "e6fcbe88bc563e2d": "Świeży folder",
+  "47977483ea9844e9": "Uruchom mimo to",
+  "c555068cd312d7aa": "Aktualizowanie wspólnej kopii",
+  "f3db1ea3686a0956": "Kopiowanie do świeżego folderu",
+  "748e26bf06b34f61": "Tworzenie świeżego worktree",
+  "d3f707ba22328bbf": "Tworzenie świeżego folderu…",
+  "04a98dbdbd2d8f3b": "Świeży folder gotowy, skrypt konfiguracji nie powiódł się",
+  "940eb512c4481eee": "Świeży folder gotowy",
+  "d1bd4bc26f720d89": "Konfiguracja świeżego folderu nie powiodła się",
+  "62277f3be722d5f4": "Konfiguracja świeżego folderu anulowana"
 }

@@ -9,6 +9,7 @@ import {
   CircleIcon,
   LaptopIcon,
   MinusIcon,
+  PlayIcon,
   TerminalIcon,
   XIcon,
   ChevronDownIcon,
@@ -23,6 +24,11 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { cn } from "~/lib/utils";
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { WorkLogRow } from "./WorkLog";
+import {
+  freshFolderCanStartAnyway,
+  freshFolderHeader,
+  freshFolderStageLabel,
+} from "@t3tools/client-runtime/moorage-fresh-folder-setup";
 
 interface WorktreeSetupCardProps {
   snapshot: WorktreeSetupSnapshot;
@@ -30,6 +36,8 @@ interface WorktreeSetupCardProps {
   onCancel: (() => void) | null;
   onWorkLocally: (() => void) | null;
   onOpenTerminal: (() => void) | null;
+  /** Moorage Next: a failed setup's agent starts in the folder all the same. */
+  onStartAnyway?: (() => void) | null;
 }
 
 /** A finished duration, or a ticking one while setup is still running. */
@@ -99,6 +107,8 @@ function ShimmerOverlay({ children }: { children: ReactNode }) {
 }
 
 function headerLabel(snapshot: WorktreeSetupSnapshot, resolve: MessageResolver): string {
+  const freshFolder = freshFolderHeader(snapshot, resolve);
+  if (freshFolder !== null) return freshFolder;
   switch (snapshot.phase) {
     case "running":
       return resolve(msg("Setting up worktree…"));
@@ -149,11 +159,13 @@ function SetupHeaderRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
 }
 
 function StageRow({
+  snapshot,
   stage,
   setupRunning,
   setupEndedAt,
   scriptName,
 }: {
+  snapshot: WorktreeSetupSnapshot;
   stage: WorktreeSetupStage;
   setupRunning: boolean;
   setupEndedAt: string | null;
@@ -162,7 +174,9 @@ function StageRow({
   const gt = useGT();
   const m = useMessages();
   const label =
-    stage.id === "setup-script" && scriptName ? scriptName : worktreeSetupStageLabel(stage.id, m);
+    stage.id === "setup-script" && scriptName
+      ? scriptName
+      : (freshFolderStageLabel(snapshot, stage.id, m) ?? worktreeSetupStageLabel(stage.id, m));
   const running = stage.status === "running";
   const trailing =
     stage.status === "pending"
@@ -331,6 +345,7 @@ export function WorktreeSetupCard({
   onCancel,
   onWorkLocally,
   onOpenTerminal,
+  onStartAnyway = null,
   embedded = false,
 }: WorktreeSetupCardProps & {
   embedded?: boolean;
@@ -360,6 +375,7 @@ export function WorktreeSetupCard({
           {snapshot.stages.map((stage) => (
             <div key={stage.id}>
               <StageRow
+                snapshot={snapshot}
                 stage={stage}
                 setupRunning={running}
                 setupEndedAt={snapshot.endedAt}
@@ -392,6 +408,12 @@ export function WorktreeSetupCard({
           <Button type="button" size="xs" variant="ghost-muted" onClick={onOpenTerminal}>
             <TerminalIcon aria-hidden />
             <T>Open terminal</T>
+          </Button>
+        ) : null}
+        {onStartAnyway && freshFolderCanStartAnyway(snapshot) ? (
+          <Button type="button" size="xs" variant="ghost-muted" onClick={onStartAnyway}>
+            <PlayIcon aria-hidden />
+            <T>Start anyway</T>
           </Button>
         ) : null}
         {onWorkLocally && !checkingProject ? (

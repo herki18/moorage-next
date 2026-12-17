@@ -23901,5 +23901,74 @@
   "d11277ebd78fed5a": "Predeterminada",
   "01a07a3e26c3af43": "Hacer predeterminada",
   "7304cb919ff7edfe": "Quitar",
-  "9bd31b8911a11607": "Recuperar"
+  "9bd31b8911a11607": "Recuperar",
+  "c9996d83d5562ae3": "Nuevo hilo en esta carpeta",
+  "b1300aafd1f80e70": "Iniciar de todos modos",
+  "05f27e2b82cdecc4": "Carpeta nueva para cada hilo",
+  "90e28574022a1f20": "Carpetas nuevas",
+  "64d2e29a8b59744a": "nuevo hilo carpeta propia limpia copia clon último main",
+  "444bcc365fe77057": "Crear carpetas nuevas como",
+  "7f11277262928cac": "copia completa clon worktree",
+  "39d0fb5a54ee8c77": "Ubicación de las carpetas nuevas",
+  "9f21a3ecc171db5f": "threads carpeta directorio ruta carpeta de código",
+  "2ad8e9ee6185a317": "Continuar en",
+  "23148db9762805ed": "Copia completa",
+  "2b1a46b23880aff7": "Copia completa: su propio clon, funciona con cualquier rama y no comparte nada. Worktree: comparte el historial del proyecto, así que es más pequeño y rápido de crear.",
+  "b1b9bc33d5a1cd35": "Déjalo vacío para usar threads/ dentro de la carpeta de código de este equipo.",
+  "48eff5ce19d062c1": "Restablecer la ubicación de las carpetas nuevas",
+  "22b5c5557c023abf": "Restablecer carpeta nueva para cada hilo",
+  "c2e5434587da5be1": "Hilo eliminado",
+  "512c0fd8ae5f4b68": "Archivado",
+  "beec1fb906fa551c": [
+    [
+      "count",
+      "plural",
+      { "one": "1 commit sin enviar", "other": [["count"], " commits sin enviar"] }
+    ]
+  ],
+  "d60b6b409d88cae5": "Fusionado",
+  "ccb5b214c0d1d3e7": "Todo enviado",
+  "32919ef58e991aec": "La carpeta no se eliminó",
+  "fe95275930a0c580": "No se pudo comprobar qué hilos usan esta carpeta. Inténtalo de nuevo.",
+  "523a5c84fb2290ab": ["Carpetas de hilos en ", ["computer"]],
+  "7bd14d22a3f4b258": [
+    ["count", "plural", { "one": "1 carpeta", "other": [["count"], " carpetas"] }]
+  ],
+  "6de1b6bd08149452": "Eliminar",
+  "e6fcbe88bc563e2d": "Carpeta nueva",
+  "d39ec9c5e3158187": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 commit no se ha enviado. Si eliminas la carpeta, se perderá.",
+        "other": [["count"], " commits no se han enviado. Si eliminas la carpeta, se perderán."]
+      }
+    ]
+  ],
+  "faf6945c561ee7cb": "Este hilo es el único que usa esta carpeta:",
+  "ed1d5dd7eded6b2f": "¿Eliminar también la carpeta nueva?",
+  "84fcf963ae9e83d0": "Eliminar carpeta",
+  "2ea7791af2a7a1d5": "Conservar carpeta",
+  "c555068cd312d7aa": "Actualizar la copia compartida",
+  "f3db1ea3686a0956": "Copiar a una carpeta nueva",
+  "748e26bf06b34f61": "Crear un worktree nuevo",
+  "d3f707ba22328bbf": "Creando una carpeta nueva…",
+  "04a98dbdbd2d8f3b": "Carpeta nueva lista, falló el script de configuración",
+  "940eb512c4481eee": "Carpeta nueva lista",
+  "d1bd4bc26f720d89": "Falló la configuración de la carpeta nueva",
+  "62277f3be722d5f4": "Configuración de la carpeta nueva cancelada",
+  "df3ff5070a4a7670": "Los hilos nuevos empiezan en una carpeta propia, creada a partir del main más reciente. Aún puedes elegir el checkout actual o la carpeta de otro hilo. Desactivado: los hilos empiezan como los inicia T3 Code. Las reglas de limpieza de abajo se aplican a las carpetas nuevas creadas como worktrees; las copias completas se quedan hasta que las elimines.",
+  "5c5cb83fa1af034b": "Cambios sin confirmar",
+  "710881f360e2b6f1": "No se pudo comprobar si hay trabajo sin guardar",
+  "58e21274f87c6ca1": [
+    ["title"],
+    " está trabajando en esta carpeta. Elimínala cuando el agente termine."
+  ],
+  "5cbe38722930211e": "Tiene cambios sin confirmar. Al eliminar la carpeta se pierden.",
+  "38a0e4f008de618d": "No se pudo comprobar si la carpeta tiene trabajo sin confirmar o sin enviar. Al eliminarla se podría perder ese trabajo.",
+  "156b51f428cd39f7": "Ningún hilo usa esta carpeta:",
+  "9142522afebc041f": "Estos hilos usan esta carpeta:",
+  "f00d7aef855de9f8": [["title"], " (archivado)"],
+  "c165ea79ca54ecb0": "¿Eliminar esta carpeta nueva?"
 }

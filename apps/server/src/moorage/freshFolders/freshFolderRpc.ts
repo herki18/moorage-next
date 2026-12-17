@@ -1,0 +1,32 @@
+import {
+  MoorageFreshFolderError,
+  type MoorageFreshFolderInspectInput,
+  type MoorageFreshFoldersListInput,
+  type MoorageFreshFolderStartAnywayInput,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as FreshFolders from "./FreshFolders.ts";
+
+/** The handlers of `moorage.freshFolders.*`. Every computer answers for its own folders. */
+export const makeFreshFolderRpcHandlers = Effect.gen(function* () {
+  const service = yield* Effect.serviceOption(FreshFolders.FreshFolders);
+  const use = <A, E>(
+    run: (freshFolders: FreshFolders.FreshFolders["Service"]) => Effect.Effect<A, E>,
+  ): Effect.Effect<A, E | MoorageFreshFolderError> =>
+    Option.match(service, {
+      onNone: () =>
+        Effect.fail(new MoorageFreshFolderError({ detail: "This server makes no fresh folders." })),
+      onSome: run,
+    });
+  return {
+    [WS_METHODS.moorageFreshFoldersList]: (input: MoorageFreshFoldersListInput) =>
+      use((freshFolders) => freshFolders.list(input.projectId)),
+    [WS_METHODS.moorageFreshFoldersInspect]: (input: MoorageFreshFolderInspectInput) =>
+      use((freshFolders) => freshFolders.inspect(input.path)),
+    [WS_METHODS.moorageFreshFoldersStartAnyway]: (input: MoorageFreshFolderStartAnywayInput) =>
+      use((freshFolders) => freshFolders.startAnyway(input.threadId)),
+  };
+});

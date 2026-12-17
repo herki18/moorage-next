@@ -12527,6 +12527,7 @@
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
   "38b8880647a409b9": "Byter till en ny worktree",
   "7c5f3c52380bc996": "Byter till den aktuella utcheckningen",
+  "5f5d744be7b96e5d": "Byter till en ny mapp",
   "53d01f19a9e8e793": "Väljer vilka repon den nya worktreen innehåller",
   "720e66619feea1db": ["Repon i den nya worktreen: ", ["selection"]],
   "d9c09b63603efb6d": ["Basgren: ", ["branch"]],
@@ -14298,5 +14299,15 @@
     "”."
   ],
   "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
-  "184a922d82984a2b": "Färdighetens instruktioner skulle göra meddelandet för långt att skicka. Korta ner utkastet eller välj en kortare färdighet."
+  "184a922d82984a2b": "Färdighetens instruktioner skulle göra meddelandet för långt att skicka. Korta ner utkastet eller välj en kortare färdighet.",
+  "e6fcbe88bc563e2d": "Ny mapp",
+  "47977483ea9844e9": "Starta ändå",
+  "c555068cd312d7aa": "Uppdatera den delade kopian",
+  "f3db1ea3686a0956": "Kopiera till en ny mapp",
+  "748e26bf06b34f61": "Skapa en ny worktree",
+  "d3f707ba22328bbf": "Skapar en ny mapp…",
+  "04a98dbdbd2d8f3b": "Ny mapp redo, konfigurationsskriptet misslyckades",
+  "940eb512c4481eee": "Ny mapp redo",
+  "d1bd4bc26f720d89": "Konfigurationen av den nya mappen misslyckades",
+  "62277f3be722d5f4": "Konfigurationen av den nya mappen avbröts"
 }

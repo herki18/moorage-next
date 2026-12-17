@@ -9,6 +9,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
+import { removeFullCopy } from "../moorage/freshFolders/freshFolderRemoval.ts";
 
 const INDEX_LIST_MAX_BYTES = 64 * 1024 * 1024;
 const STATUS_CHECK_MAX_BYTES = 64 * 1024;
@@ -155,6 +156,9 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     Effect.orElseSucceed(() => false),
   );
   if (!linked) {
+    // Moorage Next: a fresh folder made as a full copy of `cwd` goes whole (moorage/freshFolders).
+    const copy = yield* removeFullCopy(input, worktreePath, removeFolder, refuse);
+    if (Option.isSome(copy)) return copy.value;
     return yield* input.run(
       [
         // Git's own check honors status.showUntrackedFiles=no and would delete untracked files.

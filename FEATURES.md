@@ -46,6 +46,19 @@ and desktop app.
   (`project_get_code`), the way Get the code does. Only a full-access turn may clone; others are
   told why. A computer that is not linked to the server cannot be read or cloned onto by an agent.
   (Story 10014)
+- Every new thread in a project starts in a fresh folder of its own, on a new branch from the
+  latest base branch: the computer fetches into its checkout (the shared copy), then makes the
+  folder in `threads/` inside its code folder, a full copy by default or a worktree. The Workspace
+  menu says Fresh folder, and Continue in starts a thread in another thread's folder. Archiving
+  keeps the folder; deleting the thread asks Keep folder or Delete folder and warns of commits that
+  are not pushed, changes that are not committed, or work it could not check. Settings > Worktrees
+  turns it off per computer or project (then threads start as in T3 Code), chooses full copy or
+  worktree and the location; the cleanup rules cover fresh folders made as worktrees, and full
+  copies stay until deleted. A Project's page lists each computer's thread folders with Open
+  thread and Delete, which names the threads using the folder and refuses while an agent works in
+  it. A project that tracks other repositories gets T3 Code's task folder instead. On both phones
+  the setup card names a fresh folder's steps and offers Start anyway. Agents' and scheduled
+  threads in a worktree get one the same way. (Story 10196)
 
 ## Work
 

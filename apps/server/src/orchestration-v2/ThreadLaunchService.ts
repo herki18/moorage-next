@@ -75,6 +75,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
+import * as FreshFolders from "../moorage/freshFolders/FreshFolders.ts";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
@@ -357,6 +358,8 @@ const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  // Moorage Next: absent where only T3 Code's services are built, such as tests.
+  const freshFolders = Option.getOrNull(yield* Effect.serviceOption(FreshFolders.FreshFolders));
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -708,6 +711,8 @@ const make = Effect.gen(function* () {
     let createdWorktreePath: string | null = null;
     let createdBranch: string | null = null;
     let createdTaskFolder: string | null = null;
+    // Moorage Next: the fresh folder this launch planned, and whether it is a full copy.
+    let plannedFreshFolder: FreshFolders.FreshFolderPlan | null = null;
     let setupTerminalId: string | null = null;
     let workspaceRecorded = false;
     let workspaceReleased = false;
@@ -731,6 +736,13 @@ const make = Effect.gen(function* () {
         stages: ["setup-script", "agent"],
         fiber: yield* Effect.fiber,
       });
+      // Moorage Next: a retry in a fresh folder keeps its wording and its Start anyway.
+      const made =
+        freshFolders !== null && input.workspaceStrategy.type === "existing_worktree"
+          ? yield* freshFolders.madeAs(input.workspaceStrategy.worktreePath)
+          : null;
+      if (made !== null)
+        yield* setupTracker.update(threadId, (snapshot) => ({ ...snapshot, freshFolder: made }));
     }
     const projectCommandsNow = projectCommandsFor(input, threadId);
     yield* Effect.gen(function* () {
@@ -832,6 +844,26 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
         // A plain project folder has no branch of its own to fetch or start from.
         const projectIsRepository = taskPlan === null || taskPlan.projectIsRepository;
+        // Moorage Next: a folder of its own, from the latest base branch (moorage/freshFolders).
+        // Recorded in the same uninterruptible step, so a cancel still releases the reserved folder.
+        const fresh =
+          freshFolders !== null && taskPlan === null && branch !== null
+            ? yield* Effect.uninterruptible(
+                freshFolders
+                  .plan({
+                    projectId: project.id,
+                    projectRoot: project.workspaceRoot,
+                    message: initialMessage?.text,
+                    branch,
+                  })
+                  .pipe(Effect.tap((planned) => Effect.sync(() => (plannedFreshFolder = planned)))),
+              )
+            : null;
+        if (fresh !== null)
+          yield* setupTracker.update(threadId, (snapshot) => ({
+            ...snapshot,
+            freshFolder: fresh.makeAs,
+          }));
         if (runId !== null) {
           yield* threads
             .dispatch({
@@ -847,7 +879,8 @@ const make = Effect.gen(function* () {
         let startRef = requestedBaseRef;
         let baseRefName = requestedBaseRef;
         const remote =
-          input.workspaceStrategy.startFromOrigin === true && projectIsRepository
+          (input.workspaceStrategy.startFromOrigin === true || fresh !== null) &&
+          projectIsRepository
             ? yield* git
                 .resolveWorktreeBaseRemote({
                   cwd: project.workspaceRoot,
@@ -970,68 +1003,81 @@ const make = Effect.gen(function* () {
             ),
         };
         const worktree =
-          taskPlan === null
-            ? (yield* git
-                .createWorktree(
-                  {
-                    cwd: project.workspaceRoot,
-                    refName: startRef,
-                    newRefName: branch!,
-                    baseRefName,
-                    path: null,
-                  },
-                  { progress },
-                )
-                .pipe(
-                  Effect.catchIf(
-                    (error) => error.reason === "ref_not_found",
-                    (cause) =>
-                      Effect.fail(
-                        new ThreadLaunchBaseRefError({
-                          projectId: project.id,
-                          projectTitle: project.title,
-                          workspaceRoot: project.workspaceRoot,
-                          baseRef: requestedBaseRef,
-                          cause,
-                        }),
-                      ),
-                  ),
-                  Effect.mapError(mapError(input, "provision-worktree", threadId)),
-                )).worktree
-            : yield* taskFolders
-                .create({
-                  plan: taskPlan,
+          fresh?.makeAs === "copy" && freshFolders !== null
+            ? yield* freshFolders
+                .makeCopy({
+                  sharedCopy: project.workspaceRoot,
+                  path: fresh.path,
                   branch: branch!,
-                  projectStart: { refName: startRef, baseRefName },
-                  baseBranch: input.workspaceStrategy.baseRef,
-                  startFromOrigin: input.workspaceStrategy.startFromOrigin === true,
-                  projectCommands: projectCommandsNow,
-                  projectProgress: progress,
-                  onClaimed: (taskFolder, claimedBranch) =>
-                    Effect.sync(() => {
-                      createdTaskFolder = taskFolder.root;
-                      createdWorktreePath = taskFolder.projectPath;
-                      createdBranch = claimedBranch;
-                    }),
-                  onRepository: ({ name, done, total }) =>
-                    setupTracker.stage(threadId, "checkout", {
-                      detail: `${name} (${done} of ${total})`,
-                    }),
+                  startRef,
+                  baseRefName,
+                  progress,
                 })
-                .pipe(
-                  Effect.map((created) => {
-                    leftOutDetail = TaskFolders.leftOutRepositoriesDetail(
-                      created.skippedRepositories,
-                    );
-                    return {
-                      path: created.taskFolder.projectPath,
-                      refName: created.branch,
-                    };
-                  }),
-                  Effect.mapError(mapError(input, "provision-worktree", threadId)),
-                );
+                .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)))
+            : taskPlan === null
+              ? (yield* git
+                  .createWorktree(
+                    {
+                      cwd: project.workspaceRoot,
+                      refName: startRef,
+                      newRefName: branch!,
+                      baseRefName,
+                      path: fresh?.path ?? null,
+                    },
+                    { progress },
+                  )
+                  .pipe(
+                    Effect.catchIf(
+                      (error) => error.reason === "ref_not_found",
+                      (cause) =>
+                        Effect.fail(
+                          new ThreadLaunchBaseRefError({
+                            projectId: project.id,
+                            projectTitle: project.title,
+                            workspaceRoot: project.workspaceRoot,
+                            baseRef: requestedBaseRef,
+                            cause,
+                          }),
+                        ),
+                    ),
+                    Effect.mapError(mapError(input, "provision-worktree", threadId)),
+                  )).worktree
+              : yield* taskFolders
+                  .create({
+                    plan: taskPlan,
+                    branch: branch!,
+                    projectStart: { refName: startRef, baseRefName },
+                    baseBranch: input.workspaceStrategy.baseRef,
+                    startFromOrigin: input.workspaceStrategy.startFromOrigin === true,
+                    projectCommands: projectCommandsNow,
+                    projectProgress: progress,
+                    onClaimed: (taskFolder, claimedBranch) =>
+                      Effect.sync(() => {
+                        createdTaskFolder = taskFolder.root;
+                        createdWorktreePath = taskFolder.projectPath;
+                        createdBranch = claimedBranch;
+                      }),
+                    onRepository: ({ name, done, total }) =>
+                      setupTracker.stage(threadId, "checkout", {
+                        detail: `${name} (${done} of ${total})`,
+                      }),
+                  })
+                  .pipe(
+                    Effect.map((created) => {
+                      leftOutDetail = TaskFolders.leftOutRepositoriesDetail(
+                        created.skippedRepositories,
+                      );
+                      return {
+                        path: created.taskFolder.projectPath,
+                        refName: created.branch,
+                      };
+                    }),
+                    Effect.mapError(mapError(input, "provision-worktree", threadId)),
+                  );
         worktreePath = worktree.path;
         branch = worktree.refName;
+        if (fresh?.makeAs === "worktree" && freshFolders !== null)
+          yield* freshFolders.recordStart(worktreePath, branch);
         createdWorktreePath = worktreePath;
         createdBranch = branch;
         yield* setupTracker.update(threadId, (snapshot) => ({
@@ -1100,12 +1146,21 @@ const make = Effect.gen(function* () {
                 GitManagerServiceError | TaskFolderError
               > =>
                 createdTaskFolder === null
-                  ? git.renameBranch({
-                      cwd: worktreeCwd,
-                      oldBranch,
-                      newBranch,
-                      ...(exactName ? { exactName: true } : {}),
-                    })
+                  ? // Moorage Next: a fresh folder's branch takes its folder's suffix.
+                    plannedFreshFolder !== null && freshFolders !== null && !exactName
+                    ? freshFolders.renameBranch({
+                        sharedCopy: project.workspaceRoot,
+                        folder: worktreeCwd,
+                        suffix: plannedFreshFolder.suffix,
+                        oldBranch,
+                        newBranch,
+                      })
+                    : git.renameBranch({
+                        cwd: worktreeCwd,
+                        oldBranch,
+                        newBranch,
+                        ...(exactName ? { exactName: true } : {}),
+                      })
                   : taskFolders.renameBranch({
                       root: createdTaskFolder,
                       oldBranch,
@@ -1206,7 +1261,9 @@ const make = Effect.gen(function* () {
       }
       yield* setupTracker.stageStatus(threadId, "setup-script", "running");
       const setup =
-        worktreePath === null || (yield* projectCommandsNow) !== "permitted"
+        worktreePath === null ||
+        (yield* projectCommandsNow) !== "permitted" ||
+        (freshFolders !== null && (yield* freshFolders.takeStartAnyway(threadId)))
           ? ({ status: "no-script" } as const)
           : yield* setupScripts
               .runForThread({
@@ -1323,6 +1380,9 @@ const make = Effect.gen(function* () {
             yield* terminals
               .close({ threadId, terminalId: setupTerminalId, deleteHistory: true })
               .pipe(Effect.ignore);
+          // Moorage Next: give up a planned fresh folder nothing was made in.
+          if (plannedFreshFolder !== null && createdWorktreePath === null && freshFolders !== null)
+            yield* freshFolders.release(plannedFreshFolder.path);
           if (
             tracked &&
             createdWorktreePath &&
@@ -1344,7 +1404,8 @@ const make = Effect.gen(function* () {
                       })
                       .pipe(
                         Effect.andThen(
-                          removedBranch === null
+                          // Moorage Next: a full copy's branch lived only in the deleted copy.
+                          removedBranch === null || plannedFreshFolder?.makeAs === "copy"
                             ? Effect.void
                             : git
                                 .deleteLocalBranch({

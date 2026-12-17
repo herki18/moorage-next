@@ -23910,5 +23910,75 @@
   "d11277ebd78fed5a": "Padrão",
   "01a07a3e26c3af43": "Tornar padrão",
   "7304cb919ff7edfe": "Remover",
-  "9bd31b8911a11607": "Trazer de volta"
+  "9bd31b8911a11607": "Trazer de volta",
+  "c9996d83d5562ae3": "Nova thread nesta pasta",
+  "b1300aafd1f80e70": "Iniciar mesmo assim",
+  "05f27e2b82cdecc4": "Pasta nova para cada thread",
+  "90e28574022a1f20": "Pastas novas",
+  "64d2e29a8b59744a": "nova thread pasta própria limpa cópia clone main mais recente",
+  "444bcc365fe77057": "Criar pastas novas como",
+  "7f11277262928cac": "cópia completa clone worktree",
+  "39d0fb5a54ee8c77": "Local das pastas novas",
+  "9f21a3ecc171db5f": "threads pasta diretório caminho pasta de código",
+  "2ad8e9ee6185a317": "Continuar em",
+  "23148db9762805ed": "Cópia completa",
+  "2b1a46b23880aff7": "Cópia completa: um clone próprio, funciona em qualquer branch e não compartilha nada. Worktree: compartilha o histórico do projeto, então é menor e mais rápido de criar.",
+  "b1b9bc33d5a1cd35": "Deixe vazio para usar threads/ dentro da pasta de código deste computador.",
+  "48eff5ce19d062c1": "Redefinir o local das pastas novas",
+  "22b5c5557c023abf": "Redefinir pasta nova para cada thread",
+  "c2e5434587da5be1": "Thread excluída",
+  "512c0fd8ae5f4b68": "Arquivada",
+  "beec1fb906fa551c": [
+    [
+      "count",
+      "plural",
+      { "one": "1 commit não enviado", "other": [["count"], " commits não enviados"] }
+    ]
+  ],
+  "d60b6b409d88cae5": "Mesclado",
+  "ccb5b214c0d1d3e7": "Tudo enviado",
+  "32919ef58e991aec": "A pasta não foi excluída",
+  "fe95275930a0c580": "Não foi possível verificar quais threads usam esta pasta. Tente de novo.",
+  "523a5c84fb2290ab": ["Pastas de threads em ", ["computer"]],
+  "7bd14d22a3f4b258": [["count", "plural", { "one": "1 pasta", "other": [["count"], " pastas"] }]],
+  "6de1b6bd08149452": "Excluir",
+  "e6fcbe88bc563e2d": "Pasta nova",
+  "d39ec9c5e3158187": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 commit não foi enviado. Excluir a pasta faz com que ele se perca.",
+        "other": [
+          ["count"],
+          " commits não foram enviados. Excluir a pasta faz com que eles se percam."
+        ]
+      }
+    ]
+  ],
+  "faf6945c561ee7cb": "Esta thread é a única que usa esta pasta:",
+  "ed1d5dd7eded6b2f": "Excluir a pasta nova também?",
+  "84fcf963ae9e83d0": "Excluir pasta",
+  "2ea7791af2a7a1d5": "Manter pasta",
+  "c555068cd312d7aa": "Atualizar a cópia compartilhada",
+  "f3db1ea3686a0956": "Copiar para uma pasta nova",
+  "748e26bf06b34f61": "Criar um worktree novo",
+  "d3f707ba22328bbf": "Criando uma pasta nova…",
+  "04a98dbdbd2d8f3b": "Pasta nova pronta, falha no script de configuração",
+  "940eb512c4481eee": "Pasta nova pronta",
+  "d1bd4bc26f720d89": "Falha ao configurar a pasta nova",
+  "62277f3be722d5f4": "Configuração da pasta nova cancelada",
+  "df3ff5070a4a7670": "Novas threads começam em uma pasta própria, criada a partir do main mais recente. Você ainda pode escolher o checkout atual ou a pasta de outra thread. Desativado: as threads começam como o T3 Code as inicia. As regras de limpeza abaixo valem para pastas novas criadas como worktrees; cópias completas ficam até você excluí-las.",
+  "5c5cb83fa1af034b": "Alterações sem commit",
+  "710881f360e2b6f1": "Não foi possível verificar trabalho não salvo",
+  "58e21274f87c6ca1": [
+    ["title"],
+    " está trabalhando nesta pasta. Exclua-a quando o agente terminar."
+  ],
+  "5cbe38722930211e": "Ela tem alterações sem commit. Excluir a pasta faz perdê-las.",
+  "38a0e4f008de618d": "Não foi possível verificar se esta pasta tem trabalho sem commit ou sem envio. Excluí-la pode perder esse trabalho.",
+  "156b51f428cd39f7": "Nenhuma thread usa esta pasta:",
+  "9142522afebc041f": "Estas threads usam esta pasta:",
+  "f00d7aef855de9f8": [["title"], " (arquivada)"],
+  "c165ea79ca54ecb0": "Excluir esta pasta nova?"
 }

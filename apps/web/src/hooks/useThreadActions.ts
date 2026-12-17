@@ -1,3 +1,4 @@
+import { threadFolderDeleteQuestion } from "~/moorage/freshFolders/freshFolders";
 import {
   markedTextEnglish,
   type MarkedText,
@@ -726,19 +727,34 @@ export function useThreadActions() {
     const automaticWorktreeCleanup = environmentSettings
       ? resolveWorktreeCleanup(environmentSettings, thread.projectId).worktreeOnDelete
       : false;
-    if (canDeleteWorktree && localApi && !automaticWorktreeCleanup) {
+    // Moorage Next: names a fresh folder and warns of work only it holds (moorage/freshFolders).
+    const freshFolderQuestion =
+      canDeleteWorktree && orphanedWorktreePath !== null
+        ? await threadFolderDeleteQuestion(
+            threadRef.environmentId,
+            orphanedWorktreePath,
+            displayWorktreePath ?? orphanedWorktreePath,
+            m,
+          )
+        : null;
+    if (
+      canDeleteWorktree &&
+      localApi &&
+      (!automaticWorktreeCleanup || freshFolderQuestion?.mustAsk === true)
+    ) {
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
-          [
-            m(msg("This thread is the only one linked to this worktree:")),
-            displayWorktreePath ?? orphanedWorktreePath,
-            "",
-            m(msg("Delete the worktree too?")),
-          ].join("\n"),
+          freshFolderQuestion?.message ??
+            [
+              m(msg("This thread is the only one linked to this worktree:")),
+              displayWorktreePath ?? orphanedWorktreePath,
+              "",
+              m(msg("Delete the worktree too?")),
+            ].join("\n"),
           {
             variant: "destructive",
-            confirmLabel: m(msg("Delete worktree")),
-            cancelLabel: m(msg("Keep worktree")),
+            confirmLabel: freshFolderQuestion?.confirmLabel ?? m(msg("Delete worktree")),
+            cancelLabel: freshFolderQuestion?.cancelLabel ?? m(msg("Keep worktree")),
           },
         ),
       );

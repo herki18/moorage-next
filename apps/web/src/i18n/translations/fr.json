@@ -24009,5 +24009,74 @@
   "d11277ebd78fed5a": "Par défaut",
   "01a07a3e26c3af43": "Mettre par défaut",
   "7304cb919ff7edfe": "Retirer",
-  "9bd31b8911a11607": "Ramener"
+  "9bd31b8911a11607": "Ramener",
+  "c9996d83d5562ae3": "Nouveau fil dans ce dossier",
+  "b1300aafd1f80e70": "Démarrer quand même",
+  "05f27e2b82cdecc4": "Dossier neuf pour chaque fil",
+  "90e28574022a1f20": "Dossiers neufs",
+  "64d2e29a8b59744a": "nouveau fil dossier propre copie clone dernier main",
+  "444bcc365fe77057": "Créer les dossiers neufs comme",
+  "7f11277262928cac": "copie complète clone worktree",
+  "39d0fb5a54ee8c77": "Emplacement des dossiers neufs",
+  "9f21a3ecc171db5f": "threads dossier répertoire chemin dossier de code",
+  "2ad8e9ee6185a317": "Continuer dans",
+  "23148db9762805ed": "Copie complète",
+  "2b1a46b23880aff7": "Copie complète : son propre clone, fonctionne sur n'importe quelle branche et ne partage rien. Worktree : partage l'historique du projet, il est donc plus petit et plus rapide à créer.",
+  "b1b9bc33d5a1cd35": "Laissez vide pour utiliser threads/ dans le dossier de code de cet ordinateur.",
+  "48eff5ce19d062c1": "Réinitialiser l'emplacement des dossiers neufs",
+  "22b5c5557c023abf": "Réinitialiser le dossier neuf pour chaque fil",
+  "c2e5434587da5be1": "Fil supprimé",
+  "512c0fd8ae5f4b68": "Archivé",
+  "beec1fb906fa551c": [
+    [
+      "count",
+      "plural",
+      { "one": "1 commit non poussé", "other": [["count"], " commits non poussés"] }
+    ]
+  ],
+  "d60b6b409d88cae5": "Fusionné",
+  "ccb5b214c0d1d3e7": "Tout est poussé",
+  "32919ef58e991aec": "Le dossier n'a pas été supprimé",
+  "fe95275930a0c580": "Impossible de vérifier quels fils utilisent ce dossier. Réessaie.",
+  "523a5c84fb2290ab": ["Dossiers des fils sur ", ["computer"]],
+  "7bd14d22a3f4b258": [
+    ["count", "plural", { "one": "1 dossier", "other": [["count"], " dossiers"] }]
+  ],
+  "6de1b6bd08149452": "Supprimer",
+  "e6fcbe88bc563e2d": "Dossier neuf",
+  "d39ec9c5e3158187": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 commit n'est pas poussé. Supprimer le dossier le fera perdre.",
+        "other": [["count"], " commits ne sont pas poussés. Supprimer le dossier les fera perdre."]
+      }
+    ]
+  ],
+  "faf6945c561ee7cb": "Ce fil est le seul à utiliser ce dossier :",
+  "ed1d5dd7eded6b2f": "Supprimer aussi le dossier neuf ?",
+  "84fcf963ae9e83d0": "Supprimer le dossier",
+  "2ea7791af2a7a1d5": "Garder le dossier",
+  "c555068cd312d7aa": "Mettre à jour la copie partagée",
+  "f3db1ea3686a0956": "Copier dans un dossier neuf",
+  "748e26bf06b34f61": "Créer un worktree neuf",
+  "d3f707ba22328bbf": "Création d'un dossier neuf…",
+  "04a98dbdbd2d8f3b": "Dossier neuf prêt, échec du script de configuration",
+  "940eb512c4481eee": "Dossier neuf prêt",
+  "d1bd4bc26f720d89": "Échec de la configuration du dossier neuf",
+  "62277f3be722d5f4": "Configuration du dossier neuf annulée",
+  "df3ff5070a4a7670": "Les nouveaux fils démarrent dans un dossier à eux, créé à partir du main le plus récent. Vous pouvez toujours choisir le checkout actuel ou le dossier d'un autre fil. Désactivé : les fils démarrent comme T3 Code les démarre. Les règles de nettoyage ci-dessous s'appliquent aux dossiers neufs créés comme worktrees ; les copies complètes restent jusqu'à ce que vous les supprimiez.",
+  "5c5cb83fa1af034b": "Modifications non commitées",
+  "710881f360e2b6f1": "Impossible de vérifier le travail non sauvegardé",
+  "58e21274f87c6ca1": [
+    ["title"],
+    " travaille dans ce dossier. Supprimez-le quand l'agent a terminé."
+  ],
+  "5cbe38722930211e": "Il contient des modifications non commitées. Supprimer le dossier les perd.",
+  "38a0e4f008de618d": "Impossible de vérifier si ce dossier contient du travail non commité ou non poussé. Le supprimer peut perdre ce travail.",
+  "156b51f428cd39f7": "Aucun fil n'utilise ce dossier :",
+  "9142522afebc041f": "Ces fils utilisent ce dossier :",
+  "f00d7aef855de9f8": [["title"], " (archivé)"],
+  "c165ea79ca54ecb0": "Supprimer ce dossier neuf ?"
 }

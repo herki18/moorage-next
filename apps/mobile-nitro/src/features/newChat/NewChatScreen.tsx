@@ -1,3 +1,4 @@
+import { freshFoldersOn } from "@t3tools/client-runtime/moorage-fresh-folders";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -370,7 +371,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
       <InlineControl
         icon={<WorkspaceIcon worktree={worktree} />}
-        label={worktree ? m(msg("New worktree")) : m(msg("Current checkout"))}
+        label={
+          worktree
+            ? freshFoldersOn(context.config, project)
+              ? m(msg("Fresh folder"))
+              : m(msg("New worktree"))
+            : m(msg("Current checkout"))
+        }
         {...(context.canWorktree
           ? {
               onPress: () => updateNewChat({ workspaceMode: worktree ? "local" : "worktree" }),

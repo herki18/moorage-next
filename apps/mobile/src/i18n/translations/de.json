@@ -12668,6 +12668,7 @@
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
   "38b8880647a409b9": "Wechselt zu einem neuen Worktree",
   "7c5f3c52380bc996": "Wechselt zum aktuellen Checkout",
+  "5f5d744be7b96e5d": "Wechselt zu einem frischen Ordner",
   "53d01f19a9e8e793": "Wählt die Repositorys aus, die der neue Worktree enthält",
   "720e66619feea1db": ["Repositorys im neuen Worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Basis-Branch: ", ["branch"]],
@@ -14488,5 +14489,15 @@
     "“."
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
-  "184a922d82984a2b": "Diese Skill-Anweisungen würden die Nachricht zu lang zum Senden machen. Kürze den Entwurf oder wähle einen kürzeren Skill."
+  "184a922d82984a2b": "Diese Skill-Anweisungen würden die Nachricht zu lang zum Senden machen. Kürze den Entwurf oder wähle einen kürzeren Skill.",
+  "e6fcbe88bc563e2d": "Frischer Ordner",
+  "47977483ea9844e9": "Trotzdem starten",
+  "c555068cd312d7aa": "Gemeinsame Kopie aktualisieren",
+  "f3db1ea3686a0956": "In einen frischen Ordner kopieren",
+  "748e26bf06b34f61": "Frischen Worktree anlegen",
+  "d3f707ba22328bbf": "Frischer Ordner wird angelegt…",
+  "04a98dbdbd2d8f3b": "Frischer Ordner bereit, Setup-Skript fehlgeschlagen",
+  "940eb512c4481eee": "Frischer Ordner bereit",
+  "d1bd4bc26f720d89": "Einrichtung des frischen Ordners fehlgeschlagen",
+  "62277f3be722d5f4": "Einrichtung des frischen Ordners abgebrochen"
 }

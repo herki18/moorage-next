@@ -1,3 +1,4 @@
+import { freshFolderEnvMode } from "@t3tools/client-runtime/moorage-fresh-folders";
 import {
   scopedProjectKey,
   scopeProjectRef,
@@ -212,26 +213,31 @@ export function createNewThreadHandler(router: AnyRouter) {
         destinationDraftId,
       });
     const envModeFor = (projectFile: T3ProjectFile | null): DraftThreadEnvMode =>
-      resolveNewThreadEnvMode({
-        projectSettings: resolveProjectSettings(
-          targetServerSettings,
-          project?.id ?? null,
-          project,
-          projectFile,
-        ),
-        workspaceRoot: project?.workspaceRoot ?? null,
-        newProjectsRoot: environmentServerConfigs.get(projectRef.environmentId)?.newProjectsRoot,
-        projectHasThreads:
-          readThreadShells().some(
-            (thread) =>
-              thread.environmentId === projectRef.environmentId &&
-              thread.projectId === projectRef.projectId,
-          ) ||
-          readUnloadedThreadCount(
-            [{ environmentId: projectRef.environmentId, id: projectRef.projectId }],
-            [],
-          ) > 0,
-      });
+      // Moorage Next: a fresh folder of its own, unless a default workspace was chosen.
+      freshFolderEnvMode(
+        environmentServerConfigs.get(projectRef.environmentId),
+        project ?? null,
+        resolveNewThreadEnvMode({
+          projectSettings: resolveProjectSettings(
+            targetServerSettings,
+            project?.id ?? null,
+            project,
+            projectFile,
+          ),
+          workspaceRoot: project?.workspaceRoot ?? null,
+          newProjectsRoot: environmentServerConfigs.get(projectRef.environmentId)?.newProjectsRoot,
+          projectHasThreads:
+            readThreadShells().some(
+              (thread) =>
+                thread.environmentId === projectRef.environmentId &&
+                thread.projectId === projectRef.projectId,
+            ) ||
+            readUnloadedThreadCount(
+              [{ environmentId: projectRef.environmentId, id: projectRef.projectId }],
+              [],
+            ) > 0,
+        }),
+      );
     const startFromOriginFor = (envMode: DraftThreadEnvMode) =>
       resolveNewDraftStartFromOrigin({
         envMode,

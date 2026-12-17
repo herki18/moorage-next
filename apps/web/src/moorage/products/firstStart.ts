@@ -1,3 +1,4 @@
+import { freshFolderEnvMode } from "@t3tools/client-runtime/moorage-fresh-folders";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { codeFolderDestination, codeFolderOf } from "@t3tools/client-runtime/moorage-code-folder";
 import { repositoryKey, repositoryRemote } from "@t3tools/client-runtime/moorage-repositories";
@@ -64,19 +65,19 @@ export type OpenThread = (
   options: { readonly envMode: DraftThreadEnvMode },
 ) => Promise<unknown>;
 
-/** A Project's thread works in its own worktree, unless the checkout is set to work in place. */
+/**
+ * A Project's thread starts in a fresh folder where its computer makes them, unless a default
+ * workspace was chosen; elsewhere where T3 Code would start it.
+ */
 function envModeOf(ref: ScopedProjectRef): DraftThreadEnvMode {
-  const settings = appAtomRegistry
-    .get(environmentServerConfigsAtom)
-    .get(ref.environmentId)?.settings;
-  if (!settings) return "worktree";
+  const config = appAtomRegistry.get(environmentServerConfigsAtom).get(ref.environmentId);
   const project = readProjects().find(
     (entry) => entry.environmentId === ref.environmentId && entry.id === ref.projectId,
   );
-  return resolveProjectSettings(settings, ref.projectId, project).settings.defaultThreadEnvMode ===
-    "local"
-    ? "local"
-    : "worktree";
+  const configured = config
+    ? resolveProjectSettings(config.settings, ref.projectId, project).settings.defaultThreadEnvMode
+    : null;
+  return freshFolderEnvMode(config, project, configured ?? "local");
 }
 
 /** Starts that are cloning a Project onto a computer, so a second click joins the first. */

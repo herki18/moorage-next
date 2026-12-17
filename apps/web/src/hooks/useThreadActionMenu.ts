@@ -1,3 +1,4 @@
+import { readFreshFoldersOn } from "~/moorage/freshFolders/freshFoldersOn";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -166,6 +167,9 @@ export function useThreadActionMenu(input: {
         canRename: onStartRename !== undefined,
         ...(groups ? { grouped: !!thread.group, groups } : {}),
         branch: thread.branch ?? null,
+        inFreshFolder:
+          thread.worktreePath != null &&
+          readFreshFoldersOn(threadRef.environmentId, thread.projectId),
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
