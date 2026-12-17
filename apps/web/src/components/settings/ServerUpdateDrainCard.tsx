@@ -454,6 +454,14 @@ export function ServerUpdateDrainCard({
           </div>
         </div>
 
+        {status.lastFailureReason ? (
+          <p className="text-xs text-destructive">
+            <T>
+              Last attempt failed: <Var>{status.lastFailureReason}</Var>
+            </T>
+          </p>
+        ) : null}
+
         {status.runningTurns.length > 0 ? (
           <div className="flex flex-col gap-1.5">
             <div className="text-xs font-medium text-muted-foreground">

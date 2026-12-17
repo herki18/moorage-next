@@ -7936,6 +7936,7 @@
   "72e4830b33d609c7": ["Uppdatering tillgänglig · ", ["version"]],
   "76d8499f7db662c0": ["Nuvarande ", ["version"]],
   "b00997b1293e9d0f": ["väntat ", ["duration"]],
+  "4ec92b0c572fabd7": ["Senaste försöket misslyckades: ", ["reason"]],
   "51501c6c2d5a471e": "Bakgrundsuppgift",
   "550499827a9e8eb6": "Pull request-bevakning",
   "64dafaa2e6144ae7": "ignorerad",
@@ -12093,6 +12094,7 @@
       "v": "v"
     }
   ],
+  "8177868f8c337b64": ["Senaste försöket misslyckades: ", { "i": 1, "v": "v" }],
   "8b8e7946c927cbae": "Blockerar inte",
   "21f0795e9dc4c227": "ignorerad",
   "bff2cac3aec08574": "Laddar ned…",

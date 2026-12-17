@@ -8045,6 +8045,7 @@
   "72e4830b33d609c7": ["Mise à jour disponible · ", ["version"]],
   "76d8499f7db662c0": ["Actuelle ", ["version"]],
   "b00997b1293e9d0f": ["en attente depuis ", ["duration"]],
+  "4ec92b0c572fabd7": ["Dernière tentative échouée : ", ["reason"]],
   "51501c6c2d5a471e": "Tâche en arrière-plan",
   "550499827a9e8eb6": "Suivi de pull request",
   "64dafaa2e6144ae7": "ignoré",
@@ -12246,6 +12247,7 @@
       "v": "v"
     }
   ],
+  "8177868f8c337b64": ["Dernière tentative échouée : ", { "i": 1, "v": "v" }],
   "8b8e7946c927cbae": "Non bloquant",
   "21f0795e9dc4c227": "ignoré",
   "bff2cac3aec08574": "Téléchargement…",

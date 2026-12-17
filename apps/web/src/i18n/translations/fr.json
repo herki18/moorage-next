@@ -19216,6 +19216,7 @@
   ],
   "f95d848d6edec4ef": "Mettre à jour maintenant",
   "c31f49e764eda980": "Terminer le travail, puis mettre à jour",
+  "8177868f8c337b64": ["Dernière tentative échouée : ", { "i": 1, "v": "v" }],
   "8b8e7946c927cbae": "Non bloquant",
   "21f0795e9dc4c227": "ignoré",
   "267739e688023893": "Si l’activité ne s’arrête jamais, terminer le travail et mettre à jour après",

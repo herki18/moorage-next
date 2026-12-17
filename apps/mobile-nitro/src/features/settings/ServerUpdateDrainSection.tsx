@@ -287,7 +287,15 @@ export function ServerUpdateDrainSection(props: { readonly environmentId: Enviro
             .join(" · "),
         ]}
       />
-      {error === null ? null : <TextBlock lines={[error]} tone="danger" />}
+      {status.lastFailureReason === null ? null : (
+        <TextBlock
+          lines={[m(msg`Last attempt failed: ${{ reason: status.lastFailureReason }}`)]}
+          tone="danger"
+        />
+      )}
+      {error === null || error === status.lastFailureReason ? null : (
+        <TextBlock lines={[error]} tone="danger" />
+      )}
       {status.runningTurns.map((turn) => {
         const elapsed = durationSince(turn.startedAt, nowMs);
         return (

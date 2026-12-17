@@ -352,7 +352,15 @@ export function ServerUpdateDrainSection({
           </Text>
         </View>
 
-        {error ? (
+        {status.lastFailureReason ? (
+          <Text selectable className="text-sm text-danger-foreground">
+            <T>
+              Last attempt failed: <Var>{status.lastFailureReason}</Var>
+            </T>
+          </Text>
+        ) : null}
+
+        {error && error !== status.lastFailureReason ? (
           <Text selectable className="text-sm text-danger-foreground">
             {error}
           </Text>

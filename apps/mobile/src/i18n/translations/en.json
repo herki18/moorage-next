@@ -7847,6 +7847,7 @@
   "72e4830b33d609c7": ["Update available · ", ["version"]],
   "76d8499f7db662c0": ["Current ", ["version"]],
   "b00997b1293e9d0f": ["waiting ", ["duration"]],
+  "4ec92b0c572fabd7": ["Last attempt failed: ", ["reason"]],
   "51501c6c2d5a471e": "Background task",
   "550499827a9e8eb6": "Pull request watch",
   "64dafaa2e6144ae7": "ignored",
@@ -11999,6 +12000,7 @@
       "v": "v"
     }
   ],
+  "8177868f8c337b64": ["Last attempt failed: ", { "i": 1, "v": "v" }],
   "8b8e7946c927cbae": "Not blocking",
   "21f0795e9dc4c227": "ignored",
   "bff2cac3aec08574": "Downloading…",

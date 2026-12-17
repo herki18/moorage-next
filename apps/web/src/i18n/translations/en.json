@@ -18895,6 +18895,7 @@
   ],
   "f95d848d6edec4ef": "Update now",
   "c31f49e764eda980": "Finish work, then update",
+  "8177868f8c337b64": ["Last attempt failed: ", { "i": 1, "v": "v" }],
   "8b8e7946c927cbae": "Not blocking",
   "21f0795e9dc4c227": "ignored",
   "267739e688023893": "If work never stops, finish work and update after",

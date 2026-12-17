@@ -19115,6 +19115,7 @@
   ],
   "f95d848d6edec4ef": "Actualizar ahora",
   "c31f49e764eda980": "Terminar trabajo y actualizar",
+  "8177868f8c337b64": ["Último intento fallido: ", { "i": 1, "v": "v" }],
   "8b8e7946c927cbae": "No bloquea",
   "21f0795e9dc4c227": "ignorado",
   "267739e688023893": "Si el trabajo no se detiene, terminar trabajo y actualizar tras",
