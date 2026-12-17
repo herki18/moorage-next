@@ -49,11 +49,14 @@ export class ProjectCloneTracker extends Context.Service<
     >;
     /** Interrupts a running clone and deletes the partial checkout. */
     readonly cancel: (projectId: ProjectId) => Effect.Effect<boolean>;
-    /** `runSetup` is the retrying session's own, so setup runs only as it may. */
-    readonly retry: (
+    /**
+     * `bind` gives the retrying session's own hooks for the setup the clone asked for, so setup
+     * runs and is saved only as that session may; its failure refuses the retry.
+     */
+    readonly retry: <E>(
       projectId: ProjectId,
-      runSetup: CheckoutSetupHook,
-    ) => Effect.Effect<boolean, SourceControlRepositoryError>;
+      bind: (setup: CheckoutSetupRequest | undefined) => Effect.Effect<RetryHooks, E>,
+    ) => Effect.Effect<boolean, SourceControlRepositoryError | E>;
     /** Stops tracking, interrupts any running clone and removes unfinished checkouts. */
     readonly discard: (projectId: ProjectId) => Effect.Effect<void>;
     readonly get: (projectId: ProjectId) => Effect.Effect<ProjectCloneSnapshot | null>;
@@ -83,6 +86,8 @@ export interface ProjectCloneHooks {
   /** Runs the setup the clone asked for once it is done; the clone stays done whatever it does. */
   readonly runSetup: CheckoutSetupHook;
 }
+
+export type RetryHooks = Pick<ProjectCloneHooks, "onCloned" | "runSetup">;
 
 const DONE_RETENTION = "30 seconds";
 // Git prints nothing while a transfer waits on the network, and the kernel can
@@ -490,7 +495,7 @@ export const make = Effect.gen(function* () {
   );
 
   const retry: ProjectCloneTracker["Service"]["retry"] = Effect.fn("ProjectCloneTracker.retry")(
-    function* (projectId, runSetup) {
+    function* (projectId, bind) {
       const current = yield* Ref.get(clones);
       const tracked = current.get(projectId);
       if (
@@ -499,13 +504,14 @@ export const make = Effect.gen(function* () {
       ) {
         return false;
       }
+      const hooks = yield* bind(tracked.input.setup);
       yield* repositories.discardClone(tracked.input.destinationPath);
       const startedAt = yield* nowIso;
       yield* modify(projectId, (entry) => {
         const { failure: _failure, setup: _setup, ...snapshot } = entry.snapshot;
         return {
           ...entry,
-          hooks: { ...entry.hooks, runSetup },
+          hooks: { ...entry.hooks, ...hooks },
           snapshot: {
             ...snapshot,
             phase: "running",
@@ -588,8 +594,8 @@ export const make = Effect.gen(function* () {
     cancel: Effect.fnUntraced(function* (projectId) {
       return yield* locked(cancel(projectId));
     }),
-    retry: Effect.fnUntraced(function* (projectId, runSetup) {
-      return yield* locked(retry(projectId, runSetup));
+    retry: Effect.fnUntraced(function* (projectId, bind) {
+      return yield* locked(retry(projectId, bind));
     }),
     discard: Effect.fnUntraced(function* (projectId) {
       return yield* locked(discard(projectId));

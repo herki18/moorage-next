@@ -13,7 +13,10 @@ import {
   type AuthEnvironmentScope,
   mcpClientScopes,
 } from "./auth.ts";
+import { CommandId, ProjectId } from "./baseSchemas.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
+import { ProjectCloneStartInput } from "./projectClone.ts";
+import { requiredScopesForProjectMutation } from "./settings.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
@@ -152,6 +155,15 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
+const decodeCloneStart = Schema.decodeUnknownSync(ProjectCloneStartInput);
+
+/** What saving any project script asks of a session, as a project update with scripts does. */
+export const PROJECT_SCRIPT_SCOPES = requiredScopesForProjectMutation({
+  type: "project.update",
+  commandId: CommandId.make("project-scripts"),
+  projectId: ProjectId.make("project-scripts"),
+  scripts: [],
+});
 
 export function clientRpcRequiredScopes(
   method: string,
@@ -177,6 +189,14 @@ export function clientRpcRequiredScopes(
   }
   if (method === WS_METHODS.guestShareCreate || method === WS_METHODS.moorageArtifactsShare) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
+  }
+  // A clone's setup is saved as its checkout's worktree script, so it asks what saving one does.
+  if (
+    method === WS_METHODS.projectCloneStart &&
+    input !== undefined &&
+    decodeCloneStart(input).setup !== undefined
+  ) {
+    return [...new Set([AuthSourceControlWriteScope, ...PROJECT_SCRIPT_SCOPES])];
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {
