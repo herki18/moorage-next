@@ -1,12 +1,11 @@
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { codeFolderDestination, codeFolderOf } from "@t3tools/client-runtime/moorage-code-folder";
-import { repositoryRemote } from "@t3tools/client-runtime/moorage-repositories";
+import { repositoryKey, repositoryRemote } from "@t3tools/client-runtime/moorage-repositories";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
-  AuthOrchestrationOperateScope,
-  AuthTerminalOperateScope,
   type EnvironmentId,
   moorageWorktreeSetup,
+  PROJECT_SCRIPT_SCOPES,
   type ProjectId,
   type ProjectScript,
   type ScopedProjectRef,
@@ -53,14 +52,11 @@ export function useFirstStart(): ReadonlyArray<ProjectEntry> | null {
 }
 
 /**
- * Setup runs commands on the computer; a session without that right still gets the code. Mirrors
- * the server's `projectCommandsForScopes`.
+ * Setup is saved as a project script the computer runs, so a session asks for it only when it may
+ * save one; without that right it still gets the code, with no setup.
  */
-export function mayRunCommands(environmentId: EnvironmentId): boolean {
-  return (
-    readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
-    readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-  );
+export function maySaveSetup(environmentId: EnvironmentId): boolean {
+  return PROJECT_SCRIPT_SCOPES.every((scope) => readEnvironmentScope(environmentId, scope));
 }
 
 export type OpenThread = (
@@ -81,17 +77,6 @@ function envModeOf(ref: ScopedProjectRef): DraftThreadEnvMode {
     "local"
     ? "local"
     : "worktree";
-}
-
-/** Clones this client started for a new thread, by scoped project key. */
-const clonesStartedHere = new Set<string>();
-
-/**
- * Whether this client started the project's clone for a thread. A send made before the clone's
- * progress arrives then still asks for a worktree, which the server makes once the code is there.
- */
-export function cloneStartedHere(ref: ScopedProjectRef): boolean {
-  return clonesStartedHere.has(scopedProjectKey(ref));
 }
 
 /** Starts that are cloning a Project onto a computer, so a second click joins the first. */
@@ -128,26 +113,30 @@ export function claimDefault(
 }
 
 /**
- * The Project's setup for each new worktree of a checkout it adopts: the repository's own t3.json
- * setup when it has one, otherwise the Project's setup command. The person's own setup stays.
+ * The scripts of a checkout a Project adopts, with its setup for each new worktree in: the
+ * repository's own t3.json setup when it has one, otherwise the Project's setup command. Null when
+ * that changes nothing; the person's own setup stays.
  */
-export async function worktreeSetupOf(
+export async function worktreeScriptsOf(
   environmentId: EnvironmentId,
+  checkout: { readonly id: ProjectId; readonly scripts: ReadonlyArray<ProjectScript> },
   workspaceRoot: string,
   command: string,
-): Promise<ProjectScript | null> {
-  if (!mayRunCommands(environmentId)) return null;
-  return moorageWorktreeSetup(await readT3ProjectFile(environmentId, workspaceRoot), command);
+): Promise<ReadonlyArray<ProjectScript> | null> {
+  const settings = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
+  if (!settings || !maySaveSetup(environmentId)) return null;
+  return withMoorageWorktreeSetup(
+    resolveProjectScripts(settings, checkout),
+    moorageWorktreeSetup(await readT3ProjectFile(environmentId, workspaceRoot), command),
+  );
 }
 
 async function giveWorktreeSetup(project: ProjectEntry, checkout: EnvironmentProject) {
-  const settings = appAtomRegistry
-    .get(environmentServerConfigsAtom)
-    .get(checkout.environmentId)?.settings;
-  if (!settings) return;
-  const scripts = withMoorageWorktreeSetup(
-    resolveProjectScripts(settings, checkout),
-    await worktreeSetupOf(checkout.environmentId, checkout.workspaceRoot, project.setup),
+  const scripts = await worktreeScriptsOf(
+    checkout.environmentId,
+    checkout,
+    checkout.workspaceRoot,
+    project.setup,
   );
   if (scripts === null) return;
   await runAtomCommand(
@@ -170,9 +159,14 @@ async function startClone(
   const settings = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
   const destinationPath = codeFolderDestination(codeFolderOf(settings), project.repository);
   if (destinationPath === null) return null;
-  // Another client's clone of it into the same folder is joined.
+  // Another client's clone of it is joined. The clone's folder is the host's full path, which a
+  // `~/` code folder never equals, so the repository tells them apart.
+  const key = repositoryKey(project.repository);
   const running = clonesOn(environmentId).find(
-    (clone) => clone.phase === "running" && clone.destinationPath === destinationPath,
+    (clone) =>
+      clone.phase === "running" &&
+      key !== null &&
+      repositoryKey(clone.repository?.url ?? clone.remoteUrl) === key,
   );
   if (running) return scopeProjectRef(environmentId, running.projectId);
   const setup = project.setup.trim();
@@ -190,7 +184,7 @@ async function startClone(
         destinationPath,
         ...(project.branch.trim() ? { branch: project.branch.trim() } : {}),
         // The thread's own worktree runs setup; the checkout is left as cloned.
-        ...(mayRunCommands(environmentId)
+        ...(maySaveSetup(environmentId)
           ? { setup: { ...(setup ? { command: setup } : {}), inCheckout: false } }
           : {}),
       },
@@ -200,7 +194,6 @@ async function startClone(
   if (started._tag === "Failure") return null;
   const { cwd } = started.value;
   const ref = scopeProjectRef(environmentId, started.value.projectId);
-  clonesStartedHere.add(scopedProjectKey(ref));
   await claimDefault(project, { environmentId, projectId: ref.projectId, workspaceRoot: cwd });
   return ref;
 }
