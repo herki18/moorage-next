@@ -5,7 +5,11 @@ import * as NodeOS from "node:os";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
-import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@t3tools/shared/devHome";
+import {
+  resolveCheckoutT3Home,
+  resolveGitWorktreePath,
+  resolveWorktreeT3Home,
+} from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Config from "effect/Config";
@@ -808,14 +812,17 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   // A dev server started inside a worktree defaults to that worktree's own
   // (gitignored) `.t3` — see @t3tools/shared/devHome for why this must
   // outrank an ambient T3CODE_HOME. `--home-dir` still wins.
-  const worktreeHome = yield* resolveWorktreeT3Home(yield* HostProcess.WorkingDirectory);
+  const cwd = yield* HostProcess.WorkingDirectory;
+  const worktreeHome = yield* resolveWorktreeT3Home(cwd);
+  // An inherited T3CODE_HOME is usually the live app's, handed to its agents: in the main
+  // checkout, too, the dev server takes the checkout's own `.t3` instead.
+  const ambientHome = hostEnvironment.T3CODE_HOME?.trim() || undefined;
+  const checkoutHome =
+    worktreeHome ?? (ambientHome === undefined ? undefined : yield* resolveCheckoutT3Home(cwd));
   // Trim before choosing: `--home-dir ""` is not a selection, and treating it
   // as one would skip the worktree default and land on the shared home —
   // exactly the outcome this precedence exists to prevent.
-  const resolvedT3Home =
-    (input.t3Home?.trim() || undefined) ??
-    worktreeHome ??
-    (hostEnvironment.T3CODE_HOME?.trim() || undefined);
+  const resolvedT3Home = (input.t3Home?.trim() || undefined) ?? checkoutHome ?? ambientHome;
   const env = yield* createDevRunnerEnv({
     mode: input.mode,
     baseEnv: hostEnvironment,
@@ -944,7 +951,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   yield* prepareFirstStart({
     mode: input.mode,
     seed: input.seed !== false,
-    worktreeHome: baseDir === worktreeHome ? worktreeHome : undefined,
+    worktreeHome: baseDir === checkoutHome ? checkoutHome : undefined,
     env,
   });
 
