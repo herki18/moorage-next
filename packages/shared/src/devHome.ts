@@ -26,6 +26,17 @@ const pointsAtLinkedWorktree = (gitFileContents: string, path: Path.Path): boole
 export const resolveGitWorktreePath = Effect.fn("devHome.resolveGitWorktreePath")(function* (
   cwd: string,
 ): Effect.fn.Return<string | undefined, never, FileSystem.FileSystem | Path.Path> {
+  return yield* findCheckout(cwd, false);
+});
+
+/** The root of the git checkout `cwd` is in: a linked worktree or a main checkout. */
+export const resolveGitCheckoutPath = Effect.fn("devHome.resolveGitCheckoutPath")(function* (
+  cwd: string,
+): Effect.fn.Return<string | undefined, never, FileSystem.FileSystem | Path.Path> {
+  return yield* findCheckout(cwd, true);
+});
+
+const findCheckout = Effect.fnUntraced(function* (cwd: string, mainCheckout: boolean) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -35,7 +46,7 @@ export const resolveGitWorktreePath = Effect.fn("devHome.resolveGitWorktreePath"
     const info = yield* fileSystem.stat(gitPath).pipe(Effect.option);
     if (Option.isSome(info)) {
       if (info.value.type !== "File") {
-        return undefined;
+        return mainCheckout && info.value.type === "Directory" ? directory : undefined;
       }
       const contents = yield* fileSystem
         .readFileString(gitPath)
@@ -63,4 +74,19 @@ export const resolveWorktreeT3Home = Effect.fn("devHome.resolveWorktreeT3Home")(
   }
   const path = yield* Path.Path;
   return path.join(worktreePath, ".t3");
+});
+
+/**
+ * Where a dev server in any git checkout keeps its state when it inherited an app's `T3CODE_HOME`:
+ * an agent running inside T3 Code inherits the live install's home, which a dev server must not use.
+ */
+export const resolveCheckoutT3Home = Effect.fn("devHome.resolveCheckoutT3Home")(function* (
+  cwd: string,
+): Effect.fn.Return<string | undefined, never, FileSystem.FileSystem | Path.Path> {
+  const checkoutPath = yield* resolveGitCheckoutPath(cwd);
+  if (checkoutPath === undefined) {
+    return undefined;
+  }
+  const path = yield* Path.Path;
+  return path.join(checkoutPath, ".t3");
 });
