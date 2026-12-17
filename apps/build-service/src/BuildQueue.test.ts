@@ -75,7 +75,10 @@ interface RecordedCaller {
   readonly awaitExit: Effect.Effect<number>;
 }
 
-const makeRecordedCaller = Effect.fn("Test.makeRecordedCaller")(function* (id: string) {
+const makeRecordedCaller = Effect.fn("Test.makeRecordedCaller")(function* (
+  id: string,
+  options: { readonly closed?: boolean } = {},
+) {
   const acks: Array<number> = [];
   const stdoutChunks: Array<Uint8Array> = [];
   const stderrChunks: Array<Uint8Array> = [];
@@ -95,6 +98,7 @@ const makeRecordedCaller = Effect.fn("Test.makeRecordedCaller")(function* (id: s
       exitCodes.push(code);
       Deferred.doneUnsafe(exitDeferred, Effect.succeed(code));
     },
+    isClosed: () => options.closed ?? false,
   };
 
   return {
@@ -420,6 +424,26 @@ describe("BuildQueue", () => {
           expect(yield* c3AfterExpire.awaitExit).toBe(0);
         }).pipe(Effect.provide(harness.layer));
       }),
+  );
+
+  it.effect("never starts a build for a caller that left before its request was handled", () =>
+    Effect.gen(function* () {
+      const harness = makeQueueHarness({ maxConcurrent: 1, rejoinTimeoutMs: 5_000 });
+      yield* Effect.gen(function* () {
+        const queue = yield* BuildQueue.BuildQueue;
+        const gone = yield* makeRecordedCaller("gone", { closed: true });
+
+        // The shim already gave up and built directly; starting here would build the same target twice.
+        const outcome = yield* queue.submit(makeRequest(), gone.caller);
+        expect(harness.isolation.spawns).toHaveLength(0);
+
+        yield* queue.detachCaller(outcome.buildId, gone.caller);
+        yield* TestClock.adjust(Duration.millis(5_000));
+        const [entry] = harness.historyStore.entries;
+        expect(entry?.state).toBe("stopped");
+        expect(harness.isolation.spawns).toHaveLength(0);
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 
   it.effect(

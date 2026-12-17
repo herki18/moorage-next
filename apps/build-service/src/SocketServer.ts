@@ -152,6 +152,7 @@ const makeCallerWriter = (id: string, socket: NodeNet.Socket): CallerWriter => {
       sendExit: (exitCode) => {
         enqueueFrame(FRAME_KIND.EXIT, String(exitCode), true);
       },
+      isClosed: () => closed || socket.destroyed,
     },
     isClosed: () => closed || socket.destroyed,
     isEnding: () => ending || socket.writableEnded,
@@ -297,20 +298,22 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
           const writer = makeCallerWriter(callerId, socket);
           callerWriters.set(socket, writer);
 
+          // Listen before submitting: a close that lands while submit runs must still detach.
+          let submittedBuildId: number | undefined;
+          socket.once("close", () => {
+            if (accepting && submittedBuildId !== undefined) {
+              runHandler(queue.detachCaller(submittedBuildId, writer.caller));
+            }
+          });
+
           runHandler(
             decodeRunRequest(rawText).pipe(
               Effect.flatMap((request) => queue.submit(request, writer.caller)),
               Effect.flatMap((outcome) => {
-                if (writer.isClosed()) {
-                  return queue.detachCaller(outcome.buildId, writer.caller);
-                }
-                return Effect.sync(() => {
-                  socket.once("close", () => {
-                    if (accepting) {
-                      runHandler(queue.detachCaller(outcome.buildId, writer.caller));
-                    }
-                  });
-                });
+                submittedBuildId = outcome.buildId;
+                return writer.isClosed()
+                  ? queue.detachCaller(outcome.buildId, writer.caller)
+                  : Effect.void;
               }),
               Effect.catch((error) =>
                 Effect.sync(() => {

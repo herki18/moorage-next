@@ -431,10 +431,29 @@ fn classify_command(tool: &str, args: &[String], inside: bool) -> Action {
     if tool == "dotnet" && subcmd == "run" {
         return translate_dotnet_run(args, at, sep).unwrap_or(Action::Direct);
     }
-    if is_small_subcommand(tool, subcmd) {
+    if is_small_subcommand(tool, subcmd) || is_long_running(tool, subcmd, &before_sep[at + 1..]) {
         return Action::Direct;
     }
     Action::Queue
+}
+
+/// Watchers and dev servers never end on their own; queued, they would hold the only slot after Ctrl-C.
+fn is_long_running(tool: &str, subcmd: &str, rest: &[String]) -> bool {
+    match tool {
+        "dotnet" => subcmd == "watch",
+        "cargo" => {
+            const BUILT_IN: &[&str] = &[
+                "build", "b", "check", "c", "test", "t", "bench", "doc", "d", "clippy", "rustc",
+                "rustdoc", "fix", "install", "package", "publish",
+            ];
+            subcmd == "watch"
+                || (!BUILT_IN.contains(&subcmd)
+                    && rest
+                        .iter()
+                        .any(|a| matches!(a.as_str(), "watch" | "dev" | "serve")))
+        }
+        _ => false,
+    }
 }
 
 fn normalize_lexical(path: &Path) -> PathBuf {
@@ -484,7 +503,9 @@ fn find_cargo_project_root(canonical_cwd: &Path) -> PathBuf {
                 nearest_manifest = Some(dir.to_path_buf());
             }
             if let Ok(content) = fs::read_to_string(&manifest)
-                && content.lines().any(|line| line.trim().starts_with("[workspace]"))
+                && content
+                    .lines()
+                    .any(|line| line.trim().starts_with("[workspace]"))
             {
                 return dir.to_path_buf();
             }
@@ -617,7 +638,12 @@ fn default_socket_address() -> String {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    resolve_socket_address(explicit.as_deref(), current_uid(), Path::new("/run/user"), &home)
+    resolve_socket_address(
+        explicit.as_deref(),
+        current_uid(),
+        Path::new("/run/user"),
+        &home,
+    )
 }
 
 fn write_frame(conn: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()> {
@@ -648,7 +674,10 @@ fn read_response_loop(
     loop {
         if let Err(err) = conn.read_exact(&mut head) {
             if !acknowledged {
-                if matches!(err.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) {
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) {
                     return ServiceOutcome::Bypass(
                         "build service did not respond in time".to_string(),
                     );
@@ -657,7 +686,10 @@ fn read_response_loop(
                     "build service closed before accepting request".to_string(),
                 );
             }
-            let _ = writeln!(stderr, "[builds] the build service went away; run the command again.");
+            let _ = writeln!(
+                stderr,
+                "[builds] the build service went away; run the command again."
+            );
             return ServiceOutcome::Exited(75);
         }
         let kind = head[0];
@@ -679,7 +711,10 @@ fn read_response_loop(
             && let Err(err) = conn.read_exact(&mut data)
         {
             if !acknowledged {
-                if matches!(err.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) {
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) {
                     return ServiceOutcome::Bypass(
                         "build service did not respond in time".to_string(),
                     );
@@ -688,7 +723,10 @@ fn read_response_loop(
                     "build service closed before accepting request".to_string(),
                 );
             }
-            let _ = writeln!(stderr, "[builds] the build service went away; run the command again.");
+            let _ = writeln!(
+                stderr,
+                "[builds] the build service went away; run the command again."
+            );
             return ServiceOutcome::Exited(75);
         }
         match kind {
@@ -703,7 +741,11 @@ fn read_response_loop(
                     acknowledged = true;
                     on_acknowledged();
                 }
-                let target: &mut dyn Write = if redirect_stdout_to_stderr { stderr } else { stdout };
+                let target: &mut dyn Write = if redirect_stdout_to_stderr {
+                    stderr
+                } else {
+                    stdout
+                };
                 let _ = target.write_all(&data).and_then(|()| target.flush());
             }
             FRAME_STDERR => {
@@ -714,7 +756,10 @@ fn read_response_loop(
                 let _ = stderr.write_all(&data).and_then(|()| stderr.flush());
             }
             FRAME_EXIT => {
-                let code = String::from_utf8_lossy(&data).trim().parse::<i32>().unwrap_or(1);
+                let code = String::from_utf8_lossy(&data)
+                    .trim()
+                    .parse::<i32>()
+                    .unwrap_or(1);
                 return ServiceOutcome::Exited(code);
             }
             FRAME_BYPASS => {
@@ -809,7 +854,12 @@ fn through_service(address: &str, request: &ServiceRequest<'_>) -> ServiceOutcom
 
 fn collect_env() -> BTreeMap<String, String> {
     env::vars_os()
-        .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
+        .map(|(k, v)| {
+            (
+                k.to_string_lossy().into_owned(),
+                v.to_string_lossy().into_owned(),
+            )
+        })
         .collect()
 }
 
@@ -910,7 +960,12 @@ fn main() {
             },
         ) {
             ServiceOutcome::Exited(0) => {
-                run_real(&real, &run_args_after_build, Some(&env_map), next_visited.as_deref());
+                run_real(
+                    &real,
+                    &run_args_after_build,
+                    Some(&env_map),
+                    next_visited.as_deref(),
+                );
             }
             ServiceOutcome::Exited(code) => exit(code),
             ServiceOutcome::NoService => {
@@ -944,7 +999,10 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = env::temp_dir().join(format!("t3-build-shim-{label}-{}-{nanos}", std::process::id()));
+        let dir = env::temp_dir().join(format!(
+            "t3-build-shim-{label}-{}-{nanos}",
+            std::process::id()
+        ));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -1027,6 +1085,9 @@ mod tests {
             &["fetch"][..],
             &["build", "--help"][..],
             &["test", "-h"][..],
+            &["watch", "-x", "check"][..],
+            &["tauri", "dev"][..],
+            &["leptos", "serve"][..],
         ] {
             assert_eq!(
                 classify_command("cargo", &s(args), false),
@@ -1040,6 +1101,7 @@ mod tests {
             &["build", "--release"][..],
             &["+nightly", "-C", "sub", "check"][..],
             &["fix", "--allow-dirty"][..],
+            &["test", "serve"][..],
             &["package"][..],
             &["publish"][..],
             &["install", "ripgrep"][..],
@@ -1053,7 +1115,10 @@ mod tests {
                 "expected cargo {args:?} to Queue"
             );
         }
-        assert_eq!(classify_command("cargo", &s(&["build"]), true), Action::Direct);
+        assert_eq!(
+            classify_command("cargo", &s(&["build"]), true),
+            Action::Direct
+        );
 
         // Small / non-compiling dotnet commands go direct.
         for args in [
@@ -1075,6 +1140,7 @@ mod tests {
             &["build", "--help"][..],
             &["build", "-h"][..],
             &["build", "-?"][..],
+            &["watch", "run"][..],
         ] {
             assert_eq!(
                 classify_command("dotnet", &s(args), false),
@@ -1098,7 +1164,10 @@ mod tests {
                 "expected dotnet {args:?} to Queue"
             );
         }
-        assert_eq!(classify_command("dotnet", &s(&["build"]), true), Action::Direct);
+        assert_eq!(
+            classify_command("dotnet", &s(&["build"]), true),
+            Action::Direct
+        );
     }
 
     #[test]
@@ -1212,11 +1281,18 @@ mod tests {
         let shared = root.join("everyone");
         fs::create_dir_all(&member).unwrap();
         fs::create_dir_all(&shared).unwrap();
-        fs::write(project.join("Cargo.toml"), "[workspace]\nmembers = [\"crates/app\"]\n").unwrap();
+        fs::write(
+            project.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/app\"]\n",
+        )
+        .unwrap();
         fs::write(member.join("Cargo.toml"), "[package]\nname = \"app\"\n").unwrap();
 
         let canon_member = fs::canonicalize(&member).unwrap();
-        assert!(!should_keep_cargo_target_dir(&shared.to_string_lossy(), &canon_member));
+        assert!(!should_keep_cargo_target_dir(
+            &shared.to_string_lossy(),
+            &canon_member
+        ));
         assert!(should_keep_cargo_target_dir("target-alt", &canon_member));
         assert!(should_keep_cargo_target_dir(
             &project.join("target-custom").to_string_lossy(),
@@ -1327,7 +1403,10 @@ mod tests {
         let mut out = Vec::new();
         let mut err = Vec::new();
         let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false, || {});
-        assert_eq!(outcome, ServiceOutcome::Bypass("build queue is off".to_string()));
+        assert_eq!(
+            outcome,
+            ServiceOutcome::Bypass("build queue is off".to_string())
+        );
     }
 
     #[test]

@@ -47,6 +47,7 @@ export interface BuildCaller {
   readonly sendAck: (buildId: number) => void;
   readonly sendOutput: (stream: "o" | "e", data: Uint8Array) => void;
   readonly sendExit: (exitCode: number) => void;
+  readonly isClosed: () => boolean;
 }
 
 export type SubmitOutcome =
@@ -350,7 +351,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
           if (build.state !== "waiting") continue;
 
           // An abandoned waiting build keeps its queue slot for rejoin but lets active callers pass ahead.
-          if (build.callers.size === 0) {
+          if (![...build.callers].some((c) => !c.isClosed())) {
             build.why = ALONE_WAITING_REASON;
             continue;
           }
