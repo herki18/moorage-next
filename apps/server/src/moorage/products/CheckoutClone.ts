@@ -144,9 +144,7 @@ export interface ProjectCode {
  * Where a Project's code goes on this computer: its code folder, then `<host>/<owner>/<name>` or
  * `<name>` as the computer is set, as `codeFolderDestination` decides it in the apps.
  */
-export const destinationOf = Effect.fn("CheckoutClone.destinationOf")(function* (
-  repository: string,
-) {
+const destinationOf = Effect.fn("CheckoutClone.destinationOf")(function* (repository: string) {
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
