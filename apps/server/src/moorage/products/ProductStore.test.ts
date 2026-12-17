@@ -1,12 +1,19 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Migrator from "effect/sql/Migrator";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
 import * as ProductsDatabase from "./ProductsDatabase.ts";
 import * as ProductStore from "./ProductStore.ts";
+import Migration0001 from "./migrations/001_Products.ts";
+import Migration0002 from "./migrations/002_DefaultCheckouts.ts";
+import Migration0003 from "./migrations/003_ForgottenCheckouts.ts";
+import Migration0004 from "./migrations/004_NoDefaultCheckout.ts";
 
 const layer = ProductStore.layer.pipe(
   Layer.provide(ProductsDatabase.layerMemory),
@@ -184,5 +191,45 @@ describe("ProductStore", () => {
         assert.deepStrictEqual((yield* listed).forgottenCheckouts, []);
         assert.deepStrictEqual((yield* listed).defaultCheckouts, [checkout("app-2")]);
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps each computer's default when an older database lets a default be none", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      const steps = {
+        "1_Products": Migration0001,
+        "2_DefaultCheckouts": Migration0002,
+        "3_ForgottenCheckouts": Migration0003,
+      };
+      const migrate = (loader: Record<string, typeof Migration0001>) =>
+        Migrator.make({})({
+          loader: Migrator.fromRecord(loader),
+          table: "moorage_products_migrations",
+        });
+      yield* migrate(steps);
+      yield* sql`INSERT INTO products (slug, name, name_key) VALUES ('wayfarer', 'Wayfarer', 'wayfarer')`;
+      yield* sql`
+        INSERT INTO projects (slug, product_slug, name, repository, repository_key, branch, setup, checks)
+        VALUES ('app', 'wayfarer', 'App', 'github.com/example/app', 'github.com/example/app', 'main', '', '')
+      `;
+      yield* sql`
+        INSERT INTO default_checkouts (project_slug, environment_id, project_id, workspace_root)
+        VALUES ('app', 'linux', 'app-1', '/code/app')
+      `;
+
+      yield* migrate({ ...steps, "4_NoDefaultCheckout": Migration0004 });
+      const kept = () => sql`SELECT * FROM default_checkouts`;
+      assert.deepStrictEqual(yield* kept(), [
+        {
+          project_slug: "app",
+          environment_id: "linux",
+          project_id: "app-1",
+          workspace_root: "/code/app",
+        },
+      ]);
+      yield* sql`DELETE FROM products WHERE slug = 'wayfarer'`;
+      assert.deepStrictEqual(yield* kept(), []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });
