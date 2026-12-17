@@ -23561,6 +23561,16 @@
       }
     ]
   ],
+  "b1780cbd16cb95d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "So does its archived or older thread.",
+        "other": ["So do its ", ["count"], " archived or older threads."]
+      }
+    ]
+  ],
   "f08bb0df3c33db37": "The checkout was not removed",
   "a82ef5445c127b56": "No default here. Choose the checkout new threads start in.",
   "973e279a41de3c8e": "No code here yet",

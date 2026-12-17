@@ -58,10 +58,13 @@ export class ProductStore extends Context.Service<
       input: MoorageChangeProjectInput,
     ) => Effect.Effect<MoorageProject, ChangeError>;
     readonly removeProject: (input: MoorageRemoveInput) => Effect.Effect<void, ChangeError>;
-    /** The first checkout claimed on a computer stays its default; the answer is the one kept. */
+    /**
+     * The first checkout claimed on a computer stays its default; the answer is the one kept. A
+     * forgotten checkout is never claimed, nor a found one where the person chose no default.
+     */
     readonly claimDefaultCheckout: (
       input: MoorageClaimDefaultCheckoutInput,
-    ) => Effect.Effect<MoorageDefaultCheckout, ChangeError>;
+    ) => Effect.Effect<MoorageDefaultCheckout | null, ChangeError>;
     /** The person's choice: replaces whatever default the computer had, and brings it back. */
     readonly chooseDefaultCheckout: (
       input: MoorageChooseDefaultCheckoutInput,
@@ -96,8 +99,9 @@ interface ProjectRow {
 interface DefaultCheckoutRow {
   readonly project_slug: string;
   readonly environment_id: string;
-  readonly project_id: string;
-  readonly workspace_root: string;
+  /** Null where the person chose no default. */
+  readonly project_id: string | null;
+  readonly workspace_root: string | null;
 }
 
 interface ForgottenCheckoutRow {
@@ -111,11 +115,14 @@ const checkoutRefOf = (row: ForgottenCheckoutRow): MoorageCheckoutRef => ({
   projectId: ProjectId.make(row.project_id),
 });
 
-const defaultCheckoutOf = (row: DefaultCheckoutRow): MoorageDefaultCheckout => ({
-  environmentId: EnvironmentId.make(row.environment_id),
-  projectId: ProjectId.make(row.project_id),
-  workspaceRoot: row.workspace_root,
-});
+const defaultCheckoutOf = (row: DefaultCheckoutRow | undefined): MoorageDefaultCheckout | null =>
+  row?.project_id == null || row.workspace_root === null
+    ? null
+    : {
+        environmentId: EnvironmentId.make(row.environment_id),
+        projectId: ProjectId.make(row.project_id),
+        workspaceRoot: row.workspace_root,
+      };
 
 const AreasJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const encodeAreas = Schema.encodeSync(AreasJson);
@@ -151,7 +158,10 @@ const projectOf = (
   checks: row.checks,
   defaultCheckouts: defaults
     .filter((entry) => entry.project_slug === row.slug)
-    .map(defaultCheckoutOf),
+    .flatMap((entry) => defaultCheckoutOf(entry) ?? []),
+  noDefaultOn: defaults
+    .filter((entry) => entry.project_slug === row.slug && entry.project_id === null)
+    .map((entry) => EnvironmentId.make(entry.environment_id)),
   forgottenCheckouts: forgotten
     .filter((entry) => entry.project_slug === row.slug)
     .map(checkoutRefOf),
@@ -470,6 +480,14 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const forgottenRow = (project: string, checkout: MoorageCheckoutRef) =>
+    sql`
+      SELECT project_id FROM forgotten_checkouts
+      WHERE project_slug = ${project}
+        AND environment_id = ${checkout.environmentId}
+        AND project_id = ${checkout.projectId}
+    `;
+
   const keptDefault = (project: string, environmentId: string) =>
     sql<DefaultCheckoutRow>`
       SELECT * FROM default_checkouts
@@ -485,11 +503,15 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* existing("project", input.project, yield* projectRow(input.project));
         const kept = yield* keptDefault(input.project, checkout.environmentId);
+        const unchanged = { value: defaultCheckoutOf(kept), changed: false };
+        // A stale tab or a claim sent before the forget must not make it count again.
+        if ((yield* forgottenRow(input.project, checkout)).length > 0) return unchanged;
+        // A kept default gives way only when gone; the person's choice of none, only to a new one.
         if (
           kept !== undefined &&
-          (input.replaces === undefined || kept.project_id !== input.replaces)
+          !(kept.project_id === null ? input.made === true : kept.project_id === input.replaces)
         )
-          return { value: defaultCheckoutOf(kept), changed: false };
+          return unchanged;
         const row = {
           project_slug: input.project,
           environment_id: checkout.environmentId,
@@ -507,11 +529,11 @@ const make = Effect.gen(function* () {
               SET project_id = ${row.project_id}, workspace_root = ${row.workspace_root}
               WHERE project_slug = ${row.project_slug}
                 AND environment_id = ${row.environment_id}
-                AND project_id = ${kept.project_id}
+                AND project_id IS ${kept.project_id}
               RETURNING project_id
             `;
         return {
-          value: defaultCheckoutOf((yield* keptDefault(input.project, checkout.environmentId))!),
+          value: defaultCheckoutOf(yield* keptDefault(input.project, checkout.environmentId)),
           changed: written.length > 0,
         };
       }),
@@ -551,24 +573,28 @@ const make = Effect.gen(function* () {
   );
 
   const forgetCheckout = Effect.fn("ProductStore.forgetCheckout")((input: MoorageCheckoutInput) =>
-    committing(
+    committingIf(
       Effect.gen(function* () {
         yield* existing("project", input.project, yield* projectRow(input.project));
         const { checkout } = input;
-        yield* sql`
+        const forgotten = yield* sql`
           INSERT INTO forgotten_checkouts ${sql.insert({
             project_slug: input.project,
             environment_id: checkout.environmentId,
             project_id: checkout.projectId,
           })}
           ON CONFLICT DO NOTHING
+          RETURNING project_id
         `;
-        yield* sql`
-          DELETE FROM default_checkouts
+        // Forgetting the default is choosing none there, so no found checkout takes its place.
+        const choseNone = yield* sql`
+          UPDATE default_checkouts SET project_id = NULL, workspace_root = NULL
           WHERE project_slug = ${input.project}
             AND environment_id = ${checkout.environmentId}
             AND project_id = ${checkout.projectId}
+          RETURNING environment_id
         `;
+        return { value: undefined, changed: forgotten.length > 0 || choseNone.length > 0 };
       }),
     ),
   );

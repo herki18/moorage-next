@@ -146,20 +146,37 @@ describe("ProductStore", () => {
           projectId,
         });
         const listed = Effect.map(store.list, (list) => list.products[0]!.projects[0]!);
-        yield* store.claimDefaultCheckout({ project: project.slug, checkout: checkout("app") });
+        const claim = (id: string, made?: true) =>
+          store.claimDefaultCheckout({
+            project: project.slug,
+            checkout: checkout(id),
+            ...(made ? { made } : {}),
+          });
+        yield* claim("app");
         // A choice is not first-wins: it replaces the default the computer had.
         yield* store.chooseDefaultCheckout({ project: project.slug, checkout: checkout("app-2") });
         assert.deepStrictEqual((yield* listed).defaultCheckouts, [checkout("app-2")]);
 
-        // Forgetting the default leaves the computer with none; a later first-wins claim may fill it.
+        // Forgetting the default is choosing none there: a found checkout does not take its place.
         yield* store.forgetCheckout({ project: project.slug, checkout: ref(checkout("app-2")) });
         const forgot = yield* listed;
         assert.deepStrictEqual(forgot.defaultCheckouts, []);
+        assert.deepStrictEqual(forgot.noDefaultOn, [EnvironmentId.make("linux")]);
         assert.deepStrictEqual(forgot.forgottenCheckouts, [ref(checkout("app-2"))]);
+        assert.strictEqual(yield* claim("app"), null);
+        // A claim that reaches the server after its checkout was forgotten never counts.
+        assert.strictEqual(yield* claim("app-2", true), null);
+        // Forgetting it again changes nothing, so no app is told the list changed.
+        const revision = (yield* store.list).revision;
+        yield* store.forgetCheckout({ project: project.slug, checkout: ref(checkout("app-2")) });
+        assert.strictEqual((yield* store.list).revision, revision);
+
+        // A checkout made there ends the choice of none.
+        assert.deepStrictEqual(yield* claim("app-4", true), checkout("app-4"));
+        assert.deepStrictEqual((yield* listed).noDefaultOn, []);
         // Forgetting one that is not the default keeps the default.
-        yield* store.chooseDefaultCheckout({ project: project.slug, checkout: checkout("app") });
         yield* store.forgetCheckout({ project: project.slug, checkout: ref(checkout("app-3")) });
-        assert.deepStrictEqual((yield* listed).defaultCheckouts, [checkout("app")]);
+        assert.deepStrictEqual((yield* listed).defaultCheckouts, [checkout("app-4")]);
 
         yield* store.bringBackCheckout({ project: project.slug, checkout: ref(checkout("app-3")) });
         // Choosing a forgotten checkout brings it back too.

@@ -25570,6 +25570,18 @@
       }
     ]
   ],
+  "b1780cbd16cb95d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Jej zarchiwizowany lub starszy wątek też.",
+        "few": ["Jej ", ["count"], " zarchiwizowane lub starsze wątki też."],
+        "many": ["Jej ", ["count"], " zarchiwizowanych lub starszych wątków też."],
+        "other": ["Jej ", ["count"], " zarchiwizowanego lub starszego wątku też."]
+      }
+    ]
+  ],
   "f08bb0df3c33db37": "Kopia nie została usunięta",
   "a82ef5445c127b56": "Brak domyślnej. Wybierz kopię, w której zaczynają się nowe wątki.",
   "973e279a41de3c8e": "Nie ma tu jeszcze kodu",

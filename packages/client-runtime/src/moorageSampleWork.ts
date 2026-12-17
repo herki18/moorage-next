@@ -5,6 +5,7 @@
  * own items, turned into these shapes by moorageWork.ts.
  */
 import type {
+  EnvironmentId,
   MoorageCheckoutRef,
   MoorageDefaultCheckout,
   MoorageWorkItem,
@@ -95,6 +96,8 @@ export interface ProjectEntry {
   readonly defaultCheckouts?: ReadonlyArray<MoorageDefaultCheckout>;
   /** Checkouts taken off the Project, which stay on disk with their threads. */
   readonly forgottenCheckouts?: ReadonlyArray<MoorageCheckoutRef>;
+  /** Computers where the person chose no default, so a found checkout does not become it. */
+  readonly noDefaultOn?: ReadonlyArray<EnvironmentId>;
   /** The server's; send it back with a change. */
   readonly revision: number;
 }

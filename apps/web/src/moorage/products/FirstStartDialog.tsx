@@ -14,6 +14,7 @@ import {
   type ProjectCloneSnapshot,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
+import { expandHomePath } from "@t3tools/shared/fileLinks";
 import { normalizeProjectPathForComparison, resolvePastedPath } from "@t3tools/shared/path";
 import { useNavigate } from "@tanstack/react-router";
 import { T, Var, useGT, useMessages } from "gt-react";
@@ -242,8 +243,8 @@ function projectInFolder(
   homeDirectory: string | undefined,
 ) {
   const path =
-    homeDirectory !== undefined && (folder === "~" || folder.startsWith("~/"))
-      ? homeDirectory + folder.slice(1)
+    homeDirectory !== undefined && /^~(?:$|[\\/])/.test(folder)
+      ? (expandHomePath(folder, homeDirectory, homeDirectory) ?? folder)
       : folder;
   const key = normalizeProjectPathForComparison(path);
   return readProjects().find(
@@ -373,11 +374,15 @@ export function FirstStartDialog({
         detail: thrownErrorMessage(error, messages) ?? null,
       });
     }
-    void claimDefault(project, {
-      environmentId: computer.environmentId,
-      projectId: result.value.projectId,
-      workspaceRoot: result.value.cwd,
-    });
+    void claimDefault(
+      project,
+      {
+        environmentId: computer.environmentId,
+        projectId: result.value.projectId,
+        workspaceRoot: result.value.cwd,
+      },
+      true,
+    );
     const started = scopeProjectRef(computer.environmentId, result.value.projectId);
     // The dialog shows its progress; once closed, the toasts take over.
     if (!closed.current) silenceProjectCloneToasts(started);
@@ -400,11 +405,15 @@ export function FirstStartDialog({
         projectId: existing.id,
       });
       if (refused !== null) return setRun({ kind: "refused", failure: undefined, detail: refused });
-      void claimDefault(project, {
-        environmentId: existing.environmentId,
-        projectId: existing.id,
-        workspaceRoot: existing.workspaceRoot,
-      });
+      void claimDefault(
+        project,
+        {
+          environmentId: existing.environmentId,
+          projectId: existing.id,
+          workspaceRoot: existing.workspaceRoot,
+        },
+        true,
+      );
       return setRun({ kind: "adopted", ref: scopeProjectRef(existing.environmentId, existing.id) });
     }
     const projectId = newProjectId();
@@ -433,11 +442,15 @@ export function FirstStartDialog({
         detail: thrownErrorMessage(error, messages) ?? null,
       });
     }
-    void claimDefault(project, {
-      environmentId: computer.environmentId,
-      projectId,
-      workspaceRoot: result.value.workspaceRoot,
-    });
+    void claimDefault(
+      project,
+      {
+        environmentId: computer.environmentId,
+        projectId,
+        workspaceRoot: result.value.workspaceRoot,
+      },
+      true,
+    );
     setRun({ kind: "adopted", ref: scopeProjectRef(computer.environmentId, projectId) });
   };
 

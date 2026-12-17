@@ -11,7 +11,12 @@ import {
 } from "./chat/threadContextDrag";
 import { startInProject } from "../moorage/products/firstStart";
 import { inScope, useProjectScope } from "../moorage/products/scope";
-import { groupsInScope, narrowSidebarScope, WHOLE_SIDEBAR } from "../moorage/products/sidebarScope";
+import {
+  groupsInScope,
+  narrowSidebarScope,
+  WHOLE_SIDEBAR,
+  withMembersInScope,
+} from "../moorage/products/sidebarScope";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
@@ -1348,13 +1353,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
     const [entry] = buildSidebarProjectPickerEntries({
-      groups: [group],
+      groups: [withMembersInScope(moorageScope, group)],
       preferredProjectRef: resolveThreadActionProjectRef({
         ...newThreadContext,
         activeThread: newThreadContext.activeThread ?? undefined,
       }),
     });
-    const target = entry?.targetProject ?? group;
+    const target = entry?.targetProject ?? (moorageScope === null ? group : null);
+    if (target === null) return;
     void handleNewThread(scopeProjectRef(target.environmentId, target.id));
   });
   const handleProjectFolderContextMenu = useStableCallback(

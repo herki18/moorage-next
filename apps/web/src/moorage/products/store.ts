@@ -450,17 +450,19 @@ export async function addProject(input: {
 
 /**
  * Makes the checkout its computer's default for the Project unless it has one. Answers with the
- * computer's default, or null when the server that keeps Products could not be asked.
+ * computer's default, or null when it has none or the server that keeps Products could not be
+ * asked. `made` is a checkout just made there, which also ends a choice of no default.
  */
 export async function claimDefaultCheckout(
   project: string,
   checkout: MoorageDefaultCheckout,
-  replaces?: ProjectId,
+  options: { readonly replaces?: ProjectId | undefined; readonly made?: true } = {},
 ): Promise<MoorageDefaultCheckout | null> {
   const sent = await send(productsEnvironment.claimDefaultCheckout, {
     project,
     checkout,
-    ...(replaces === undefined ? {} : { replaces }),
+    ...(options.replaces === undefined ? {} : { replaces: options.replaces }),
+    ...(options.made ? { made: options.made } : {}),
   });
   return "value" in sent ? sent.value : null;
 }

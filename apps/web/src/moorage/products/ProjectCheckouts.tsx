@@ -1,6 +1,10 @@
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { resolveEnvironmentMachineKind, type EnvironmentId } from "@t3tools/contracts";
+import {
+  isListedThreadLineage,
+  resolveEnvironmentMachineKind,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { T, part, plural, useGT } from "gt-react";
 import { useState } from "react";
 
@@ -11,8 +15,10 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { toastManager } from "~/components/ui/toast";
+import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
-import { useProjects, useQuietThreadShells } from "~/state/entities";
+import { readThreadShells, useProjects } from "~/state/entities";
+import { readUnloadedThreadCount } from "~/state/olderSettledShelf";
 import { useEnvironments } from "~/state/environments";
 import type { ProjectEntry } from "./data";
 import { FirstStartDialog } from "./FirstStartDialog";
@@ -26,10 +32,18 @@ import {
 
 const NAMED_THREADS = 5;
 
-function Folder({ path }: { readonly path: string }) {
+function Folder({ path, forgotten }: { readonly path: string; readonly forgotten?: boolean }) {
   return (
     <SharedTooltipTrigger
-      render={<span className="block min-w-0 truncate font-mono text-xs" dir="ltr" />}
+      render={
+        <span
+          className={cn(
+            "block min-w-0 truncate font-mono text-xs",
+            forgotten && "text-muted-foreground",
+          )}
+          dir="ltr"
+        />
+      }
       label={path}
     >
       {path}
@@ -46,7 +60,6 @@ export function ProjectCheckouts({ project }: { readonly project: ProjectEntry }
   const mayChange = useMayChangeProducts();
   const { environments } = useEnvironments();
   const folders = useProjects();
-  const threads = useQuietThreadShells();
   const [gettingCode, setGettingCode] = useState<EnvironmentId | null>(null);
   const computers = environments.filter(
     (environment) => environment.connection.phase === "connected",
@@ -61,10 +74,19 @@ export function ProjectCheckouts({ project }: { readonly project: ProjectEntry }
     const api = readLocalApi();
     if (!api) return;
     // Threads are named before anything happens: they stay, but leave this Project's views.
-    const own = threads.filter(
+    // Read on click, so this page does not redraw with every thread's change.
+    const shells = readThreadShells();
+    const ofCheckout = shells.filter(
       (thread) =>
-        thread.environmentId === checkout.environmentId && thread.projectId === checkout.id,
+        thread.environmentId === checkout.environmentId &&
+        thread.projectId === checkout.id &&
+        isListedThreadLineage(thread.lineage),
     );
+    const own = ofCheckout.filter((thread) => thread.archivedAt === null);
+    const others =
+      ofCheckout.length -
+      own.length +
+      readUnloadedThreadCount([{ environmentId: checkout.environmentId, id: checkout.id }], shells);
     const titles = own
       .slice(0, NAMED_THREADS)
       .map((thread) => `“${thread.title}”`)
@@ -79,6 +101,11 @@ export function ProjectCheckouts({ project }: { readonly project: ProjectEntry }
         ? []
         : [
             gt`${plural({ count }, { one: part`Its thread stays too, under All instead of this project: ${{ named }}.`, other: part`Its ${{ count }} threads stay too, under All instead of this project: ${{ named }}.` })}`,
+          ]),
+      ...(others === 0
+        ? []
+        : [
+            gt`${plural({ count: others }, { one: part`So does its archived or older thread.`, other: part`So do its ${{ count: others }} archived or older threads.` })}`,
           ]),
     ];
     const confirmed = await settlePromise(() =>
@@ -189,8 +216,7 @@ export function ProjectCheckouts({ project }: { readonly project: ProjectEntry }
             {forgotten.map((checkout) => (
               <SettingsRow
                 key={checkout.id}
-                className="text-muted-foreground"
-                title={<Folder path={checkout.workspaceRoot} />}
+                title={<Folder path={checkout.workspaceRoot} forgotten />}
                 description={gt`Removed from this project. The folder and its threads are still there.`}
                 control={
                   <Button

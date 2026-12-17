@@ -35,6 +35,7 @@ export function productEntriesOf(
       milestones: kept.milestones.get(project.slug) ?? NONE,
       defaultCheckouts: project.defaultCheckouts ?? NONE,
       forgottenCheckouts: project.forgottenCheckouts ?? NONE,
+      noDefaultOn: project.noDefaultOn ?? NONE,
       revision: project.revision,
     }));
     return {

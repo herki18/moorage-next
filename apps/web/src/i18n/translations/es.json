@@ -23866,6 +23866,16 @@
       }
     ]
   ],
+  "b1780cbd16cb95d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "También su hilo archivado o más antiguo.",
+        "other": ["También sus ", ["count"], " hilos archivados o más antiguos."]
+      }
+    ]
+  ],
   "f08bb0df3c33db37": "No se quitó la copia",
   "a82ef5445c127b56": "Aquí no hay predeterminada. Elige la copia en la que empiezan los hilos nuevos.",
   "973e279a41de3c8e": "Aquí aún no hay código",

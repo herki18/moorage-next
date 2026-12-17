@@ -23929,6 +23929,16 @@
       }
     ]
   ],
+  "b1780cbd16cb95d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Ebenso sein archivierter oder älterer Thread.",
+        "other": ["Ebenso seine ", ["count"], " archivierten oder älteren Threads."]
+      }
+    ]
+  ],
   "f08bb0df3c33db37": "Der Checkout wurde nicht entfernt",
   "a82ef5445c127b56": "Hier gibt es keinen Standard. Wähle den Checkout, in dem neue Threads starten.",
   "973e279a41de3c8e": "Hier ist noch kein Code",
