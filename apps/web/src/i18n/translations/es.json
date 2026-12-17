@@ -23929,6 +23929,7 @@
   "d60b6b409d88cae5": "Fusionado",
   "ccb5b214c0d1d3e7": "Todo enviado",
   "32919ef58e991aec": "La carpeta no se eliminó",
+  "fe95275930a0c580": "No se pudo comprobar qué hilos usan esta carpeta. Inténtalo de nuevo.",
   "523a5c84fb2290ab": ["Carpetas de hilos en ", ["computer"]],
   "7bd14d22a3f4b258": [
     ["count", "plural", { "one": "1 carpeta", "other": [["count"], " carpetas"] }]
@@ -23942,25 +23943,6 @@
       {
         "one": "1 commit no se ha enviado. Si eliminas la carpeta, se perderá.",
         "other": [["count"], " commits no se han enviado. Si eliminas la carpeta, se perderán."]
-      }
-    ]
-  ],
-  "69591f2a45f9b1ca": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "1 commit en ",
-          ["branch"],
-          " no se ha enviado. Si eliminas la carpeta, se perderá."
-        ],
-        "other": [
-          ["count"],
-          " commits en ",
-          ["branch"],
-          " no se han enviado. Si eliminas la carpeta, se perderán."
-        ]
       }
     ]
   ],
@@ -23987,5 +23969,6 @@
   "38a0e4f008de618d": "No se pudo comprobar si la carpeta tiene trabajo sin confirmar o sin enviar. Al eliminarla se podría perder ese trabajo.",
   "156b51f428cd39f7": "Ningún hilo usa esta carpeta:",
   "9142522afebc041f": "Estos hilos usan esta carpeta:",
-  "f00d7aef855de9f8": [["title"], " (archivado)"]
+  "f00d7aef855de9f8": [["title"], " (archivado)"],
+  "c165ea79ca54ecb0": "¿Eliminar esta carpeta nueva?"
 }

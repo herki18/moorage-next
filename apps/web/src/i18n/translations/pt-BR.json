@@ -23938,6 +23938,7 @@
   "d60b6b409d88cae5": "Mesclado",
   "ccb5b214c0d1d3e7": "Tudo enviado",
   "32919ef58e991aec": "A pasta não foi excluída",
+  "fe95275930a0c580": "Não foi possível verificar quais threads usam esta pasta. Tente de novo.",
   "523a5c84fb2290ab": ["Pastas de threads em ", ["computer"]],
   "7bd14d22a3f4b258": [["count", "plural", { "one": "1 pasta", "other": [["count"], " pastas"] }]],
   "6de1b6bd08149452": "Excluir",
@@ -23951,25 +23952,6 @@
         "other": [
           ["count"],
           " commits não foram enviados. Excluir a pasta faz com que eles se percam."
-        ]
-      }
-    ]
-  ],
-  "69591f2a45f9b1ca": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "1 commit em ",
-          ["branch"],
-          " não foi enviado. Excluir a pasta faz com que ele se perca."
-        ],
-        "other": [
-          ["count"],
-          " commits em ",
-          ["branch"],
-          " não foram enviados. Excluir a pasta faz com que eles se percam."
         ]
       }
     ]
@@ -23997,5 +23979,6 @@
   "38a0e4f008de618d": "Não foi possível verificar se esta pasta tem trabalho sem commit ou sem envio. Excluí-la pode perder esse trabalho.",
   "156b51f428cd39f7": "Nenhuma thread usa esta pasta:",
   "9142522afebc041f": "Estas threads usam esta pasta:",
-  "f00d7aef855de9f8": [["title"], " (arquivada)"]
+  "f00d7aef855de9f8": [["title"], " (arquivada)"],
+  "c165ea79ca54ecb0": "Excluir esta pasta nova?"
 }

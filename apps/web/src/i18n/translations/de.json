@@ -23992,6 +23992,7 @@
   "d60b6b409d88cae5": "Gemergt",
   "ccb5b214c0d1d3e7": "Alles gepusht",
   "32919ef58e991aec": "Der Ordner wurde nicht gelöscht",
+  "fe95275930a0c580": "Es konnte nicht geprüft werden, welche Threads diesen Ordner verwenden. Versuche es erneut.",
   "523a5c84fb2290ab": ["Thread-Ordner auf ", ["computer"]],
   "7bd14d22a3f4b258": [["count", "plural", { "one": "1 Ordner", "other": [["count"], " Ordner"] }]],
   "6de1b6bd08149452": "Löschen",
@@ -24005,25 +24006,6 @@
         "other": [
           ["count"],
           " Commits sind nicht gepusht. Wenn du den Ordner löschst, gehen sie verloren."
-        ]
-      }
-    ]
-  ],
-  "69591f2a45f9b1ca": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "1 Commit auf ",
-          ["branch"],
-          " ist nicht gepusht. Wenn du den Ordner löschst, geht er verloren."
-        ],
-        "other": [
-          ["count"],
-          " Commits auf ",
-          ["branch"],
-          " sind nicht gepusht. Wenn du den Ordner löschst, gehen sie verloren."
         ]
       }
     ]
@@ -24051,5 +24033,6 @@
   "38a0e4f008de618d": "Der Ordner konnte nicht auf Arbeit geprüft werden, die nicht committet oder gepusht ist. Beim Löschen kann diese Arbeit verloren gehen.",
   "156b51f428cd39f7": "Kein Thread verwendet diesen Ordner:",
   "9142522afebc041f": "Diese Threads verwenden diesen Ordner:",
-  "f00d7aef855de9f8": [["title"], " (archiviert)"]
+  "f00d7aef855de9f8": [["title"], " (archiviert)"],
+  "c165ea79ca54ecb0": "Diesen frischen Ordner löschen?"
 }

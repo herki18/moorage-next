@@ -142,30 +142,20 @@ function workWarnings(inspection: MoorageFreshFolderInspection | null, m: M): st
     inspection === null ||
     inspection.localChanges === null ||
     (inspection.madeAs === "copy" && inspection.unpushedCommits === null);
-  const branch = inspection?.branch ?? "";
+  // Counted across every branch, so no one branch is named.
   return [
     ...(count === 0
       ? []
       : [
-          branch === ""
-            ? m(
-                msg`${plural(
-                  { count },
-                  {
-                    one: part`1 commit is not pushed. Deleting the folder loses it.`,
-                    other: part`${{ count }} commits are not pushed. Deleting the folder loses them.`,
-                  },
-                )}`,
-              )
-            : m(
-                msg`${plural(
-                  { count },
-                  {
-                    one: part`1 commit on ${{ branch }} is not pushed. Deleting the folder loses it.`,
-                    other: part`${{ count }} commits on ${{ branch }} are not pushed. Deleting the folder loses them.`,
-                  },
-                )}`,
-              ),
+          m(
+            msg`${plural(
+              { count },
+              {
+                one: part`1 commit is not pushed. Deleting the folder loses it.`,
+                other: part`${{ count }} commits are not pushed. Deleting the folder loses them.`,
+              },
+            )}`,
+          ),
         ]),
     ...(inspection?.localChanges === true
       ? [m(msg("It has changes that are not committed. Deleting the folder loses them."))]
@@ -190,6 +180,7 @@ function deleteQuestion(
   intro: ReadonlyArray<string>,
   inspection: MoorageFreshFolderInspection | null,
   m: M,
+  freshFolderQuestion: string,
 ) {
   const warnings = workWarnings(inspection, m);
   const fresh = inspection?.freshFolder === true;
@@ -198,7 +189,7 @@ function deleteQuestion(
       ...intro,
       ...(warnings.length === 0 ? [] : ["", ...warnings]),
       "",
-      fresh ? m(msg("Delete the fresh folder too?")) : m(msg("Delete the worktree too?")),
+      fresh ? freshFolderQuestion : m(msg("Delete the worktree too?")),
     ].join("\n"),
     confirmLabel: fresh ? m(msg("Delete folder")) : m(msg("Delete worktree")),
     cancelLabel: fresh ? m(msg("Keep folder")) : m(msg("Keep worktree")),
@@ -231,6 +222,7 @@ export async function threadFolderDeleteQuestion(
       ],
       inspection,
       m,
+      m(msg("Delete the fresh folder too?")),
     ),
     mustAsk: inspection?.madeAs === "copy" || mayLoseWork(inspection),
   };
@@ -239,10 +231,10 @@ export async function threadFolderDeleteQuestion(
 /** Settings' question before deleting a fresh folder: who uses it, and what it alone holds. */
 export function freshFolderDeleteQuestion(
   folder: string,
-  inspection: MoorageFreshFolderInspection | null,
+  inspection: MoorageFreshFolderInspection,
   m: M,
 ) {
-  const users = inspection?.threads ?? [];
+  const users = inspection.threads;
   return deleteQuestion(
     [
       users.length === 0
@@ -258,19 +250,11 @@ export function freshFolderDeleteQuestion(
             ),
           ]),
     ],
-    { ...(inspection ?? NOT_INSPECTED), freshFolder: true },
+    { ...inspection, freshFolder: true },
     m,
+    m(msg("Delete this fresh folder?")),
   );
 }
-
-const NOT_INSPECTED: MoorageFreshFolderInspection = {
-  freshFolder: true,
-  madeAs: null,
-  branch: null,
-  unpushedCommits: null,
-  localChanges: null,
-  threads: [],
-};
 
 /** Starts a thread's agent in its folder although setup failed; the retry skips setup. */
 export async function markStartAnyway(environmentId: EnvironmentId, threadId: ThreadId) {

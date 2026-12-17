@@ -76,7 +76,16 @@ function FolderRow({
   const confirmAndRemove = async (api: LocalApi) => {
     // What the page showed may be stale: ask again what the folder holds and who works in it.
     const inspection = await inspectFolder(environmentId, folder.path);
-    const working = inspection?.threads.find((user) => user.working);
+    // Without an answer nobody can tell whether an agent is working there.
+    if (inspection === null) {
+      toastManager.add({
+        type: "error",
+        title: gt`The folder was not deleted`,
+        description: gt`Could not check which threads use this folder. Try again.`,
+      });
+      return;
+    }
+    const working = inspection.threads.find((user) => user.working);
     if (working) {
       toastManager.add({
         type: "error",

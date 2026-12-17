@@ -23770,6 +23770,7 @@
   "d60b6b409d88cae5": "Sammanfogad",
   "ccb5b214c0d1d3e7": "Allt pushat",
   "32919ef58e991aec": "Mappen togs inte bort",
+  "fe95275930a0c580": "Det gick inte att kontrollera vilka trådar som använder mappen. Försök igen.",
   "523a5c84fb2290ab": ["Trådmappar på ", ["computer"]],
   "7bd14d22a3f4b258": [["count", "plural", { "one": "1 mapp", "other": [["count"], " mappar"] }]],
   "6de1b6bd08149452": "Ta bort",
@@ -23781,21 +23782,6 @@
       {
         "one": "1 commit är inte pushad. Om du tar bort mappen förloras den.",
         "other": [["count"], " commits är inte pushade. Om du tar bort mappen förloras de."]
-      }
-    ]
-  ],
-  "69591f2a45f9b1ca": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["1 commit på ", ["branch"], " är inte pushad. Om du tar bort mappen förloras den."],
-        "other": [
-          ["count"],
-          " commits på ",
-          ["branch"],
-          " är inte pushade. Om du tar bort mappen förloras de."
-        ]
       }
     ]
   ],
@@ -23819,5 +23805,6 @@
   "38a0e4f008de618d": "Kunde inte kontrollera om mappen har arbete som inte är committat eller pushat. Att ta bort den kan förlora det arbetet.",
   "156b51f428cd39f7": "Ingen tråd använder den här mappen:",
   "9142522afebc041f": "De här trådarna använder mappen:",
-  "f00d7aef855de9f8": [["title"], " (arkiverad)"]
+  "f00d7aef855de9f8": [["title"], " (arkiverad)"],
+  "c165ea79ca54ecb0": "Ta bort den här nya mappen?"
 }

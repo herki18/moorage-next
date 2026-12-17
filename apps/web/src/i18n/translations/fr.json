@@ -24037,6 +24037,7 @@
   "d60b6b409d88cae5": "Fusionné",
   "ccb5b214c0d1d3e7": "Tout est poussé",
   "32919ef58e991aec": "Le dossier n'a pas été supprimé",
+  "fe95275930a0c580": "Impossible de vérifier quels fils utilisent ce dossier. Réessaie.",
   "523a5c84fb2290ab": ["Dossiers des fils sur ", ["computer"]],
   "7bd14d22a3f4b258": [
     ["count", "plural", { "one": "1 dossier", "other": [["count"], " dossiers"] }]
@@ -24050,25 +24051,6 @@
       {
         "one": "1 commit n'est pas poussé. Supprimer le dossier le fera perdre.",
         "other": [["count"], " commits ne sont pas poussés. Supprimer le dossier les fera perdre."]
-      }
-    ]
-  ],
-  "69591f2a45f9b1ca": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "1 commit sur ",
-          ["branch"],
-          " n'est pas poussé. Supprimer le dossier le fera perdre."
-        ],
-        "other": [
-          ["count"],
-          " commits sur ",
-          ["branch"],
-          " ne sont pas poussés. Supprimer le dossier les fera perdre."
-        ]
       }
     ]
   ],
@@ -24095,5 +24077,6 @@
   "38a0e4f008de618d": "Impossible de vérifier si ce dossier contient du travail non commité ou non poussé. Le supprimer peut perdre ce travail.",
   "156b51f428cd39f7": "Aucun fil n'utilise ce dossier :",
   "9142522afebc041f": "Ces fils utilisent ce dossier :",
-  "f00d7aef855de9f8": [["title"], " (archivé)"]
+  "f00d7aef855de9f8": [["title"], " (archivé)"],
+  "c165ea79ca54ecb0": "Supprimer ce dossier neuf ?"
 }

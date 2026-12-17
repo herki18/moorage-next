@@ -25650,6 +25650,7 @@
   "d60b6b409d88cae5": "Scalony",
   "ccb5b214c0d1d3e7": "Wszystko wypchnięte",
   "32919ef58e991aec": "Folder nie został usunięty",
+  "fe95275930a0c580": "Nie udało się sprawdzić, które wątki używają tego folderu. Spróbuj ponownie.",
   "523a5c84fb2290ab": ["Foldery wątków na ", ["computer"]],
   "7bd14d22a3f4b258": [
     [
@@ -25677,33 +25678,6 @@
       }
     ]
   ],
-  "69591f2a45f9b1ca": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [
-          ["count"],
-          " commity na ",
-          ["branch"],
-          " nie są wypchnięte. Usunięcie folderu je utraci."
-        ],
-        "many": [
-          ["count"],
-          " commitów na ",
-          ["branch"],
-          " nie jest wypchniętych. Usunięcie folderu je utraci."
-        ],
-        "one": ["1 commit na ", ["branch"], " nie jest wypchnięty. Usunięcie folderu go utraci."],
-        "other": [
-          ["count"],
-          " commita na ",
-          ["branch"],
-          " nie jest wypchnięte. Usunięcie folderu je utraci."
-        ]
-      }
-    ]
-  ],
   "faf6945c561ee7cb": "Tylko ten wątek używa tego folderu:",
   "ed1d5dd7eded6b2f": "Usunąć również świeży folder?",
   "84fcf963ae9e83d0": "Usuń folder",
@@ -25724,5 +25698,6 @@
   "38a0e4f008de618d": "Nie udało się sprawdzić, czy folder zawiera niezatwierdzoną lub niewypchniętą pracę. Usunięcie go może ją utracić.",
   "156b51f428cd39f7": "Żaden wątek nie używa tego folderu:",
   "9142522afebc041f": "Ten folder jest używany przez te wątki:",
-  "f00d7aef855de9f8": [["title"], " (zarchiwizowany)"]
+  "f00d7aef855de9f8": [["title"], " (zarchiwizowany)"],
+  "c165ea79ca54ecb0": "Usunąć ten świeży folder?"
 }
