@@ -1109,7 +1109,7 @@ function OpenCommandPaletteDialog(props: {
         currentProjectId === null
           ? undefined
           : projectPickerEntries.find((entry) => entry.isPreferred);
-      const projectItems = buildNewThreadInProjectItems({
+      const checkoutItems = buildNewThreadInProjectItems({
         projects: pickerProjects.filter(
           (project) =>
             !isScratch(project) &&
@@ -1139,6 +1139,22 @@ function OpenCommandPaletteDialog(props: {
           );
         },
       });
+      // A Project with no checkout yet is still offered; starting it gets its code.
+      const projectItems =
+        checkoutItems.length > 0 || moorageScope === null
+          ? checkoutItems
+          : [
+              {
+                kind: "action" as const,
+                value: `action:new-thread-in-project:${moorageScope.slug}`,
+                searchTerms: [moorageScope.name],
+                title: moorageScope.name,
+                icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+                run: async () => {
+                  startInProject(moorageScope, null, handleNewThread);
+                },
+              },
+            ];
       if (scratchTargetEnvironmentId === null) return projectItems;
 
       const noProjectIndex = newThreadNoProjectIndex(
@@ -1602,6 +1618,8 @@ function OpenCommandPaletteDialog(props: {
         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
         shortcutCommand: "chat.newLocal",
         run: async () => {
+          const viewed = activeThread ?? activeDraftThread;
+          if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread)) return;
           await startNewThreadFromContext({
             activeDraftThread,
             activeThread: activeThread ?? undefined,

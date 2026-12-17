@@ -58,9 +58,8 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { STATUS_LOOK } from "../shared/look";
 import { CrumbIcon } from "./Crumbs";
 import type { ProjectEntry } from "./data";
-import { mayRunCommands } from "./firstStart";
+import { claimDefault, mayRunCommands, worktreeSetupOf } from "./firstStart";
 import { chooseScope } from "./scope";
-import { claimDefaultCheckout } from "./store";
 
 /** Where the dialog is: what Start began, or why it was refused before any clone. */
 type Run =
@@ -351,7 +350,7 @@ export function FirstStartDialog({
         detail: thrownErrorMessage(error, messages) ?? null,
       });
     }
-    void claimDefaultCheckout(project.slug, {
+    void claimDefault(project, {
       environmentId: computer.environmentId,
       projectId: result.value.projectId,
       workspaceRoot: result.value.cwd,
@@ -367,9 +366,16 @@ export function FirstStartDialog({
     if (!computer) return;
     setRun({ kind: "starting" });
     const projectId = newProjectId();
+    // An adopted checkout's worktrees run the Project's setup, as a cloned one's do.
+    const setup = await worktreeSetupOf(computer.environmentId, folder.trim(), project.setup);
     const result = await createProject({
       environmentId: computer.environmentId,
-      input: { projectId, title: project.name, workspaceRoot: folder.trim() },
+      input: {
+        projectId,
+        title: project.name,
+        workspaceRoot: folder.trim(),
+        ...(setup ? { scripts: [setup] } : {}),
+      },
     });
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
@@ -380,7 +386,7 @@ export function FirstStartDialog({
         detail: thrownErrorMessage(error, messages) ?? null,
       });
     }
-    void claimDefaultCheckout(project.slug, {
+    void claimDefault(project, {
       environmentId: computer.environmentId,
       projectId,
       workspaceRoot: result.value.workspaceRoot,
@@ -627,5 +633,3 @@ export function FirstStartDialog({
     </Dialog>
   );
 }
-
-/** Mirrors the server's `projectCommandsForScopes`. */
