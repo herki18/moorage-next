@@ -187,9 +187,8 @@ export const cloneProject = Effect.fn("CheckoutClone.cloneProject")(function* (
   const clones = yield* Stream.runHead((yield* ProjectCloneTracker.ProjectCloneTracker).stream);
   const running = Option.getOrElse(clones, () => []).find(
     (clone) =>
-      clone.phase === "running" &&
-      (clone.destinationPath === destinationPath ||
-        repositoryKey(clone.repository?.url ?? clone.remoteUrl) === key),
+      // By repository only: without host folders two repositories can share a folder name.
+      clone.phase === "running" && repositoryKey(clone.repository?.url ?? clone.remoteUrl) === key,
   );
   if (running !== undefined) return { projectId: running.projectId, cwd: running.destinationPath };
   const setup = project.setup.trim();

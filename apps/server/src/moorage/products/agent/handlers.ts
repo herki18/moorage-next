@@ -319,9 +319,10 @@ const make = Effect.gen(function* () {
           target === scope.environmentId
             ? yield* cloneHere(codeOf(project))
             : yield* cloneThere(target, project);
-        // A failed clone is not made the default. One still cloning is, as the apps make it at
-        // once; a reply lost on the way is made up for by the next call or app, which find it.
-        if (cloned.state === "failed")
+        // Only a finished clone is made the default: a failed one would stick, since nothing closes
+        // it as the dialog does. One still cloning is claimed by the next call, which joins it.
+        // The caller is checked again, since its access may have changed during the wait.
+        if (cloned.state !== "ready" || !(yield* setupAllowed))
           return { ...cloned, environmentId: target, cloned: true, default: false };
         // A default that no longer exists there gives way, as it does for the button.
         const stale =
