@@ -22,6 +22,7 @@ export const DEFAULT_WORK_SORT: WorkSort = { key: "updated", reversed: false };
 
 const STATUS_ORDER: ReadonlyArray<StatusKey> = [
   "needs-you",
+  "to-check",
   "in-progress",
   "ready",
   "not-started",

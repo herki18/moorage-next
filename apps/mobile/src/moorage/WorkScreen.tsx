@@ -31,11 +31,20 @@ import { MilestoneRowView, WorkRowView } from "./WorkRows";
 import { WorkTitle } from "./WorkTitle";
 import { useWorkScope, workInScope } from "./work";
 
+/** Merged, On dev and Released wait for the person's check before they are Done. */
+const TO_CHECK: ReadonlyArray<WorkRow["state"]> = ["landed", "on_dev", "released"];
+const isListed = (row: WorkRow) => isOpenWork(row) || TO_CHECK.includes(row.state);
+
 const STATES = [
-  { key: "all", label: "All open" },
-  { key: "accepted", label: "Ready" },
-  { key: "in_progress", label: "In progress" },
-  { key: "proposed", label: "Proposed" },
+  { key: "all", label: "All open", shows: (_row: WorkRow) => true },
+  { key: "proposed", label: "To decide", shows: (row: WorkRow) => row.state === "proposed" },
+  { key: "to_check", label: "To check", shows: (row: WorkRow) => TO_CHECK.includes(row.state) },
+  {
+    key: "in_progress",
+    label: "In progress",
+    shows: (row: WorkRow) => row.state === "in_progress",
+  },
+  { key: "accepted", label: "Ready", shows: (row: WorkRow) => row.state === "accepted" },
 ] as const;
 
 /** The item open beside the list on a tablet, as `slug:number`. */
@@ -74,7 +83,8 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
   const { products, loading } = useProducts();
   const work = workInScope(products, scope.slug);
   const showProject = findWorkScope(products, scope.slug)?.project == null;
-  const open = work.rows.filter((entry) => isOpenWork(entry.row));
+  const open = work.rows.filter((entry) => isListed(entry.row));
+  const shows = STATES.find((entry) => entry.key === state)!.shows;
   const searching = tab.searchMode !== "resting";
   const query = searching ? tab.query.trim().toLowerCase() : "";
   const closeSearch = () => {
@@ -94,7 +104,7 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
       : open
           .filter(
             ({ row }) =>
-              (state === "all" || row.state === state) &&
+              shows(row) &&
               (String(row.number).startsWith(query) || row.title.toLowerCase().includes(query)),
           )
           .map((entry) => ({ key: `${entry.project.slug}:${entry.row.number}`, ...entry }));
@@ -140,7 +150,7 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
               {STATES.map((entry) => (
                 <Chip
                   key={entry.key}
-                  label={`${entry.label} ${entry.key === "all" ? open.length : open.filter(({ row }) => row.state === entry.key).length}`}
+                  label={`${entry.label} ${open.filter(({ row }) => entry.shows(row)).length}`}
                   selected={state === entry.key}
                   onPress={() => setState(entry.key)}
                 />

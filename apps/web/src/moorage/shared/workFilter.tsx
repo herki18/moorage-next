@@ -12,9 +12,9 @@ import { cn } from "~/lib/utils";
 import type { WorkRowView } from "../products/model";
 import { itemStatus, STATUS_LOOK } from "./look";
 
-export type WorkFilter = "open" | "needs-you" | "in-progress" | "ready" | "finished";
+export type WorkFilter = "open" | "needs-you" | "to-check" | "in-progress" | "ready" | "finished";
 
-/** Merged and On dev have no filter of their own: they are open, and wait for nobody here. */
+/** "needs-you" keeps its old key, so a saved choice still opens on items to decide. */
 export const WORK_FILTERS: ReadonlyArray<{
   readonly key: WorkFilter;
   readonly label: string;
@@ -24,7 +24,8 @@ export const WORK_FILTERS: ReadonlyArray<{
   { key: "open", label: "All open", icon: LayersIcon, tone: "text-muted-foreground" },
   ...(
     [
-      ["needs-you", "Needs you", "needs-you"],
+      ["needs-you", "To decide", "needs-you"],
+      ["to-check", "To check", "to-check"],
       ["in-progress", "In progress", "in-progress"],
       ["ready", "Ready", "ready"],
       ["finished", "Finished", "done"],

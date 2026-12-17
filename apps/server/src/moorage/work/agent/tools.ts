@@ -265,7 +265,7 @@ const DecideTool = Tool.make("work_decide", {
 
 const MarkDoneTool = Tool.make("work_mark_done", {
   description:
-    "Mark a Work Item Done when the person asks you to, from the revision you last read. A Story or Bug must be Merged, On dev or Released first; an Epic or Feature must be accepted.",
+    "Mark a Work Item Done when the person asks you to, from the revision you last read. A Story or Bug must be Merged, On dev or Released first: it moves to Merged by itself once every acceptance line's landing is on the project's branch. An Epic or Feature must be accepted.",
   parameters: Schema.Struct({ ...NumberParameter, expectedRevision: PositiveInt }),
   success: WorkItemRef,
   failure: WorkToolFailure,
@@ -297,7 +297,7 @@ const NoteTool = Tool.make("work_note", {
 
 const RecordLandingTool = Tool.make("work_record_landing", {
   description:
-    "Record the commit that meets one acceptance line of an accepted Story or Bug. One call per line, each with the commit that proves it; none for a line it does not meet.",
+    "Record the commit that meets one acceptance line of an accepted Story or Bug, which makes it In progress. One call per line, each with the commit that proves it; none for a line it does not meet. Once every line's commit is on the project's branch (usually main), by a merged pull request or a direct merge and push, the item moves to Merged by itself within a few minutes.",
   parameters: Schema.Struct({
     ...NumberParameter,
     line: PositiveInt.annotate({ description: "The acceptance line's id." }),
@@ -335,7 +335,7 @@ const LinkPullRequestTool = Tool.make("work_link_pull_request", {
 
 const AttachTool = Tool.make("work_attach", {
   description:
-    "Add a Work Item you work on to this thread, as worked on here, so it shows in the thread's Linked items.",
+    "Add a Work Item you start working on to this thread, as worked on here, so it shows in the thread's Linked items. A Ready Story or Bug then shows In progress. Call it also for an item you filed here.",
   parameters: Schema.Struct(NumberParameter),
   success: Schema.Struct({ number: MoorageWorkNumber, how: MoorageWorkThreadHow }),
   failure: WorkToolFailure,
