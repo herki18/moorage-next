@@ -54,3 +54,23 @@ backend.
 - Cap consecutive crash recoveries per unfinished turn so a crashing turn cannot loop forever.
 - Never auto-continue a turn that is archived, settled, snoozed, user-stopped, or waiting on a
   blocking user action (approval, question, or secret).
+
+## Update drain and admission gate
+
+- Automatic updates ([`ServerUpdateDrain.ts`](../../apps/server/src/moorage/ServerUpdateDrain.ts))
+  stage a newer release once, react to orchestration work events instead of polling idle windows,
+  and hand already-staged runtimes directly to the launcher without re-running preflight. Only
+  running turns and awaited/subagent background tasks hold an update; pull request watches survive
+  restarts and do not block.
+- Draining flips [`UpdateDrainGate.ts`](../../apps/server/src/orchestration-v2/UpdateDrainGate.ts)
+  atomically and awaits any in-flight `starting -> running` commit before inspecting running work.
+  While draining, the outbox holds `provider-turn.start`, `provider-turn.restart`,
+  `provider-turn.steer`, and `provider-runtime.continue`, and incoming steers queue behind the
+  running turn instead of extending or restarting it. Control, interrupts, and housekeeping keep
+  running.
+- Before launcher handoff, drain-held run IDs are written to `runtime/update-drain-held.json`
+  ([`UpdateDrainHeldStore.ts`](../../apps/server/src/orchestration-v2/UpdateDrainHeldStore.ts)).
+  Shutdown and startup recovery preserve those runs unheld and re-enqueue their starts automatically
+  on the new version, while non-drain restarts keep user-created unstarted and queued runs in
+  `queueHeld: true`. Startup queue resumption waits while a `provider-runtime.continue` effect is
+  pending on the same thread so cut-turn continuations run before queued follow-ups.
