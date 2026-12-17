@@ -122,6 +122,17 @@ export function codeFolderSetting(
     : { folder: written, hostFolders: settings?.ghqCloneLayout === true, isDefault: false };
 }
 
+/**
+ * The folders a Project's clone goes in below the code folder, from its repository's
+ * `<host>/<owner>/<name>` path (`cloneUrlRepositoryPath`, which refuses `.`, `..` and empty
+ * segments): all of it with host folders, else just its name. The apps and the server both put a
+ * clone here. Null when the repository names no such path.
+ */
+export function codeFolderBelow(hostPath: string | null, hostFolders: boolean): string | null {
+  if (hostPath === null) return null;
+  return hostFolders ? hostPath : (hostPath.split("/").at(-1) ?? null);
+}
+
 /** Why a computer refuses a code folder, as `ServerSettingsError` operations. */
 export const CODE_FOLDER_REFUSALS = [
   "code-folder-not-absolute",

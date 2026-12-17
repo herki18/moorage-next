@@ -1,12 +1,13 @@
-import { codeFolderSetting, DEFAULT_CODE_FOLDER, isCodeFolderRefusal } from "@t3tools/contracts";
+import {
+  codeFolderBelow,
+  codeFolderSetting,
+  DEFAULT_CODE_FOLDER,
+  isCodeFolderRefusal,
+} from "@t3tools/contracts";
 import { cloneUrlRepositoryPath } from "@t3tools/shared/cloneUrl";
 import { msg, type M } from "gt-i18n";
 
-import {
-  getAddProjectInitialQuery,
-  getCloneDestinationPath,
-  getCloneDirectoryName,
-} from "./operations/projects.ts";
+import { getAddProjectInitialQuery, getCloneDestinationPath } from "./operations/projects.ts";
 import { repositoryRemote } from "./moorageRepositories.ts";
 
 /** The two per-computer settings T3 Code already keeps, as each computer's config sends them. */
@@ -38,11 +39,11 @@ export function codeFolderOf(settings: CodeFolderSettings | null | undefined): C
  * The repository may be written without `https://`. Null when it names no repository.
  */
 export function codeFolderDestination(codeFolder: CodeFolder, repository: string): string | null {
-  const remote = repositoryRemote(repository);
-  const below =
-    (codeFolder.hostFolders ? cloneUrlRepositoryPath(remote) : null) ??
-    getCloneDirectoryName(remote);
-  return below.length === 0 ? null : getCloneDestinationPath(codeFolder.folder, below);
+  const below = codeFolderBelow(
+    cloneUrlRepositoryPath(repositoryRemote(repository)),
+    codeFolder.hostFolders,
+  );
+  return below === null ? null : getCloneDestinationPath(codeFolder.folder, below);
 }
 
 /**

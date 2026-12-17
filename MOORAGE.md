@@ -180,9 +180,12 @@ fork's file.
   `products/CheckoutClone.ts`, which `ws.ts` calls for `projectCloneStart` and Retry, so both get the
   same folder, branch and setup. Another computer is reached only through a peer link: the server
   that keeps Products asks the linked environment's own `project_get_code` with the Project's
-  repository, branch and setup (`code`), since only it knows them, then keeps the default. Whether
-  a folder is a Project's checkout is decided once, `isMoorageCheckoutOf` in contracts, for the
-  apps and the server alike; the code folder's setting is read by `codeFolderSetting` there too.
+  repository, branch and setup (`code`), since only it knows them, then keeps the default. A linked
+  environment clones the `code` it is sent even when it keeps Products of its own, and refuses
+  `code` from anyone but a peer link. Whether a folder is a Project's checkout is decided once,
+  `isMoorageCheckoutOf` in contracts, for the apps and the server alike; the code folder's setting
+  is read by `codeFolderSetting` there too, and the folders a clone goes in below it by
+  `codeFolderBelow`.
 - Where Products live. Every app shows the list of one server, its home: the app's primary server
   when that one keeps Products (also while it restarts), else the one it used before while that is
   still in the app, else, once no server is still connecting, the first that keeps them and is not
