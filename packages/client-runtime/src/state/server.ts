@@ -19,6 +19,7 @@ import {
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
   type ServerUpdateStatus,
+  type ServerUpdateSummary,
   resolveProviderInstanceEnabled,
   shouldRecommendDatabaseCompaction,
   USAGE_CONTRACT_VERSION,
@@ -304,6 +305,9 @@ const EMPTY_SERVER_UPDATE_STATE_ATOM = Atom.make<ServerUpdateState>(IDLE_SERVER_
 );
 const EMPTY_SERVER_UPDATE_STATUS_ATOM = Atom.make<ServerUpdateStatus | null>(null).pipe(
   Atom.withLabel("environment-data:server:update-status:empty"),
+);
+const EMPTY_SERVER_UPDATE_SUMMARY_ATOM = Atom.make<ServerUpdateSummary | null>(null).pipe(
+  Atom.withLabel("environment-data:server:update-summary:empty"),
 );
 /** A run about an item, with the environment that ran it. */
 export interface WorkflowRunAboutRow {
@@ -1447,6 +1451,10 @@ export function createServerEnvironmentAtoms<R, E>(
     label: "environment-data:server:update-status",
     tag: WS_METHODS.serverSubscribeUpdateStatus,
   });
+  const updateSummaryLive = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:update-summary",
+    tag: WS_METHODS.serverSubscribeUpdateSummary,
+  });
   const welcome = (target: {
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerLifecycle>;
@@ -1949,6 +1957,14 @@ export function createServerEnvironmentAtoms<R, E>(
         : Atom.make((get): ServerUpdateStatus | null =>
             AsyncResult.getOrElse(get(updateStatusLive({ environmentId, input: {} })), () => null),
           ).pipe(Atom.withLabel(`environment-data:server:update-status-value:${environmentId}`)),
+    ),
+    updateSummaryLive,
+    updateSummaryValueAtom: Atom.family((environmentId: EnvironmentId | null) =>
+      environmentId === null
+        ? EMPTY_SERVER_UPDATE_SUMMARY_ATOM
+        : Atom.make((get): ServerUpdateSummary | null =>
+            AsyncResult.getOrElse(get(updateSummaryLive({ environmentId, input: {} })), () => null),
+          ).pipe(Atom.withLabel(`environment-data:server:update-summary-value:${environmentId}`)),
     ),
     startUpdateDrain: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:start-update-drain",

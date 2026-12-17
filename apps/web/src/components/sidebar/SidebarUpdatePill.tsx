@@ -20,7 +20,7 @@ import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { environmentIdsKey } from "../../state/environmentAtomList";
 import { useEnvironments } from "../../state/environments";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
-import { environmentUpdateStatusesAtom } from "../../state/server";
+import { environmentUpdateSummariesAtom } from "../../state/server";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   canCheckForUpdate,
@@ -294,18 +294,25 @@ function SidebarUpdateControl() {
   const connectedEnvironmentIds = environments
     .filter((environment) => environment.connection.phase === "connected")
     .map((environment) => environment.environmentId);
-  const updateStatuses = useAtomValue(
-    environmentUpdateStatusesAtom(environmentIdsKey(connectedEnvironmentIds)),
+  const updateSummaries = useAtomValue(
+    environmentUpdateSummariesAtom(environmentIdsKey(connectedEnvironmentIds)),
   );
-  let waitingEnvironmentId: (typeof connectedEnvironmentIds)[number] | null = null;
-  let waitingRunningCount = 0;
+  let waitingTarget: {
+    readonly environmentId: (typeof connectedEnvironmentIds)[number];
+    readonly runningCount: number;
+    readonly draining: boolean;
+  } | null = null;
   for (let index = 0; index < connectedEnvironmentIds.length; index += 1) {
-    const status = updateStatuses[index] ?? null;
-    if (status !== null && hasWaitingOrDrainingUpdate(status)) {
-      if (waitingEnvironmentId === null) {
-        waitingEnvironmentId = connectedEnvironmentIds[index]!;
+    const summary = updateSummaries[index] ?? null;
+    if (summary !== null && hasWaitingOrDrainingUpdate(summary)) {
+      const candidate = {
+        environmentId: connectedEnvironmentIds[index]!,
+        runningCount: summary.runningCount,
+        draining: summary.phase === "draining",
+      };
+      if (waitingTarget === null || (!waitingTarget.draining && candidate.draining)) {
+        waitingTarget = candidate;
       }
-      waitingRunningCount += status.runningTurns.length + status.backgroundTasks.length;
     }
   }
   // The desktop updates this machine, whose policy the primary environment reports.
@@ -543,26 +550,7 @@ function SidebarUpdateControl() {
     getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
 
   let control: ReactNode = null;
-  if (run === null && waitingEnvironmentId !== null) {
-    const targetEnvironmentId = waitingEnvironmentId;
-    control = (
-      <SidebarMenuItem
-        data-sidebar-update=""
-        className="@container/sidebar-update ms-auto flex min-w-8 flex-1"
-      >
-        <SidebarWaitingUpdateCapsule
-          runningCount={waitingRunningCount}
-          onOpen={() => {
-            void navigate({
-              to: "/settings/maintenance",
-              hash: "updates",
-              search: { machine: targetEnvironmentId },
-            });
-          }}
-        />
-      </SidebarMenuItem>
-    );
-  } else if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
+  if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}
@@ -742,6 +730,25 @@ function SidebarUpdateControl() {
         </SidebarMenuItem>
       );
     }
+  } else if (waitingTarget !== null) {
+    const targetEnvironmentId = waitingTarget.environmentId;
+    control = (
+      <SidebarMenuItem
+        data-sidebar-update=""
+        className="@container/sidebar-update ms-auto flex min-w-8 flex-1"
+      >
+        <SidebarWaitingUpdateCapsule
+          runningCount={waitingTarget.runningCount}
+          onOpen={() => {
+            void navigate({
+              to: "/settings/maintenance",
+              hash: "updates",
+              search: { machine: targetEnvironmentId },
+            });
+          }}
+        />
+      </SidebarMenuItem>
+    );
   }
 
   return (

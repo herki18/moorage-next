@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { isThreadWaitingForUpdateDrain } from "@t3tools/client-runtime/state/server";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   AuthEnvironmentMaintainScope,
   type EnvironmentId,
@@ -8,12 +13,13 @@ import {
 } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult } from "effect/reactivity";
-import { part, plural, T, useGT } from "gt-react-native";
+import { part, plural, T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { Toast } from "../../components/ui/Toast";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -26,16 +32,18 @@ export function ServerUpdateDrainBanner({
   readonly threadId: ThreadId;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
-  const status = useAtomValue(serverEnvironment.updateStatusValueAtom(environmentId));
+  const summary = useAtomValue(serverEnvironment.updateSummaryValueAtom(environmentId));
   const sessionResult = useAtomValue(environmentSession.sessionStateAtom(environmentId));
   const installNow = useAtomCommand(serverEnvironment.installUpdateNow, { reportFailure: false });
   const [installing, setInstalling] = useState(false);
+  const [installError, setInstallError] = useState<string | null>(null);
 
   if (
-    status === null ||
-    status.availableVersion === null ||
-    !isThreadWaitingForUpdateDrain(status, threadId)
+    summary === null ||
+    summary.availableVersion === null ||
+    !isThreadWaitingForUpdateDrain(summary, threadId)
   ) {
     return null;
   }
@@ -45,38 +53,54 @@ export function ServerUpdateDrainBanner({
     !AsyncResult.isFailure(sessionResult) &&
     session?.authenticated === true &&
     sessionGrantsScope(session, AuthEnvironmentMaintainScope);
-  const runningCount = status.runningTurns.length + status.backgroundTasks.length;
-  const targetVersion = status.availableVersion;
+  const runningCount = summary.runningCount;
+  const targetVersion = summary.availableVersion;
 
   async function handleInstallNow() {
     if (installing) return;
     setInstalling(true);
-    await installNow({ environmentId, input: { targetVersion } });
+    setInstallError(null);
+    const result = await installNow({ environmentId, input: { targetVersion } });
     setInstalling(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      setInstallError(
+        thrownErrorMessage(squashAtomCommandFailure(result), messages) ?? gt`Server update failed.`,
+      );
+    }
   }
 
   return (
-    <View className="flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3">
-      <View className="min-w-0 flex-1">
-        <Text className="font-t3-medium text-sm text-foreground" numberOfLines={1}>
-          {gt`Server updates after ${plural({ count: runningCount }, { one: part`${{ count: runningCount }} turn finishes`, other: part`${{ count: runningCount }} turns finish` })}`}
-        </Text>
-        <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-          <T>Your message will send on the new version</T>
-        </Text>
-      </View>
-      <View className="flex-row gap-1.5">
-        <Button
-          label={gt`View`}
-          tone="secondary"
-          onPress={() => navigation.navigate("SettingsEnvironmentDetail", { environmentId })}
+    <View className="gap-2">
+      {installError !== null ? (
+        <Toast
+          tone="danger"
+          message={gt`Server update failed`}
+          description={installError}
+          onDismiss={() => setInstallError(null)}
         />
-        <Button
-          label={gt`Install now`}
-          tone="secondary"
-          disabled={!canUpdate || installing}
-          onPress={() => void handleInstallNow()}
-        />
+      ) : null}
+      <View className="flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3">
+        <View className="min-w-0 flex-1">
+          <Text className="font-t3-medium text-sm text-foreground" numberOfLines={1}>
+            {gt`Server updates after ${plural({ count: runningCount }, { one: part`${{ count: runningCount }} turn finishes`, other: part`${{ count: runningCount }} turns finish` })}`}
+          </Text>
+          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+            <T>Your message will send on the new version</T>
+          </Text>
+        </View>
+        <View className="flex-row gap-1.5">
+          <Button
+            label={gt`View`}
+            tone="secondary"
+            onPress={() => navigation.navigate("SettingsEnvironmentDetail", { environmentId })}
+          />
+          <Button
+            label={gt`Install now`}
+            tone="secondary"
+            disabled={!canUpdate || installing}
+            onPress={() => void handleInstallNow()}
+          />
+        </View>
       </View>
     </View>
   );

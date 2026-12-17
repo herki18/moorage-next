@@ -1,21 +1,23 @@
-import type { RunId, ServerUpdateStatus, ThreadId } from "@t3tools/contracts";
+import type { RunId, ServerUpdateStatus, ServerUpdateSummary, ThreadId } from "@t3tools/contracts";
 
 export const AUTOMATIC_UPDATE_DRAIN_WAIT_OPTIONS = [null, 30, 60, 120, 240, 480] as const;
 export const UPDATE_DRAIN_LIMIT_OPTIONS = [15, 30, 45, 60, 120] as const;
 
-export function hasWaitingOrDrainingUpdate(status: ServerUpdateStatus | null): boolean {
+export function hasWaitingOrDrainingUpdate(
+  status: Pick<ServerUpdateSummary, "availableVersion" | "phase"> | null,
+): boolean {
   if (status === null || status.availableVersion === null) return false;
   return status.phase === "waiting" || status.phase === "draining";
 }
 
 export function isThreadWaitingForUpdateDrain(
-  status: ServerUpdateStatus | null,
+  summary: ServerUpdateSummary | null,
   threadId: ThreadId | null | undefined,
 ): boolean {
-  if (status === null || threadId == null || status.phase !== "draining" || status.drain === null) {
+  if (summary === null || threadId == null || summary.phase !== "draining") {
     return false;
   }
-  return status.drain.waiting.some((item) => item.threadId === threadId);
+  return summary.waitingThreadIds.includes(threadId);
 }
 
 export interface UpdateDrainProgressSummary {

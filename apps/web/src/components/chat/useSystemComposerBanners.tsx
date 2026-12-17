@@ -173,8 +173,8 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   const serverUpdateState = useAtomValue(
     serverEnvironment.updateStateAtom(serverUpdateEnvironmentId),
   );
-  const serverUpdateStatus = useAtomValue(
-    serverEnvironment.updateStatusValueAtom(serverUpdateEnvironmentId),
+  const serverUpdateSummary = useAtomValue(
+    serverEnvironment.updateSummaryValueAtom(serverUpdateEnvironmentId),
   );
   const canUpdateActiveServer = useAtomValue(
     serverUpdateEnvironmentId === null
@@ -338,13 +338,12 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     if (
       !automaticEnvironment &&
       serverUpdateEnvironmentId &&
-      serverUpdateStatus !== null &&
-      serverUpdateStatus.availableVersion !== null &&
-      isThreadWaitingForUpdateDrain(serverUpdateStatus, activeThreadId)
+      serverUpdateSummary !== null &&
+      serverUpdateSummary.availableVersion !== null &&
+      isThreadWaitingForUpdateDrain(serverUpdateSummary, activeThreadId)
     ) {
-      const targetVersion = serverUpdateStatus.availableVersion;
-      const runningCount =
-        serverUpdateStatus.runningTurns.length + serverUpdateStatus.backgroundTasks.length;
+      const targetVersion = serverUpdateSummary.availableVersion;
+      const runningCount = serverUpdateSummary.runningCount;
       items.push({
         id: `server-update-drain:${serverUpdateEnvironmentId}:${activeThreadId}`,
         variant: "default",

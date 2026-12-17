@@ -14,9 +14,10 @@ import {
 } from "@t3tools/contracts";
 import { msg, part, plural } from "gt-i18n";
 import { useState, useSyncExternalStore } from "react";
-import { Text } from "nitro-ui-renderer";
+import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { threadEnvironment } from "../../state/threads.ts";
@@ -66,6 +67,10 @@ export function ServerUpdateDrainSection(props: { readonly environmentId: Enviro
   }
 
   const availableVersion = status.availableVersion;
+
+  const openThread = (threadId: ThreadId) => {
+    openAppLink({ kind: "thread", environmentId: props.environmentId, threadId });
+  };
 
   const handleStartDrain = async () => {
     if (busy !== null) return;
@@ -191,18 +196,25 @@ export function ServerUpdateDrainSection(props: { readonly environmentId: Enviro
               title={turn.threadTitle || m(msg("Untitled thread"))}
               {...(subtitle === "" ? {} : { subtitle })}
               accessory={
-                <Pressable
-                  onPress={
-                    stoppingRunId === turn.runId
-                      ? () => undefined
-                      : () => void handleStopTurn(turn.threadId, turn.runId)
-                  }
-                  layout={{ padding: 6 }}
-                >
-                  <Text fontSize={14} color={theme.danger}>
-                    {m(msg({ context: "verb, stops a running turn" })`Stop`)}
-                  </Text>
-                </Pressable>
+                <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <Pressable onPress={() => openThread(turn.threadId)} layout={{ padding: 6 }}>
+                    <Text fontSize={14} color={theme.primaryText}>
+                      {m(msg({ context: "verb, opens a thread" })`Open`)}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={
+                      stoppingRunId === turn.runId
+                        ? () => undefined
+                        : () => void handleStopTurn(turn.threadId, turn.runId)
+                    }
+                    layout={{ padding: 6 }}
+                  >
+                    <Text fontSize={14} color={theme.danger}>
+                      {m(msg({ context: "verb, stops a running turn" })`Stop`)}
+                    </Text>
+                  </Pressable>
+                </View>
               }
             />
           );
@@ -283,6 +295,13 @@ export function ServerUpdateDrainSection(props: { readonly environmentId: Enviro
             key={turn.runId}
             title={turn.threadTitle || m(msg("Untitled thread"))}
             subtitle={[turn.projectTitle, turn.model, elapsed].filter(Boolean).join(" · ")}
+            accessory={
+              <Pressable onPress={() => openThread(turn.threadId)} layout={{ padding: 6 }}>
+                <Text fontSize={14} color={theme.primaryText}>
+                  {m(msg({ context: "verb, opens a thread" })`Open`)}
+                </Text>
+              </Pressable>
+            }
           />
         );
       })}
@@ -293,6 +312,13 @@ export function ServerUpdateDrainSection(props: { readonly environmentId: Enviro
             key={task.taskId}
             title={task.label || task.threadTitle || m(msg("Background task"))}
             subtitle={[task.projectTitle, task.kind, elapsed].filter(Boolean).join(" · ")}
+            accessory={
+              <Pressable onPress={() => openThread(task.threadId)} layout={{ padding: 6 }}>
+                <Text fontSize={14} color={theme.primaryText}>
+                  {m(msg({ context: "verb, opens a thread" })`Open`)}
+                </Text>
+              </Pressable>
+            }
           />
         );
       })}
