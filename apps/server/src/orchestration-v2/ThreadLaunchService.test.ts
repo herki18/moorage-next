@@ -747,7 +747,7 @@ it.live(
                       },
                 ),
               ),
-            awaitCloned: () => Deferred.await(cloned),
+            awaitCloned: () => Deferred.await(cloned).pipe(Effect.as("done" as const)),
           },
         });
         yield* Effect.gen(function* () {
@@ -760,6 +760,17 @@ it.live(
           });
           assert.deepEqual(workspaceStrategy, { type: "worktree", baseRef: "HEAD" });
           yield* launches.checkWorktreeBase({ projectId, workspaceStrategy });
+          // Only a worktree waits; a thread in the folder itself is refused as T3 Code does.
+          const inFolder = yield* launches
+            .launch(
+              launchInput({
+                command: "launch:root-while-cloning",
+                message: "Start",
+                workspace: { type: "root" },
+              }),
+            )
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(inFolder));
           const launched = yield* launches.launch(
             launchInput({
               command: "launch:while-cloning",
@@ -777,9 +788,10 @@ it.live(
           const settled = yield* preparationSettled(launched.threadId);
           assert.equal(settled.runs[0]?.status, "starting");
           assert.isNotNull(settled.thread.worktreePath);
-          // The repository's t3.json setup runs in the new worktree, once.
+          // Setup runs once in the new worktree. A plain T3 Code project runs its own scripts, not
+          // the t3.json a branch carries.
           assert.equal(fixture.setupCalls.length, 1);
-          assert.equal(fixture.setupCalls[0]?.script?.command, "echo install");
+          assert.isUndefined(fixture.setupCalls[0]?.script);
         }).pipe(Effect.provide(fixture.layer));
       }),
     ),

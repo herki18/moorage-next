@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import type { ProjectScript } from "./project.ts";
+import type { T3ProjectFile } from "./t3ProjectFile.ts";
 
 /**
  * Why a clone could not start or finish, for a plain message. Absent means another reason, whose
@@ -42,11 +44,64 @@ export const CheckoutSetupRequest = Schema.Struct({
   command: Schema.optionalKey(TrimmedNonEmptyString),
   /**
    * False leaves the checkout itself alone: a thread is about to start in a worktree of it, and
-   * setup runs there. Either way `command` becomes the project's worktree setup script.
+   * setup runs there. Either way the checkout's worktrees get `moorageWorktreeSetup`.
    */
   inCheckout: Schema.optionalKey(Schema.Boolean),
 });
 export type CheckoutSetupRequest = typeof CheckoutSetupRequest.Type;
+
+/** Told apart from the person's own scripts, which Moorage never replaces. */
+export const MOORAGE_SETUP_SCRIPT_ID = "moorage-setup";
+
+/**
+ * The setup a Project's checkout runs in each new worktree: the repository's own t3.json worktree
+ * setup script, read from the checkout, when it has one, otherwise the Project's setup command.
+ */
+export function moorageWorktreeSetup(
+  file: T3ProjectFile | null,
+  command: string | null | undefined,
+): ProjectScript | null {
+  const own = file?.scripts?.find((script) => script.runOnWorktreeCreate === true);
+  if (own)
+    return {
+      id: MOORAGE_SETUP_SCRIPT_ID,
+      name: own.name,
+      command: own.command,
+      icon: own.icon ?? "configure",
+      runOnWorktreeCreate: true,
+      ...(own.async === undefined ? {} : { async: own.async }),
+    };
+  const trimmed = command?.trim();
+  return trimmed
+    ? {
+        id: MOORAGE_SETUP_SCRIPT_ID,
+        name: "Setup",
+        command: trimmed,
+        icon: "configure",
+        runOnWorktreeCreate: true,
+      }
+    : null;
+}
+
+/** `scripts` with `setup` in, or null when that changes nothing or the person has their own. */
+export function withMoorageWorktreeSetup(
+  scripts: ReadonlyArray<ProjectScript>,
+  setup: ProjectScript | null,
+): ReadonlyArray<ProjectScript> | null {
+  if (setup === null) return null;
+  const others = scripts.filter((script) => script.id !== MOORAGE_SETUP_SCRIPT_ID);
+  if (others.some((script) => script.runOnWorktreeCreate)) return null;
+  const current = scripts.find((script) => script.id === MOORAGE_SETUP_SCRIPT_ID);
+  if (
+    current?.name === setup.name &&
+    current.command === setup.command &&
+    current.icon === setup.icon &&
+    current.async === setup.async &&
+    current.runOnWorktreeCreate
+  )
+    return null;
+  return [...others, setup];
+}
 
 /** Where a computer's Project code goes when its "Add project starts in" setting is empty. */
 export const DEFAULT_CODE_FOLDER = "~/code";

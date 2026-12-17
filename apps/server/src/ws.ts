@@ -98,6 +98,7 @@ import {
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadStreamItem,
   type ApplicationStoredEvent,
+  type Project,
   type ProjectEntriesFailure,
   type ProjectFileFailure,
   type ProjectFileOperation,
@@ -342,6 +343,7 @@ import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http
 import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { isNetworkPath } from "@t3tools/shared/path";
+import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import {
   parseSocketAckWindow,
@@ -3493,6 +3495,22 @@ const layerWsRpc = (
                   )
                 : Effect.succeed(false),
           });
+        const giveWorktreeSetup = Effect.fn("ws.giveWorktreeSetup")(function* (
+          project: Project,
+          command: string | null,
+        ) {
+          const scripts = yield* checkoutSetup.worktreeScripts({
+            checkoutPath: project.workspaceRoot,
+            scripts: resolveProjectScripts(yield* serverSettings.getSettings, project),
+            command,
+          });
+          if (scripts === null) return;
+          yield* projectService.update({
+            commandId: CommandId.make(`moorage-worktree-setup:${NodeCrypto.randomUUID()}`),
+            projectId: project.id,
+            scripts,
+          });
+        });
         const authorizeEffect = <A, E, R>(
           requiredScope: AuthEnvironmentScope,
           effect: Effect.Effect<A, E, R>,
@@ -4522,9 +4540,6 @@ const layerWsRpc = (
                         title: project.title,
                         workspaceRoot: project.workspaceRoot,
                         createWorkspaceRootIfMissing: true,
-                        ...(input.setup?.command
-                          ? { scripts: [CheckoutSetup.projectSetupScript(input.setup.command)] }
-                          : {}),
                       })
                       .pipe(
                         Effect.asVoid,
@@ -4539,6 +4554,14 @@ const layerWsRpc = (
                       ),
                   onCloned: (clone) =>
                     projectService.finishClone(clone).pipe(
+                      // Only a Moorage Project's clone asks for setup; its worktrees then run it.
+                      Effect.tap((project) =>
+                        input.setup
+                          ? giveWorktreeSetup(project, input.setup.command ?? null).pipe(
+                              Effect.ignoreCause({ log: true }),
+                            )
+                          : Effect.void,
+                      ),
                       Effect.flatMap((project) => refreshStatusForCwd(project.workspaceRoot)),
                       Effect.ignoreCause({ log: true }),
                     ),

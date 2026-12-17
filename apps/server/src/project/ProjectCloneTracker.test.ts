@@ -214,6 +214,55 @@ describe("ProjectCloneTracker", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect(
+    "a launch waits through Cancel until a retry is done, and ends when it is removed",
+    () => {
+      // The first clone and any later one hang.
+      const first = hangingClone();
+      const release = Deferred.makeUnsafe<void>();
+      let attempts = 0;
+      const harness = makeHarness({
+        // Only the retry gets through.
+        clone: (input) =>
+          ++attempts !== 2
+            ? first.clone()
+            : Deferred.await(release).pipe(
+                Effect.as({
+                  cwd: input.destinationPath,
+                  remoteUrl: input.remoteUrl ?? "",
+                  repository: null,
+                }),
+              ),
+      });
+      return Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        expect(yield* tracker.awaitCloned(projectId)).toBe("done");
+        yield* tracker.start(startInput, harness.hooks);
+        yield* Deferred.await(first.started);
+        const waiting = yield* tracker
+          .awaitCloned(projectId)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* tracker.cancel(projectId);
+        yield* tracker.retry(projectId, harness.hooks.runSetup);
+        yield* Effect.yieldNow;
+        expect(waiting.pollUnsafe()).toBeUndefined();
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* Fiber.join(waiting)).toBe("done");
+
+        const other = ProjectId.make("project-2");
+        yield* tracker.start(
+          { ...startInput, projectId: other, destinationPath: "/workspace/other" },
+          harness.hooks,
+        );
+        const gone = yield* tracker
+          .awaitCloned(other)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* tracker.discard(other);
+        expect(yield* Fiber.join(gone)).toBe("removed");
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
   it.effect("reports done only after the project settles, and a late cancel keeps it", () => {
     const settling = Deferred.makeUnsafe<void>();
     const settled = Deferred.makeUnsafe<void>();
