@@ -1,9 +1,11 @@
 import { useOwnerWindow } from "../../lib/ownerWindow";
-import { T, msg, useGT, useMessages } from "gt-react";
+import { T, msg, part, plural, useGT, useMessages } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { isThreadWaitingForUpdateDrain } from "@t3tools/client-runtime/state/server";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { type EnvironmentId } from "@t3tools/contracts";
+import { type AuthSessionState, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { type EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -12,7 +14,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { WifiOffIcon } from "lucide-react";
+import { CircleArrowUpIcon, WifiOffIcon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
 import { ConnectionDiagnosisHeadline } from "../settings/ConnectionDiagnosisDetails";
@@ -22,12 +24,13 @@ import {
   useEnvironmentStateHeldFor,
 } from "../../hooks/useEnvironmentDisconnectDelay";
 import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
 import { type EnvironmentPresentation } from "../../state/environments";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ENVIRONMENT_RECONNECT_WARNING_GRACE_MS } from "../ChatView.logic";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
-import { ServerUpdateAction, serverUpdateStageLabel } from "../ServerUpdateAction";
+import { canUpdateServer, ServerUpdateAction, serverUpdateStageLabel } from "../ServerUpdateAction";
 import { useAutoBalanceUpdateBanner } from "./useAutoBalanceUpdateBanner";
 import { ComposerServerUpdateIcon } from "./ComposerServerUpdateStatus";
 import {
@@ -49,11 +52,16 @@ interface SystemComposerBannersInput {
   readonly activeEnvironmentUnavailable: boolean;
   readonly activeEnvironmentUnavailableState: EnvironmentUnavailableState | null;
   readonly activeThreadEnvironmentId: EnvironmentId | null;
+  readonly activeThreadId: ThreadId | null;
   readonly serverConfig: EnvironmentPresentation["serverConfig"] | null;
   readonly hasMultipleRegisteredEnvironments: boolean;
   readonly automaticEnvironment: boolean;
   readonly autoUpdateEnvironments: ReadonlyArray<EnvironmentPresentation>;
 }
+
+const EMPTY_SESSION_STATE_ATOM = Atom.make(AsyncResult.initial<AuthSessionState>()).pipe(
+  Atom.withLabel("web:composer-banners:empty-session-state"),
+);
 
 /**
  * The composer banners about the machine itself: offline or reconnecting,
@@ -65,6 +73,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     activeEnvironmentUnavailable,
     activeEnvironmentUnavailableState,
     activeThreadEnvironmentId,
+    activeThreadId,
     serverConfig,
     hasMultipleRegisteredEnvironments,
     automaticEnvironment,
@@ -164,6 +173,39 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   const serverUpdateState = useAtomValue(
     serverEnvironment.updateStateAtom(serverUpdateEnvironmentId),
   );
+  const serverUpdateStatus = useAtomValue(
+    serverEnvironment.updateStatusValueAtom(serverUpdateEnvironmentId),
+  );
+  const canUpdateActiveServer = useAtomValue(
+    serverUpdateEnvironmentId === null
+      ? EMPTY_SESSION_STATE_ATOM
+      : environmentSession.sessionStateAtom(serverUpdateEnvironmentId),
+    canUpdateServer,
+  );
+  const installUpdateNow = useAtomCommand(serverEnvironment.installUpdateNow, {
+    reportFailure: false,
+  });
+  const [installingUpdateNow, setInstallingUpdateNow] = useState(false);
+  const handleInstallUpdateNow = async (environmentId: EnvironmentId, targetVersion: string) => {
+    setInstallingUpdateNow(true);
+    const result = await installUpdateNow({
+      environmentId,
+      input: { targetVersion },
+    });
+    setInstallingUpdateNow(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: messages(msg("Server update failed")),
+          description:
+            thrownErrorMessage(error, messages) ?? messages(msg("Failed to start server update.")),
+        }),
+      );
+    }
+  };
+  const handleInstallUpdateNowStable = useStableCallback(handleInstallUpdateNow);
   const [dismissedServerUpdateState, setDismissedServerUpdateState] = useState<
     typeof serverUpdateState | null
   >(null);
@@ -291,6 +333,52 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
               },
             }
           : {}),
+      });
+    }
+    if (
+      !automaticEnvironment &&
+      serverUpdateEnvironmentId &&
+      serverUpdateStatus !== null &&
+      serverUpdateStatus.availableVersion !== null &&
+      isThreadWaitingForUpdateDrain(serverUpdateStatus, activeThreadId)
+    ) {
+      const targetVersion = serverUpdateStatus.availableVersion;
+      const runningCount =
+        serverUpdateStatus.runningTurns.length + serverUpdateStatus.backgroundTasks.length;
+      items.push({
+        id: `server-update-drain:${serverUpdateEnvironmentId}:${activeThreadId}`,
+        variant: "default",
+        group: "environment",
+        icon: <CircleArrowUpIcon />,
+        title: gt`Server updates after ${plural({ count: runningCount }, { one: part`${{ count: runningCount }} turn finishes`, other: part`${{ count: runningCount }} turns finish` })}`,
+        description: gt`Your message will send on the new version`,
+        actions: (
+          <>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                void navigate({
+                  to: "/settings/maintenance",
+                  hash: "updates",
+                  search: { machine: serverUpdateEnvironmentId },
+                });
+              }}
+            >
+              <T>View</T>
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!canUpdateActiveServer || installingUpdateNow}
+              onClick={() =>
+                void handleInstallUpdateNowStable(serverUpdateEnvironmentId, targetVersion)
+              }
+            >
+              <T>Install now</T>
+            </Button>
+          </>
+        ),
       });
     }
     if (autoBalanceUpdateBanner) items.push(autoBalanceUpdateBanner);

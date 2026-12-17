@@ -16,6 +16,7 @@ import { GroupedSection } from "../../ui/Grouped.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { ProvidersSection, RoutesSection, ServerUpdateSection } from "./EnvironmentSections.tsx";
+import { ServerUpdateDrainSection } from "./ServerUpdateDrainSection.tsx";
 import { ConnectionEnvironmentRow, setEnvironmentPinned } from "./EnvironmentRows.tsx";
 
 /** apps/mobile's environment detail page: connection, routes, T3 Code updates and providers. */
@@ -85,6 +86,9 @@ export function EnvironmentScreen() {
         <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />
       ) : null}
       {permissionNotice === null ? null : <Note>{permissionNotice}</Note>}
+      {presentation.serverConfig !== null && !outdated ? (
+        <ServerUpdateDrainSection environmentId={environmentId} />
+      ) : null}
       {presentation.serverConfig !== null && !outdated ? (
         <ServerUpdateSection environmentId={environmentId} connected={connected} outdated={false} />
       ) : null}

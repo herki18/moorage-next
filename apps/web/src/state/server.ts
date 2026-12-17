@@ -37,6 +37,10 @@ export const environmentUpdateStatesAtom = environmentAtomList(
   "web-environment-update-states",
   serverEnvironment.updateStateAtom,
 );
+export const environmentUpdateStatusesAtom = environmentAtomList(
+  "web-environment-update-statuses",
+  serverEnvironment.updateStatusValueAtom,
+);
 export const updateOutdatedServer = createOutdatedServerUpdateCommand(connectionAtomRuntime);
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,

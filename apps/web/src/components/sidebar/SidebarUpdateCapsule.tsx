@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useMessages } from "gt-react";
+import { CircleArrowUpIcon } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
@@ -74,6 +75,34 @@ function localStatusLabel(
       : resolve(msg`downloading ${{ percent: Math.floor(local.percent) }}%`);
   }
   return resolve(msg("restarts after the servers"));
+}
+
+export function SidebarWaitingUpdateCapsule({
+  runningCount,
+  onOpen,
+}: {
+  readonly runningCount: number;
+  readonly onOpen: () => void;
+}) {
+  const gt = useGT();
+  const label =
+    runningCount > 0 ? gt`Update waiting · ${{ count: runningCount }} running` : gt`Update waiting`;
+  return (
+    <div className="relative ml-auto flex h-8 w-8 shrink-0 items-center justify-end rounded-full bg-sidebar-control-surface text-sidebar-foreground transition-[width] duration-200 ease-out motion-reduce:transition-none @min-[5rem]/sidebar-update:w-full">
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onOpen}
+        className="absolute inset-0 cursor-pointer rounded-full outline-hidden ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset"
+      />
+      <span className="pointer-events-none relative hidden min-w-0 flex-1 truncate pl-3 text-xs tabular-nums transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none @min-[5rem]/sidebar-update:block">
+        {label}
+      </span>
+      <span className="pointer-events-none relative grid size-8 shrink-0 place-items-center">
+        <CircleArrowUpIcon className="size-4 text-primary" />
+      </span>
+    </div>
+  );
 }
 
 export function SidebarUpdateCapsule({

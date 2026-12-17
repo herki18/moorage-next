@@ -9237,7 +9237,11 @@
           [
             "term",
             "select",
-            { "cr": "запроса на изменение", "mr": "мерж-реквеста", "other": "пул-реквеста" }
+            {
+              "cr": "запроса на изменение",
+              "mr": "мерж-реквеста",
+              "other": "пул-реквеста"
+            }
           ]
         ],
         "many": [
@@ -9246,7 +9250,11 @@
           [
             "term",
             "select",
-            { "cr": "запросов на изменение", "mr": "мерж-реквестов", "other": "пул-реквестов" }
+            {
+              "cr": "запросов на изменение",
+              "mr": "мерж-реквестов",
+              "other": "пул-реквестов"
+            }
           ]
         ],
         "one": [
@@ -9255,7 +9263,11 @@
           [
             "term",
             "select",
-            { "cr": "запрос на изменение", "mr": "мерж-реквест", "other": "пул-реквест" }
+            {
+              "cr": "запрос на изменение",
+              "mr": "мерж-реквест",
+              "other": "пул-реквест"
+            }
           ]
         ],
         "other": [
@@ -9264,7 +9276,11 @@
           [
             "term",
             "select",
-            { "cr": "запроса на изменение", "mr": "мерж-реквеста", "other": "пул-реквеста" }
+            {
+              "cr": "запроса на изменение",
+              "mr": "мерж-реквеста",
+              "other": "пул-реквеста"
+            }
           ]
         ]
       }
@@ -12694,6 +12710,8 @@
   "652f4d960cad23e0": "Не удалось переподключиться.",
   "491887c4084c9d9a": "Не удалось отключить сервер",
   "edf6969e56e3b571": "Не удалось отключиться.",
+  "8a37e9c4b5370ae3": "Server update failed",
+  "12354e609c14e305": "Failed to start server update.",
   "bc57fdef2cf44507": ["Сервер ", ["environment"]],
   "b83f5703f97a76a1": "сервер",
   "d64269d2c1506700": "Скрыть треды этого сервера. Снова включить можно в «Окружения».",
@@ -12707,7 +12725,21 @@
   "4ed36b1c42bbf339": "Не удалось обновить сервер",
   "8ebd39a6456ca0d9": "Обновление сервера",
   "56f4a07d3a111330": "Повторить",
+  "382986f47d58627e": [
+    "Server updates after ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " turn finishes"],
+        "other": [["count"], " turns finish"]
+      }
+    ]
+  ],
+  "c82661fa0c7225d4": "Your message will send on the new version",
   "9d743826a077a1dd": "Отключить сервер",
+  "00513a3b28638818": "View",
+  "b40d0764c867a7e6": "Install now",
   "ae38902a1e844e8a": "Не удалось переключить копию",
   "47858a23ae75e538": "Копия переключена, но тред не удалось обновить",
   "61538f025c25d18f": "Не удалось остановить фоновую работу.",
@@ -14679,7 +14711,17 @@
   "ec4bf0bce12d6b9c": "Привязка...",
   "3e42814d5a07cf27": "Привязать",
   "2fa87a620c5db1e0": "Привязать пул-реквест",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " хочет слить в ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " хочет слить в ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Не удалось сохранить доступ для мейнтейнеров",
   "0132728080519974": [
     [
@@ -16459,7 +16501,14 @@
   "90084d8fffa782d8": "Привязан вами",
   "d7ed527e069220cf": "Создан из этого треда",
   "8f6d43742110dd63": "Привязан агентом",
-  "a3d03da7c8b9912e": ["привязан", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "привязан",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Найден в стеке",
   "edd5611a96a67013": "Скрыт",
   "3d6039f3e56f6448": "Ожидание состояния хоста",
@@ -17191,7 +17240,12 @@
     [
       "count",
       "plural",
-      { "few": "секунды", "many": "секунд", "one": "секунда", "other": "секунды" }
+      {
+        "few": "секунды",
+        "many": "секунд",
+        "one": "секунда",
+        "other": "секунды"
+      }
     ]
   ],
   "ec045fc4902f8611": "Интервал проверки провайдеров",
@@ -20281,6 +20335,132 @@
     },
     " и будут сброшены. Сами секреты не затрагиваются."
   ],
+  "5e45a9270025f5d4": "your message",
+  "9a4e5783aef233dd": "steer message",
+  "51865ac206037b40": "scheduled",
+  "cbc5054cef4b9449": "agent",
+  "76c3a93bad6c8b7a": "Could not start update drain",
+  "ee5bbb5c661a2ca2": "Could not cancel update drain",
+  "e4ae642e346cec73": "Could not stop turn",
+  "51501c6c2d5a471e": "Background task",
+  "53ae11ac35051433": ["+", ["count"], " more"],
+  "a0c9795381330822": ["downloaded ", ["time"]],
+  "b00997b1293e9d0f": ["waiting ", ["duration"]],
+  "76d8499f7db662c0": ["Current ", ["version"]],
+  "f4cba4dba10bcfc5": ["Running turns (", ["count"], ")"],
+  "74c2614da2c2445a": ["Background tasks (", ["count"], ")"],
+  "550499827a9e8eb6": "Pull request watch",
+  "a37b028a3cf10cbf": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Ready to install.",
+        "other": "Ready to install once automatic updates run."
+      }
+    ]
+  ],
+  "42bf53c8ce90dd24": [
+    "Installing ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "6cbc2500327e2b65": [
+    "Updating to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " after",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "v"
+              },
+              " turn finishes"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " turns finish"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "50365c0682ca236c": "New messages wait and start by themselves on the new version",
+  "a8d52ec29e2e0ff4": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "m of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "m limit · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " done"
+  ],
+  "d27a561438bfa0c5": [
+    "Installs anyway in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "m"
+  ],
+  "582e4d97c7f41132": "Still running",
+  "09eafa066a90e6e9": "longest",
+  "e5ff225a62d928d4": "Open",
+  "845abe52c6dc2913": "Stop",
+  "f0cf1b0adbb5a50d": "Waiting for the update",
+  "23deae793a6272f6": "starts after update",
+  "3d41cc1139ee6de7": "Finished",
+  "5baf82e1d24a905c": [
+    "Update available · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f95d848d6edec4ef": "Update now",
+  "c31f49e764eda980": "Finish work, then update",
+  "8b8e7946c927cbae": "Not blocking",
+  "21f0795e9dc4c227": "ignored",
+  "267739e688023893": "If work never stops, finish work and update after",
+  "d911efbf0e7f6a34": "Once a downloaded update has waited this long, hold new turns so running work can finish and the server can update.",
+  "02cd7f8c4d5610a6": "Turn on automatic updates to finish work and update on a timer.",
+  "705b1aaa77b65469": "Reset automatic update drain wait to default",
+  "f30dce56558c5f0f": "Automatic update drain wait",
+  "6325b5c3674c7305": "Time limit while draining",
+  "1e5ee5c571b8b1b7": "Install anyway after this time if a turn is still running; cut turns continue on the new version.",
+  "1e14a0025cbcbaf0": "Reset update drain time limit to default",
   "1c683ad0ce1116f0": "Разрешено",
   "a7074e485249126d": "Не предоставлено",
   "32659cddbd37d220": "Эти разрешения относятся к вашему активному маршруту. У других маршрутов разрешения могут отличаться.",
@@ -20288,6 +20468,26 @@
   "1782dacf498be3dc": "Соглашения репозитория",
   "06365705636b0fb8": "Conventional Commits",
   "f9f3f5a213e56730": "Никогда",
+  "86df38dc79ddadb3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hour"],
+        "other": [["count"], " hours"]
+      }
+    ]
+  ],
+  "cf569fa5c17be3bc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minute"],
+        "other": [["count"], " minutes"]
+      }
+    ]
+  ],
   "747a2a601e144c99": "Модель генерации текста",
   "a0eb7688cfcce321": "Модель для текстов контроля версий",
   "efc2eb36edee473b": "Наследовать",
@@ -22648,6 +22848,8 @@
   "f4746c09bca05263": "очередь корректировка выполняющийся ход отправить поведение по умолчанию поле ввода",
   "638e14382e89a758": "субагент боковой чат привязанный тред щелчок правая панель боковая панель основное окно command ctrl средняя кнопка",
   "dc537c6650e2c7b3": "установленные cli версии новее доступно codex claude cursor grok fx kiro opencode",
+  "e0a14b45f57bee2e": "automatic server update drain wait delay hold new turns finish running work",
+  "10483348204338b7": "server update drain timeout deadline force restart install anyway minutes",
   "e53f6cbec5550e10": "возобновить выполняющаяся активная прерванная работа перезапуск перезагрузка компьютер сбой обновление десктоп автоматически",
   "613eaeb9848690c9": "caffeinate сон не давать уснуть бодрствование питание ноутбук крышка блокировать",
   "97da9f198299a802": "сбалансированный производительность экономия батареи дополнительно git fetch проверка провайдеров обновление питание хоста монитор простой политика",
@@ -23121,6 +23323,8 @@
   "5d4ce58a69bafd3b": "загрузка",
   "2aed9f73e41e16ca": ["загрузка ", ["percent"], "%"],
   "fe1fbe68bd6d5208": "перезапуск после серверов",
+  "9ae0fed0564fb9f9": ["Update waiting · ", ["count"], " running"],
+  "045832306c700df7": "Update waiting",
   "e821adbeb7085e2f": "Позже",
   "d6a3ce01f1a7330f": "Это приложение",
   "013b586a2034d312": "Перезапустить для обновления",
@@ -25296,8 +25500,21 @@
   "a0a40e4f3b7652dd": [["label"], ": записи"],
   "6bfbb7478e35f0f6": "словарь",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" через ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " через ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Не удалось вставить инструкции навыка. Выберите полный локальный файл навыка, доступный для чтения.",
   "215ec8bfe5df602c": "Инструкции навыка ещё вставляются в сообщение.",

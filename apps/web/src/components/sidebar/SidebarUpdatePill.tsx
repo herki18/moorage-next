@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
+import { hasWaitingOrDrainingUpdate } from "@t3tools/client-runtime/state/server";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
 import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
+import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { ArrowUpCircleIcon, TriangleAlertIcon } from "lucide-react";
 import { getMessages, msg, T, useGT, useMessages } from "gt-react";
@@ -15,7 +17,10 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
+import { environmentIdsKey } from "../../state/environmentAtomList";
+import { useEnvironments } from "../../state/environments";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
+import { environmentUpdateStatusesAtom } from "../../state/server";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   canCheckForUpdate,
@@ -52,7 +57,7 @@ import {
   shouldShowDesktopUpdateCheckIcon,
 } from "./DesktopUpdateStatusIcon";
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
-import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
+import { SidebarUpdateCapsule, SidebarWaitingUpdateCapsule } from "./SidebarUpdateCapsule";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
 import {
@@ -284,6 +289,25 @@ function SidebarUpdateControl() {
   const state = useDesktopUpdateState();
   const gt = useGT();
   const messages = useMessages();
+  const navigate = useNavigate();
+  const { environments } = useEnvironments();
+  const connectedEnvironmentIds = environments
+    .filter((environment) => environment.connection.phase === "connected")
+    .map((environment) => environment.environmentId);
+  const updateStatuses = useAtomValue(
+    environmentUpdateStatusesAtom(environmentIdsKey(connectedEnvironmentIds)),
+  );
+  let waitingEnvironmentId: (typeof connectedEnvironmentIds)[number] | null = null;
+  let waitingRunningCount = 0;
+  for (let index = 0; index < connectedEnvironmentIds.length; index += 1) {
+    const status = updateStatuses[index] ?? null;
+    if (status !== null && hasWaitingOrDrainingUpdate(status)) {
+      if (waitingEnvironmentId === null) {
+        waitingEnvironmentId = connectedEnvironmentIds[index]!;
+      }
+      waitingRunningCount += status.runningTurns.length + status.backgroundTasks.length;
+    }
+  }
   // The desktop updates this machine, whose policy the primary environment reports.
   const updatesDenial = managedUpdatesDenial(usePrimaryManagedPolicy(), messages);
   const [isActionPending, setIsActionPending] = useState(false);
@@ -519,7 +543,26 @@ function SidebarUpdateControl() {
     getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
 
   let control: ReactNode = null;
-  if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
+  if (run === null && waitingEnvironmentId !== null) {
+    const targetEnvironmentId = waitingEnvironmentId;
+    control = (
+      <SidebarMenuItem
+        data-sidebar-update=""
+        className="@container/sidebar-update ms-auto flex min-w-8 flex-1"
+      >
+        <SidebarWaitingUpdateCapsule
+          runningCount={waitingRunningCount}
+          onOpen={() => {
+            void navigate({
+              to: "/settings/maintenance",
+              hash: "updates",
+              search: { machine: targetEnvironmentId },
+            });
+          }}
+        />
+      </SidebarMenuItem>
+    );
+  } else if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}

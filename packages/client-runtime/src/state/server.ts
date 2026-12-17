@@ -18,6 +18,7 @@ import {
   applyWorkflowRunsUpdate,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
+  type ServerUpdateStatus,
   resolveProviderInstanceEnabled,
   shouldRecommendDatabaseCompaction,
   USAGE_CONTRACT_VERSION,
@@ -99,6 +100,15 @@ export {
   type ServerConfigSubscriptionOptions,
 } from "./environmentServers.ts";
 export * as EnvironmentServers from "./environmentServers.ts";
+export {
+  AUTOMATIC_UPDATE_DRAIN_WAIT_OPTIONS,
+  UPDATE_DRAIN_LIMIT_OPTIONS,
+  formatCompactUpdateDuration,
+  hasWaitingOrDrainingUpdate,
+  isThreadWaitingForUpdateDrain,
+  summarizeUpdateDrainProgress,
+  type UpdateDrainProgressSummary,
+} from "./serverUpdateDrain.ts";
 
 function mapLifecycleResult<A, E>(
   result: AsyncResult.AsyncResult<EnvironmentServerLifecycleState, E>,
@@ -291,6 +301,9 @@ export interface ServerUpdateTarget {
 const IDLE_SERVER_UPDATE_STATE: ServerUpdateState = { status: "idle" };
 const EMPTY_SERVER_UPDATE_STATE_ATOM = Atom.make<ServerUpdateState>(IDLE_SERVER_UPDATE_STATE).pipe(
   Atom.withLabel("environment-data:server:update-state:empty"),
+);
+const EMPTY_SERVER_UPDATE_STATUS_ATOM = Atom.make<ServerUpdateStatus | null>(null).pipe(
+  Atom.withLabel("environment-data:server:update-status:empty"),
 );
 /** A run about an item, with the environment that ran it. */
 export interface WorkflowRunAboutRow {
@@ -1430,6 +1443,10 @@ export function createServerEnvironmentAtoms<R, E>(
     key: ({ environmentId, input }: { environmentId: EnvironmentId; input: { name: string } }) =>
       JSON.stringify([environmentId, input.name]),
   };
+  const updateStatusLive = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:update-status",
+    tag: WS_METHODS.serverSubscribeUpdateStatus,
+  });
   const welcome = (target: {
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerLifecycle>;
@@ -1924,6 +1941,26 @@ export function createServerEnvironmentAtoms<R, E>(
     stageServerUpdate: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:stage-update",
       tag: WS_METHODS.serverUpdateServer,
+    }),
+    updateStatusLive,
+    updateStatusValueAtom: Atom.family((environmentId: EnvironmentId | null) =>
+      environmentId === null
+        ? EMPTY_SERVER_UPDATE_STATUS_ATOM
+        : Atom.make((get): ServerUpdateStatus | null =>
+            AsyncResult.getOrElse(get(updateStatusLive({ environmentId, input: {} })), () => null),
+          ).pipe(Atom.withLabel(`environment-data:server:update-status-value:${environmentId}`)),
+    ),
+    startUpdateDrain: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:start-update-drain",
+      tag: WS_METHODS.serverStartUpdateDrain,
+    }),
+    cancelUpdateDrain: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:cancel-update-drain",
+      tag: WS_METHODS.serverCancelUpdateDrain,
+    }),
+    installUpdateNow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:install-update-now",
+      tag: WS_METHODS.serverInstallUpdateNow,
     }),
     upsertKeybinding: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:upsert-keybinding",

@@ -2851,6 +2851,12 @@
   "cc219dda86f357ab": "Resume interrupted threads after an update or restart.",
   "ed2b58aa84b4ca1c": "Keep awake while agents work",
   "6422aaf10e826a7a": "Stop the computer from sleeping while agents work. Closing a laptop lid still sleeps it.",
+  "5e45a9270025f5d4": "your message",
+  "9a4e5783aef233dd": "steer message",
+  "51865ac206037b40": "scheduled",
+  "cbc5054cef4b9449": "agent",
+  "ac0aa2fe0d6898b5": "Could not start update drain.",
+  "73a66a76df7eb64c": "Could not cancel update drain.",
   "b35682794f0edef1": "Connections",
   "e629567149ce1724": "T3 Account",
   "d29aa6295b2ed960": "sign in",
@@ -3689,6 +3695,19 @@
   "3e6dabf84db3ba18": "Submit answers",
   "fab1b6c87b210073": "Dismiss without answering",
   "c6fddc4b4b84daae": "This connection cannot submit answers.",
+  "382986f47d58627e": [
+    "Server updates after ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " turn finishes"],
+        "other": [["count"], " turns finish"]
+      }
+    ]
+  ],
+  "c82661fa0c7225d4": "Your message will send on the new version",
+  "559b9c2584333c37": "View",
   "2cbc00fbd0a5f4eb": "Stop workflow?",
   "db2eeccf47a34fa3": "Stop agent?",
   "70bba14fec24ad1c": ["Every running agent in ", ["label"], " stops."],
@@ -7790,6 +7809,49 @@
   "94a4108f41bb9fa7": ["The t3@", ["version"], " update rolled-back."],
   "b0e78051d0f50f7d": ["The t3@", ["version"], " update failed."],
   "271334d88b8554f9": "Server update failed.",
+  "dec04658e2d19bfb": "Could not stop turn.",
+  "7d3d2b55a7e5aa76": "Server update",
+  "587a822d7019fa56": ["Installing ", ["version"], "…"],
+  "8562e327d01a48ad": [
+    "Updating to ",
+    ["version"],
+    " after ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " turn finishes"],
+        "other": [["count"], " turns finish"]
+      }
+    ]
+  ],
+  "888f916efe799433": "New messages wait and start by themselves on the new version",
+  "b89c31752609b976": [
+    ["elapsed"],
+    "m of ",
+    ["limit"],
+    "m limit · ",
+    ["done"],
+    " of ",
+    ["total"],
+    " done · Installs anyway in ",
+    ["remaining"],
+    "m"
+  ],
+  "7227e6faaa70af8f": "longest",
+  "f5aac6a6e65445a0": "Stop",
+  "1765033b20cad602": "starts after update",
+  "153dca26049e2574": "Finished",
+  "53ae11ac35051433": ["+", ["count"], " more"],
+  "b163685d371e9562": "Install now",
+  "72e4830b33d609c7": ["Update available · ", ["version"]],
+  "76d8499f7db662c0": ["Current ", ["version"]],
+  "b00997b1293e9d0f": ["waiting ", ["duration"]],
+  "51501c6c2d5a471e": "Background task",
+  "550499827a9e8eb6": "Pull request watch",
+  "64dafaa2e6144ae7": "ignored",
+  "d3633b757869be21": "Finish work, then update",
+  "2029bda2eb50edc2": "Update now",
   "65a0c52354e19a48": [
     "This ",
     [
@@ -7945,7 +8007,13 @@
   "82aeb2358dc16045": ["Waiting on ", ["groups"]],
   "1bd9dfcadea4c554": ["Running ", ["groups"]],
   "5caab9cd43475707": ["Waiting on you · ", ["kind"]],
-  "ece450a743ee54dc": ["Waiting on you · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Waiting on you · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Needs you",
   "94d9357656f20c22": ["Waiting on you · ", ["tasks"]],
   "d0a56145cb89b208": "Waiting on a subagent",
@@ -11851,6 +11919,94 @@
   "fb3e47fd490abb12": "Clear thread search",
   "73c444d8a301d049": "Open a scheduled task form first.",
   "82d19e72f239570e": "No matching threads",
+  "e5a2c30f2ec3fc56": "Open",
+  "f4cba4dba10bcfc5": ["Running turns (", ["count"], ")"],
+  "74c2614da2c2445a": ["Background tasks (", ["count"], ")"],
+  "42bf53c8ce90dd24": [
+    "Installing ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "6cbc2500327e2b65": [
+    "Updating to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " after",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "v"
+              },
+              " turn finishes"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " turns finish"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "50365c0682ca236c": "New messages wait and start by themselves on the new version",
+  "c926d0c534b5746c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "m of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "m limit · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " done · Installs anyway in ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    "m"
+  ],
+  "582e4d97c7f41132": "Still running",
+  "f0cf1b0adbb5a50d": "Waiting for the update",
+  "23deae793a6272f6": "starts after update",
+  "3d41cc1139ee6de7": "Finished",
+  "5baf82e1d24a905c": [
+    "Update available · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8b8e7946c927cbae": "Not blocking",
+  "21f0795e9dc4c227": "ignored",
   "bff2cac3aec08574": "Downloading…",
   "e53efea34895f488": "Update ready",
   "e0f68c2e11d6a0a1": "Restarting…",
@@ -12518,6 +12674,7 @@
   ],
   "3c7d6219554ab7dc": "Too many attachments.",
   "7a107d22578ec4fd": [["label"], " reference in ", ["source"]],
+  "3f10b2ac8841761b": "Your message will send on the new version",
   "6de8e51516a62beb": ["Stopping workflow ", ["label"]],
   "008cfd4cecc13fd4": ["Stop workflow ", ["label"]],
   "c601a451642efad7": ["Stopping agent ", ["label"]],
@@ -13445,7 +13602,14 @@
   "9f93cd2411723c4a": "Long-press a thread. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started threads join automatically. Subagents stay separate.",
   "3842b7c563d94e76": "Long-press a thread. Under More (then Organize if shown), choose Add to group or Move to group. Forks and agent-started threads join automatically. Subagents stay separate.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Shows the group's threads.",

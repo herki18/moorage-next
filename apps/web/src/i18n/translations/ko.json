@@ -7846,7 +7846,15 @@
       "plural",
       {
         "other": [
-          ["term", "select", { "cr": "변경 요청", "mr": "병합 요청", "other": "풀 리퀘스트" }],
+          [
+            "term",
+            "select",
+            {
+              "cr": "변경 요청",
+              "mr": "병합 요청",
+              "other": "풀 리퀘스트"
+            }
+          ],
           " ",
           ["count"],
           "개"
@@ -11016,6 +11024,8 @@
   "652f4d960cad23e0": "다시 연결하지 못했습니다.",
   "491887c4084c9d9a": "서버 연결을 끊을 수 없습니다",
   "edf6969e56e3b571": "연결을 끊지 못했습니다.",
+  "8a37e9c4b5370ae3": "Server update failed",
+  "12354e609c14e305": "Failed to start server update.",
   "bc57fdef2cf44507": [["environment"], " 서버"],
   "b83f5703f97a76a1": "서버",
   "d64269d2c1506700": "이 서버의 스레드를 숨깁니다. 환경에서 다시 켤 수 있습니다.",
@@ -11029,7 +11039,21 @@
   "4ed36b1c42bbf339": "서버를 업데이트할 수 없습니다",
   "8ebd39a6456ca0d9": "서버 업데이트 중",
   "56f4a07d3a111330": "다시 시도",
+  "382986f47d58627e": [
+    "Server updates after ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " turn finishes"],
+        "other": [["count"], " turns finish"]
+      }
+    ]
+  ],
+  "c82661fa0c7225d4": "Your message will send on the new version",
   "9d743826a077a1dd": "서버 연결 끊기",
+  "00513a3b28638818": "View",
+  "b40d0764c867a7e6": "Install now",
   "ae38902a1e844e8a": "체크아웃을 전환하지 못했습니다",
   "47858a23ae75e538": "체크아웃을 전환했지만 스레드를 업데이트할 수 없습니다",
   "61538f025c25d18f": "백그라운드 작업을 중지하지 못했습니다.",
@@ -12884,9 +12908,15 @@
   "3e42814d5a07cf27": "연결",
   "2fa87a620c5db1e0": "풀 리퀘스트 연결",
   "d623762e04508b76": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " 님이 ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     "(으)로 병합하려고 합니다"
   ],
   "0c29d9cc83d6b7a4": "관리자 액세스를 저장할 수 없습니다",
@@ -14434,7 +14464,14 @@
   "90084d8fffa782d8": "내가 연결함",
   "d7ed527e069220cf": "이 스레드에서 생성됨",
   "8f6d43742110dd63": "에이전트가 연결함",
-  "a3d03da7c8b9912e": [{ "i": 1, "v": "v" }, " ", "연결됨"],
+  "a3d03da7c8b9912e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "연결됨"
+  ],
   "3b86a20ad2f01d95": "스택에서 발견됨",
   "edd5611a96a67013": "무시됨",
   "3d6039f3e56f6448": "호스트 상태 대기 중",
@@ -14466,8 +14503,24 @@
   "4b45e056cfaefaf6": "스레드에서 제외",
   "5f029a6440de2840": "연결된 항목을 사용할 수 없음",
   "f4c3f09d10b451b3": "스레드의 환경을 사용할 수 없습니다.",
-  "d2645d42c8609ac7": [["count", "plural", { "other": [["count"], "개 연결됨"] }]],
-  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], "개 열림"] }]],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 연결됨"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 열림"]
+      }
+    ]
+  ],
   "106c1bf3308a8c33": "지켜보는 중: 검사가 끝나거나, 누군가 댓글을 달거나, 브랜치가 충돌하면 에이전트가 깨어납니다",
   "15a560968264b0ed": "열기",
   "a4e0e1e0bad3dcd8": "연결된 풀 리퀘스트 없음",
@@ -15111,7 +15164,15 @@
   "e05df18a60c4310e": "공유 정책",
   "1a242d5421628927": "구독한 간격이 도래한 후 백그라운드 작업 실행 여부를 제어합니다.",
   "77fdf9a4e5c0285d": "백그라운드에서 원격 브랜치 상태를 새로 고칩니다.",
-  "f611fca39aa67e8f": [["count", "plural", { "other": "초" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "초"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "제공자 상태 확인 간격",
   "bae66b38e31db722": "제공자 사용 가능 여부, 버전, 인증 상태를 새로 고칩니다. 모델 카탈로그 업데이트는 제공자 업데이트 확인을 따릅니다.",
   "4105164e21ea3baf": "호스트 전원 모니터",
@@ -17980,6 +18041,132 @@
     },
     "에서 읽으며 설정이 해제됩니다. 시크릿 자체는 변경되지 않습니다."
   ],
+  "5e45a9270025f5d4": "your message",
+  "9a4e5783aef233dd": "steer message",
+  "51865ac206037b40": "scheduled",
+  "cbc5054cef4b9449": "agent",
+  "76c3a93bad6c8b7a": "Could not start update drain",
+  "ee5bbb5c661a2ca2": "Could not cancel update drain",
+  "e4ae642e346cec73": "Could not stop turn",
+  "51501c6c2d5a471e": "Background task",
+  "53ae11ac35051433": ["+", ["count"], " more"],
+  "a0c9795381330822": ["downloaded ", ["time"]],
+  "b00997b1293e9d0f": ["waiting ", ["duration"]],
+  "76d8499f7db662c0": ["Current ", ["version"]],
+  "f4cba4dba10bcfc5": ["Running turns (", ["count"], ")"],
+  "74c2614da2c2445a": ["Background tasks (", ["count"], ")"],
+  "550499827a9e8eb6": "Pull request watch",
+  "a37b028a3cf10cbf": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Ready to install.",
+        "other": "Ready to install once automatic updates run."
+      }
+    ]
+  ],
+  "42bf53c8ce90dd24": [
+    "Installing ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "6cbc2500327e2b65": [
+    "Updating to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " after",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "v"
+              },
+              " turn finishes"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " turns finish"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "50365c0682ca236c": "New messages wait and start by themselves on the new version",
+  "a8d52ec29e2e0ff4": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "m of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "m limit · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " done"
+  ],
+  "d27a561438bfa0c5": [
+    "Installs anyway in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "m"
+  ],
+  "582e4d97c7f41132": "Still running",
+  "09eafa066a90e6e9": "longest",
+  "e5ff225a62d928d4": "Open",
+  "845abe52c6dc2913": "Stop",
+  "f0cf1b0adbb5a50d": "Waiting for the update",
+  "23deae793a6272f6": "starts after update",
+  "3d41cc1139ee6de7": "Finished",
+  "5baf82e1d24a905c": [
+    "Update available · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f95d848d6edec4ef": "Update now",
+  "c31f49e764eda980": "Finish work, then update",
+  "8b8e7946c927cbae": "Not blocking",
+  "21f0795e9dc4c227": "ignored",
+  "267739e688023893": "If work never stops, finish work and update after",
+  "d911efbf0e7f6a34": "Once a downloaded update has waited this long, hold new turns so running work can finish and the server can update.",
+  "02cd7f8c4d5610a6": "Turn on automatic updates to finish work and update on a timer.",
+  "705b1aaa77b65469": "Reset automatic update drain wait to default",
+  "f30dce56558c5f0f": "Automatic update drain wait",
+  "6325b5c3674c7305": "Time limit while draining",
+  "1e5ee5c571b8b1b7": "Install anyway after this time if a turn is still running; cut turns continue on the new version.",
+  "1e14a0025cbcbaf0": "Reset update drain time limit to default",
   "1c683ad0ce1116f0": "허용됨",
   "a7074e485249126d": "허용되지 않음",
   "32659cddbd37d220": "이 권한은 현재 경로에 적용됩니다. 다른 경로는 권한이 다를 수 있습니다.",
@@ -17987,6 +18174,26 @@
   "1782dacf498be3dc": "저장소 규칙",
   "06365705636b0fb8": "Conventional Commits",
   "f9f3f5a213e56730": "사용 안 함",
+  "86df38dc79ddadb3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hour"],
+        "other": [["count"], " hours"]
+      }
+    ]
+  ],
+  "cf569fa5c17be3bc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minute"],
+        "other": [["count"], " minutes"]
+      }
+    ]
+  ],
   "747a2a601e144c99": "텍스트 생성 모델",
   "a0eb7688cfcce321": "소스 제어 작성 모델",
   "efc2eb36edee473b": "상속",
@@ -20229,6 +20436,8 @@
   "f4746c09bca05263": "대기열 방향 조정 실행 중 턴 보내기 기본 동작 입력창",
   "638e14382e89a758": "서브에이전트 사이드 채팅 연결된 스레드 클릭 오른쪽 패널 사이드 패널 메인 보기 커맨드 ctrl 가운데 클릭",
   "dc537c6650e2c7b3": "설치된 CLI 버전 최신 사용 가능 Codex Claude Cursor Grok fx Kiro OpenCode",
+  "e0a14b45f57bee2e": "automatic server update drain wait delay hold new turns finish running work",
+  "10483348204338b7": "server update drain timeout deadline force restart install anyway minutes",
   "e53f6cbec5550e10": "재개 실행 중 활성 중단된 작업 다시 시작 재부팅 머신 충돌 데스크톱 업데이트 자동",
   "613eaeb9848690c9": "caffeinate 절전 방지 깨어 있기 전원 노트북 덮개 inhibit",
   "97da9f198299a802": "균형 성능 배터리 절약 고급 git 가져오기 제공자 상태 새로 고침 호스트 전원 모니터 유휴 정책",
@@ -20597,6 +20806,8 @@
   "5d4ce58a69bafd3b": "다운로드 중",
   "2aed9f73e41e16ca": ["다운로드 중 ", ["percent"], "%"],
   "fe1fbe68bd6d5208": "서버 다음에 다시 시작",
+  "9ae0fed0564fb9f9": ["Update waiting · ", ["count"], " running"],
+  "045832306c700df7": "Update waiting",
   "e821adbeb7085e2f": "나중에",
   "d6a3ce01f1a7330f": "이 앱",
   "013b586a2034d312": "다시 시작하여 업데이트",
@@ -21703,7 +21914,15 @@
   "d2fad6e405349acf": "스토리",
   "55e03b0bb0635bec": "버그",
   "87887ca0721a55ff": "종류",
-  "d912dcb32fa08ba6": [["count", "plural", { "other": [["count"], "개 종류"] }]],
+  "d912dcb32fa08ba6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 종류"]
+      }
+    ]
+  ],
   "be2cf7354c77a8dd": "내림차순으로 정렬됨",
   "5263a898435f5cc2": "오름차순으로 정렬됨",
   "5545cfa52f712b54": "ID, 작은 순",
@@ -22396,8 +22615,24 @@
   "f98a3eced4876b0c": "취미와 생활",
   "99787fcc8906b220": "이모지",
   "9f218771174cc38d": "모노그램",
-  "d181b3bad4079daa": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건을 작성함"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건 작성 시도"] }]],
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 피드백 ", ["count"], "건을 작성함"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 피드백 ", ["count"], "건 작성 시도"]
+      }
+    ]
+  ],
   "99d5c1ebf7b55fa5": [
     [
       "status",
@@ -22412,8 +22647,24 @@
       }
     ]
   ],
-  "7691b8f075264bbf": [["count", "plural", { "other": ["T3 도구 ", ["count"], "회 검색함"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "other": ["T3 도구 검색 ", ["count"], "회 시도"] }]],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 도구 ", ["count"], "회 검색함"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 도구 검색 ", ["count"], "회 시도"]
+      }
+    ]
+  ],
   "0bbbf11cb77ddc50": [
     [
       "status",
@@ -22487,8 +22738,21 @@
   "a0a40e4f3b7652dd": [["label"], " 항목"],
   "6bfbb7478e35f0f6": "사전",
   "08af79b31299d04c": [
-    { "t": "span", "i": 2, "c": [{ "i": 3, "v": "v" }, "을(를) 통한 "] },
-    { "i": 1, "v": "v" }
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        {
+          "i": 3,
+          "v": "v"
+        },
+        "을(를) 통한 "
+      ]
+    },
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "1d39176684bf17b3": "스킬 지침을 삽입하지 못했습니다. 완전하고 읽을 수 있는 로컬 스킬 파일을 선택하세요.",
   "215ec8bfe5df602c": "스킬 지침을 아직 이 메시지에 삽입하는 중입니다.",

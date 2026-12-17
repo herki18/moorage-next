@@ -2797,6 +2797,12 @@
   "cc219dda86f357ab": "업데이트나 다시 시작 후 중단된 스레드를 재개합니다.",
   "ed2b58aa84b4ca1c": "에이전트 작업 중 절전 방지",
   "6422aaf10e826a7a": "에이전트가 작업하는 동안 컴퓨터가 절전 모드로 전환되지 않게 합니다. 노트북 덮개를 닫으면 여전히 절전 모드로 전환됩니다.",
+  "5e45a9270025f5d4": "your message",
+  "9a4e5783aef233dd": "steer message",
+  "51865ac206037b40": "scheduled",
+  "cbc5054cef4b9449": "agent",
+  "ac0aa2fe0d6898b5": "Could not start update drain.",
+  "73a66a76df7eb64c": "Could not cancel update drain.",
   "b35682794f0edef1": "연결",
   "e629567149ce1724": "T3 계정",
   "d29aa6295b2ed960": "로그인",
@@ -3638,6 +3644,19 @@
   "3e6dabf84db3ba18": "답변 제출",
   "fab1b6c87b210073": "답변하지 않고 닫기",
   "c6fddc4b4b84daae": "이 연결로는 답변을 제출할 수 없습니다.",
+  "382986f47d58627e": [
+    "Server updates after ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " turn finishes"],
+        "other": [["count"], " turns finish"]
+      }
+    ]
+  ],
+  "c82661fa0c7225d4": "Your message will send on the new version",
+  "559b9c2584333c37": "View",
   "2cbc00fbd0a5f4eb": "워크플로를 중지할까요?",
   "db2eeccf47a34fa3": "에이전트를 중지할까요?",
   "70bba14fec24ad1c": [["label"], "에서 실행 중인 모든 에이전트가 중지됩니다."],
@@ -7437,6 +7456,49 @@
   "94a4108f41bb9fa7": ["t3@", ["version"], " 업데이트가 롤백되었습니다."],
   "b0e78051d0f50f7d": ["t3@", ["version"], " 업데이트에 실패했습니다."],
   "271334d88b8554f9": "서버 업데이트에 실패했습니다.",
+  "dec04658e2d19bfb": "Could not stop turn.",
+  "7d3d2b55a7e5aa76": "Server update",
+  "587a822d7019fa56": ["Installing ", ["version"], "…"],
+  "8562e327d01a48ad": [
+    "Updating to ",
+    ["version"],
+    " after ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " turn finishes"],
+        "other": [["count"], " turns finish"]
+      }
+    ]
+  ],
+  "888f916efe799433": "New messages wait and start by themselves on the new version",
+  "b89c31752609b976": [
+    ["elapsed"],
+    "m of ",
+    ["limit"],
+    "m limit · ",
+    ["done"],
+    " of ",
+    ["total"],
+    " done · Installs anyway in ",
+    ["remaining"],
+    "m"
+  ],
+  "7227e6faaa70af8f": "longest",
+  "f5aac6a6e65445a0": "Stop",
+  "1765033b20cad602": "starts after update",
+  "153dca26049e2574": "Finished",
+  "53ae11ac35051433": ["+", ["count"], " more"],
+  "b163685d371e9562": "Install now",
+  "72e4830b33d609c7": ["Update available · ", ["version"]],
+  "76d8499f7db662c0": ["Current ", ["version"]],
+  "b00997b1293e9d0f": ["waiting ", ["duration"]],
+  "51501c6c2d5a471e": "Background task",
+  "550499827a9e8eb6": "Pull request watch",
+  "64dafaa2e6144ae7": "ignored",
+  "d3633b757869be21": "Finish work, then update",
+  "2029bda2eb50edc2": "Update now",
   "65a0c52354e19a48": [
     "이 ",
     [
@@ -7586,7 +7648,13 @@
   "82aeb2358dc16045": [["groups"], " 대기 중"],
   "1bd9dfcadea4c554": [["groups"], " 실행 중"],
   "5caab9cd43475707": ["사용자 작업 대기 중 · ", ["kind"]],
-  "ece450a743ee54dc": ["사용자 작업 대기 중 · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "사용자 작업 대기 중 · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "조치 필요",
   "94d9357656f20c22": ["사용자 작업 대기 중 · ", ["tasks"]],
   "d0a56145cb89b208": "서브에이전트 대기 중",
@@ -11310,6 +11378,94 @@
   "fb3e47fd490abb12": "스레드 검색어 지우기",
   "73c444d8a301d049": "먼저 예약된 작업 양식을 여세요.",
   "82d19e72f239570e": "일치하는 스레드 없음",
+  "e5a2c30f2ec3fc56": "Open",
+  "f4cba4dba10bcfc5": ["Running turns (", ["count"], ")"],
+  "74c2614da2c2445a": ["Background tasks (", ["count"], ")"],
+  "42bf53c8ce90dd24": [
+    "Installing ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "6cbc2500327e2b65": [
+    "Updating to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " after",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "v"
+              },
+              " turn finishes"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " turns finish"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "50365c0682ca236c": "New messages wait and start by themselves on the new version",
+  "c926d0c534b5746c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "m of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "m limit · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " done · Installs anyway in ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    "m"
+  ],
+  "582e4d97c7f41132": "Still running",
+  "f0cf1b0adbb5a50d": "Waiting for the update",
+  "23deae793a6272f6": "starts after update",
+  "3d41cc1139ee6de7": "Finished",
+  "5baf82e1d24a905c": [
+    "Update available · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8b8e7946c927cbae": "Not blocking",
+  "21f0795e9dc4c227": "ignored",
   "bff2cac3aec08574": "다운로드하는 중…",
   "e53efea34895f488": "업데이트 준비됨",
   "e0f68c2e11d6a0a1": "다시 시작하는 중…",
@@ -11967,6 +12123,7 @@
   ],
   "3c7d6219554ab7dc": "첨부 파일이 너무 많습니다.",
   "7a107d22578ec4fd": [["source"], "의 ", ["label"], " 참조"],
+  "3f10b2ac8841761b": "Your message will send on the new version",
   "6de8e51516a62beb": ["워크플로 ", ["label"], " 중지 중"],
   "008cfd4cecc13fd4": ["워크플로 ", ["label"], " 중지"],
   "c601a451642efad7": ["에이전트 ", ["label"], " 중지 중"],
@@ -12855,7 +13012,13 @@
   "e94e473de6830d10": "그룹",
   "a65290b28738cfdc": "그룹을 업데이트할 수 없음",
   "fd27cb192580730f": [
-    ["count", "plural", { "other": ["스레드 ", ["count"], "개를 업데이트할 수 없음"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": ["스레드 ", ["count"], "개를 업데이트할 수 없음"]
+      }
+    ]
   ],
   "c2cb29128044e0d2": "새 그룹",
   "2cec26b48868bb17": "만들기",
@@ -12863,7 +13026,15 @@
   "3399ff8d8652ca56": "스레드는 현재 목록에 그대로 남습니다.",
   "9f93cd2411723c4a": "스레드를 길게 누르세요. ‘더 보기’ → ‘그룹에 추가’를, 이미 그룹에 있으면 ‘더 보기’ → ‘그룹’을 선택하세요. 포크와 에이전트가 시작한 스레드는 자동으로 추가됩니다. 서브에이전트는 별도로 유지됩니다.",
   "3842b7c563d94e76": "스레드를 길게 누르고 ‘더 보기’에서 ‘그룹에 추가’ 또는 ‘그룹으로 이동’을 선택하세요. ‘분류’가 있으면 그 안에 있습니다. 포크와 에이전트가 시작한 스레드는 자동으로 추가됩니다. 서브에이전트는 별도로 유지됩니다.",
-  "47cd1f3aafc890ef": [["count", "plural", { "other": ["스레드 ", ["shown"], "개"] }]],
+  "47cd1f3aafc890ef": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["스레드 ", ["shown"], "개"]
+      }
+    ]
+  ],
   "5ca008b1629ffacb": ["풀 리퀘스트: ", ["count"]],
   "3e9a8eef15d24479": "그룹의 스레드를 표시합니다.",
   "5de57696f3ecc2e5": "그룹의 스레드를 숨깁니다.",
@@ -13430,8 +13601,24 @@
   "025dcc42eb22e58a": "마지막 메시지에서 스레드 열기",
   "3b2d9ef9d4799c03": "스레드 열기",
   "a4b4399b75cd2179": "끝으로 이동하는 대신 마지막으로 보낸 메시지를 맨 위에, 답변을 그 아래에 표시합니다.",
-  "d181b3bad4079daa": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건을 작성함"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건 작성 시도"] }]],
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 피드백 ", ["count"], "건을 작성함"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 피드백 ", ["count"], "건 작성 시도"]
+      }
+    ]
+  ],
   "99d5c1ebf7b55fa5": [
     [
       "status",
@@ -13446,8 +13633,24 @@
       }
     ]
   ],
-  "7691b8f075264bbf": [["count", "plural", { "other": ["T3 도구 ", ["count"], "회 검색함"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "other": ["T3 도구 검색 ", ["count"], "회 시도"] }]],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 도구 ", ["count"], "회 검색함"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 도구 검색 ", ["count"], "회 시도"]
+      }
+    ]
+  ],
   "0bbbf11cb77ddc50": [
     [
       "status",

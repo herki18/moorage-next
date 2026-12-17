@@ -133,6 +133,7 @@ import {
   ServerUpdatesAction,
   type ServerUpdateTarget,
 } from "../ServerUpdateAction";
+import { ServerUpdateDrainCard } from "./ServerUpdateDrainCard";
 import {
   sortDesktopPairingLinks,
   summarizeAuthorizedClients,
@@ -1427,6 +1428,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 }
               />
             ) : null}
+            <ServerUpdateDrainCard environmentId={accessEnvironmentId} />
             {canManageLocalBackend && desktopBridge ? (
               <>
                 {renderNetworkAccessRow()}

@@ -8271,7 +8271,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8280,7 +8284,11 @@
           [
             "term",
             "select",
-            { "cr": "change requests", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "change requests",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -11514,6 +11522,8 @@
   "652f4d960cad23e0": "Failed to reconnect.",
   "491887c4084c9d9a": "Could not disconnect server",
   "edf6969e56e3b571": "Failed to disconnect.",
+  "8a37e9c4b5370ae3": "Server update failed",
+  "12354e609c14e305": "Failed to start server update.",
   "bc57fdef2cf44507": [["environment"], " server"],
   "b83f5703f97a76a1": "server",
   "d64269d2c1506700": "Hide this server's threads. Switch it on again in Environments.",
@@ -11527,7 +11537,21 @@
   "4ed36b1c42bbf339": "Could not update server",
   "8ebd39a6456ca0d9": "Updating server",
   "56f4a07d3a111330": "Retry",
+  "382986f47d58627e": [
+    "Server updates after ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " turn finishes"],
+        "other": [["count"], " turns finish"]
+      }
+    ]
+  ],
+  "c82661fa0c7225d4": "Your message will send on the new version",
   "9d743826a077a1dd": "Disconnect server",
+  "00513a3b28638818": "View",
+  "b40d0764c867a7e6": "Install now",
   "ae38902a1e844e8a": "Failed to switch checkout",
   "47858a23ae75e538": "Checkout switched, but the thread could not be updated",
   "61538f025c25d18f": "Failed to stop background work.",
@@ -13411,7 +13435,17 @@
   "ec4bf0bce12d6b9c": "Linking...",
   "3e42814d5a07cf27": "Link",
   "2fa87a620c5db1e0": "Link pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " wants to merge into ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wants to merge into ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Could not save maintainer access",
   "0132728080519974": [
     "Failed to copy ",
@@ -15090,7 +15124,14 @@
   "90084d8fffa782d8": "Linked by you",
   "d7ed527e069220cf": "Created from this thread",
   "8f6d43742110dd63": "Linked by the agent",
-  "a3d03da7c8b9912e": ["linked", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "linked",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Found in the stack",
   "edd5611a96a67013": "Dismissed",
   "3d6039f3e56f6448": "Waiting for host state",
@@ -15122,10 +15163,24 @@
   "5f029a6440de2840": "Linked items unavailable",
   "f4c3f09d10b451b3": "The thread's environment is not available.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " linked"], "other": [["count"], " linked"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linked"],
+        "other": [["count"], " linked"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " open"], "other": [["count"], " open"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open"],
+        "other": [["count"], " open"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts",
   "15a560968264b0ed": "Open",
@@ -15813,7 +15868,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -18763,6 +18827,132 @@
     },
     " and will be unset. The secrets themselves are untouched."
   ],
+  "5e45a9270025f5d4": "your message",
+  "9a4e5783aef233dd": "steer message",
+  "51865ac206037b40": "scheduled",
+  "cbc5054cef4b9449": "agent",
+  "76c3a93bad6c8b7a": "Could not start update drain",
+  "ee5bbb5c661a2ca2": "Could not cancel update drain",
+  "e4ae642e346cec73": "Could not stop turn",
+  "51501c6c2d5a471e": "Background task",
+  "53ae11ac35051433": ["+", ["count"], " more"],
+  "a0c9795381330822": ["downloaded ", ["time"]],
+  "b00997b1293e9d0f": ["waiting ", ["duration"]],
+  "76d8499f7db662c0": ["Current ", ["version"]],
+  "f4cba4dba10bcfc5": ["Running turns (", ["count"], ")"],
+  "74c2614da2c2445a": ["Background tasks (", ["count"], ")"],
+  "550499827a9e8eb6": "Pull request watch",
+  "a37b028a3cf10cbf": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Ready to install.",
+        "other": "Ready to install once automatic updates run."
+      }
+    ]
+  ],
+  "42bf53c8ce90dd24": [
+    "Installing ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "6cbc2500327e2b65": [
+    "Updating to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " after",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "v"
+              },
+              " turn finishes"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " turns finish"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "50365c0682ca236c": "New messages wait and start by themselves on the new version",
+  "a8d52ec29e2e0ff4": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "m of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "m limit · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " done"
+  ],
+  "d27a561438bfa0c5": [
+    "Installs anyway in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "m"
+  ],
+  "582e4d97c7f41132": "Still running",
+  "09eafa066a90e6e9": "longest",
+  "e5ff225a62d928d4": "Open",
+  "845abe52c6dc2913": "Stop",
+  "f0cf1b0adbb5a50d": "Waiting for the update",
+  "23deae793a6272f6": "starts after update",
+  "3d41cc1139ee6de7": "Finished",
+  "5baf82e1d24a905c": [
+    "Update available · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f95d848d6edec4ef": "Update now",
+  "c31f49e764eda980": "Finish work, then update",
+  "8b8e7946c927cbae": "Not blocking",
+  "21f0795e9dc4c227": "ignored",
+  "267739e688023893": "If work never stops, finish work and update after",
+  "d911efbf0e7f6a34": "Once a downloaded update has waited this long, hold new turns so running work can finish and the server can update.",
+  "02cd7f8c4d5610a6": "Turn on automatic updates to finish work and update on a timer.",
+  "705b1aaa77b65469": "Reset automatic update drain wait to default",
+  "f30dce56558c5f0f": "Automatic update drain wait",
+  "6325b5c3674c7305": "Time limit while draining",
+  "1e5ee5c571b8b1b7": "Install anyway after this time if a turn is still running; cut turns continue on the new version.",
+  "1e14a0025cbcbaf0": "Reset update drain time limit to default",
   "1c683ad0ce1116f0": "Allowed",
   "a7074e485249126d": "Not granted",
   "32659cddbd37d220": "These permissions apply to your active route. Other routes may have different permissions.",
@@ -18770,6 +18960,26 @@
   "1782dacf498be3dc": "Repository conventions",
   "06365705636b0fb8": "Conventional Commits",
   "f9f3f5a213e56730": "Never",
+  "86df38dc79ddadb3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hour"],
+        "other": [["count"], " hours"]
+      }
+    ]
+  ],
+  "cf569fa5c17be3bc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minute"],
+        "other": [["count"], " minutes"]
+      }
+    ]
+  ],
   "747a2a601e144c99": "Text generation model",
   "a0eb7688cfcce321": "Source control writer model",
   "efc2eb36edee473b": "Inherit",
@@ -21019,6 +21229,8 @@
   "f4746c09bca05263": "queue steer running turn send default behavior composer",
   "638e14382e89a758": "subagent side chat linked thread click right panel side panel main view command ctrl middle click",
   "dc537c6650e2c7b3": "installed cli versions newer available codex claude cursor grok fx kiro opencode",
+  "e0a14b45f57bee2e": "automatic server update drain wait delay hold new turns finish running work",
+  "10483348204338b7": "server update drain timeout deadline force restart install anyway minutes",
   "e53f6cbec5550e10": "resume running active interrupted work restart reboot machine crash desktop update automatically",
   "613eaeb9848690c9": "caffeinate sleep prevent stay awake power laptop lid inhibit",
   "97da9f198299a802": "balanced performance battery saver advanced git fetch provider health refresh host power monitor idle policy",
@@ -21406,6 +21618,8 @@
   "5d4ce58a69bafd3b": "downloading",
   "2aed9f73e41e16ca": ["downloading ", ["percent"], "%"],
   "fe1fbe68bd6d5208": "restarts after the servers",
+  "9ae0fed0564fb9f9": ["Update waiting · ", ["count"], " running"],
+  "045832306c700df7": "Update waiting",
   "e821adbeb7085e2f": "Later",
   "d6a3ce01f1a7330f": "This app",
   "013b586a2034d312": "Restart to update",
@@ -22580,7 +22794,14 @@
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Kind",
   "d912dcb32fa08ba6": [
-    ["count", "plural", { "one": [["count"], " kind"], "other": [["count"], " kinds"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kind"],
+        "other": [["count"], " kinds"]
+      }
+    ]
   ],
   "be2cf7354c77a8dd": "sorted descending",
   "5263a898435f5cc2": "sorted ascending",
@@ -23440,8 +23661,23 @@
   "a0a40e4f3b7652dd": [["label"], " entries"],
   "6bfbb7478e35f0f6": "dictionary",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" ", "via", " ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " ",
+        "via",
+        " ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
   "215ec8bfe5df602c": "Still inserting skill instructions into this message.",
