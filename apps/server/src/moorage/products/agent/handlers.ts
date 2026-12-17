@@ -11,10 +11,14 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import * as SessionStore from "../../../auth/SessionStore.ts";
+import { assertNotLinked } from "../../../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
+import { assertFullAccess, loadCaller, MAX_WAIT_TIMEOUT_MS } from "../../../mcp/threadAccess.ts";
 import { ProjectToolkit } from "../../../mcp/toolkits/project/tools.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as CheckoutClone from "../CheckoutClone.ts";
@@ -23,8 +27,11 @@ import { isCheckoutOf, repositoryKey } from "../repository.ts";
 import { ProjectCheckoutToolkit } from "./tools.ts";
 
 const PAGE = 100;
-/** Long enough for most clones; a longer one goes on, and the apps show how it ends. */
-const CLONE_WAIT = "2 minutes";
+/**
+ * Long enough for most clones; a longer one goes on, and the apps show how it ends. A peer link's
+ * request is dropped after about 100 idle seconds, so a linked environment's answer stays below.
+ */
+const CLONE_WAIT = MAX_WAIT_TIMEOUT_MS;
 
 /** What one computer holds: every T3 Code project there, or why they could not be read. */
 type Folders =
@@ -62,6 +69,25 @@ const stateOf = (clone: ProjectCloneSnapshot | null) => {
 
 const make = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(ProductStore.ProductStore);
+  const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+
+  /**
+   * Whether the caller may still save the clone's setup once git is done. A thread need not still
+   * be in its turn, since a clone often outlasts it, but it must not have been deleted or lowered
+   * below full access; a client, such as a peer link, must still have its session.
+   */
+  const setupAllowed = Effect.gen(function* () {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    if (scope.client !== undefined) {
+      if (Option.isNone(sessions)) return false;
+      const active = yield* sessions.value.listActive();
+      if (!active.some((session) => session.sessionId === scope.client?.sessionId)) return false;
+    }
+    const caller = yield* loadCaller();
+    yield* assertNotLinked(caller, "change projects");
+    yield* assertFullAccess(caller, "Saving a project's setup needs full access.");
+    return true;
+  }).pipe(Effect.orElseSucceed(() => false));
 
   const projectNamed = Effect.fn("ProjectCheckoutTools.project")(function* (slug: string) {
     if (Option.isNone(store))
@@ -194,12 +220,14 @@ const make = Effect.gen(function* () {
    */
   const cloneHere = Effect.fn("ProjectCheckoutTools.cloneHere")(function* (
     code: CheckoutClone.ProjectCode,
-    stillAllowed: Effect.Effect<boolean>,
   ) {
+    const services = yield* Effect.context<
+      McpInvocationContext.McpInvocationContext | ThreadManagementService.ThreadManagementService
+    >();
     const started = yield* CheckoutClone.cloneProject(code, {
       runsCommands: false,
       savesSetup: true,
-      stillAllowed,
+      stillAllowed: Effect.provide(setupAllowed, services),
     }).pipe(Effect.mapError((error) => failure(error.message)));
     const ended = yield* CheckoutClone.awaitEnd(started.projectId, CLONE_WAIT);
     return { projectId: started.projectId, workspaceRoot: started.cwd, ...stateOf(ended) };
@@ -236,22 +264,22 @@ const make = Effect.gen(function* () {
         };
       }),
     ),
-    project_get_code: McpToolAccess.writesEnvironment((input, check) =>
+    project_get_code: McpToolAccess.writesEnvironment((input) =>
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
-        const services = yield* Effect.context<Effect.Services<typeof check>>();
-        const stillAllowed = check.pipe(
-          Effect.as(true),
-          Effect.orElseSucceed(() => false),
-          Effect.provide(services),
-        );
-        // A linked environment, asked by the server that keeps the Project.
-        if (Option.isNone(store)) {
-          if (input.code === undefined)
-            return yield* new MoorageProductsUnavailableError({ operation: "elsewhere" });
-          const cloned = yield* cloneHere(input.code, stillAllowed);
+        // A linked server that keeps the Project asks with its code, which wins over any Project
+        // of the same name here: this computer may keep Products of its own.
+        if (input.code !== undefined) {
+          if (scope.client?.linked !== true)
+            return yield* failure(
+              "`code` is sent only by a linked server that keeps Projects. Omit it.",
+            );
+          const cloned = yield* cloneHere(input.code);
           return { environmentId: scope.environmentId, ...cloned, cloned: true, default: false };
         }
+        if (Option.isNone(store))
+          return yield* new MoorageProductsUnavailableError({ operation: "elsewhere" });
+        yield* McpInvocationContext.requireMcpCapability("work");
         const { service, project } = yield* projectNamed(input.project);
         const target = input.environmentId ?? scope.environmentId;
         const [computer] = yield* computersOf(project, target);
@@ -286,10 +314,15 @@ const make = Effect.gen(function* () {
             default: claimed?.projectId === existing.projectId,
           };
         }
+        // A clone still running there, as a kept default still cloning is, is joined there.
         const cloned =
           target === scope.environmentId
-            ? yield* cloneHere(codeOf(project), stillAllowed)
+            ? yield* cloneHere(codeOf(project))
             : yield* cloneThere(target, project);
+        // A failed clone is not made the default. One still cloning is, as the apps make it at
+        // once; a reply lost on the way is made up for by the next call or app, which find it.
+        if (cloned.state === "failed")
+          return { ...cloned, environmentId: target, cloned: true, default: false };
         // A default that no longer exists there gives way, as it does for the button.
         const stale =
           kept !== null && !computer.folders.projects.some((folder) => folder.id === kept.projectId)

@@ -1,6 +1,7 @@
 import {
   type CheckoutSetupRequest,
   CommandId,
+  codeFolderBelow,
   codeFolderSetting,
   OrchestrationDispatchCommandError,
   type Project,
@@ -11,6 +12,7 @@ import {
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { cloneUrlRepositoryPath } from "@t3tools/shared/cloneUrl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isAbsolutePath, isExplicitRelativePath } from "@t3tools/shared/path";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -25,7 +27,7 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../../vcs/VcsStatusBroadcaster.ts";
 import * as CheckoutSetup from "./CheckoutSetup.ts";
-import { repositoryLabel, repositoryRemote } from "./repository.ts";
+import { repositoryKey, repositoryRemote } from "./repository.ts";
 
 /**
  * Who a clone's setup runs and is saved as: the app session or agent that started or retried it.
@@ -142,7 +144,8 @@ export interface ProjectCode {
 
 /**
  * Where a Project's code goes on this computer: its code folder, then `<host>/<owner>/<name>` or
- * `<name>` as the computer is set, as `codeFolderDestination` decides it in the apps.
+ * `<name>` as the computer is set, as `codeFolderDestination` decides it in the apps. Null when
+ * the repository names no folder to clone into.
  */
 const destinationOf = Effect.fn("CheckoutClone.destinationOf")(function* (repository: string) {
   const path = yield* Path.Path;
@@ -150,29 +153,54 @@ const destinationOf = Effect.fn("CheckoutClone.destinationOf")(function* (reposi
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
   const { folder, hostFolders } = codeFolderSetting(settings);
   const below =
-    (hostFolders ? cloneUrlRepositoryPath(repositoryRemote(repository)) : null) ??
-    repositoryLabel(repository).split("/").pop() ??
-    "";
-  return path.join(path.resolve(expandHomePath(folder, home)), ...below.split("/"));
+    repositoryKey(repository) === null
+      ? null
+      : codeFolderBelow(cloneUrlRepositoryPath(repositoryRemote(repository)), hostFolders);
+  if (below === null) return null;
+  // A bare relative folder such as `Desktop/dev` is under home, as the apps read it.
+  const anchored =
+    folder === "~" ||
+    folder.startsWith("~/") ||
+    isAbsolutePath(folder) ||
+    isExplicitRelativePath(folder);
+  return path.join(
+    path.resolve(expandHomePath(anchored ? folder : `~/${folder}`, home)),
+    ...below.split("/"),
+  );
 });
 
 /**
  * Gets a Project's code onto this computer the way Get the code does: its repository on its
- * branch in the code folder, with its setup kept for new worktrees, which run it.
+ * branch in the code folder, with its setup kept for new worktrees, which run it. A clone of it
+ * already running here is joined, as the apps join one, instead of refused as in progress.
  */
 export const cloneProject = Effect.fn("CheckoutClone.cloneProject")(function* (
   project: ProjectCode,
   starter: CloneStarter,
 ) {
+  const destinationPath = yield* destinationOf(project.repository);
+  if (destinationPath === null)
+    return yield* new OrchestrationDispatchCommandError({
+      message: `${project.repository || "The Project's repository"} names no repository to clone.`,
+    });
+  const key = repositoryKey(project.repository);
+  const clones = yield* Stream.runHead((yield* ProjectCloneTracker.ProjectCloneTracker).stream);
+  const running = Option.getOrElse(clones, () => []).find(
+    (clone) =>
+      clone.phase === "running" &&
+      (clone.destinationPath === destinationPath ||
+        repositoryKey(clone.repository?.url ?? clone.remoteUrl) === key),
+  );
+  if (running !== undefined) return { projectId: running.projectId, cwd: running.destinationPath };
   const setup = project.setup.trim();
   const branch = project.branch.trim();
-  return yield* start(
+  const started = yield* start(
     {
       projectId: ProjectId.make(yield* (yield* SecureRandom.SecureRandom).uuidV4()),
       title: project.name,
       createdAt: DateTime.formatIso(yield* DateTime.now),
       remoteUrl: repositoryRemote(project.repository),
-      destinationPath: yield* destinationOf(project.repository),
+      destinationPath,
       ...(branch ? { branch } : {}),
       ...(starter.savesSetup
         ? { setup: { ...(setup ? { command: setup } : {}), inCheckout: false } }
@@ -180,6 +208,7 @@ export const cloneProject = Effect.fn("CheckoutClone.cloneProject")(function* (
     },
     starter,
   );
+  return { projectId: started.projectId, cwd: started.cwd };
 });
 
 /**

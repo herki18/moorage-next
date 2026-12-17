@@ -2,7 +2,9 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   EnvironmentId,
   OrchestratorMcpFailure,
+  type AuthClientSession,
   type Project,
+  type ProjectCloneSnapshot,
   type ProjectCloneStartInput,
   ProjectId,
   ProviderInstanceId,
@@ -15,6 +17,7 @@ import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import * as SessionStore from "../../../auth/SessionStore.ts";
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
@@ -33,6 +36,42 @@ const HOME = EnvironmentId.make("home");
 const WINDOWS = EnvironmentId.make("windows-pc");
 const THREAD = ThreadId.make("Start on the app");
 const CODE = "/home/user/code";
+const LINK_SESSION = "products-server-link";
+
+const threadCaller: McpInvocationContext.McpInvocationScope = {
+  environmentId: HOME,
+  requestNamespace: "provider-session-1",
+  thread: {
+    threadId: THREAD,
+    providerSessionId: "provider-session-1",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+  },
+  client: undefined,
+  capabilities: new Set<McpInvocationContext.McpCapability>(["orchestration", "work"]),
+  issuedAt: 1,
+};
+
+/** The server that keeps Products, asking this one through its peer link. */
+const linkedCaller: McpInvocationContext.McpInvocationScope = {
+  environmentId: HOME,
+  requestNamespace: "peer-link",
+  thread: undefined,
+  client: {
+    sessionId: LINK_SESSION,
+    label: "Products server",
+    access: "full-access",
+    linked: true,
+  },
+  capabilities: new Set<McpInvocationContext.McpCapability>(["orchestration"]),
+  issuedAt: 1,
+};
+
+const OTHER_CODE = {
+  name: "Tool",
+  repository: "github.com/other/tool",
+  branch: "main",
+  setup: "make",
+};
 
 const folder = (id: string, workspaceRoot: string, remote: string | null): Project => ({
   id: ProjectId.make(id),
@@ -55,9 +94,28 @@ const folder = (id: string, workspaceRoot: string, remote: string | null): Proje
 const setup = (options: {
   readonly runtimeMode?: RuntimeMode;
   readonly folders?: ReadonlyArray<Project>;
+  /** How each clone has ended when it is next looked at; done by default. */
+  readonly ends?: "failed";
 }) =>
   Effect.gen(function* () {
     const started: Array<ProjectCloneStartInput> = [];
+    const hooks: Array<ProjectCloneTracker.ProjectCloneHooks> = [];
+    const savedScripts: Array<ProjectId> = [];
+    const activeSessions = new Set([LINK_SESSION]);
+    const ended = (input: ProjectCloneStartInput): ProjectCloneSnapshot => ({
+      projectId: input.projectId,
+      remoteUrl: input.remoteUrl ?? "",
+      destinationPath: input.destinationPath,
+      repository: null,
+      phase: "failed",
+      stage: "receiving",
+      percent: null,
+      detail: null,
+      error: "Repository not found.",
+      startedAt: "2026-01-01T00:00:00.000Z",
+      endedAt: "2026-01-01T00:00:01.000Z",
+      sequence: 1,
+    });
     const base = McpToolkitSupport.makeMcpTestBaseLayer({
       name: "moorage-checkout-tools",
       environmentDescriptor: {
@@ -88,18 +146,26 @@ const setup = (options: {
           ProjectService.ProjectService.of({
             ...real,
             listPage: () => Effect.succeed({ projects: options.folders ?? [], nextCursor: null }),
+            finishClone: (input) =>
+              Effect.succeed(folder(input.projectId, input.workspaceRoot, "github.com/other/tool")),
+            update: (input) =>
+              Effect.sync(() => {
+                savedScripts.push(input.projectId);
+                return folder(input.projectId, CODE, null);
+              }),
           }),
         ),
       ),
-      // Git is not run: the clone is recorded as started and is then done.
+      // Git is not run: the clone is recorded as started and is then over, as `ends` says.
       Layer.effect(
         ProjectCloneTracker.ProjectCloneTracker,
         Effect.map(ProjectCloneTracker.ProjectCloneTracker, (real) =>
           ProjectCloneTracker.ProjectCloneTracker.of({
             ...real,
-            start: (input) =>
+            start: (input, given) =>
               Effect.sync(() => {
                 started.push(input);
+                hooks.push(given);
                 return {
                   projectId: input.projectId,
                   cwd: input.destinationPath,
@@ -107,7 +173,9 @@ const setup = (options: {
                   repository: null,
                 };
               }),
-            stream: Stream.make([]),
+            stream: Stream.fromEffect(
+              Effect.sync(() => (options.ends === "failed" ? started.map(ended) : [])),
+            ),
           }),
         ),
       ),
@@ -118,10 +186,17 @@ const setup = (options: {
         Layer.provideMerge(
           Layer.mergeAll(
             CheckoutSetup.layer.pipe(Layer.provide(T3ProjectFileLoader.layer)),
-            Layer.succeed(
-              VcsStatusBroadcaster.VcsStatusBroadcaster,
-              {} as unknown as VcsStatusBroadcaster.VcsStatusBroadcaster["Service"],
-            ),
+            Layer.succeed(VcsStatusBroadcaster.VcsStatusBroadcaster, {
+              refreshStatus: () => Effect.void,
+            } as unknown as VcsStatusBroadcaster.VcsStatusBroadcaster["Service"]),
+            Layer.succeed(SessionStore.SessionStore, {
+              listActive: () =>
+                Effect.sync(() =>
+                  [...activeSessions].map(
+                    (sessionId) => ({ sessionId }) as unknown as AuthClientSession,
+                  ),
+                ),
+            } as unknown as SessionStore.SessionStore["Service"]),
           ),
         ),
         Layer.provideMerge(overrides),
@@ -131,6 +206,7 @@ const setup = (options: {
     const call = <Name extends keyof typeof ProjectCheckoutToolkit.tools>(
       name: Name,
       params: Parameters<typeof toolkit.handle<Name>>[1],
+      caller: McpInvocationContext.McpInvocationScope = threadCaller,
     ) =>
       toolkit.handle(name, params).pipe(
         Stream.unwrap,
@@ -139,18 +215,7 @@ const setup = (options: {
           (chunk) =>
             chunk.at(-1)!.result as Tool.Success<(typeof ProjectCheckoutToolkit.tools)[Name]>,
         ),
-        Effect.provideService(McpInvocationContext.McpInvocationContext, {
-          environmentId: HOME,
-          requestNamespace: "provider-session-1",
-          thread: {
-            threadId: THREAD,
-            providerSessionId: "provider-session-1",
-            providerInstanceId: ProviderInstanceId.make("codex"),
-          },
-          client: undefined,
-          capabilities: new Set<McpInvocationContext.McpCapability>(["orchestration", "work"]),
-          issuedAt: 1,
-        }),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
         Effect.provideContext(built),
       );
     const products = yield* ProductStore.ProductStore.pipe(Effect.provideContext(built));
@@ -161,7 +226,7 @@ const setup = (options: {
       branch: "develop",
       setup: "vp i",
     });
-    return { call, products, started };
+    return { call, products, started, hooks, savedScripts, activeSessions };
   });
 
 describe("Project checkout tools", () => {
@@ -269,6 +334,77 @@ describe("Project checkout tools", () => {
       assert.strictEqual(refused.code, "capability_denied");
       assert.include(refused.message, "full-access");
       assert.lengthOf(started, 0);
+    }),
+  );
+
+  it.effect(
+    "on a linked computer, clone the code it is sent, even where a Project has the slug",
+    () =>
+      Effect.gen(function* () {
+        const { call, products, started } = yield* setup({});
+
+        const got = yield* call(
+          "project_get_code",
+          { project: "app", code: OTHER_CODE },
+          linkedCaller,
+        );
+
+        const [clone] = started;
+        assert.deepInclude(clone, {
+          title: "Tool",
+          remoteUrl: "https://github.com/other/tool",
+          destinationPath: `${CODE}/github.com/other/tool`,
+          branch: "main",
+        });
+        assert.deepStrictEqual(got, {
+          environmentId: HOME,
+          projectId: clone!.projectId,
+          workspaceRoot: `${CODE}/github.com/other/tool`,
+          state: "ready",
+          cloned: true,
+          default: false,
+        });
+        const { products: list } = yield* products.list;
+        assert.isEmpty(list[0]!.projects[0]!.defaultCheckouts ?? []);
+
+        const refused = yield* Effect.flip(
+          call("project_get_code", { project: "app", code: OTHER_CODE }),
+        );
+        assert.include(refused.message, "Omit it");
+        assert.lengthOf(started, 1);
+      }),
+  );
+
+  it.effect("do not make a failed clone the default", () =>
+    Effect.gen(function* () {
+      const { call, products } = yield* setup({ ends: "failed" });
+
+      const got = yield* call("project_get_code", { project: "app" });
+
+      assert.deepInclude(got, {
+        state: "failed",
+        error: "Repository not found.",
+        cloned: true,
+        default: false,
+      });
+      const { products: list } = yield* products.list;
+      assert.isEmpty(list[0]!.projects[0]!.defaultCheckouts ?? []);
+    }),
+  );
+
+  it.effect("save a linked computer's clone setup only while its link is not revoked", () =>
+    Effect.gen(function* () {
+      const { call, hooks, savedScripts, activeSessions } = yield* setup({});
+      yield* call("project_get_code", { project: "app", code: OTHER_CODE }, linkedCaller);
+      const [clone] = hooks;
+      const cloned = { projectId: ProjectId.make("tool"), workspaceRoot: CODE, subdirectory: null };
+
+      yield* clone!.onCloned(cloned);
+      assert.deepStrictEqual(savedScripts, [ProjectId.make("tool")]);
+
+      activeSessions.delete(LINK_SESSION);
+      yield* clone!.onCloned(cloned);
+      assert.deepStrictEqual(savedScripts, [ProjectId.make("tool")]);
     }),
   );
 });
