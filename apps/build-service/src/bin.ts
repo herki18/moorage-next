@@ -167,6 +167,9 @@ const formatQueueStatus = (snapshot: BuildServiceSnapshot): string => {
     `drainRemaining: ${snapshot.drainRemaining}`,
     `running: ${running}`,
     `waiting: ${waiting}`,
+    ...(snapshot.modeSaved
+      ? []
+      : ["warning: this mode could not be saved and will be lost if the service restarts"]),
   ];
   return lines.join("\n");
 };
@@ -223,7 +226,15 @@ const runQueueControl = Effect.fn("buildService.queueControl")(function* (
         reason: reason !== undefined ? Option.getOrUndefined(reason) : undefined,
       }),
     ),
-    Effect.flatMap((snapshot) => Console.log(formatQueueStatus(snapshot))),
+    Effect.flatMap((snapshot) =>
+      Console.log(formatQueueStatus(snapshot)).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            if (!snapshot.modeSaved) process.exitCode = 1;
+          }),
+        ),
+      ),
+    ),
     Effect.catch((error) =>
       Console.error(error.message).pipe(
         Effect.andThen(

@@ -289,6 +289,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
       let modeReason: string | undefined =
         mode === "paused" ? normalizeQueueReason(loadedQueueState.reason) : undefined;
       let modeChangedAt: number | undefined = loadedQueueState.changedAt;
+      let modeSaved = true;
       const drainBuildIds = new Set<number>();
       const maxInMemoryHistory = Math.max(
         1,
@@ -374,17 +375,18 @@ export const layer = (config: BuildQueueConfig = {}) =>
       };
 
       const persistQueueStateLocked = Effect.fnUntraced(function* () {
-        yield* queueStateStore
+        modeSaved = yield* queueStateStore
           .save({
             mode,
             reason: modeReason,
             changedAt: modeChangedAt,
           })
           .pipe(
+            Effect.as(true),
             Effect.catch((error) =>
               Effect.logWarning("Failed to persist build queue state.", {
                 errorTag: error._tag,
-              }),
+              }).pipe(Effect.as(false)),
             ),
           );
       });
@@ -408,6 +410,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
             ...(modeReason !== undefined ? { reason: modeReason } : {}),
             ...(modeChangedAt !== undefined ? { changedAt: modeChangedAt } : {}),
             drainRemaining,
+            modeSaved,
             maxConcurrent,
             ...(freeForBuilds !== undefined
               ? { freeForBuildsBytes: Math.max(0, Math.round(freeForBuilds)) }
@@ -1101,11 +1104,13 @@ export const layer = (config: BuildQueueConfig = {}) =>
               }
 
               if (mode !== "draining") {
+                // From paused, waiting builds were held on purpose: drain only lets running ones finish.
+                const drainsWaiting = mode !== "paused";
                 drainBuildIds.clear();
                 for (const build of activeBuilds) {
                   if (
                     build.endedAt === undefined &&
-                    (build.state === "building" || build.state === "waiting")
+                    (build.state === "building" || (drainsWaiting && build.state === "waiting"))
                   ) {
                     drainBuildIds.add(build.id);
                     if (build.state === "waiting") {

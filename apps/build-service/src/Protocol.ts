@@ -100,6 +100,7 @@ const BuildServiceSnapshotSchema = Schema.Struct({
   reason: Schema.optionalKey(Schema.String),
   changedAt: Schema.optionalKey(Schema.Number),
   drainRemaining: Schema.Int,
+  modeSaved: Schema.Boolean,
   maxConcurrent: Schema.Int,
   freeForBuildsBytes: Schema.optionalKey(Schema.Int),
   builds: Schema.Array(BuildRecordSchema),

@@ -1533,10 +1533,47 @@ describe("BuildQueue", () => {
 
           yield* queue.setMode({ mode: "running" });
           expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 2, 3]);
+
+          // Draining from paused lets the running build finish but keeps held builds held.
+          const c4 = yield* makeRecordedCaller("c4");
+          yield* queue.submit(makeRequest({ cwd: "/workspace/d4" }), c4.caller);
+          yield* queue.setMode({ mode: "paused", reason: "release" });
+          expect(
+            (yield* queue.setMode({ mode: "draining", reason: "release" })).drainRemaining,
+          ).toBe(1);
           yield* harness.isolation.spawns[2]!.complete(0);
           expect(yield* c3.awaitExit).toBe(0);
+          expect(harness.isolation.spawns).toHaveLength(3);
+          expect((yield* queue.snapshot).mode).toBe("paused");
+
+          yield* queue.setMode({ mode: "running" });
+          yield* harness.isolation.spawns[3]!.complete(0);
+          expect(yield* c4.awaitExit).toBe(0);
         }).pipe(Effect.provide(harness.layer));
       }),
+  );
+
+  it.effect("says when a mode change could not be saved", () =>
+    Effect.gen(function* () {
+      const failingStore = QueueStateStore.QueueStateStore.of({
+        load: Effect.succeed({ mode: "running", reason: undefined, changedAt: undefined }),
+        save: () =>
+          Effect.fail(
+            new QueueStateStore.QueueStateWriteError({ statePath: "/read-only", cause: "EROFS" }),
+          ),
+      });
+      const harness = makeQueueHarness(
+        {},
+        { queueStateStoreLayer: Layer.succeed(QueueStateStore.QueueStateStore, failingStore) },
+      );
+      yield* Effect.gen(function* () {
+        const queue = yield* BuildQueue.BuildQueue;
+        expect((yield* queue.snapshot).modeSaved).toBe(true);
+        const paused = yield* queue.setMode({ mode: "paused", reason: "restart" });
+        expect(paused.mode).toBe("paused");
+        expect(paused.modeSaved).toBe(false);
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 
   it.effect(
