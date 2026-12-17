@@ -51,10 +51,14 @@ and desktop app.
   folder in `threads/` inside its code folder, a full copy by default or a worktree. The Workspace
   menu says Fresh folder, and Continue in starts a thread in another thread's folder. Archiving
   keeps the folder; deleting the thread asks Keep folder or Delete folder and warns of commits that
-  are not pushed. Settings > Worktrees turns it off per computer or project (then threads start as
-  in T3 Code), chooses full copy or worktree and the location; the cleanup rules cover these
-  folders too. A Project's page lists each computer's thread folders with Open thread and Delete.
-  Agents' and scheduled threads in a worktree get one the same way. (Story 10196)
+  are not pushed, changes that are not committed, or work it could not check. Settings > Worktrees
+  turns it off per computer or project (then threads start as in T3 Code), chooses full copy or
+  worktree and the location; the cleanup rules cover fresh folders made as worktrees, and full
+  copies stay until deleted. A Project's page lists each computer's thread folders with Open
+  thread and Delete, which names the threads using the folder and refuses while an agent works in
+  it. A project that tracks other repositories gets T3 Code's task folder instead. On both phones
+  the setup card names a fresh folder's steps and offers Start anyway. Agents' and scheduled
+  threads in a worktree get one the same way. (Story 10196)
 
 ## Work
 

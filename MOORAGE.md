@@ -191,18 +191,23 @@ fork's file.
   and `state/moorageFreshFolders.ts`, and `apps/web/src/moorage/freshFolders/`. The server decides:
   a `worktree` launch in `ThreadLaunchService.ts` asks `FreshFolders.plan` and, with fresh folders
   on, fetches the base and makes the folder (`makeCopy`, or T3 Code's worktree at that path), so
-  every client and agent gets one with no new launch option. A full copy carries a marker in its
-  `.git`; `vcs/worktreeRemoval.ts` removes such a folder whole and keeps one with unpushed work
-  unless forced, which covers deleting a thread, a failed launch and `storageCleanup.ts` (which
-  also looks in the fresh folder root). T3 Code's files hold a few lines each: those three,
-  `worktreeSetup.ts` (`freshFolder` on the setup snapshot), `settings.ts`, `server.ts`, `ws.ts`,
-  `RpcAuthorization.ts`, `ServerEnvironment.ts`; on the web `BranchToolbar.tsx`,
-  `BranchToolbarEnvModeSelector.tsx`, `WorktreeSetupCard.tsx`, `MessagesTimeline.tsx`,
-  `useThreadActions.ts`, `useThreadActionMenu.ts`, `threadActionMenu.logic.ts`,
-  `useHandleNewThread.ts`, `WorktreesSettings.tsx`, `settingsSearch.ts` and a mock in
-  `useThreadActionMenu.test.ts`; on the phones the new
-  thread's default and label. Clients check the `moorageFreshFolders` capability, so a T3 Code
-  server shows its own choices.
+  every client and agent gets one with no new launch option. `plan` reserves the folder by making
+  it, so two launches never share a path. A full copy carries a marker naming its checkout in its
+  `.git`; `vcs/worktreeRemoval.ts` hands such a folder to `freshFolderRemoval.ts`, which removes it
+  whole and keeps one with unpushed or uncommitted work unless forced. That covers deleting a
+  thread and a failed launch; `storageCleanup.ts` also looks in the fresh folder root while fresh
+  folders are on, but only removes worktrees there, so full copies are only deleted by hand.
+  `workspace/KnownWorkspaces.ts` accepts a thread's full copy of its project. T3 Code's files hold
+  a few lines each: those, `worktreeSetup.ts` (`freshFolder` on the setup snapshot), `settings.ts`,
+  `server.ts`, `ws.ts`, `RpcAuthorization.ts`, `ServerEnvironment.ts`; on the web
+  `BranchToolbar.tsx`, `BranchToolbarEnvModeSelector.tsx`, `WorktreeSetupCard.tsx`,
+  `MessagesTimeline.tsx`, `useThreadActions.ts`, `useThreadActionMenu.ts`,
+  `threadActionMenu.logic.ts`, `useHandleNewThread.ts`, `WorktreesSettings.tsx`,
+  `settingsSearch.ts`, `useAvailableSettingsSearchItems.ts` and a mock in
+  `useThreadActionMenu.test.ts`; on the phones the new thread's default and label, the setup card
+  (labels from `client-runtime/src/moorageFreshFolderSetup.ts`) and its Start anyway
+  (`moorage/freshFolders.ts` in each app). Clients check the `moorageFreshFolders` capability, so
+  a T3 Code server shows its own choices.
 - Where Products live. Every app shows the list of one server, its home: the app's primary server
   when that one keeps Products (also while it restarts), else the one it used before while that is
   still in the app, else, once no server is still connecting, the first that keeps them and is not
