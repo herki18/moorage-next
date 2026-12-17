@@ -924,6 +924,7 @@
   "03bc8a7318d5c286": "Hantera miljöer",
   "c1d65ff684515b18": "Schemalagda uppgifter",
   "6c6f3fe0e66aed59": "Användning",
+  "e47c963efa01b576": "Byggen",
   "3ef2f40a87c9dfca": "Arkiverade trådar",
   "2ea232f9a98b7594": "Växla inspektör",
   "674a06a6b0479a5a": "Växla sidopanel",
@@ -2295,6 +2296,8 @@
   "e15dec65e9af7991": "Inga arkiverade trådar",
   "51be347f869ce7c8": "Prova en annan sökning eller miljö.",
   "4763a31cc2958f08": "Trådar du arkiverar visas här.",
+  "8e87a705b94895b2": "Kör",
+  "5b5d473cbbc3fa54": "Töm",
   "14e2cedff2cdec36": ["Kunde inte spara ", ["provider"], "-kontot."],
   "2b2a670d42a82cb0": "Avstängd",
   "2c5ad3233c3687d6": "Inloggad",
@@ -2307,6 +2310,48 @@
     ". Konfigurationsmappen och dess inloggning finns kvar på servern."
   ],
   "795f6b613f378165": "Ta bort",
+  "7519228d5d26a53f": [["memory"], " ledigt för byggen"],
+  "e37184266ea31872": [["used"], " av ", ["total"], " används · ", ["free"], " ledigt för byggen"],
+  "93ba7d21e65ee9fc": [["used"], " av ", ["total"], " används"],
+  "529393bf135def1d": [
+    "Byggen ",
+    ["builds"],
+    " · Allt annat ",
+    ["other"],
+    " · Hålls ledigt ",
+    ["kept"]
+  ],
+  "4c847be8c5024f2e": "Laddar byggkö…",
+  "8df7f6547ad4f56d": "Byggtjänsten är inte installerad på den här datorn.",
+  "2d4255a68e674130": [
+    "Installera och starta Linux-byggkötjänsten på ",
+    ["computer"],
+    " för att samordna cargo- och dotnet-byggen här."
+  ],
+  "07a3dccf70cbef22": "Byggtjänsten körs inte.",
+  "abd882c46d58c2e3": [
+    "Starta byggtjänsten på ",
+    ["computer"],
+    " för att se pågående köaktivitet, minnesanvändning och bygghistorik."
+  ],
+  "89648f6a5fddb805": "Pausad. Pågående byggen avslutas; inget nytt startar.",
+  "c9670898189de6e3": [
+    "Tömmer. ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bygge kvar"],
+        "other": [["count"], " byggen kvar"]
+      }
+    ],
+    ", sedan pausas kön."
+  ],
+  "4f9934de19df5e14": "Av. Byggen körs direkt utan kö.",
+  "9db4530ec93e9734": "Läget kunde inte sparas till disk och återställs om byggtjänsten startar om.",
+  "ed37257d804de2af": "Valfri enradsorsak…",
+  "a17ed7b10d7fe1d1": "Spara orsak",
+  "e0ba31a8b02bd1a8": "Slå på",
   "9b65a664cac0ff3b": "Standardmapp för konfiguration",
   "01b8416f538d6481": ["Alternativ för ", ["account"]],
   "be53fcb88a74fd09": "Redigera",
@@ -2422,6 +2467,18 @@
   "27c4ea0622dd8d08": "Inga miljöer anslutna än.",
   "20fb17df3ae85930": "Tryck på + för att lägga till en.",
   "30744965b7824336": "Av",
+  "bb83136fb818db9f": "Kunde inte ladda byggloggen.",
+  "4529793a517e7386": "Laddar logg…",
+  "4cad27b9ef3c9048": "Visar de senaste 2 MB",
+  "f27540f89fdecc24": "Ingen utdata registrerad.",
+  "752acbb7da59340a": "Väntar på utdata…",
+  "21cc87c38c0d9d77": "Du · terminal",
+  "ba400c7c3881af91": "en tråd",
+  "1b8333be8db783df": ["väntat ", ["duration"]],
+  "9a7d6d6aac9a62c4": ["behöver ~", ["memory"]],
+  "b8045540e512f73a": ["topp ", ["memory"]],
+  "90ccec40604a0e75": "Lyckades",
+  "b8848d2d42e97cfd": "Hängde sig",
   "a0027242afc82925": "Agenter skickar ingen återkoppling till T3-teamet.",
   "67b629d0f2dcabdb": "När jag ber om det",
   "0c642bfe7530bfda": "När du ber om det visas en kort rapport som du kan godkänna och skicka.",
@@ -2648,6 +2705,13 @@
   "b1da843da12c2933": ["Senaste körningen misslyckades: ", ["error"]],
   "8e922e5211799412": ["Åtgärder för ", ["title"]],
   "201d23b39a70d0df": "Återuppta",
+  "9a7160012020a576": "Minne",
+  "0c2a2fd94a8f6200": ["Bygger (", ["count"], ")"],
+  "938c3b1149cb2e0f": "Inga byggen körs just nu.",
+  "c40e563d59e402b4": ["Väntar (", ["count"], ")"],
+  "f17fdb5ce7631f0c": ["Klara (", ["count"], ")"],
+  "68fbeccca6e04077": "Inga avslutade byggen registrerade än.",
+  "43b107177a6d543a": "Anslut en miljö för att se byggen.",
   "ee3624f690dee81b": "Kör nu",
   "fd18f42dccbb6610": "Ta bort uppgiften?",
   "323911d52a848a99": "Ny schemalagd uppgift",
@@ -2973,6 +3037,9 @@
   "99bb2928628f0d6e": "grenprefix",
   "e1bf0806ee9ffbe2": "submoduler",
   "8256c42ae74786f2": "starta från fjärrgren",
+  "2baae2bbdbb987bc": "Byggen",
+  "e5a3e837d7b3d544": "byggen",
+  "cfc749402310e2bf": "byggkö",
   "d4f8c09b90b099fd": "uppdateringar",
   "d35062d3bf8aee3b": "leverantörsuppdateringar",
   "231fe0fdc5cf87a1": "starta om",
@@ -3006,6 +3073,7 @@
   "5dcbe777fa8e5518": "Molnleverantörer",
   "0fbd3d602ac34d33": "Leverantör",
   "24c9086f53cbbcf3": "Ärendehanterare",
+  "aa220de251e68e03": "Byggen",
   "7fb67bd2033ffe8f": "Schemalagd uppgift",
   "91f39260b17d267c": "Licensmeddelande",
   "49cdf81a7cacba8c": "Juridiskt",
@@ -7963,6 +8031,12 @@
   "775c4a4f12684201": "Behöver din input",
   "7648cd8201317d85": "Misslyckades",
   "cfc3f175863ddf0f": "Stoppad",
+  "c6f40dc8fb84f5f5": ["Kod ", ["code"]],
+  "e49527d08ba278e9": ["#", ["position"], " i kön · ", ["reason"]],
+  "03d378b7da9764ff": ["#", ["position"], " i kön"],
+  "30a645d2d7e5da0c": "Dölj logg",
+  "ce9050b171499978": "Visa logg",
+  "d7d74ac6a9f96f6a": "Stoppa",
   "914c456caa0095e0": ["Läser in plugins för ", ["provider"]],
   "51922e4821d3a5fd": ["Startar MCP-servrar för ", ["provider"]],
   "c357fbf49a743a2a": ["Läser in hooks för ", ["provider"]],
@@ -8019,7 +8093,13 @@
   "82aeb2358dc16045": ["Väntar på ", ["groups"]],
   "1bd9dfcadea4c554": ["Kör ", ["groups"]],
   "5caab9cd43475707": ["Väntar på dig · ", ["kind"]],
-  "ece450a743ee54dc": ["Väntar på dig · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Väntar på dig · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Behöver dig",
   "94d9357656f20c22": ["Väntar på dig · ", ["tasks"]],
   "d0a56145cb89b208": "Väntar på en subagent",
@@ -10359,6 +10439,7 @@
   "16da8b4d8924a6a2": "Chatt",
   "e16a5f04ad34bea6": "Redigera schemalagd uppgift",
   "fc4d22d805be5987": "Konto",
+  "c75422a6ba8f8cf2": "Byggen",
   "62a91d7d9601d676": "UI-komponenter",
   "2fbd421139ce3c29": "Gå tillbaka",
   "515074fe681f38bb": "Gå till start",
@@ -11057,6 +11138,121 @@
       "t": "s"
     }
   },
+  "90f585b28fb9cfb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bygge kvar"],
+        "other": [["count"], " byggen kvar"]
+      }
+    ]
+  ],
+  "bc6d7c6f8a892c2c": "Dator",
+  "467d28772f532a34": "Kunde inte ladda byggloggen.",
+  "9ed792fb64e9cf0b": "Laddar logg…",
+  "3e9ced8e724eccf2": "Visar de senaste 2 MB",
+  "91c45b992a5471c8": "Du · terminal",
+  "189e5718d1263435": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ledigt för byggen"
+  ],
+  "8d655c363d54ecd0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " av ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " används · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " ledigt för byggen"
+  ],
+  "ce6f54e832b4e1fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " av ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " används"
+  ],
+  "b63de5f04fb7f308": [
+    "Byggen ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9331ddc26524a31b": [
+    "Allt annat ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d6220cc01d6f45c1": [
+    "Hålls ledigt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f5d9457411661860": "Pausad. Pågående byggen avslutas; inget nytt startar.",
+  "571ed3ede702a791": [
+    "Tömmer. ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " bygger, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " väntar), sedan pausas kön."
+  ],
+  "74ff6e412d4dc1a9": "Av. Byggen körs direkt utan kö.",
+  "502df93a7b0d118b": "Läget kunde inte sparas till disk och återställs om byggtjänsten startar om.",
+  "2f6781b6be9de4c1": "Laddar byggkö…",
+  "65b8f11bd3738112": "Byggtjänsten är inte installerad på den här datorn.",
+  "470873e4ba1480b0": [
+    "Installera och starta Linux-byggkötjänsten på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att samordna cargo- och dotnet-byggen här."
+  ],
+  "e58770213351c9f1": "Byggtjänsten körs inte.",
+  "e21cd3596f34b3a8": [
+    "Starta byggtjänsten på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att se pågående köaktivitet, minnesanvändning och bygghistorik."
+  ],
+  "69ae61d8914bfde2": "Inga byggen körs just nu.",
+  "64b7aed0c75f4044": "Inga avslutade byggen registrerade än.",
+  "398ca381eca74666": "Anslut en miljö för att se byggen.",
   "bb42e5259b4a0da4": "Hjälper T3 Code-teamet att åtgärda anslutningsproblem. Spårningar innehåller tider, feltyper, ett ID för den här appsessionen och appversionen, aldrig dina trådar, prompter eller din kod. Du kan ändra det under Inställningar > Om T3 Code > Diagnostik.",
   "303f9e0e53a6ce33": ["Åtgärder för ", ["environment"]],
   "380ac33a4ff9f22e": "Läser in miljöer",
@@ -13523,7 +13719,14 @@
   "9f93cd2411723c4a": "Tryck länge på en tråd. Välj ”Mer” → ”Lägg till i grupp” eller ”Mer” → ”Grupp” om tråden redan ingår i en grupp. Förgreningar och trådar som agenten startar läggs till automatiskt. Subagenter hålls åtskilda.",
   "3842b7c563d94e76": "Tryck länge på en tråd. Öppna ”Mer” och sedan ”Organisera” om det visas. Välj ”Lägg till i grupp” eller ”Flytta till grupp”. Förgreningar och trådar som agenten startar läggs till automatiskt. Subagenter hålls åtskilda.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " tråd"], "other": [["shown"], " trådar"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " tråd"],
+        "other": [["shown"], " trådar"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Visar gruppens trådar.",

@@ -930,6 +930,7 @@
   "03bc8a7318d5c286": "Gerenciar ambientes",
   "c1d65ff684515b18": "Tarefas agendadas",
   "6c6f3fe0e66aed59": "Uso",
+  "e47c963efa01b576": "Builds",
   "3ef2f40a87c9dfca": "Threads arquivadas",
   "2ea232f9a98b7594": "Alternar inspetor",
   "674a06a6b0479a5a": "Alternar barra lateral",
@@ -2313,6 +2314,8 @@
   "e15dec65e9af7991": "Nenhuma thread arquivada",
   "51be347f869ce7c8": "Tente outra pesquisa ou outro ambiente.",
   "4763a31cc2958f08": "As threads que você arquivar aparecerão aqui.",
+  "8e87a705b94895b2": "Ativa",
+  "5b5d473cbbc3fa54": "Esvaziar",
   "14e2cedff2cdec36": ["Não foi possível salvar a conta do ", ["provider"], "."],
   "2b2a670d42a82cb0": "Desativado",
   "2c5ad3233c3687d6": "Conectado",
@@ -2325,6 +2328,48 @@
     ". A pasta de configuração e o login dela continuam no servidor."
   ],
   "795f6b613f378165": "Remover",
+  "7519228d5d26a53f": [["memory"], " livres para builds"],
+  "e37184266ea31872": [["used"], " de ", ["total"], " em uso · ", ["free"], " livres para builds"],
+  "93ba7d21e65ee9fc": [["used"], " de ", ["total"], " em uso"],
+  "529393bf135def1d": [
+    "Builds ",
+    ["builds"],
+    " · Todo o resto ",
+    ["other"],
+    " · Mantido livre ",
+    ["kept"]
+  ],
+  "4c847be8c5024f2e": "Carregando fila de builds…",
+  "8df7f6547ad4f56d": "O serviço de build não está instalado neste computador.",
+  "2d4255a68e674130": [
+    "Instale e inicie o serviço de fila de build Linux em ",
+    ["computer"],
+    " para coordenar builds de cargo e dotnet aqui."
+  ],
+  "07a3dccf70cbef22": "O serviço de build não está em execução.",
+  "abd882c46d58c2e3": [
+    "Inicie o serviço de build em ",
+    ["computer"],
+    " para ver a fila ao vivo, o uso de memória e o histórico de builds."
+  ],
+  "89648f6a5fddb805": "Pausado. Builds em andamento terminam; nada novo inicia.",
+  "c9670898189de6e3": [
+    "Esvaziando. ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " build restante"],
+        "other": [["count"], " builds restantes"]
+      }
+    ],
+    ", depois a fila pausa."
+  ],
+  "4f9934de19df5e14": "Desligada. Os builds rodam imediatamente, sem fila.",
+  "9db4530ec93e9734": "Não foi possível salvar este modo em disco e ele será redefinido se o serviço de build reiniciar.",
+  "ed37257d804de2af": "Motivo opcional em uma linha…",
+  "a17ed7b10d7fe1d1": "Salvar motivo",
+  "e0ba31a8b02bd1a8": "Ligar",
   "9b65a664cac0ff3b": "Pasta de configuração padrão",
   "01b8416f538d6481": ["Opções de ", ["account"]],
   "be53fcb88a74fd09": "Editar",
@@ -2448,6 +2493,18 @@
   "27c4ea0622dd8d08": "Nenhum ambiente conectado ainda.",
   "20fb17df3ae85930": "Toque em + para adicionar um.",
   "30744965b7824336": "Desativado",
+  "bb83136fb818db9f": "Não foi possível carregar o log do build.",
+  "4529793a517e7386": "Carregando log…",
+  "4cad27b9ef3c9048": "Mostrando os últimos 2 MB",
+  "f27540f89fdecc24": "Nenhuma saída registrada.",
+  "752acbb7da59340a": "Aguardando saída…",
+  "21cc87c38c0d9d77": "Você · terminal",
+  "ba400c7c3881af91": "uma conversa",
+  "1b8333be8db783df": ["esperou ", ["duration"]],
+  "9a7d6d6aac9a62c4": ["precisa ~", ["memory"]],
+  "b8045540e512f73a": ["pico ", ["memory"]],
+  "90ccec40604a0e75": "Concluído",
+  "b8848d2d42e97cfd": "Travado",
   "a0027242afc82925": "Os agentes não enviam feedback para a equipe do T3.",
   "67b629d0f2dcabdb": "Quando eu pedir",
   "0c642bfe7530bfda": "Quando você pede, vê um breve relatório e o envia se aprovar.",
@@ -2674,6 +2731,13 @@
   "b1da843da12c2933": ["A última execução falhou: ", ["error"]],
   "8e922e5211799412": ["Ações de ", ["title"]],
   "201d23b39a70d0df": "Retomar",
+  "9a7160012020a576": "Memória",
+  "0c2a2fd94a8f6200": ["Compilando (", ["count"], ")"],
+  "938c3b1149cb2e0f": "Nenhum build em execução no momento.",
+  "c40e563d59e402b4": ["Aguardando (", ["count"], ")"],
+  "f17fdb5ce7631f0c": ["Concluídos (", ["count"], ")"],
+  "68fbeccca6e04077": "Nenhum build concluído registrado ainda.",
+  "43b107177a6d543a": "Conecte um ambiente para ver os builds.",
   "ee3624f690dee81b": "Executar agora",
   "fd18f42dccbb6610": "Excluir tarefa?",
   "323911d52a848a99": "Nova tarefa agendada",
@@ -2996,6 +3060,9 @@
   "99bb2928628f0d6e": "prefixo de branch",
   "e1bf0806ee9ffbe2": "submódulos",
   "8256c42ae74786f2": "começar do remoto",
+  "2baae2bbdbb987bc": "Builds",
+  "e5a3e837d7b3d544": "builds",
+  "cfc749402310e2bf": "fila de builds",
   "d4f8c09b90b099fd": "atualizações",
   "d35062d3bf8aee3b": "atualizações de provedores",
   "231fe0fdc5cf87a1": "reiniciar",
@@ -3029,6 +3096,7 @@
   "5dcbe777fa8e5518": "Provedores na nuvem",
   "0fbd3d602ac34d33": "Provedor",
   "24c9086f53cbbcf3": "Rastreador de issues",
+  "aa220de251e68e03": "Builds",
   "7fb67bd2033ffe8f": "Tarefa agendada",
   "91f39260b17d267c": "Aviso de licença",
   "49cdf81a7cacba8c": "Jurídico",
@@ -8030,6 +8098,12 @@
   "775c4a4f12684201": "Precisa da sua resposta",
   "7648cd8201317d85": "Falhou",
   "cfc3f175863ddf0f": "Parado",
+  "c6f40dc8fb84f5f5": ["Saída ", ["code"]],
+  "e49527d08ba278e9": ["#", ["position"], " na fila · ", ["reason"]],
+  "03d378b7da9764ff": ["#", ["position"], " na fila"],
+  "30a645d2d7e5da0c": "Ocultar log",
+  "ce9050b171499978": "Mostrar log",
+  "d7d74ac6a9f96f6a": "Parar",
   "914c456caa0095e0": ["Carregando plugins do ", ["provider"]],
   "51922e4821d3a5fd": ["Iniciando servidores MCP do ", ["provider"]],
   "c357fbf49a743a2a": ["Carregando hooks do ", ["provider"]],
@@ -8086,7 +8160,13 @@
   "82aeb2358dc16045": ["Aguardando ", ["groups"]],
   "1bd9dfcadea4c554": ["Executando ", ["groups"]],
   "5caab9cd43475707": ["Aguardando você · ", ["kind"]],
-  "ece450a743ee54dc": ["Aguardando você · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Aguardando você · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Precisa de você",
   "94d9357656f20c22": ["Aguardando você · ", ["tasks"]],
   "d0a56145cb89b208": "Aguardando um subagente",
@@ -10434,6 +10514,7 @@
   "16da8b4d8924a6a2": "Chat",
   "e16a5f04ad34bea6": "Editar tarefa agendada",
   "fc4d22d805be5987": "Conta",
+  "c75422a6ba8f8cf2": "Builds",
   "62a91d7d9601d676": "Componentes de interface",
   "2fbd421139ce3c29": "Voltar",
   "515074fe681f38bb": "Voltar ao início",
@@ -11132,6 +11213,121 @@
       "t": "s"
     }
   },
+  "90f585b28fb9cfb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " build restante"],
+        "other": [["count"], " builds restantes"]
+      }
+    ]
+  ],
+  "bc6d7c6f8a892c2c": "Computador",
+  "467d28772f532a34": "Não foi possível carregar o log do build.",
+  "9ed792fb64e9cf0b": "Carregando log…",
+  "3e9ced8e724eccf2": "Mostrando os últimos 2 MB",
+  "91c45b992a5471c8": "Você · terminal",
+  "189e5718d1263435": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " livres para builds"
+  ],
+  "8d655c363d54ecd0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " em uso · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " livres para builds"
+  ],
+  "ce6f54e832b4e1fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " em uso"
+  ],
+  "b63de5f04fb7f308": [
+    "Builds ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9331ddc26524a31b": [
+    "Todo o resto ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d6220cc01d6f45c1": [
+    "Mantido livre ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f5d9457411661860": "Pausado. Builds em andamento terminam; nada novo inicia.",
+  "571ed3ede702a791": [
+    "Esvaziando. ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " compilando, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " aguardando), depois a fila pausa."
+  ],
+  "74ff6e412d4dc1a9": "Desligada. Os builds rodam imediatamente, sem fila.",
+  "502df93a7b0d118b": "Não foi possível salvar este modo em disco e ele será redefinido se o serviço de build reiniciar.",
+  "2f6781b6be9de4c1": "Carregando fila de builds…",
+  "65b8f11bd3738112": "O serviço de build não está instalado neste computador.",
+  "470873e4ba1480b0": [
+    "Instale e inicie o serviço de fila de build Linux em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " para coordenar builds de cargo e dotnet aqui."
+  ],
+  "e58770213351c9f1": "O serviço de build não está em execução.",
+  "e21cd3596f34b3a8": [
+    "Inicie o serviço de build em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " para ver a fila ao vivo, o uso de memória e o histórico de builds."
+  ],
+  "69ae61d8914bfde2": "Nenhum build em execução no momento.",
+  "64b7aed0c75f4044": "Nenhum build concluído registrado ainda.",
+  "398ca381eca74666": "Conecte um ambiente para ver os builds.",
   "bb42e5259b4a0da4": "Ajuda a equipe do T3 Code a corrigir problemas de conexão. Os traces incluem tempos, tipos de erro, um ID desta sessão do app e a versão do app, nunca suas conversas, prompts ou código. Você pode mudar isso em Configurações > Sobre o T3 Code > Diagnóstico.",
   "303f9e0e53a6ce33": ["Ações de ", ["environment"]],
   "380ac33a4ff9f22e": "Carregando ambientes",
@@ -13638,7 +13834,14 @@
   "9f93cd2411723c4a": "Toque e segure uma thread. Escolha “Mais” → “Adicionar ao grupo” ou, se já estiver em um grupo, “Mais” → “Grupo”. Forks e threads iniciadas pelo agente entram automaticamente. Os subagentes ficam separados.",
   "3842b7c563d94e76": "Toque e segure uma thread. Em “Mais” e depois “Organizar”, se aparecer, escolha “Adicionar ao grupo” ou “Mover para o grupo”. Forks e threads iniciadas pelo agente entram automaticamente. Os subagentes ficam separados.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Mostra as threads do grupo.",

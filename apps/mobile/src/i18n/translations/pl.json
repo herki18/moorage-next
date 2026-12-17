@@ -1008,6 +1008,7 @@
   "03bc8a7318d5c286": "Zarządzaj środowiskami",
   "c1d65ff684515b18": "Zaplanowane zadania",
   "6c6f3fe0e66aed59": "Użycie",
+  "e47c963efa01b576": "Kompilacje",
   "3ef2f40a87c9dfca": "Zarchiwizowane wątki",
   "2ea232f9a98b7594": "Przełącz inspektor",
   "674a06a6b0479a5a": "Przełącz pasek boczny",
@@ -2420,6 +2421,8 @@
   "e15dec65e9af7991": "Brak zarchiwizowanych wątków",
   "51be347f869ce7c8": "Spróbuj innego wyszukiwania albo środowiska.",
   "4763a31cc2958f08": "Wątki, które zarchiwizujesz, pojawią się tutaj.",
+  "8e87a705b94895b2": "Działa",
+  "5b5d473cbbc3fa54": "Opróżnij",
   "14e2cedff2cdec36": ["Nie udało się zapisać konta ", ["provider"], "."],
   "2b2a670d42a82cb0": "Wyłączone",
   "2c5ad3233c3687d6": "Zalogowano",
@@ -2432,6 +2435,55 @@
     ". Folder konfiguracji i jego logowanie pozostają na serwerze."
   ],
   "795f6b613f378165": "Usuń",
+  "7519228d5d26a53f": [["memory"], " wolne na kompilacje"],
+  "e37184266ea31872": [
+    ["used"],
+    " z ",
+    ["total"],
+    " w użyciu · ",
+    ["free"],
+    " wolne na kompilacje"
+  ],
+  "93ba7d21e65ee9fc": [["used"], " z ", ["total"], " w użyciu"],
+  "529393bf135def1d": [
+    "Kompilacje ",
+    ["builds"],
+    " · Reszta ",
+    ["other"],
+    " · Zarezerwowane wolne ",
+    ["kept"]
+  ],
+  "4c847be8c5024f2e": "Wczytywanie kolejki kompilacji…",
+  "8df7f6547ad4f56d": "Usługa kompilacji nie jest zainstalowana na tym komputerze.",
+  "2d4255a68e674130": [
+    "Zainstaluj i uruchom usługę kolejki kompilacji Linux na ",
+    ["computer"],
+    ", aby koordynować tu kompilacje cargo i dotnet."
+  ],
+  "07a3dccf70cbef22": "Usługa kompilacji nie działa.",
+  "abd882c46d58c2e3": [
+    "Uruchom usługę kompilacji na ",
+    ["computer"],
+    ", aby zobaczyć bieżącą kolejkę, zużycie pamięci i historię kompilacji."
+  ],
+  "89648f6a5fddb805": "Wstrzymano. Trwające kompilacje zakończą się, a nowe nie zostaną uruchomione.",
+  "c9670898189de6e3": [
+    "Opróżnianie. ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kompilacja pozostała"],
+        "other": [["count"], " kompilacji pozostało"]
+      }
+    ],
+    ", potem kolejka zostanie wstrzymana."
+  ],
+  "4f9934de19df5e14": "Wyłączona. Kompilacje uruchamiają się od razu, bez kolejki.",
+  "9db4530ec93e9734": "Nie udało się zapisać tego trybu na dysku — zostanie zresetowany po restarcie usługi kompilacji.",
+  "ed37257d804de2af": "Opcjonalny jednowierszowy powód…",
+  "a17ed7b10d7fe1d1": "Zapisz powód",
+  "e0ba31a8b02bd1a8": "Włącz",
   "9b65a664cac0ff3b": "Domyślny folder konfiguracji",
   "01b8416f538d6481": ["Opcje ", ["account"]],
   "be53fcb88a74fd09": "Edytuj",
@@ -2555,6 +2607,18 @@
   "27c4ea0622dd8d08": "Nie połączono jeszcze żadnych środowisk.",
   "20fb17df3ae85930": "Tap + to add one.",
   "30744965b7824336": "Wyłączone",
+  "bb83136fb818db9f": "Nie udało się wczytać logu kompilacji.",
+  "4529793a517e7386": "Wczytywanie logu…",
+  "4cad27b9ef3c9048": "Wyświetlanie ostatnich 2 MB",
+  "f27540f89fdecc24": "Nie zarejestrowano wyjścia.",
+  "752acbb7da59340a": "Oczekiwanie na wyjście…",
+  "21cc87c38c0d9d77": "Ty · terminal",
+  "ba400c7c3881af91": "wątek",
+  "1b8333be8db783df": ["czeka ", ["duration"]],
+  "9a7d6d6aac9a62c4": ["wymaga ~", ["memory"]],
+  "b8045540e512f73a": ["szczyt ", ["memory"]],
+  "90ccec40604a0e75": "Zakończona powodzeniem",
+  "b8848d2d42e97cfd": "Zawieszona",
   "a0027242afc82925": "Agenci nie wysyłają feedbacku zespołowi T3.",
   "67b629d0f2dcabdb": "Gdy zapytam",
   "0c642bfe7530bfda": "Gdy zapytasz, widzisz krótki raport i wysyłasz go po zatwierdzeniu.",
@@ -2778,6 +2842,13 @@
   "b1da843da12c2933": ["Last run failed: ", ["error"]],
   "8e922e5211799412": ["Akcje dla ", ["title"]],
   "201d23b39a70d0df": "Wznów",
+  "9a7160012020a576": "Pamięć",
+  "0c2a2fd94a8f6200": ["Kompilowanie (", ["count"], ")"],
+  "938c3b1149cb2e0f": "Obecnie nie działa żadna kompilacja.",
+  "c40e563d59e402b4": ["Oczekujące (", ["count"], ")"],
+  "f17fdb5ce7631f0c": ["Zakończone (", ["count"], ")"],
+  "68fbeccca6e04077": "Nie zarejestrowano jeszcze żadnych zakończonych kompilacji.",
+  "43b107177a6d543a": "Połącz środowisko, aby zobaczyć kompilacje.",
   "ee3624f690dee81b": "Uruchom teraz",
   "fd18f42dccbb6610": "Usunąć zadanie?",
   "323911d52a848a99": "Nowe zaplanowane zadanie",
@@ -3100,6 +3171,9 @@
   "99bb2928628f0d6e": "prefiks gałęzi",
   "e1bf0806ee9ffbe2": "podmoduły",
   "8256c42ae74786f2": "zaczynaj od zdalnego",
+  "2baae2bbdbb987bc": "Kompilacje",
+  "e5a3e837d7b3d544": "kompilacje",
+  "cfc749402310e2bf": "kolejka kompilacji",
   "d4f8c09b90b099fd": "aktualizacje",
   "d35062d3bf8aee3b": "aktualizacje dostawców",
   "231fe0fdc5cf87a1": "ponowne uruchomienie",
@@ -3133,6 +3207,7 @@
   "5dcbe777fa8e5518": "Dostawcy chmury",
   "0fbd3d602ac34d33": "Dostawca",
   "24c9086f53cbbcf3": "Tracker zgłoszeń",
+  "aa220de251e68e03": "Kompilacje",
   "7fb67bd2033ffe8f": "Zaplanowane zadanie",
   "91f39260b17d267c": "Nota licencyjna",
   "49cdf81a7cacba8c": "Informacje prawne",
@@ -8772,6 +8847,12 @@
   "775c4a4f12684201": "Wymaga Twojego wkładu",
   "7648cd8201317d85": "Nieudane",
   "cfc3f175863ddf0f": "Zatrzymane",
+  "c6f40dc8fb84f5f5": ["Kod ", ["code"]],
+  "e49527d08ba278e9": ["#", ["position"], " w kolejce · ", ["reason"]],
+  "03d378b7da9764ff": ["#", ["position"], " w kolejce"],
+  "30a645d2d7e5da0c": "Ukryj log",
+  "ce9050b171499978": "Pokaż log",
+  "d7d74ac6a9f96f6a": "Zatrzymaj",
   "914c456caa0095e0": ["Wczytywanie wtyczek ", ["provider"]],
   "51922e4821d3a5fd": ["Uruchamianie serwerów MCP ", ["provider"]],
   "c357fbf49a743a2a": ["Wczytywanie hooków ", ["provider"]],
@@ -8834,7 +8915,13 @@
   "82aeb2358dc16045": ["Oczekiwanie na ", ["groups"]],
   "1bd9dfcadea4c554": ["Uruchomiono ", ["groups"]],
   "5caab9cd43475707": ["Czeka na ciebie · ", ["kind"]],
-  "ece450a743ee54dc": ["Czeka na ciebie · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Czeka na ciebie · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Czeka na ciebie",
   "94d9357656f20c22": ["Czeka na ciebie · ", ["tasks"]],
   "d0a56145cb89b208": "Oczekiwanie na subagenta",
@@ -11221,6 +11308,7 @@
   "16da8b4d8924a6a2": "Czat",
   "e16a5f04ad34bea6": "Edytuj zaplanowane zadanie",
   "fc4d22d805be5987": "Konto",
+  "c75422a6ba8f8cf2": "Kompilacje",
   "62a91d7d9601d676": "Komponenty UI",
   "2fbd421139ce3c29": "Wróć",
   "515074fe681f38bb": "Wróć na stronę główną",
@@ -12122,6 +12210,121 @@
       "t": "s"
     }
   },
+  "90f585b28fb9cfb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kompilacja pozostała"],
+        "other": [["count"], " kompilacji pozostało"]
+      }
+    ]
+  ],
+  "bc6d7c6f8a892c2c": "Komputer",
+  "467d28772f532a34": "Nie udało się wczytać logu kompilacji.",
+  "9ed792fb64e9cf0b": "Wczytywanie logu…",
+  "3e9ced8e724eccf2": "Wyświetlanie ostatnich 2 MB",
+  "91c45b992a5471c8": "Ty · terminal",
+  "189e5718d1263435": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wolne na kompilacje"
+  ],
+  "8d655c363d54ecd0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " z ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " w użyciu · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " wolne na kompilacje"
+  ],
+  "ce6f54e832b4e1fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " z ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " w użyciu"
+  ],
+  "b63de5f04fb7f308": [
+    "Kompilacje ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9331ddc26524a31b": [
+    "Reszta ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d6220cc01d6f45c1": [
+    "Zarezerwowane wolne ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f5d9457411661860": "Wstrzymano. Trwające kompilacje zakończą się, a nowe nie zostaną uruchomione.",
+  "571ed3ede702a791": [
+    "Opróżnianie. ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " w trakcie, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " oczekujących), potem kolejka zostanie wstrzymana."
+  ],
+  "74ff6e412d4dc1a9": "Wyłączona. Kompilacje uruchamiają się od razu, bez kolejki.",
+  "502df93a7b0d118b": "Nie udało się zapisać tego trybu na dysku — zostanie zresetowany po restarcie usługi kompilacji.",
+  "2f6781b6be9de4c1": "Wczytywanie kolejki kompilacji…",
+  "65b8f11bd3738112": "Usługa kompilacji nie jest zainstalowana na tym komputerze.",
+  "470873e4ba1480b0": [
+    "Zainstaluj i uruchom usługę kolejki kompilacji Linux na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", aby koordynować tu kompilacje cargo i dotnet."
+  ],
+  "e58770213351c9f1": "Usługa kompilacji nie działa.",
+  "e21cd3596f34b3a8": [
+    "Uruchom usługę kompilacji na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", aby zobaczyć bieżącą kolejkę, zużycie pamięci i historię kompilacji."
+  ],
+  "69ae61d8914bfde2": "Obecnie nie działa żadna kompilacja.",
+  "64b7aed0c75f4044": "Nie zarejestrowano jeszcze żadnych zakończonych kompilacji.",
+  "398ca381eca74666": "Połącz środowisko, aby zobaczyć kompilacje.",
   "bb42e5259b4a0da4": "Pomaga zespołowi T3 Code naprawiać problemy z połączeniami. Ślady zawierają czasy, typy błędów, identyfikator tej sesji aplikacji i wersję aplikacji, nigdy Twoje wątki, prompty ani kod. Możesz to zmienić w Ustawienia > O T3 Code > Diagnostyka.",
   "303f9e0e53a6ce33": ["Akcje dla ", ["environment"]],
   "380ac33a4ff9f22e": "Wczytywanie środowisk",
