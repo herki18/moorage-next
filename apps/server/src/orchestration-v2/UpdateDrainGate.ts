@@ -29,6 +29,7 @@ export const DRAIN_ORDER_SENSITIVE_EFFECT_TYPES = [
  * SQL predicate for whether a `provider-turn.start` outbox row belongs to a child/subagent run
  * spawned by an agent on behalf of an already running parent turn. Those starts are admitted
  * during a drain so parents waiting on delegated children can finish before the deadline.
+ * Children delegated from a linked machine stay held: their parent is remote and cannot deadlock this drain.
  */
 export const isAdmittedChildTurnStartEffectSql = (
   sql: SqlClient.SqlClient,

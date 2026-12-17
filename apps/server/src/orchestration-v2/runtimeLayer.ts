@@ -378,6 +378,7 @@ const layerProviderRuntimeRecoveryProvided = ProviderRuntimeRecoveryService.laye
       layerStores,
       layerEventSink,
       IdAllocator.layer,
+      UpdateDrainGate.layer,
     ),
   ),
 );

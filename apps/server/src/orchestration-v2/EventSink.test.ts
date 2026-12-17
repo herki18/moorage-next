@@ -64,6 +64,7 @@ import { planProjectCommand } from "./ProjectCommands.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 import * as UpdateDrainHeldStore from "./UpdateDrainHeldStore.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -1086,7 +1087,13 @@ describe("EventSinkV2 batching and isolation", () => {
 
       let eventlessNotifications = 0;
       const recovery = yield* ProviderRuntimeRecovery.make.pipe(
-        Effect.provide(Layer.merge(ServerSettings.layerTest(), UpdateDrainHeldStore.layerMemory())),
+        Effect.provide(
+          Layer.mergeAll(
+            ServerSettings.layerTest(),
+            UpdateDrainGate.layer,
+            UpdateDrainHeldStore.layerMemory(),
+          ),
+        ),
         Effect.provideService(EffectOutbox.EffectOutboxV2, {
           ...outbox,
           signalCancellations: (ids) =>

@@ -1190,8 +1190,9 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
         );
         const recovery = yield* ProviderRuntimeRecovery.make.pipe(
           Effect.provide(
-            Layer.merge(
+            Layer.mergeAll(
               ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+              UpdateDrainGate.layer,
               UpdateDrainHeldStore.layerMemory(),
             ),
           ),
@@ -1384,6 +1385,117 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
         const intStartClaim = Option.getOrThrow(yield* outbox.claimNext({ workerId: "w-drain" }));
         assert.equal(intStartClaim.id, "effect:drain-order-int-1-start");
         yield* outbox.succeed({ effectId: intStartClaim.id, workerId: "w-drain" });
+      }).pipe(
+        Effect.provide(
+          EffectOutbox.layer.pipe(
+            Layer.provideMerge(UpdateDrainGate.layer),
+            Layer.provide(layerDatabase),
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    "during an update drain, an admitted child turn does not overtake an earlier held turn on the same child thread",
+    () =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+        const sql = yield* SqlClient.SqlClient;
+        const now = DateTime.formatIso(yield* DateTime.now);
+        const parentThreadId = ThreadId.make("thread:drain-child-order:parent");
+        const childThreadId = ThreadId.make("thread:drain-child-order:child");
+        const commandId = CommandId.make("command:drain-child-order");
+
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads
+            (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json)
+          VALUES
+            (${parentThreadId}, 'project:drain-child-order', 'Parent', 'codex', 'full-access', 'default', ${now}, ${now}, '{}'),
+            (${childThreadId}, 'project:drain-child-order', 'Child', 'codex', 'full-access', 'default', ${now}, ${now}, ${JSON.stringify(
+              {
+                lineage: {
+                  parentThreadId,
+                  relationshipToParent: "subagent",
+                  rootThreadId: parentThreadId,
+                },
+              },
+            )})
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_messages
+            (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+          VALUES
+            ('msg:child-held-user', ${childThreadId}, 'run:child-held-user', 'user', 0, ${now}, ${now}, ${JSON.stringify(
+              {
+                id: "msg:child-held-user",
+                threadId: childThreadId,
+                createdBy: "user",
+              },
+            )}),
+            ('msg:child-admitted-agent', ${childThreadId}, 'run:child-admitted-agent', 'user', 0, ${now}, ${now}, ${JSON.stringify(
+              {
+                id: "msg:child-admitted-agent",
+                threadId: childThreadId,
+                createdBy: "agent",
+                senderThreadId: parentThreadId,
+              },
+            )})
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runs
+            (run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json)
+          VALUES
+            ('run:parent-active', ${parentThreadId}, 1, 'codex', 'codex', 'running', ${now}, '{}'),
+            ('run:child-held-user', ${childThreadId}, 1, 'codex', 'codex', 'starting', ${now}, ${JSON.stringify(
+              {
+                userMessageId: "msg:child-held-user",
+              },
+            )}),
+            ('run:child-admitted-agent', ${childThreadId}, 2, 'codex', 'codex', 'starting', ${now}, ${JSON.stringify(
+              {
+                userMessageId: "msg:child-admitted-agent",
+              },
+            )})
+        `;
+
+        yield* drainGate.beginDrain;
+        yield* outbox.enqueue([
+          {
+            id: "effect:child-order-1-held",
+            commandId,
+            threadId: childThreadId,
+            request: { type: "provider-turn.start", runId: RunId.make("run:child-held-user") },
+          },
+          {
+            id: "effect:child-order-2-admitted",
+            commandId,
+            threadId: childThreadId,
+            request: {
+              type: "provider-turn.start",
+              runId: RunId.make("run:child-admitted-agent"),
+            },
+          },
+        ]);
+
+        // Even though the second turn is an admitted child of the running parent, it must wait
+        // behind the earlier held turn on the same child thread.
+        assert.isTrue(
+          Option.isNone(yield* outbox.claimNext({ workerId: "w-child", lane: "turns" })),
+        );
+
+        yield* drainGate.endDrain;
+        const first = Option.getOrThrow(
+          yield* outbox.claimNext({ workerId: "w-child", lane: "turns" }),
+        );
+        assert.equal(first.id, "effect:child-order-1-held");
+        yield* outbox.succeed({ effectId: first.id, workerId: "w-child" });
+
+        const second = Option.getOrThrow(
+          yield* outbox.claimNext({ workerId: "w-child", lane: "turns" }),
+        );
+        assert.equal(second.id, "effect:child-order-2-admitted");
+        yield* outbox.succeed({ effectId: second.id, workerId: "w-child" });
       }).pipe(
         Effect.provide(
           EffectOutbox.layer.pipe(

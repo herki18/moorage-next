@@ -13,8 +13,10 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -24,10 +26,10 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as ServerSelfUpdate from "../cloud/selfUpdate.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
+import { SERVICE_STATE_FILE } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as UpdateDrainGate from "../orchestration-v2/UpdateDrainGate.ts";
-import * as UpdateDrainHeldStore from "../orchestration-v2/UpdateDrainHeldStore.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Settings from "../serverSettings.ts";
@@ -37,12 +39,14 @@ interface HarnessOptions {
   readonly settings?: Parameters<typeof Settings.layerTest>[0];
   readonly managed?: boolean;
   readonly failInstall?: boolean;
+  readonly onInstallStart?: () => Effect.Effect<void>;
 }
 
 const makeHarness = (options: HarnessOptions = {}) =>
   Effect.gen(function* () {
     const stagedQueue = yield* Queue.unbounded<string>();
     const fullUpdateCalls = yield* Queue.unbounded<string>();
+    const stateFileReads = yield* Queue.unbounded<string>();
     const failInstallRef = yield* Ref.make(options.failInstall ?? false);
 
     const layerSelfUpdate = Layer.succeed(
@@ -52,6 +56,9 @@ const makeHarness = (options: HarnessOptions = {}) =>
           if (input.stageOnly) {
             yield* Queue.offer(stagedQueue, input.targetVersion);
             return { targetVersion: input.targetVersion, method: "boot-service" as const };
+          }
+          if (options.onInstallStart) {
+            yield* options.onInstallStart();
           }
           if (yield* Ref.get(failInstallRef)) {
             return yield* new ServerSelfUpdateError({ reason: "Preflight failed" });
@@ -83,13 +90,32 @@ const makeHarness = (options: HarnessOptions = {}) =>
         ),
       ),
     );
+    const observedFsLayer = Layer.effect(
+      FileSystem.FileSystem,
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        return {
+          ...fs,
+          readFileString: (filePath: string, encoding?: string) =>
+            fs
+              .readFileString(filePath, encoding)
+              .pipe(
+                Effect.ensuring(
+                  filePath.endsWith(SERVICE_STATE_FILE)
+                    ? Queue.offer(stateFileReads, filePath).pipe(Effect.asVoid)
+                    : Effect.void,
+                ),
+              ),
+        };
+      }),
+    ).pipe(Layer.provide(NodeServices.layer));
+
     const baseLayer = Layer.mergeAll(
       SqlitePersistence.layerMemory,
       Settings.layerTest(options.settings),
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-update-drain-" }),
       UpdateDrainGate.layer,
-      UpdateDrainHeldStore.layerMemory(),
-    ).pipe(Layer.provideMerge(NodeServices.layer));
+    ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, observedFsLayer)));
 
     const infraLayer = Layer.mergeAll(OrchestrationEventStore.layer, EffectOutbox.layer).pipe(
       Layer.provideMerge(baseLayer),
@@ -103,6 +129,7 @@ const makeHarness = (options: HarnessOptions = {}) =>
       layer: fullLayer,
       stagedQueue,
       fullUpdateCalls,
+      stateFileReads,
       failInstallRef,
     };
   });
@@ -292,7 +319,6 @@ it.effect(
         const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
         const outbox = yield* EffectOutbox.EffectOutboxV2;
         const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
-        const heldStore = yield* UpdateDrainHeldStore.UpdateDrainHeldStore;
 
         yield* seedProjectAndThread({
           projectId: "project-1",
@@ -397,14 +423,13 @@ it.effect(
         expect(Option.isSome(claimedAfterCancel)).toBe(true);
         yield* outbox.deferForDrain({ effectId: "effect:start-waiting", workerId: "w1" });
 
-        // Drain again and finish the running turn: installs and persists run-waiting in UpdateDrainHeldStore.
+        // Drain again and finish the running turn: installs while keeping the gate closed for shutdown recovery.
         yield* drain.startDrain();
         yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-running'`;
         yield* emitWorkEvent("thread-a", "run-running");
         yield* TestClock.adjust("200 millis");
         expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
-        const persistedHeld = yield* heldStore.read;
-        expect(persistedHeld.has(RunId.make("run-waiting"))).toBe(true);
+        expect(yield* drainGate.isDraining).toBe(true);
       }).pipe(Effect.provide(harness.layer));
     }),
 );
@@ -615,7 +640,7 @@ it.effect(
 );
 
 it.effect(
-  "stages updates when automaticServerUpdates is off, allows manual drain, and cancels only automatic drains when disabled",
+  "checks without staging when automaticServerUpdates is off, stages on demand, and cancels only automatic drains when disabled",
   () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
@@ -642,22 +667,35 @@ it.effect(
           status: "running",
         });
 
-        // With automatic updates off, the update is still learned and staged so Settings shows it.
+        // With automatic updates off, the update is learned without downloading/staging.
+        const learned = yield* drain.subscribeStatus.pipe(
+          Stream.filter(
+            (status) => status.phase === "waiting" && status.availableVersion === "999.0.0",
+          ),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
         yield* TestClock.adjust("1 minute");
-        expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
-        const waiting = yield* drain.getStatus;
+        const waiting = Option.getOrThrow(yield* Fiber.join(learned));
+        expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
         expect(waiting.phase).toBe("waiting");
         expect(waiting.availableVersion).toBe("999.0.0");
+        expect(waiting.downloadedAt).toBeNull();
+        expect(waiting.runningTurns).toHaveLength(1);
 
         // No automatic drain triggers after 6m.
         yield* TestClock.adjust("6 minutes");
         expect((yield* drain.getStatus).phase).toBe("waiting");
         expect(yield* Queue.size(harness.fullUpdateCalls)).toBe(0);
+        expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
 
-        // Manual drain works even with automaticServerUpdates off.
+        // Manual drain stages on demand even with automaticServerUpdates off.
         const manualDraining = yield* drain.startDrain();
+        expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
         expect(manualDraining.phase).toBe("draining");
         expect(manualDraining.drain?.automatic).toBe(false);
+        expect(manualDraining.downloadedAt).not.toBeNull();
         yield* drain.cancelDrain;
 
         // Re-enable automatic updates -> automatic drain triggers after wait delay.
@@ -685,6 +723,320 @@ it.effect(
 );
 
 it.effect(
+  "install failure at the drain time limit reopens the gate, releases held work, and leaves Cancel and startDrain working",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        failInstall: true,
+        settings: {
+          automaticServerUpdates: true,
+          automaticUpdateDrainAfterMinutes: null,
+          updateDrainLimitMinutes: 2,
+        },
+      });
+      yield* Effect.gen(function* () {
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId: "thread-stuck",
+          threadTitle: "Long Running Turn",
+        });
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId: "thread-held",
+          threadTitle: "Held During Drain",
+        });
+        yield* insertRun({
+          runId: "run-stuck",
+          threadId: "thread-stuck",
+          ordinal: 1,
+          status: "running",
+        });
+
+        yield* TestClock.adjust("1 minute");
+        expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+
+        const draining = yield* drain.startDrain({ limitMinutes: 2 });
+        expect(draining.phase).toBe("draining");
+        expect(yield* drainGate.isDraining).toBe(true);
+
+        yield* insertMessage({
+          messageId: "msg-held",
+          threadId: "thread-held",
+          runId: "run-held",
+          createdBy: "user",
+        });
+        yield* insertRun({
+          runId: "run-held",
+          threadId: "thread-held",
+          ordinal: 1,
+          status: "starting",
+          startedAt: null,
+          userMessageId: "msg-held",
+        });
+        yield* outbox.enqueue([
+          {
+            id: "effect:held-at-deadline",
+            commandId: CommandId.make("cmd:held-at-deadline"),
+            threadId: ThreadId.make("thread-held"),
+            request: { type: "provider-turn.start", runId: RunId.make("run-held") },
+          },
+        ]);
+        expect(Option.isNone(yield* outbox.claimNext({ workerId: "w1", lane: "turns" }))).toBe(
+          true,
+        );
+
+        // Deadline fires inside deadlineFiber and install fails: must recover without self-interrupting.
+        const recoveredStatus = yield* drain.subscribeStatus.pipe(
+          Stream.filter((status) => status.phase === "waiting" && status.drain === null),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("2 minutes");
+        expect(Option.isSome(yield* Fiber.join(recoveredStatus))).toBe(true);
+
+        expect(yield* drainGate.isDraining).toBe(false);
+        const claimed = yield* outbox.claimNext({ workerId: "w1", lane: "turns" });
+        expect(Option.isSome(claimed)).toBe(true);
+        expect((yield* drain.cancelDrain).phase).toBe("waiting");
+        // Starting another drain is not refused as "installing".
+        expect((yield* drain.startDrain()).phase).toBe("draining");
+        expect((yield* drain.cancelDrain).phase).toBe("waiting");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "interrupting a caller mid-install never leaves the gate stuck closed on either failure or success",
+  () =>
+    Effect.gen(function* () {
+      const installEntered = yield* Deferred.make<void>();
+      const releaseInstall = yield* Deferred.make<void>();
+      const harness = yield* makeHarness({
+        failInstall: true,
+        settings: {
+          automaticServerUpdates: false,
+        },
+        onInstallStart: () =>
+          Deferred.succeed(installEntered, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseInstall)),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId: "thread-held-disconnect",
+          threadTitle: "Held During Disconnect",
+        });
+        const learned = yield* drain.subscribeStatus.pipe(
+          Stream.filter(
+            (status) => status.phase === "waiting" && status.availableVersion === "999.0.0",
+          ),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("1 minute");
+        expect(Option.isSome(yield* Fiber.join(learned))).toBe(true);
+
+        // 1) Caller disconnects mid-install, and install eventually fails -> gate reopens and held work starts.
+        const callerFiber = yield* drain.installNow().pipe(Effect.forkChild);
+        yield* Deferred.await(installEntered);
+        expect(yield* drainGate.isDraining).toBe(true);
+        expect((yield* drain.getStatus).phase).toBe("installing");
+
+        yield* insertRun({
+          runId: "run-held-disconnect",
+          threadId: "thread-held-disconnect",
+          ordinal: 1,
+          status: "starting",
+          startedAt: null,
+        });
+        yield* outbox.enqueue([
+          {
+            id: "effect:held-disconnect",
+            commandId: CommandId.make("cmd:held-disconnect"),
+            threadId: ThreadId.make("thread-held-disconnect"),
+            request: { type: "provider-turn.start", runId: RunId.make("run-held-disconnect") },
+          },
+        ]);
+
+        // Simulate RPC client disconnect interrupting the request fiber.
+        yield* Fiber.interrupt(callerFiber);
+        expect(yield* drainGate.isDraining).toBe(true);
+
+        const recovered = yield* drain.subscribeStatus.pipe(
+          Stream.filter((status) => status.phase === "waiting"),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(releaseInstall, undefined);
+        expect(Option.isSome(yield* Fiber.join(recovered))).toBe(true);
+        expect(yield* drainGate.isDraining).toBe(false);
+        expect(Option.isSome(yield* outbox.claimNext({ workerId: "w1", lane: "turns" }))).toBe(
+          true,
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "interrupting a caller mid-install still completes the handoff and arms the watchdog on success",
+  () =>
+    Effect.gen(function* () {
+      const installEntered = yield* Deferred.make<void>();
+      const releaseInstall = yield* Deferred.make<void>();
+      const harness = yield* makeHarness({
+        failInstall: false,
+        settings: {
+          automaticServerUpdates: false,
+        },
+        onInstallStart: () =>
+          Deferred.succeed(installEntered, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseInstall)),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+
+        const learned = yield* drain.subscribeStatus.pipe(
+          Stream.filter(
+            (status) => status.phase === "waiting" && status.availableVersion === "999.0.0",
+          ),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("1 minute");
+        expect(Option.isSome(yield* Fiber.join(learned))).toBe(true);
+
+        const callerFiber = yield* drain.installNow().pipe(Effect.forkChild);
+        yield* Deferred.await(installEntered);
+        yield* Fiber.interrupt(callerFiber);
+
+        // Even after caller disconnected, service-scoped install finishes handoff and arms watchdog.
+        yield* Deferred.succeed(releaseInstall, undefined);
+        expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
+        expect(yield* drainGate.isDraining).toBe(true);
+
+        const reopened = yield* drain.subscribeStatus.pipe(
+          Stream.filter((status) => status.phase === "waiting"),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("3 minutes");
+        expect(Option.isSome(yield* Fiber.join(reopened))).toBe(true);
+        expect(yield* drainGate.isDraining).toBe(false);
+        expect((yield* drain.getStatus).phase).toBe("waiting");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "install watchdog waits while launcher service state is still pending and reopens once cleared or at the 30-minute ceiling",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* Effect.gen(function* () {
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const statePath = path.join(config.baseDir, "runtime", SERVICE_STATE_FILE);
+
+        yield* TestClock.adjust("1 minute");
+        expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+        yield* Queue.takeAll(harness.stateFileReads);
+
+        // Launcher marks the update pending in service-state.json while copying the DB online.
+        yield* fs.makeDirectory(path.dirname(statePath), { recursive: true });
+        const pendingState = {
+          protocol: 4,
+          activeVersion: "0.1.0",
+          update: {
+            id: "update-pending-1",
+            fromVersion: "0.1.0",
+            targetVersion: "999.0.0",
+            dbPath: "/tmp/statev2.sqlite",
+            status: "pending",
+          },
+        };
+        yield* fs.writeFileString(statePath, JSON.stringify(pendingState));
+
+        const status = yield* drain.startDrain();
+        expect(status.phase).toBe("installing");
+        expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
+        expect(yield* drainGate.isDraining).toBe(true);
+
+        // Past the initial 3-minute window (e.g. slow ext4 DB copy), gate stays shut while pending.
+        yield* TestClock.adjust("3 minutes");
+        yield* Queue.take(harness.stateFileReads);
+        expect(yield* drainGate.isDraining).toBe(true);
+        expect((yield* drain.getStatus).phase).toBe("installing");
+
+        yield* TestClock.adjust("3 minutes");
+        yield* Queue.take(harness.stateFileReads);
+        expect(yield* drainGate.isDraining).toBe(true);
+        expect((yield* drain.getStatus).phase).toBe("installing");
+
+        // Once the launcher clears pending status, the next watchdog tick reopens the gate.
+        yield* fs.writeFileString(
+          statePath,
+          JSON.stringify({
+            ...pendingState,
+            update: { ...pendingState.update, status: "failed", reason: "backup failed" },
+          }),
+        );
+        const reopenedOnFailure = yield* drain.subscribeStatus.pipe(
+          Stream.filter((next) => next.phase === "waiting"),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("3 minutes");
+        expect(Option.isSome(yield* Fiber.join(reopenedOnFailure))).toBe(true);
+        expect(yield* drainGate.isDraining).toBe(false);
+        expect((yield* drain.getStatus).phase).toBe("waiting");
+
+        // If pending never clears (hung launcher), the 30-minute ceiling reopens the gate anyway.
+        yield* fs.writeFileString(statePath, JSON.stringify(pendingState));
+        yield* Queue.takeAll(harness.stateFileReads);
+        expect((yield* drain.startDrain()).phase).toBe("installing");
+        expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
+        yield* TestClock.adjust("27 minutes");
+        yield* Queue.take(harness.stateFileReads);
+        expect(yield* drainGate.isDraining).toBe(true);
+
+        const reopenedAtCeiling = yield* drain.subscribeStatus.pipe(
+          Stream.filter((next) => next.phase === "waiting"),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("3 minutes");
+        expect(Option.isSome(yield* Fiber.join(reopenedAtCeiling))).toBe(true);
+        expect(yield* drainGate.isDraining).toBe(false);
+        expect((yield* drain.getStatus).phase).toBe("waiting");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
   "install watchdog reopens the gate and clears installing if launcher never stops the server",
   () =>
     Effect.gen(function* () {
@@ -692,7 +1044,6 @@ it.effect(
       yield* Effect.gen(function* () {
         const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
         const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
-        const heldStore = yield* UpdateDrainHeldStore.UpdateDrainHeldStore;
 
         yield* TestClock.adjust("1 minute");
         expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
@@ -704,10 +1055,16 @@ it.effect(
         expect(yield* drainGate.isDraining).toBe(true);
 
         // Launcher accepted the install but process never exited: after 3 minutes watchdog recovers.
+        const reopened = yield* drain.subscribeStatus.pipe(
+          Stream.filter((next) => next.phase === "waiting"),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
         yield* TestClock.adjust("3 minutes");
+        expect(Option.isSome(yield* Fiber.join(reopened))).toBe(true);
         expect(yield* drainGate.isDraining).toBe(false);
         expect((yield* drain.getStatus).phase).toBe("waiting");
-        expect((yield* heldStore.read).size).toBe(0);
       }).pipe(Effect.provide(harness.layer));
     }),
 );

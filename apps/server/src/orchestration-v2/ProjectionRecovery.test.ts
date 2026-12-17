@@ -56,6 +56,7 @@ const layerRecoveryTest = ProviderRuntimeRecovery.layer.pipe(
           ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
           EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
           IdAllocator.layer,
+          UpdateDrainGate.layer,
           UpdateDrainHeldStore.layerMemory(),
         ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
       ),
@@ -1564,6 +1565,150 @@ it.effect(
         runId: drainQueuedRunId,
       });
       assert.isUndefined(pendingByThread.get(crashThreadId));
+      assert.strictEqual((yield* heldStore.read).size, 0);
+    }).pipe(Effect.provide(layerDrainRecovery));
+  },
+);
+
+it.effect(
+  "shutdown recovery while drain gate is closed captures late messages for auto-start and keeps blocked archived/settled/snoozed runs held instead of cancelled",
+  () => {
+    const adapter = {
+      instanceId: providerInstanceId,
+      driver,
+      getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+      planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+      openSession: () => Effect.die("No provider process needed for recovery test"),
+    } as ProviderAdapter.ProviderAdapter["Service"];
+    const layerDatabase = SqlitePersistence.layerMemory;
+    const layerDrainRecovery = Layer.mergeAll(
+      layerDatabase,
+      ProviderReplayHarness.layerWithRegistry(
+        { name: "drain-late-and-blocked" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        { databaseLayer: layerDatabase, runEffectWorker: false },
+      ),
+    );
+    return Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
+      const heldStore = yield* UpdateDrainHeldStore.UpdateDrainHeldStore;
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* DateTime.now;
+
+      const lateUserThread = ThreadId.make("thread:recovery:late-user");
+      const archivedThread = ThreadId.make("thread:recovery:drain-archived");
+      const settledThread = ThreadId.make("thread:recovery:drain-settled");
+      const snoozedThread = ThreadId.make("thread:recovery:drain-snoozed");
+
+      for (const [threadId, title] of [
+        [lateUserThread, "late-user"],
+        [archivedThread, "drain-archived"],
+        [settledThread, "drain-settled"],
+        [snoozedThread, "drain-snoozed"],
+      ] as const) {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`create:${threadId}`),
+          threadId,
+          projectId: ProjectId.make("project:recovery"),
+          title,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+      }
+
+      // Close the drain gate (simulating preflight / launcher online DB copy) without any prior heldStore.write.
+      yield* drainGate.beginDrain;
+
+      for (const threadId of [lateUserThread, archivedThread, settledThread, snoozedThread]) {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`send:${threadId}`),
+          threadId,
+          messageId: MessageId.make(`msg:${threadId}:1`),
+          text: "Sent during preflight or DB backup",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+      }
+
+      // Mark archived, settled, and snoozed states before restart.
+      const archivedProj = yield* projections.getThreadProjection(archivedThread);
+      yield* projections.apply({
+        id: EventId.make("event:archive-drain-thread"),
+        type: "thread.metadata-updated",
+        threadId: archivedThread,
+        occurredAt: now,
+        payload: { ...archivedProj.thread, archivedAt: now, updatedAt: now },
+      });
+      const settledProj = yield* projections.getThreadProjection(settledThread);
+      yield* projections.apply({
+        id: EventId.make("event:settle-drain-thread"),
+        type: "thread.metadata-updated",
+        threadId: settledThread,
+        occurredAt: now,
+        payload: {
+          ...settledProj.thread,
+          settledAt: now,
+          settledOverride: "settled",
+          updatedAt: now,
+        },
+      });
+      const snoozedProj = yield* projections.getThreadProjection(snoozedThread);
+      yield* projections.apply({
+        id: EventId.make("event:snooze-drain-thread"),
+        type: "thread.metadata-updated",
+        threadId: snoozedThread,
+        occurredAt: now,
+        payload: {
+          ...snoozedProj.thread,
+          snoozedUntil: DateTime.add(now, { hours: 2 }),
+          updatedAt: now,
+        },
+      });
+
+      const lateRunId = (yield* projections.getThreadProjection(lateUserThread)).runs[0]!.id;
+      const archivedRunId = (yield* projections.getThreadProjection(archivedThread)).runs[0]!.id;
+
+      // Shutdown recovery captures all unstarted runs because drainGate is closed.
+      yield* recovery.reconcile("shutdown");
+      const persisted = yield* heldStore.read;
+      assert.isTrue(persisted.has(lateRunId));
+      assert.isTrue(persisted.has(archivedRunId));
+
+      // Simulate fresh server boot (gate open) and run startup recovery.
+      yield* drainGate.endDrain;
+      yield* recovery.reconcile("startup");
+
+      // Late user message on active thread auto-starts.
+      const effects = yield* sql<{
+        readonly thread_id: string;
+        readonly effect_type: string;
+      }>`
+        SELECT thread_id, effect_type
+        FROM orchestration_v2_effect_outbox
+        WHERE thread_id = ${lateUserThread} AND status = 'pending'
+      `;
+      assert.deepStrictEqual(effects, [
+        { thread_id: lateUserThread, effect_type: "provider-turn.start" },
+      ]);
+
+      // Blocked archived, settled, and snoozed runs come back held (`queueHeld: true`), never cancelled.
+      for (const blockedThread of [archivedThread, settledThread, snoozedThread]) {
+        const afterStartup = yield* projections.getThreadProjection(blockedThread);
+        assert.strictEqual(afterStartup.runs[0]?.status, "queued");
+        assert.strictEqual(afterStartup.runs[0]?.queueHeld, true);
+      }
       assert.strictEqual((yield* heldStore.read).size, 0);
     }).pipe(Effect.provide(layerDrainRecovery));
   },

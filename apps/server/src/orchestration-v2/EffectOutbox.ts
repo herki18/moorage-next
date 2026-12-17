@@ -533,6 +533,7 @@ export const layer: Layer.Layer<
                         active.effect_type NOT IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}
                         OR ${UpdateDrainGate.isAdmittedChildTurnStartEffectSql(sql, "active")}
                         OR candidate.effect_type IN ${sql.in(UpdateDrainGate.DRAIN_ORDER_SENSITIVE_EFFECT_TYPES)}
+                        OR candidate.effect_type IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}
                       )`
                     : sql`1 = 1`
                 }

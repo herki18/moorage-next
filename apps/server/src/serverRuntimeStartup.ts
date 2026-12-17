@@ -613,6 +613,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         "orchestration-v2.delegated-tasks.recover",
         orchestrator.recoverDelegatedTasks,
       ),
+      // Starts unheld queued runs left by an update drain; buffered provider wake-ups on idle threads now start at boot too.
       resumeQueuedRuns: runStartupPhase(
         "orchestration-v2.queued-runs.resume",
         orchestrator.resumeQueuedRuns,
