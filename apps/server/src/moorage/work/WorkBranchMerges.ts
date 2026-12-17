@@ -1,4 +1,4 @@
-import type { MoorageWorkActor, OrchestrationProjectShell } from "@t3tools/contracts";
+import type { MoorageWorkActor, RepositoryIdentity } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
@@ -16,21 +16,25 @@ import * as WorkStore from "./WorkStore.ts";
 
 const WATCH: MoorageWorkActor = { type: "agent", name: "Branch watch" };
 
+/** A folder on this server that holds a repository, as the server identified it. */
+export interface Checkout {
+  readonly cwd: string;
+  readonly identity: RepositoryIdentity | null;
+}
+
 /**
  * Finds landed commits that reached their Project's branch without a pull request, as when an
  * agent merges into main and pushes, and counts them as merged. It reads the refs of checkouts on
  * this server and never fetches: pushes from here and T3 Code's own status fetches keep them fresh.
+ * `onlyNew` skips the check unless a landing it has not looked at yet is waiting.
  */
-export const start = Effect.gen(function* () {
-  const foundStore = yield* Effect.serviceOption(WorkStore.WorkStore);
-  const foundProducts = yield* Effect.serviceOption(ProductStore.ProductStore);
-  if (Option.isNone(foundStore) || Option.isNone(foundProducts)) return;
-  const store = foundStore.value;
-  const products = foundProducts.value;
-  const projects = yield* ProjectService.ProjectService;
-  const enrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
+export const makeCheck = Effect.fnUntraced(function* (input: {
+  readonly store: WorkStore.WorkStore["Service"];
+  readonly products: ProductStore.ProductStore["Service"];
+  readonly checkouts: Effect.Effect<ReadonlyArray<Checkout>, ProjectService.ProjectOperationError>;
+}) {
+  const { store, products } = input;
   const git = yield* GitVcsDriver.GitVcsDriver;
-  const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
   const checking = yield* Semaphore.make(1);
   // Commits a checkout's branch did not hold when it pointed at `tip`; a moved branch is asked again.
   const notOnBranch = new Map<string, { readonly tip: string; readonly commits: Set<string> }>();
@@ -52,31 +56,22 @@ export const start = Effect.gen(function* () {
     return undefined;
   });
 
-  /** Live checkouts of a repository, each with the remote that names it there. */
-  const checkoutsOf = (shells: ReadonlyArray<OrchestrationProjectShell>, key: string) =>
-    Effect.forEach(
-      shells.filter((shell) => (shell.archivedAt ?? null) === null),
-      (shell) =>
-        Effect.gen(function* () {
-          // A cold start has not resolved identities yet; read the ones still missing.
-          const identity =
-            shell.repositoryIdentity ??
-            (yield* enrichment.readRepositoryIdentity(shell.workspaceRoot));
-          return ownRepositoryIdentities(identity)
-            .filter((own) => own.canonicalKey.toLowerCase() === key)
-            .map((own) => ({ cwd: shell.workspaceRoot, identity: own }));
-        }),
-      { concurrency: 4 },
-    ).pipe(Effect.map((found) => found.flat()));
+  /** The checkouts of a repository, each with the remote that names it there. */
+  const checkoutsOf = (checkouts: ReadonlyArray<Checkout>, key: string) =>
+    checkouts.flatMap(({ cwd, identity }) =>
+      ownRepositoryIdentities(identity)
+        .filter((own) => own.canonicalKey.toLowerCase() === key)
+        .map((own) => ({ cwd, identity: own })),
+    );
 
   const checkProject = Effect.fnUntraced(function* (
-    shells: ReadonlyArray<OrchestrationProjectShell>,
+    checkouts: ReadonlyArray<Checkout>,
     project: { readonly repository: string; readonly branch: string },
     commits: ReadonlyArray<string>,
   ) {
     const key = repositoryKey(project.repository);
     if (key === null) return [];
-    for (const { cwd, identity } of yield* checkoutsOf(shells, key)) {
+    for (const { cwd, identity } of checkoutsOf(checkouts, key)) {
       const tip = yield* branchTip(cwd, identity.locator.remoteName, project.branch).pipe(
         Effect.catchCause(() => Effect.undefined),
       );
@@ -111,14 +106,14 @@ export const start = Effect.gen(function* () {
         const bySlug = new Map(
           all.flatMap((product) => product.projects.map((project) => [project.slug, project])),
         );
-        const shells = yield* projects.listShells();
+        const checkouts = yield* input.checkouts;
         const commitsBySlug = new Map<string, Array<string>>();
         for (const { project, commit } of pending)
           commitsBySlug.set(project, [...(commitsBySlug.get(project) ?? []), commit]);
         for (const [slug, commits] of commitsBySlug) {
           const project = bySlug.get(slug);
           if (project === undefined) continue;
-          const merged = yield* checkProject(shells, project, commits).pipe(
+          const merged = yield* checkProject(checkouts, project, commits).pipe(
             Effect.catchCause((cause) =>
               Effect.as(
                 Effect.logWarning("Could not read a Project's branch", { slug, cause }),
@@ -139,16 +134,47 @@ export const start = Effect.gen(function* () {
       ),
     );
 
+  return checkAll;
+});
+
+export const start = Effect.gen(function* () {
+  const foundStore = yield* Effect.serviceOption(WorkStore.WorkStore);
+  const foundProducts = yield* Effect.serviceOption(ProductStore.ProductStore);
+  if (Option.isNone(foundStore) || Option.isNone(foundProducts)) return;
+  const store = foundStore.value;
+  const projects = yield* ProjectService.ProjectService;
+  const enrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
+  const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+  const checkouts = projects.listShells().pipe(
+    Effect.flatMap((shells) =>
+      Effect.forEach(
+        shells.filter((shell) => (shell.archivedAt ?? null) === null),
+        (shell) =>
+          Effect.gen(function* () {
+            // A cold start has not resolved identities yet; read the ones still missing.
+            const identity =
+              shell.repositoryIdentity ??
+              (yield* enrichment.readRepositoryIdentity(shell.workspaceRoot));
+            return { cwd: shell.workspaceRoot, identity } satisfies Checkout;
+          }),
+        { concurrency: 4 },
+      ),
+    ),
+  );
+  const checkAll = yield* makeCheck({ store, products: foundProducts.value, checkouts });
+
   // The first change is the state on subscribing, so this also checks every landing at start.
   yield* forkParked(
     Stream.runForEach(store.changes, () => checkAll(true)).pipe(
       Effect.catchCause((cause) => Effect.logWarning("Work changes stopped", { cause })),
     ),
   );
+  // A push to the branch changes no Work, so this is how it is seen. A branch that has not moved
+  // costs one rev-parse per Project, so the wait stays short.
   yield* forkParked(
     Effect.gen(function* () {
       if (!(yield* backgroundPolicy.shouldRunHostWork)) return;
       yield* checkAll(false);
-    }).pipe(Effect.delay("5 minutes"), Effect.forever),
+    }).pipe(Effect.delay("1 minute"), Effect.forever),
   );
 });
