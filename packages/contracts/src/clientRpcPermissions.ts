@@ -162,7 +162,10 @@ export const PROJECT_SCRIPT_SCOPES = requiredScopesForProjectMutation({
   type: "project.update",
   commandId: CommandId.make("project-scripts"),
   projectId: ProjectId.make("project-scripts"),
-  scripts: [],
+  // A real script, so a rule that lets an empty list through can't drop a scope here.
+  scripts: [
+    { id: "setup", name: "Setup", command: "true", icon: "configure", runOnWorktreeCreate: true },
+  ],
 });
 
 export function clientRpcRequiredScopes(

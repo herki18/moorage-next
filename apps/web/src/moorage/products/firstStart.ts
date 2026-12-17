@@ -210,15 +210,23 @@ export function startInProject(
   computer: EnvironmentId | null,
   open: OpenThread,
 ): boolean {
-  if (scope === null) return false;
+  if (!startsInProject(scope)) return false;
   const [project] = scope.projects;
   if (project === undefined || scope.projects.length > 1) {
-    if (scope.checkouts.length > 0) return false;
     setFirstStart(scope.projects);
     return true;
   }
   startThreadIn(project, scope.checkouts, computer, open);
   return true;
+}
+
+/**
+ * Whether `startInProject` takes a new thread in `scope`: one Project, or several with no code
+ * anywhere yet. A Product whose Projects have checkouts starts in the one in view instead.
+ */
+export function startsInProject(scope: ProjectScope | null): scope is ProjectScope {
+  if (scope === null || scope.projects.length === 0) return false;
+  return scope.projects.length === 1 || scope.checkouts.length === 0;
 }
 
 /** `checkouts` are the Project's, on any computer. */

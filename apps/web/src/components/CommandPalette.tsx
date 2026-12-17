@@ -1,5 +1,5 @@
 import { moorageArtifactsPaletteItems, moorageWorkPaletteItem } from "../moorage/panel/palette";
-import { startInProject } from "../moorage/products/firstStart";
+import { startInProject, startsInProject } from "../moorage/products/firstStart";
 import { inScope, useProjectScope } from "../moorage/products/scope";
 import { threadWorkCount } from "../moorage/panel/threadWorkCount";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1141,7 +1141,7 @@ function OpenCommandPaletteDialog(props: {
       });
       // A Project with no checkout yet is still offered; starting it gets its code.
       const projectItems =
-        checkoutItems.length > 0 || moorageScope === null
+        checkoutItems.length > 0 || !startsInProject(moorageScope)
           ? checkoutItems
           : [
               {
@@ -1596,9 +1596,9 @@ function OpenCommandPaletteDialog(props: {
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   // A Project in view is offered even before this computer has any of its code.
-  if (projects.length > 0 || moorageScope !== null) {
+  if (projects.length > 0 || startsInProject(moorageScope)) {
     const activeProjectTitle =
-      moorageScope?.name ??
+      (startsInProject(moorageScope) ? moorageScope.name : null) ??
       projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
       currentProject?.title ??
       null;
