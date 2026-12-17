@@ -10,6 +10,7 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
+import { type RepositoryIdentity, repositoryGroupingKeyOf } from "./environment.ts";
 
 export const MOORAGE_PRODUCTS_WS_METHODS = {
   moorageProductsList: "moorage.products.list",
@@ -53,6 +54,39 @@ export const MoorageCheckoutRef = Schema.Struct({
   projectId: ProjectId,
 });
 export type MoorageCheckoutRef = typeof MoorageCheckoutRef.Type;
+
+/**
+ * Whether a folder T3 Code knows is a checkout of the repository `key`, with `spelling` writing a
+ * key as its host's one spelling. Every app and the server decide it here. A fork's checkout
+ * belongs to the fork (`origin`), where its branches are pushed, and not to the repository it was
+ * forked from (`upstream`). T3 Code groups its thread list by the same key.
+ */
+export function isMoorageCheckoutOf(
+  key: string | null,
+  folder: {
+    readonly isScratch?: boolean | undefined;
+    readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
+  },
+  spelling: (key: string) => string,
+): boolean {
+  const identity = folder.repositoryIdentity;
+  return (
+    key !== null &&
+    !folder.isScratch &&
+    identity != null &&
+    spelling(repositoryGroupingKeyOf(identity)) === key
+  );
+}
+
+/** Whether a person took the folder off the Project. */
+export function isForgottenMoorageCheckout(
+  project: { readonly forgottenCheckouts?: ReadonlyArray<MoorageCheckoutRef> | undefined },
+  folder: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
+): boolean {
+  return (project.forgottenCheckouts ?? []).some(
+    (entry) => entry.environmentId === folder.environmentId && entry.projectId === folder.projectId,
+  );
+}
 
 export const MoorageProject = Schema.Struct({
   slug: MoorageProductSlug,
