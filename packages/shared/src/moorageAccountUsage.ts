@@ -49,7 +49,7 @@ function hasReset(window: ServerProviderUsageWindow, now: number): boolean {
   return Number.isFinite(at) && at <= now;
 }
 
-function usageLevel(window: ServerProviderUsageWindow | null): AccountUsageLevel {
+export function usageLevel(window: ServerProviderUsageWindow | null): AccountUsageLevel {
   if (window === null) return "ok";
   const left = remainingPercent(window);
   if (left <= 0) return "out";
@@ -58,7 +58,8 @@ function usageLevel(window: ServerProviderUsageWindow | null): AccountUsageLevel
 
 /**
  * The limits of the account an instance spends, as the Usage page reports them, narrowed to what
- * limits one model. Null when the provider reports no limits.
+ * limits one model, or with a null model to the limits every model shares. Null when the provider
+ * reports no limits.
  */
 export function accountUsageForInstance(input: {
   readonly instanceId: ProviderInstanceId;
@@ -78,12 +79,21 @@ export function accountUsageForInstance(input: {
     report?.accounts.find((candidate) => candidate.instanceId === input.instanceId) ??
     (report?.accounts.length === 1 ? report.accounts[0] : undefined);
   if (!account || account.limits.unavailable || account.limits.windows.length === 0) return null;
+  return accountUsageForModel(account, input.model, input.now);
+}
+
+/** One account's limits narrowed to one model, without collecting the account again. */
+export function accountUsageForModel(
+  account: AccountUsage["account"],
+  model: string | null,
+  now: number,
+): AccountUsage {
   const windows = account.limits.windows.filter((window) =>
-    usageWindowAppliesToModel(account.driver, window, input.model),
+    usageWindowAppliesToModel(account.driver, window, model),
   );
   let tightest: ServerProviderUsageWindow | null = null;
   for (const window of windows) {
-    if (hasReset(window, input.now)) continue;
+    if (hasReset(window, now)) continue;
     if (tightest === null || window.usedPercent > tightest.usedPercent) tightest = window;
   }
   return { account, windows, tightest, level: usageLevel(tightest) };
