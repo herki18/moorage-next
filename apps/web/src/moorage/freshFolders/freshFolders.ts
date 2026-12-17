@@ -139,9 +139,7 @@ export async function inspectFolder(
 function workWarnings(inspection: MoorageFreshFolderInspection | null, m: M): string[] {
   const count = inspection?.unpushedCommits ?? 0;
   const unknown =
-    inspection === null ||
-    inspection.localChanges === null ||
-    (inspection.madeAs === "copy" && inspection.unpushedCommits === null);
+    inspection === null || inspection.localChanges === null || inspection.unpushedCommits === null;
   // Counted across every branch, so no one branch is named.
   return [
     ...(count === 0
@@ -250,7 +248,7 @@ export function freshFolderDeleteQuestion(
             ),
           ]),
     ],
-    { ...inspection, freshFolder: true },
+    inspection,
     m,
     m(msg("Delete this fresh folder?")),
   );

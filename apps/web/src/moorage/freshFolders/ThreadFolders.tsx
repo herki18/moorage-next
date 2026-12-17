@@ -77,7 +77,7 @@ function FolderRow({
     // What the page showed may be stale: ask again what the folder holds and who works in it.
     const inspection = await inspectFolder(environmentId, folder.path);
     // Without an answer nobody can tell whether an agent is working there.
-    if (inspection === null) {
+    if (inspection === null || !inspection.freshFolder) {
       toastManager.add({
         type: "error",
         title: gt`The folder was not deleted`,
