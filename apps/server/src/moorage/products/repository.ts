@@ -1,3 +1,4 @@
+import { isMoorageCheckoutOf } from "@t3tools/contracts";
 import { parseGitRemoteRepository } from "@t3tools/shared/git";
 import { builtInSourceControlDefinitions } from "@t3tools/source-control-definitions/registry";
 
@@ -29,3 +30,16 @@ export function repositoryLabel(written: string): string {
     .replace(/\/+$/, "")
     .replace(/\.git$/i, "");
 }
+
+/** Whether a T3 Code project here is a checkout of `key`, as every app decides it. */
+export function isCheckoutOf(
+  key: string | null,
+  folder: Parameters<typeof isMoorageCheckoutOf>[1],
+): boolean {
+  return isMoorageCheckoutOf(key, folder, (written) =>
+    builtInSourceControlDefinitions.canonicalRepositoryKey(written.toLowerCase()),
+  );
+}
+
+/** The address git clones for what a person typed. */
+export const repositoryRemote = remoteOf;

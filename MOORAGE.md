@@ -174,6 +174,15 @@ fork's file.
   capabilities `moorageProducts` and `moorageExampleWork`), and in `packages/contracts/src` `rpc.ts`,
   `environment.ts`, `clientRpcPermissions.ts` and `index.ts`; `rpc/client.ts` and `package.json`
   in `packages/client-runtime`.
+- Agents and Projects' code. `products/agent/` holds `project_checkouts` and `project_get_code`,
+  registered in `mcp/McpHttpServer.ts` like the Work tools, listed in `evals/mcp-tool-use/run.ts`
+  and counted in `provider/agentContextBudget.json`. A clone, the app's or an agent's, goes through
+  `products/CheckoutClone.ts`, which `ws.ts` calls for `projectCloneStart` and Retry, so both get the
+  same folder, branch and setup. Another computer is reached only through a peer link: the server
+  that keeps Products asks the linked environment's own `project_get_code` with the Project's
+  repository, branch and setup (`code`), since only it knows them, then keeps the default. Whether
+  a folder is a Project's checkout is decided once, `isMoorageCheckoutOf` in contracts, for the
+  apps and the server alike; the code folder's setting is read by `codeFolderSetting` there too.
 - Where Products live. Every app shows the list of one server, its home: the app's primary server
   when that one keeps Products (also while it restarts), else the one it used before while that is
   still in the app, else, once no server is still connecting, the first that keeps them and is not

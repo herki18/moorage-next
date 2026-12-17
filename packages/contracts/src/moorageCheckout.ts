@@ -106,6 +106,22 @@ export function withMoorageWorktreeSetup(
 /** Where a computer's Project code goes when its "Add project starts in" setting is empty. */
 export const DEFAULT_CODE_FOLDER = "~/code";
 
+/**
+ * A computer's code folder as written, from the two settings T3 Code keeps. An empty setting means
+ * `~/code` with `<host>/<owner>/<name>` folders below it, never the bare home folder.
+ */
+export function codeFolderSetting(
+  settings:
+    | { readonly addProjectBaseDirectory: string; readonly ghqCloneLayout: boolean }
+    | null
+    | undefined,
+): { readonly folder: string; readonly hostFolders: boolean; readonly isDefault: boolean } {
+  const written = settings?.addProjectBaseDirectory.trim() ?? "";
+  return written.length === 0
+    ? { folder: DEFAULT_CODE_FOLDER, hostFolders: true, isDefault: true }
+    : { folder: written, hostFolders: settings?.ghqCloneLayout === true, isDefault: false };
+}
+
 /** Why a computer refuses a code folder, as `ServerSettingsError` operations. */
 export const CODE_FOLDER_REFUSALS = [
   "code-folder-not-absolute",

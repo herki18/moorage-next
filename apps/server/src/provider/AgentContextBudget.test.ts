@@ -90,6 +90,7 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as CheckoutSetup from "../moorage/products/CheckoutSetup.ts";
 import * as VcsProjectConfig from "../vcs/VcsProjectConfig.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as WorkflowForge from "../workflows/WorkflowForge.ts";
@@ -305,7 +306,12 @@ const layerPeersAndHandoff = Layer.mergeAll(
 
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-  Layer.provide(layerPeersAndHandoff),
+  Layer.provide(
+    CheckoutSetup.layer.pipe(
+      Layer.provide(T3ProjectFileLoader.layer),
+      Layer.provideMerge(layerPeersAndHandoff),
+    ),
+  ),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

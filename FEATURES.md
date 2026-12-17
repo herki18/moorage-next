@@ -41,6 +41,11 @@ and desktop app.
   instead of the Project. A forgotten checkout comes back with Bring back, or with Get the code's
   Use it on its folder. Forgetting a computer's default leaves it with none until one is chosen or
   a new checkout is made. Not on the phone apps yet. (Story 10013)
+- Agents on the server that keeps Products read where a Project's code is (`project_checkouts`:
+  each computer, its checkouts and its default) and get it onto this computer or a linked one
+  (`project_get_code`), the way Get the code does. Only a full-access turn may clone; others are
+  told why. A computer that is not linked to the server cannot be read or cloned onto by an agent.
+  (Story 10014)
 
 ## Work
 

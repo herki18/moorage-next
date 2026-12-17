@@ -1,5 +1,5 @@
 import { oneRepositorySpelling, repositoryKey } from "@t3tools/client-runtime/moorage-repositories";
-import { repositoryGroupingKeyOf, type RepositoryIdentity } from "@t3tools/contracts";
+import { isMoorageCheckoutOf } from "@t3tools/contracts";
 
 export { repositoryKey };
 
@@ -19,24 +19,12 @@ export function shortRepository(written: string): string {
   return repositoryLabel(written).replace(/^github\.com\//i, "");
 }
 
-interface Folder {
-  readonly isScratch?: boolean | undefined;
-  readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
-}
-
-/**
- * Whether a folder T3 Code knows is a checkout of `key`. This is the only place that decides it.
- * A fork's checkout belongs to the fork (`origin`), where its branches are pushed, and not to the
- * repository it was forked from (`upstream`). T3 Code groups its thread list by the same key.
- */
-export function isCheckoutOf(key: string | null, folder: Folder): boolean {
-  const identity = folder.repositoryIdentity;
-  return (
-    key !== null &&
-    !folder.isScratch &&
-    identity != null &&
-    oneRepositorySpelling(repositoryGroupingKeyOf(identity)) === key
-  );
+/** Whether a folder T3 Code knows is a checkout of `key`, as `isMoorageCheckoutOf` decides. */
+export function isCheckoutOf(
+  key: string | null,
+  folder: Parameters<typeof isMoorageCheckoutOf>[1],
+): boolean {
+  return isMoorageCheckoutOf(key, folder, oneRepositorySpelling);
 }
 
 /** Whether a pull request or issue on `host` in `repository` belongs to `key`. */

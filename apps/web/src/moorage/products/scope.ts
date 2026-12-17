@@ -8,6 +8,7 @@ import {
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { selectGroupDefaultProject } from "@t3tools/client-runtime/state/project-grouping";
 import {
+  isForgottenMoorageCheckout,
   PULL_REQUEST_LIST_PROJECT_LIMIT,
   type EnvironmentId,
   type ProjectId,
@@ -55,9 +56,10 @@ export function isForgotten(
   folder: { readonly environmentId: EnvironmentId; readonly id: ProjectId },
 ): boolean {
   return projects.some((project) =>
-    (project.forgottenCheckouts ?? []).some(
-      (entry) => entry.environmentId === folder.environmentId && entry.projectId === folder.id,
-    ),
+    isForgottenMoorageCheckout(project, {
+      environmentId: folder.environmentId,
+      projectId: folder.id,
+    }),
   );
 }
 

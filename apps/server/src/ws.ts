@@ -43,7 +43,6 @@ import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
   AcpRegistryOperationError,
-  type CheckoutSetupRequest,
   PROJECT_SCRIPT_SCOPES,
   CommandId,
   authScopeResponse,
@@ -100,7 +99,6 @@ import {
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadStreamItem,
   type ApplicationStoredEvent,
-  type Project,
   type ProjectEntriesFailure,
   type ProjectFileFailure,
   type ProjectFileOperation,
@@ -297,7 +295,7 @@ import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
-import * as CheckoutSetup from "./moorage/products/CheckoutSetup.ts";
+import * as CheckoutClone from "./moorage/products/CheckoutClone.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
@@ -345,7 +343,6 @@ import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http
 import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { isNetworkPath } from "@t3tools/shared/path";
-import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import {
   parseSocketAckWindow,
@@ -3407,7 +3404,6 @@ const layerWsRpc = (
         const usage = yield* UsageService.UsageService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
-        const checkoutSetup = yield* CheckoutSetup.CheckoutSetup;
         const sessionStore = yield* SessionStore.SessionStore;
         const repositoryIdentityResolver =
           yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -3488,54 +3484,14 @@ const layerWsRpc = (
         const missingSetupScope = PROJECT_SCRIPT_SCOPES.find(
           (scope) => !currentSession.scopes.includes(scope),
         );
-        // A clone's setup is the repository's own code: it runs only for a session that may run
-        // commands, asked again right before the command is written.
-        const runCheckoutSetup: CheckoutSetup.CheckoutSetupHook = (checkout) =>
-          checkoutSetup.start({
-            projectId: checkout.projectId,
-            checkoutPath: checkout.workspaceRoot,
-            command: checkout.command,
-            onOutputLine: checkout.onOutputLine,
-            canWriteCommand:
-              projectCommands === "permitted" ? sessionStillActive : Effect.succeed(false),
-          });
-        // Saved as a project script, so only by a session that may save one, still signed in.
-        const giveWorktreeSetup = Effect.fn("ws.giveWorktreeSetup")(function* (
-          project: Project,
-          command: string | null,
-        ) {
-          if (missingSetupScope !== undefined) return;
-          const scripts = yield* checkoutSetup.worktreeScripts({
-            checkoutPath: project.workspaceRoot,
-            scripts: resolveProjectScripts(yield* serverSettings.getSettings, project),
-            command,
-          });
-          if (scripts === null || !(yield* sessionStillActive)) return;
-          yield* projectService.update({
-            commandId: CommandId.make(`moorage-worktree-setup:${NodeCrypto.randomUUID()}`),
-            projectId: project.id,
-            scripts,
-          });
-        });
         // The session that starts or retries a clone is the one its setup runs and is saved as.
-        const cloneHooks = (
-          setup: CheckoutSetupRequest | undefined,
-        ): ProjectCloneTracker.RetryHooks => ({
-          onCloned: (clone) =>
-            projectService.finishClone(clone).pipe(
-              // Only a Moorage Project's clone asks for setup; its worktrees then run it.
-              Effect.tap((project) =>
-                setup
-                  ? giveWorktreeSetup(project, setup.command ?? null).pipe(
-                      Effect.ignoreCause({ log: true }),
-                    )
-                  : Effect.void,
-              ),
-              Effect.flatMap((project) => refreshStatusForCwd(project.workspaceRoot)),
-              Effect.ignoreCause({ log: true }),
-            ),
-          runSetup: runCheckoutSetup,
-        });
+        const cloneStarter: CheckoutClone.CloneStarter = {
+          runsCommands: projectCommands === "permitted",
+          savesSetup: missingSetupScope === undefined,
+          stillAllowed: sessionStillActive,
+        };
+        const cloneContext =
+          yield* Effect.context<Effect.Services<ReturnType<typeof CheckoutClone.start>>>();
         const authorizeEffect = <A, E, R>(
           requiredScope: AuthEnvironmentScope,
           effect: Effect.Effect<A, E, R>,
@@ -4554,29 +4510,7 @@ const layerWsRpc = (
           [WS_METHODS.sourceControlStarred]: (input) => sourceControlSignIn.starred(input),
           [WS_METHODS.sourceControlStar]: (input) => sourceControlSignIn.star(input),
           [WS_METHODS.projectCloneStart]: (input) =>
-            projectCloneTracker.start(input, {
-              ...cloneHooks(input.setup),
-              createProject: (project) =>
-                projectService
-                  .create({
-                    commandId: CommandId.make(`project-clone-create:${project.projectId}`),
-                    projectId: project.projectId,
-                    title: project.title,
-                    workspaceRoot: project.workspaceRoot,
-                    createWorkspaceRootIfMissing: true,
-                  })
-                  .pipe(
-                    Effect.asVoid,
-                    Effect.mapError((cause) =>
-                      cause._tag === "ProjectConflictError"
-                        ? cause
-                        : new OrchestrationDispatchCommandError({
-                            message: "Failed to create clone project.",
-                            cause,
-                          }),
-                    ),
-                  ),
-            }),
+            CheckoutClone.start(input, cloneStarter).pipe(Effect.provide(cloneContext)),
           [WS_METHODS.projectsEnsureScratch]: () =>
             managedFolders.ensureScratchProject.pipe(
               Effect.mapError(
@@ -4619,7 +4553,9 @@ const layerWsRpc = (
               .retry(input.projectId, (setup) =>
                 setup !== undefined && missingSetupScope !== undefined
                   ? Effect.fail(rpcAuthorizationError(missingSetupScope))
-                  : Effect.succeed(cloneHooks(setup)),
+                  : CheckoutClone.cloneHooks(setup, cloneStarter).pipe(
+                      Effect.provide(cloneContext),
+                    ),
               )
               .pipe(Effect.map((applied) => ({ applied }))),
           [WS_METHODS.subscribeProjectClones]: () => projectCloneTracker.stream,

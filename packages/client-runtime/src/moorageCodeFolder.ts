@@ -1,4 +1,4 @@
-import { DEFAULT_CODE_FOLDER, isCodeFolderRefusal } from "@t3tools/contracts";
+import { codeFolderSetting, DEFAULT_CODE_FOLDER, isCodeFolderRefusal } from "@t3tools/contracts";
 import { cloneUrlRepositoryPath } from "@t3tools/shared/cloneUrl";
 import { msg, type M } from "gt-i18n";
 
@@ -29,19 +29,8 @@ export interface CodeFolder {
  * unchanged; an empty one means `~/code` with host folders, never the bare home folder.
  */
 export function codeFolderOf(settings: CodeFolderSettings | null | undefined): CodeFolder {
-  const written = settings?.addProjectBaseDirectory.trim() ?? "";
-  if (written.length === 0) {
-    return {
-      folder: getAddProjectInitialQuery(DEFAULT_CODE_FOLDER),
-      hostFolders: true,
-      isDefault: true,
-    };
-  }
-  return {
-    folder: getAddProjectInitialQuery(written),
-    hostFolders: settings?.ghqCloneLayout === true,
-    isDefault: false,
-  };
+  const setting = codeFolderSetting(settings);
+  return { ...setting, folder: getAddProjectInitialQuery(setting.folder) };
 }
 
 /**
