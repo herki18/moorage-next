@@ -7,7 +7,7 @@ import { isCheckoutOf, isInRepository, repositoryKey } from "../products/reposit
 import { useProducts } from "../products/store";
 import { useResolvedProjectSkills, useSkillsHome } from "./data";
 
-export const UNREGISTERED_MOORAGE_PROJECT_SLUG = "__unregistered__";
+const UNREGISTERED_MOORAGE_PROJECT_SLUG = "__unregistered__";
 
 const MOORAGE_SKILL_PREFIX = "moorage:";
 const MOORAGE_SKILL_URI_PREFIX = "moorage://skills/";

@@ -1290,9 +1290,8 @@ export function SkillDetailScreen({
       );
     } catch {
       Dialog.alert(gt`Could not open a thread`, gt`Try again in a moment.`);
-    } finally {
-      setStartingThread(false);
     }
+    setStartingThread(false);
   };
 
   const revisionsTabLabel =
