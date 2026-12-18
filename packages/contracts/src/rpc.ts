@@ -109,6 +109,16 @@ import {
   AuthAccessStreamEvent,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
+import {
+  BuildLogChunk,
+  BuildsControlError,
+  BuildsLogError,
+  BuildsPageEvent,
+  BuildsSetModeInput,
+  BuildsStopInput,
+  BuildsSubscribeLogInput,
+  BuildsSummary,
+} from "./builds.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import {
   FilesystemGetMetadataInput,
@@ -825,6 +835,11 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+  buildsSubscribeSummary: "builds.subscribeSummary",
+  buildsSubscribePage: "builds.subscribePage",
+  buildsSubscribeLog: "builds.subscribeLog",
+  buildsStopBuild: "builds.stopBuild",
+  buildsSetQueueMode: "builds.setQueueMode",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2781,6 +2796,39 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   stream: true,
 });
 
+const WsBuildsSubscribeSummaryRpc = Rpc.make(WS_METHODS.buildsSubscribeSummary, {
+  payload: Schema.Struct({}),
+  success: BuildsSummary,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsBuildsSubscribePageRpc = Rpc.make(WS_METHODS.buildsSubscribePage, {
+  payload: Schema.Struct({}),
+  success: BuildsPageEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsBuildsSubscribeLogRpc = Rpc.make(WS_METHODS.buildsSubscribeLog, {
+  payload: BuildsSubscribeLogInput,
+  success: BuildLogChunk,
+  error: Schema.Union([BuildsLogError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBuildsStopBuildRpc = Rpc.make(WS_METHODS.buildsStopBuild, {
+  payload: BuildsStopInput,
+  success: Schema.Struct({}),
+  error: Schema.Union([BuildsControlError, EnvironmentAuthorizationError]),
+});
+
+const WsBuildsSetQueueModeRpc = Rpc.make(WS_METHODS.buildsSetQueueMode, {
+  payload: BuildsSetModeInput,
+  success: Schema.Struct({}),
+  error: Schema.Union([BuildsControlError, EnvironmentAuthorizationError]),
+});
+
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
   "t3/contracts/RpcScopeAuthorization",
   { error: EnvironmentAuthorizationError },
@@ -3046,6 +3094,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
   WsSubscribeResourceTelemetryRpc,
+  WsBuildsSubscribeSummaryRpc,
+  WsBuildsSubscribePageRpc,
+  WsBuildsSubscribeLogRpc,
+  WsBuildsStopBuildRpc,
+  WsBuildsSetQueueModeRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,

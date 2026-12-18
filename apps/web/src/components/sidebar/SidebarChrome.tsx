@@ -2,6 +2,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
+  HammerIcon,
   MessageSquareIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -19,6 +20,7 @@ import {
   useCanNavigateHistory,
   type HistoryDirection,
 } from "../../navigationHistory";
+import { buildsSummariesAtom } from "../../state/builds";
 import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
@@ -247,6 +249,55 @@ function SidebarUtilityItem({
   );
 }
 
+const SidebarBuildsItem = memo(function SidebarBuildsItem({
+  current,
+  onClick,
+}: {
+  readonly current: boolean;
+  readonly onClick: () => void;
+}) {
+  const gt = useGT();
+  const builds = useAtomValue(buildsSummariesAtom);
+
+  if (!builds.anyInstalled && !current) {
+    return null;
+  }
+
+  const label =
+    builds.runningCount > 0 && builds.waitingCount > 0
+      ? gt`Builds · ${{ running: builds.runningCount }} building, ${{ waiting: builds.waitingCount }} waiting`
+      : builds.runningCount > 0
+        ? gt`Builds · ${{ running: builds.runningCount }} building`
+        : builds.waitingCount > 0
+          ? gt`Builds · ${{ waiting: builds.waitingCount }} waiting`
+          : builds.anyPaused
+            ? gt`Builds · paused`
+            : builds.anyDraining
+              ? gt`Builds · draining`
+              : builds.anyOff
+                ? gt`Builds · off`
+                : gt`Builds`;
+
+  return (
+    <SidebarUtilityItem
+      icon={
+        <>
+          <HammerIcon />
+          {builds.showMark ? (
+            <span
+              aria-hidden
+              className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+            />
+          ) : null}
+        </>
+      }
+      label={label}
+      current={current}
+      onClick={onClick}
+    />
+  );
+});
+
 function SidebarThreadsItem({ onOpen }: { onOpen: () => void }) {
   const gt = useGT();
   const goToThreads = useGoToThreads();
@@ -300,6 +351,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   };
 
+  const handleBuildsClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/builds" });
+  };
+
   return (
     // Keep room for undo and updates at the minimum sidebar width.
     <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
@@ -342,6 +398,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           current={pathname.startsWith("/usage")}
           onClick={handleUsageClick}
         />
+      ) : null}
+      {!hiddenEntries.includes("builds") ? (
+        <SidebarBuildsItem current={pathname.startsWith("/builds")} onClick={handleBuildsClick} />
       ) : null}
       {isSidebarUtilityPage(pathname) ? <SidebarThreadsItem onOpen={closeMobileSidebar} /> : null}
       <SidebarThreadUndoNotice />

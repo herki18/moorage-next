@@ -321,6 +321,7 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Ärenden",
   "883cb1fd1467ce6f": "Användning",
+  "2baae2bbdbb987bc": "Byggen",
   "a4656c0da1840e7b": [
     ["names"],
     " kräver ",
@@ -3136,6 +3137,13 @@
     ]
   ],
   "5906e2d9c2a37c35": ["”", ["name"], "” överskrider gränsen på ", ["size"], " för bilagor."],
+  "8df7f6547ad4f56d": "Byggtjänsten är inte installerad på den här datorn.",
+  "d7c17264b2b2bcab": "Byggtjänsten körs inte på den här datorn.",
+  "416af5347ebecdc4": "Du har inte behörighet att styra byggen på den här datorn.",
+  "65a3c83d6c186d7a": "Byggtjänsten stängs av.",
+  "d24f2631ba2c5d19": "Det gick inte att nå den här datorn. Återanslut och försök igen.",
+  "eaf441071118ae30": "Det gick inte att stoppa bygget. Försök igen.",
+  "a3b1d5f71f0875e4": "Det gick inte att uppdatera köläget. Försök igen.",
   "7a852a806bf97a90": "Kunde inte nå den miljön via T3 Connect med det här kontot.",
   "2cab5cc58b8bf952": "Versionerna av enhetsverktygen har inte kontrollerats.",
   "faf9a54c3da0cfa0": "Enhetshubb",
@@ -6668,6 +6676,7 @@
   "c239ef746faef305": "Använd T3 Code i en annan app (MCP)",
   "c4a57796810f295b": "Öppna arbetsflöden",
   "cb786d50180baabf": "Öppna användning",
+  "5d52db801b0128f3": "Öppna byggen",
   "43bf8f748f083289": "Fokusera nästa område i arbetsytan",
   "b67bb846c01caafa": "Fokusera föregående område i arbetsytan",
   "534ca1f3a56c84db": "Öppna inställningar",
@@ -8348,7 +8357,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäran", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "ändringsbegäran",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8357,7 +8370,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäranden", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "ändringsbegäranden",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -9347,6 +9364,45 @@
   "984c25ffcae69300": "Lägg till backend",
   "08570ee0982df89d": "Parkopplar...",
   "3bbae7c96b6cbfc3": "Öppna app",
+  "73ac7f0ad40a3766": "Bygglogg",
+  "f27540f89fdecc24": "Ingen utdata registrerad.",
+  "752acbb7da59340a": "Väntar på utdata…",
+  "467d28772f532a34": "Kunde inte ladda byggloggen.",
+  "9ed792fb64e9cf0b": "Laddar logg…",
+  "3e9ced8e724eccf2": "Visar de senaste 2 MB",
+  "ba400c7c3881af91": "en tråd",
+  "90f585b28fb9cfb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bygge kvar"],
+        "other": [["count"], " byggen kvar"]
+      }
+    ]
+  ],
+  "85aa58a34a8fcc59": "Valfri enradsorsak som visas för väntande byggen…",
+  "9f7dc29f42e8e986": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kommando följer detta bygge"],
+        "other": [["count"], " kommandon följer detta bygge"]
+      }
+    ]
+  ],
+  "90ccec40604a0e75": "Lyckades",
+  "b8848d2d42e97cfd": "Hängde sig",
+  "69f2546d80ad87a7": "Byggnavigering",
+  "bc6d7c6f8a892c2c": "Dator",
+  "30f663b4cfd45082": "Köläge",
+  "c3fdf2b1f8d89e5e": "Det gick inte att stoppa bygget",
+  "c8b11a034b3e39f6": "Det gick inte att uppdatera köläget",
+  "c75422a6ba8f8cf2": "Byggen",
+  "91c45b992a5471c8": "Du · terminal",
+  "e2f5a3551c85ac34": "Du",
+  "4a9d1ef90a1471fa": "terminal",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -13572,7 +13628,17 @@
   "ec4bf0bce12d6b9c": "Länkar...",
   "3e42814d5a07cf27": "Länka",
   "2fa87a620c5db1e0": "Länka pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " vill merga in i ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " vill merga in i ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Kunde inte spara underhållaråtkomst",
   "0132728080519974": [
     "Kunde inte kopiera länken till ",
@@ -15229,7 +15295,14 @@
   "90084d8fffa782d8": "Länkad av dig",
   "d7ed527e069220cf": "Skapad från den här tråden",
   "8f6d43742110dd63": "Länkad av agenten",
-  "a3d03da7c8b9912e": ["länkad", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "länkad",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Hittad i stacken",
   "edd5611a96a67013": "Avfärdad",
   "3d6039f3e56f6448": "Väntar på värdens status",
@@ -15261,10 +15334,24 @@
   "5f029a6440de2840": "Länkade objekt är inte tillgängliga",
   "f4c3f09d10b451b3": "Trådens miljö är inte tillgänglig.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " länkad"], "other": [["count"], " länkade"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " länkad"],
+        "other": [["count"], " länkade"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " öppen"], "other": [["count"], " öppna"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppen"],
+        "other": [["count"], " öppna"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Bevakar: agenten vaknar när kontrollerna är klara, någon kommenterar eller grenen får konflikter",
   "15a560968264b0ed": "Öppna",
@@ -15946,7 +16033,16 @@
   "e05df18a60c4310e": "Delad policy",
   "1a242d5421628927": "Styr om bakgrundsarbete får köras efter att ett prenumererat intervall har utlösts.",
   "77fdf9a4e5c0285d": "Uppdatera status för fjärrgrenar i bakgrunden.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "sekund", "other": "sekunder" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "sekund",
+        "other": "sekunder"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall för leverantörshälsa",
   "bae66b38e31db722": "Uppdatera leverantörernas tillgänglighet, versioner och autentiseringsstatus. Uppdateringar av modellkatalogen följer leverantörens uppdateringskontroller.",
   "4105164e21ea3baf": "Strömövervakning av värd",
@@ -16817,6 +16913,87 @@
   "1ee723c0197d6afc": "Läser in spannamn...",
   "ee028b4f46a2c336": "CPU",
   "09cc0b4b5cb9b64b": "Minne",
+  "189e5718d1263435": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ledigt för byggen"
+  ],
+  "8d655c363d54ecd0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " av ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " används · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " ledigt för byggen"
+  ],
+  "ce6f54e832b4e1fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " av ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " används"
+  ],
+  "b63de5f04fb7f308": [
+    "Byggen ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9331ddc26524a31b": [
+    "Allt annat ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d6220cc01d6f45c1": [
+    "Hålls ledigt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f5d9457411661860": "Pausad. Pågående byggen avslutas; inget nytt startar.",
+  "571ed3ede702a791": [
+    "Tömmer. ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " bygger, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " väntar), sedan pausas kön."
+  ],
+  "74ff6e412d4dc1a9": "Av. Byggen körs direkt utan kö.",
+  "f5000975f03c3c89": "Inget väntar och inget begränsas. Slå på igen för att köa byggen.",
+  "b24efa1abab7095d": "Byggen som begärs framöver väntar. Den som frågade ser detta en gång:",
+  "131607bb72516423": "Byggen som begärs nu väntar. Den som frågade ser detta en gång:",
+  "502df93a7b0d118b": "Läget kunde inte sparas till disk och återställs om byggtjänsten startar om.",
   "eb630eef24d5c30a": "PID",
   "6d1395f41c06e0c9": "Typ",
   "a2d779b25fa4a143": "Döda",
@@ -16825,6 +17002,14 @@
   "4842a70a611cde2a": "Aktuell",
   "7e09fc7d5ec8c2b1": "Genomsnitt",
   "f43cf926f684788a": "Topp",
+  "0038c1446c05d86c": "Kod",
+  "6019071b9ab8027c": "hängde",
+  "06657e689fbb7e9a": "stoppad",
+  "489f38831c549764": "Klicka på en rad för att läsa dess logg. Historik och loggar sparas av byggtjänsten på den datorn.",
+  "d13cb3a4ad055923": "Byggen",
+  "622a159ad0eabdcb": "Kör",
+  "6848686ec40ee487": "Pausa",
+  "f6b080d0da408c38": "Töm",
   "7a0e38a775cd4e6d": "Max minne",
   "1889dba20d4bd661": "Kontrollerar",
   "c40a1eb48fd35be8": "Kontrolltid inte tillgänglig",
@@ -17912,6 +18097,20 @@
   "6d08f0285e2bbf34": "Lägg till mapp",
   "b7820a37d8ff1918": "Repon i den här mappen ingår i projektet så snart de finns där. Lägg till en mapp för att ta med ett från en annan plats.",
   "111a44209dc6e701": "Ta bort",
+  "64579675536418bf": "Dölj logg",
+  "3a7a505e7bb890be": "Visa logg",
+  "4c5fcc114ca8561a": [
+    "#",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i kön"
+  ],
+  "abe5f91b9f590697": "Begärd av",
+  "8a5502f2b180c8ec": "Projekt · kommando",
+  "428533d96bb2b71d": "Väntade",
+  "3dac24bae2095401": "Tog",
   "daafb41c2b3c066f": "I arbetsytefilen",
   "2c5c798252f91fdc": "Lägg till",
   "7e4d1ce9725c2327": "Spåra ett repo eller en mapp var som helst på projektets dator.",
@@ -17998,6 +18197,30 @@
     " förbereder worktree-trådar med egna kommandon. De körs på den här miljöns dator med dina behörigheter, och bara så som de godkänts här: ett kommando vars text ändras behöver godkännas igen."
   ],
   "8e73b883d41d4102": "Av",
+  "65b8f11bd3738112": "Byggtjänsten är inte installerad på den här datorn.",
+  "096a2423eab8b8ae": [
+    "Installera och starta Linux-byggkötjänsten på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att samordna cargo- och dotnet-byggen här."
+  ],
+  "e58770213351c9f1": "Byggtjänsten körs inte.",
+  "e21cd3596f34b3a8": [
+    "Starta byggtjänsten på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att se pågående köaktivitet, minnesanvändning och bygghistorik."
+  ],
+  "5d3a9db42ba88e3b": "Bygger",
+  "69ae61d8914bfde2": "Inga byggen körs just nu.",
+  "ee2e4562ff3c6874": "Väntar",
+  "3d41cc1139ee6de7": "Klara",
+  "64b7aed0c75f4044": "Inga avslutade byggen registrerade än.",
+  "398ca381eca74666": "Anslut en miljö för att se byggen.",
   "f6a91589456cca50": "Godkänt",
   "c92657bb7f2293ff": "Behöver godkännande",
   "f1e5c1be1ac92361": "Godkänn",
@@ -21375,6 +21598,12 @@
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
   "18600b36873c0a35": "T3 Code start",
+  "a0bc6f6aea316c39": ["Byggen · ", ["running"], " bygger, ", ["waiting"], " väntar"],
+  "5a6ad1a44195b2ac": ["Byggen · ", ["running"], " bygger"],
+  "04826f88ee6d41d3": ["Byggen · ", ["waiting"], " väntar"],
+  "8671ae1862b6184a": "Byggen · pausad",
+  "eb4b668362b7411d": "Byggen · tömmer",
+  "2f3c43ef89a48b9b": "Byggen · av",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22690,6 +22919,20 @@
     }
   ],
   "3d9761e81798fcd8": "Återuppta",
+  "1c55e4889760406f": [
+    "väntat ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "682d47a65a56b995": [
+    "behöver ~",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8cebd63fc4c967d5": "Bara det misslyckade steget körs igen; det som blev klart före det behålls.",
   "bc1e0a2a0f1e9552": "Behöver dig",
   "baafd874834e2074": "Gå till beslutet",
@@ -22761,7 +23004,14 @@
   "55e03b0bb0635bec": "Buggar",
   "87887ca0721a55ff": "Typ",
   "d912dcb32fa08ba6": [
-    ["count", "plural", { "one": [["count"], " typ"], "other": [["count"], " typer"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " typ"],
+        "other": [["count"], " typer"]
+      }
+    ]
   ],
   "be2cf7354c77a8dd": "sorterat fallande",
   "5263a898435f5cc2": "sorterat stigande",
@@ -23622,8 +23872,21 @@
   "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
   "6bfbb7478e35f0f6": "ordlistan",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
   "c626556267b04869": "Dikteringen skickades inte. Spara nycklarna säkert eller ta bort dem från det ursprungliga utkastet och skicka igen.",

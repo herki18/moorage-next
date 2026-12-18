@@ -331,6 +331,7 @@
   "b6bcd5a674924f68": "Pull Requests",
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Nutzung",
+  "2baae2bbdbb987bc": "Builds",
   "a4656c0da1840e7b": [
     ["names"],
     " erfordert ",
@@ -3187,6 +3188,13 @@
     ]
   ],
   "5906e2d9c2a37c35": ["„", ["name"], "“ überschreitet das Anhanglimit von ", ["size"], "."],
+  "8df7f6547ad4f56d": "Der Build-Dienst ist auf diesem Computer nicht installiert.",
+  "d7c17264b2b2bcab": "Der Build-Dienst läuft auf diesem Computer nicht.",
+  "416af5347ebecdc4": "Sie dürfen Builds auf diesem Computer nicht steuern.",
+  "65a3c83d6c186d7a": "Der Build-Dienst wird heruntergefahren.",
+  "d24f2631ba2c5d19": "Dieser Computer ist nicht erreichbar. Verbinden Sie sich erneut und versuchen Sie es noch einmal.",
+  "eaf441071118ae30": "Der Build konnte nicht gestoppt werden. Versuchen Sie es erneut.",
+  "a3b1d5f71f0875e4": "Der Warteschlangenmodus konnte nicht aktualisiert werden. Versuchen Sie es erneut.",
   "7a852a806bf97a90": "Diese Umgebung war mit diesem Konto über T3 Connect nicht erreichbar.",
   "2cab5cc58b8bf952": "Die Versionen der Geräte-Tools wurden nicht geprüft.",
   "faf9a54c3da0cfa0": "Geräte-Hub",
@@ -6798,6 +6806,7 @@
   "c239ef746faef305": "T3 Code in einer anderen App verwenden (MCP)",
   "c4a57796810f295b": "Workflows öffnen",
   "cb786d50180baabf": "Nutzung öffnen",
+  "5d52db801b0128f3": "Builds öffnen",
   "43bf8f748f083289": "Nächsten Arbeitsbereich fokussieren",
   "b67bb846c01caafa": "Vorherigen Arbeitsbereich fokussieren",
   "534ca1f3a56c84db": "Einstellungen öffnen",
@@ -9485,6 +9494,45 @@
   "984c25ffcae69300": "Backend hinzufügen",
   "08570ee0982df89d": "Wird gekoppelt...",
   "3bbae7c96b6cbfc3": "App öffnen",
+  "73ac7f0ad40a3766": "Build-Protokoll",
+  "f27540f89fdecc24": "Keine Ausgabe aufgezeichnet.",
+  "752acbb7da59340a": "Warte auf Ausgabe…",
+  "467d28772f532a34": "Build-Protokoll konnte nicht geladen werden.",
+  "9ed792fb64e9cf0b": "Protokoll wird geladen…",
+  "3e9ced8e724eccf2": "Zeigt die letzten 2 MB",
+  "ba400c7c3881af91": "ein Thread",
+  "90f585b28fb9cfb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Build übrig"],
+        "other": [["count"], " Builds übrig"]
+      }
+    ]
+  ],
+  "85aa58a34a8fcc59": "Optionaler einzeiliger Grund für wartende Builds…",
+  "9f7dc29f42e8e986": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Befehl verfolgt diesen Build"],
+        "other": [["count"], " Befehle verfolgen diesen Build"]
+      }
+    ]
+  ],
+  "90ccec40604a0e75": "Bestanden",
+  "b8848d2d42e97cfd": "Hängengeblieben",
+  "69f2546d80ad87a7": "Builds-Brotkrumennavigation",
+  "bc6d7c6f8a892c2c": "Computer",
+  "30f663b4cfd45082": "Warteschlangenmodus",
+  "c3fdf2b1f8d89e5e": "Build konnte nicht gestoppt werden",
+  "c8b11a034b3e39f6": "Warteschlangenmodus konnte nicht aktualisiert werden",
+  "c75422a6ba8f8cf2": "Builds",
+  "91c45b992a5471c8": "Du · Terminal",
+  "e2f5a3551c85ac34": "Du",
+  "4a9d1ef90a1471fa": "Terminal",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " Min. ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " Std. ", ["minutes"], " Min."],
@@ -13785,7 +13833,17 @@
   "ec4bf0bce12d6b9c": "Wird verknüpft...",
   "3e42814d5a07cf27": "Verknüpfen",
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " möchte mergen in ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " möchte mergen in ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0132728080519974": [
     [
@@ -15363,7 +15421,14 @@
   "90084d8fffa782d8": "Von dir verknüpft",
   "d7ed527e069220cf": "Aus diesem Thread erstellt",
   "8f6d43742110dd63": "Vom Agenten verknüpft",
-  "a3d03da7c8b9912e": ["verknüpft", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "verknüpft",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Im Stack gefunden",
   "edd5611a96a67013": "Verworfen",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
@@ -15392,10 +15457,24 @@
   "5f029a6440de2840": "Verknüpfte Elemente nicht verfügbar",
   "f4c3f09d10b451b3": "Die Umgebung des Threads ist nicht verfügbar.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " verknüpft"], "other": [["count"], " verknüpft"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verknüpft"],
+        "other": [["count"], " verknüpft"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " offen"], "other": [["count"], " offen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " offen"],
+        "other": [["count"], " offen"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Beobachtet: Der Agent wird geweckt, wenn Checks fertig sind, jemand kommentiert oder der Branch Konflikte hat",
   "15a560968264b0ed": "Öffnen",
@@ -16095,7 +16174,16 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sekunde",
+        "other": "Sekunden"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
@@ -16986,6 +17074,87 @@
   "1ee723c0197d6afc": "Span-Namen werden geladen...",
   "ee028b4f46a2c336": "CPU",
   "09cc0b4b5cb9b64b": "Arbeitsspeicher",
+  "189e5718d1263435": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " frei für Builds"
+  ],
+  "8d655c363d54ecd0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " von ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " belegt · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " frei für Builds"
+  ],
+  "ce6f54e832b4e1fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " von ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " belegt"
+  ],
+  "b63de5f04fb7f308": [
+    "Builds ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9331ddc26524a31b": [
+    "Alles andere ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d6220cc01d6f45c1": [
+    "Freigehalten ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f5d9457411661860": "Pausiert. Laufende Builds werden beendet; nichts Neues startet.",
+  "571ed3ede702a791": [
+    "Läuft leer. ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " laufen, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " warten), danach pausiert die Warteschlange."
+  ],
+  "74ff6e412d4dc1a9": "Aus. Builds starten sofort, ohne Warteschlange.",
+  "f5000975f03c3c89": "Nichts wartet und nichts wird begrenzt. Wieder einschalten, um Builds einzureihen.",
+  "b24efa1abab7095d": "Ab jetzt angeforderte Builds warten. Der Anfordernde sieht dies einmalig:",
+  "131607bb72516423": "Jetzt angeforderte Builds warten. Der Anfordernde sieht dies einmalig:",
+  "502df93a7b0d118b": "Dieser Modus konnte nicht gespeichert werden und wird bei einem Neustart des Build-Dienstes zurückgesetzt.",
   "eb630eef24d5c30a": "PID",
   "6d1395f41c06e0c9": "Typ",
   "a2d779b25fa4a143": "Beenden",
@@ -16994,6 +17163,14 @@
   "4842a70a611cde2a": "Aktuell",
   "7e09fc7d5ec8c2b1": "Durchschnitt",
   "f43cf926f684788a": "Spitze",
+  "0038c1446c05d86c": "Exit",
+  "6019071b9ab8027c": "hängt",
+  "06657e689fbb7e9a": "gestoppt",
+  "489f38831c549764": "Klicke auf eine Zeile, um das Protokoll zu lesen. Verlauf und Protokolle werden vom Build-Dienst auf diesem Computer gespeichert.",
+  "d13cb3a4ad055923": "Builds",
+  "622a159ad0eabdcb": "Läuft",
+  "6848686ec40ee487": "Pause",
+  "f6b080d0da408c38": "Leerlaufen",
   "7a0e38a775cd4e6d": "Max. Speicher",
   "1889dba20d4bd661": "Wird geprüft",
   "c40a1eb48fd35be8": "Prüfzeit nicht verfügbar",
@@ -18104,6 +18281,19 @@
   "6d08f0285e2bbf34": "Ordner hinzufügen",
   "b7820a37d8ff1918": "Repositorys in diesem Ordner gehören zum Projekt, sobald sie dort liegen. Füge einen Ordner hinzu, um eines von woanders einzubinden.",
   "111a44209dc6e701": "Entfernen",
+  "64579675536418bf": "Protokoll ausblenden",
+  "3a7a505e7bb890be": "Protokoll anzeigen",
+  "4c5fcc114ca8561a": [
+    "Platz #",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "abe5f91b9f590697": "Angefordert von",
+  "8a5502f2b180c8ec": "Projekt · Befehl",
+  "428533d96bb2b71d": "Gewartet",
+  "3dac24bae2095401": "Dauer",
   "daafb41c2b3c066f": "In Arbeitsbereichsdatei",
   "2c5c798252f91fdc": "Hinzufügen",
   "7e4d1ce9725c2327": "Verfolge ein Repository oder einen Ordner an beliebiger Stelle auf dem Rechner dieses Projekts.",
@@ -18190,6 +18380,30 @@
     " dieses Projekts richtet Worktree-Threads mit eigenen Befehlen ein. Sie laufen auf dem Rechner dieser Umgebung mit deinen Berechtigungen und nur so, wie sie hier genehmigt wurden: Ändert sich der Text eines Befehls, muss er erneut genehmigt werden."
   ],
   "8e73b883d41d4102": "Aus",
+  "65b8f11bd3738112": "Der Build-Dienst ist auf diesem Computer nicht installiert.",
+  "096a2423eab8b8ae": [
+    "Installiere und starte den Linux-Build-Warteschlangendienst auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", um cargo- und dotnet-Builds hier zu koordinieren."
+  ],
+  "e58770213351c9f1": "Der Build-Dienst läuft nicht.",
+  "e21cd3596f34b3a8": [
+    "Starte den Build-Dienst auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", um Live-Warteschlangenaktivität, Speichernutzung und Build-Verlauf zu sehen."
+  ],
+  "5d3a9db42ba88e3b": "Wird gebaut",
+  "69ae61d8914bfde2": "Derzeit laufen keine Builds.",
+  "ee2e4562ff3c6874": "Wartend",
+  "3d41cc1139ee6de7": "Abgeschlossen",
+  "64b7aed0c75f4044": "Noch keine abgeschlossenen Builds aufgezeichnet.",
+  "398ca381eca74666": "Verbinde eine Umgebung, um Builds zu sehen.",
   "f6a91589456cca50": "Genehmigt",
   "c92657bb7f2293ff": "Genehmigung nötig",
   "f1e5c1be1ac92361": "Genehmigen",
@@ -21575,6 +21789,12 @@
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
   "18600b36873c0a35": "T3-Code-Startseite",
+  "a0bc6f6aea316c39": ["Builds · ", ["running"], " laufen, ", ["waiting"], " warten"],
+  "5a6ad1a44195b2ac": ["Builds · ", ["running"], " laufen"],
+  "04826f88ee6d41d3": ["Builds · ", ["waiting"], " warten"],
+  "8671ae1862b6184a": "Builds · pausiert",
+  "eb4b668362b7411d": "Builds · läuft leer",
+  "2f3c43ef89a48b9b": "Builds · aus",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22925,6 +23145,20 @@
     }
   ],
   "3d9761e81798fcd8": "Fortsetzen",
+  "1c55e4889760406f": [
+    "wartet ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "682d47a65a56b995": [
+    "benötigt ~",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8cebd63fc4c967d5": "Nur der fehlgeschlagene Schritt läuft erneut; zuvor Abgeschlossenes bleibt erhalten.",
   "bc1e0a2a0f1e9552": "Braucht dich",
   "baafd874834e2074": "Zur Entscheidung",
@@ -22996,7 +23230,14 @@
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Art",
   "d912dcb32fa08ba6": [
-    ["count", "plural", { "one": [["count"], " Art"], "other": [["count"], " Arten"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Art"],
+        "other": [["count"], " Arten"]
+      }
+    ]
   ],
   "be2cf7354c77a8dd": "absteigend sortiert",
   "5263a898435f5cc2": "aufsteigend sortiert",
@@ -23860,8 +24101,21 @@
   "a0a40e4f3b7652dd": [["label"], ": Einträge"],
   "6bfbb7478e35f0f6": "Wörterbuch",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" über ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " über ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
   "c626556267b04869": "Das Diktat wurde nicht gesendet. Sichere oder entferne die Schlüssel im ursprünglichen Entwurf und sende ihn erneut.",

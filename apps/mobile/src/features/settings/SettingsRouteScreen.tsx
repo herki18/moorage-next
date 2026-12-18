@@ -2,6 +2,7 @@ import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order
 import {
   NAVIGATION_TAB_ICONS,
   WORKSPACE_TAB_LABELS,
+  useBuildsTabStatus,
   useNavigationTabOrder,
   useHiddenNavigationTabs,
 } from "../layout/workspace/navigation-tabs";
@@ -12,6 +13,7 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "@clerk/expo";
@@ -303,14 +305,39 @@ function useOverflowRows(): SettingsListRow[] {
   const m = useMessages();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
+  const buildsStatus = useBuildsTabStatus();
   const { layout } = useAdaptiveWorkspaceLayout();
   const tabs =
     Platform.OS === "android" && layout.usesSplitView ? [] : overflowNavigationTabs(order, hidden);
   const selectTab = useSelectWorkspaceTab();
-  return tabs.map((tab) => ({
-    id: tab,
-    icon: NAVIGATION_TAB_ICONS[tab],
-    label: m(WORKSPACE_TAB_LABELS[tab]),
-    onPress: () => selectTab(tab),
-  }));
+  return tabs.map((tab) =>
+    tab === "builds" && buildsStatus.showMark
+      ? {
+          id: tab,
+          leading: (
+            <View className="size-6 items-center justify-center">
+              <SymbolView
+                name="hammer"
+                size={Platform.OS === "android" ? 24 : 22}
+                tintColorClassName="accent-icon"
+                type="monochrome"
+                weight="regular"
+              />
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-warning"
+              />
+            </View>
+          ),
+          label: m(WORKSPACE_TAB_LABELS[tab]),
+          onPress: () => selectTab(tab),
+        }
+      : {
+          id: tab,
+          icon: NAVIGATION_TAB_ICONS[tab],
+          label: m(WORKSPACE_TAB_LABELS[tab]),
+          onPress: () => selectTab(tab),
+        },
+  );
 }

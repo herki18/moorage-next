@@ -14,6 +14,7 @@ import {
   toggleNavigationTabVisibility,
   type NavigationTab,
 } from "../../navigation/navigationTabs.ts";
+import { buildsTabStatusAtom } from "../../state/builds.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
@@ -26,6 +27,7 @@ export const NAVIGATION_TAB_ICONS: Readonly<Record<NavigationTab, string>> = {
   threads: "text.bubble",
   pullRequests: "arrow.triangle.branch",
   usage: "chart.bar.xaxis",
+  builds: "hammer",
   issues: "smallcircle.filled.circle",
 };
 
@@ -61,12 +63,11 @@ export function NavigationTabsScreen() {
   const m = useMessages();
   const theme = useTheme();
   const preferences = useAtomValue(preferencesAtom);
+  const buildsInstalled = useAtomValue(buildsTabStatusAtom, (status) => status.anyInstalled);
   const order = resolveNavigationTabOrder(preferences.navigationTabOrder);
   const hidden = resolveHiddenNavigationTabs(preferences.hiddenNavigationTabs);
-  const enabled = enabledNavigationTabs(
-    preferences.navigationTabOrder,
-    preferences.hiddenNavigationTabs,
-  );
+  const effectiveHidden = buildsInstalled ? hidden : [...hidden, "builds" as const];
+  const enabled = enabledNavigationTabs(preferences.navigationTabOrder, effectiveHidden);
   const capacity = DEFAULT_NAVIGATION_TAB_CAPACITY;
   const isDefault =
     hidden.length === 0 && order.every((tab, index) => tab === NAVIGATION_TAB_ORDER[index]);
@@ -86,9 +87,11 @@ export function NavigationTabsScreen() {
           const enabledIndex = enabled.indexOf(tab);
           const status = isHidden
             ? m(msg({ context: "navigation tab visibility status" })`Hidden`)
-            : enabledIndex >= 0 && enabledIndex < capacity
-              ? m(msg`Tab ${{ position: enabledIndex + 1 }}`)
-              : m(msg("In Settings"));
+            : tab === "builds" && !buildsInstalled
+              ? m(msg("Not installed"))
+              : enabledIndex >= 0 && enabledIndex < capacity
+                ? m(msg`Tab ${{ position: enabledIndex + 1 }}`)
+                : m(msg("In Settings"));
           return (
             <View
               key={tab}

@@ -116,6 +116,7 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   environments: "desktopcomputer",
   scheduledTasks: "clock",
   usage: "chart.bar.xaxis",
+  builds: "hammer",
   archive: "archivebox",
   triage: "stethoscope",
   agents: "person.2",
@@ -461,6 +462,13 @@ function OpenCommandPaletteContent() {
         title: m(msg({ context: "command, opens usage settings" })`Usage`),
         searchTerms: ["limits", "accounts", "quota"],
         run: () => openAppLink({ kind: "usage" }),
+      },
+      {
+        key: "builds",
+        kind: "action",
+        title: m(msg({ context: "command, opens builds queue" })`Builds`),
+        searchTerms: ["build", "queue", "cargo", "dotnet"],
+        run: () => openAppLink({ kind: "builds" }),
       },
       {
         key: "archive",

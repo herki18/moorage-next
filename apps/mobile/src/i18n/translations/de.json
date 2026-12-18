@@ -10,6 +10,7 @@
   "fa6d4078ba835d1f": "Issues",
   "3230b4dad06dff84": "Nutzung",
   "1d27750e85c2b8dc": "Konto",
+  "04505f2576670677": "Builds",
   "a959d634705a5dc5": "Neuer Chat",
   "744985ab3a0d1e4e": "Abbrechen",
   "e65bbe9fcd576a10": "OK",
@@ -950,6 +951,7 @@
   "03bc8a7318d5c286": "Umgebungen verwalten",
   "c1d65ff684515b18": "Geplante Aufgaben",
   "6c6f3fe0e66aed59": "Nutzung",
+  "e47c963efa01b576": "Builds",
   "3ef2f40a87c9dfca": "Archivierte Threads",
   "2ea232f9a98b7594": "Inspektor ein-/ausblenden",
   "674a06a6b0479a5a": "Seitenleiste ein-/ausblenden",
@@ -2283,6 +2285,8 @@
   "e15dec65e9af7991": "Keine archivierten Threads",
   "51be347f869ce7c8": "Versuch eine andere Suche oder Umgebung.",
   "4763a31cc2958f08": "Threads, die du archivierst, erscheinen hier.",
+  "8e87a705b94895b2": "Läuft",
+  "5b5d473cbbc3fa54": "Leerlaufen",
   "14e2cedff2cdec36": ["Das ", ["provider"], "-Konto konnte nicht gespeichert werden."],
   "2b2a670d42a82cb0": "Ausgeschaltet",
   "2c5ad3233c3687d6": "Angemeldet",
@@ -2295,6 +2299,50 @@
     ". Der Konfigurationsordner und seine Anmeldung bleiben auf dem Server."
   ],
   "795f6b613f378165": "Entfernen",
+  "7519228d5d26a53f": [["memory"], " frei für Builds"],
+  "e37184266ea31872": [["used"], " von ", ["total"], " belegt · ", ["free"], " frei für Builds"],
+  "93ba7d21e65ee9fc": [["used"], " von ", ["total"], " belegt"],
+  "529393bf135def1d": [
+    "Builds ",
+    ["builds"],
+    " · Alles andere ",
+    ["other"],
+    " · Freigehalten ",
+    ["kept"]
+  ],
+  "c3fdf2b1f8d89e5e": "Build konnte nicht gestoppt werden",
+  "c8b11a034b3e39f6": "Warteschlangenmodus konnte nicht aktualisiert werden",
+  "4c847be8c5024f2e": "Build-Warteschlange wird geladen…",
+  "8df7f6547ad4f56d": "Der Build-Dienst ist auf diesem Computer nicht installiert.",
+  "2d4255a68e674130": [
+    "Installiere und starte den Linux-Build-Warteschlangendienst auf ",
+    ["computer"],
+    ", um cargo- und dotnet-Builds hier zu koordinieren."
+  ],
+  "07a3dccf70cbef22": "Der Build-Dienst läuft nicht.",
+  "abd882c46d58c2e3": [
+    "Starte den Build-Dienst auf ",
+    ["computer"],
+    ", um Live-Warteschlangenaktivität, Speichernutzung und Build-Verlauf zu sehen."
+  ],
+  "89648f6a5fddb805": "Pausiert. Laufende Builds werden beendet; nichts Neues startet.",
+  "c9670898189de6e3": [
+    "Läuft leer. ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Build übrig"],
+        "other": [["count"], " Builds übrig"]
+      }
+    ],
+    ", danach pausiert die Warteschlange."
+  ],
+  "4f9934de19df5e14": "Aus. Builds starten sofort, ohne Warteschlange.",
+  "9db4530ec93e9734": "Dieser Modus konnte nicht gespeichert werden und wird bei einem Neustart des Build-Dienstes zurückgesetzt.",
+  "ed37257d804de2af": "Optionaler einzeiliger Grund…",
+  "a17ed7b10d7fe1d1": "Grund speichern",
+  "e0ba31a8b02bd1a8": "Einschalten",
   "9b65a664cac0ff3b": "Standard-Konfigurationsordner",
   "01b8416f538d6481": ["Optionen für ", ["account"]],
   "be53fcb88a74fd09": "Bearbeiten",
@@ -2420,6 +2468,19 @@
   "27c4ea0622dd8d08": "Noch keine Umgebungen verbunden.",
   "20fb17df3ae85930": "Tippe auf +, um eine hinzuzufügen.",
   "30744965b7824336": "Aus",
+  "bb83136fb818db9f": "Build-Protokoll konnte nicht geladen werden.",
+  "4529793a517e7386": "Protokoll wird geladen…",
+  "4cad27b9ef3c9048": "Zeigt die letzten 2 MB",
+  "cca151a9d6436b5a": "Nach unten springen",
+  "f27540f89fdecc24": "Keine Ausgabe aufgezeichnet.",
+  "752acbb7da59340a": "Warte auf Ausgabe…",
+  "21cc87c38c0d9d77": "Du · Terminal",
+  "ba400c7c3881af91": "ein Thread",
+  "1b8333be8db783df": ["wartet ", ["duration"]],
+  "9a7d6d6aac9a62c4": ["benötigt ~", ["memory"]],
+  "b8045540e512f73a": ["Spitze ", ["memory"]],
+  "90ccec40604a0e75": "Bestanden",
+  "b8848d2d42e97cfd": "Hängengeblieben",
   "a0027242afc82925": "Agenten senden kein Feedback an das T3-Team.",
   "67b629d0f2dcabdb": "Wenn ich darum bitte",
   "0c642bfe7530bfda": "Wenn du darum bittest, siehst du einen kurzen Bericht und sendest ihn, wenn du zustimmst.",
@@ -2650,6 +2711,13 @@
   "b1da843da12c2933": ["Letzte Ausführung fehlgeschlagen: ", ["error"]],
   "8e922e5211799412": ["Aktionen für ", ["title"]],
   "201d23b39a70d0df": "Fortsetzen",
+  "9a7160012020a576": "Speicher",
+  "0c2a2fd94a8f6200": ["Wird gebaut (", ["count"], ")"],
+  "938c3b1149cb2e0f": "Derzeit laufen keine Builds.",
+  "c40e563d59e402b4": ["Wartend (", ["count"], ")"],
+  "f17fdb5ce7631f0c": ["Abgeschlossen (", ["count"], ")"],
+  "68fbeccca6e04077": "Noch keine abgeschlossenen Builds aufgezeichnet.",
+  "43b107177a6d543a": "Verbinde eine Umgebung, um Builds zu sehen.",
   "ee3624f690dee81b": "Jetzt ausführen",
   "fd18f42dccbb6610": "Aufgabe löschen?",
   "323911d52a848a99": "Neue geplante Aufgabe",
@@ -2979,6 +3047,7 @@
   "99bb2928628f0d6e": "branch-präfix",
   "e1bf0806ee9ffbe2": "submodule",
   "8256c42ae74786f2": "vom remote starten",
+  "2baae2bbdbb987bc": "Builds",
   "d4f8c09b90b099fd": "updates",
   "d35062d3bf8aee3b": "anbieter-updates",
   "231fe0fdc5cf87a1": "neustart",
@@ -3012,6 +3081,7 @@
   "5dcbe777fa8e5518": "Cloud-Anbieter",
   "0fbd3d602ac34d33": "Anbieter",
   "24c9086f53cbbcf3": "Issue-Tracker",
+  "aa220de251e68e03": "Builds",
   "7fb67bd2033ffe8f": "Geplante Aufgabe",
   "91f39260b17d267c": "Lizenzhinweis",
   "49cdf81a7cacba8c": "Rechtliches",
@@ -7678,6 +7748,12 @@
     ]
   ],
   "5906e2d9c2a37c35": ["„", ["name"], "“ überschreitet das Anhanglimit von ", ["size"], "."],
+  "d7c17264b2b2bcab": "Der Build-Dienst läuft auf diesem Computer nicht.",
+  "416af5347ebecdc4": "Sie dürfen Builds auf diesem Computer nicht steuern.",
+  "65a3c83d6c186d7a": "Der Build-Dienst wird heruntergefahren.",
+  "d24f2631ba2c5d19": "Dieser Computer ist nicht erreichbar. Verbinden Sie sich erneut und versuchen Sie es noch einmal.",
+  "eaf441071118ae30": "Der Build konnte nicht gestoppt werden. Versuchen Sie es erneut.",
+  "a3b1d5f71f0875e4": "Der Warteschlangenmodus konnte nicht aktualisiert werden. Versuchen Sie es erneut.",
   "7a852a806bf97a90": "Diese Umgebung war mit diesem Konto über T3 Connect nicht erreichbar.",
   "2cab5cc58b8bf952": "Die Versionen der Geräte-Tools wurden nicht geprüft.",
   "faf9a54c3da0cfa0": "Geräte-Hub",
@@ -8084,6 +8160,12 @@
   "775c4a4f12684201": "Braucht deine Eingabe",
   "7648cd8201317d85": "Fehlgeschlagen",
   "cfc3f175863ddf0f": "Gestoppt",
+  "c6f40dc8fb84f5f5": ["Exit ", ["code"]],
+  "e49527d08ba278e9": ["Platz #", ["position"], " · ", ["reason"]],
+  "03d378b7da9764ff": ["Platz #", ["position"]],
+  "30a645d2d7e5da0c": "Protokoll ausblenden",
+  "ce9050b171499978": "Protokoll anzeigen",
+  "d7d74ac6a9f96f6a": "Stoppen",
   "914c456caa0095e0": [["provider"], "-Plugins werden geladen"],
   "51922e4821d3a5fd": [["provider"], "-MCP-Server werden gestartet"],
   "c357fbf49a743a2a": [["provider"], "-Hooks werden geladen"],
@@ -11300,6 +11382,121 @@
       "t": "s"
     }
   },
+  "90f585b28fb9cfb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Build übrig"],
+        "other": [["count"], " Builds übrig"]
+      }
+    ]
+  ],
+  "bc6d7c6f8a892c2c": "Computer",
+  "467d28772f532a34": "Build-Protokoll konnte nicht geladen werden.",
+  "9ed792fb64e9cf0b": "Protokoll wird geladen…",
+  "3e9ced8e724eccf2": "Zeigt die letzten 2 MB",
+  "91c45b992a5471c8": "Du · Terminal",
+  "189e5718d1263435": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " frei für Builds"
+  ],
+  "8d655c363d54ecd0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " von ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " belegt · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " frei für Builds"
+  ],
+  "ce6f54e832b4e1fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " von ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " belegt"
+  ],
+  "b63de5f04fb7f308": [
+    "Builds ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9331ddc26524a31b": [
+    "Alles andere ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d6220cc01d6f45c1": [
+    "Freigehalten ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f5d9457411661860": "Pausiert. Laufende Builds werden beendet; nichts Neues startet.",
+  "571ed3ede702a791": [
+    "Läuft leer. ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " laufen, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " warten), danach pausiert die Warteschlange."
+  ],
+  "74ff6e412d4dc1a9": "Aus. Builds starten sofort, ohne Warteschlange.",
+  "502df93a7b0d118b": "Dieser Modus konnte nicht gespeichert werden und wird bei einem Neustart des Build-Dienstes zurückgesetzt.",
+  "2f6781b6be9de4c1": "Build-Warteschlange wird geladen…",
+  "65b8f11bd3738112": "Der Build-Dienst ist auf diesem Computer nicht installiert.",
+  "470873e4ba1480b0": [
+    "Installiere und starte den Linux-Build-Warteschlangendienst auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", um cargo- und dotnet-Builds hier zu koordinieren."
+  ],
+  "e58770213351c9f1": "Der Build-Dienst läuft nicht.",
+  "e21cd3596f34b3a8": [
+    "Starte den Build-Dienst auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", um Live-Warteschlangenaktivität, Speichernutzung und Build-Verlauf zu sehen."
+  ],
+  "69ae61d8914bfde2": "Derzeit laufen keine Builds.",
+  "64b7aed0c75f4044": "Noch keine abgeschlossenen Builds aufgezeichnet.",
+  "398ca381eca74666": "Verbinde eine Umgebung, um Builds zu sehen.",
   "bb42e5259b4a0da4": "Hilft dem T3 Code-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über T3 Code > Diagnose ändern.",
   "303f9e0e53a6ce33": ["Aktionen für ", ["environment"]],
   "380ac33a4ff9f22e": "Umgebungen werden geladen",
@@ -12467,7 +12664,7 @@
   "843add799b088347": "schriftgröße",
   "96cc94129a2d07b1": "code",
   "6478d64cbee44450": "diffs",
-  "81ac12f0b3713148": "terminal",
+  "81ac12f0b3713148": "Terminal",
   "88798c2afff03782": "mathe",
   "0d2a58ed73700173": "tool-aufrufe im chat",
   "7331944dae58b32c": "tool-aufrufe ausblenden",
