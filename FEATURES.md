@@ -60,6 +60,22 @@ and desktop app.
 - A Work Item or artifact named in a thread shows as a chip, and one click opens it on the right.
   (moorage#7042, [#21](https://github.com/herki18/moorage-next/pull/21))
 
+## Skills
+
+- Reusable agent skill bundles (instructions, reference files, and executable scripts) are stored
+  with full revision history on Moorage Next's server and inherited from Shared through Products to
+  Projects with optional revision pinning and Project overrides. (Feature 10240, Story 10241)
+- Coding threads load their Project's active skills natively (Claude local plugins, Pi per-thread
+  flags, and git-hidden read-only worktree staging for Codex, Antigravity, Cursor, OpenCode, and
+  fx) with a compact fallback index and effective-skills shadowing warnings. (Story 10242, Story 10245)
+- Agents list and read managed skills (including bundled files) and propose targeted edits or new
+  skills that wait for human diff approval before publishing. (Story 10243)
+- A focused full-page Skills workspace edits every bundle file in a monospace source editor with a
+  Rendered toggle, durable local drafts with conflict diffing, Scope & Pins controls, revision diffs
+  with Restore, inline AI proposal review, folder/zip import & export, and Try in new thread; the
+  phone app reads skills, changes bindings, restores revisions, reviews proposals, and starts agent
+  edit threads. (Story 10244, Story 10245)
+
 ## Artifacts
 
 - Each server's Artifacts page keeps the pages, pictures, recordings, websites, files and notes made

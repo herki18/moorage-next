@@ -19,6 +19,7 @@ import ProjectScriptsControl, { type ProjectScriptActionResult } from "../Projec
 import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadArtifactsBlock } from "../../moorage/artifacts/thread/ThreadArtifactsBlock";
+import { EffectiveSkillsSection } from "../../moorage/skills/EffectiveSkillsSection";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
@@ -358,6 +359,17 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           <>
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
+
+              {density !== "essential" ? (
+                <div className="border-border/65 empty:hidden group-has-[[data-thread-details-block]:not(:empty)]/details-items:border-t">
+                  <EffectiveSkillsSection
+                    variant="thread-details"
+                    environmentId={props.environmentId}
+                    projectId={props.projectId}
+                    threadId={props.isServerThread ? props.threadId : undefined}
+                  />
+                </div>
+              ) : null}
 
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}
               <div className="p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden">

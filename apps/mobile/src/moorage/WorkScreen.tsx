@@ -8,6 +8,7 @@ import {
   type ProjectEntry,
   type WorkRow,
 } from "@t3tools/client-runtime/moorage-sample-work";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Keyboard, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,6 +17,7 @@ import { AppBar } from "../components/ui/AppBar";
 import { Chip } from "../components/ui/Chip";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ScreenContent } from "../components/ui/ScreenContent";
+import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { useContentTopInset } from "../components/ui/useBarInset";
 import { WorkspaceConnectionTitle } from "../features/home/WorkspaceConnectionTitle";
 import { useSelectWorkspaceDetail } from "../features/layout/workspace/useSelectWorkspaceDetail";
@@ -27,9 +29,11 @@ import { openSettings } from "../features/settings/settings-navigation";
 import { useHardwareBack } from "../lib/backHandler";
 import { NativeScrollView } from "../native/NativeScrollViewMarker";
 import { useProducts } from "./products";
+import { SkillsScreen } from "./SkillsScreen";
+import { useSkillsHome, useSkillsList } from "./skillsServer";
 import { MilestoneRowView, WorkRowView } from "./WorkRows";
 import { WorkTitle } from "./WorkTitle";
-import { useWorkScope, workInScope } from "./work";
+import { useWorkScope, useWorkSection, workInScope } from "./work";
 
 /** Merged, On dev and Released wait for the person's check before they are Done. */
 const TO_CHECK: ReadonlyArray<WorkRow["state"]> = ["landed", "on_dev", "released"];
@@ -71,6 +75,7 @@ type Entry =
  * Project in the title, then Items or Milestones, then the state.
  */
 export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) {
+  const gt = useGT();
   const navigation = useNavigation();
   const workspace = useWorkspaceTabControls()!;
   const tab = useWorkspaceTabsSelector((state) => state.tabs.work)!;
@@ -78,6 +83,10 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
   const contentTopInset = useContentTopInset();
   const selectDetail = useSelectWorkspaceDetail();
   const [scope, setScope] = useWorkScope();
+  const [section, setSection] = useWorkSection();
+  const { keepsSkills } = useSkillsHome();
+  const { pendingProposals } = useSkillsList();
+  const showingSkills = keepsSkills && section === "skills";
   const openItem = useNavigationState(openItemKey);
   const [state, setState] = useState<(typeof STATES)[number]["key"]>("all");
   const { products, loading } = useProducts();
@@ -109,7 +118,30 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
           )
           .map((entry) => ({ key: `${entry.project.slug}:${entry.row.number}`, ...entry }));
 
-  const list = (
+  const sectionSwitcher = keepsSkills ? (
+    <View style={{ paddingHorizontal: sidebar ? 20 : 12, paddingTop: 12, paddingBottom: 4 }}>
+      <SegmentedControl
+        size="compact"
+        role="tab"
+        selected={section}
+        onSelect={setSection}
+        options={[
+          { value: "work", label: gt({ context: "work tab section" })`Work` },
+          {
+            value: "skills",
+            label:
+              pendingProposals > 0
+                ? gt`Skills (${{ count: pendingProposals }})`
+                : gt({ context: "work tab section" })`Skills`,
+          },
+        ]}
+      />
+    </View>
+  ) : null;
+
+  const list = showingSkills ? (
+    <SkillsScreen sidebar={sidebar} headerTop={sectionSwitcher} />
+  ) : (
     <LegendList
       key={`${scope.slug}:${scope.view}`}
       data={entries}
@@ -123,41 +155,44 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
       contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, workspace.bottomClearance) }}
       ListHeaderComponent={
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{
-            paddingHorizontal: sidebar ? 20 : 12,
-            paddingTop: 12,
-            paddingBottom: 8,
-            gap: 8,
-            alignItems: "center",
-          }}
-        >
-          <Chip
-            label="Items"
-            selected={scope.view === "items"}
-            onPress={() => setScope({ ...scope, view: "items" })}
-          />
-          <Chip
-            label="Milestones"
-            selected={scope.view === "milestones"}
-            onPress={() => setScope({ ...scope, view: "milestones" })}
-          />
-          {scope.view === "items" ? (
-            <>
-              <View className="mx-1 h-5 w-px bg-border" />
-              {STATES.map((entry) => (
-                <Chip
-                  key={entry.key}
-                  label={`${entry.label} ${open.filter(({ row }) => entry.shows(row)).length}`}
-                  selected={state === entry.key}
-                  onPress={() => setState(entry.key)}
-                />
-              ))}
-            </>
-          ) : null}
-        </ScrollView>
+        <View>
+          {sectionSwitcher}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingHorizontal: sidebar ? 20 : 12,
+              paddingTop: sectionSwitcher ? 4 : 12,
+              paddingBottom: 8,
+              gap: 8,
+              alignItems: "center",
+            }}
+          >
+            <Chip
+              label="Items"
+              selected={scope.view === "items"}
+              onPress={() => setScope({ ...scope, view: "items" })}
+            />
+            <Chip
+              label="Milestones"
+              selected={scope.view === "milestones"}
+              onPress={() => setScope({ ...scope, view: "milestones" })}
+            />
+            {scope.view === "items" ? (
+              <>
+                <View className="mx-1 h-5 w-px bg-border" />
+                {STATES.map((entry) => (
+                  <Chip
+                    key={entry.key}
+                    label={`${entry.label} ${open.filter(({ row }) => entry.shows(row)).length}`}
+                    selected={state === entry.key}
+                    onPress={() => setState(entry.key)}
+                  />
+                ))}
+              </>
+            ) : null}
+          </ScrollView>
+        </View>
       }
       ListEmptyComponent={
         // Until the server's list is read, nothing: never "Nothing here" for a moment.
@@ -219,7 +254,11 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
         search={{
           value: tab.query,
           onChangeText: (next) => workspace.dispatch({ type: "query", tab: "work", query: next }),
-          placeholder: scope.view === "milestones" ? "Search Milestones" : "Number or title",
+          placeholder: showingSkills
+            ? gt`Search skills`
+            : scope.view === "milestones"
+              ? "Search Milestones"
+              : "Number or title",
           active: searching,
           onOpen: () => workspace.dispatch({ type: "search", tab: "work" }),
           onClose: closeSearch,

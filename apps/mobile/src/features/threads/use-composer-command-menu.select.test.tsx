@@ -1,6 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type MoorageResolvedSkillSet,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -304,5 +309,63 @@ it("gates visible thread shell subscriptions until @ is typed and reflects live 
   } finally {
     act(() => root.unmount());
     appAtomRegistry.set(visibleThreadShellsAtom, []);
+  }
+});
+
+it("merges resolved Moorage skills into $ selection and excludes them from : file expansion", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const moorageSkills: MoorageResolvedSkillSet = {
+    project: "moorage-next",
+    product: "moorage",
+    setDigest: "a".repeat(64),
+    skills: [
+      {
+        name: "release-check",
+        description: "Verify release checklist",
+        scope: { kind: "shared" },
+        mode: "listed",
+        effectiveRev: 2,
+        headRev: 2,
+        stalePin: false,
+        digest: "b".repeat(64),
+        hasScripts: false,
+        sourceTarget: { kind: "everywhere" },
+      },
+    ],
+    brokenPins: [],
+  };
+
+  const onChangeDraftMessage = vi.fn();
+  let menu: ReturnType<typeof useComposerCommandMenu> | undefined;
+  function Probe({ draftMessage }: { readonly draftMessage: string }) {
+    menu = useComposerCommandMenu({
+      draftMessage,
+      ownerKey: "draft",
+      environmentId: EnvironmentId.make("env-1"),
+      projectCwd: "/project",
+      selectedProviderStatus: null,
+      moorageSkills,
+      hasThread: true,
+      hasCompactableConversation: false,
+      onChangeDraftMessage,
+      onOpenModelPicker: vi.fn(),
+    });
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<Probe draftMessage="Run $release" />));
+    const item = menu?.items.find((candidate) => candidate.id === "skill:moorage:release-check");
+    if (!item) throw new Error("Expected Moorage skill in $ picker");
+    await act(async () => menu?.onSelect(item));
+    expect(onChangeDraftMessage).toHaveBeenCalledWith("Run $moorage:release-check ");
+
+    await act(async () => root.render(<Probe draftMessage="Run :release" />));
+    expect(
+      menu?.items.find((candidate) => candidate.id === "skill:moorage:release-check"),
+    ).toBeUndefined();
+  } finally {
+    act(() => root.unmount());
   }
 });

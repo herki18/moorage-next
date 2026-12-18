@@ -3,6 +3,7 @@ import { chooseProductsHome, productEntriesOf } from "@t3tools/client-runtime/mo
 import { repositoryKey } from "@t3tools/client-runtime/moorage-repositories";
 import type { ProductEntry } from "@t3tools/client-runtime/moorage-sample-work";
 import { createMoorageProductsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-products";
+import { createMoorageSkillsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-skills";
 import { createMoorageWorkEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-work";
 import { EnvironmentId, type MoorageProductsList, type MoorageWorkList } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -21,6 +22,8 @@ import { serverEnvironment } from "../state/server";
 const productsEnvironment = createMoorageProductsEnvironmentAtoms(connectionAtomRuntime);
 /** Work Items, Milestones and Goals, kept on the same server as the Products. */
 export const workEnvironment = createMoorageWorkEnvironmentAtoms(connectionAtomRuntime);
+/** Skills, revisions, bindings, and proposals, kept on the same server as the Products. */
+export const skillsEnvironment = createMoorageSkillsEnvironmentAtoms(connectionAtomRuntime);
 
 const rememberedHomeAtom = Atom.make<EnvironmentId | null>(null).pipe(Atom.keepAlive);
 const hydratedAtom = Atom.make(false).pipe(Atom.keepAlive);
@@ -77,6 +80,23 @@ const entriesOf = (list: MoorageProductsList, work: MoorageWorkList | null) => {
 
 /** The server that keeps Products and Work, once it is known. */
 export const workHomeAtom = Atom.make((get) => get(homeAtom).home);
+
+/** False for a server from before Skills were kept; unknown while it is away, when the kept copy shows. */
+export const keepsSkillsAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const capabilities = capabilitiesOf(get, environmentId);
+    return capabilities === null || capabilities.moorageSkills === true;
+  }),
+);
+
+/** The server that keeps Skills, once it is known and supports them. */
+export const skillsHomeAtom = Atom.make((get): EnvironmentId | null => {
+  const home = get(homeAtom).home;
+  return home !== null && get(keepsSkillsAtom(home)) ? home : null;
+});
+
+/** True while the home server for Products and Skills is still being resolved. */
+export const skillsHomeWaitingAtom = Atom.make((get) => get(homeAtom).waiting);
 
 const productsAtom = Atom.make((get): MobileProducts => {
   const { home, waiting } = get(homeAtom);

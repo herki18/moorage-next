@@ -6264,6 +6264,7 @@
   "6e63446be265174c": "이슈 열기",
   "c239ef746faef305": "다른 앱에서 T3 Code 사용(MCP)",
   "c4a57796810f295b": "워크플로 열기",
+  "6a725327493f7e12": "Open skills",
   "cb786d50180baabf": "사용량 열기",
   "43bf8f748f083289": "다음 작업 영역으로 포커스 이동",
   "b67bb846c01caafa": "이전 작업 영역으로 포커스 이동",
@@ -7846,7 +7847,15 @@
       "plural",
       {
         "other": [
-          ["term", "select", { "cr": "변경 요청", "mr": "병합 요청", "other": "풀 리퀘스트" }],
+          [
+            "term",
+            "select",
+            {
+              "cr": "변경 요청",
+              "mr": "병합 요청",
+              "other": "풀 리퀘스트"
+            }
+          ],
           " ",
           ["count"],
           "개"
@@ -9026,6 +9035,8 @@
   "f7801b67d901b54d": "파일 및 폴더",
   "a1959ad320a84f28": "명령",
   "3625049ca3119da9": "스킬",
+  "9dfd2cdae7dc70db": "Moorage",
+  "9fffe4dd6a5b1637": "Moorage Skill",
   "8f8e68974908693e": "앱",
   "1d6a28301430f480": "앱 스킬",
   "5dbdd54325665f31": "저장소",
@@ -12898,9 +12909,15 @@
   "3e42814d5a07cf27": "연결",
   "2fa87a620c5db1e0": "풀 리퀘스트 연결",
   "d623762e04508b76": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " 님이 ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     "(으)로 병합하려고 합니다"
   ],
   "0c29d9cc83d6b7a4": "관리자 액세스를 저장할 수 없습니다",
@@ -14448,7 +14465,14 @@
   "90084d8fffa782d8": "내가 연결함",
   "d7ed527e069220cf": "이 스레드에서 생성됨",
   "8f6d43742110dd63": "에이전트가 연결함",
-  "a3d03da7c8b9912e": [{ "i": 1, "v": "v" }, " ", "연결됨"],
+  "a3d03da7c8b9912e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "연결됨"
+  ],
   "3b86a20ad2f01d95": "스택에서 발견됨",
   "edd5611a96a67013": "무시됨",
   "3d6039f3e56f6448": "호스트 상태 대기 중",
@@ -14480,8 +14504,24 @@
   "4b45e056cfaefaf6": "스레드에서 제외",
   "5f029a6440de2840": "연결된 항목을 사용할 수 없음",
   "f4c3f09d10b451b3": "스레드의 환경을 사용할 수 없습니다.",
-  "d2645d42c8609ac7": [["count", "plural", { "other": [["count"], "개 연결됨"] }]],
-  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], "개 열림"] }]],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 연결됨"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 열림"]
+      }
+    ]
+  ],
   "106c1bf3308a8c33": "지켜보는 중: 검사가 끝나거나, 누군가 댓글을 달거나, 브랜치가 충돌하면 에이전트가 깨어납니다",
   "15a560968264b0ed": "열기",
   "a4e0e1e0bad3dcd8": "연결된 풀 리퀘스트 없음",
@@ -15128,7 +15168,15 @@
   "e05df18a60c4310e": "공유 정책",
   "1a242d5421628927": "구독한 간격이 도래한 후 백그라운드 작업 실행 여부를 제어합니다.",
   "77fdf9a4e5c0285d": "백그라운드에서 원격 브랜치 상태를 새로 고칩니다.",
-  "f611fca39aa67e8f": [["count", "plural", { "other": "초" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "초"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "제공자 상태 확인 간격",
   "bae66b38e31db722": "제공자 사용 가능 여부, 버전, 인증 상태를 새로 고칩니다. 모델 카탈로그 업데이트는 제공자 업데이트 확인을 따릅니다.",
   "4105164e21ea3baf": "호스트 전원 모니터",
@@ -21748,7 +21796,15 @@
   "d2fad6e405349acf": "스토리",
   "55e03b0bb0635bec": "버그",
   "87887ca0721a55ff": "종류",
-  "d912dcb32fa08ba6": [["count", "plural", { "other": [["count"], "개 종류"] }]],
+  "d912dcb32fa08ba6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 종류"]
+      }
+    ]
+  ],
   "be2cf7354c77a8dd": "내림차순으로 정렬됨",
   "5263a898435f5cc2": "오름차순으로 정렬됨",
   "5545cfa52f712b54": "ID, 작은 순",
@@ -21768,6 +21824,57 @@
   "35eb98572e39b804": "업데이트, 최신순",
   "2d09690d3f4216da": "업데이트, 오래된순",
   "7990d25d5ce6d4c1": "작업 항목 정렬",
+  "9ddf48f4b0954baa": "Shared",
+  "41596715c3b7724b": ["Product · ", ["name"]],
+  "950f37fe3d92be91": "Product",
+  "92c97bfa7f81ef7e": ["Project · ", ["name"]],
+  "cdd1f03c225e3afb": "Project",
+  "04b41467673ad3bf": ["Moorage v", ["version"], " · ", ["scope"]],
+  "b6edc89a1a9de6ec": ["Moorage · ", ["scope"]],
+  "efed20584690cf37": ["Open ", ["skill"], " in Moorage Skills (", ["scope"], ")"],
+  "4f3f1836f4b14a86": ["Open ", ["skill"], " in Moorage Skills"],
+  "420d325770cfb98e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Local · ", ["count"], " provider"],
+        "other": ["Local · ", ["count"], " providers"]
+      }
+    ]
+  ],
+  "faa130b07dad0245": "Local",
+  "f78d43b54950ede2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skill shadowing warning"],
+        "other": [["count"], " skill shadowing warnings"]
+      }
+    ]
+  ],
+  "d29f8d5aa59f9e48": "Effective skills",
+  "d02423a53d63e8c2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " shadowing warning"],
+        "other": [["count"], " shadowing warnings"]
+      }
+    ]
+  ],
+  "951d6f780b93976a": "Disabled",
+  "4ebad3a0708124a9": "Skills",
+  "5ff4f1d264d7c1bb": "Manage skills",
+  "0a532bd4444a93ee": "Skills active for agents in this project, including Moorage managed skills and provider skills.",
+  "7591e9210fd1dff1": "Skills active for agents on this environment, including Moorage managed skills and provider skills.",
+  "0eeaa75129db9606": "Loading effective skills…",
+  "207200eab62dfc2c": "Couldn't load effective skills",
+  "1ded3315b468b08d": "No active skills",
+  "58810b801cdbe5e2": "No provider or Moorage managed skills are active in this project.",
+  "6d40f1e78bea5ae9": "No provider or Moorage managed skills are active on this environment.",
   "79183ccad52902e4": "터미널 입력",
   "44d5235a44eca3e1": "터미널 스크롤백",
   "b10c32722fb81062": ["슬라이드 ", ["number"]],
@@ -22441,8 +22548,24 @@
   "f98a3eced4876b0c": "취미와 생활",
   "99787fcc8906b220": "이모지",
   "9f218771174cc38d": "모노그램",
-  "d181b3bad4079daa": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건을 작성함"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건 작성 시도"] }]],
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 피드백 ", ["count"], "건을 작성함"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 피드백 ", ["count"], "건 작성 시도"]
+      }
+    ]
+  ],
   "99d5c1ebf7b55fa5": [
     [
       "status",
@@ -22457,8 +22580,24 @@
       }
     ]
   ],
-  "7691b8f075264bbf": [["count", "plural", { "other": ["T3 도구 ", ["count"], "회 검색함"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "other": ["T3 도구 검색 ", ["count"], "회 시도"] }]],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 도구 ", ["count"], "회 검색함"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 도구 검색 ", ["count"], "회 시도"]
+      }
+    ]
+  ],
   "0bbbf11cb77ddc50": [
     [
       "status",
@@ -22532,8 +22671,21 @@
   "a0a40e4f3b7652dd": [["label"], " 항목"],
   "6bfbb7478e35f0f6": "사전",
   "08af79b31299d04c": [
-    { "t": "span", "i": 2, "c": [{ "i": 3, "v": "v" }, "을(를) 통한 "] },
-    { "i": 1, "v": "v" }
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        {
+          "i": 3,
+          "v": "v"
+        },
+        "을(를) 통한 "
+      ]
+    },
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "1d39176684bf17b3": "스킬 지침을 삽입하지 못했습니다. 완전하고 읽을 수 있는 로컬 스킬 파일을 선택하세요.",
   "c626556267b04869": "받아쓰기 내용이 전송되지 않았습니다. 원래 초안에서 키를 안전하게 저장하거나 삭제한 후 다시 보내세요.",
@@ -22556,11 +22708,21 @@
     " 소유자 설정을 따릅니다."
   ],
   "a21254b9f28477f8": [["repository"], "에 대한 ", ["label"], " 계정"],
-  "ee6b90e6f14ca6b5": ["기본값(", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "기본값(",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "기본값",
   "9074ac3bf0bf490a": [
     "이 로그인이 더 이상 로그인되어 있지 않아 ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     "은(는) 기본 계정을 사용합니다."
   ],
   "4e1b110c75783939": "재정의 해제",

@@ -45,13 +45,21 @@ export const STATE_COLOR: Record<WorkRow["state"], string> = {
 };
 
 export type WorkView = "items" | "milestones";
+export type WorkSection = "work" | "skills";
 
 const scopeAtom = Atom.make<{ readonly slug: string; readonly view: WorkView }>({
   slug: ALL_SCOPE,
   view: "items",
 }).pipe(Atom.keepAlive);
 
+const sectionAtom = Atom.make<WorkSection>("work").pipe(Atom.keepAlive);
+
 /** The scope and view the Work tab shows, kept while other tabs are open. */
 export function useWorkScope() {
   return useAtom(scopeAtom);
+}
+
+/** Whether the Work tab is currently showing Work items/milestones or Moorage Skills. */
+export function useWorkSection() {
+  return useAtom(sectionAtom);
 }

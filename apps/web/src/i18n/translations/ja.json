@@ -6374,6 +6374,7 @@
   "6e63446be265174c": "Issue を開く",
   "c239ef746faef305": "他のアプリで T3 Code を使用 (MCP)",
   "c4a57796810f295b": "ワークフローを開く",
+  "6a725327493f7e12": "Open skills",
   "cb786d50180baabf": "使用量を開く",
   "43bf8f748f083289": "次のワークスペース領域にフォーカス",
   "b67bb846c01caafa": "前のワークスペース領域にフォーカス",
@@ -9137,6 +9138,8 @@
   "f7801b67d901b54d": "ファイルとフォルダー",
   "a1959ad320a84f28": "コマンド",
   "3625049ca3119da9": "スキル",
+  "9dfd2cdae7dc70db": "Moorage",
+  "9fffe4dd6a5b1637": "Moorage Skill",
   "8f8e68974908693e": "アプリ",
   "1d6a28301430f480": "アプリのスキル",
   "5dbdd54325665f31": "リポジトリ",
@@ -13067,9 +13070,15 @@
   "3e42814d5a07cf27": "リンク",
   "2fa87a620c5db1e0": "プルリクエストをリンク",
   "d623762e04508b76": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " が ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " へのマージを希望しています"
   ],
   "0c29d9cc83d6b7a4": "メンテナーのアクセス設定を保存できませんでした",
@@ -14529,7 +14538,14 @@
   "90084d8fffa782d8": "あなたがリンク",
   "d7ed527e069220cf": "このスレッドから作成",
   "8f6d43742110dd63": "エージェントがリンク",
-  "a3d03da7c8b9912e": [{ "i": 1, "v": "v" }, " ", "にリンク"],
+  "a3d03da7c8b9912e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "にリンク"
+  ],
   "3b86a20ad2f01d95": "スタックで検出",
   "edd5611a96a67013": "除外済み",
   "3d6039f3e56f6448": "ホストの状態を待っています",
@@ -14561,8 +14577,24 @@
   "4b45e056cfaefaf6": "スレッドから除外",
   "5f029a6440de2840": "リンクされた項目を利用できません",
   "f4c3f09d10b451b3": "スレッドの環境を利用できません。",
-  "d2645d42c8609ac7": [["count", "plural", { "other": [["count"], " 件リンク済み"] }]],
-  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], " 件オープン"] }]],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件リンク済み"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件オープン"]
+      }
+    ]
+  ],
   "106c1bf3308a8c33": "監視中: チェックの完了、コメントの追加、ブランチの競合が発生するとエージェントが起動します",
   "15a560968264b0ed": "開く",
   "a4e0e1e0bad3dcd8": "リンクされたプルリクエストはありません",
@@ -15216,7 +15248,15 @@
   "e05df18a60c4310e": "共有ポリシー",
   "1a242d5421628927": "購読した間隔が経過した後に、バックグラウンド作業を実行してよいかを制御します。",
   "77fdf9a4e5c0285d": "リモートブランチの状態をバックグラウンドで更新します。",
-  "f611fca39aa67e8f": [["count", "plural", { "other": "秒" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "秒"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "プロバイダーの状態確認の間隔",
   "bae66b38e31db722": "プロバイダーの利用可否、バージョン、認証状態を更新します。モデルカタログの更新はプロバイダーの更新確認に従います。",
   "4105164e21ea3baf": "ホストの電源モニター",
@@ -21915,7 +21955,15 @@
   "d2fad6e405349acf": "ストーリー",
   "55e03b0bb0635bec": "バグ",
   "87887ca0721a55ff": "種類",
-  "d912dcb32fa08ba6": [["count", "plural", { "other": [["count"], " 種類"] }]],
+  "d912dcb32fa08ba6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 種類"]
+      }
+    ]
+  ],
   "be2cf7354c77a8dd": "降順で並べ替え済み",
   "5263a898435f5cc2": "昇順で並べ替え済み",
   "5545cfa52f712b54": "ID、小さい順",
@@ -21935,6 +21983,57 @@
   "35eb98572e39b804": "更新、新しい順",
   "2d09690d3f4216da": "更新、古い順",
   "7990d25d5ce6d4c1": "作業項目を並べ替え",
+  "9ddf48f4b0954baa": "Shared",
+  "41596715c3b7724b": ["Product · ", ["name"]],
+  "950f37fe3d92be91": "Product",
+  "92c97bfa7f81ef7e": ["Project · ", ["name"]],
+  "cdd1f03c225e3afb": "Project",
+  "04b41467673ad3bf": ["Moorage v", ["version"], " · ", ["scope"]],
+  "b6edc89a1a9de6ec": ["Moorage · ", ["scope"]],
+  "efed20584690cf37": ["Open ", ["skill"], " in Moorage Skills (", ["scope"], ")"],
+  "4f3f1836f4b14a86": ["Open ", ["skill"], " in Moorage Skills"],
+  "420d325770cfb98e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Local · ", ["count"], " provider"],
+        "other": ["Local · ", ["count"], " providers"]
+      }
+    ]
+  ],
+  "faa130b07dad0245": "Local",
+  "f78d43b54950ede2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skill shadowing warning"],
+        "other": [["count"], " skill shadowing warnings"]
+      }
+    ]
+  ],
+  "d29f8d5aa59f9e48": "Effective skills",
+  "d02423a53d63e8c2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " shadowing warning"],
+        "other": [["count"], " shadowing warnings"]
+      }
+    ]
+  ],
+  "951d6f780b93976a": "Disabled",
+  "4ebad3a0708124a9": "Skills",
+  "5ff4f1d264d7c1bb": "Manage skills",
+  "0a532bd4444a93ee": "Skills active for agents in this project, including Moorage managed skills and provider skills.",
+  "7591e9210fd1dff1": "Skills active for agents on this environment, including Moorage managed skills and provider skills.",
+  "0eeaa75129db9606": "Loading effective skills…",
+  "207200eab62dfc2c": "Couldn't load effective skills",
+  "1ded3315b468b08d": "No active skills",
+  "58810b801cdbe5e2": "No provider or Moorage managed skills are active in this project.",
+  "6d40f1e78bea5ae9": "No provider or Moorage managed skills are active on this environment.",
   "79183ccad52902e4": "ターミナルの入力",
   "44d5235a44eca3e1": "ターミナルのスクロールバック",
   "b10c32722fb81062": ["スライド ", ["number"]],
@@ -22615,10 +22714,22 @@
   "99787fcc8906b220": "絵文字",
   "9f218771174cc38d": "モノグラム",
   "d181b3bad4079daa": [
-    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックを作成しました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件の T3 フィードバックを作成しました"]
+      }
+    ]
   ],
   "e7c9da1231bedb7a": [
-    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックの作成を試みました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件の T3 フィードバックの作成を試みました"]
+      }
+    ]
   ],
   "99d5c1ebf7b55fa5": [
     [
@@ -22635,10 +22746,22 @@
     ]
   ],
   "7691b8f075264bbf": [
-    ["count", "plural", { "other": ["T3 ツールを ", ["count"], " 回検索しました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 ツールを ", ["count"], " 回検索しました"]
+      }
+    ]
   ],
   "8da6d26f2524bdc3": [
-    ["count", "plural", { "other": ["T3 ツールの検索を ", ["count"], " 回試みました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 ツールの検索を ", ["count"], " 回試みました"]
+      }
+    ]
   ],
   "0bbbf11cb77ddc50": [
     [
@@ -22713,8 +22836,22 @@
   "a0a40e4f3b7652dd": [["label"], "の項目"],
   "6bfbb7478e35f0f6": "辞書",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" (", { "i": 3, "v": "v" }, " 経由)"] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " (",
+        {
+          "i": 3,
+          "v": "v"
+        },
+        " 経由)"
+      ]
+    }
   ],
   "1d39176684bf17b3": "スキルの指示を挿入できませんでした。読み取り可能な完全なローカルスキルファイルを選択してください。",
   "c626556267b04869": "音声入力は送信されませんでした。元の下書きのキーを安全に保存するか削除してから、もう一度送信してください。",
@@ -22737,11 +22874,21 @@
     " オーナーの設定に従います。"
   ],
   "a21254b9f28477f8": [["repository"], " の ", ["label"], " アカウント"],
-  "ee6b90e6f14ca6b5": ["デフォルト（", { "t": "RedactedLogin", "i": 1 }, "）"],
+  "ee6b90e6f14ca6b5": [
+    "デフォルト（",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    "）"
+  ],
   "affaa9baf4210546": "デフォルト",
   "9074ac3bf0bf490a": [
     "このログインはサインインしていないため、",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " はデフォルトのアカウントを使用します。"
   ],
   "4e1b110c75783939": "上書きを解除",

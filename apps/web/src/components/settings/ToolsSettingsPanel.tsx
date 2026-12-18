@@ -52,6 +52,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { EffectiveSkillsSection } from "../../moorage/skills/EffectiveSkillsSection";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -342,6 +343,24 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           onImport={servers.importServer}
         />
       ) : null}
+      {projects.length > 0 ? (
+        projects.map((project) => (
+          <EffectiveSkillsSection
+            key={project.id}
+            environmentId={environmentId}
+            projectId={project.id}
+            sectionId={projects.length > 1 ? `effective-skills-${project.id}` : "effective-skills"}
+            workspaceRoot={projects.length > 1 ? project.workspaceRoot : undefined}
+            variant="settings"
+          />
+        ))
+      ) : (
+        <EffectiveSkillsSection
+          environmentId={environmentId}
+          sectionId="effective-skills"
+          variant="settings"
+        />
+      )}
       {rememberedApprovals.length > 0 ? (
         <FoldedSettingsSection
           id="remembered-tool-approvals"

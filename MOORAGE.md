@@ -238,6 +238,16 @@ fork's file.
     Muse Code's `adapter.test.ts` check the rules arrive only with the capability.
   - `evals/mcp-tool-use/run.ts` lists the tools and sends the rules for a case whose world sets
     `workAccess`; the cases are in `cases/work.ndjson`.
+- Managed Skills (`apps/server/src/moorage/skills/`, `packages/contracts/src/moorageSkills.ts`,
+  `packages/client-runtime/src/{moorageSkills.ts,state/moorageSkills.ts}`,
+  `apps/web/src/moorage/skills/`, `apps/mobile/src/moorage/{skillsServer.ts,SkillsScreen.tsx,SkillDetailScreen.tsx}`).
+  All `moorage.*` WS RPC handlers share one entry point (`apps/server/src/moorage/moorageRpc.ts`)
+  in `ws.ts`. Agent skill tools (`skill_list`, `skill_read`, `skill_propose`) are gated behind the
+  `"skills"` MCP capability and enforce pending-proposal approval inside `SkillStore` (eval cases in
+  `evals/mcp-tool-use/cases/skills.ndjson`). Active skills materialize via `SkillMaterializer` into
+  a read-only content-addressed cache (`<userdata>/moorage/skills/`), staged natively as a Claude
+  local plugin (`moorage:<name>`), Pi `--skill` flags, or git-excluded `.agents/skills/moorage-*`
+  links in isolated worktrees, with a size-capped context index fallback. Capability: `moorageSkills`.
 - A thread's Work Items show in T3 Code's Linked items, drawn by
   `apps/web/src/moorage/panel/ThreadWorkItems.tsx`. T3 Code's files hold a line or two each:
   `ChatView.tsx` (Linked items is offered when the thread holds an item), `CommandPalette.tsx`
@@ -273,6 +283,9 @@ Moorage Next keeps its own data beside T3 Code's, in the same state folder (`use
   `apps/server/src/moorage/products/migrations`. Only a server that keeps Products has it.
 - `moorage-work.sqlite`, the Work Items, Milestones and Goals, with numbered steps of its own in
   `apps/server/src/moorage/work/migrations`. Only a server that keeps Products has it.
+- `moorage-skills.sqlite`, the managed skill bundles (file blobs stored inline so update backups
+  cover them atomically), revisions, bindings, and AI proposals, with numbered steps in
+  `apps/server/src/moorage/skills/migrations`. Only a server that keeps Products has it.
 
 - `moorage.sqlite`, with numbered steps of its own in `apps/server/src/moorage/migrations`. T3 Code
   skips its migrator once its own newest step is reached, so a step of ours in its list would not run

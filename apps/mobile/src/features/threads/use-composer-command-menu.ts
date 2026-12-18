@@ -2,6 +2,7 @@ import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requ
 import * as Dialog from "../../components/ui/Dialog";
 import type {
   EnvironmentId,
+  MoorageResolvedSkillSet,
   ProjectId,
   ServerProvider,
   ThreadId,
@@ -60,6 +61,7 @@ import {
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
+  mergeMoorageSkillsIntoProviderSkills,
   providerSkillSearchText,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
@@ -292,6 +294,7 @@ export function useComposerCommandMenu({
   pullRequestRepository = null,
   threadPullRequests,
   selectedProviderStatus,
+  moorageSkills = null,
   hasThread,
   hasCompactableConversation,
   offersUsageLimits = false,
@@ -318,6 +321,7 @@ export function useComposerCommandMenu({
   readonly pullRequestRepository?: string | null;
   readonly threadPullRequests?: ReadonlyArray<ThreadPullRequestLink>;
   readonly selectedProviderStatus: ServerProvider | null;
+  readonly moorageSkills?: MoorageResolvedSkillSet | null;
   readonly hasThread: boolean;
   readonly hasCompactableConversation: boolean;
   readonly offersUsageLimits?: boolean;
@@ -350,9 +354,13 @@ export function useComposerCommandMenu({
   const setSelection = (next: ComposerEditorSelection) =>
     setLocalSelection({ ownerKey, start: next.start, end: next.end });
 
-  const skills = selectedProviderStatus
+  const providerSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, projectCwd)
     : [];
+  const skills =
+    moorageSkills && moorageSkills.skills.length > 0
+      ? mergeMoorageSkillsIntoProviderSkills(providerSkills, moorageSkills)
+      : providerSkills;
   const selectedProviderInstanceId = selectedProviderStatus?.instanceId;
   const refreshWorkspaceSnapshot = useAtomRefresh(
     environmentId && projectCwd && selectedProviderInstanceId
@@ -475,7 +483,9 @@ export function useComposerCommandMenu({
       const enabledSkills = dedupeProviderSkillsByName(
         skills.filter(isProviderSkillUserInvocable),
       ).filter(
-        (skill) => draftMessage[trigger.rangeStart] !== ":" || !skill.path.startsWith("acp://"),
+        (skill) =>
+          draftMessage[trigger.rangeStart] !== ":" ||
+          (!skill.path.startsWith("acp://") && !skill.path.startsWith("moorage://")),
       );
       const normalizedQuery = providerSkillSearchText(
         normalizeSearchQuery(trigger.query, { trimLeadingPattern: /^\p{Sc}+/u }),

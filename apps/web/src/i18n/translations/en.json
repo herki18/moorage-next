@@ -6594,6 +6594,7 @@
   "6e63446be265174c": "Open issues",
   "c239ef746faef305": "Use T3 Code in another app (MCP)",
   "c4a57796810f295b": "Open workflows",
+  "6a725327493f7e12": "Open skills",
   "cb786d50180baabf": "Open usage",
   "43bf8f748f083289": "Focus Next Workspace Area",
   "b67bb846c01caafa": "Focus Previous Workspace Area",
@@ -8271,7 +8272,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8280,7 +8285,11 @@
           [
             "term",
             "select",
-            { "cr": "change requests", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "change requests",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -9488,6 +9497,8 @@
   "f7801b67d901b54d": "Files and folders",
   "a1959ad320a84f28": "Commands",
   "3625049ca3119da9": "Skills",
+  "9dfd2cdae7dc70db": "Moorage",
+  "9fffe4dd6a5b1637": "Moorage Skill",
   "8f8e68974908693e": "App",
   "1d6a28301430f480": "App Skill",
   "5dbdd54325665f31": "Repo",
@@ -13425,7 +13436,17 @@
   "ec4bf0bce12d6b9c": "Linking...",
   "3e42814d5a07cf27": "Link",
   "2fa87a620c5db1e0": "Link pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " wants to merge into ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wants to merge into ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Could not save maintainer access",
   "0132728080519974": [
     "Failed to copy ",
@@ -15104,7 +15125,14 @@
   "90084d8fffa782d8": "Linked by you",
   "d7ed527e069220cf": "Created from this thread",
   "8f6d43742110dd63": "Linked by the agent",
-  "a3d03da7c8b9912e": ["linked", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "linked",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Found in the stack",
   "edd5611a96a67013": "Dismissed",
   "3d6039f3e56f6448": "Waiting for host state",
@@ -15136,10 +15164,24 @@
   "5f029a6440de2840": "Linked items unavailable",
   "f4c3f09d10b451b3": "The thread's environment is not available.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " linked"], "other": [["count"], " linked"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linked"],
+        "other": [["count"], " linked"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " open"], "other": [["count"], " open"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open"],
+        "other": [["count"], " open"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts",
   "15a560968264b0ed": "Open",
@@ -15830,7 +15872,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -22621,7 +22672,14 @@
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Kind",
   "d912dcb32fa08ba6": [
-    ["count", "plural", { "one": [["count"], " kind"], "other": [["count"], " kinds"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kind"],
+        "other": [["count"], " kinds"]
+      }
+    ]
   ],
   "be2cf7354c77a8dd": "sorted descending",
   "5263a898435f5cc2": "sorted ascending",
@@ -22642,6 +22700,57 @@
   "35eb98572e39b804": "Updated, newest first",
   "2d09690d3f4216da": "Updated, oldest first",
   "7990d25d5ce6d4c1": "Sort work items",
+  "9ddf48f4b0954baa": "Shared",
+  "41596715c3b7724b": ["Product · ", ["name"]],
+  "950f37fe3d92be91": "Product",
+  "92c97bfa7f81ef7e": ["Project · ", ["name"]],
+  "cdd1f03c225e3afb": "Project",
+  "04b41467673ad3bf": ["Moorage v", ["version"], " · ", ["scope"]],
+  "b6edc89a1a9de6ec": ["Moorage · ", ["scope"]],
+  "efed20584690cf37": ["Open ", ["skill"], " in Moorage Skills (", ["scope"], ")"],
+  "4f3f1836f4b14a86": ["Open ", ["skill"], " in Moorage Skills"],
+  "420d325770cfb98e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Local · ", ["count"], " provider"],
+        "other": ["Local · ", ["count"], " providers"]
+      }
+    ]
+  ],
+  "faa130b07dad0245": "Local",
+  "f78d43b54950ede2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skill shadowing warning"],
+        "other": [["count"], " skill shadowing warnings"]
+      }
+    ]
+  ],
+  "d29f8d5aa59f9e48": "Effective skills",
+  "d02423a53d63e8c2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " shadowing warning"],
+        "other": [["count"], " shadowing warnings"]
+      }
+    ]
+  ],
+  "951d6f780b93976a": "Disabled",
+  "4ebad3a0708124a9": "Skills",
+  "5ff4f1d264d7c1bb": "Manage skills",
+  "0a532bd4444a93ee": "Skills active for agents in this project, including Moorage managed skills and provider skills.",
+  "7591e9210fd1dff1": "Skills active for agents on this environment, including Moorage managed skills and provider skills.",
+  "0eeaa75129db9606": "Loading effective skills…",
+  "207200eab62dfc2c": "Couldn't load effective skills",
+  "1ded3315b468b08d": "No active skills",
+  "58810b801cdbe5e2": "No provider or Moorage managed skills are active in this project.",
+  "6d40f1e78bea5ae9": "No provider or Moorage managed skills are active on this environment.",
   "79183ccad52902e4": "Terminal input",
   "44d5235a44eca3e1": "Terminal scrollback",
   "b10c32722fb81062": ["Slide ", ["number"]],
@@ -23481,8 +23590,23 @@
   "a0a40e4f3b7652dd": [["label"], " entries"],
   "6bfbb7478e35f0f6": "dictionary",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" ", "via", " ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " ",
+        "via",
+        " ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
   "c626556267b04869": "Dictation wasn’t sent. Secure or remove the keys in the original draft, then send again.",
@@ -23506,11 +23630,21 @@
     " owner in Source control settings."
   ],
   "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Default (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Default (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Default",
   "9074ac3bf0bf490a": [
     "This login is no longer signed in, so ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " uses the default account."
   ],
   "4e1b110c75783939": "Clear override",

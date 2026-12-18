@@ -337,10 +337,16 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
+  mergeMoorageSkillsIntoProviderSkills,
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
+import { ALL_SCOPE } from "../../moorage/products/data";
+import {
+  parseMoorageSkillPath,
+  useThreadMoorageSkills,
+} from "../../moorage/skills/useThreadMoorageSkills";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Kbd } from "../ui/kbd";
 import { fillPendingSecretRequest } from "./SecretRequestCard";
@@ -1321,6 +1327,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const selectedProviderSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SKILLS;
+  const threadMoorageSkills = useThreadMoorageSkills({
+    environmentId,
+    projectId: activeProjectId ?? pullRequestProjectId,
+    repository: pullRequestRepository,
+  });
+  const effectiveProviderSkills = mergeMoorageSkillsIntoProviderSkills(
+    selectedProviderSkills,
+    threadMoorageSkills.resolved,
+  );
   const selectedProviderSlashCommands = selectedProviderStatus
     ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SLASH_COMMANDS;
@@ -1511,6 +1526,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
+  const isColonSkillTrigger =
+    composerTrigger !== null &&
+    (activePendingProgress?.customAnswer ?? prompt)[composerTrigger.rangeStart] === ":";
   const {
     items: composerMenuItems,
     isLoading: isComposerMenuLoading,
@@ -1521,6 +1539,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     linkedEnvironments,
     gitCwd,
     activeThreadId,
+    activeProjectId,
     pullRequestProjectId,
     pullRequestRepository,
     threadPullRequests,
@@ -1530,13 +1549,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     compactSlashCommandAvailable,
     slashCommandAtPromptStart,
     selectedProvider,
-    selectedProviderSkills:
-      composerTrigger &&
-      (activePendingProgress?.customAnswer ?? prompt)[composerTrigger.rangeStart] === ":"
-        ? selectedProviderSkills.filter((skill) => !skill.path.startsWith("acp://"))
-        : selectedProviderSkills,
+    selectedProviderSkills: isColonSkillTrigger
+      ? selectedProviderSkills.filter(
+          (skill) => !skill.path.startsWith("acp://") && !skill.path.startsWith("moorage://"),
+        )
+      : selectedProviderSkills,
     selectedProviderSlashCommands,
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
+    includeMoorageSkills: !isColonSkillTrigger,
     workspaceSkillsScanning,
     questionAttachmentTarget,
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
@@ -1783,7 +1803,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const saveComposerImageEditStable = useStableCallback(saveComposerImageEdit);
   // Stable after the callbacks it reads, so the compiler can cache the actions every chip reads.
   const expandImageStable = useStableCallback(expandComposerImage);
-  const composerContextActions = { ...composerContextActionsBase, expandImage: expandImageStable };
+  const openMentionStable = useStableCallback((path: string) => {
+    const moorageSkillName = parseMoorageSkillPath(path);
+    if (moorageSkillName !== null) {
+      void navigate({
+        to: "/products/$projectSlug",
+        params: { projectSlug: threadMoorageSkills.projectSlug ?? ALL_SCOPE },
+        search: { view: "skills", skill: moorageSkillName },
+      });
+      return;
+    }
+    useRightPanelStore.getState().openFile(routeThreadRef, path);
+  });
+  const composerContextActions = {
+    ...composerContextActionsBase,
+    openMention: openMentionStable,
+    expandImage: expandImageStable,
+  };
   const buildContextClipboardFragmentStable = useStableCallback(buildContextClipboardFragment);
   const {
     loadThreadTranscript,
@@ -4988,7 +5024,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   {prompt.trim() ? (
                     <CollapsedComposerPromptPreview
                       prompt={prompt}
-                      skills={selectedProviderSkills}
+                      skills={effectiveProviderSkills}
                       contextRecords={composerContextRecords}
                       theme={resolvedTheme}
                     />
@@ -5174,7 +5210,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     contextRecords={composerContextRecords}
                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
                     importContextFragment={importContextFragmentStable}
-                    skills={selectedProviderSkills}
+                    skills={effectiveProviderSkills}
                     className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                     onChange={onPromptChangeStable}
                     onCommandKeyDown={onComposerCommandKeyStable}
