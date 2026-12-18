@@ -2,8 +2,8 @@
 
 Monitor and manage builds queued by the Linux build service across your connected computers.
 
-- **Open Builds**: Click **Builds** beside **Usage** in the sidebar footer (web/desktop), type **Builds** in the command palette, or open **Settings → Builds** on mobile.
-- **Sidebar indicator**: On web and desktop, the **Builds** button stays hidden when no connected computer has the build service installed, and shows a dot while builds are waiting or the queue is held. You can also hide it in **Settings → Appearance → Sidebar**.
+- **Open Builds**: Click **Builds** beside **Usage** in the sidebar footer (web/desktop), open **Builds** beside **Usage** in navigation (in the tab bar or at the top of Settings on phones), or type **Builds** in the command palette.
+- **Navigation indicator**: The **Builds** entry stays hidden when no connected computer has the build service installed, and shows a dot while builds are waiting or the queue is held. You can also hide it in **Settings → Appearance → Sidebar** (web/desktop) or **Settings → Navigation tabs** (mobile).
 
 ## Inspecting builds and logs
 
