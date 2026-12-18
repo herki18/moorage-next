@@ -31,8 +31,19 @@ const nonEmptyString = (raw: string | undefined): string | undefined => {
   return trimmed.length > 0 ? trimmed : undefined;
 };
 
+const getEnvValue = (env: Readonly<Record<string, string>>, key: string): string | undefined => {
+  if (key in env) return env[key];
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Windows environment variable names are case-insensitive
+  if (process.platform !== "win32") return undefined;
+  const target = key.toLowerCase();
+  for (const [k, v] of Object.entries(env)) {
+    if (k.toLowerCase() === target) return v;
+  }
+  return undefined;
+};
+
 export const extractRequester = (env: Readonly<Record<string, string>>): string => {
-  const raw = env.T3CODE_THREAD_ID?.trim();
+  const raw = getEnvValue(env, "T3CODE_THREAD_ID")?.trim();
   return raw && raw.length > 0 ? raw : OWNER_REQUESTER;
 };
 
@@ -42,17 +53,30 @@ export const extractRequester = (env: Readonly<Record<string, string>>): string 
 export const prepareBuildEnv = (
   tool: BuildTool,
   rawEnv: Readonly<Record<string, string>>,
-): Record<string, string> => ({
-  ...rawEnv,
-  [INSIDE_BUILD_ENV]: "1",
-  ...(tool === "dotnet"
-    ? {
-        MSBUILDDISABLENODEREUSE: "1",
-        UseSharedCompilation: "false",
-        DOTNET_CLI_USE_MSBUILD_SERVER: "0",
-      }
-    : {}),
-});
+): Record<string, string> => {
+  const overrides: Record<string, string> = {
+    [INSIDE_BUILD_ENV]: "1",
+    ...(tool === "dotnet"
+      ? {
+          MSBUILDDISABLENODEREUSE: "1",
+          UseSharedCompilation: "false",
+          DOTNET_CLI_USE_MSBUILD_SERVER: "0",
+        }
+      : {}),
+  };
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Windows environment variable names are case-insensitive
+  if (process.platform !== "win32") {
+    return { ...rawEnv, ...overrides };
+  }
+  const overrideKeys = new Set(Object.keys(overrides).map((k) => k.toLowerCase()));
+  const result: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawEnv)) {
+    if (!overrideKeys.has(k.toLowerCase())) {
+      result[k] = v;
+    }
+  }
+  return { ...result, ...overrides };
+};
 
 // Helper shared under BuildQueue.submit's span.
 export const canonicalizePath = Effect.fnUntraced(function* (
@@ -330,8 +354,8 @@ export const resolveBuildFolders = Effect.fn("BuildEnv.resolveBuildFolders")(fun
   if (input.tool === "cargo") {
     const argTarget = extractCargoTargetDirArg(input.args);
     const envTarget =
-      nonEmptyString(input.env.CARGO_TARGET_DIR) ??
-      nonEmptyString(input.env.CARGO_BUILD_TARGET_DIR);
+      nonEmptyString(getEnvValue(input.env, "CARGO_TARGET_DIR")) ??
+      nonEmptyString(getEnvValue(input.env, "CARGO_BUILD_TARGET_DIR"));
     let rawTargetDir: string;
     if (argTarget !== undefined) {
       rawTargetDir = input.path.resolve(input.canonicalCwd, argTarget);
@@ -354,10 +378,28 @@ export const resolveBuildFolders = Effect.fn("BuildEnv.resolveBuildFolders")(fun
   return Array.from(folders);
 });
 
-const pathContains = (parent: string, child: string): boolean => {
+const normalizePathForCompare = (raw: string): string => {
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Windows paths are case-insensitive and use backslash separators
+  const isWin = process.platform === "win32" || /^[A-Za-z]:[\\/]/.test(raw);
+  let normalized = isWin ? raw.replaceAll("/", "\\").toLowerCase() : raw;
+  while (
+    normalized.length > 1 &&
+    (normalized.endsWith("/") || normalized.endsWith("\\")) &&
+    !(isWin && normalized.length === 3 && normalized[1] === ":")
+  ) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
+};
+
+const pathContains = (parentRaw: string, childRaw: string): boolean => {
+  const parent = normalizePathForCompare(parentRaw);
+  const child = normalizePathForCompare(childRaw);
   if (parent === child) return true;
   if (parent === "/") return child.startsWith("/");
-  return child.startsWith(`${parent}/`);
+  if (parent.endsWith("\\")) return child.startsWith(parent);
+  const sep = parent.includes("\\") || child.includes("\\") ? "\\" : "/";
+  return child.startsWith(`${parent}${sep}`);
 };
 
 export const folderSetsConflict = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
@@ -369,7 +411,7 @@ export interface ProjectIdentityInfo {
 }
 
 const stripTrailingGitAndSlashes = (value: string): string => {
-  const trimmed = value.replace(/\/+$/, "");
+  const trimmed = value.replace(/[\\/]+$/, "");
   return trimmed.length > 4 && trimmed.endsWith(".git") ? trimmed.slice(0, -4) : trimmed;
 };
 
@@ -395,7 +437,14 @@ const normalizeOriginUrl = Effect.fnUntraced(function* (
 ): Effect.fn.Return<string | undefined> {
   const trimmed = nonEmptyString(raw);
   if (trimmed === undefined) return undefined;
-  if (trimmed.startsWith("/") || trimmed.startsWith("./") || trimmed.startsWith("../")) {
+  if (
+    path.isAbsolute(trimmed) ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("../") ||
+    trimmed.startsWith(".\\") ||
+    trimmed.startsWith("..\\")
+  ) {
     const canonical = yield* canonicalizePath(fs, path, path.resolve(projectRoot, trimmed));
     return stripTrailingGitAndSlashes(canonical);
   }

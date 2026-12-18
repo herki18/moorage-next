@@ -8,7 +8,7 @@ import {
   ensureControlKey,
   type ControlKeyError,
 } from "@t3tools/build-service-client/control-key";
-import type { RuntimePaths } from "@t3tools/build-service-client/paths";
+import { isWindowsNamedPipe, type RuntimePaths } from "@t3tools/build-service-client/paths";
 import {
   BuildLogReadReplyJson,
   BuildLogReadRequestJson,
@@ -216,14 +216,18 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
   // Safe to stop leftover build scopes now that this instance holds the exclusive service lock.
   yield* isolation.cleanupLeftovers;
 
+  const isNamedPipe = isWindowsNamedPipe(paths.socketPath);
+
   // Safe to remove stale socket path because we hold the exclusive service lock.
-  yield* Effect.sync(() => {
-    try {
-      NodeFS.unlinkSync(paths.socketPath);
-    } catch {
-      // No stale socket file present.
-    }
-  });
+  if (!isNamedPipe) {
+    yield* Effect.sync(() => {
+      try {
+        NodeFS.unlinkSync(paths.socketPath);
+      } catch {
+        // No stale socket file present.
+      }
+    });
+  }
 
   const handlerFibers = yield* FiberSet.make<void, never>();
   const runHandler = yield* FiberSet.runtime(handlerFibers)<never>();
@@ -572,19 +576,21 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
       srv.once("error", onError);
       srv.listen(paths.socketPath, () => {
         srv.off("error", onError);
-        try {
-          NodeFS.chmodSync(paths.socketPath, 0o600);
-        } catch (cause) {
-          srv.close();
-          resume(
-            Effect.fail(
-              new SocketServerListenError({
-                socketPath: paths.socketPath,
-                cause,
-              }),
-            ),
-          );
-          return;
+        if (!isNamedPipe) {
+          try {
+            NodeFS.chmodSync(paths.socketPath, 0o600);
+          } catch (cause) {
+            srv.close();
+            resume(
+              Effect.fail(
+                new SocketServerListenError({
+                  socketPath: paths.socketPath,
+                  cause,
+                }),
+              ),
+            );
+            return;
+          }
         }
         resume(Effect.succeed(srv));
       });
@@ -603,10 +609,12 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
           srv.close(() => {
             resolveServerClosed();
           });
-          try {
-            NodeFS.unlinkSync(paths.socketPath);
-          } catch {
-            // Socket file may already be removed.
+          if (!isNamedPipe) {
+            try {
+              NodeFS.unlinkSync(paths.socketPath);
+            } catch {
+              // Socket file may already be removed.
+            }
           }
           for (const [socket, clearTimer] of pendingRequestSockets) {
             clearTimer();

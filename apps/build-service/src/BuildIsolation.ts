@@ -18,6 +18,8 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { makeWindowsJobIsolation } from "./WindowsBuildIsolation.ts";
+
 // One slice per state dir: startup kills everything left in it, so two services must never share one.
 // Dashes nest slices, so the name stays under app.slice and clear of the original Moorage's moorage.slice.
 export const ownedBuildSlice = (stateDir: string): string => {
@@ -55,11 +57,12 @@ export interface BuildScopeMemory {
   readonly peakBytes: number | undefined;
 }
 
-export type BuildIsolationBackend = "systemd-scope" | "process-group";
+export type BuildIsolationBackend = "systemd-scope" | "process-group" | "windows-job";
 
 export interface BuildIsolationConfig {
   readonly slice: string;
-  readonly mode?: "auto" | "process-group" | undefined;
+  readonly mode?: "auto" | "process-group" | "windows-job" | undefined;
+  readonly runnerPath?: string | undefined;
 }
 
 export interface BuildSpawnInput {
@@ -197,6 +200,19 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
   }
   const mode = config.mode ?? "auto";
 
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- platform selection for build isolation layer
+  if (process.platform === "win32" && mode !== "process-group") {
+    const windowsIsolation = yield* makeWindowsJobIsolation(config);
+    if (windowsIsolation !== undefined) {
+      return windowsIsolation;
+    }
+    if (mode === "windows-job") {
+      return yield* Effect.die(
+        new Error("Windows Job Object isolation requested, but t3-build-shim.exe was not found."),
+      );
+    }
+  }
+
   const hostPath = nonEmptyOption(yield* Config.option(Config.String("PATH")));
   const xdgRuntimeDir = nonEmptyOption(yield* Config.option(Config.String("XDG_RUNTIME_DIR")));
   const dbusAddress = nonEmptyOption(
@@ -264,7 +280,8 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
   const probeSystemd = Effect.fn("BuildIsolation.probeSystemd")(function* (): Effect.fn.Return<
     SystemdRuntime | undefined
   > {
-    if (mode === "process-group") {
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- skip Linux systemd probe on non-Linux
+    if (mode === "process-group" || process.platform !== "linux") {
       return undefined;
     }
     if (xdgRuntimeDir === undefined) {

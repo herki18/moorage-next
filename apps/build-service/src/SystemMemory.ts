@@ -1,3 +1,5 @@
+import * as NodeOS from "node:os";
+
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -16,6 +18,9 @@ const parseMemLineBytes = (text: string, pattern: RegExp): number | undefined =>
   const bytes = unit === "B" ? amount : amount * 1024;
   return Number.isSafeInteger(bytes) ? bytes : undefined;
 };
+
+const safeNonNegativeBytes = (value: number): number | undefined =>
+  Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
 export interface SystemMemoryReading {
   readonly availableBytes: number | undefined;
@@ -52,7 +57,26 @@ const makeProc = Effect.gen(function* () {
   return SystemMemory.of({ availableBytes, read });
 });
 
-export const layerProc = Layer.effect(SystemMemory, makeProc);
+// On Windows, libuv's uv_get_free_memory() / uv_get_total_memory() call GlobalMemoryStatusEx
+// and return ullAvailPhys (available physical memory) and ullTotalPhys.
+const makeWindows = Effect.sync(() => {
+  const read: SystemMemory["Service"]["read"] = Effect.sync((): SystemMemoryReading => ({
+    availableBytes: safeNonNegativeBytes(NodeOS.freemem()),
+    totalBytes: safeNonNegativeBytes(NodeOS.totalmem()),
+  })).pipe(Effect.withSpan("SystemMemory.read"));
+
+  const availableBytes: SystemMemory["Service"]["availableBytes"] = read.pipe(
+    Effect.map((reading) => reading.availableBytes),
+  );
+
+  return SystemMemory.of({ availableBytes, read });
+});
+
+const layerProc = Layer.effect(SystemMemory, makeProc);
+const layerWindows = Layer.effect(SystemMemory, makeWindows);
+
+// oxlint-disable-next-line t3code/no-global-process-runtime -- platform layer selection for build-service runtime
+export const layerPlatform = process.platform === "win32" ? layerWindows : layerProc;
 
 export const makeFakeSystemMemory = (
   initialBytes: number | undefined,

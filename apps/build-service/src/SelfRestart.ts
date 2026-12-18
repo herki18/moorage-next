@@ -15,8 +15,11 @@ export interface ExecutableReplacementDetectorOptions {
   readonly executablePath?: string | undefined;
 }
 
-const fileIdentity = (info: FileSystem.File.Info): string | undefined =>
-  Option.isSome(info.ino) ? `${info.dev}:${info.ino.value}` : undefined;
+const fileIdentity = (info: FileSystem.File.Info): string | undefined => {
+  if (Option.isNone(info.ino)) return undefined;
+  const birth = Option.isSome(info.birthtime) ? `:${info.birthtime.value.getTime()}` : "";
+  return `${info.dev}:${info.ino.value}${birth}`;
+};
 
 /**
  * Captures the running executable's path and file identity at startup and returns an effect

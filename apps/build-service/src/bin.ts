@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 
+// oxlint-disable effecttsgo/node-builtin-import -- optional --log-file redirects process stdout/stderr to an append stream for Windows Task Scheduler.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Config from "effect/Config";
@@ -37,6 +41,7 @@ const PositiveNumberSchema = Schema.FiniteFromString.check(Schema.isGreaterThan(
 interface BuildServiceCliOptions {
   readonly stateDir: Option.Option<string>;
   readonly socket: Option.Option<string>;
+  readonly logFile: Option.Option<string>;
   readonly maxConcurrent: Option.Option<number>;
   readonly keepFreeGb: Option.Option<number>;
   readonly estimateGb: Option.Option<number>;
@@ -44,6 +49,31 @@ interface BuildServiceCliOptions {
   readonly hangSeconds: Option.Option<number>;
   readonly maxLogBytes: Option.Option<number>;
 }
+
+const redirectOutputToLogFile = (logFilePath: string): void => {
+  NodeFS.mkdirSync(NodePath.dirname(logFilePath), { recursive: true, mode: 0o700 });
+  const fd = NodeFS.openSync(logFilePath, "a", 0o600);
+  const writeToLog = (
+    chunk: string | Uint8Array,
+    encoding?: BufferEncoding | ((error?: Error | null) => void),
+    cb?: (error?: Error | null) => void,
+  ): boolean => {
+    const callback = typeof encoding === "function" ? encoding : cb;
+    try {
+      const buf =
+        typeof chunk === "string"
+          ? Buffer.from(chunk, typeof encoding === "string" ? encoding : "utf8")
+          : chunk;
+      NodeFS.writeSync(fd, buf);
+      callback?.(null);
+    } catch (error) {
+      callback?.(error instanceof Error ? error : new Error(String(error)));
+    }
+    return true;
+  };
+  process.stdout.write = writeToLog as typeof process.stdout.write;
+  process.stderr.write = writeToLog as typeof process.stderr.write;
+};
 
 const resolvePositiveIntConfig = Effect.fn("buildService.resolvePositiveIntConfig")(function* (
   flagValue: Option.Option<number>,
@@ -86,6 +116,11 @@ const resolveNumberConfig = Effect.fn("buildService.resolveNumberConfig")(functi
 });
 
 const runBuildService = Effect.fn("buildService.run")(function* (options: BuildServiceCliOptions) {
+  const logFilePath = Option.getOrUndefined(options.logFile);
+  if (logFilePath !== undefined && logFilePath.trim().length > 0) {
+    yield* Effect.sync(() => redirectOutputToLogFile(logFilePath.trim()));
+  }
+
   const paths = yield* resolveRuntimePaths({
     stateDir: Option.getOrUndefined(options.stateDir),
     socketPath: Option.getOrUndefined(options.socket),
@@ -138,7 +173,7 @@ const runBuildService = Effect.fn("buildService.run")(function* (options: BuildS
     Layer.provide(BuildHistoryStore.layerFile({ historyPath: paths.historyPath })),
     Layer.provide(BuildEstimateStore.layerFile({ estimatesPath: paths.estimatesPath })),
     Layer.provide(QueueStateStore.layerFile({ statePath: paths.queueStatePath })),
-    Layer.provide(SystemMemory.layerProc),
+    Layer.provide(SystemMemory.layerPlatform),
   );
 
   const isExecutableReplaced = yield* makeExecutableReplacementDetector();
@@ -258,7 +293,7 @@ const locationFlags = {
     Flag.optional,
   ),
   socket: Flag.String("socket").pipe(
-    Flag.withDescription("Unix domain socket path for build requests and snapshot reads."),
+    Flag.withDescription("Unix domain socket or Windows named pipe path for build requests."),
     Flag.optional,
   ),
 };
@@ -316,6 +351,10 @@ const command = Command.make(
   "t3-build-service",
   {
     ...locationFlags,
+    logFile: Flag.String("log-file").pipe(
+      Flag.withDescription("Append service output to this file instead of stdout/stderr."),
+      Flag.optional,
+    ),
     maxConcurrent: Flag.String("max-concurrent").pipe(
       Flag.withSchema(PositiveIntSchema),
       Flag.withDescription("Maximum number of builds running concurrently (default: 2)."),

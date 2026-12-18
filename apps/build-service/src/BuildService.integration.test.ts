@@ -45,13 +45,19 @@ import * as SystemMemory from "./SystemMemory.ts";
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "../../..");
 const SHIM_MANIFEST = NodePath.join(REPO_ROOT, "native", "build-shim", "Cargo.toml");
 
+// oxlint-disable-next-line t3code/no-global-process-runtime -- apps/build-service has no @t3tools/shared dependency; selects host OS behavior in real-process tests
+const IS_WINDOWS = process.platform === "win32";
+const EXE_SUFFIX = IS_WINDOWS ? ".exe" : "";
+
 const findExecutable = (name: string, fallbacks: ReadonlyArray<string>): string | undefined => {
-  const pathDirs = (process.env.PATH ?? "").split(NodePath.delimiter).filter(Boolean);
+  const fileName = IS_WINDOWS && !name.toLowerCase().endsWith(".exe") ? `${name}.exe` : name;
+  const pathEnv = process.env.PATH ?? process.env.Path ?? "";
+  const pathDirs = pathEnv.split(NodePath.delimiter).filter(Boolean);
   for (const dir of [...pathDirs, ...fallbacks]) {
-    const candidate = NodePath.join(dir, name);
+    const candidate = NodePath.join(dir, fileName);
     try {
       const stat = NodeFS.statSync(candidate);
-      if (stat.isFile() && (stat.mode & 0o111) !== 0) {
+      if (stat.isFile() && (IS_WINDOWS || (stat.mode & 0o111) !== 0)) {
         return candidate;
       }
     } catch {
@@ -66,9 +72,15 @@ const REAL_CARGO = findExecutable("cargo", [
 ]);
 const REAL_DOTNET = findExecutable("dotnet", [
   process.env.DOTNET_ROOT ?? NodePath.join(NodeOS.homedir(), ".dotnet"),
+  ...(IS_WINDOWS
+    ? [
+        NodePath.join(process.env.ProgramFiles ?? "C:\\Program Files", "dotnet"),
+        NodePath.join(process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "dotnet"),
+      ]
+    : []),
 ]);
-const SYSTEMD_RUN = findExecutable("systemd-run", []);
-const SYSTEMCTL = findExecutable("systemctl", []);
+const SYSTEMD_RUN = IS_WINDOWS ? undefined : findExecutable("systemd-run", []);
+const SYSTEMCTL = IS_WINDOWS ? undefined : findExecutable("systemctl", []);
 
 let testSliceSeq = 0;
 
@@ -153,7 +165,25 @@ const spawnCommand = (
     readonly env: Record<string, string>;
   },
 ): RunningCommand => {
-  const child = NodeChildProcess.spawn(command, [...args], {
+  // On Windows, CreateProcess searches the parent process PATH instead of options.env.PATH for bare names.
+  let resolvedCommand = command;
+  if (
+    IS_WINDOWS &&
+    !NodePath.isAbsolute(command) &&
+    !command.includes("\\") &&
+    !command.includes("/")
+  ) {
+    const fileName = command.toLowerCase().endsWith(".exe") ? command : `${command}.exe`;
+    const envPath = options.env.PATH ?? options.env.Path ?? "";
+    for (const dir of envPath.split(NodePath.delimiter).filter(Boolean)) {
+      const candidate = NodePath.join(dir, fileName);
+      if (NodeFS.existsSync(candidate)) {
+        resolvedCommand = candidate;
+        break;
+      }
+    }
+  }
+  const child = NodeChildProcess.spawn(resolvedCommand, [...args], {
     cwd: options.cwd,
     env: options.env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -230,6 +260,7 @@ const spawnCommand = (
 interface BuildGate {
   readonly port: number;
   readonly waitForArrival: () => Promise<void>;
+  readonly waitForDisconnect: () => Promise<void>;
   readonly release: () => void;
   readonly close: () => Promise<void>;
 }
@@ -238,11 +269,20 @@ const makeBuildGate = (): Promise<BuildGate> =>
   new Promise((resolve, reject) => {
     let arrivedSocket: NodeNet.Socket | undefined;
     let arrivalResolve: (() => void) | undefined;
+    let disconnected = false;
+    let disconnectResolve: (() => void) | undefined;
     let released = false;
 
     const server = NodeNet.createServer((socket) => {
       arrivedSocket = socket;
       socket.on("error", () => {});
+      socket.once("close", () => {
+        disconnected = true;
+        if (disconnectResolve) {
+          disconnectResolve();
+          disconnectResolve = undefined;
+        }
+      });
       if (released) {
         socket.end();
       }
@@ -266,6 +306,12 @@ const makeBuildGate = (): Promise<BuildGate> =>
             ? Promise.resolve()
             : new Promise<void>((res) => {
                 arrivalResolve = res;
+              }),
+        waitForDisconnect: () =>
+          disconnected
+            ? Promise.resolve()
+            : new Promise<void>((res) => {
+                disconnectResolve = res;
               }),
         release: () => {
           released = true;
@@ -351,41 +397,55 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
       throw new Error(`Failed to build native/build-shim:\n${build.stderr}\n${build.stdout}`);
     }
 
-    shimBinary = NodePath.join(shimTargetDir, "debug", "t3-build-shim");
+    shimBinary = NodePath.join(shimTargetDir, "debug", `t3-build-shim${EXE_SUFFIX}`);
     binDir = NodePath.join(suiteRoot, "bin");
     NodeFS.mkdirSync(binDir, { recursive: true });
-    // Install as symlinks so every test also exercises symlink self-exec loop protection.
-    NodeFS.symlinkSync(shimBinary, NodePath.join(binDir, "cargo"));
-    NodeFS.symlinkSync(shimBinary, NodePath.join(binDir, "dotnet"));
+    if (IS_WINDOWS) {
+      NodeFS.copyFileSync(shimBinary, NodePath.join(binDir, "cargo.exe"));
+      NodeFS.copyFileSync(shimBinary, NodePath.join(binDir, "dotnet.exe"));
+    } else {
+      // Install as symlinks so every test also exercises symlink self-exec loop protection.
+      NodeFS.symlinkSync(shimBinary, NodePath.join(binDir, "cargo"));
+      NodeFS.symlinkSync(shimBinary, NodePath.join(binDir, "dotnet"));
+    }
 
     const cargoBinDir = NodePath.dirname(REAL_CARGO!);
     const dotnetBinDir = REAL_DOTNET ? NodePath.dirname(REAL_DOTNET) : "";
-    const pathParts = [binDir, cargoBinDir, dotnetBinDir, process.env.PATH ?? ""].filter(Boolean);
+    const existingPath = process.env.PATH ?? process.env.Path ?? "";
+    const pathParts = [binDir, cargoBinDir, dotnetBinDir, existingPath].filter(Boolean);
 
-    baseEnv = {
-      ...buildEnv,
-      PATH: pathParts.join(NodePath.delimiter),
-      DOTNET_CLI_TELEMETRY_OPTOUT: "1",
-      DOTNET_NOLOGO: "1",
-      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1",
-    };
+    baseEnv = { ...buildEnv };
+    for (const key of Object.keys(baseEnv)) {
+      if (key.toUpperCase() === "PATH") {
+        delete baseEnv[key];
+      }
+    }
+    baseEnv.PATH = pathParts.join(NodePath.delimiter);
+    baseEnv.DOTNET_CLI_TELEMETRY_OPTOUT = "1";
+    baseEnv.DOTNET_NOLOGO = "1";
+    baseEnv.DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1";
     delete baseEnv.T3CODE_THREAD_ID;
   });
 
   afterAll(() => {
     if (suiteRoot) {
-      NodeFS.rmSync(suiteRoot, { recursive: true, force: true });
+      NodeFS.rmSync(suiteRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
   });
+
+  let pipeSeq = 0;
 
   const makeIsolatedServicePaths = (name: string): RuntimePaths => {
     const root = NodePath.join(suiteRoot, name);
     const stateDir = NodePath.join(root, "state");
-    const socketDir = NodePath.join(root, "run");
+    const socketDir = IS_WINDOWS ? stateDir : NodePath.join(root, "run");
+    pipeSeq += 1;
     return {
       stateDir,
       socketDir,
-      socketPath: NodePath.join(socketDir, "service.sock"),
+      socketPath: IS_WINDOWS
+        ? `\\\\.\\pipe\\t3-build-int-${name}-${process.pid}-${pipeSeq}`
+        : NodePath.join(socketDir, "service.sock"),
       lockPath: NodePath.join(stateDir, "service.lock.sqlite"),
       historyPath: NodePath.join(stateDir, "history.jsonl"),
       estimatesPath: NodePath.join(stateDir, "estimates.json"),
@@ -407,14 +467,14 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
     >,
   ) => {
     const slice = config.slice ?? makeUniqueTestSlice("svc");
-    const isolationLayer = BuildIsolation.layer({ slice });
+    const isolationLayer = BuildIsolation.layer({ slice, runnerPath: shimBinary });
     const queueLayer = BuildQueue.layer(config).pipe(
       Layer.provideMerge(isolationLayer),
       Layer.provide(BuildLogStore.layerFile({ logsDir: paths.logsDir })),
       Layer.provide(BuildHistoryStore.layerFile({ historyPath: paths.historyPath })),
       Layer.provide(BuildEstimateStore.layerFile({ estimatesPath: paths.estimatesPath })),
       Layer.provide(QueueStateStore.layerFile({ statePath: paths.queueStatePath })),
-      Layer.provide(SystemMemory.layerProc),
+      Layer.provide(SystemMemory.layerPlatform),
       Layer.provideMerge(NodeServices.layer),
     );
 
@@ -430,11 +490,13 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
     Effect.gen(function* () {
       const proj = NodePath.join(suiteRoot, "direct-proj");
       writeCargoProject(proj, "direct_proj", 'fn main() { println!("direct ok"); }');
-      const missingSocket = NodePath.join(suiteRoot, "missing-service.sock");
+      const missingSocket = IS_WINDOWS
+        ? `\\\\.\\pipe\\t3-build-int-missing-${process.pid}`
+        : NodePath.join(suiteRoot, "missing-service.sock");
 
       const run = yield* Effect.promise(
         () =>
-          spawnCommand("cargo", ["build"], {
+          spawnCommand(`cargo${EXE_SUFFIX}`, ["build"], {
             cwd: proj,
             env: { ...baseEnv, MOORAGE_BUILD_SOCKET: missingSocket },
           }).result,
@@ -494,7 +556,7 @@ fn main() {
               "fn main() {}",
               `fn main() {
     let status = std::process::Command::new("cargo")
-        .args(["build", "--manifest-path", "${NodePath.join(projB, "Cargo.toml")}", "--target-dir", "${innerTarget}"])
+        .args(["build", "--manifest-path", ${JSON.stringify(NodePath.join(projB, "Cargo.toml"))}, "--target-dir", ${JSON.stringify(innerTarget)}])
         .status()
         .unwrap();
     assert!(status.success());
@@ -1222,6 +1284,258 @@ fn main() {
     },
   );
 
+  describe.skipIf(!IS_WINDOWS)("Windows Job Object isolation", () => {
+    it.live(
+      "stops a detached helper when its build ends, reports Job peak memory and available physical memory, and leaves external processes running",
+      () => {
+        const paths = makeIsolatedServicePaths("win-job-detached");
+        return withService(paths, { maxConcurrent: 2 }, (socketPath) =>
+          Effect.gen(function* () {
+            const isolation = yield* BuildIsolation.BuildIsolation;
+            expect(isolation.backend).toBe("windows-job");
+
+            const external = NodeChildProcess.spawn(
+              process.execPath,
+              ["-e", "setTimeout(() => {}, 60000)"],
+              { stdio: "ignore" },
+            );
+            const externalPid = external.pid!;
+            expect(isPidAlive(externalPid)).toBe(true);
+
+            const helperPidFile = NodePath.join(suiteRoot, "win-detached-helper.pid");
+            const helperScript = NodePath.join(suiteRoot, "win-detached-helper.js");
+            const waitScript = NodePath.join(suiteRoot, "win-detached-wait.js");
+            const helperGate = yield* Effect.promise(() => makeBuildGate());
+            const launcherGate = yield* Effect.promise(() => makeBuildGate());
+            NodeFS.writeFileSync(
+              helperScript,
+              `const fs = require("node:fs");
+const net = require("node:net");
+fs.writeFileSync(${JSON.stringify(helperPidFile)} + ".tmp", String(process.pid));
+fs.renameSync(${JSON.stringify(helperPidFile)} + ".tmp", ${JSON.stringify(helperPidFile)});
+const s = net.createConnection(${helperGate.port}, "127.0.0.1");
+s.on("error", () => {});
+setTimeout(() => {}, 60000);
+`,
+            );
+            NodeFS.writeFileSync(
+              waitScript,
+              `const net = require("node:net");
+const s = net.createConnection(${launcherGate.port}, "127.0.0.1");
+s.on("end", () => process.exit(0));
+s.on("error", () => process.exit(1));
+`,
+            );
+
+            // Spawn a build whose script launches a detached helper via `cmd /c start /b` and then exits.
+            const launcherCmd = NodePath.join(suiteRoot, "launch-detached.cmd");
+            NodeFS.writeFileSync(
+              launcherCmd,
+              [
+                "@echo off",
+                `start "" /b "${process.execPath}" "${helperScript}"`,
+                `"${process.execPath}" "${waitScript}"`,
+              ].join("\r\n") + "\r\n",
+            );
+
+            const projMem = NodePath.join(suiteRoot, "proj-win-mem-peak");
+            const gate = yield* Effect.promise(() => makeBuildGate());
+            writeCargoProject(
+              projMem,
+              "proj_win_mem_peak",
+              'fn main() { println!("win mem peak ok"); }',
+              `use std::io::Read;
+use std::net::TcpStream;
+fn main() {
+    println!("cargo::rerun-if-changed=build.rs");
+    let buf = vec![42u8; 24 * 1024 * 1024];
+    std::hint::black_box(&buf);
+    let port = std::env::var("TEST_GATE_PORT").unwrap();
+    let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+    let mut tmp = Vec::new();
+    let _ = s.read_to_end(&mut tmp);
+}`,
+            );
+
+            try {
+              // 1. Detached helper spawned by `cmd /c start /b` is terminated when its build ends.
+              const detachedHandle = yield* isolation.spawn({
+                buildId: 901,
+                real: launcherCmd,
+                cwd: suiteRoot,
+                args: [],
+                env: {
+                  SystemRoot: baseEnv.SystemRoot ?? "C:\\Windows",
+                  ComSpec: baseEnv.ComSpec ?? "C:\\Windows\\System32\\cmd.exe",
+                  PATH: baseEnv.PATH ?? "",
+                },
+                onOutput: () => {},
+              });
+              yield* Effect.promise(() =>
+                Promise.all([helperGate.waitForArrival(), launcherGate.waitForArrival()]),
+              );
+              const helperPid = Number(NodeFS.readFileSync(helperPidFile, "utf8").trim());
+              expect(Number.isInteger(helperPid) && helperPid > 0).toBe(true);
+              expect(isPidAlive(helperPid)).toBe(true);
+
+              launcherGate.release();
+              expect(yield* detachedHandle.waitExit).toBe(0);
+              yield* Effect.promise(() => helperGate.waitForDisconnect());
+              expect(isPidAlive(helperPid)).toBe(false);
+              expect(isPidAlive(externalPid)).toBe(true);
+
+              // 2. Real cargo build reports live/peak Job memory and Windows available physical memory.
+              const cmd = spawnCommand(NodePath.join(binDir, "cargo.exe"), ["build"], {
+                cwd: projMem,
+                env: {
+                  ...baseEnv,
+                  MOORAGE_BUILD_SOCKET: socketPath,
+                  TEST_GATE_PORT: String(gate.port),
+                },
+              });
+              yield* Effect.promise(() => gate.waitForArrival());
+
+              const snapRunning = yield* readBuildServiceSnapshot(socketPath);
+              expect(snapRunning.totalMemoryBytes).toBeGreaterThan(0);
+              expect(snapRunning.availableMemoryBytes).toBeGreaterThan(0);
+              expect(snapRunning.freeForBuildsBytes).toBeGreaterThanOrEqual(0);
+              const runningBuild = snapRunning.builds.find((b) => b.id === 1);
+              expect(runningBuild?.state).toBe("building");
+              expect(runningBuild?.currentMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
+              expect(runningBuild?.peakMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
+
+              gate.release();
+              const res = yield* Effect.promise(() => cmd.result);
+              expect(res.code).toBe(0);
+              expect(isPidAlive(externalPid)).toBe(true);
+
+              const snapDone = yield* readBuildServiceSnapshot(socketPath);
+              const doneBuild = snapDone.builds.find((b) => b.id === 1);
+              expect(doneBuild?.state).toBe("passed");
+              expect(doneBuild?.currentMemoryBytes).toBeUndefined();
+              expect(doneBuild?.peakMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
+
+              const historyLines = NodeFS.readFileSync(paths.historyPath, "utf8")
+                .trim()
+                .split(/\r?\n/)
+                .map((line) => JSON.parse(line) as { id: number; peakMemoryBytes?: number });
+              expect(historyLines).toHaveLength(1);
+              expect(historyLines[0]?.peakMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
+            } finally {
+              killPidSafely(externalPid);
+              yield* Effect.promise(() =>
+                Promise.all([gate.close(), helperGate.close(), launcherGate.close()]),
+              );
+            }
+          }),
+        );
+      },
+    );
+
+    it.live(
+      "terminates all build programs and detached helpers immediately when the service process is killed mid-build",
+      () =>
+        Effect.gen(function* () {
+          const paths = makeIsolatedServicePaths("win-job-kill-service");
+          const binEntry = NodePath.join(REPO_ROOT, "apps", "build-service", "src", "bin.ts");
+          const helperPidFile = NodePath.join(suiteRoot, "win-kill-helper.pid");
+          const helperScript = NodePath.join(suiteRoot, "win-kill-helper.js");
+          const helperGate = yield* Effect.promise(() => makeBuildGate());
+          NodeFS.writeFileSync(
+            helperScript,
+            `const fs = require("node:fs");
+const net = require("node:net");
+fs.writeFileSync(${JSON.stringify(helperPidFile)} + ".tmp", String(process.pid));
+fs.renameSync(${JSON.stringify(helperPidFile)} + ".tmp", ${JSON.stringify(helperPidFile)});
+const s = net.createConnection(${helperGate.port}, "127.0.0.1");
+s.on("error", () => {});
+setTimeout(() => {}, 60000);
+`,
+          );
+
+          const projKill = NodePath.join(suiteRoot, "proj-win-kill");
+          const gate = yield* Effect.promise(() => makeBuildGate());
+          writeCargoProject(
+            projKill,
+            "proj_win_kill",
+            'fn main() { println!("kill test"); }',
+            `use std::io::Read;
+use std::net::TcpStream;
+use std::process::Command;
+fn main() {
+    println!("cargo::rerun-if-changed=build.rs");
+    let node_exe = std::env::var("TEST_NODE_EXE").unwrap();
+    let helper_js = std::env::var("TEST_HELPER_JS").unwrap();
+    let status = Command::new("cmd")
+        .args(["/d", "/c", "start", "", "/b", &node_exe, &helper_js])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let port = std::env::var("TEST_GATE_PORT").unwrap();
+    let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+    let mut tmp = Vec::new();
+    let _ = s.read_to_end(&mut tmp);
+}`,
+          );
+
+          const external = NodeChildProcess.spawn(
+            process.execPath,
+            ["-e", "setTimeout(() => {}, 60000)"],
+            { stdio: "ignore" },
+          );
+          const externalPid = external.pid!;
+          let service: RunningCommand | undefined;
+
+          try {
+            service = spawnCommand(
+              process.execPath,
+              [binEntry, "--state-dir", paths.stateDir, "--socket", paths.socketPath],
+              {
+                cwd: REPO_ROOT,
+                env: { ...baseEnv, MOORAGE_BUILD_RUNNER: shimBinary },
+              },
+            );
+            yield* Effect.promise(() => service!.waitForStdout("Build service ready:"));
+
+            const cmd = spawnCommand(NodePath.join(binDir, "cargo.exe"), ["build"], {
+              cwd: projKill,
+              env: {
+                ...baseEnv,
+                MOORAGE_BUILD_SOCKET: paths.socketPath,
+                TEST_NODE_EXE: process.execPath,
+                TEST_HELPER_JS: helperScript,
+                TEST_GATE_PORT: String(gate.port),
+              },
+            });
+            yield* Effect.promise(() =>
+              Promise.all([gate.waitForArrival(), helperGate.waitForArrival()]),
+            );
+
+            const helperPid = Number(NodeFS.readFileSync(helperPidFile, "utf8").trim());
+            expect(isPidAlive(helperPid)).toBe(true);
+
+            // Kill the build service process directly by PID.
+            service.child.kill("SIGKILL");
+            yield* Effect.promise(() => service!.result);
+
+            const [shimResult] = yield* Effect.promise(() =>
+              Promise.all([cmd.result, helperGate.waitForDisconnect()]),
+            );
+            expect(shimResult.code).toBe(75);
+            expect(shimResult.stderr).toContain(
+              "[builds] the build service stopped; run the command again.",
+            );
+            expect(isPidAlive(helperPid)).toBe(false);
+            expect(isPidAlive(externalPid)).toBe(true);
+          } finally {
+            killPidSafely(service?.child.pid);
+            killPidSafely(externalPid);
+            yield* Effect.promise(() => Promise.all([gate.close(), helperGate.close()]));
+          }
+        }),
+    );
+  });
+
   it.live(
     "enforces control key on socket control frames, runs cargo directly without [builds] lines when off, persists across restart, and guards CLI mutations in agent threads",
     () =>
@@ -1234,7 +1548,9 @@ fn main() {
         yield* withService(paths, { maxConcurrent: 1 }, (socketPath) =>
           Effect.gen(function* () {
             const keyStat = NodeFS.statSync(paths.controlKeyPath);
-            expect(keyStat.mode & 0o777).toBe(0o600);
+            if (!IS_WINDOWS) {
+              expect(keyStat.mode & 0o777).toBe(0o600);
+            }
             const controlKey = yield* readControlKey(paths.controlKeyPath);
             expect(controlKey).toMatch(/^[0-9a-f]{64}$/);
 
@@ -1367,10 +1683,23 @@ fn main() {
         NodeFS.mkdirSync(projectDir, { recursive: true });
         NodeFS.writeFileSync(NodePath.join(projectDir, "Cargo.toml"), '[package]\nname = "demo"\n');
 
-        const slowTool = NodePath.join(paths.stateDir, "..", "slow-cargo.sh");
-        NodeFS.writeFileSync(slowTool, ["#!/bin/sh", "echo 'line-one'", "sleep 30"].join("\n"), {
-          mode: 0o755,
-        });
+        const slowTool = IS_WINDOWS
+          ? NodePath.join(paths.stateDir, "..", "slow-cargo.cmd")
+          : NodePath.join(paths.stateDir, "..", "slow-cargo.sh");
+        if (IS_WINDOWS) {
+          NodeFS.writeFileSync(
+            slowTool,
+            [
+              "@echo off",
+              "echo line-one",
+              `"${process.execPath}" -e "setTimeout(() => {}, 30000)"`,
+            ].join("\r\n") + "\r\n",
+          );
+        } else {
+          NodeFS.writeFileSync(slowTool, ["#!/bin/sh", "echo 'line-one'", "sleep 30"].join("\n"), {
+            mode: 0o755,
+          });
+        }
 
         const openRunConnection = (socketPath: string, request: BuildRunRequest) => {
           let stdout = "";
@@ -1434,29 +1763,37 @@ fn main() {
               let latestSnap = yield* Queue.take(watchQueue);
               expect(latestSnap.mode).toBe("running");
 
-              // Start build 1 (running) and build 2 (waiting).
+              // Start build 1 (running) and wait until it is building with output before queueing build 2.
+              const winBaseEnv: Record<string, string> = IS_WINDOWS
+                ? {
+                    SystemRoot: baseEnv.SystemRoot ?? "C:\\Windows",
+                    ComSpec: baseEnv.ComSpec ?? "C:\\Windows\\System32\\cmd.exe",
+                  }
+                : {};
               const caller1 = openRunConnection(socketPath, {
                 tool: "cargo",
                 real: slowTool,
                 cwd: projectDir,
                 args: ["build"],
-                env: { T3CODE_THREAD_ID: "thread-1" },
+                env: { ...winBaseEnv, T3CODE_THREAD_ID: "thread-1" },
               });
+              while (
+                !latestSnap.builds.some(
+                  (b) => b.state === "building" && (b.logBytes ?? 0) >= "line-one\n".length,
+                )
+              ) {
+                latestSnap = yield* Queue.take(watchQueue);
+              }
+
               const caller2 = openRunConnection(socketPath, {
                 tool: "cargo",
                 real: slowTool,
                 cwd: projectDir,
                 args: ["test"],
-                env: { T3CODE_THREAD_ID: "thread-2" },
+                env: { ...winBaseEnv, T3CODE_THREAD_ID: "thread-2" },
               });
 
-              // Wait via pushed watch snapshots until build 1 is building with output and build 2 is waiting.
-              while (
-                !latestSnap.builds.some(
-                  (b) => b.state === "building" && (b.logBytes ?? 0) >= "line-one\n".length,
-                ) ||
-                !latestSnap.builds.some((b) => b.state === "waiting")
-              ) {
+              while (!latestSnap.builds.some((b) => b.state === "waiting")) {
                 latestSnap = yield* Queue.take(watchQueue);
               }
 

@@ -18,7 +18,7 @@ import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
 import * as BuildLogStore from "./BuildLogStore.ts";
 import * as BuildQueue from "./BuildQueue.ts";
-import { resolveRuntimePaths } from "@t3tools/build-service-client/paths";
+import { resolveRuntimePaths, windowsBuildPipePath } from "@t3tools/build-service-client/paths";
 import {
   FRAME_KIND,
   MAX_REQUEST_FRAME_BYTES,
@@ -1666,8 +1666,11 @@ describe("BuildQueue", () => {
   );
 });
 
+// oxlint-disable-next-line t3code/no-global-process-runtime -- apps/build-service has no @t3tools/shared dependency; gates Linux-only host tests on Windows
+const IS_WINDOWS = process.platform === "win32";
+
 describe("Protocol, paths, storage, and lock hardening", () => {
-  it.effect("resolves one socket path independent of XDG_RUNTIME_DIR", () =>
+  it.effect.skipIf(IS_WINDOWS)("resolves one socket path independent of XDG_RUNTIME_DIR", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -1724,7 +1727,10 @@ describe("Protocol, paths, storage, and lock hardening", () => {
       );
       expect(explicit.socketPath).toBe(explicitPath);
 
-      const relativeIgnored = yield* resolveRuntimePaths({ uid, runUserBaseDir: runUserBase }).pipe(
+      const relativeIgnored = yield* resolveRuntimePaths({
+        uid,
+        runUserBaseDir: runUserBase,
+      }).pipe(
         Effect.provide(
           ConfigProvider.layer(
             ConfigProvider.fromEnv({
@@ -1737,37 +1743,112 @@ describe("Protocol, paths, storage, and lock hardening", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.live("falls back to process-group isolation when no systemd user session is available", () =>
-    Effect.gen(function* () {
-      const isolation = yield* BuildIsolation.BuildIsolation;
-      expect(isolation.backend).toBe("process-group");
-      const chunks: Array<Uint8Array> = [];
-      const handle = yield* isolation.spawn({
-        buildId: 1,
-        real: "/bin/sh",
-        cwd: "/tmp",
-        args: ["-c", "echo fallback-ok"],
-        env: { PATH: "/usr/bin:/bin" },
-        onOutput: (_stream, data) => {
-          chunks.push(new Uint8Array(data));
-        },
-      });
-      const exitCode = yield* handle.waitExit;
-      expect(exitCode).toBe(0);
-      expect(Buffer.concat(chunks).toString("utf8").trim()).toBe("fallback-ok");
-      expect(yield* handle.readMemory).toBeUndefined();
-    }).pipe(
-      Effect.provide(
-        BuildIsolation.layer({ slice: "t3buildtest_fallback.slice" }).pipe(
-          Layer.provide(
+  it.effect(
+    "resolves deterministic per-user Windows named pipes and honors MOORAGE_BUILD_SOCKET",
+    () =>
+      Effect.gen(function* () {
+        const localAppData = "C:\\Users\\Alice\\AppData\\Local";
+        const expectedStateDir = "C:\\Users\\Alice\\AppData\\Local\\moorage-builds";
+        const expectedPipe = windowsBuildPipePath(expectedStateDir);
+
+        const resolved = yield* resolveRuntimePaths({ platform: "win32" }).pipe(
+          Effect.provide(
             ConfigProvider.layer(
-              ConfigProvider.fromEnv({ env: { PATH: "", XDG_RUNTIME_DIR: "" } }),
+              ConfigProvider.fromEnv({
+                env: {
+                  LOCALAPPDATA: localAppData,
+                  USERPROFILE: "C:\\Users\\Alice",
+                },
+              }),
             ),
           ),
-          Layer.provide(NodeServices.layer),
+        );
+        expect(resolved.stateDir).toBe(expectedStateDir);
+        expect(resolved.socketPath).toBe(expectedPipe);
+        expect(resolved.socketDir).toBe(expectedStateDir);
+        // Case-insensitive and trailing-slash-insensitive pipe hash matches native/build-shim.
+        expect(windowsBuildPipePath("c:/users/alice/appdata/local/moorage-builds\\")).toBe(
+          expectedPipe,
+        );
+
+        const customPipe = "\\\\.\\pipe\\moorage-builds-custom";
+        const explicit = yield* resolveRuntimePaths({ platform: "win32" }).pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  LOCALAPPDATA: localAppData,
+                  MOORAGE_BUILD_SOCKET: customPipe,
+                },
+              }),
+            ),
+          ),
+        );
+        expect(explicit.socketPath).toBe(customPipe);
+
+        const slashPipe = yield* resolveRuntimePaths({ platform: "win32" }).pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  LOCALAPPDATA: localAppData,
+                  MOORAGE_BUILD_SOCKET: "//./pipe/moorage-builds-slash",
+                },
+              }),
+            ),
+          ),
+        );
+        expect(slashPipe.socketPath).toBe("\\\\.\\pipe\\moorage-builds-slash");
+
+        const invalidIgnored = yield* resolveRuntimePaths({ platform: "win32" }).pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  LOCALAPPDATA: localAppData,
+                  MOORAGE_BUILD_SOCKET: "C:\\not-a-pipe\\service.sock",
+                },
+              }),
+            ),
+          ),
+        );
+        expect(invalidIgnored.socketPath).toBe(expectedPipe);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.skipIf(IS_WINDOWS)(
+    "falls back to process-group isolation when no systemd user session is available",
+    () =>
+      Effect.gen(function* () {
+        const isolation = yield* BuildIsolation.BuildIsolation;
+        expect(isolation.backend).toBe("process-group");
+        const chunks: Array<Uint8Array> = [];
+        const handle = yield* isolation.spawn({
+          buildId: 1,
+          real: "/bin/sh",
+          cwd: "/tmp",
+          args: ["-c", "echo fallback-ok"],
+          env: { PATH: "/usr/bin:/bin" },
+          onOutput: (_stream, data) => {
+            chunks.push(new Uint8Array(data));
+          },
+        });
+        const exitCode = yield* handle.waitExit;
+        expect(exitCode).toBe(0);
+        expect(Buffer.concat(chunks).toString("utf8").trim()).toBe("fallback-ok");
+        expect(yield* handle.readMemory).toBeUndefined();
+      }).pipe(
+        Effect.provide(
+          BuildIsolation.layer({ slice: "t3buildtest_fallback.slice" }).pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({ env: { PATH: "", XDG_RUNTIME_DIR: "" } }),
+              ),
+            ),
+            Layer.provide(NodeServices.layer),
+          ),
         ),
       ),
-    ),
   );
 
   it("rejects unknown frame kinds, oversized frames on header, and truncated frames", () => {
