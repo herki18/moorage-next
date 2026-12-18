@@ -45,6 +45,7 @@ import {
 } from "../cloud/serviceProtocol.ts";
 import { runStagedServicePreflight } from "../cloud/servicePreflight.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { refreshBuildServiceRuntime } from "../moorage/buildServiceRuntime.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
@@ -712,6 +713,9 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
 
   // A handed-off service install rewrites the unit later, while the old launcher may be stopped.
   if (servicePlan?.handedOff !== true) {
+    yield* Effect.promise(() =>
+      refreshBuildServiceRuntime(input.baseDir, targetVersion).catch(() => false),
+    );
     // A stopped service's unit still names the launcher runtime it will start.
     const unit = yield* fs
       .readFile(status.unitPath)

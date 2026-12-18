@@ -604,6 +604,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly version: string;
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
+  readonly buildShim: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -640,6 +641,9 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     resourceMonitorDir,
     "Build the resource monitor or pass --resource-monitor-dir.",
   );
+  if (Option.isSome(input.buildShim)) {
+    yield* requireInput(input.buildShim.value, "Build native/build-shim or omit --build-shim.");
+  }
 
   const stem = cliArchiveStem(input.version, input.platform, input.arch);
   const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-archive-" });
@@ -650,6 +654,18 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
+  if (Option.isSome(input.buildShim)) {
+    const shimDir = path.join(contentDir, "build-shim");
+    const shimTarget = path.join(
+      shimDir,
+      input.platform === "win" ? "t3-build-shim.exe" : "t3-build-shim",
+    );
+    yield* fs.makeDirectory(shimDir, { recursive: true });
+    yield* fs.copyFile(input.buildShim.value, shimTarget);
+    if (input.platform !== "win") {
+      yield* fs.chmod(shimTarget, 0o755);
+    }
+  }
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,
@@ -736,6 +752,10 @@ const command = Command.make(
       Flag.withDescription(
         "Directory laid out like dist/resource-monitor (defaults to apps/server/dist/resource-monitor).",
       ),
+      Flag.optional,
+    ),
+    buildShim: Flag.String("build-shim").pipe(
+      Flag.withDescription("Path to the compiled t3-build-shim binary to include in the archive."),
       Flag.optional,
     ),
     notarySubmissionFile: Flag.String("notary-submission-file").pipe(

@@ -60,6 +60,13 @@ export async function runCliCommand() {
     if (mode !== "discover" && mode !== "model") throw new Error("Unknown speech worker mode.");
     const { runNativeSpeechWorker } = await import("./speech/native.ts");
     await runNativeSpeechWorker(mode, process.argv[4]);
+  } else if (command === "build-service") {
+    enableCliCompileCache();
+    const [{ default: packageJson }, { runBuildServiceCli }] = await Promise.all([
+      import("../package.json", { with: { type: "json" } }),
+      import("@t3tools/build-service/bin"),
+    ]);
+    runBuildServiceCli(process.argv.slice(3), packageJson.version);
   } else if (command === "__cursor-sdk-worker") {
     const [NodeServices, { runCursorSdkWorker }] = await Promise.all([
       import("@effect/platform-node/NodeServices"),

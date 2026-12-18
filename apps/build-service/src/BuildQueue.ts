@@ -165,6 +165,8 @@ export class BuildQueue extends Context.Service<
       readonly maxBytes: number;
     }) => Effect.Effect<BuildLogReadReply, BuildLogNotFoundError | BuildLogStore.BuildLogReadError>;
     readonly subscribeChanges: (listener: () => void) => () => void;
+    readonly subscribeIdle: (listener: () => void) => () => void;
+    readonly tryCloseIfIdle: (shouldClose: Effect.Effect<boolean>) => Effect.Effect<boolean>;
     readonly shutdown: Effect.Effect<void>;
     readonly snapshot: Effect.Effect<BuildServiceSnapshot>;
   }
@@ -355,11 +357,21 @@ export const layer = (config: BuildQueueConfig = {}) =>
       }
       const activeBuilds: Array<ActiveBuild> = [];
       const changeListeners = new Set<() => void>();
+      const idleListeners = new Set<() => void>();
       const notifyChanged = () => {
         for (const listener of changeListeners) {
           listener();
         }
       };
+      const notifyIdle = () => {
+        for (const listener of idleListeners) {
+          listener();
+        }
+      };
+      const isIdleLocked = (): boolean =>
+        !activeBuilds.some(
+          (b) => b.endedAt === undefined && (b.state === "building" || b.state === "waiting"),
+        );
       const gate = yield* Semaphore.make(1);
       let memoryTimerToken: symbol | undefined;
       let memoryTimerFiber: Fiber.Fiber<void, never> | undefined;
@@ -702,6 +714,9 @@ export const layer = (config: BuildQueueConfig = {}) =>
         build.callers.clear();
         build.heldNotifiedCallers.clear();
         notifyChanged();
+        if (!closing && isIdleLocked()) {
+          notifyIdle();
+        }
       });
 
       const startBuildLocked = Effect.fn("BuildQueue.startBuild")(function* (
@@ -1283,6 +1298,27 @@ export const layer = (config: BuildQueueConfig = {}) =>
         };
       };
 
+      const subscribeIdle: BuildQueue["Service"]["subscribeIdle"] = (listener) => {
+        idleListeners.add(listener);
+        return () => {
+          idleListeners.delete(listener);
+        };
+      };
+
+      const tryCloseIfIdle: BuildQueue["Service"]["tryCloseIfIdle"] = Effect.fn(
+        "BuildQueue.tryCloseIfIdle",
+      )(function* (shouldClose) {
+        return yield* gate.withPermit(
+          Effect.gen(function* () {
+            if (closing || !isIdleLocked()) return false;
+            if (!(yield* shouldClose)) return false;
+            closing = true;
+            yield* syncMemoryTimerLocked(false);
+            return true;
+          }).pipe(Effect.uninterruptible),
+        );
+      });
+
       const shutdown: BuildQueue["Service"]["shutdown"] = gate
         .withPermit(
           Effect.gen(function* () {
@@ -1322,6 +1358,8 @@ export const layer = (config: BuildQueueConfig = {}) =>
         stopBuild,
         readLog,
         subscribeChanges,
+        subscribeIdle,
+        tryCloseIfIdle,
         shutdown,
         snapshot,
       });

@@ -6,6 +6,9 @@
     "t3-build-service": "./src/bin.ts"
   },
   "type": "module",
+  "exports": {
+    "./bin": "./src/bin.ts"
+  },
   "scripts": {
     "start": "node src/bin.ts",
     "test": "vp test run --config ../../vite.config.ts --dir ."
