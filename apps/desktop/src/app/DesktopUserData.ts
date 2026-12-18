@@ -35,11 +35,15 @@ export class DesktopUserDataInitializationError extends Schema.TaggedError<Deskt
 export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPath")(
   function* (input: {
     readonly appDataDirectory: string;
+    readonly userDataDirectoryOverride?: string | undefined;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    if (input.isDevelopment && input.userDataDirectoryOverride !== undefined) {
+      return path.resolve(input.userDataDirectoryOverride);
+    }
     // The official T3 Code's profiles are never read: the fork has no older profile of its own.
     const names = input.isDevelopment
       ? { current: `${DESKTOP_COMMAND_NAME}-dev`, legacy: `${DESKTOP_COMMAND_NAME}-dev` }

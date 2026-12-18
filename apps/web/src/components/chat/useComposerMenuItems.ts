@@ -59,6 +59,7 @@ import {
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
+import { threadOpens } from "~/state/threadOpens";
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
@@ -233,6 +234,7 @@ export function useComposerMenuItems({
             excludeThreadId: activeThreadId,
             query: composerTrigger.query,
             now,
+            threadOpens,
           },
           messages,
         ),

@@ -1,3 +1,5 @@
+import { APP_DISPLAY_NAME } from "~/branding";
+import { useBroadcastModeEnabled } from "~/hooks/useBroadcastMode";
 import {
   GUEST_MESSAGE_MAX_LENGTH,
   GUEST_HISTORY_ROUTE,
@@ -47,6 +49,7 @@ import { PierreEntryIcon } from "../chat/PierreEntryIcon";
 import { GuestMessageName, guestBubbleClassName } from "../chat/guestMessageStyle";
 import type { MessagesTimelineHistoryControls } from "../chat/MessagesTimeline";
 import { ReadOnlyThreadTimeline } from "../chat/ReadOnlyThreadTimeline";
+import { OwnerMessageAuthorContext } from "../chat/TimelineRowParts";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getDisplayModelName, getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import type { TimelineRow } from "../chat/timelineRowContext";
@@ -322,14 +325,13 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
           onLoadEarlier: () => void loadEarlier(),
         };
 
+  const broadcasting = useBroadcastModeEnabled();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sets document.title to the shared thread's title
   useEffect(() => {
-    if (stream.view) {
-      document.title = DEV_VERSION_NAME
-        ? `${stream.view.title} - ${DEV_VERSION_NAME}`
-        : stream.view.title;
-    }
-  }, [stream.view]);
+    if (!stream.view) return;
+    const title = broadcasting ? APP_DISPLAY_NAME : stream.view.title;
+    document.title = DEV_VERSION_NAME ? `${title} - ${DEV_VERSION_NAME}` : title;
+  }, [broadcasting, stream.view]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the guest EventSource stream and closes it on cleanup
   useEffect(() => {
@@ -454,6 +456,7 @@ function GuestThread({
   readonly awaitingRowIds: GuestStreamState["awaitingRowIds"];
   readonly historyControls: MessagesTimelineHistoryControls | undefined;
 }) {
+  const gt = useGT();
   // Files load through the guest route.
   const [attachmentUrls] = useState(() => createGuestAttachmentUrls(shareId));
   // Expanded rows read detail and command output through the guest routes.
@@ -468,7 +471,9 @@ function GuestThread({
     ),
   );
   return (
-    <>
+    <OwnerMessageAuthorContext
+      value={gt({ context: "author of the thread owner's messages, on the guest page" })`Owner`}
+    >
       <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5">
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(title)}>
           {title}
@@ -506,7 +511,7 @@ function GuestThread({
           )}
         </ReadOnlyThreadTimeline>
       </HostImageUrlContext>
-    </>
+    </OwnerMessageAuthorContext>
   );
 }
 

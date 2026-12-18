@@ -131,6 +131,7 @@ const ask = (title: string, question: string, answers: ReadonlyArray<string>): F
 const turn = (...parts: ReadonlyArray<Frames>): ReplayTurn => ({
   frames: parts.flat(),
   stopReason: "end_turn",
+  after: [],
 });
 /** Stays at work until somebody stops it. */
 const working = (...parts: ReadonlyArray<Frames>): ReplayTurn => ({
