@@ -348,9 +348,16 @@ const command = Command.make(
   Command.withSubcommands([queueCommand]),
 );
 
-if (import.meta.main) {
-  Command.run(command, { version: "0.0.0" }).pipe(
+export const runBuildServiceCli = (
+  args: ReadonlyArray<string> = process.argv.slice(2),
+  version = "0.0.0",
+): void => {
+  Command.runWith(command, { version })(args).pipe(
     Effect.provide(NodeServices.layer),
     NodeRuntime.runMain,
   );
+};
+
+if (import.meta.main) {
+  runBuildServiceCli();
 }
