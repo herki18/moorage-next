@@ -4,6 +4,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -26,6 +27,7 @@ import {
   type BuildRunRequest,
 } from "@t3tools/build-service-client/protocol";
 import * as QueueStateStore from "./QueueStateStore.ts";
+import { awaitExecutableUpdateRestart, makeExecutableReplacementDetector } from "./SelfRestart.ts";
 import { acquireServiceLock } from "./ServiceLock.ts";
 import * as SystemMemory from "./SystemMemory.ts";
 
@@ -1865,5 +1867,121 @@ describe("Protocol, paths, storage, and lock hardening", () => {
       // Lock is released once the first scope closes.
       yield* Effect.scoped(acquireServiceLock({ stateDir, socketDir, lockPath }));
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "restarts cleanly on periodic check when idle after executable replacement and refuses new work",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeQueueHarness({ maxConcurrent: 1 });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          let replaced = false;
+          const restartFiber = yield* awaitExecutableUpdateRestart({
+            queue,
+            isExecutableReplaced: Effect.sync(() => replaced),
+            checkInterval: Duration.seconds(60),
+          }).pipe(Effect.forkScoped);
+
+          // Periodic tick while unchanged leaves the queue open.
+          yield* TestClock.adjust(Duration.seconds(60));
+          expect(restartFiber.pollUnsafe()).toBeUndefined();
+
+          // Binary replaced while idle: next periodic tick closes the queue under its lock and exits.
+          replaced = true;
+          yield* TestClock.adjust(Duration.seconds(60));
+          yield* Fiber.join(restartFiber);
+
+          const lateCaller = yield* makeRecordedCaller("late");
+          const lateOutcome = yield* queue.submit(makeRequest(), lateCaller.caller);
+          expect(lateOutcome).toEqual({ _tag: "bypassed" });
+          expect(lateCaller.bypasses).toEqual(["the build service is closing"]);
+        }).pipe(Effect.scoped, Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "waits for running and waiting builds to finish before self-restarting immediately on idle",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeQueueHarness({ maxConcurrent: 1 });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          let replaced = false;
+          const restartFiber = yield* awaitExecutableUpdateRestart({
+            queue,
+            isExecutableReplaced: Effect.sync(() => replaced),
+            checkInterval: Duration.seconds(60),
+          }).pipe(Effect.forkScoped);
+
+          const first = yield* makeRecordedCaller("first");
+          const second = yield* makeRecordedCaller("second");
+          yield* queue.submit(makeRequest({ cwd: "/workspace/proj-a" }), first.caller);
+          yield* queue.submit(makeRequest({ cwd: "/workspace/proj-b" }), second.caller);
+          expect(harness.isolation.spawns).toHaveLength(1);
+
+          // Executable is replaced while build 1 is running and build 2 is waiting.
+          replaced = true;
+          yield* TestClock.adjust(Duration.seconds(60));
+          expect(restartFiber.pollUnsafe()).toBeUndefined();
+
+          // Completing build 1 starts build 2, so the queue is still not idle.
+          yield* harness.isolation.spawns[0]!.complete(0);
+          yield* first.awaitExit;
+          expect(harness.isolation.spawns).toHaveLength(2);
+          expect(restartFiber.pollUnsafe()).toBeUndefined();
+
+          // Completing build 2 transitions the queue to idle and triggers exit without another clock tick.
+          yield* harness.isolation.spawns[1]!.complete(0);
+          yield* second.awaitExit;
+          yield* Fiber.join(restartFiber);
+
+          const lateCaller = yield* makeRecordedCaller("after-idle");
+          const lateOutcome = yield* queue.submit(makeRequest(), lateCaller.caller);
+          expect(lateOutcome).toEqual({ _tag: "bypassed" });
+          expect(lateCaller.bypasses).toEqual(["the build service is closing"]);
+        }).pipe(Effect.scoped, Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "detects executable replacement by inode change and Linux (deleted) self link, ignoring bare deletion",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-build-self-restart-" });
+        const binaryPath = path.join(dir, "t3");
+        const stagedPath = path.join(dir, "t3.next");
+        const fakeSelfExe = path.join(dir, "self-exe");
+
+        yield* fs.writeFileString(binaryPath, "v1");
+        yield* fs.symlink(binaryPath, fakeSelfExe);
+
+        const isReplaced = yield* makeExecutableReplacementDetector({
+          selfExePath: fakeSelfExe,
+          executablePath: binaryPath,
+        });
+        expect(yield* isReplaced).toBe(false);
+
+        // Atomic swap to a new inode is detected.
+        yield* fs.writeFileString(stagedPath, "v2");
+        yield* fs.rename(stagedPath, binaryPath);
+        expect(yield* isReplaced).toBe(true);
+
+        // Deleting the binary without a replacement returns false so systemd does not crash-loop.
+        yield* fs.remove(binaryPath);
+        expect(yield* isReplaced).toBe(false);
+
+        // Recreating a file at binaryPath with a Linux " (deleted)" self-exe symlink is detected.
+        yield* fs.writeFileString(binaryPath, "v3");
+        const deletedLink = path.join(dir, "deleted-self-exe");
+        yield* fs.symlink(`${binaryPath} (deleted)`, deletedLink);
+        const deletedDetector = yield* makeExecutableReplacementDetector({
+          selfExePath: deletedLink,
+          executablePath: binaryPath,
+        });
+        expect(yield* deletedDetector).toBe(true);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
