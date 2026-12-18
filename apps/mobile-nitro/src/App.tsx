@@ -76,13 +76,11 @@ const BuildsStack = createStackNavigator<BuildsRoutes>();
 const TabStack = createSheetSplitNavigator<TabStackRoutes>();
 
 /** Selector-scoped visible tab list so unrelated preference changes never re-render TabsScreen. */
+// Builds' install state stays out: it is unknown until summaries load and flips on reconnects, and
+// a key change remounts every tab stack and reads as a user edit that lands on Settings.
 const visibleTabsKeyAtom = Atom.make((get) => {
   const prefs = get(preferencesAtom);
-  const buildsInstalled = get(buildsTabStatusAtom).anyInstalled;
-  const hidden = buildsInstalled
-    ? prefs.hiddenNavigationTabs
-    : [...prefs.hiddenNavigationTabs, "builds" as const];
-  return visibleNavigationTabs(prefs.navigationTabOrder, hidden).join(",");
+  return visibleNavigationTabs(prefs.navigationTabOrder, prefs.hiddenNavigationTabs).join(",");
 }).pipe(Atom.keepAlive);
 
 function ChatsTab() {
