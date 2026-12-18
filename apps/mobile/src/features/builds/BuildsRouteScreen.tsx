@@ -1,12 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
+import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   formatBuildBytes,
   formatBuildDuration,
+  formatBuildsControlError,
   partitionBuilds,
+  splitBuildLogBlocks,
   splitBuildProjectAndSubpath,
+  type BuildLogBlock,
 } from "@t3tools/client-runtime/state/builds";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   ThreadId,
   type BuildItem,
@@ -17,7 +25,7 @@ import {
 } from "@t3tools/contracts";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, Var, msg, part, plural, useGT, useMessages, type Msg } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -26,6 +34,8 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { Toast } from "../../components/ui/Toast";
+import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { buildsEnvironment } from "../../state/builds";
 import { useProjects, useQuietThreadShell } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
@@ -41,6 +51,14 @@ const MODE_OPTIONS = [
 ] as const satisfies readonly { value: BuildQueueMode; label: string | Msg }[];
 
 const MAX_CONTENT_WIDTH = 960;
+const LOG_VIEW_HEIGHT = 240;
+const LOG_FOLLOW_SLACK_PX = 24;
+const LOG_MAINTAIN_SCROLL_AT_END = {
+  animated: false,
+  on: { dataAppend: true },
+} as const;
+
+const logBlockKey = (block: BuildLogBlock) => block.key;
 
 function MobileBuildLog({
   environmentId,
@@ -52,6 +70,9 @@ function MobileBuildLog({
   const gt = useGT();
   const result = useAtomValue(buildsEnvironment.log({ environmentId, input: { buildId } }));
   const logView = AsyncResult.getOrElse(result, () => null);
+  const listRef = useRef<LegendListRef>(null);
+  const followRef = useRef(true);
+  const blocks = useMemo(() => (logView ? splitBuildLogBlocks(logView.chunks) : []), [logView]);
 
   if (result._tag === "Failure" && logView === null) {
     return (
@@ -73,8 +94,6 @@ function MobileBuildLog({
     );
   }
 
-  const text = logView.chunks.map((chunk) => chunk.text).join("");
-
   return (
     <View className="mt-2 gap-1">
       {logView.truncated ? (
@@ -82,11 +101,49 @@ function MobileBuildLog({
           <T>Showing the last 2 MB</T>
         </Text>
       ) : null}
-      <View className="max-h-60 rounded-xl bg-subtle p-3">
-        <Text selectable className="font-mono text-xs text-foreground">
-          {text.length > 0 ? text : logView.eof ? gt`No output recorded.` : gt`Waiting for output…`}
-        </Text>
-      </View>
+      {blocks.length === 0 ? (
+        <View className="rounded-xl bg-subtle p-3">
+          <Text className="font-mono text-xs text-foreground-muted">
+            {logView.eof ? gt`No output recorded.` : gt`Waiting for output…`}
+          </Text>
+        </View>
+      ) : (
+        <View className="overflow-hidden rounded-xl bg-subtle" style={{ height: LOG_VIEW_HEIGHT }}>
+          {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- Nested in a fixed-height box inside the Builds screen scroll view, which owns the header's scroll view. */}
+          <LegendList
+            ref={listRef}
+            data={blocks}
+            keyExtractor={logBlockKey}
+            estimatedItemSize={80}
+            initialScrollIndex={Math.max(0, blocks.length - 1)}
+            maintainScrollAtEnd={LOG_MAINTAIN_SCROLL_AT_END}
+            maintainScrollAtEndThreshold={LOG_FOLLOW_SLACK_PX / LOG_VIEW_HEIGHT}
+            maintainVisibleContentPosition
+            nestedScrollEnabled
+            directionalLockEnabled
+            showsVerticalScrollIndicator
+            scrollsToTop={false}
+            contentContainerStyle={{ padding: 12 }}
+            onScroll={(event) => {
+              const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+              followRef.current =
+                contentSize.height - contentOffset.y - layoutMeasurement.height <=
+                LOG_FOLLOW_SLACK_PX;
+            }}
+            onContentSizeChange={() => {
+              if (followRef.current) {
+                listRef.current?.scrollToEnd({ animated: false });
+              }
+            }}
+            renderItem={({ item }) => (
+              <Text selectable className="font-mono text-xs leading-relaxed text-foreground">
+                {item.text}
+              </Text>
+            )}
+            style={{ height: LOG_VIEW_HEIGHT }}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -427,9 +484,11 @@ function MobileBuildRow({
 function MobileBuildsEnvironmentBody({
   environmentId,
   environmentLabel,
+  onError,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
+  readonly onError: (notice: { readonly message: string; readonly description: string }) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -469,21 +528,33 @@ function MobileBuildsEnvironmentBody({
 
   const handleStop = async (buildId: number) => {
     setStoppingIds((current) => new Set(current).add(buildId));
-    await stopBuild({ environmentId, input: { buildId } });
+    const result = await stopBuild({ environmentId, input: { buildId } });
     setStoppingIds((current) => {
       const next = new Set(current);
       next.delete(buildId);
       return next;
     });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      onError({
+        message: gt`Could not stop build`,
+        description: formatBuildsControlError(squashAtomCommandFailure(result), "stop", m),
+      });
+    }
   };
 
   const handleSetMode = async (mode: BuildQueueMode, reason?: string) => {
     setModeBusy(true);
-    await setQueueMode({
+    const result = await setQueueMode({
       environmentId,
       input: { mode, ...(reason !== undefined ? { reason } : {}) },
     });
     setModeBusy(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      onError({
+        message: gt`Could not update queue mode`,
+        description: formatBuildsControlError(squashAtomCommandFailure(result), "set-mode", m),
+      });
+    }
   };
 
   if (page === null) {
@@ -630,11 +701,19 @@ function MobileBuildsEnvironmentBody({
   );
 }
 
-export function BuildsRouteScreen() {
+export function BuildsRouteScreen(props?: {
+  readonly workspace?: boolean;
+  readonly headerTrailing?: ReactNode;
+}) {
   const gt = useGT();
   const insets = useSafeAreaInsets();
+  const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<EnvironmentId | null>(null);
+  const [errorNotice, setErrorNotice] = useState<{
+    readonly message: string;
+    readonly description: string;
+  } | null>(null);
 
   const environments = [...presentations].map(([environmentId, presentation]) => ({
     environmentId,
@@ -667,27 +746,48 @@ export function BuildsRouteScreen() {
     <SettingsScreen
       title={gt({ context: "screen title" })`Builds`}
       menus={envMenu ? [envMenu] : undefined}
+      trailing={props?.headerTrailing}
+      workspaceRoot={props?.workspace}
     >
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        className="flex-1"
-        contentContainerClassName="px-5 pt-4"
-        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
-      >
-        <View className="w-full self-center" style={{ maxWidth: MAX_CONTENT_WIDTH }}>
-          {resolved === undefined ? (
-            <Text className="py-12 text-center text-base text-foreground-muted">
-              <T>Connect an environment to see builds.</T>
-            </Text>
-          ) : (
-            <MobileBuildsEnvironmentBody
-              key={resolved.environmentId}
-              environmentId={resolved.environmentId}
-              environmentLabel={resolved.label}
-            />
-          )}
+      {headerOnly ? null : (
+        <View className="flex-1">
+          <ScrollView
+            contentInsetAdjustmentBehavior="automatic"
+            className="flex-1"
+            contentContainerClassName="px-5 pt-4"
+            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
+          >
+            <View className="w-full self-center" style={{ maxWidth: MAX_CONTENT_WIDTH }}>
+              {resolved === undefined ? (
+                <Text className="py-12 text-center text-base text-foreground-muted">
+                  <T>Connect an environment to see builds.</T>
+                </Text>
+              ) : (
+                <MobileBuildsEnvironmentBody
+                  key={resolved.environmentId}
+                  environmentId={resolved.environmentId}
+                  environmentLabel={resolved.label}
+                  onError={setErrorNotice}
+                />
+              )}
+            </View>
+          </ScrollView>
+          {errorNotice !== null ? (
+            <View
+              pointerEvents="box-none"
+              className="absolute inset-x-4"
+              style={{ bottom: Math.max(insets.bottom, 16) + 12 }}
+            >
+              <Toast
+                tone="danger"
+                message={errorNotice.message}
+                description={errorNotice.description}
+                onDismiss={() => setErrorNotice(null)}
+              />
+            </View>
+          ) : null}
         </View>
-      </ScrollView>
+      )}
     </SettingsScreen>
   );
 }

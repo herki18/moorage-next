@@ -463,7 +463,7 @@ function CommandPaletteContent() {
         kind: "action",
         title: m(msg({ context: "command, opens builds queue" })`Builds`),
         searchTerms: ["build", "queue", "cargo", "dotnet"],
-        run: () => openAppLink({ kind: "settings", screen: { name: "Builds" } }),
+        run: () => openAppLink({ kind: "builds" }),
       },
       {
         key: "archive",

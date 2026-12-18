@@ -1,5 +1,29 @@
-import { createBuildsEnvironmentAtoms } from "@t3tools/client-runtime/state/builds";
+import {
+  EMPTY_AGGREGATED_BUILDS_SUMMARY,
+  createBuildsEnvironmentAtoms,
+  createBuildsSummariesAtom,
+} from "@t3tools/client-runtime/state/builds";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { mobilePreferencesAtom } from "./preferences";
+import { environmentPresentations } from "./presentation";
 
 export const buildsEnvironment = createBuildsEnvironmentAtoms(connectionAtomRuntime);
+
+const buildsSummariesAtom = createBuildsSummariesAtom({
+  label: "mobile-builds-summaries",
+  presentationsAtom: environmentPresentations.presentationsAtom,
+  summaryAtom: buildsEnvironment.summary,
+});
+
+export const buildsTabStatusAtom = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
+  const hidden = AsyncResult.isSuccess(preferences)
+    ? preferences.value.hiddenNavigationTabs
+    : undefined;
+  if (hidden?.includes("builds")) {
+    return EMPTY_AGGREGATED_BUILDS_SUMMARY;
+  }
+  return get(buildsSummariesAtom);
+}).pipe(Atom.withLabel("mobile-builds-tab-status"));

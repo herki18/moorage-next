@@ -3,9 +3,14 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   formatBuildBytes,
   formatBuildDuration,
+  formatBuildsControlError,
   partitionBuilds,
   splitBuildProjectAndSubpath,
 } from "@t3tools/client-runtime/state/builds";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   ThreadId,
   type BuildItem,
@@ -16,12 +21,11 @@ import {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { T, Var, part, plural, useGT } from "gt-react";
+import { T, Var, part, plural, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  HammerIcon,
   MessageSquareIcon,
   PauseIcon,
   PowerOffIcon,
@@ -46,6 +50,7 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Skeleton } from "../ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   WorkspaceBreadcrumb,
@@ -677,7 +682,6 @@ export function BuildsQueueView({
       <header className="flex min-h-12 shrink-0 items-center gap-2 border-b ps-5 pe-2">
         <WorkspaceBreadcrumb ariaLabel={gt`Builds breadcrumb`} className="min-w-0">
           <WorkspaceBreadcrumbItem>
-            <HammerIcon aria-hidden className="size-3.5 text-muted-foreground" />
             <h1>
               <T>Builds</T>
             </h1>
@@ -708,8 +712,8 @@ export function BuildsQueueView({
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
 
-        {canControl && page?.state === "ok" && page.mode !== null ? (
-          <div className="ms-auto flex shrink-0 items-center gap-2">
+        <div className="ms-auto flex shrink-0 items-center gap-2">
+          {canControl && page?.state === "ok" && page.mode !== null ? (
             <ToggleGroup
               aria-label={gt`Queue mode`}
               variant="segmented"
@@ -735,10 +739,10 @@ export function BuildsQueueView({
                 <T>Off</T>
               </Toggle>
             </ToggleGroup>
-          </div>
-        ) : null}
+          ) : null}
 
-        <AppRouteModalClose />
+          <AppRouteModalClose />
+        </div>
       </header>
 
       <ScrollArea className="min-h-0 flex-1" observeContent>
@@ -890,6 +894,8 @@ function BuildsEnvironmentContent({
   readonly environments: ReadonlyArray<{ readonly id: EnvironmentId; readonly label: string }>;
   readonly onSelectEnvironment: (environmentId: EnvironmentId) => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const pageResult = useAtomValue(buildsEnvironment.page({ environmentId, input: {} }));
   const page = AsyncResult.getOrElse(pageResult, () => null);
   const canControl = useAtomValue(buildsEnvironment.setQueueMode.permissionAtom(environmentId));
@@ -905,17 +911,24 @@ function BuildsEnvironmentContent({
 
   const handleStop = async (buildId: number) => {
     setStoppingIds((current) => new Set(current).add(buildId));
-    await stopBuild({ environmentId, input: { buildId } });
+    const result = await stopBuild({ environmentId, input: { buildId } });
     setStoppingIds((current) => {
       const next = new Set(current);
       next.delete(buildId);
       return next;
     });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not stop build`,
+        description: formatBuildsControlError(squashAtomCommandFailure(result), "stop", m),
+      });
+    }
   };
 
   const handleSetMode = async (mode: BuildQueueMode, reason?: string) => {
     setModeBusy(true);
-    await setQueueMode({
+    const result = await setQueueMode({
       environmentId,
       input: {
         mode,
@@ -923,6 +936,13 @@ function BuildsEnvironmentContent({
       },
     });
     setModeBusy(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not update queue mode`,
+        description: formatBuildsControlError(squashAtomCommandFailure(result), "set-mode", m),
+      });
+    }
   };
 
   return (
@@ -971,7 +991,6 @@ export function BuildsPage() {
           <header className="flex min-h-12 shrink-0 items-center gap-2 border-b ps-5 pe-2">
             <WorkspaceBreadcrumb ariaLabel={gt`Builds breadcrumb`}>
               <WorkspaceBreadcrumbItem current>
-                <HammerIcon aria-hidden className="size-3.5 text-muted-foreground" />
                 <h1>
                   <T>Builds</T>
                 </h1>

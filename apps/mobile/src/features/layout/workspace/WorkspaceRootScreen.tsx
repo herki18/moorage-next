@@ -197,8 +197,11 @@ function WorkspaceRootContent() {
           }}
         />
         <SafeAreaInsetsContext value={compactTabs ? { ...insets, bottom: 0 } : insets}>
-          {/* Usage draws its own header, and skips its body itself. */}
-          {headerOnly && (settingsOpen || state.selectedTab !== "usage") ? null : settingsOpen ? (
+          {/* Usage and Builds draw their own headers, and skip their bodies themselves. */}
+          {headerOnly &&
+          (settingsOpen ||
+            (state.selectedTab !== "usage" &&
+              state.selectedTab !== "builds")) ? null : settingsOpen ? (
             <WorkspaceSettingsList />
           ) : enabled.length === 0 ? (
             <WorkspaceNoTabs />
@@ -213,7 +216,11 @@ function WorkspaceRootContent() {
           ) : (
             <WorkspaceExtraTab
               tab={state.selectedTab}
-              headerTrailing={state.selectedTab === "usage" ? usageComposeButton : undefined}
+              headerTrailing={
+                state.selectedTab === "usage" || state.selectedTab === "builds"
+                  ? usageComposeButton
+                  : undefined
+              }
             />
           )}
         </SafeAreaInsetsContext>
@@ -224,7 +231,9 @@ function WorkspaceRootContent() {
           workspaceUsesColumns(state.selectedTab) ? (
           <WorkspaceToolbar sidebar={sidebarNavigation} onNewTask={startNewTask} />
         ) : (
-          <WorkspaceSectionToolbar showCompose={state.selectedTab !== "usage"} />
+          <WorkspaceSectionToolbar
+            showCompose={state.selectedTab !== "usage" && state.selectedTab !== "builds"}
+          />
         )}
       </View>
     </WorkspaceTabsContext>

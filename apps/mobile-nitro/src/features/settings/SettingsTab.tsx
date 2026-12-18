@@ -234,12 +234,6 @@ export function SettingsTab() {
         options={{ title: m(msg("Home Screen widgets")) }}
       />
       <SettingsStack.Screen
-        name="Builds"
-        component={StandardBuildsScreen}
-        getId={() => "Builds"}
-        options={{ title: m(msg({ context: "screen title" })`Builds`) }}
-      />
-      <SettingsStack.Screen
         name="ScheduledTask"
         component={StandardScheduledTaskScreen}
         options={({ route }) => ({
@@ -339,6 +333,12 @@ export function SettingsTab() {
         component={UsageScreen}
         getId={() => "OverflowUsage"}
         options={{ title: m(msg({ context: "navigation tab, provider usage limits" })`Usage`) }}
+      />
+      <SettingsStack.Screen
+        name="OverflowBuilds"
+        component={StandardBuildsScreen}
+        getId={() => "OverflowBuilds"}
+        options={{ title: m(msg({ context: "navigation tab, build queue" })`Builds`) }}
       />
       <SettingsStack.Screen
         name="UsageAccount"

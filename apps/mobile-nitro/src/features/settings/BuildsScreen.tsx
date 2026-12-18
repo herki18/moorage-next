@@ -3,10 +3,16 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   formatBuildBytes,
   formatBuildDuration,
+  formatBuildsControlError,
   partitionBuilds,
+  splitBuildLogBlocks,
   splitBuildProjectAndSubpath,
 } from "@t3tools/client-runtime/state/builds";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   ThreadId,
   type BuildItem,
@@ -16,18 +22,20 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural, type Msg } from "gt-i18n";
-import { useEffect, useState } from "react";
-import { Text, View } from "nitro-ui-renderer";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { List, ListDataSource, type ListRenderers, Text, View } from "nitro-ui-renderer";
 
-import { useMessages } from "../../i18n/messages.ts";
+import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { buildsEnvironment } from "../../state/builds.ts";
 import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { useAppearanceTypography } from "../../ui/fonts.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { showAlert } from "../../ui/uikit.ts";
 import { ActionRow, FieldRow, Note, SettingsPage, TextBlock } from "./controls.tsx";
 import { type SettingsTarget, settingsTargetsAtom } from "./EnvironmentPicker.tsx";
 
@@ -38,9 +46,42 @@ const MODE_OPTIONS = [
   { value: "off", label: msg("Off") },
 ] as const satisfies readonly { value: BuildQueueMode; label: string | Msg }[];
 
+const LOG_VIEW_HEIGHT = 240;
+const LOG_UNFOLLOW_DELTA_PX = 20;
+const LOG_REFOLLOW_SLACK_PX = 8;
+
+type BuildLogListTypes = {
+  block: { readonly text: string };
+  tail: null;
+};
+
+const TAIL_ANCHOR = { type: "tail" as const, key: "tail", alignment: 1 };
+
+function BuildLogBlockRow(props: { readonly text: string }) {
+  const theme = useTheme();
+  const { monoFont } = useAppearanceTypography();
+  return (
+    <Text
+      fontSize={12}
+      lineHeight={16}
+      color={theme.foreground}
+      numberOfLines={0}
+      {...(monoFont === undefined ? {} : { font: monoFont })}
+    >
+      {props.text}
+    </Text>
+  );
+}
+
+const buildLogRenderers: ListRenderers<BuildLogListTypes> = {
+  block: ({ item }) => <BuildLogBlockRow text={item.data.text} />,
+  tail: () => <View layout={{ height: 1 }} />,
+};
+
 function NitroBuildLog(props: { readonly environmentId: EnvironmentId; readonly buildId: number }) {
   const m = useMessages();
   const theme = useTheme();
+  const { monoFont } = useAppearanceTypography();
   const result = useAtomValue(
     buildsEnvironment.log({
       environmentId: props.environmentId,
@@ -48,6 +89,44 @@ function NitroBuildLog(props: { readonly environmentId: EnvironmentId; readonly 
     }),
   );
   const logView = AsyncResult.getOrElse(result, () => null);
+  const blocks = useMemo(() => (logView ? splitBuildLogBlocks(logView.chunks) : []), [logView]);
+  const [following, setFollowing] = useState(true);
+  const followingRef = useRef(true);
+  const maxYRef = useRef(0);
+  const prevYRef = useRef(0);
+  const unfollowOffsetRef = useRef<number | null>(null);
+  const nextOffset = logView?.nextOffset ?? 0;
+
+  const [dataSource] = useState(
+    () =>
+      new ListDataSource<BuildLogListTypes>({
+        isContentEqualByType: {
+          block: (left, right) => left.data.text === right.data.text,
+          tail: () => true,
+        },
+      }),
+  );
+
+  useEffect(() => {
+    if (blocks.length === 0) {
+      dataSource.replaceData([]);
+      return;
+    }
+    dataSource.replaceData([
+      ...blocks.map((block) => ({
+        type: "block" as const,
+        key: block.key,
+        data: { text: block.text },
+      })),
+      { type: "tail" as const, key: "tail", data: null, height: 1 },
+    ]);
+  }, [blocks, dataSource]);
+
+  const jumpToEnd = () => {
+    followingRef.current = true;
+    unfollowOffsetRef.current = null;
+    setFollowing(true);
+  };
 
   if (result._tag === "Failure" && logView === null) {
     return (
@@ -63,26 +142,86 @@ function NitroBuildLog(props: { readonly environmentId: EnvironmentId; readonly 
       </Text>
     );
   }
-  const text = logView.chunks.map((chunk) => chunk.text).join("");
+
   return (
     <View layout={{ gap: 6, paddingTop: 6 }}>
-      {logView.truncated ? (
-        <Text fontSize={12} color={theme.muted} numberOfLines={1}>
-          {m(msg("Showing the last 2 MB"))}
-        </Text>
+      {logView.truncated || !following ? (
+        <View
+          layout={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          {logView.truncated ? (
+            <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+              {m(msg("Showing the last 2 MB"))}
+            </Text>
+          ) : (
+            <View />
+          )}
+          {!following ? (
+            <Pressable onPress={jumpToEnd}>
+              <Text fontSize={12} color={theme.primary} numberOfLines={1}>
+                {m(msg("Jump to bottom"))}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
-      <View
-        layout={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8 }}
-        style={{ background: theme.subtle, cornerRadius: 10, cornerCurve: "continuous" }}
-      >
-        <Text fontSize={12} color={theme.foreground} numberOfLines={0}>
-          {text.length > 0
-            ? text
-            : logView.eof
-              ? m(msg("No output recorded."))
-              : m(msg("Waiting for output…"))}
-        </Text>
-      </View>
+      {blocks.length === 0 ? (
+        <View
+          layout={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8 }}
+          style={{ background: theme.subtle, cornerRadius: 10, cornerCurve: "continuous" }}
+        >
+          <Text
+            fontSize={12}
+            color={theme.muted}
+            numberOfLines={0}
+            {...(monoFont === undefined ? {} : { font: monoFont })}
+          >
+            {logView.eof ? m(msg("No output recorded.")) : m(msg("Waiting for output…"))}
+          </Text>
+        </View>
+      ) : (
+        <View
+          layout={{ height: LOG_VIEW_HEIGHT, overflow: "hidden" }}
+          style={{ background: theme.subtle, cornerRadius: 10, cornerCurve: "continuous" }}
+        >
+          <List
+            dataSource={dataSource}
+            renderers={buildLogRenderers}
+            estimatedItemSize={72}
+            {...(following ? { anchorItem: TAIL_ANCHOR } : {})}
+            contentPadding={{ left: 10, right: 10, top: 8, bottom: 8 }}
+            showsVerticalScrollIndicator
+            onScroll={(event) => {
+              const y = event.contentOffset.y;
+              const prevY = prevYRef.current;
+              prevYRef.current = y;
+              if (followingRef.current) {
+                if (y > maxYRef.current) {
+                  maxYRef.current = y;
+                } else if (y < maxYRef.current - LOG_UNFOLLOW_DELTA_PX) {
+                  followingRef.current = false;
+                  unfollowOffsetRef.current = nextOffset;
+                  setFollowing(false);
+                }
+              } else if (
+                y > prevY &&
+                y >= maxYRef.current - LOG_REFOLLOW_SLACK_PX &&
+                unfollowOffsetRef.current === nextOffset
+              ) {
+                followingRef.current = true;
+                unfollowOffsetRef.current = null;
+                setFollowing(true);
+              }
+            }}
+            layout={{ flex: 1 }}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -293,7 +432,7 @@ function EnvironmentBuilds(props: { readonly target: SettingsTarget }) {
 
   const handleStop = async (buildId: number) => {
     setStoppingIds((current) => new Set(current).add(buildId));
-    await runAtomCommand(appAtomRegistry, buildsEnvironment.stopBuild, {
+    const result = await runAtomCommand(appAtomRegistry, buildsEnvironment.stopBuild, {
       environmentId,
       input: { buildId },
     });
@@ -302,15 +441,27 @@ function EnvironmentBuilds(props: { readonly target: SettingsTarget }) {
       next.delete(buildId);
       return next;
     });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      void showAlert(
+        mNow(msg("Could not stop build")),
+        formatBuildsControlError(squashAtomCommandFailure(result), "stop", mNow),
+      );
+    }
   };
 
   const handleSetMode = async (mode: BuildQueueMode, reason?: string) => {
     setModeBusy(true);
-    await runAtomCommand(appAtomRegistry, buildsEnvironment.setQueueMode, {
+    const result = await runAtomCommand(appAtomRegistry, buildsEnvironment.setQueueMode, {
       environmentId,
       input: { mode, ...(reason !== undefined ? { reason } : {}) },
     });
     setModeBusy(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      void showAlert(
+        mNow(msg("Could not update queue mode")),
+        formatBuildsControlError(squashAtomCommandFailure(result), "set-mode", mNow),
+      );
+    }
   };
 
   if (page === null) {

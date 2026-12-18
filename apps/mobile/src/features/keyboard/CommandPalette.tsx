@@ -105,6 +105,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   toggleBoringSidebar: "folder",
   environments: "desktopcomputer",
   usage: "chart.bar.xaxis",
+  builds: "hammer",
   archive: "archivebox",
   files: "doc.text",
   agents: "person.2",
@@ -403,7 +404,7 @@ export function CommandPalette(props: {
         kind: "action",
         title: gt({ context: "command, opens builds queue" })`Builds`,
         searchTerms: ["build", "queue", "cargo", "dotnet"],
-        run: () => openSettings(navigation, "SettingsBuilds"),
+        run: () => selectTab("builds"),
       },
       {
         key: "archive",

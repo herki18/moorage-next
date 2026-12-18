@@ -228,12 +228,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`terms`,
     msg({ context: "settings search keyword" })`open source licenses`,
   ],
-  SettingsBuilds: [
-    msg({ context: "settings search keyword" })`builds`,
-    msg({ context: "settings search keyword" })`build queue`,
-    "cargo",
-    "dotnet",
-  ],
 } satisfies Partial<Record<SettingsPageTarget | "account", readonly (string | Msg)[]>>;
 const termsById: ReadonlyMap<string, readonly (string | Msg)[]> = new Map(
   Object.entries(SETTINGS_SEARCH_TERMS),
