@@ -38,6 +38,7 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { withModelButtonCard } from "../../moorage/modelPicker/ModelButtonCard";
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
 function lockBackgroundScroll(popup: HTMLElement | null) {
@@ -382,7 +383,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       }}
     >
       <PopoverTrigger
-        render={
+        render={withModelButtonCard(
+          // A single model in the composer: several models or a fixed label name no one account.
+          props.isComposerOwned && !selectedEntries && props.triggerLabel === undefined
+            ? {
+                environmentId: props.environmentId,
+                instanceId: activeInstanceId,
+                model: selectedModel?.slug ?? props.model,
+                entry: activeEntry,
+                modelLabel: triggerLabel,
+                detail: props.triggerDetail,
+                shortcutLabel,
+              }
+            : null,
+          isMenuOpen,
           <ComposerControl
             ref={triggerRef}
             aria-label={[
@@ -412,8 +426,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               props.triggerClassName,
             )}
             disabled={props.disabled}
-          />
-        }
+          />,
+        )}
       >
         <span
           className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
@@ -485,6 +499,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       </PopoverTrigger>
       <PopoverPopup
         {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
+        aria-label={gt`Choose model`}
         ref={(popup) => {
           popupRef.current = popup;
           const unlock = lockBackgroundScroll(popup);

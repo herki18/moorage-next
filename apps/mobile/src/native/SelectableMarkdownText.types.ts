@@ -36,6 +36,15 @@ export interface SelectableMarkdownModel {
   readonly iconUrl?: string | undefined;
 }
 
+/** A Work Item a message names, drawn as its pill; `source` is the name as written. */
+export interface SelectableMarkdownWorkItem {
+  readonly source: string;
+  readonly label: string;
+  readonly icon: "bug" | "book-open" | "blocks" | "layers" | "square-check";
+  readonly color: string;
+  readonly open: () => void;
+}
+
 export interface MarkdownImageRequest {
   readonly href: string;
   readonly alt: string | null;
@@ -77,6 +86,7 @@ export interface SelectableMarkdownTextProps {
   readonly textStyle: NativeMarkdownTextStyle;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly models?: ReadonlyArray<SelectableMarkdownModel>;
+  readonly workItems?: ReadonlyArray<SelectableMarkdownWorkItem>;
   readonly preserveSoftBreaks?: boolean;
   readonly onLinkPress?: (href: string) => void;
   readonly onCiteText?: (text: string) => void;

@@ -4,7 +4,9 @@ import {
   buildTraitsTriggerDisplay,
   getPromptControlledTraits,
 } from "@t3tools/client-runtime/model-traits";
+import type { AccountUsage } from "@t3tools/shared/moorageAccountUsage";
 import type { ModelOption } from "../lib/modelOptions";
+import { UsageRing } from "../moorage/modelPicker/AccountUsage";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
 import { AppText as Text } from "./ui/AppText";
 import { ComposerInlineControl } from "./ComposerToolbar";
@@ -21,6 +23,9 @@ export function ComposerModelControl(props: {
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
   readonly onPress: () => void;
+  /** What's left on the account, ringed around the icon. */
+  readonly usage?: AccountUsage | null;
+  readonly onLongPress?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -65,26 +70,28 @@ export function ComposerModelControl(props: {
       size={props.size}
       disabled={props.disabled}
       emphasized
-      renderIcon={(size) =>
-        badge?.showBadge ? (
-          <ProviderInstanceIcon
-            iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
-            displayName={badge.displayName}
-            accentColor={badge.accentColor}
-            badgeText={badge.initials}
-            showBadge
-            surfaceColor={props.surfaceColor}
-            size={size}
-          />
-        ) : (
-          <ProviderIcon
-            iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
-            size={size}
-          />
-        )
-      }
+      renderIcon={(size) => (
+        <UsageRing usage={props.usage ?? null} size={size}>
+          {badge?.showBadge ? (
+            <ProviderInstanceIcon
+              iconUrl={props.modelOption?.providerIconUrl}
+              provider={props.modelOption?.providerDriver}
+              displayName={badge.displayName}
+              accentColor={badge.accentColor}
+              badgeText={badge.initials}
+              showBadge
+              surfaceColor={props.surfaceColor}
+              size={size}
+            />
+          ) : (
+            <ProviderIcon
+              iconUrl={props.modelOption?.providerIconUrl}
+              provider={props.modelOption?.providerDriver}
+              size={size}
+            />
+          )}
+        </UsageRing>
+      )}
       label={providerNameLabel ?? shortLabel}
       labelEllipsizeMode={providerNameLabel ? "middle" : undefined}
       iconOnly={props.iconOnly}
@@ -117,6 +124,7 @@ export function ComposerModelControl(props: {
       }
       maxWidth="100%"
       onPress={props.onPress}
+      onLongPress={props.onLongPress}
     />
   );
 }

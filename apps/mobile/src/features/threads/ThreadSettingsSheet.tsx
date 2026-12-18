@@ -109,6 +109,13 @@ import {
 import { useBarOverlap, useSearchToolbarInset } from "../../components/ui/useBarInset";
 import type { AppBarSearch } from "../../components/ui/AppBar";
 import { ModelRow } from "./ThreadSettingsRows";
+import type { AccountUsage } from "@t3tools/shared/moorageAccountUsage";
+import {
+  accountUsageFromConfig,
+  ModelRowUsage,
+  RailAccountUsage,
+  SheetAccountLimits,
+} from "../../moorage/modelPicker/AccountUsage";
 import {
   compatibleRuntimeModeForChoices,
   runtimeModeChoicesForSupportedModes,
@@ -342,6 +349,9 @@ type ThreadSettingsSessionValue = {
   readonly toggleProvider: (providerKey: string) => void;
   /** The provider whose catalog for this folder the picker keeps fresh. */
   readonly workspaceScan: { readonly instanceId: ProviderInstanceId; readonly cwd: string } | null;
+  /** Each account's limits as of opening the sheet, by provider key. */
+  readonly accountUsage: ReadonlyMap<string, AccountUsage>;
+  readonly usageNow: number;
 };
 
 const ThreadSettingsSessionContext = createContext<ThreadSettingsSessionValue | null>(null);
@@ -360,6 +370,7 @@ function ThreadSettingsSessionProvider(
     props.environmentId ? environmentCatalog.stateAtom(props.environmentId) : null,
   ).data;
   const connectionGeneration = connection?.phase === "connected" ? connection.generation : null;
+  const [usageNow] = useState(() => Date.now());
   const pendingFavorites = useRef(
     new Map<string, { favorite: boolean; settings: ServerSettings; pending: boolean }>(),
   );
@@ -582,6 +593,17 @@ function ThreadSettingsSessionProvider(
   const workspaceScan =
     props.cwd && scannedInstanceId ? { instanceId: scannedInstanceId, cwd: props.cwd } : null;
 
+  const accountUsage = new Map<string, AccountUsage>();
+  for (const group of providerGroups) {
+    const usage = accountUsageFromConfig(
+      config,
+      ProviderInstanceId.make(group.providerKey),
+      null,
+      usageNow,
+    );
+    if (usage) accountUsage.set(group.providerKey, usage);
+  }
+
   const value = {
     environmentId,
     ...(providerInstanceId ? { providerInstanceId } : {}),
@@ -607,6 +629,8 @@ function ThreadSettingsSessionProvider(
     toggleProvider,
     toggleFavorite,
     workspaceScan,
+    accountUsage,
+    usageNow,
   } satisfies ThreadSettingsSessionValue;
 
   return (
@@ -690,6 +714,13 @@ function ThreadSettingsModelListRow(props: {
       option={props.option}
       showProvider={props.showProvider === true}
       selected={session.isApplied(props.option)}
+      usage={
+        <ModelRowUsage
+          usage={session.accountUsage.get(props.option.providerKey)}
+          model={props.option.slug}
+          now={session.usageNow}
+        />
+      }
     />
   );
 }
@@ -952,6 +983,7 @@ function ModelRail() {
       key: group.providerKey,
       label: group.providerLabel,
       model: group.models[0],
+      usage: session.accountUsage.get(group.providerKey),
     })),
   ];
   return (
@@ -964,7 +996,7 @@ function ModelRail() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {choices.map(({ key, label, model }) => {
+        {choices.map(({ key, label, model, ...choice }) => {
           const selected = session.rail === key;
           return (
             <Pressable
@@ -1007,6 +1039,7 @@ function ModelRail() {
                   type="monochrome"
                 />
               )}
+              {"usage" in choice ? <RailAccountUsage usage={choice.usage} /> : null}
             </Pressable>
           );
         })}
@@ -1109,6 +1142,8 @@ function ThreadSettingsMainContent(props: {
     const item = itemProps.item;
     if (item.kind === "header") {
       const model = item.group?.models[0];
+      const usage = item.group ? session.accountUsage.get(item.group.providerKey) : undefined;
+      if (usage) return <SheetAccountLimits usage={usage} now={session.usageNow} />;
       return (
         <View
           accessibilityRole="header"

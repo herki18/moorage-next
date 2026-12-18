@@ -84,6 +84,18 @@ export class WorkStore extends Context.Service<
       input: MoorageWorkRecordMergedInput,
       by: Actor,
     ) => Change<{ readonly moved: ReadonlyArray<number> }>;
+    /** Commits found on their Project's branch, each with a link to it; they count as merged. */
+    readonly recordOnBranch: (
+      input: {
+        readonly merged: ReadonlyArray<{ readonly commit: string; readonly reference: string }>;
+      },
+      by: Actor,
+    ) => Change<{ readonly moved: ReadonlyArray<number> }>;
+    /** Commits of standing landings on unfinished items that do not count as merged yet. */
+    readonly unmergedLandings: Effect.Effect<
+      ReadonlyArray<{ readonly project: string; readonly commit: string }>,
+      MoorageWorkUnavailableError
+    >;
     /** Pull requests linked to unfinished items that have not been seen merged. */
     readonly unmergedPullRequests: Effect.Effect<
       ReadonlyArray<string>,
@@ -108,9 +120,13 @@ export class WorkStore extends Context.Service<
     readonly put: (input: MoorageWorkPutInput, by: Actor) => Change<void>;
     /** Only a person removes records. */
     readonly remove: (input: MoorageWorkRemoveInput, by: Actor) => Change<void>;
-    /** Ties an item to a thread on any server; an item already tied to it stays as it was. */
+    /**
+     * Ties an item to a thread on any server; a tie already there stays, except that working on
+     * an item it filed makes it worked on. A Ready Story or Bug a thread works on is In progress.
+     */
     readonly tie: (input: MoorageWorkTieInput, by: Actor) => Change<MoorageWorkThreadTie>;
-    readonly untie: (input: MoorageWorkUntieInput) => Change<void>;
+    /** Takes a thread off; an item nobody works on any more, with nothing landed, is Ready again. */
+    readonly untie: (input: MoorageWorkUntieInput, by: Actor) => Change<void>;
   }
 >()("t3/moorage/work/WorkStore") {}
 
@@ -718,10 +734,11 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const isMerged = (commit: string) =>
-    sql<{ readonly pull_request: string }>`
-      SELECT pull_request FROM work_merged_commits WHERE commit_sha = ${commit}
-    `.pipe(Effect.map(([row]) => row?.pull_request));
+  /** What carried a merged commit: its pull request, or the commit on the Project's branch. */
+  const mergedBy = (commit: string) =>
+    sql<{ readonly reference: string; readonly kind: "pull_request" | "commit" }>`
+      SELECT reference, kind FROM work_merged_commits WHERE commit_sha = ${commit}
+    `.pipe(Effect.map(([row]) => row));
 
   /**
    * Moves a Story, Bug or Task to Merged once each of its lines has a landing that stands and whose
@@ -734,6 +751,7 @@ const make = Effect.gen(function* () {
   ) => Effect.Effect<ReadonlyArray<number>, SqlError.SqlError | MoorageWorkNotFoundError> =
     Effect.fnUntraced(function* (number: number, by: Actor, now: number) {
       const row = yield* existingItem(number);
+      if (row.archived === 1) return [];
       const waiting =
         row.kind === "task"
           ? row.state === "to_do"
@@ -747,15 +765,25 @@ const make = Effect.gen(function* () {
       SELECT state FROM work_items WHERE parent = ${number} AND kind = 'task'
     `;
       if (tasks.some(({ state }) => state !== "landed" && state !== "dropped")) return [];
-      const pullRequests = yield* Effect.forEach(standing, (landing) => isMerged(landing.commit));
-      if (pullRequests.some((pullRequest) => pullRequest === undefined)) return [];
-      yield* move(row, "landed", by, now, {
-        fact: { kind: "pull_request", reference: pullRequests.at(-1)! },
-      });
+      const merges = yield* Effect.forEach(standing, (landing) => mergedBy(landing.commit));
+      if (merges.some((merge) => merge === undefined)) return [];
+      const { kind, reference } = merges.at(-1)!;
+      yield* move(row, "landed", by, now, { fact: { kind, reference } });
       const parentMoved =
         row.kind === "task" && row.parent !== null ? yield* settle(row.parent, by, now) : [];
       return [number, ...parentMoved];
     });
+
+  /** A Ready Story or Bug that somebody works on, or that has a landing, is In progress. */
+  const start = Effect.fnUntraced(function* (number: number, by: Actor, now: number) {
+    const row = yield* existingItem(number);
+    if (
+      row.archived === 0 &&
+      (row.kind === "story" || row.kind === "bug") &&
+      row.state === "accepted"
+    )
+      yield* move(row, "in_progress", by, now);
+  });
 
   const changeChecked = Effect.fnUntraced(function* (
     kinds: Taxonomy,
@@ -1062,6 +1090,11 @@ const make = Effect.gen(function* () {
         if (to === "accepted" && row.owner_json === null)
           yield* sql`UPDATE work_items SET owner_json = ${ActorJson.write(by)} WHERE id = ${row.id}`;
         yield* move(row, to, by, now, { decision: sequence });
+        // A thread that took it on before the accept has already started it.
+        const [working] = yield* sql<{ readonly thread_id: string }>`
+          SELECT thread_id FROM work_threads WHERE item_id = ${row.id} AND how = 'worked_on' LIMIT 1
+        `;
+        if (to === "accepted" && working !== undefined) yield* start(row.number, by, now);
         return yield* readNumber(row.number);
       }),
     ),
@@ -1170,7 +1203,8 @@ const make = Effect.gen(function* () {
               by,
               now,
             );
-          yield* settle(row.number, by, now);
+          const moved = yield* settle(row.number, by, now);
+          if (moved.length === 0) yield* start(row.number, by, now);
           return yield* readNumber(row.number);
         }),
       ),
@@ -1202,32 +1236,75 @@ const make = Effect.gen(function* () {
       committing(
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
-          for (const commit of new Set(input.commits))
-            yield* sql`
-              INSERT INTO work_merged_commits ${sql.insert({
-                commit_sha: commit,
-                pull_request: input.pullRequest,
-                by_json: ActorJson.write(by),
-                at: now,
-              })}
-              ON CONFLICT (commit_sha) DO NOTHING
-            `;
           yield* sql`
             UPDATE work_development SET state = 'merged'
             WHERE url = ${input.pullRequest} AND kind = 'pull_request'
           `;
-          const touched = yield* sql<{ readonly number: number }>`
-            SELECT DISTINCT i.number FROM work_items i
-            JOIN work_landings l ON l.item_id = i.id
-            WHERE l.commit_sha IN ${sql.in([...new Set(input.commits)])}
-            ORDER BY i.number
-          `;
-          const moved: Array<number> = [];
-          for (const { number } of touched) moved.push(...(yield* settle(number, by, now)));
-          return { moved: [...new Set(moved)] };
+          return yield* keepMerged(
+            input.commits.map((commit) => ({ commit, reference: input.pullRequest })),
+            "pull_request",
+            by,
+            now,
+          );
         }),
       ),
   );
+
+  const recordOnBranch: WorkStore["Service"]["recordOnBranch"] = Effect.fn(
+    "WorkStore.recordOnBranch",
+  )((input, by) =>
+    committing(
+      Effect.gen(function* () {
+        if (input.merged.length === 0) return { moved: [] };
+        return yield* keepMerged(input.merged, "commit", by, yield* Clock.currentTimeMillis);
+      }),
+    ),
+  );
+
+  /** Keeps commits as merged, first carrier kept, and settles every item that landed on them. */
+  const keepMerged = Effect.fnUntraced(function* (
+    merged: ReadonlyArray<{ readonly commit: string; readonly reference: string }>,
+    kind: "pull_request" | "commit",
+    by: Actor,
+    now: number,
+  ) {
+    for (const { commit, reference } of merged)
+      yield* sql`
+        INSERT INTO work_merged_commits ${sql.insert({
+          commit_sha: commit,
+          reference,
+          kind,
+          by_json: ActorJson.write(by),
+          at: now,
+        })}
+        ON CONFLICT (commit_sha) DO NOTHING
+      `;
+    const commits = [...new Set(merged.map(({ commit }) => commit))];
+    const touched = yield* sql<{ readonly number: number }>`
+      SELECT DISTINCT i.number FROM work_items i
+      JOIN work_landings l ON l.item_id = i.id
+      WHERE l.commit_sha IN ${sql.in(commits)}
+      ORDER BY i.number
+    `;
+    const moved: Array<number> = [];
+    for (const { number } of touched) moved.push(...(yield* settle(number, by, now)));
+    return { moved: [...new Set(moved)] };
+  });
+
+  const unmergedLandings: WorkStore["Service"]["unmergedLandings"] = sql<{
+    readonly project: string;
+    readonly commit: string;
+  }>`
+    SELECT DISTINCT i.project AS project, l.commit_sha AS "commit" FROM work_landings l
+    JOIN work_items i ON i.id = l.item_id
+    LEFT JOIN work_merged_commits m ON m.commit_sha = l.commit_sha
+    WHERE m.commit_sha IS NULL AND l.standing = 'current' AND i.archived = 0
+      AND i.state IN ('accepted', 'in_progress', 'to_do')
+      AND l.sequence = (
+        SELECT MAX(n.sequence) FROM work_landings n WHERE n.item_id = l.item_id AND n.line = l.line
+      )
+    ORDER BY i.project, l.commit_sha
+  `.pipe(Effect.mapError(unavailable("read")), Effect.withSpan("WorkStore.unmergedLandings"));
 
   const unmergedPullRequests: WorkStore["Service"]["unmergedPullRequests"] = Effect.gen(
     function* () {
@@ -1670,35 +1747,59 @@ const make = Effect.gen(function* () {
         const row = yield* existingItem(input.number);
         const { environmentId, threadId } = input;
         const known = yield* tieRow(row.id, environmentId, threadId);
-        if (known !== undefined) return { number: row.number, environmentId, threadId, ...known };
+        const worksOn = input.how === "worked_on";
         const now = yield* Clock.currentTimeMillis;
-        yield* sql`
-          INSERT INTO work_threads ${sql.insert({
-            item_id: row.id,
-            environment_id: input.environmentId,
-            thread_id: input.threadId,
-            how: input.how,
-            by_json: ActorJson.write(by),
-            at: now,
-          })}
-        `;
+        if (known !== undefined && !(worksOn && known.how === "filed")) {
+          // Attaching again after an accept still starts it.
+          if (worksOn && known.how === "worked_on") yield* start(row.number, by, now);
+          return { number: row.number, environmentId, threadId, ...known };
+        }
+        if (known === undefined)
+          yield* sql`
+            INSERT INTO work_threads ${sql.insert({
+              item_id: row.id,
+              environment_id: input.environmentId,
+              thread_id: input.threadId,
+              how: input.how,
+              by_json: ActorJson.write(by),
+              at: now,
+            })}
+          `;
+        else
+          yield* sql`
+            UPDATE work_threads SET how = 'worked_on'
+            WHERE item_id = ${row.id} AND environment_id = ${environmentId}
+              AND thread_id = ${threadId}
+          `;
         yield* touch(row.id, now);
-        return { number: row.number, environmentId, threadId, how: input.how, at: now };
+        if (worksOn) yield* start(row.number, by, now);
+        const at = known?.at ?? now;
+        return { number: row.number, environmentId, threadId, how: input.how, at };
       }),
     ),
   );
 
-  const untie = Effect.fn("WorkStore.untie")((input: MoorageWorkUntieInput) =>
+  const untie = Effect.fn("WorkStore.untie")((input: MoorageWorkUntieInput, by: Actor) =>
     committing(
       Effect.gen(function* () {
         const row = yield* existingItem(input.number);
-        if ((yield* tieRow(row.id, input.environmentId, input.threadId)) === undefined) return;
+        const removed = yield* tieRow(row.id, input.environmentId, input.threadId);
+        if (removed === undefined) return;
         yield* sql`
           DELETE FROM work_threads
           WHERE item_id = ${row.id} AND environment_id = ${input.environmentId}
             AND thread_id = ${input.threadId}
         `;
-        yield* touch(row.id, yield* Clock.currentTimeMillis);
+        const now = yield* Clock.currentTimeMillis;
+        yield* touch(row.id, now);
+        if (row.archived === 1 || row.state !== "in_progress" || removed.how !== "worked_on")
+          return;
+        const [working] = yield* sql<{ readonly thread_id: string }>`
+          SELECT thread_id FROM work_threads WHERE item_id = ${row.id} AND how = 'worked_on' LIMIT 1
+        `;
+        if (working !== undefined) return;
+        if (standingLandings(yield* readItem(row)).length > 0) return;
+        yield* move(row, "accepted", by, now, { why: "No thread works on it any more." });
       }),
     ),
   );
@@ -1713,6 +1814,8 @@ const make = Effect.gen(function* () {
     markDone,
     recordLanding,
     recordMerged,
+    recordOnBranch,
+    unmergedLandings,
     unmergedPullRequests,
     recordPullRequestState,
     addNote,

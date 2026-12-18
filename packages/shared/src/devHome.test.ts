@@ -6,7 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 
-import { resolveGitWorktreePath, resolveWorktreeT3Home } from "./devHome.ts";
+import { resolveCheckoutT3Home, resolveGitWorktreePath, resolveWorktreeT3Home } from "./devHome.ts";
 
 const makeRepo = (
   kind:
@@ -64,6 +64,20 @@ describe("resolveWorktreeT3Home", () => {
       const home = yield* resolveWorktreeT3Home(nested);
       assert.equal(home, NodePath.join(NodePath.resolve(root), ".t3"));
       assert.isFalse(NodeFS.existsSync(home ?? ""));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("resolveCheckoutT3Home", () => {
+  it.effect("gives a main checkout its own .t3, as a worktree", () =>
+    Effect.gen(function* () {
+      for (const kind of ["checkout", "worktree"] as const) {
+        const { root, nested } = yield* makeRepo(kind);
+        assert.equal(
+          yield* resolveCheckoutT3Home(nested),
+          NodePath.join(NodePath.resolve(root), ".t3"),
+        );
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
