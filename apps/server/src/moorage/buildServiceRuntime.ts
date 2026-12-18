@@ -10,6 +10,35 @@ const LIB_FILES = ["libatomic.so.1", "libatomic.so.1.LICENSE"] as const;
 export const buildServiceRuntimeDir = (baseDir: string): string =>
   NodePath.join(baseDir, "runtime", "builds");
 
+export const buildServiceBinDir = (baseDir: string): string =>
+  NodePath.join(buildServiceRuntimeDir(baseDir), "bin");
+
+/**
+ * Prepends `<baseDir>/runtime/builds/bin` to `env.PATH` on Linux when that directory exists,
+ * moving it ahead of real toolchains even if a login shell put them first.
+ */
+export async function prependBuildServiceBinToPath(
+  env: NodeJS.ProcessEnv,
+  baseDir: string,
+  options?: { readonly platform?: NodeJS.Platform },
+): Promise<boolean> {
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- shared with standalone launcher/startup paths
+  if ((options?.platform ?? process.platform) !== "linux") return false;
+  const binDir = buildServiceBinDir(baseDir);
+  const isDirectory = await NodeFSP.stat(binDir).then(
+    (stats) => stats.isDirectory(),
+    () => false,
+  );
+  if (!isDirectory) return false;
+  const existing = (env.PATH ?? "")
+    .split(":")
+    .filter((entry) => entry.length > 0 && entry !== binDir);
+  const nextPath = [binDir, ...existing].join(":");
+  if (env.PATH === nextPath) return false;
+  env.PATH = nextPath;
+  return true;
+}
+
 const exists = (target: string) =>
   NodeFSP.access(target).then(
     () => true,
@@ -52,6 +81,14 @@ export async function refreshBuildServiceRuntime(
   const sourceT3 = NodePath.join(versionDir, "t3");
   const sourceShim = NodePath.join(versionDir, "build-shim", "t3-build-shim");
   if (!(await exists(sourceT3)) || !(await exists(sourceShim))) return false;
+
+  const entries = await NodeFSP.readdir(buildsDir).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.startsWith(".staging-")) continue;
+    await NodeFSP.rm(NodePath.join(buildsDir, entry), { recursive: true, force: true }).catch(
+      () => undefined,
+    );
+  }
 
   const staging = await NodeFSP.mkdtemp(NodePath.join(buildsDir, ".staging-"));
   try {

@@ -4,7 +4,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { buildServiceRuntimeDir, refreshBuildServiceRuntime } from "./buildServiceRuntime.ts";
+import {
+  buildServiceBinDir,
+  buildServiceRuntimeDir,
+  prependBuildServiceBinToPath,
+  refreshBuildServiceRuntime,
+} from "./buildServiceRuntime.ts";
 
 const tempDirs: Array<string> = [];
 
@@ -57,6 +62,9 @@ describe("refreshBuildServiceRuntime", () => {
   it("atomically replaces t3, libatomic, and t3-build-shim on a newer Linux release", async () => {
     const baseDir = await makeTempBaseDir();
     const buildsDir = await seedInstalledBuilds(baseDir, "0.1.17-nightly.20261218.10");
+    const staleStaging = NodePath.join(buildsDir, ".staging-abandoned");
+    await NodeFSP.mkdir(staleStaging, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(staleStaging, "leftover"), "stale");
     await seedVersion(baseDir, "0.1.17-nightly.20261218.20");
 
     const beforeInode = (await NodeFSP.stat(NodePath.join(buildsDir, "t3"))).ino;
@@ -65,6 +73,7 @@ describe("refreshBuildServiceRuntime", () => {
     });
 
     expect(refreshed).toBe(true);
+    await expect(NodeFSP.access(staleStaging)).rejects.toThrow();
     expect((await NodeFSP.stat(NodePath.join(buildsDir, "t3"))).ino).not.toBe(beforeInode);
     expect(await NodeFSP.readFile(NodePath.join(buildsDir, "t3"), "utf8")).toBe(
       "t3-0.1.17-nightly.20261218.20",
@@ -113,6 +122,32 @@ describe("refreshBuildServiceRuntime", () => {
     ).toBe(false);
     expect(await NodeFSP.readFile(NodePath.join(buildsDir, "t3"), "utf8")).toBe(
       "t3-0.1.17-nightly.20261218.20",
+    );
+  });
+
+  it("prepends runtime/builds/bin to PATH on Linux only when that folder exists", async () => {
+    const baseDir = await makeTempBaseDir();
+    const binDir = buildServiceBinDir(baseDir);
+
+    const missingEnv: NodeJS.ProcessEnv = { PATH: "/home/u/.cargo/bin:/usr/bin" };
+    expect(await prependBuildServiceBinToPath(missingEnv, baseDir, { platform: "linux" })).toBe(
+      false,
+    );
+    expect(missingEnv.PATH).toBe("/home/u/.cargo/bin:/usr/bin");
+
+    await NodeFSP.mkdir(binDir, { recursive: true });
+
+    const nonLinuxEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
+    expect(await prependBuildServiceBinToPath(nonLinuxEnv, baseDir, { platform: "darwin" })).toBe(
+      false,
+    );
+    expect(nonLinuxEnv.PATH).toBe("/usr/bin");
+
+    const linuxEnv: NodeJS.ProcessEnv = { PATH: `/home/u/.cargo/bin:${binDir}:/usr/bin` };
+    expect(await prependBuildServiceBinToPath(linuxEnv, baseDir, { platform: "linux" })).toBe(true);
+    expect(linuxEnv.PATH).toBe(`${binDir}:/home/u/.cargo/bin:/usr/bin`);
+    expect(await prependBuildServiceBinToPath(linuxEnv, baseDir, { platform: "linux" })).toBe(
+      false,
     );
   });
 });
