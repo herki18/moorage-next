@@ -16,6 +16,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { goalAddress, goalRows, goalsOf } from "../goals/goal";
 import { GoalsSidebar } from "../goals/GoalsSidebar";
 import { ArtifactServerSelect, ArtifactsPage } from "../artifacts/ArtifactsPage";
+import { SkillsPage } from "../skills/SkillsPage";
 import { GoalsMain } from "../pages/GoalsPage";
 import { MilestonesMain, MilestonesSidebar } from "../pages/MilestonesPage";
 import { PageTopBar } from "../pages/PageTopBar";
@@ -184,6 +185,7 @@ function ProjectPageFor({
           )
         : [],
     artifacts: () => [],
+    skills: () => [],
   }[view]();
 
   // Another Goal or Milestone is another place, so the open item doesn't come along.
@@ -228,6 +230,13 @@ function ProjectPageFor({
           <ArtifactServerSelect asked={address.env} onChoose={(env) => show({ view, env })} />
         </PageTopBar>
         <ArtifactsPage slug={slug} address={address} />
+      </SidebarInset>
+    );
+  if (view === "skills")
+    return (
+      <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+        <PageTopBar scope={scope} view={view} onNewThread={newThread} />
+        <SkillsPage scope={scope} address={address} />
       </SidebarInset>
     );
   return (

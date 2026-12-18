@@ -15,7 +15,7 @@ export interface SkillInheritanceDecision {
   readonly brokenPin: boolean;
 }
 
-export function sameSkillTarget(
+function sameSkillTarget(
   left: MoorageSkillBindingTarget,
   right: MoorageSkillBindingTarget,
 ): boolean {
@@ -24,7 +24,7 @@ export function sameSkillTarget(
   return left.slug === right.slug;
 }
 
-export function findSkillBinding(
+function findSkillBinding(
   bindings: ReadonlyArray<MoorageSkillBinding>,
   target: MoorageSkillBindingTarget,
 ): MoorageSkillBinding | null {

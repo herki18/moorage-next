@@ -3,6 +3,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  BookOpenIcon,
   CheckIcon,
   CircleDotIcon,
   PackageIcon,
@@ -40,6 +41,7 @@ export type MooragePage =
   | "goals"
   | "milestones"
   | "artifacts"
+  | "skills"
   | "pull-requests"
   | "issues"
   | "workflows";
@@ -57,6 +59,7 @@ const PAGES: ReadonlyArray<{
   { key: "goals", label: "Goals", icon: KIND_ICON.goal },
   { key: "milestones", label: "Milestones", icon: KIND_ICON.milestone },
   { key: "artifacts", label: "Artifacts", icon: PackageIcon },
+  { key: "skills", label: "Skills", icon: BookOpenIcon },
   { key: "pull-requests", label: "Pull requests", icon: PullRequestGlyph.pullRequest },
   { key: "issues", label: "Issues", icon: CircleDotIcon },
   { key: "workflows", label: "Workflows", icon: WorkflowIcon },
@@ -144,6 +147,7 @@ export function useScopeNavigation(page: MooragePage, openIn: OpenIn | null = nu
       case "goals":
       case "milestones":
       case "artifacts":
+      case "skills":
         return void navigate({
           to: "/products/$projectSlug",
           params: { projectSlug: slug },
