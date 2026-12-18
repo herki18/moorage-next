@@ -8,7 +8,7 @@ import {
   type BuildServiceWatchError,
 } from "@t3tools/build-service-client/client";
 import { readControlKey } from "@t3tools/build-service-client/control-key";
-import { resolveRuntimePaths } from "@t3tools/build-service-client/paths";
+import { isWindowsNamedPipe, resolveRuntimePaths } from "@t3tools/build-service-client/paths";
 import {
   MAX_LOG_READ_BYTES,
   type BuildLogReadReply,
@@ -341,16 +341,20 @@ const makeLiveClient = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const isLinux = platform === "linux";
+  const isSupported = platform === "linux" || platform === "win32";
   const paths = yield* resolveRuntimePaths().pipe(
     Effect.provideService(Path.Path, path),
     Effect.orDie,
   );
 
   const detectState: BuildServiceClient["Service"]["detectState"] = Effect.gen(function* () {
-    if (!isLinux) return "not-installed" as const;
-    const socketExists = yield* fs.exists(paths.socketPath).pipe(Effect.orElseSucceed(() => false));
-    if (socketExists) return "present" as const;
+    if (!isSupported) return "not-installed" as const;
+    if (!isWindowsNamedPipe(paths.socketPath)) {
+      const socketExists = yield* fs
+        .exists(paths.socketPath)
+        .pipe(Effect.orElseSucceed(() => false));
+      if (socketExists) return "present" as const;
+    }
     const stateDirExists = yield* fs.exists(paths.stateDir).pipe(Effect.orElseSucceed(() => false));
     return stateDirExists ? ("present" as const) : ("not-installed" as const);
   }).pipe(Effect.withSpan("BuildServiceClient.detectState"));

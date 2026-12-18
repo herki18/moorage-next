@@ -318,9 +318,18 @@ export const refreshWindowsPath = Effect.fn("refreshWindowsPath")(function* () {
   );
   const currentPath = env.PATH ?? env.Path ?? env.path;
   const mergedPath = mergePathValues(currentPath, registryPath, "win32");
-  if (!mergedPath || mergedPath === currentPath) return false;
-  setWindowsPath(env, mergedPath);
-  return true;
+  let changed = false;
+  if (mergedPath && mergedPath !== currentPath) {
+    setWindowsPath(env, mergedPath);
+    changed = true;
+  }
+  if (env.T3CODE_HOME?.trim()) {
+    const prepended = yield* Effect.promise(() =>
+      prependBuildServiceBinToPath(env, env.T3CODE_HOME!.trim(), { platform: "win32" }),
+    );
+    changed = changed || prepended;
+  }
+  return changed;
 });
 
 export const expandHomePath = Effect.fn(function* (input: string) {
