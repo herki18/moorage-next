@@ -142,6 +142,9 @@ vi.mock(import("@t3tools/client-runtime/change-request-links"), async (original)
   findProjectForChangeRequest: ((projects: readonly { id: ProjectId }[]) => projects[0]) as never,
 }));
 
+// Moorage's Work chips load the Products store, which reads environments as soon as it loads.
+vi.mock(import("../moorage/mentions/MoorageMention"), () => ({ useMoorageMention: () => null }));
+
 import ChatMarkdown from "./ChatMarkdown";
 
 const threadRef = {
