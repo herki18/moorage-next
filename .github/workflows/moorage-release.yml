@@ -148,7 +148,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.plan.outputs.version }}
-        run: node check/smoke-cli-archive.mjs --archive "release/t3-$VERSION-win32-x64.zip" --expect-version "$VERSION"
+        run: node check/smoke-cli-archive.mjs --archive "release/t3-$VERSION-win32-x64.zip" --expect-version "$VERSION" --expect-build-shim
 
   publish:
     name: Publish

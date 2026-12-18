@@ -59,7 +59,8 @@ const runExecutable = Effect.fn("runExecutable")(function* (
   return { stdout, stderr, exitCode };
 });
 
-const smokeLinuxBuildService = Effect.fn("smokeLinuxBuildService")(function* (input: {
+const smokeBuildService = Effect.fn("smokeBuildService")(function* (input: {
+  readonly platform: NodeJS.Platform;
   readonly executable: string;
   readonly shimBinary: string;
   readonly contentDir: string;
@@ -70,11 +71,36 @@ const smokeLinuxBuildService = Effect.fn("smokeLinuxBuildService")(function* (in
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const hostEnv = yield* HostProcess.Environment;
+  const isWindows = input.platform === "win32";
+  const systemRoot = hostEnv.SystemRoot ?? "C:\\Windows";
+  const comSpec = hostEnv.ComSpec ?? path.join(systemRoot, "System32", "cmd.exe");
+  const baseEnv: Record<string, string> = isWindows
+    ? {
+        PATH: path.join(systemRoot, "System32"),
+        PATHEXT: ".COM;.EXE;.BAT;.CMD",
+        SystemRoot: systemRoot,
+        ComSpec: comSpec,
+        HOME: input.home,
+        USERPROFILE: input.home,
+        LOCALAPPDATA: input.home,
+        TMPDIR: input.scratch,
+        TEMP: input.scratch,
+        TMP: input.scratch,
+      }
+    : {
+        PATH: "",
+        HOME: input.home,
+        USERPROFILE: input.home,
+        TMPDIR: input.scratch,
+        TEMP: input.scratch,
+      };
 
   const buildVersion = yield* runExecutable(
     input.executable,
     ["build-service", "--version"],
     input.contentDir,
+    baseEnv,
   );
   if (buildVersion.exitCode !== 0 || !buildVersion.stdout.includes(input.expectVersion)) {
     return yield* new CliArchiveSmokeError({
@@ -84,21 +110,16 @@ const smokeLinuxBuildService = Effect.fn("smokeLinuxBuildService")(function* (in
   }
 
   const stateDir = path.join(input.scratch, "build-state");
-  const socketPath = path.join(input.scratch, "build-service.sock");
-  const serviceEnv = {
-    PATH: "",
-    HOME: input.home,
-    USERPROFILE: input.home,
-    TMPDIR: input.scratch,
-    TEMP: input.scratch,
-  };
+  const socketPath = isWindows
+    ? `\\\\.\\pipe\\moorage-builds-smoke-${process.pid}-${path.basename(input.scratch)}`
+    : path.join(input.scratch, "build-service.sock");
   const service = yield* spawner.spawn(
     ChildProcess.make(
       input.executable,
       ["build-service", "--state-dir", stateDir, "--socket", socketPath],
       {
         cwd: input.contentDir,
-        env: serviceEnv,
+        env: baseEnv,
         extendEnv: false,
       },
     ),
@@ -122,7 +143,7 @@ const smokeLinuxBuildService = Effect.fn("smokeLinuxBuildService")(function* (in
         input.executable,
         ["build-service", "queue", "status", "--state-dir", stateDir, "--socket", socketPath],
         input.contentDir,
-        serviceEnv,
+        baseEnv,
       );
       if (status.exitCode === 0 && status.stdout.includes("mode: running")) {
         return true;
@@ -146,18 +167,26 @@ const smokeLinuxBuildService = Effect.fn("smokeLinuxBuildService")(function* (in
   const shimBinDir = path.join(input.scratch, "smoke-shim");
   yield* fs.makeDirectory(realBinDir, { recursive: true });
   yield* fs.makeDirectory(shimBinDir, { recursive: true });
-  const fakeCargo = path.join(realBinDir, "cargo");
-  yield* fs.writeFileString(fakeCargo, "#!/bin/sh\nprintf 'smoke-real-cargo:%s\\n' \"$*\"\n");
-  yield* fs.chmod(fakeCargo, 0o755);
-  const shimCargo = path.join(shimBinDir, "cargo");
-  yield* fs.symlink(input.shimBinary, shimCargo);
+  let shimCargo: string;
+  let runPath: string;
+  if (isWindows) {
+    const fakeCargo = path.join(realBinDir, "cargo.cmd");
+    yield* fs.writeFileString(fakeCargo, "@echo off\r\necho smoke-real-cargo:%*\r\n");
+    shimCargo = path.join(shimBinDir, "cargo.exe");
+    yield* fs.copyFile(input.shimBinary, shimCargo);
+    runPath = `${shimBinDir};${realBinDir};${path.join(systemRoot, "System32")}`;
+  } else {
+    const fakeCargo = path.join(realBinDir, "cargo");
+    yield* fs.writeFileString(fakeCargo, "#!/bin/sh\nprintf 'smoke-real-cargo:%s\\n' \"$*\"\n");
+    yield* fs.chmod(fakeCargo, 0o755);
+    shimCargo = path.join(shimBinDir, "cargo");
+    yield* fs.symlink(input.shimBinary, shimCargo);
+    runPath = `${shimBinDir}:${realBinDir}`;
+  }
 
   const shimRun = yield* runExecutable(shimCargo, ["build", "--smoke-flag"], input.scratch, {
-    PATH: `${shimBinDir}:${realBinDir}`,
-    HOME: input.home,
-    USERPROFILE: input.home,
-    TMPDIR: input.scratch,
-    TEMP: input.scratch,
+    ...baseEnv,
+    PATH: runPath,
     MOORAGE_BUILD_SOCKET: socketPath,
     MOORAGE_BUILD_ROOT: stateDir,
   });
@@ -221,15 +250,18 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   const contentDir = path.join(scratch, root);
   const executable = path.join(contentDir, platform === "win32" ? "t3.exe" : "t3");
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
-  const buildShim = path.join(contentDir, "build-shim/t3-build-shim");
-  const checkBuildShim = platform === "linux" && input.expectBuildShim;
+  const buildShim = path.join(
+    contentDir,
+    "build-shim",
+    platform === "win32" ? "t3-build-shim.exe" : "t3-build-shim",
+  );
+  const checkBuildShim = (platform === "linux" || platform === "win32") && input.expectBuildShim;
   for (const required of [
     executable,
     path.join(contentDir, "client/index.html"),
     path.join(contentDir, "client/.vite/manifest.json"),
-    ...(platform === "linux"
-      ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`, ...(checkBuildShim ? [buildShim] : [])]
-      : []),
+    ...(platform === "linux" ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`] : []),
+    ...(checkBuildShim ? [buildShim] : []),
   ]) {
     if (!(yield* fs.exists(required))) {
       return yield* new CliArchiveSmokeError({
@@ -276,7 +308,8 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   const port = yield* net.findAvailablePort(47700);
   const home = path.join(scratch, "home");
   if (checkBuildShim) {
-    yield* smokeLinuxBuildService({
+    yield* smokeBuildService({
+      platform,
       executable,
       shimBinary: buildShim,
       contentDir,

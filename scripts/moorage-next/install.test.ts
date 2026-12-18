@@ -641,3 +641,202 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     });
   },
 );
+
+describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+  "scripts/moorage-next/install-windows.ps1",
+  () => {
+    const psInstaller = NodePath.resolve(import.meta.dirname, "install-windows.ps1");
+
+    const runPowerShell = (args: ReadonlyArray<string>) => {
+      const res = NodeChildProcess.spawnSync(
+        "powershell.exe",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", ...args],
+        { encoding: "utf8" },
+      );
+      return {
+        code: res.status,
+        output: `${res.stdout ?? ""}${res.stderr ?? ""}`,
+      };
+    };
+
+    it("installs builds idempotently, updates via rename-then-copy, warns on builds failure, and removes cleanly with -UninstallBuilds", async () => {
+      const root = await makeTempRoot();
+      const suffix = `${process.pid}-${NodePath.basename(root)}`;
+      const taskName = `Moorage Next Builds Test ${suffix}`;
+      const regKey = `HKCU:\\Software\\MoorageNextBuildsTest-${suffix}`;
+      const regSubKey = `Software\\MoorageNextBuildsTest-${suffix}`;
+      const installRoot = NodePath.join(root, "MoorageNext");
+      const buildsDir = NodePath.join(installRoot, "home", "runtime", "builds");
+      const buildsBin = NodePath.join(buildsDir, "bin");
+
+      const seedRelease = async (version: string, includeShim = true) => {
+        const dir = NodePath.join(root, "releases", version);
+        await NodeFSP.mkdir(dir, { recursive: true });
+        await NodeFSP.writeFile(NodePath.join(dir, "t3.exe"), `t3-${version}`);
+        if (includeShim) {
+          await NodeFSP.mkdir(NodePath.join(dir, "build-shim"), { recursive: true });
+          await NodeFSP.writeFile(
+            NodePath.join(dir, "build-shim", "t3-build-shim.exe"),
+            `shim-${version}`,
+          );
+        }
+        return dir;
+      };
+
+      try {
+        // Seed isolated test registry key with an unexpanded %USERPROFILE% entry.
+        const seedReg = runPowerShell([
+          "-Command",
+          `$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('${regSubKey}'); $k.SetValue('Path', '%USERPROFILE%\\.cargo\\bin;C:\\Program Files\\dotnet', [Microsoft.Win32.RegistryValueKind]::ExpandString); $k.Dispose()`,
+        ]);
+        expect(seedReg.code, seedReg.output).toBe(0);
+
+        const rel1 = await seedRelease("0.1.17-nightly.20261218.10");
+        const baseArgs = [
+          "-File",
+          psInstaller,
+          "-BuildsOnly",
+          "-RootDir",
+          installRoot,
+          "-BuildsTaskName",
+          taskName,
+          "-PathRegistryKey",
+          regKey,
+          "-ReleaseDir",
+          rel1,
+          "-ReleaseVersion",
+          "0.1.17-nightly.20261218.10",
+          "-SkipStartBuildsTask",
+          "-SkipBroadcast",
+        ];
+
+        // Run twice to verify idempotency (one task, one PATH entry, copies not symlinks).
+        const first = runPowerShell(baseArgs);
+        expect(first.code, first.output).toBe(0);
+        const second = runPowerShell(baseArgs);
+        expect(second.code, second.output).toBe(0);
+
+        expect((await NodeFSP.lstat(NodePath.join(buildsBin, "cargo.exe"))).isSymbolicLink()).toBe(
+          false,
+        );
+        expect((await NodeFSP.lstat(NodePath.join(buildsBin, "dotnet.exe"))).isSymbolicLink()).toBe(
+          false,
+        );
+        expect(await NodeFSP.readFile(NodePath.join(buildsBin, "cargo.exe"), "utf8")).toBe(
+          "shim-0.1.17-nightly.20261218.10",
+        );
+        expect(
+          await NodeFSP.readFile(NodePath.join(buildsBin, "t3-build-service.cmd"), "utf8"),
+        ).toContain('"%~dp0..\\t3.exe" build-service %*');
+
+        // Registry PATH has buildsBin prepended once and preserves unexpanded %USERPROFILE% + ExpandString kind.
+        const regCheck = runPowerShell([
+          "-Command",
+          `$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${regSubKey}'); $v = $k.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); $kind = $k.GetValueKind('Path'); $k.Dispose(); Write-Output "$kind|$v"`,
+        ]);
+        expect(regCheck.code, regCheck.output).toBe(0);
+        const [kind, rawPath] = regCheck.output.trim().split("|");
+        expect(kind).toBe("ExpandString");
+        expect(rawPath).toBe(`${buildsBin};%USERPROFILE%\\.cargo\\bin;C:\\Program Files\\dotnet`);
+
+        // Exactly one scheduled task is registered with conhost --headless and logon/repeating triggers.
+        const taskCheck = runPowerShell([
+          "-Command",
+          `$t = @(Get-ScheduledTask -TaskName '${taskName}'); Write-Output $t.Count; Export-ScheduledTask -TaskName '${taskName}'`,
+        ]);
+        expect(taskCheck.code, taskCheck.output).toBe(0);
+        expect(taskCheck.output.startsWith("1\r\n") || taskCheck.output.startsWith("1\n")).toBe(
+          true,
+        );
+        expect(taskCheck.output).toContain("conhost.exe");
+        expect(taskCheck.output).toContain("--headless");
+        expect(taskCheck.output).toContain("build-service");
+        expect(taskCheck.output).toContain("LogonTrigger");
+        expect(taskCheck.output).toContain("IgnoreNew");
+
+        // Upgrade to a newer version replaces executables via rename-then-copy with a new inode.
+        const beforeIno = (await NodeFSP.stat(NodePath.join(buildsDir, "t3.exe"))).ino;
+        const rel2 = await seedRelease("0.1.17-nightly.20261218.20");
+        const upgraded = runPowerShell([
+          "-File",
+          psInstaller,
+          "-BuildsOnly",
+          "-RootDir",
+          installRoot,
+          "-BuildsTaskName",
+          taskName,
+          "-PathRegistryKey",
+          regKey,
+          "-ReleaseDir",
+          rel2,
+          "-ReleaseVersion",
+          "0.1.17-nightly.20261218.20",
+          "-SkipStartBuildsTask",
+          "-SkipBroadcast",
+        ]);
+        expect(upgraded.code, upgraded.output).toBe(0);
+        expect((await NodeFSP.stat(NodePath.join(buildsDir, "t3.exe"))).ino).not.toBe(beforeIno);
+        expect(await NodeFSP.readFile(NodePath.join(buildsDir, "t3.exe"), "utf8")).toBe(
+          "t3-0.1.17-nightly.20261218.20",
+        );
+        expect(await NodeFSP.readFile(NodePath.join(buildsBin, "cargo.exe"), "utf8")).toBe(
+          "shim-0.1.17-nightly.20261218.20",
+        );
+
+        // Failure in the builds part warns and exits 0 (leaving the server running).
+        const failedBuilds = runPowerShell([
+          "-File",
+          psInstaller,
+          "-BuildsOnly",
+          "-RootDir",
+          installRoot,
+          "-BuildsTaskName",
+          taskName,
+          "-PathRegistryKey",
+          "INVALID_HIVE:\\Nope",
+          "-ReleaseDir",
+          rel2,
+          "-ReleaseVersion",
+          "0.1.17-nightly.20261218.20",
+          "-SkipStartBuildsTask",
+          "-SkipBroadcast",
+        ]);
+        expect(failedBuilds.code, failedBuilds.output).toBe(0);
+        expect(failedBuilds.output).toContain("build service setup failed");
+
+        // -UninstallBuilds removes the task, PATH entry, and runtime\builds directory.
+        const removed = runPowerShell([
+          "-File",
+          psInstaller,
+          "-UninstallBuilds",
+          "-RootDir",
+          installRoot,
+          "-BuildsTaskName",
+          taskName,
+          "-PathRegistryKey",
+          regKey,
+          "-SkipBroadcast",
+        ]);
+        expect(removed.code, removed.output).toBe(0);
+        await expect(NodeFSP.access(buildsDir)).rejects.toThrow();
+
+        const afterTask = runPowerShell([
+          "-Command",
+          `@(Get-ScheduledTask -TaskName '${taskName}' -ErrorAction SilentlyContinue).Count`,
+        ]);
+        expect(afterTask.output.trim()).toBe("0");
+
+        const afterReg = runPowerShell([
+          "-Command",
+          `$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${regSubKey}'); $v = $k.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); $k.Dispose(); Write-Output $v`,
+        ]);
+        expect(afterReg.output.trim()).toBe("%USERPROFILE%\\.cargo\\bin;C:\\Program Files\\dotnet");
+      } finally {
+        runPowerShell([
+          "-Command",
+          `Unregister-ScheduledTask -TaskName '${taskName}' -Confirm:$false -ErrorAction SilentlyContinue; Remove-Item -Path '${regKey}' -Recurse -Force -ErrorAction SilentlyContinue`,
+        ]);
+      }
+    });
+  },
+);
