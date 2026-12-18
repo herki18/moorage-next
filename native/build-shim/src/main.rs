@@ -1,26 +1,31 @@
-//! Stand-in binary for build tools (`cargo`, `dotnet`) on Linux.
+//! Stand-in binary for build tools (`cargo`, `dotnet`) on Linux and Windows.
 //! Sends heavy commands through the build service queue and runs everything else directly.
+
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(unix)]
+use unix as platform;
+#[cfg(windows)]
+use windows as platform;
 
 use std::collections::{BTreeMap, HashSet};
 use std::env;
-use std::ffi::{CStr, OsStr, OsString, c_char, c_int};
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, exit};
-use std::ptr;
+use std::process::exit;
 use std::time::Duration;
 
 const INSIDE_ENV: &str = "MOORAGE_BUILD_INSIDE";
-const SOCKET_ENV: &str = "MOORAGE_BUILD_SOCKET";
-const SHIM_VISITED_ENV: &str = "MOORAGE_BUILD_SHIM_VISITED";
+pub(crate) const SOCKET_ENV: &str = "MOORAGE_BUILD_SOCKET";
+pub(crate) const SHIM_VISITED_ENV: &str = "MOORAGE_BUILD_SHIM_VISITED";
 const CARGO_TARGET_DIR_ENVS: &[&str] = &["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"];
 
-const FRAME_RUN_REQUEST: u8 = b'R';
+pub(crate) const FRAME_RUN_REQUEST: u8 = b'R';
 const FRAME_ACK: u8 = b'a';
 const FRAME_STDOUT: u8 = b'o';
 const FRAME_STDERR: u8 = b'e';
@@ -28,88 +33,9 @@ const FRAME_EXIT: u8 = b'x';
 const FRAME_BYPASS: u8 = b'b';
 const FRAME_ERROR: u8 = b'E';
 
-const MAX_REQUEST_FRAME_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_REQUEST_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_RESPONSE_FRAME_BYTES: usize = 4 * 1024 * 1024;
-const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
-
-#[repr(C)]
-struct Passwd {
-    pw_name: *mut c_char,
-    pw_passwd: *mut c_char,
-    pw_uid: u32,
-    pw_gid: u32,
-    pw_gecos: *mut c_char,
-    pw_dir: *mut c_char,
-    pw_shell: *mut c_char,
-}
-
-const ERANGE: c_int = 34;
-
-unsafe extern "C" {
-    fn getuid() -> u32;
-    fn getpwuid_r(
-        uid: u32,
-        pwd: *mut Passwd,
-        buf: *mut c_char,
-        buflen: usize,
-        result: *mut *mut Passwd,
-    ) -> c_int;
-}
-
-fn current_uid() -> u32 {
-    // SAFETY: POSIX getuid() takes no arguments and cannot fail.
-    unsafe { getuid() }
-}
-
-fn passwd_home_dir(uid: u32) -> Option<PathBuf> {
-    let mut buf_len = 4096usize;
-    while buf_len <= 64 * 1024 {
-        let mut pwd = Passwd {
-            pw_name: ptr::null_mut(),
-            pw_passwd: ptr::null_mut(),
-            pw_uid: 0,
-            pw_gid: 0,
-            pw_gecos: ptr::null_mut(),
-            pw_dir: ptr::null_mut(),
-            pw_shell: ptr::null_mut(),
-        };
-        let mut buf = vec![0u8; buf_len];
-        let mut result: *mut Passwd = ptr::null_mut();
-        // SAFETY: `pwd`, `buf`, and `result` are valid for the call and Linux `struct passwd` matches `Passwd`.
-        let rc = unsafe {
-            getpwuid_r(
-                uid,
-                &mut pwd,
-                buf.as_mut_ptr().cast::<c_char>(),
-                buf.len(),
-                &mut result,
-            )
-        };
-        if rc == ERANGE {
-            buf_len *= 2;
-            continue;
-        }
-        if rc != 0 || result.is_null() || pwd.pw_dir.is_null() {
-            return None;
-        }
-        // SAFETY: `getpwuid_r` populated a NUL-terminated string inside `buf`.
-        let bytes = unsafe { CStr::from_ptr(pwd.pw_dir) }.to_bytes();
-        if bytes.is_empty() {
-            return None;
-        }
-        return Some(PathBuf::from(OsStr::from_bytes(bytes)));
-    }
-    None
-}
-
-fn resolve_home_dir(uid: u32) -> Option<PathBuf> {
-    env::var("HOME")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| passwd_home_dir(uid))
-}
+pub(crate) const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -122,21 +48,10 @@ enum Action {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum ServiceOutcome {
+pub(crate) enum ServiceOutcome {
     Exited(i32),
     NoService,
     Bypass(String),
-}
-
-fn is_executable_file(path: &Path) -> Option<fs::Metadata> {
-    let meta = fs::metadata(path).ok()?;
-    if !meta.is_file() {
-        return None;
-    }
-    if meta.permissions().mode() & 0o111 == 0 {
-        return None;
-    }
-    Some(meta)
 }
 
 fn parse_visited_identities(raw: Option<&str>) -> HashSet<(u64, u64)> {
@@ -156,7 +71,7 @@ fn parse_visited_identities(raw: Option<&str>) -> HashSet<(u64, u64)> {
 }
 
 fn next_visited_env(own: &Path, existing: Option<&str>) -> Option<String> {
-    let own_identity = fs::metadata(own).ok().map(|m| (m.dev(), m.ino()));
+    let own_identity = platform::file_identity(own);
     let mut entries: Vec<String> = existing
         .unwrap_or("")
         .split(',')
@@ -175,63 +90,6 @@ fn next_visited_env(own: &Path, existing: Option<&str>) -> Option<String> {
     } else {
         Some(entries.join(","))
     }
-}
-
-fn find_real_tool_in_dirs(
-    tool: &str,
-    own: &Path,
-    visited: &HashSet<(u64, u64)>,
-    dirs: impl IntoIterator<Item = PathBuf>,
-) -> Option<PathBuf> {
-    let own_canonical = fs::canonicalize(own).ok();
-    let own_identity = fs::metadata(own).ok().map(|m| (m.dev(), m.ino()));
-
-    for dir in dirs {
-        if dir.as_os_str().is_empty() {
-            continue;
-        }
-        let candidate = dir.join(tool);
-        let Some(meta) = is_executable_file(&candidate) else {
-            continue;
-        };
-        let identity = (meta.dev(), meta.ino());
-        if own_identity == Some(identity) || visited.contains(&identity) {
-            continue;
-        }
-        if let Some(ref own_canon) = own_canonical
-            && fs::canonicalize(&candidate).ok().as_ref() == Some(own_canon)
-        {
-            continue;
-        }
-        return Some(candidate);
-    }
-    None
-}
-
-fn real_tool(tool: &str, own: &Path, visited: &HashSet<(u64, u64)>) -> Option<PathBuf> {
-    let mut dirs: Vec<PathBuf> = env::var_os("PATH")
-        .map(|p| env::split_paths(&p).collect())
-        .unwrap_or_default();
-
-    // Login shells can drop user toolchain folders from PATH.
-    let home = resolve_home_dir(current_uid());
-    if tool == "cargo" {
-        if let Some(cargo_home) = env::var_os("CARGO_HOME").filter(|v| !v.is_empty()) {
-            dirs.push(PathBuf::from(cargo_home).join("bin"));
-        }
-        if let Some(ref home_dir) = home {
-            dirs.push(home_dir.join(".cargo").join("bin"));
-        }
-    } else if tool == "dotnet" {
-        if let Some(dotnet_root) = env::var_os("DOTNET_ROOT").filter(|v| !v.is_empty()) {
-            dirs.push(PathBuf::from(dotnet_root));
-        }
-        if let Some(ref home_dir) = home {
-            dirs.push(home_dir.join(".dotnet"));
-        }
-    }
-
-    find_real_tool_in_dirs(tool, own, visited, dirs)
 }
 
 fn is_help_flag(tool: &str, arg: &str) -> bool {
@@ -601,7 +459,7 @@ fn should_keep_cargo_target_dir(target_dir: &str, canonical_cwd: &Path) -> bool 
         canonical_cwd.join(candidate)
     };
     let resolved = resolve_path_with_existing_prefix(&absolute);
-    resolved.starts_with(&project_root)
+    platform::paths_starts_with(&resolved, &project_root)
 }
 
 fn sanitize_cargo_env(tool: &str, cwd: &Path, env_map: &mut BTreeMap<String, String>) {
@@ -609,17 +467,26 @@ fn sanitize_cargo_env(tool: &str, cwd: &Path, env_map: &mut BTreeMap<String, Str
         return;
     }
     let canonical_cwd = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
-    for key in CARGO_TARGET_DIR_ENVS {
-        let keep = env_map
-            .get(*key)
-            .is_some_and(|target_dir| should_keep_cargo_target_dir(target_dir, &canonical_cwd));
-        if !keep {
-            env_map.remove(*key);
-        }
+    let to_remove: Vec<String> = env_map
+        .iter()
+        .filter(|(key, val)| {
+            let matches_key = if cfg!(windows) {
+                CARGO_TARGET_DIR_ENVS
+                    .iter()
+                    .any(|target| key.eq_ignore_ascii_case(target))
+            } else {
+                CARGO_TARGET_DIR_ENVS.contains(&key.as_str())
+            };
+            matches_key && !should_keep_cargo_target_dir(val, &canonical_cwd)
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+    for key in to_remove {
+        env_map.remove(&key);
     }
 }
 
-fn push_json_string(out: &mut String, value: &str) {
+pub(crate) fn push_json_string(out: &mut String, value: &str) {
     out.push('"');
     for ch in value.chars() {
         match ch {
@@ -640,7 +507,7 @@ fn push_json_string(out: &mut String, value: &str) {
     out.push('"');
 }
 
-fn encode_run_request_json(
+pub(crate) fn encode_run_request_json(
     tool: &str,
     real: &Path,
     cwd: &Path,
@@ -674,63 +541,7 @@ fn encode_run_request_json(
     out
 }
 
-fn is_usable_run_user_dir(dir: &Path, uid: u32) -> bool {
-    fs::symlink_metadata(dir)
-        .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_dir() && meta.uid() == uid)
-}
-
-fn resolve_socket_address(
-    explicit_socket: Option<&str>,
-    uid: u32,
-    run_user_base: &Path,
-    home: Option<&Path>,
-    warn_stderr: &mut impl Write,
-) -> Option<String> {
-    if let Some(explicit) = explicit_socket.map(str::trim).filter(|s| !s.is_empty()) {
-        if Path::new(explicit).is_absolute() {
-            return Some(explicit.to_string());
-        }
-        let _ = writeln!(
-            warn_stderr,
-            "[builds] ignoring relative {SOCKET_ENV}; an absolute path is required."
-        );
-    }
-    let run_user_dir = run_user_base.join(uid.to_string());
-    if is_usable_run_user_dir(&run_user_dir, uid) {
-        return Some(
-            run_user_dir
-                .join("moorage-builds")
-                .join("service.sock")
-                .to_string_lossy()
-                .into_owned(),
-        );
-    }
-    home.map(|home_dir| {
-        home_dir
-            .join(".local")
-            .join("state")
-            .join("moorage-builds")
-            .join("service.sock")
-            .to_string_lossy()
-            .into_owned()
-    })
-}
-
-fn default_socket_address() -> Option<String> {
-    let explicit = env::var(SOCKET_ENV).ok();
-    let uid = current_uid();
-    let home = resolve_home_dir(uid);
-    let mut stderr = io::stderr();
-    resolve_socket_address(
-        explicit.as_deref(),
-        uid,
-        Path::new("/run/user"),
-        home.as_deref(),
-        &mut stderr,
-    )
-}
-
-fn write_frame(conn: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()> {
+pub(crate) fn write_frame(conn: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()> {
     if payload.len() > MAX_REQUEST_FRAME_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -745,7 +556,7 @@ fn write_frame(conn: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()
     conn.flush()
 }
 
-fn read_response_loop(
+pub(crate) fn read_response_loop(
     conn: &mut impl Read,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
@@ -875,68 +686,13 @@ fn read_response_loop(
     }
 }
 
-struct ServiceRequest<'a> {
-    tool: &'a str,
-    real: &'a Path,
-    cwd: &'a Path,
-    args: &'a [String],
-    env_map: &'a BTreeMap<String, String>,
-    redirect_stdout_to_stderr: bool,
-}
-
-fn through_service_stream(
-    conn: &mut UnixStream,
-    request: &ServiceRequest<'_>,
-    first_frame_timeout: Duration,
-    stdout: &mut impl Write,
-    stderr: &mut impl Write,
-) -> ServiceOutcome {
-    let payload = encode_run_request_json(
-        request.tool,
-        request.real,
-        request.cwd,
-        request.args,
-        request.env_map,
-    );
-    if payload.len() > MAX_REQUEST_FRAME_BYTES {
-        return ServiceOutcome::Bypass("request exceeds size limit".to_string());
-    }
-    let _ = conn.set_write_timeout(Some(first_frame_timeout));
-    if write_frame(conn, FRAME_RUN_REQUEST, payload.as_bytes()).is_err() {
-        return ServiceOutcome::Bypass("build service did not accept request".to_string());
-    }
-    let _ = conn.set_write_timeout(None);
-    let _ = conn.set_read_timeout(Some(first_frame_timeout));
-    let clear_conn = conn.try_clone().ok();
-    read_response_loop(
-        conn,
-        stdout,
-        stderr,
-        request.redirect_stdout_to_stderr,
-        || {
-            if let Some(ref cloned) = clear_conn {
-                let _ = cloned.set_read_timeout(None);
-            }
-        },
-    )
-}
-
-fn through_service(address: Option<&str>, request: &ServiceRequest<'_>) -> ServiceOutcome {
-    let Some(address) = address else {
-        return ServiceOutcome::NoService;
-    };
-    let Ok(mut conn) = UnixStream::connect(address) else {
-        return ServiceOutcome::NoService;
-    };
-    let mut stdout = io::stdout();
-    let mut stderr = io::stderr();
-    through_service_stream(
-        &mut conn,
-        request,
-        FIRST_FRAME_TIMEOUT,
-        &mut stdout,
-        &mut stderr,
-    )
+pub(crate) struct ServiceRequest<'a> {
+    pub(crate) tool: &'a str,
+    pub(crate) real: &'a Path,
+    pub(crate) cwd: &'a Path,
+    pub(crate) args: &'a [String],
+    pub(crate) env_map: &'a BTreeMap<String, String>,
+    pub(crate) redirect_stdout_to_stderr: bool,
 }
 
 fn collect_env() -> BTreeMap<String, String> {
@@ -950,31 +706,12 @@ fn collect_env() -> BTreeMap<String, String> {
         .collect()
 }
 
-fn run_real(
-    real: &Path,
-    args: &[String],
-    env_override: Option<&BTreeMap<String, String>>,
-    visited_env: Option<&str>,
-) -> ! {
-    let mut command = Command::new(real);
-    command.args(args);
-    if let Some(env_map) = env_override {
-        command.env_clear();
-        command.envs(env_map);
-    }
-    if let Some(visited) = visited_env {
-        command.env(SHIM_VISITED_ENV, visited);
-    }
-    let error = command.exec();
-    eprintln!("[builds] could not start {}: {error}", real.display());
-    exit(127)
-}
-
 fn main() {
     let own = env::current_exe().unwrap_or_default();
     let called = env::args_os().next().map(PathBuf::from).unwrap_or_default();
     let tool = called
         .file_stem()
+        .or_else(|| own.file_stem())
         .unwrap_or_default()
         .to_string_lossy()
         .to_lowercase();
@@ -983,11 +720,13 @@ fn main() {
         .map(|a: OsString| a.to_string_lossy().into_owned())
         .collect();
 
+    platform::maybe_run_internal_mode(&tool, &args);
+
     let existing_visited = env::var(SHIM_VISITED_ENV).ok();
     let visited = parse_visited_identities(existing_visited.as_deref());
     let next_visited = next_visited_env(&own, existing_visited.as_deref());
 
-    let Some(real) = real_tool(&tool, &own, &visited) else {
+    let Some(real) = platform::real_tool(&tool, &own, &visited) else {
         eprintln!("[builds] {tool} is not installed, or not on PATH.");
         exit(127)
     };
@@ -995,20 +734,30 @@ fn main() {
     let inside = env::var_os(INSIDE_ENV).is_some_and(|v| !v.is_empty());
     let action = classify_command(&tool, &args, inside);
     if action == Action::Direct {
-        run_real(&real, &args, None, next_visited.as_deref());
+        platform::run_real(&real, &args, None, next_visited.as_deref());
     }
 
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut env_map = collect_env();
     sanitize_cargo_env(&tool, &cwd, &mut env_map);
     if let Some(ref next) = next_visited {
+        if cfg!(windows) {
+            let stale_keys: Vec<String> = env_map
+                .keys()
+                .filter(|k| k.eq_ignore_ascii_case(SHIM_VISITED_ENV))
+                .cloned()
+                .collect();
+            for k in stale_keys {
+                env_map.remove(&k);
+            }
+        }
         env_map.insert(SHIM_VISITED_ENV.to_string(), next.clone());
     }
-    let address = default_socket_address();
+    let address = platform::default_socket_address();
 
     match action {
-        Action::Direct => run_real(&real, &args, None, next_visited.as_deref()),
-        Action::Queue => match through_service(
+        Action::Direct => platform::run_real(&real, &args, None, next_visited.as_deref()),
+        Action::Queue => match platform::through_service(
             address.as_deref(),
             &ServiceRequest {
                 tool: &tool,
@@ -1022,19 +771,19 @@ fn main() {
             ServiceOutcome::Exited(code) => exit(code),
             ServiceOutcome::NoService => {
                 eprintln!("[builds] no build service is running; building directly.");
-                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
+                platform::run_real(&real, &args, Some(&env_map), next_visited.as_deref());
             }
             ServiceOutcome::Bypass(reason) => {
                 if !reason.is_empty() {
                     eprintln!("[builds] {reason}; building directly.");
                 }
-                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
+                platform::run_real(&real, &args, Some(&env_map), next_visited.as_deref());
             }
         },
         Action::BuildThenRun {
             build_args,
             run_args_after_build,
-        } => match through_service(
+        } => match platform::through_service(
             address.as_deref(),
             &ServiceRequest {
                 tool: &tool,
@@ -1047,7 +796,7 @@ fn main() {
             },
         ) {
             ServiceOutcome::Exited(0) => {
-                run_real(
+                platform::run_real(
                     &real,
                     &run_args_after_build,
                     Some(&env_map),
@@ -1057,31 +806,29 @@ fn main() {
             ServiceOutcome::Exited(code) => exit(code),
             ServiceOutcome::NoService => {
                 eprintln!("[builds] no build service is running; building directly.");
-                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
+                platform::run_real(&real, &args, Some(&env_map), next_visited.as_deref());
             }
             ServiceOutcome::Bypass(reason) => {
                 if !reason.is_empty() {
                     eprintln!("[builds] {reason}; building directly.");
                 }
-                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
+                platform::run_real(&real, &args, Some(&env_map), next_visited.as_deref());
             }
         },
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Cursor;
-    use std::os::unix::fs::symlink;
-    use std::thread;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn s(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| (*item).to_string()).collect()
     }
 
-    fn make_temp_dir(label: &str) -> PathBuf {
+    pub(crate) fn make_temp_dir(label: &str) -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -1094,8 +841,11 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     #[test]
     fn skips_symlink_to_self_visited_shim_copies_and_non_executable_files() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
         let root = make_temp_dir("real-tool");
         let shim1_dir = root.join("shim1");
         let shim2_dir = root.join("shim2");
@@ -1136,18 +886,18 @@ mod tests {
 
         // First shim skips itself and its symlink, finding the second copy on PATH.
         let visited0 = parse_visited_identities(None);
-        let first_hop = find_real_tool_in_dirs("cargo", &shim1, &visited0, dirs.clone());
+        let first_hop = platform::find_real_tool_in_dirs("cargo", &shim1, &visited0, dirs.clone());
         assert_eq!(first_hop, Some(shim2.clone()));
 
         // Second shim receives MOORAGE_BUILD_SHIM_VISITED from shim1 so it skips shim1 and finds real cargo.
         let visited1_raw = next_visited_env(&shim1, None);
         let visited1 = parse_visited_identities(visited1_raw.as_deref());
-        let second_hop = find_real_tool_in_dirs("cargo", &shim2, &visited1, dirs.clone());
+        let second_hop = platform::find_real_tool_in_dirs("cargo", &shim2, &visited1, dirs.clone());
         assert_eq!(second_hop, Some(real));
 
         // If no real cargo exists on PATH, the second shim returns None instead of looping back to shim1.
         let only_shims = vec![shim1_dir, shim2_dir];
-        let exhausted = find_real_tool_in_dirs("cargo", &shim2, &visited1, only_shims);
+        let exhausted = platform::find_real_tool_in_dirs("cargo", &shim2, &visited1, only_shims);
         assert_eq!(exhausted, None);
 
         let _ = fs::remove_dir_all(&root);
@@ -1322,19 +1072,20 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn resolves_socket_path_without_xdg_runtime_dir() {
         let root = make_temp_dir("socket-path");
         let run_user_base = root.join("run-user");
         let home = root.join("home");
-        let uid = current_uid();
+        let uid = platform::current_uid();
         let uid_dir = run_user_base.join(uid.to_string());
         fs::create_dir_all(&uid_dir).unwrap();
 
         let mut warn = Vec::new();
         // Explicit absolute MOORAGE_BUILD_SOCKET always wins.
         assert_eq!(
-            resolve_socket_address(
+            platform::resolve_socket_address(
                 Some("/custom/service.sock"),
                 uid,
                 &run_user_base,
@@ -1347,7 +1098,7 @@ mod tests {
 
         // Relative MOORAGE_BUILD_SOCKET is ignored with a warning and falls back to the default path.
         assert_eq!(
-            resolve_socket_address(
+            platform::resolve_socket_address(
                 Some("relative/service.sock"),
                 uid,
                 &run_user_base,
@@ -1367,7 +1118,7 @@ mod tests {
         warn.clear();
         // When /run/user/<uid> exists and is owned by uid, uses it.
         assert_eq!(
-            resolve_socket_address(None, uid, &run_user_base, Some(&home), &mut warn),
+            platform::resolve_socket_address(None, uid, &run_user_base, Some(&home), &mut warn),
             Some(
                 uid_dir
                     .join("moorage-builds")
@@ -1380,7 +1131,7 @@ mod tests {
         // When /run/user/<uid> does not exist, falls back to ~/.local/state/moorage-builds/service.sock.
         let missing_base = root.join("missing-run-user");
         assert_eq!(
-            resolve_socket_address(None, uid, &missing_base, Some(&home), &mut warn),
+            platform::resolve_socket_address(None, uid, &missing_base, Some(&home), &mut warn),
             Some(
                 home.join(".local")
                     .join("state")
@@ -1393,12 +1144,12 @@ mod tests {
 
         // With neither /run/user/<uid> nor a home directory, returns None so the shim builds directly.
         assert_eq!(
-            resolve_socket_address(None, uid, &missing_base, None, &mut warn),
+            platform::resolve_socket_address(None, uid, &missing_base, None, &mut warn),
             None
         );
 
         // Passwd lookup resolves an absolute home directory for the current user.
-        let passwd_home = passwd_home_dir(uid);
+        let passwd_home = platform::passwd_home_dir(uid);
         assert!(passwd_home.as_ref().is_some_and(|p| p.is_absolute()));
 
         let _ = fs::remove_dir_all(&root);
@@ -1434,7 +1185,7 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_direct_on_error_frame_and_first_frame_timeout() {
+    fn falls_back_to_direct_on_error_frame() {
         // Error frame returns Bypass so main() prints one [builds] line and runs directly instead of exiting 75.
         let err_msg = b"Build service could not open build log.";
         let mut raw = Vec::new();
@@ -1453,6 +1204,13 @@ mod tests {
             )
         );
         assert!(err.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn falls_back_to_direct_on_first_frame_timeout() {
+        use std::os::unix::net::UnixStream;
+        use std::thread;
 
         // No first frame before timeout -> falls back to direct build.
         let (mut client, _silent_server) = UnixStream::pair().unwrap();
@@ -1468,7 +1226,7 @@ mod tests {
         };
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let timed_out = through_service_stream(
+        let timed_out = platform::through_service_stream(
             &mut client,
             &request,
             Duration::from_millis(40),
@@ -1494,7 +1252,7 @@ mod tests {
         });
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let acked = through_service_stream(
+        let acked = platform::through_service_stream(
             &mut client,
             &request,
             Duration::from_millis(40),
