@@ -141,6 +141,10 @@ function matchesFilter(
         skill,
         productSlug: scope.product?.slug ?? null,
         projectSlug: scope.project?.slug ?? null,
+        productProjectSlugs:
+          scope.product !== null
+            ? new Set(scope.product.projects.map((project) => project.slug))
+            : undefined,
       });
     case "active":
       return isSkillActiveInScope(skill, scope, resolvedMap);

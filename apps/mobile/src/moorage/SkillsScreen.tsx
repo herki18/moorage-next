@@ -63,7 +63,12 @@ function matchesFilter(
   if (skill.retiredAt !== null) return false;
   switch (filter) {
     case "all":
-      return skillScopeMatchesContext({ skill, productSlug, projectSlug });
+      return skillScopeMatchesContext({
+        skill,
+        productSlug,
+        projectSlug,
+        productProjectSlugs,
+      });
     case "proposals":
       return skill.pendingProposalCount > 0;
     case "shared":

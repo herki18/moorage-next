@@ -602,7 +602,7 @@ export function SkillScopeTab({
                       </Button>
                     ) : null}
 
-                    <div className="w-32">
+                    <div className="min-w-36">
                       <Select
                         disabled={!mayChange || retired || rowBusy}
                         value={modeSelectValue}
@@ -632,7 +632,7 @@ export function SkillScopeTab({
                       </Select>
                     </div>
 
-                    <div className="w-32">
+                    <div className="min-w-36">
                       <Select
                         disabled={
                           !mayChange ||

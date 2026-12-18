@@ -196,6 +196,43 @@ function LoadedSkillWorkspace({
     void handleNewThread(targetRef, { prompt });
   };
 
+  const sectionTabs = (
+    <ToggleGroup
+      aria-label="Skill workspace section"
+      value={[tab]}
+      onValueChange={([next]) => {
+        if (next === "edit" || next === "scope" || next === "revisions") setTab(next);
+      }}
+    >
+      <ToggleGroupItem value="edit">
+        <span>Edit</span>
+        {draftState.dirty ? (
+          <span
+            aria-label="Unsaved edits"
+            className="size-1.5 rounded-full bg-warning-foreground"
+          />
+        ) : null}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="scope">
+        <span>Scope &amp; Pins</span>
+        {pinStatus.broken ? (
+          <span aria-label="Broken pin" className="size-1.5 rounded-full bg-destructive" />
+        ) : pinStatus.stale ? (
+          <span aria-label="Stale pin" className="size-1.5 rounded-full bg-warning-foreground" />
+        ) : null}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="revisions">
+        <span>Revisions</span>
+        {pendingProposalCount > 0 ? (
+          <span
+            aria-label={`${pendingProposalCount} pending proposals`}
+            className="size-1.5 rounded-full bg-decision"
+          />
+        ) : null}
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+
   return (
     <article
       aria-label={`Skill ${skill.name}`}
@@ -207,7 +244,7 @@ function LoadedSkillWorkspace({
           <span className="max-sm:sr-only">Back</span>
         </Button>
 
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-initial">
           <h2 className="truncate font-mono text-sm font-semibold text-foreground">
             ${skill.name}
           </h2>
@@ -225,45 +262,7 @@ function LoadedSkillWorkspace({
           </button>
         </div>
 
-        <div className="mx-auto shrink-0">
-          <ToggleGroup
-            aria-label="Skill workspace section"
-            value={[tab]}
-            onValueChange={([next]) => {
-              if (next === "edit" || next === "scope" || next === "revisions") setTab(next);
-            }}
-          >
-            <ToggleGroupItem value="edit">
-              <span>Edit</span>
-              {draftState.dirty ? (
-                <span
-                  aria-label="Unsaved edits"
-                  className="size-1.5 rounded-full bg-warning-foreground"
-                />
-              ) : null}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="scope">
-              <span>Scope &amp; Pins</span>
-              {pinStatus.broken ? (
-                <span aria-label="Broken pin" className="size-1.5 rounded-full bg-destructive" />
-              ) : pinStatus.stale ? (
-                <span
-                  aria-label="Stale pin"
-                  className="size-1.5 rounded-full bg-warning-foreground"
-                />
-              ) : null}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="revisions">
-              <span>Revisions</span>
-              {pendingProposalCount > 0 ? (
-                <span
-                  aria-label={`${pendingProposalCount} pending proposals`}
-                  className="size-1.5 rounded-full bg-decision"
-                />
-              ) : null}
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </div>
+        <div className="mx-auto hidden shrink-0 md:block">{sectionTabs}</div>
 
         <div className="flex shrink-0 items-center gap-1.5">
           <Button size="sm" variant="outline" disabled={retired} onClick={handleTryInNewThread}>
@@ -328,6 +327,10 @@ function LoadedSkillWorkspace({
           </Menu>
         </div>
       </header>
+
+      <div className="flex shrink-0 items-center justify-center border-b px-3 py-1.5 md:hidden">
+        {sectionTabs}
+      </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {tab === "edit" ? (

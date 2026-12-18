@@ -173,7 +173,11 @@ export function mergeMoorageSkillsIntoProviderSkills(
       return !managedLower.has(lowerName.slice("moorage-".length));
     }
     const normalizedPath = normalizePathSeparators(skill.path).toLowerCase();
-    if (normalizedPath.includes("/.agents/skills/moorage-") && managedLower.has(lowerName)) {
+    if (
+      (normalizedPath.includes("/.agents/skills/moorage-") ||
+        normalizedPath.includes("/moorage/skills/")) &&
+      managedLower.has(lowerName)
+    ) {
       return false;
     }
     return true;

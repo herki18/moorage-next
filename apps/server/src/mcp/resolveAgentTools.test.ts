@@ -91,6 +91,87 @@ describe("listAgentTools", () => {
       resolveAgentTools(settings, projectId, overrides).servers.map((server) => server.name),
     ).toEqual(["github", "tracker"]);
   });
+
+  it("deduplicates staged Moorage worktree and cache symlinks without false shadowing warnings", () => {
+    const listed = listAgentTools({
+      settings,
+      projectId,
+      overrides: undefined,
+      providers: [
+        provider(codex, [
+          {
+            name: "commit-discipline",
+            path: "/state/userdata/moorage/skills/bundles/abc123/SKILL.md",
+            enabled: true,
+          },
+          {
+            name: "demo-app-audit",
+            path: "/repo/worktree/.agents/skills/moorage-demo-app-audit/SKILL.md",
+            enabled: true,
+          },
+          {
+            name: "release-check",
+            path: "/repo/worktree/.agents/skills/release-check/SKILL.md",
+            enabled: true,
+          },
+        ]),
+      ],
+      moorageSkills: {
+        project: "skills-demo-app",
+        product: "demo-suite",
+        setDigest: "digest-1",
+        brokenPins: [],
+        skills: [
+          {
+            name: "commit-discipline",
+            description: "Shared commit helper",
+            scope: { kind: "shared" },
+            effectiveRev: 1,
+            headRev: 1,
+            digest: "abc123",
+            mode: "listed",
+            stalePin: false,
+            hasScripts: true,
+            sourceTarget: { kind: "everywhere" },
+          },
+          {
+            name: "demo-app-audit",
+            description: "Project audit",
+            scope: { kind: "project", slug: "skills-demo-app" },
+            effectiveRev: 1,
+            headRev: 1,
+            digest: "def456",
+            mode: "listed",
+            stalePin: false,
+            hasScripts: true,
+            sourceTarget: { kind: "project", slug: "skills-demo-app" },
+          },
+          {
+            name: "release-check",
+            description: "Product release check",
+            scope: { kind: "product", slug: "demo-suite" },
+            effectiveRev: 1,
+            headRev: 2,
+            digest: "ghi789",
+            mode: "listed",
+            stalePin: true,
+            hasScripts: false,
+            sourceTarget: { kind: "project", slug: "skills-demo-app" },
+          },
+        ],
+      },
+    });
+
+    expect(listed.skills.map((entry) => entry.name)).toEqual([
+      "moorage:commit-discipline",
+      "moorage:demo-app-audit",
+      "moorage:release-check",
+      "release-check",
+    ]);
+    expect(
+      listed.skills.filter((entry) => entry.shadowWarning !== undefined).map((entry) => entry.name),
+    ).toEqual(["moorage:release-check", "release-check"]);
+  });
 });
 
 describe("resolveAgentTools", () => {

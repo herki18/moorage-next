@@ -140,22 +140,32 @@ export function listAgentTools(input: {
       shadowWarning?: string;
     }
   >();
+  const isStagedMooragePath = (pathValue: string | undefined): boolean => {
+    if (!pathValue) return false;
+    const normalized = pathValue.replaceAll("\\", "/").toLowerCase();
+    return (
+      normalized.includes("/.agents/skills/moorage-") || normalized.includes("/moorage/skills/")
+    );
+  };
   const stagedProvidersByManagedName = new Map<string, Set<ProviderInstanceId>>();
   for (const provider of input.providers) {
     const workspace = provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === input.cwd);
     for (const skill of workspace?.skills ?? provider.skills) {
       if (!skill.enabled) continue;
       const key = skill.name.toLowerCase();
-      // Merge staged Moorage plugin/worktree copies into the managed entry rather than duplicating rows.
-      if (key.startsWith("moorage:") || key.startsWith("moorage-")) {
-        const bare = key.slice("moorage:".length);
-        if (managedByLowerName.has(bare)) {
-          const providersForManaged =
-            stagedProvidersByManagedName.get(bare) ?? new Set<ProviderInstanceId>();
-          providersForManaged.add(provider.instanceId);
-          stagedProvidersByManagedName.set(bare, providersForManaged);
-          continue;
-        }
+      // Merge staged Moorage plugin/worktree copies (including canonicalized symlink paths) into the managed entry.
+      const stagedBare =
+        key.startsWith("moorage:") || key.startsWith("moorage-")
+          ? key.slice("moorage:".length)
+          : isStagedMooragePath(skill.path)
+            ? key
+            : null;
+      if (stagedBare !== null && managedByLowerName.has(stagedBare)) {
+        const providersForManaged =
+          stagedProvidersByManagedName.get(stagedBare) ?? new Set<ProviderInstanceId>();
+        providersForManaged.add(provider.instanceId);
+        stagedProvidersByManagedName.set(stagedBare, providersForManaged);
+        continue;
       }
       const entry = skills.get(key) ?? {
         name: skill.name,

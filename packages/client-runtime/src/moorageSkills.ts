@@ -106,8 +106,9 @@ export function skillScopeMatchesContext(input: {
   readonly skill: MoorageSkillSummary;
   readonly productSlug: string | null;
   readonly projectSlug: string | null;
+  readonly productProjectSlugs?: ReadonlySet<string> | undefined;
 }): boolean {
-  const { skill, productSlug, projectSlug } = input;
+  const { skill, productSlug, projectSlug, productProjectSlugs } = input;
   if (projectSlug !== null) {
     if (skill.scope.kind === "project") return skill.scope.slug === projectSlug;
     if (skill.scope.kind === "product") {
@@ -117,7 +118,9 @@ export function skillScopeMatchesContext(input: {
   }
   if (productSlug !== null) {
     if (skill.scope.kind === "product") return skill.scope.slug === productSlug;
-    if (skill.scope.kind === "project") return false;
+    if (skill.scope.kind === "project") {
+      return productProjectSlugs?.has(skill.scope.slug) ?? false;
+    }
     return true;
   }
   return true;

@@ -50,6 +50,27 @@ import {
 } from "./data";
 import { computeBundleDiffChanges } from "./skillDraft";
 
+function proposalChangesScripts(
+  baseFiles: ReadonlyArray<MoorageSkillFile> | null,
+  proposal: MoorageSkillProposal,
+): boolean {
+  if (proposal.isNew) return proposal.hasScripts;
+  if (baseFiles === null) return proposal.hasScripts;
+  const baseByPath = new Map(baseFiles.map((file) => [file.path, file]));
+  const nextByPath = new Map(proposal.files.map((file) => [file.path, file]));
+  for (const [filePath, nextFile] of nextByPath) {
+    if (!filePath.startsWith("scripts/")) continue;
+    const prev = baseByPath.get(filePath);
+    if (!prev || prev.text !== nextFile.text || prev.executable !== nextFile.executable) {
+      return true;
+    }
+  }
+  for (const filePath of baseByPath.keys()) {
+    if (filePath.startsWith("scripts/") && !nextByPath.has(filePath)) return true;
+  }
+  return false;
+}
+
 function ProposalCard({
   detail,
   proposal,
@@ -160,11 +181,11 @@ function ProposalCard({
         ) : null}
       </div>
 
-      {proposal.hasScripts ? (
+      {proposalChangesScripts(comparisonFiles, proposal) ? (
         <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning-surface px-3 py-2 text-xs text-warning-foreground">
           <TerminalIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>
-            This proposal includes files under <code className="font-mono">scripts/</code>. Review
+            This proposal changes files under <code className="font-mono">scripts/</code>. Review
             script changes carefully before approving.
           </span>
         </div>
@@ -491,7 +512,7 @@ export function SkillRevisionsTab({
             <div className="flex min-w-0 flex-col gap-3">
               <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs">
                 <span className="text-muted-foreground">Compare</span>
-                <div className="w-28">
+                <div className="min-w-36">
                   <Select
                     value={fromRev === null ? "empty" : String(fromRev)}
                     onValueChange={(next) => {
@@ -514,7 +535,7 @@ export function SkillRevisionsTab({
                   </Select>
                 </div>
                 <span className="text-muted-foreground">→</span>
-                <div className="w-28">
+                <div className="min-w-36">
                   <Select
                     value={String(toRev)}
                     onValueChange={(next) => {

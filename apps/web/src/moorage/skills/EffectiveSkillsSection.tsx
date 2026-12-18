@@ -267,6 +267,18 @@ export function EffectiveSkillsSection({
   const manageScopeSlug = resolveMoorageProjectSlugForCheckout({ products, folder }) ?? ALL_SCOPE;
 
   const skills = query.data?.skills ?? [];
+  const orderedSkills =
+    variant === "thread-details"
+      ? skills.toSorted((left, right) => {
+          const leftPriority =
+            (left.shadowWarning ? 2 : 0) + (parseMoorageSkillSource(left.source) !== null ? 1 : 0);
+          const rightPriority =
+            (right.shadowWarning ? 2 : 0) +
+            (parseMoorageSkillSource(right.source) !== null ? 1 : 0);
+          if (leftPriority !== rightPriority) return rightPriority - leftPriority;
+          return left.name.localeCompare(right.name);
+        })
+      : skills;
   const warningCount = skills.filter((skill) => Boolean(skill.shadowWarning)).length;
   const enabledCount = skills.filter((skill) => skill.enabled).length;
 
@@ -316,7 +328,7 @@ export function EffectiveSkillsSection({
           {expanded ? (
             <div className="pt-0.5">
               <ul className="m-0 list-none divide-y divide-border/50 p-0">
-                {skills.map((skill) => (
+                {orderedSkills.map((skill) => (
                   <EffectiveSkillRow
                     key={`${skill.source ?? "local"}:${skill.name}`}
                     skill={skill}

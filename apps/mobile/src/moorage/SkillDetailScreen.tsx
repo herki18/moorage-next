@@ -715,6 +715,11 @@ function ProposalReviewCard({
   const retired = detail.skill.retiredAt !== null;
   const fileSummaries = summarizeProposalFiles(detail.headFiles, proposal.files);
   const changedCount = fileSummaries.filter((entry) => entry.status !== "unchanged").length;
+  const scriptsChanged = proposal.isNew
+    ? proposal.hasScripts
+    : fileSummaries.some(
+        (entry) => entry.status !== "unchanged" && entry.path.startsWith("scripts/"),
+      );
 
   const statusLabel = (status: ProposalFileStatus) => {
     switch (status) {
@@ -781,7 +786,7 @@ function ProposalReviewCard({
         </Text>
       ) : null}
 
-      {proposal.hasScripts ? (
+      {scriptsChanged ? (
         <Notice
           tone="danger"
           icon="terminal"
