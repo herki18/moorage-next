@@ -260,8 +260,8 @@ export function IssuesPage() {
     inScope(moorageScope, { environmentId: project.environmentId, projectId: project.id }),
   );
   const ownHidden = splitHidden(moorageScope, search.hideProjects);
-  const leftOut = [...ownHidden.own, ...pairsOutside(moorageScope, everyFilterProject)];
-  const hiddenProjects = issueProjectKeys(leftOut);
+  const hiddenPairs = [...ownHidden.own, ...pairsOutside(moorageScope, everyFilterProject)];
+  const hiddenProjects = issueProjectKeys(hiddenPairs);
 
   const debouncedQuery = useDebouncedValue(search.q ?? "", 300);
   const listInput: IssueListInput = {
@@ -287,7 +287,7 @@ export function IssuesPage() {
             (id) => moorageScope === null || filterProjects.some((p) => p.environmentId === id),
           ),
         everyFilterProject,
-        leftOut,
+        hiddenPairs,
         listInput,
       );
   const connections = useAtomValue(environmentSummaries.environmentsAtom);

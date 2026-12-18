@@ -3711,7 +3711,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
-      // The folder sidebar's header button always opens the picker.
       scopedProjectGroups:
         hasEnvironmentFilter && scopeGroups.length === 1
           ? scopeGroups

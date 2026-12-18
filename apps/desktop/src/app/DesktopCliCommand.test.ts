@@ -398,7 +398,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
 
         // A link to the launcher earlier on PATH is the launcher, not another t3.
         yield* fs.makeDirectory(aliasDir);
-        yield* fs.symlink(installed, `${aliasDir}/t3`);
+        yield* fs.symlink(installed, `${aliasDir}/moorage-next`);
         expect(yield* command.state).toMatchObject({ installedPath: installed, onPath: true });
         expect(yield* command.install).toMatchObject({ installedPath: installed, onPath: true });
         yield* fs.remove(aliasDir, { recursive: true });
