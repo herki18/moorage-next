@@ -64,6 +64,7 @@ import {
 } from "./skills.ts";
 import { cursorWorkspaceMcpServers } from "./workspaceMcpServers.ts";
 import { t3OrchestrationPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { buildMoorageSkillsContext } from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -1046,6 +1047,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           readonly device: boolean;
           readonly browser: boolean;
           readonly work: boolean;
+          readonly skillsContext: string | undefined;
           readonly backgroundWait: boolean;
           readonly runtime: string | undefined;
         } | null>(null);
@@ -2492,6 +2494,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                   device: false,
                   browser: false,
                   work: false,
+                  skillsContext: undefined,
                   backgroundWait: false,
                   runtime: undefined,
                 });
@@ -2896,11 +2899,14 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           hasDeviceTools: boolean,
           hasBrowserTools: boolean,
           hasWorkTools: boolean,
+          hasSkillsTools: boolean,
+          moorageSkillsContext: string | undefined,
           delivered: {
             readonly orchestration: boolean;
             readonly device: boolean;
             readonly browser: boolean;
             readonly work: boolean;
+            readonly skillsContext: string | undefined;
             readonly backgroundWait: boolean;
             readonly runtime: string | undefined;
           },
@@ -2924,10 +2930,13 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             hasDeviceTools,
             hasBrowserTools,
             hasWorkTools,
+            hasSkillsTools,
+            ...(moorageSkillsContext === undefined ? {} : { moorageSkillsContext }),
             orchestrationDelivered: delivered.orchestration,
             deviceInstructionsDelivered: delivered.device,
             browserInstructionsDelivered: delivered.browser,
             workInstructionsDelivered: delivered.work,
+            deliveredSkillsContext: delivered.skillsContext,
             providerInstructions: CURSOR_BACKGROUND_WAIT_INSTRUCTIONS,
             providerInstructionsDelivered: delivered.backgroundWait,
           });
@@ -3021,6 +3030,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                     device: false,
                     browser: false,
                     work: false,
+                    skillsContext: undefined,
                     backgroundWait: false,
                     runtime: undefined,
                   };
@@ -3064,6 +3074,14 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 mcpServers !== undefined && mcpSession?.capabilities?.has("preview") === true;
               const hasWorkTools =
                 mcpServers !== undefined && mcpSession?.capabilities?.has("work") === true;
+              const hasSkillsTools =
+                mcpServers !== undefined && mcpSession?.capabilities?.has("skills") === true;
+              const moorageSkillsContext = hasSkillsTools
+                ? buildMoorageSkillsContext({
+                    skills: mcpSession?.tools?.moorageSkills?.skills ?? [],
+                    loadTools: "default",
+                  })
+                : undefined;
               // A replay resends the stopped request as written, T3 instructions included.
               const { message, prompt, runtimeInstructions } =
                 resume === "native"
@@ -3087,6 +3105,8 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                         hasDeviceTools,
                         hasBrowserTools,
                         hasWorkTools,
+                        hasSkillsTools,
+                        moorageSkillsContext,
                         delivered,
                         dropped?.text,
                       );
@@ -3132,6 +3152,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 hasDeviceTools,
                 hasBrowserTools,
                 hasWorkTools,
+                moorageSkillsContext,
                 message,
                 prompt,
                 runtimeInstructions,
@@ -3147,6 +3168,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               hasDeviceTools,
               hasBrowserTools,
               hasWorkTools,
+              moorageSkillsContext,
               message,
               prompt,
               runtimeInstructions,
@@ -3188,6 +3210,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 device: !compacted && hasDeviceTools,
                 browser: !compacted && hasBrowserTools,
                 work: !compacted && hasWorkTools,
+                skillsContext: compacted ? undefined : moorageSkillsContext,
                 backgroundWait:
                   !compacted && (delivered.backgroundWait || mcpServers !== undefined),
                 runtime: compacted ? undefined : delivered.runtime,
@@ -3746,6 +3769,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                     device: false,
                     browser: false,
                     work: false,
+                    skillsContext: undefined,
                     backgroundWait: false,
                     runtime: undefined,
                   }),

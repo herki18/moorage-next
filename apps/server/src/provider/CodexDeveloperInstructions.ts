@@ -1,4 +1,5 @@
 import type { AgentFeedbackMode } from "@t3tools/contracts";
+import type { McpProviderSessionMoorageSkills } from "@t3tools/provider-core/server/mcpSession";
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
@@ -7,7 +8,10 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { MOORAGE_WORK_INSTRUCTIONS } from "@t3tools/provider-core/server/moorageWorkInstructions";
+import {
+  buildMoorageSkillsContext,
+  MOORAGE_WORK_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/moorageWorkInstructions";
 
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
 export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
@@ -18,6 +22,10 @@ export interface T3CodeToolAvailability {
   readonly nativeSubagents?: boolean;
   /** Moorage Next's Work tools. */
   readonly work?: boolean;
+  /** Moorage Next's Skills tools. */
+  readonly skills?: boolean;
+  /** Staged/active Moorage managed skills for this thread. */
+  readonly moorageSkills?: McpProviderSessionMoorageSkills | undefined;
   readonly homeWidgets?: boolean;
 }
 
@@ -49,6 +57,13 @@ export function buildCodexAdditionalContext(
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
   const availability = normalizeAvailability(toolsAvailable);
   const tools = toolInstructions(availability);
+  const skillsContext =
+    availability.skills === true
+      ? buildMoorageSkillsContext({
+          skills: availability.moorageSkills?.skills ?? [],
+          loadTools: "default",
+        })
+      : "";
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...Object.fromEntries(
@@ -68,5 +83,6 @@ export function buildCodexAdditionalContext(
     ...(availability.work
       ? { moorage_work: { kind: "application", value: MOORAGE_WORK_INSTRUCTIONS } }
       : {}),
+    ...(skillsContext ? { moorage_skills: { kind: "application", value: skillsContext } } : {}),
   };
 }

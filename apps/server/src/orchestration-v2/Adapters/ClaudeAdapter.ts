@@ -261,7 +261,10 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { MOORAGE_WORK_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@t3tools/provider-core/server/moorageWorkInstructions";
+import {
+  buildMoorageSkillsContext,
+  MOORAGE_WORK_INSTRUCTIONS_WITH_TOOL_SEARCH,
+} from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   mcpToolPresentation,
@@ -2728,6 +2731,10 @@ export function makeClaudeQueryOptions(input: {
   readonly deviceToolsAvailable?: boolean;
   /** The thread's T3 MCP session holds Moorage Next's `work` capability. */
   readonly workToolsAvailable?: boolean;
+  /** The thread's T3 MCP session holds Moorage Next's `skills` capability. */
+  readonly skillsToolsAvailable?: boolean;
+  /** Staged Moorage managed skills for this thread. */
+  readonly moorageSkills?: McpProviderSession.McpProviderSessionMoorageSkills | undefined;
   readonly homeWidgetsAvailable?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
@@ -2777,8 +2784,14 @@ export function makeClaudeQueryOptions(input: {
   if (requestThinkingSummaries && extraArgs["thinking-display"] === undefined) {
     extraArgs["thinking-display"] = "summarized";
   }
-  const pluginDirectories =
-    input.settings === undefined ? [] : claudeLaunchArgPluginDirectories(input.settings.launchArgs);
+  const pluginDirectories = [
+    ...(input.settings === undefined
+      ? []
+      : claudeLaunchArgPluginDirectories(input.settings.launchArgs)),
+    ...(input.moorageSkills?.claudePluginDir === undefined
+      ? []
+      : [input.moorageSkills.claudePluginDir]),
+  ];
   // A bare --plugin-dir still reaches Claude, which reports the missing path.
   if (launchArgPluginDir === null) extraArgs["plugin-dir"] = null;
   const threadIdentity: ClaudeAgentSdkThreadIdentity = input.resume
@@ -2915,6 +2928,12 @@ export function makeClaudeQueryOptions(input: {
                 : "") +
               (input.workToolsAvailable
                 ? `\n${MOORAGE_WORK_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
+                : "") +
+              (input.skillsToolsAvailable === true
+                ? `\n${buildMoorageSkillsContext({
+                    skills: input.moorageSkills?.skills ?? [],
+                    loadTools: "claude",
+                  })}\n`
                 : "")),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
@@ -3043,6 +3062,8 @@ export function claudeMcpQueryOverrides(input: {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly sdkSettings?: ClaudeSdkSettings;
+  readonly moorageSkillsDigest?: string;
+  readonly mooragePluginDir?: string;
 } {
   const session = input.mcpSession;
   if (session === undefined) {
@@ -3068,6 +3089,14 @@ export function claudeMcpQueryOverrides(input: {
       },
     },
     ...claudeToolSwitchSettings(tools),
+    ...(tools.moorageSkills === undefined
+      ? {}
+      : {
+          moorageSkillsDigest: tools.moorageSkills.setDigest,
+          ...(tools.moorageSkills.claudePluginDir === undefined
+            ? {}
+            : { mooragePluginDir: tools.moorageSkills.claudePluginDir }),
+        }),
   };
 }
 
@@ -4273,6 +4302,9 @@ export function claudeEffectiveQueryPolicyKey(
     readonly sdkSettings?: ClaudeSdkSettings;
     /** `runtimePolicyEnvironmentKey`: a process keeps the variables it started with. */
     readonly environmentKey?: string;
+    /** Staged Moorage managed skills; changes reopen warm Claude queries so plugins reload. */
+    readonly moorageSkillsDigest?: string;
+    readonly mooragePluginDir?: string;
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
@@ -4289,6 +4321,12 @@ export function claudeEffectiveQueryPolicyKey(
     mcpServers: mcpOverrides.mcpServers,
     // Skill switches load at process start, so a change reopens the query.
     sdkSettings: mcpOverrides.sdkSettings,
+    ...(mcpOverrides.moorageSkillsDigest === undefined
+      ? {}
+      : { moorageSkillsDigest: mcpOverrides.moorageSkillsDigest }),
+    ...(mcpOverrides.mooragePluginDir === undefined
+      ? {}
+      : { mooragePluginDir: mcpOverrides.mooragePluginDir }),
   });
 }
 
@@ -6769,11 +6807,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     return "";
   });
 
-  const userInvocableSkills = (cwd: string | null) =>
+  const userInvocableSkills = (cwd: string | null, extraPluginDirs?: ReadonlyArray<string>) =>
     discoverClaudeSkills(
       adapterOptions.settings,
       cwd ?? undefined,
       adapterOptions.environment,
+      extraPluginDirs,
     ).pipe(
       Effect.map(
         (skills) =>
@@ -15552,6 +15591,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             browserToolsAvailable: mcpSession?.capabilities?.has("preview") === true,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
             workToolsAvailable: mcpSession?.capabilities?.has("work") === true,
+            skillsToolsAvailable: mcpSession?.capabilities?.has("skills") === true,
+            ...(mcpSession?.tools?.moorageSkills === undefined
+              ? {}
+              : { moorageSkills: mcpSession.tools.moorageSkills }),
             homeWidgetsAvailable: Option.exists(
               yield* Effect.serviceOption(FeatureFlags.FeatureFlags),
               (flags) => flags.homeWidgets,
@@ -15933,7 +15976,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             // Plain prompts can launch Claude while skill discovery runs; promotion still needs the
             // installed names cached before the turn begins accepting steers.
-            const loadTurnSkills = userInvocableSkills(turnInput.runtimePolicy.cwd).pipe(
+            const loadTurnSkills = mcpSessions.read(turnInput.threadId).pipe(
+              Effect.flatMap((turnMcpSession) => {
+                const pluginDir = turnMcpSession?.tools?.moorageSkills?.claudePluginDir;
+                return userInvocableSkills(
+                  turnInput.runtimePolicy.cwd,
+                  pluginDir === undefined ? undefined : [pluginDir],
+                );
+              }),
               Effect.tap((loaded) =>
                 Effect.sync(() => {
                   runningTurnSkills.set(turnInput.providerThread.id, {
@@ -16531,7 +16581,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // A skill expands only from a `/name` block, which Claude Code holds for a turn of its own,
             // so a steer naming one would sit unread until this turn ends. Declining runs it next.
             if (hasClaudeSkillMention(turnInput.message.text)) {
-              const skills = yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd);
+              const steerMcpSession = yield* mcpSessions.read(currentTurn.input.threadId);
+              const steerPluginDir = steerMcpSession?.tools?.moorageSkills?.claudePluginDir;
+              const skills = yield* userInvocableSkills(
+                currentTurn.input.runtimePolicy.cwd,
+                steerPluginDir === undefined ? undefined : [steerPluginDir],
+              );
               if (planClaudeSkillDispatch(turnInput.message.text, skills) !== undefined) {
                 return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError({
                   driver: CLAUDE_PROVIDER,

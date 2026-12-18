@@ -4,7 +4,10 @@ import {
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { MOORAGE_WORK_INSTRUCTIONS_WITH_PI_TOOL_SEARCH } from "@t3tools/provider-core/server/moorageWorkInstructions";
+import {
+  MOORAGE_SKILLS_INSTRUCTIONS_WITH_PI_TOOL_SEARCH,
+  MOORAGE_WORK_INSTRUCTIONS_WITH_PI_TOOL_SEARCH,
+} from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { SKILL_TRAILING_PUNCTUATION } from "@t3tools/shared/composerInlineTokens";
 import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
@@ -13,6 +16,8 @@ export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
 export const T3_MCP_BROWSER_TOOLS_ENV = "T3_MCP_BROWSER_TOOLS";
 export const T3_MCP_WORK_TOOLS_ENV = "T3_MCP_WORK_TOOLS";
+export const T3_MCP_SKILLS_TOOLS_ENV = "T3_MCP_SKILLS_TOOLS";
+export const T3_MCP_SKILLS_CONTEXT_ENV = "T3_MCP_SKILLS_CONTEXT";
 
 export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
@@ -117,6 +122,9 @@ const BROWSER_TOOLS_ENV = ${JSON.stringify(T3_MCP_BROWSER_TOOLS_ENV)};
 const BROWSER_INSTRUCTIONS = ${JSON.stringify(T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim())};
 const WORK_TOOLS_ENV = ${JSON.stringify(T3_MCP_WORK_TOOLS_ENV)};
 const WORK_INSTRUCTIONS = ${JSON.stringify(MOORAGE_WORK_INSTRUCTIONS_WITH_PI_TOOL_SEARCH)};
+const SKILLS_TOOLS_ENV = ${JSON.stringify(T3_MCP_SKILLS_TOOLS_ENV)};
+const SKILLS_CONTEXT_ENV = ${JSON.stringify(T3_MCP_SKILLS_CONTEXT_ENV)};
+const SKILLS_INSTRUCTIONS = ${JSON.stringify(MOORAGE_SKILLS_INSTRUCTIONS_WITH_PI_TOOL_SEARCH)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const DELEGATE_ONLY_INSTRUCTIONS = ${JSON.stringify(t3CodeOrchestrationSections(false).join("\n\n"))};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
@@ -877,7 +885,8 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("before_agent_start", (event, ctx) => {
     reconcileDiscovery(ctx);
     const orchestration = pi.getActiveTools().includes("subagent") ? ORCHESTRATION_INSTRUCTIONS : DELEGATE_ONLY_INSTRUCTIONS;
-    const instructions = orchestration + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS + (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "") + (env(WORK_TOOLS_ENV) === "1" ? "\\n\\n" + WORK_INSTRUCTIONS : "");
+    const skillsInstructions = env(SKILLS_TOOLS_ENV) === "1" ? (env(SKILLS_CONTEXT_ENV) ?? SKILLS_INSTRUCTIONS) : "";
+    const instructions = orchestration + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS + (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "") + (env(WORK_TOOLS_ENV) === "1" ? "\\n\\n" + WORK_INSTRUCTIONS : "") + (skillsInstructions ? "\\n\\n" + skillsInstructions : "");
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.

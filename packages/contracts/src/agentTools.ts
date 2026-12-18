@@ -210,6 +210,12 @@ export const AgentToolsSkill = Schema.Struct({
   providers: Schema.Array(ProviderInstanceId),
   settingsEnabled: Schema.Boolean,
   enabled: Schema.Boolean,
+  /** Origin label for a Moorage managed skill (e.g. `moorage:shared`, `moorage:product:<slug>`). */
+  source: Schema.optionalKey(Schema.String),
+  /** Effective revision number for a Moorage managed skill. */
+  version: Schema.optionalKey(Schema.Number),
+  /** Set when a local/user skill shares the same bare name as a Moorage managed skill. */
+  shadowWarning: Schema.optionalKey(Schema.String),
 });
 export type AgentToolsSkill = typeof AgentToolsSkill.Type;
 

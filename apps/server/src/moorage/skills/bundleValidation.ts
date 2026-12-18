@@ -72,7 +72,7 @@ const lengthPrefixed = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
   return out;
 };
 
-export function sha256Bytes(bytes: Uint8Array): string {
+function sha256Bytes(bytes: Uint8Array): string {
   return NodeCrypto.createHash("sha256").update(bytes).digest("hex");
 }
 

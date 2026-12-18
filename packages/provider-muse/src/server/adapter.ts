@@ -43,7 +43,10 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { T3_CODE_BROWSER_TOOL_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { MOORAGE_WORK_INSTRUCTIONS } from "@t3tools/provider-core/server/moorageWorkInstructions";
+import {
+  buildMoorageSkillsContext,
+  MOORAGE_WORK_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
 import {
@@ -270,6 +273,8 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
       let hasT3Mcp = false;
       let hasBrowserTools = false;
       let hasWorkTools = false;
+      let hasSkillsTools = false;
+      let moorageSkillsContext: string | undefined;
       let active: ActiveTurn | undefined;
       let lastProviderTurn: OrchestrationV2ProviderTurn | undefined;
       let latestSubscriptionUsage: MuseSubscriptionUsage | undefined;
@@ -1971,6 +1976,13 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
           hasT3Mcp = mcpSession !== undefined;
           hasBrowserTools = mcpSession?.capabilities?.has("preview") === true;
           hasWorkTools = mcpSession?.capabilities?.has("work") === true;
+          hasSkillsTools = mcpSession?.capabilities?.has("skills") === true;
+          moorageSkillsContext = hasSkillsTools
+            ? buildMoorageSkillsContext({
+                skills: mcpSession?.tools?.moorageSkills?.skills ?? [],
+                loadTools: "default",
+              })
+            : undefined;
           session = {
             ...session,
             model: result.session.modelId ?? args.modelSelection.model,
@@ -2145,6 +2157,18 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               turnInput.runtimePolicy.workspace?.extraRoots ?? [],
               (root) => museCanonicalPath(root).pipe(Effect.flatMap(museWorkspaceRoot)),
             );
+            const turnMcpSession = yield* mcpSessions.read(turnInput.threadId);
+            const currentSkillsContext =
+              turnMcpSession !== undefined
+                ? turnMcpSession.capabilities?.has("skills") === true
+                  ? buildMoorageSkillsContext({
+                      skills: turnMcpSession.tools?.moorageSkills?.skills ?? [],
+                      loadTools: "default",
+                    })
+                  : undefined
+                : hasSkillsTools
+                  ? moorageSkillsContext
+                  : undefined;
             const result = yield* request(
               "turn/start",
               {
@@ -2160,7 +2184,8 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                         runtimePolicy: turnInput.runtimePolicy,
                       }) +
                       (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
-                      (hasWorkTools ? `\n${MOORAGE_WORK_INSTRUCTIONS}\n` : ""),
+                      (hasWorkTools ? `\n${MOORAGE_WORK_INSTRUCTIONS}\n` : "") +
+                      (currentSkillsContext ? `\n${currentSkillsContext}\n` : ""),
                   },
                   ...parts,
                 ],

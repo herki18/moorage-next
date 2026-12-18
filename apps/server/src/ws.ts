@@ -163,6 +163,8 @@ import * as ThreadManagementService from "./orchestration-v2/ThreadManagementSer
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import { makeMoorageRpcHandlers } from "./moorage/moorageRpc.ts";
+import * as MoorageSkillStore from "./moorage/skills/SkillStore.ts";
+import { resolveMoorageProjectForWorkspaceRoot } from "./moorage/skills/threadProject.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
@@ -4305,10 +4307,8 @@ const layerWsRpc = (
                     ),
                   )).thread;
             const projectId = thread?.projectId ?? input.projectId ?? null;
-            // Some providers (Claude) scan skills per folder: the thread's worktree or project root.
-            const cwd =
-              thread?.worktreePath ??
-              (projectId === null
+            const projectWorkspaceRoot =
+              projectId === null
                 ? undefined
                 : Option.getOrUndefined(
                     Option.map(
@@ -4317,7 +4317,9 @@ const layerWsRpc = (
                         .pipe(Effect.orElseSucceed(() => Option.none())),
                       (project) => project.workspaceRoot,
                     ),
-                  ));
+                  );
+            // Some providers (Claude) scan skills per folder: the thread's worktree or project root.
+            const cwd = thread?.worktreePath ?? projectWorkspaceRoot;
             if (cwd !== undefined) {
               const scanCwd = yield* projectService.workspaceScanDirectory(cwd);
               yield* Effect.forEach(
@@ -4331,12 +4333,24 @@ const layerWsRpc = (
                 { concurrency: "unbounded", discard: true },
               );
             }
+            const skillStoreOption = yield* Effect.serviceOption(MoorageSkillStore.SkillStore);
+            const moorageSkills = Option.isSome(skillStoreOption)
+              ? yield* Effect.gen(function* () {
+                  const matched = yield* resolveMoorageProjectForWorkspaceRoot(
+                    projectWorkspaceRoot ?? cwd,
+                  );
+                  return yield* skillStoreOption.value.resolveForProject(
+                    matched?.projectSlug ?? "__unregistered__",
+                  );
+                }).pipe(Effect.orElseSucceed(() => null))
+              : null;
             return listAgentTools({
               settings: yield* serverSettings.getSettings,
               projectId,
               overrides: thread?.toolOverrides,
               providers: yield* providerRegistry.getProviders,
               cwd,
+              moorageSkills,
             });
           }),
           [WS_METHODS.threadHandoffOptions]: ({ threadId }) =>

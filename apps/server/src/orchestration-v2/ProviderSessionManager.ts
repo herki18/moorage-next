@@ -59,10 +59,13 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as WorkStore from "../moorage/work/WorkStore.ts";
+import * as SkillMaterializer from "../moorage/skills/SkillMaterializer.ts";
+import * as SkillStore from "../moorage/skills/SkillStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+  type McpProviderSessionMoorageSkills,
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -528,6 +531,8 @@ export const layerWithOptions = (
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
       const keepsWork = Option.isSome(yield* Effect.serviceOption(WorkStore.WorkStore));
+      const keepsSkills = Option.isSome(yield* Effect.serviceOption(SkillStore.SkillStore));
+      const skillMaterializer = yield* Effect.serviceOption(SkillMaterializer.SkillMaterializer);
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
@@ -840,11 +845,75 @@ export const layerWithOptions = (
               gatewaySignInRequired: (server: string) =>
                 mcpGateway.value.signInRequired(threadId, server),
             };
+      const attachMoorageSkills = (
+        base: McpProviderSessionTools,
+        moorageSkills: McpProviderSessionMoorageSkills | undefined,
+      ): McpProviderSessionTools =>
+        moorageSkills === undefined && base.moorageSkills === undefined
+          ? base
+          : agentTools(
+              base.servers,
+              base.disabledSkills,
+              base.disabledAgentMcpServers,
+              moorageSkills,
+            );
+      const prepareThreadMoorageSkills = Effect.fn(
+        "ProviderSessionManagerV2.prepareThreadMoorageSkills",
+      )(function* (input: {
+        readonly threadId: ThreadId;
+        readonly sessionId?: string | undefined;
+        readonly cwdFallback?: string | null | undefined;
+      }): Effect.fn.Return<McpProviderSessionMoorageSkills | undefined> {
+        if (!keepsSkills || Option.isNone(skillMaterializer)) return undefined;
+        const thread = yield* projectionStore
+          .getThread(input.threadId)
+          .pipe(Effect.orElseSucceed(() => undefined));
+        if (thread === undefined) return undefined;
+        const project = Option.isSome(projectService)
+          ? yield* projectService.value
+              .getById(thread.projectId)
+              .pipe(Effect.orElseSucceed(() => Option.none()))
+          : Option.none();
+        const workspaceRoot = Option.isSome(project)
+          ? project.value.workspaceRoot
+          : (input.cwdFallback ?? undefined);
+        // Without a known project root, never stage into a worktree because main-checkout equality cannot be checked.
+        const worktreePath = Option.isSome(project) ? thread.worktreePath : null;
+        const prepared = yield* skillMaterializer.value
+          .prepareForThread({
+            workspaceRoot,
+            worktreePath,
+            ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+          })
+          .pipe(
+            Effect.tapError((cause) =>
+              Effect.logWarning("Failed to prepare Moorage managed skills for thread.", {
+                threadId: input.threadId,
+                cause,
+              }),
+            ),
+            Effect.orElseSucceed(() => null),
+          );
+        if (prepared === null) return undefined;
+        return {
+          projectSlug: prepared.projectSlug,
+          setDigest: prepared.setDigest,
+          skills: prepared.skills,
+          ...(prepared.claudePluginDir === undefined
+            ? {}
+            : { claudePluginDir: prepared.claudePluginDir }),
+          ...(prepared.piSkillDirs === undefined ? {} : { piSkillDirs: prepared.piSkillDirs }),
+          ...(prepared.worktreeStaged === undefined
+            ? {}
+            : { worktreeStaged: prepared.worktreeStaged }),
+        };
+      });
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
       /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
+        providerSessionId?: ProviderSessionId,
       ): Effect.Effect<PreparedMcpCredential> =>
         mcpPrepareLock.withLock(
           threadId,
@@ -856,6 +925,10 @@ export const layerWithOptions = (
               device: deviceToolsAvailable,
               tools,
             } = yield* agentAccessSettings(threadId);
+            const moorageSkills = yield* prepareThreadMoorageSkills({
+              threadId,
+              ...(providerSessionId === undefined ? {} : { sessionId: String(providerSessionId) }),
+            });
             const capabilities = new Set<import("../mcp/McpInvocationContext.ts").McpCapability>([
               "orchestration",
               "worktree",
@@ -865,6 +938,7 @@ export const layerWithOptions = (
             if (browserToolsAvailable) capabilities.add("preview");
             if (deviceToolsAvailable) capabilities.add("device");
             if (keepsWork) capabilities.add("work");
+            if (keepsSkills) capabilities.add("skills");
             const backgroundWait = yield* registry.get(providerInstanceId).pipe(
               Effect.flatMap((adapter) => adapter.getCapabilities()),
               Effect.map((adapter) => adapter.tools.supportsBackgroundWait === true),
@@ -899,6 +973,7 @@ export const layerWithOptions = (
                 resolved.capabilities.has("preview") === browserToolsAvailable &&
                 resolved.capabilities.has("device") === deviceToolsAvailable &&
                 resolved.capabilities.has("work") === keepsWork &&
+                resolved.capabilities.has("skills") === keepsSkills &&
                 // A failed capability read cannot tell that the live credential is wrong.
                 (Option.isNone(backgroundWait) ||
                   resolved.capabilities.has("background-wait") === backgroundWait.value) &&
@@ -910,16 +985,17 @@ export const layerWithOptions = (
                 // secret store, so an interruption before the caller gets the credential
                 // releases the reservation, as during resolution.
                 yield* Effect.gen(function* () {
+                  const routedTools = yield* routeThroughGateway(
+                    threadId,
+                    providerInstanceId,
+                    existing,
+                    tools,
+                  );
                   yield* mcpSessions.set({
                     ...existing,
                     mcpProject,
                     ...gatewaySignInRequiredFor(threadId),
-                    tools: yield* routeThroughGateway(
-                      threadId,
-                      providerInstanceId,
-                      existing,
-                      tools,
-                    ),
+                    tools: attachMoorageSkills(routedTools, moorageSkills),
                   });
                 }).pipe(
                   Effect.onInterrupt(() =>
@@ -949,17 +1025,18 @@ export const layerWithOptions = (
               capabilities,
               subagent,
             });
+            const routedTools = yield* routeThroughGateway(
+              threadId,
+              providerInstanceId,
+              credential.config,
+              tools,
+            );
             yield* mcpSessions.set({
               ...credential.config,
               subagent,
               mcpProject,
               ...gatewaySignInRequiredFor(threadId),
-              tools: yield* routeThroughGateway(
-                threadId,
-                providerInstanceId,
-                credential.config,
-                tools,
-              ),
+              tools: attachMoorageSkills(routedTools, moorageSkills),
               hasPendingWake: projectionStore
                 .getThreadRecords(threadId, ["runs", "subagents"])
                 .pipe(
@@ -971,6 +1048,32 @@ export const layerWithOptions = (
             return { mcpCredentialId: credential.config.providerSessionId, issued: true };
           }),
         );
+      const refreshMoorageSkillsForTurn = Effect.fn(
+        "ProviderSessionManagerV2.refreshMoorageSkillsForTurn",
+      )(function* (input: {
+        readonly threadId: ThreadId;
+        readonly providerSessionId: ProviderSessionId;
+        readonly cwd: string | null;
+      }) {
+        if (!keepsSkills || Option.isNone(skillMaterializer)) return;
+        yield* mcpPrepareLock.withLock(
+          input.threadId,
+          Effect.gen(function* () {
+            const moorageSkills = yield* prepareThreadMoorageSkills({
+              threadId: input.threadId,
+              sessionId: String(input.providerSessionId),
+              cwdFallback: input.cwd,
+            });
+            const existing = yield* mcpSessions.read(input.threadId);
+            if (existing === undefined) return;
+            const baseTools = existing.tools ?? EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+            const nextTools = attachMoorageSkills(baseTools, moorageSkills);
+            if (nextTools.fingerprint !== baseTools.fingerprint) {
+              yield* mcpSessions.set({ ...existing, tools: nextTools });
+            }
+          }),
+        );
+      });
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
         mcpCredentialId === undefined
           ? mcpSessionRegistry.revokeThread(threadId).pipe(
@@ -2276,7 +2379,11 @@ export const layerWithOptions = (
               Effect.uninterruptible,
             );
             if (attached !== undefined) {
-              const prepared = yield* prepareMcpSession(input.threadId, input.providerInstanceId);
+              const prepared = yield* prepareMcpSession(
+                input.threadId,
+                input.providerInstanceId,
+                input.providerSessionId,
+              );
               preparedForCleanup = prepared;
               if (prepared.mcpCredentialId !== undefined) {
                 const mcpCredentialId = prepared.mcpCredentialId;
@@ -3054,6 +3161,13 @@ export const layerWithOptions = (
           startTurn: (input) =>
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
+                Effect.andThen(
+                  refreshMoorageSkillsForTurn({
+                    threadId: input.threadId,
+                    providerSessionId,
+                    cwd: input.runtimePolicy.cwd,
+                  }),
+                ),
                 Effect.andThen(agentFeedbackMode),
                 Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
                 turnMetrics("send", input.modelSelection.model),
@@ -3736,6 +3850,7 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
+                input.providerSessionId,
               );
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;

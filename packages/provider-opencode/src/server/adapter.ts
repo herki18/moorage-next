@@ -70,6 +70,7 @@ import {
 } from "@t3tools/provider-core/server/nativeProtocolLogging";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { buildMoorageSkillsContext } from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
@@ -1230,12 +1231,22 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
 
         const mcpSession = yield* mcpSessions.read(input.threadId);
         const hasT3Mcp = mcpSession !== undefined && !connection.external;
-        const orchestrationSystemPrompt = t3OrchestrationSystemPrompt(
-          hasT3Mcp,
-          mcpSession?.capabilities?.has("device") === true,
-          mcpSession?.capabilities?.has("preview") === true,
-          mcpSession?.capabilities?.has("work") === true,
-        );
+        const orchestrationSystemPromptFor = (currentSession: typeof mcpSession) => {
+          const skillsContext =
+            hasT3Mcp && currentSession?.capabilities?.has("skills") === true
+              ? buildMoorageSkillsContext({
+                  skills: currentSession.tools?.moorageSkills?.skills ?? [],
+                  loadTools: "default",
+                })
+              : undefined;
+          return t3OrchestrationSystemPrompt(
+            hasT3Mcp,
+            currentSession?.capabilities?.has("device") === true,
+            currentSession?.capabilities?.has("preview") === true,
+            currentSession?.capabilities?.has("work") === true,
+            skillsContext,
+          );
+        };
         if (hasT3Mcp) {
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
@@ -3757,7 +3768,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
 
         // OpenCode runs each step with the agent and system prompt of the latest
         // user message, so every prompt in a turn, steers included, repeats them.
-        const turnPromptOptions = (turn: ActiveOpenCodeTurn) => {
+        const turnPromptOptions = Effect.fnUntraced(function* (turn: ActiveOpenCodeTurn) {
+          const currentMcpSession = (yield* mcpSessions.read(input.threadId)) ?? mcpSession;
           const agent =
             getModelSelectionStringOptionValue(turn.modelSelection, "agent") ??
             (turn.runtimePolicy.interactionMode === "plan" ? "plan" : undefined);
@@ -3766,7 +3778,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             ...(agent === undefined ? {} : { agent }),
             ...(variant === undefined ? {} : { variant }),
             system: [
-              orchestrationSystemPrompt,
+              orchestrationSystemPromptFor(currentMcpSession),
               buildRuntimeInstructions({
                 harness: "OpenCode",
                 model: turn.modelSelection.model,
@@ -3777,7 +3789,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               .filter(Boolean)
               .join("\n\n"),
           };
-        };
+        });
 
         // Native commands await generation; user-message receipts admit their background requests.
         const submitPrompt = Effect.fn("OpenCode.submitPrompt")(function* (
@@ -4868,7 +4880,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   sessionID: sessionId,
                   messageID: turn.admissionMessageId!,
                   model: parsedModel,
-                  ...turnPromptOptions(turn),
+                  ...(yield* turnPromptOptions(turn)),
                   parts,
                 },
                 admissionAbortController!,
@@ -5017,7 +5029,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   sessionID: sessionId,
                   messageID: turn.admissionMessageId,
                   model: parsedModel,
-                  ...turnPromptOptions(turn),
+                  ...(yield* turnPromptOptions(turn)),
                   parts,
                 },
                 admissionAbortController!,
