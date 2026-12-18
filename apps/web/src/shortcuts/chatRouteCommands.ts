@@ -108,10 +108,11 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
     };
   };
   // Grouped like the sidebar, so the shortcut and the New thread button agree.
-  const readProjectGroups = () =>
+  const readProjectGroups = (excludedEnvironmentIds: ReadonlySet<EnvironmentId>) =>
     buildSidebarProjectSnapshots(
       {
         projects: readProjects(),
+        excludedEnvironmentIds,
         groupScratchProjects: true,
         settings: selectProjectGroupingSettings(getClientSettings()),
         primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
@@ -157,31 +158,41 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
-        const groups = readProjectGroups();
+        const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } =
+          useUiStateStore.getState();
+        const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
+        const groups = readProjectGroups(excludedEnvironmentIds);
         const settings = getClientSettings();
         const scopeKeys = resolveSidebarProjectScopeKeys({
           groups,
-          keys: useUiStateStore.getState().sidebarProjectScopeKeys,
+          keys: sidebarProjectScopeKeys,
           settings: selectProjectGroupingSettings(settings),
         });
         const moorageScope = readProjectScope();
         if (startFirstCheckout(moorageScope)) return claim(event);
-        const pickable = pickableProjectGroups(groups);
         const { activeThread, activeDraftThread } = readThreadContext();
+        const visibleGroups = pickableProjectGroups(groups);
+        const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
         const scopedProjectRef = resolveScopedNewThreadProjectRef({
           shiftKey: false,
           // The folder sidebar's header button always opens the picker.
           scopedProjectGroups:
-            settings.boringSidebarEnabled && moorageScope === null
-              ? []
-              : narrowSidebarScope(
+            moorageScope !== null
+              ? narrowSidebarScope(
                   moorageScope,
                   {
                     ...WHOLE_SIDEBAR,
-                    projectGroups: pickable.filter((group) => scopeKeys.includes(group.projectKey)),
+                    projectGroups: visibleGroups.filter((group) =>
+                      scopeKeys.includes(group.projectKey),
+                    ),
                   },
-                  pickable,
-                ).projectGroups,
+                  visibleGroups,
+                ).projectGroups
+              : hasEnvironmentFilter && visibleGroups.length === 1
+                ? visibleGroups
+                : settings.boringSidebarEnabled
+                  ? []
+                  : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
           viewed: activeThread ?? activeDraftThread,
         });
         if (scopedProjectRef) {
@@ -191,8 +202,8 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         }
         if (
           !shouldCreateNewThreadInCurrentProject(
-            false,
-            groups.filter((group) => !group.archived).length,
+            hasEnvironmentFilter,
+            visibleGroups.length,
             groups.length,
           )
         ) {
