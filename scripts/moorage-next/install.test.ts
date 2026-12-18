@@ -38,17 +38,25 @@ interface Fixture {
   readonly activeFlag: string;
   readonly lingerFile: string;
   readonly queueStatusFile: string;
+  readonly failEnableBuildsFlag: string;
   readonly installerPath: string;
   readonly port: number;
   setLatestVersion: (version: string) => void;
-  seedVersion: (version: string) => Promise<void>;
+  seedVersion: (
+    version: string,
+    options?: { readonly includeBuildShim?: boolean },
+  ) => Promise<void>;
   runInstaller: (
     args?: ReadonlyArray<string>,
+    options?: { readonly shell?: string },
   ) => Promise<{ readonly code: number | null; readonly output: string }>;
   close: () => Promise<void>;
 }
 
-async function createFixture(initialVersion: string): Promise<Fixture> {
+async function createFixture(
+  initialVersion: string,
+  options?: { readonly includeBuildShim?: boolean },
+): Promise<Fixture> {
   const root = await makeTempRoot();
   const fakeHome = NodePath.join(root, "user-home");
   const xdgConfigHome = NodePath.join(root, "xdg-config");
@@ -65,6 +73,7 @@ async function createFixture(initialVersion: string): Promise<Fixture> {
   const activeFlag = NodePath.join(root, "builds-active");
   const lingerFile = NodePath.join(root, "linger-state");
   const queueStatusFile = NodePath.join(root, "queue-status.txt");
+  const failEnableBuildsFlag = NodePath.join(root, "fail-enable-builds");
 
   await NodeFSP.mkdir(fakeHome, { recursive: true });
   await NodeFSP.mkdir(xdgConfigHome, { recursive: true });
@@ -78,11 +87,14 @@ async function createFixture(initialVersion: string): Promise<Fixture> {
     "mode: running\ndrainRemaining: 0\nrunning: 0\nwaiting: 0\n",
   );
 
-  // Fake real cargo and dotnet on PATH / ~/.cargo/bin.
+  // Fake real cargo, dotnet, and installed-but-unused zsh on PATH / ~/.cargo/bin.
   await NodeFSP.writeFile(NodePath.join(cargoBin, "cargo"), "#!/bin/sh\necho real-cargo\n", {
     mode: 0o755,
   });
   await NodeFSP.writeFile(NodePath.join(realToolsBin, "dotnet"), "#!/bin/sh\necho real-dotnet\n", {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(NodePath.join(stubBin, "zsh"), "#!/bin/sh\nexit 0\n", {
     mode: 0o755,
   });
 
@@ -113,17 +125,19 @@ if [[ "\${1-}" == "--user" ]]; then
   shift
 fi
 case "\${1-}" in
-  show-environment)
-    printf 'HOME=%s\\nPATH=%s:/usr/local/bin:/usr/bin:/bin\\n' "${fakeHome}" "${realToolsBin}"
-    exit 0
-    ;;
   is-active)
     if [[ -f "${activeFlag}" ]]; then
       exit 0
     fi
     exit 3
     ;;
-  start|restart)
+  enable)
+    if [[ "\${2-}" == "moorage-next-builds.service" && -f "${failEnableBuildsFlag}" ]]; then
+      exit 1
+    fi
+    exit 0
+    ;;
+  start|restart|try-restart)
     if [[ "\${2-}" == "moorage-next-builds.service" ]]; then
       : >"${activeFlag}"
     fi
@@ -196,10 +210,12 @@ esac
     mode: 0o755,
   });
 
-  const seedVersion = async (version: string) => {
+  const seedVersion = async (
+    version: string,
+    seedOptions?: { readonly includeBuildShim?: boolean },
+  ) => {
     const versionDir = NodePath.join(homeDir, "runtime", "versions", version);
     await NodeFSP.mkdir(NodePath.join(versionDir, "lib"), { recursive: true });
-    await NodeFSP.mkdir(NodePath.join(versionDir, "build-shim"), { recursive: true });
     await NodeFSP.writeFile(
       NodePath.join(versionDir, "t3"),
       `#!/usr/bin/env bash
@@ -220,11 +236,14 @@ exit 0
 `,
       { mode: 0o755 },
     );
-    await NodeFSP.writeFile(
-      NodePath.join(versionDir, "build-shim", "t3-build-shim"),
-      `#!/bin/sh\necho "shim-${version}:$0:$*"\n`,
-      { mode: 0o755 },
-    );
+    if (seedOptions?.includeBuildShim !== false) {
+      await NodeFSP.mkdir(NodePath.join(versionDir, "build-shim"), { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(versionDir, "build-shim", "t3-build-shim"),
+        `#!/bin/sh\necho "shim-${version}:$0:$*"\n`,
+        { mode: 0o755 },
+      );
+    }
     await NodeFSP.writeFile(NodePath.join(versionDir, "lib", "libatomic.so.1"), `lib-${version}`);
     await NodeFSP.writeFile(
       NodePath.join(versionDir, "lib", "libatomic.so.1.LICENSE"),
@@ -233,14 +252,18 @@ exit 0
     await NodeFSP.writeFile(NodePath.join(versionDir, ".install-complete"), version);
   };
 
-  await seedVersion(initialVersion);
+  await seedVersion(initialVersion, options);
 
-  const runInstaller = (args: ReadonlyArray<string> = []) =>
+  const runInstaller = (
+    args: ReadonlyArray<string> = [],
+    runOptions?: { readonly shell?: string },
+  ) =>
     new Promise<{ readonly code: number | null; readonly output: string }>((resolve, reject) => {
       const child = NodeChildProcess.spawn("bash", [installerPath, ...args], {
         env: {
           HOME: fakeHome,
           USER: "tester",
+          SHELL: runOptions?.shell ?? "/bin/bash",
           PATH: `${stubBin}:/usr/local/bin:/usr/bin:/bin`,
           XDG_CONFIG_HOME: xdgConfigHome,
           XDG_RUNTIME_DIR: NodePath.join(root, "xdg-runtime"),
@@ -276,6 +299,7 @@ exit 0
     activeFlag,
     lingerFile,
     queueStatusFile,
+    failEnableBuildsFlag,
     installerPath,
     port: address.port,
     setLatestVersion: (version: string) => {
@@ -295,13 +319,13 @@ const countOccurrences = (text: string, needle: string) => text.split(needle).le
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
   "moorage-next install.sh builds",
   () => {
-    it("installs independent unit, shims, drop-in, PATH blocks, and resolves cargo/dotnet across shells", async () => {
+    it("installs independent unit, shims, and PATH blocks without a drop-in or extra zsh files", async () => {
       const fixture = await createFixture("0.1.17-nightly.20261218.10");
       try {
         const first = await fixture.runInstaller();
         expect(first.code, first.output).toBe(0);
 
-        // 1. Independent systemd user unit.
+        // 1. Independent systemd user unit and no server PATH drop-in.
         const buildsUnit = await NodeFSP.readFile(
           NodePath.join(fixture.unitDir, "moorage-next-builds.service"),
           "utf8",
@@ -310,18 +334,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         expect(buildsUnit).toContain("WantedBy=default.target");
         expect(buildsUnit).not.toContain("PartOf=");
         expect(buildsUnit).not.toContain("BindsTo=");
+        await expect(
+          NodeFSP.access(
+            NodePath.join(fixture.unitDir, "moorage-next.service.d", "20-moorage-builds.conf"),
+          ),
+        ).rejects.toThrow();
 
-        // 2. Server drop-in puts shims first on PATH for provider processes (including Claude non-login bash).
-        const dropin = await NodeFSP.readFile(
-          NodePath.join(fixture.unitDir, "moorage-next.service.d", "20-moorage-builds.conf"),
-          "utf8",
-        );
-        const pathMatch = /^Environment="PATH=([^"]+)"$/m.exec(dropin);
-        expect(pathMatch).not.toBeNull();
-        const serverPath = pathMatch![1]!;
-        expect(serverPath.startsWith(`${fixture.buildsBin}:`)).toBe(true);
-
-        // 3. Stable copy + shims + owner CLI.
+        // 2. Stable copy + shims + owner CLI.
         expect(await NodeFSP.readlink(NodePath.join(fixture.buildsBin, "cargo"))).toBe(
           "../t3-build-shim",
         );
@@ -334,10 +353,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         );
         expect(cliWrapper).toContain(`exec '${fixture.buildsRuntime}/t3' build-service "$@"`);
 
-        // 4. Linger check mirrored and unit enabled + started.
+        // 3. Linger check enabled and notes effect on other enabled user services.
         const loginctlCalls = await NodeFSP.readFile(fixture.loginctlLog, "utf8");
         expect(loginctlCalls).toContain("show-user");
         expect(loginctlCalls).toContain("enable-linger --no-ask-password");
+        expect(first.output).toContain("other enabled user services at boot");
 
         const systemctlCalls = await NodeFSP.readFile(fixture.systemctlLog, "utf8");
         expect(systemctlCalls).toContain("--user daemon-reload");
@@ -345,8 +365,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         expect(systemctlCalls).toContain("--user start moorage-next-builds.service");
         expect(systemctlCalls).toContain("--user restart moorage-next.service");
 
-        // 5. Real shell resolution checks:
-        // Login shell (Codex/Cursor/SSH) even after ~/.profile's environment.d PATH reset:
+        // 4. Real shell resolution checks:
         const loginShell = NodeChildProcess.spawnSync(
           "bash",
           ["-lc", "command -v cargo; command -v dotnet; command -v t3-build-service"],
@@ -362,13 +381,12 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           NodePath.join(fixture.buildsBin, "t3-build-service"),
         ]);
 
-        // Interactive non-login bash (terminal) even when ~/.bashrc prepends ~/.cargo/bin:
         const interactiveBash = NodeChildProcess.spawnSync(
           "bash",
           ["-ic", "command -v cargo; command -v dotnet"],
           {
             encoding: "utf8",
-            env: { HOME: fixture.fakeHome, PATH: serverPath },
+            env: { HOME: fixture.fakeHome, PATH: `${fixture.realToolsBin}:/usr/bin:/bin` },
           },
         );
         expect(interactiveBash.status, interactiveBash.stderr).toBe(0);
@@ -377,78 +395,83 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           NodePath.join(fixture.buildsBin, "dotnet"),
         ]);
 
-        // Non-login non-interactive bash (Claude Code inheriting moorage-next.service drop-in PATH):
-        const nonLoginBash = NodeChildProcess.spawnSync(
-          "bash",
-          ["-c", "command -v cargo; command -v dotnet"],
-          {
-            encoding: "utf8",
-            env: { HOME: fixture.fakeHome, PATH: serverPath },
-          },
-        );
-        expect(nonLoginBash.status, nonLoginBash.stderr).toBe(0);
-        expect(nonLoginBash.stdout.trim().split("\n")).toEqual([
-          NodePath.join(fixture.buildsBin, "cargo"),
-          NodePath.join(fixture.buildsBin, "dotnet"),
-        ]);
-
-        // Zsh profiles updated because ~/.zshrc was present.
+        // 5. Existing ~/.zshrc is updated, while absent ~/.zprofile is not created just because zsh is on PATH.
         const zshrc = await NodeFSP.readFile(NodePath.join(fixture.fakeHome, ".zshrc"), "utf8");
-        const zprofile = await NodeFSP.readFile(
-          NodePath.join(fixture.fakeHome, ".zprofile"),
-          "utf8",
-        );
         expect(countOccurrences(zshrc, "# >>> moorage-next-builds >>>")).toBe(1);
-        expect(countOccurrences(zprofile, "# >>> moorage-next-builds >>>")).toBe(1);
+        await expect(
+          NodeFSP.access(NodePath.join(fixture.fakeHome, ".zprofile")),
+        ).rejects.toThrow();
       } finally {
         await fixture.close();
       }
     });
 
-    it("repairs idempotently without duplicating blocks, restarts only when idle, and uninstalls cleanly", async () => {
+    it("repairs idempotently, moves PATH blocks to the end, cleans legacy drop-in and staging, and uninstalls cleanly", async () => {
       const fixture = await createFixture("0.1.17-nightly.20261218.10");
       try {
         expect((await fixture.runInstaller()).code).toBe(0);
 
-        // Break a shim and duplicate the PATH block in ~/.profile.
+        // Break a shim, append ~/.cargo/bin after our block, duplicate the block, and leave a legacy drop-in + stale staging dir.
         await NodeFSP.unlink(NodePath.join(fixture.buildsBin, "cargo"));
         await NodeFSP.symlink("/broken/target", NodePath.join(fixture.buildsBin, "cargo"));
         const profilePath = NodePath.join(fixture.fakeHome, ".profile");
         const originalProfile = await NodeFSP.readFile(profilePath, "utf8");
         await NodeFSP.writeFile(
           profilePath,
-          `${originalProfile}\n# >>> moorage-next-builds >>>\nexport PATH="/stale:$PATH"\n# <<< moorage-next-builds <<<\n`,
+          `${originalProfile}\nexport PATH="$HOME/.cargo/bin:$PATH"\n# >>> moorage-next-builds >>>\nexport PATH="/stale:$PATH"\n# <<< moorage-next-builds <<<\nexport PATH="$HOME/.cargo/bin:$PATH"\n`,
         );
+        const legacyDropinDir = NodePath.join(fixture.unitDir, "moorage-next.service.d");
+        const legacyDropin = NodePath.join(legacyDropinDir, "20-moorage-builds.conf");
+        await NodeFSP.mkdir(legacyDropinDir, { recursive: true });
+        await NodeFSP.writeFile(legacyDropin, '[Service]\nEnvironment="PATH=/stale"\n');
+        const staleStaging = NodePath.join(fixture.buildsRuntime, ".staging-leftover");
+        await NodeFSP.mkdir(staleStaging, { recursive: true });
+
+        const beforeRepairInode = (await NodeFSP.stat(NodePath.join(fixture.buildsRuntime, "t3")))
+          .ino;
         await NodeFSP.writeFile(fixture.systemctlLog, "");
 
-        // Re-run on same version: repairs shim & deduplicates block without restarting either unit.
+        // Re-run on same version: repairs shim, moves block to end, removes legacy drop-in and stale staging, keeps t3 inode.
         const repair = await fixture.runInstaller();
         expect(repair.code, repair.output).toBe(0);
         expect(await NodeFSP.readlink(NodePath.join(fixture.buildsBin, "cargo"))).toBe(
           "../t3-build-shim",
         );
+        expect((await NodeFSP.stat(NodePath.join(fixture.buildsRuntime, "t3"))).ino).toBe(
+          beforeRepairInode,
+        );
+        await expect(NodeFSP.access(legacyDropin)).rejects.toThrow();
+        await expect(NodeFSP.access(staleStaging)).rejects.toThrow();
+
         const repairedProfile = await NodeFSP.readFile(profilePath, "utf8");
         expect(countOccurrences(repairedProfile, "# >>> moorage-next-builds >>>")).toBe(1);
         expect(repairedProfile).not.toContain("/stale");
-        const repairSystemctl = await NodeFSP.readFile(fixture.systemctlLog, "utf8");
-        expect(repairSystemctl).not.toContain("restart moorage-next-builds.service");
-        expect(repairSystemctl).not.toContain("restart moorage-next.service");
+        expect(repairedProfile.trimEnd().endsWith("# <<< moorage-next-builds <<<")).toBe(true);
+        const postRepairCargo = NodeChildProcess.spawnSync("bash", ["-lc", "command -v cargo"], {
+          encoding: "utf8",
+          env: { HOME: fixture.fakeHome, PATH: "/usr/bin:/bin" },
+        });
+        expect(postRepairCargo.stdout.trim()).toBe(NodePath.join(fixture.buildsBin, "cargo"));
 
-        // Upgrade while a build is active: stages new copy atomically, does NOT restart builds service.
+        // Second no-op repair: neither service is restarted.
+        await NodeFSP.writeFile(fixture.systemctlLog, "");
+        const secondRepair = await fixture.runInstaller();
+        expect(secondRepair.code, secondRepair.output).toBe(0);
+        const secondRepairSystemctl = await NodeFSP.readFile(fixture.systemctlLog, "utf8");
+        expect(secondRepairSystemctl).not.toContain("restart moorage-next-builds.service");
+        expect(secondRepairSystemctl).not.toContain("restart moorage-next.service");
+
+        // Binary upgrade: swaps builds/t3 atomically and relies on self-restart (no systemctl restart).
         await fixture.seedVersion("0.1.17-nightly.20261218.20");
         fixture.setLatestVersion("0.1.17-nightly.20261218.20");
-        await NodeFSP.writeFile(
-          fixture.queueStatusFile,
-          "mode: running\ndrainRemaining: 0\nrunning: 1\nwaiting: 0\n",
-        );
         await NodeFSP.writeFile(fixture.systemctlLog, "");
-        const beforeInode = (await NodeFSP.stat(NodePath.join(fixture.buildsRuntime, "t3"))).ino;
+        const beforeUpgradeInode = (await NodeFSP.stat(NodePath.join(fixture.buildsRuntime, "t3")))
+          .ino;
 
-        const busyUpgrade = await fixture.runInstaller();
-        expect(busyUpgrade.code, busyUpgrade.output).toBe(0);
-        expect(busyUpgrade.output).toContain("has active or waiting builds; left running");
+        const binaryUpgrade = await fixture.runInstaller();
+        expect(binaryUpgrade.code, binaryUpgrade.output).toBe(0);
         expect((await NodeFSP.stat(NodePath.join(fixture.buildsRuntime, "t3"))).ino).not.toBe(
-          beforeInode,
+          beforeUpgradeInode,
         );
         expect(
           (
@@ -462,39 +485,44 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           "restart moorage-next-builds.service",
         );
 
-        // Upgrade while idle: DOES restart moorage-next-builds.service.
-        await fixture.seedVersion("0.1.17-nightly.20261218.30");
-        fixture.setLatestVersion("0.1.17-nightly.20261218.30");
+        // Unit-file change while busy leaves the service running; when idle uses try-restart.
+        const buildsUnitPath = NodePath.join(fixture.unitDir, "moorage-next-builds.service");
+        await NodeFSP.writeFile(buildsUnitPath, "[Unit]\nDescription=stale\n");
+        await NodeFSP.writeFile(
+          fixture.queueStatusFile,
+          "mode: running\ndrainRemaining: 0\nrunning: 1\nwaiting: 0\n",
+        );
+        await NodeFSP.writeFile(fixture.systemctlLog, "");
+        const busyUnitRepair = await fixture.runInstaller();
+        expect(busyUnitRepair.code, busyUnitRepair.output).toBe(0);
+        expect(busyUnitRepair.output).toContain("left running while builds are active");
+        expect(await NodeFSP.readFile(fixture.systemctlLog, "utf8")).not.toContain(
+          "try-restart moorage-next-builds.service",
+        );
+
+        await NodeFSP.writeFile(buildsUnitPath, "[Unit]\nDescription=stale\n");
         await NodeFSP.writeFile(
           fixture.queueStatusFile,
           "mode: running\ndrainRemaining: 0\nrunning: 0\nwaiting: 0\n",
         );
         await NodeFSP.writeFile(fixture.systemctlLog, "");
-
-        const idleUpgrade = await fixture.runInstaller();
-        expect(idleUpgrade.code, idleUpgrade.output).toBe(0);
+        const idleUnitRepair = await fixture.runInstaller();
+        expect(idleUnitRepair.code, idleUnitRepair.output).toBe(0);
         expect(await NodeFSP.readFile(fixture.systemctlLog, "utf8")).toContain(
-          "--user restart moorage-next-builds.service",
+          "--user try-restart moorage-next-builds.service",
         );
 
-        // Uninstall builds: removes unit, drop-in, shims, and PATH blocks, keeping user profile lines.
+        // Uninstall builds: removes unit, shims, and PATH blocks, keeping user profile lines.
         await NodeFSP.writeFile(fixture.systemctlLog, "");
         const uninstall = await fixture.runInstaller(["--uninstall-builds"]);
         expect(uninstall.code, uninstall.output).toBe(0);
         expect(await NodeFSP.readFile(fixture.systemctlLog, "utf8")).toContain(
           "--user disable --now moorage-next-builds.service",
         );
-        await expect(
-          NodeFSP.access(NodePath.join(fixture.unitDir, "moorage-next-builds.service")),
-        ).rejects.toThrow();
-        await expect(
-          NodeFSP.access(
-            NodePath.join(fixture.unitDir, "moorage-next.service.d", "20-moorage-builds.conf"),
-          ),
-        ).rejects.toThrow();
+        await expect(NodeFSP.access(buildsUnitPath)).rejects.toThrow();
         await expect(NodeFSP.access(fixture.buildsRuntime)).rejects.toThrow();
 
-        for (const file of [".profile", ".bashrc", ".zshrc", ".zprofile"]) {
+        for (const file of [".profile", ".bashrc", ".zshrc"]) {
           const text = await NodeFSP.readFile(NodePath.join(fixture.fakeHome, file), "utf8");
           expect(text).not.toContain("# >>> moorage-next-builds >>>");
         }
@@ -503,7 +531,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           await NodeFSP.readFile(NodePath.join(fixture.fakeHome, ".bashrc"), "utf8"),
         ).toContain("# existing bashrc");
 
-        const postUninstallCargo = NodeChildProcess.spawnSync(
+        const postUninstallDotnet = NodeChildProcess.spawnSync(
           "bash",
           ["-lc", "command -v dotnet"],
           {
@@ -511,9 +539,102 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
             env: { HOME: fixture.fakeHome, PATH: "/usr/bin:/bin" },
           },
         );
-        expect(postUninstallCargo.stdout.trim()).toBe(
+        expect(postUninstallDotnet.stdout.trim()).toBe(
           NodePath.join(fixture.realToolsBin, "dotnet"),
         );
+      } finally {
+        await fixture.close();
+      }
+    });
+
+    it("skips build service when release has no build-shim and warns without rolling back the server on build-service errors", async () => {
+      const fixture = await createFixture("0.1.17-nightly.20261218.10", {
+        includeBuildShim: false,
+      });
+      try {
+        // Release without build-shim/ succeeds and skips build service cleanly.
+        const skipped = await fixture.runInstaller();
+        expect(skipped.code, skipped.output).toBe(0);
+        expect(skipped.output).toContain("does not include the build service; skipping");
+        await expect(
+          NodeFSP.access(NodePath.join(fixture.unitDir, "moorage-next-builds.service")),
+        ).rejects.toThrow();
+
+        // Simulate migrating from an old non-launcher unit where server answers OK, then install_builds fails.
+        await fixture.seedVersion("0.1.17-nightly.20261218.20", { includeBuildShim: true });
+        fixture.setLatestVersion("0.1.17-nightly.20261218.20");
+        await NodeFSP.mkdir(NodePath.join(fixture.homeDir, "userdata"), { recursive: true });
+        await NodeFSP.writeFile(
+          NodePath.join(fixture.unitDir, "moorage-next.service"),
+          "[Unit]\nDescription=old\n[Service]\nExecStart=/old/node server.js\n",
+        );
+        await NodeFSP.writeFile(fixture.failEnableBuildsFlag, "1");
+
+        const warned = await fixture.runInstaller();
+        expect(warned.code, warned.output).toBe(0);
+        expect(warned.output).toContain("warning: build service setup failed");
+        expect(warned.output).not.toContain("Putting the old setup back");
+        // New launcher unit remains in place because answers succeeded before install_builds ran.
+        const installedUnit = await NodeFSP.readFile(
+          NodePath.join(fixture.unitDir, "moorage-next.service"),
+          "utf8",
+        );
+        expect(installedUnit).toContain("__service-launcher");
+      } finally {
+        await fixture.close();
+      }
+    });
+
+    it("preserves symlinked dotfiles, non-UTF-8 bytes, CRLF endings, and refuses to corrupt unmatched markers", async () => {
+      const fixture = await createFixture("0.1.17-nightly.20261218.10");
+      try {
+        // Replace ~/.bashrc with a symlink to a dotfile containing non-UTF-8 bytes (0xe9) and CRLF endings.
+        const dotfilesDir = NodePath.join(fixture.root, "dotfiles");
+        await NodeFSP.mkdir(dotfilesDir, { recursive: true });
+        const realBashrc = NodePath.join(dotfilesDir, "bashrc");
+        const rawBashrc = Buffer.concat([
+          Buffer.from("# caf"),
+          Buffer.from([0xe9]),
+          Buffer.from("\r\nexport KEEP_CRLF=1\r\n"),
+        ]);
+        await NodeFSP.writeFile(realBashrc, rawBashrc);
+        const bashrcLink = NodePath.join(fixture.fakeHome, ".bashrc");
+        await NodeFSP.unlink(bashrcLink);
+        await NodeFSP.symlink(realBashrc, bashrcLink);
+
+        // Put an orphan start marker before a user line and a later valid block in ~/.profile.
+        const profilePath = NodePath.join(fixture.fakeHome, ".profile");
+        const malformedProfile = [
+          "# existing profile",
+          "# >>> moorage-next-builds >>>",
+          "export USER_LINE_MUST_SURVIVE=1",
+          "# >>> moorage-next-builds >>>",
+          'export PATH="/old:$PATH"',
+          "# <<< moorage-next-builds <<<",
+          "",
+        ].join("\n");
+        await NodeFSP.writeFile(profilePath, malformedProfile);
+
+        const installed = await fixture.runInstaller();
+        expect(installed.code, installed.output).toBe(0);
+        expect(installed.output).toContain("unmatched moorage-next-builds markers");
+
+        // Unmatched markers file is left completely untouched.
+        expect(await NodeFSP.readFile(profilePath, "utf8")).toBe(malformedProfile);
+
+        // Symlinked dotfile stays a symlink, keeps raw non-UTF-8 bytes & CRLF, and gains the PATH block.
+        expect((await NodeFSP.lstat(bashrcLink)).isSymbolicLink()).toBe(true);
+        expect(await NodeFSP.readlink(bashrcLink)).toBe(realBashrc);
+        const updatedRaw = await NodeFSP.readFile(realBashrc);
+        expect(updatedRaw.subarray(0, rawBashrc.length).equals(rawBashrc)).toBe(true);
+        expect(updatedRaw.toString("latin1")).toContain("# >>> moorage-next-builds >>>");
+
+        // Uninstall restores the exact original bytes of the symlinked dotfile and preserves the symlink & unmatched ~/.profile.
+        const uninstalled = await fixture.runInstaller(["--uninstall-builds"]);
+        expect(uninstalled.code, uninstalled.output).toBe(0);
+        expect((await NodeFSP.lstat(bashrcLink)).isSymbolicLink()).toBe(true);
+        expect((await NodeFSP.readFile(realBashrc)).equals(rawBashrc)).toBe(true);
+        expect(await NodeFSP.readFile(profilePath, "utf8")).toBe(malformedProfile);
       } finally {
         await fixture.close();
       }

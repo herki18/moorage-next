@@ -183,6 +183,7 @@ const smokeLinuxBuildService = Effect.fn("smokeLinuxBuildService")(function* (in
 const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   readonly archive: string;
   readonly expectVersion: string;
+  readonly expectBuildShim: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -221,11 +222,14 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   const executable = path.join(contentDir, platform === "win32" ? "t3.exe" : "t3");
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
   const buildShim = path.join(contentDir, "build-shim/t3-build-shim");
+  const checkBuildShim = platform === "linux" && input.expectBuildShim;
   for (const required of [
     executable,
     path.join(contentDir, "client/index.html"),
     path.join(contentDir, "client/.vite/manifest.json"),
-    ...(platform === "linux" ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`, buildShim] : []),
+    ...(platform === "linux"
+      ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`, ...(checkBuildShim ? [buildShim] : [])]
+      : []),
   ]) {
     if (!(yield* fs.exists(required))) {
       return yield* new CliArchiveSmokeError({
@@ -271,7 +275,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   const net = yield* NetService.NetService;
   const port = yield* net.findAvailablePort(47700);
   const home = path.join(scratch, "home");
-  if (platform === "linux") {
+  if (checkBuildShim) {
     yield* smokeLinuxBuildService({
       executable,
       shimBinary: buildShim,
@@ -335,7 +339,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
   yield* Effect.log(
-    `[cli-smoke] ${root}: --version, __service-launcher${platform === "linux" ? ", build-service, and t3-build-shim" : ""} passed, and serve answered on ${String(port)}.`,
+    `[cli-smoke] ${root}: --version, __service-launcher${checkBuildShim ? ", build-service, and t3-build-shim" : ""} passed, and serve answered on ${String(port)}.`,
   );
 });
 
@@ -344,6 +348,7 @@ const command = Command.make(
   {
     archive: Flag.String("archive"),
     expectVersion: Flag.String("expect-version"),
+    expectBuildShim: Flag.Boolean("expect-build-shim").pipe(Flag.withDefault(false)),
   },
   (input) => smokeCliArchive(input).pipe(Effect.scoped),
 ).pipe(Command.withDescription("Extract a CLI archive and run its executable."));

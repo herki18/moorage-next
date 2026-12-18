@@ -84,12 +84,15 @@ fork's file.
   `packages/contracts/src/settings.ts`. The launcher (`serviceLauncher.ts`) also saves and puts back
   our own databases with T3 Code's (`apps/server/src/moorage/companionDatabases.ts`) and refreshes
   the Linux build service's stable runtime copy (`apps/server/src/moorage/buildServiceRuntime.ts`)
-  without restarting `moorage-next-builds.service`.
+  without interrupting active builds (the running service restarts itself once idle when its
+  executable has been replaced).
 - Linux build service and stand-in (`apps/build-service`, `native/build-shim`): `t3 build-service`
   runs as a lazy fast-path subcommand in `apps/server/src/binMain.ts` (avoiding a second Node
   single-executable), and `scripts/moorage-next/build-release.sh` compiles `native/build-shim` into
   `build-shim/t3-build-shim` in the Linux x64 archive. `scripts/smoke-cli-archive.ts` verifies both
-  on Linux.
+  on Linux when passed `--expect-build-shim`. On Linux, `server.ts` (and `refreshPathFromLoginShell`
+  in `os-jank.ts`) prepends `<data>/runtime/builds/bin` to `PATH` when that folder exists so
+  provider processes inherit the stand-ins without a static systemd drop-in.
   GitHub does not list releases in version order (on 15 December 2026 it listed `.9` above `.24`),
   so `newestCliReleaseVersion` in `packages/shared/src/cliRelease.ts` takes the highest version
   rather than the first one listed, and `resolveNewestVersion` in `apps/server/src/cli/update.ts`
@@ -325,7 +328,8 @@ repositories too.
 When the full tests pass for the newest commit on `main`, `moorage-release.yml` builds the server for
 Linux and Windows x64, starts the Windows one on a Windows machine, and publishes both with their
 checksums as a GitHub prerelease. The Linux x64 archive also includes `build-shim/t3-build-shim` and
-the `t3 build-service` subcommand, and `scripts/smoke-cli-archive.ts` verifies both alongside `t3 serve`.
+the `t3 build-service` subcommand, and `scripts/smoke-cli-archive.ts --expect-build-shim` verifies
+both alongside `t3 serve`.
 Versions follow T3 Code's nightly numbering, for example
 `0.1.17-nightly.20261215.3`: the version after the one in `package.json`, so a release counts as newer
 than a server built from source.
@@ -369,13 +373,15 @@ Both scripts install the newest release, and the server updates itself from then
 On Linux, `install.sh` also installs `moorage-next-builds.service` as an independent systemd user unit
 running from a stable copy under `<data>/runtime/builds` (outside `runtime/versions`, so server
 restarts, updates, and version pruning never interrupt active builds). It writes `cargo`, `dotnet`,
-and `t3-build-service` into `<data>/runtime/builds/bin`, appends a marked `# >>> moorage-next-builds >>>`
-`PATH` block to shell startup files (`~/.profile`, `~/.bashrc`, plus `~/.bash_profile`/`~/.bash_login`
-and zsh profiles when present), and adds a `moorage-next.service.d/20-moorage-builds.conf` drop-in so
-the server's provider processes inherit the shims on `PATH`. Re-running `install.sh` repairs units,
-shims, and `PATH` blocks without duplicating them and only restarts `moorage-next-builds.service`
-when the queue is idle; automatic server updates refresh `<data>/runtime/builds` atomically and let
-the running build service pick up the new version on its next start.
+and `t3-build-service` into `<data>/runtime/builds/bin` and places a marked
+`# >>> moorage-next-builds >>>` `PATH` block at the end of shell startup files (`~/.profile`,
+`~/.bashrc`, plus `~/.bash_profile`/`~/.bash_login`, and `~/.zshrc`/`~/.zprofile` when present or
+when zsh is the login shell). The server itself prepends `<data>/runtime/builds/bin` to its `PATH`
+at startup whenever that folder exists, so provider processes inherit the shims without a static
+systemd drop-in. Re-running `install.sh` repairs units, shims, and `PATH` blocks without
+duplicating them (moving the block back to the end and removing any legacy drop-in); binary updates
+refresh `<data>/runtime/builds` atomically and the running build service restarts itself once idle
+to pick up the new version.
 `service.env` sets `DO_NOT_TRACK=1`, so the fork sends no usage data to T3's servers. On Windows the
 server runs while the person is signed in, so lock the PC instead of signing out.
 

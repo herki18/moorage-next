@@ -26,9 +26,9 @@ Guests and users without settings access on a computer can view its queue and lo
 
 Installing or repairing Moorage Next on Linux with `scripts/moorage-next/install.sh` sets up the build service automatically:
 
-- **Independent background service**: Runs as its own systemd user unit (`moorage-next-builds.service`), enabled to start at boot without Moorage Next being opened. User lingering is required so it starts before you log in; the installer enables it or prints the `sudo loginctl enable-linger` command if your account needs administrator approval.
-- **Automatic `cargo` and `dotnet` stand-ins**: Places stand-in `cargo` and `dotnet` commands (and the `t3-build-service` CLI) ahead of real toolchains on `PATH` for new login and interactive shells and for agents started by Moorage Next.
-- **Survives Moorage Next restarts and updates**: Restarting or updating Moorage Next never stops `moorage-next-builds.service`, so active builds finish and appear in history. Re-running `install.sh` repairs the unit, stand-ins, and shell `PATH` entries without duplicating them, and leaves the build service running if builds are active or waiting.
+- **Independent background service**: Runs as its own systemd user unit (`moorage-next-builds.service`), enabled to start at boot without Moorage Next being opened. User lingering is required so it starts before you log in (which also starts your other enabled user services at boot); the installer enables it or prints the `sudo loginctl enable-linger` command if your account needs administrator approval.
+- **Automatic `cargo` and `dotnet` stand-ins**: Places stand-in `cargo` and `dotnet` commands (and the `t3-build-service` CLI) ahead of real toolchains on `PATH` for new login and interactive shells, and Moorage Next automatically prepends them to its own `PATH` at startup for agent processes.
+- **Survives Moorage Next restarts and updates**: Restarting or updating Moorage Next never interrupts active builds; after an update refreshes the build service binaries, the running service restarts itself cleanly once idle to pick up the new version. Re-running `install.sh` repairs the unit, stand-ins, and shell `PATH` entries without duplicating them.
 
 ## Turning off or removing the build service
 

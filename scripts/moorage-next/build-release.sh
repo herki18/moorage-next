@@ -70,4 +70,4 @@ archive win win32-x64
 # The updater checks each download against this file, so it is written from the final files.
 (cd "$output" && sha256sum "t3-$version-linux-x64.tar.gz" "t3-$version-win32-x64.zip" >SHA256SUMS)
 node scripts/smoke-cli-archive.ts --archive "$output/t3-$version-linux-x64.tar.gz" \
-  --expect-version "$version"
+  --expect-version "$version" --expect-build-shim

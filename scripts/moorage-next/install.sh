@@ -53,12 +53,14 @@ fail() {
 }
 
 # Rewrites or removes the marked PATH block in shell startup files without duplicating it.
-# Appends at the end when absent so it runs after environment.d and toolchain hooks (e.g. ~/.cargo/env).
+# Moves the block to the end on install/repair so it runs after environment.d and toolchain hooks (e.g. ~/.cargo/env).
 edit_shell_profiles() {
   local action="$1"
   local bin_dir="$2"
   shift 2
   python3 - "$action" "$bin_dir" "$@" <<'PY'
+from __future__ import annotations
+
 import os
 import stat
 import sys
@@ -70,6 +72,7 @@ files = sys.argv[3:]
 
 BEGIN = "# >>> moorage-next-builds >>>"
 END = "# <<< moorage-next-builds <<<"
+MAX_BLOCK_BODY_LINES = 16
 
 
 def sh_single_quote(value: str) -> str:
@@ -77,30 +80,43 @@ def sh_single_quote(value: str) -> str:
 
 
 quoted = sh_single_quote(bin_dir)
-block = "\n".join(
-    [
-        BEGIN,
-        f"if [ -d {quoted} ]; then",
-        '  case "${PATH-}" in',
-        f"    {quoted}|{quoted}:*) ;;",
-        f'    *) export PATH={quoted}"${{PATH:+:$PATH}}" ;;',
-        "  esac",
-        "fi",
-        END,
-    ]
-)
+block_lines = [
+    f"{BEGIN}\n",
+    f"if [ -d {quoted} ]; then\n",
+    '  case "${PATH-}" in\n',
+    f"    {quoted}|{quoted}:*) ;;\n",
+    f'    *) export PATH={quoted}"${{PATH:+:$PATH}}" ;;\n',
+    "  esac\n",
+    "fi\n",
+    f"{END}\n",
+]
+
+
+def split_lines_keepends(text: str) -> list[str]:
+    if not text:
+        return []
+    parts = text.split("\n")
+    lines = [part + "\n" for part in parts[:-1]]
+    if parts[-1]:
+        lines.append(parts[-1])
+    return lines
+
+
+def line_body(line: str) -> str:
+    return line.rstrip("\r\n")
 
 
 def atomic_write(path: str, content: str, mode: int | None) -> None:
-    parent = os.path.dirname(path) or "."
+    target = os.path.realpath(path)
+    parent = os.path.dirname(target) or "."
     os.makedirs(parent, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(prefix=".moorage-builds-", dir=parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape", newline="") as handle:
             handle.write(content)
         if mode is not None:
             os.chmod(tmp_path, stat.S_IMODE(mode))
-        os.replace(tmp_path, path)
+        os.replace(tmp_path, target)
     except Exception:
         try:
             os.unlink(tmp_path)
@@ -109,40 +125,71 @@ def atomic_write(path: str, content: str, mode: int | None) -> None:
         raise
 
 
-def process_lines(lines: list[str], replacement: str | None) -> list[str]:
-    out: list[str] = []
-    inserted = False
+def find_block_spans(lines: list[str]) -> list[tuple[int, int]] | None:
+    spans: list[tuple[int, int]] = []
     i = 0
     n = len(lines)
     while i < n:
-        if lines[i] == BEGIN:
-            end_idx = None
-            for j in range(i + 1, n):
-                if lines[j] == END:
+        body = line_body(lines[i])
+        if body == END:
+            return None
+        if body == BEGIN:
+            end_idx: int | None = None
+            limit = min(n, i + MAX_BLOCK_BODY_LINES + 2)
+            for j in range(i + 1, limit):
+                j_body = line_body(lines[j])
+                if j_body == BEGIN:
+                    return None
+                if j_body == END:
                     end_idx = j
                     break
-            if end_idx is not None:
-                if replacement is not None and not inserted:
-                    out.extend(replacement.split("\n"))
-                    inserted = True
-                else:
-                    # Drop a single blank separator line left right before a removed or duplicate block.
-                    if out and out[-1] == "" and (end_idx + 1 >= n or lines[end_idx + 1] == ""):
-                        out.pop()
-                i = end_idx + 1
+            if end_idx is None:
+                return None
+            spans.append((i, end_idx))
+            i = end_idx + 1
+            continue
+        i += 1
+    return spans
+
+
+def process_lines(lines: list[str], append_block: bool) -> list[str] | None:
+    spans = find_block_spans(lines)
+    if spans is None:
+        return None
+    if not spans and not append_block:
+        return lines
+
+    out: list[str] = []
+    n = len(lines)
+    span_idx = 0
+    i = 0
+    while i < n:
+        if span_idx < len(spans) and i == spans[span_idx][0]:
+            end_idx = spans[span_idx][1]
+            span_idx += 1
+            # Drop a single blank separator line left adjacent to the removed block.
+            if out and line_body(out[-1]) == "":
+                out.pop()
+            elif not out and end_idx + 1 < n and line_body(lines[end_idx + 1]) == "":
+                i = end_idx + 2
                 continue
+            i = end_idx + 1
+            continue
         out.append(lines[i])
         i += 1
 
-    if replacement is not None and not inserted:
-        while out and out[-1] == "":
+    if append_block:
+        while out and line_body(out[-1]) == "":
             out.pop()
         if out:
-            out.append("")
-        out.extend(replacement.split("\n"))
+            if not out[-1].endswith("\n"):
+                out[-1] = out[-1] + "\n"
+            out.append("\n")
+        out.extend(block_lines)
+    else:
+        while out and line_body(out[-1]) == "":
+            out.pop()
 
-    while out and out[-1] == "":
-        out.pop()
     return out
 
 
@@ -150,17 +197,39 @@ for path in files:
     existed = os.path.exists(path)
     if action == "remove" and not existed:
         continue
-    mode = os.stat(path).st_mode if existed else None
+    real_target = os.path.realpath(path)
+    mode = os.stat(real_target).st_mode if existed else None
     original = ""
     if existed:
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(real_target, "r", encoding="utf-8", errors="surrogateescape", newline="") as handle:
             original = handle.read()
-    lines = original.splitlines()
-    updated_lines = process_lines(lines, block if action == "upsert" else None)
-    updated = ("\n".join(updated_lines) + "\n") if updated_lines else ""
+    lines = split_lines_keepends(original)
+    updated_lines = process_lines(lines, action == "upsert")
+    if updated_lines is None:
+        sys.stderr.write(
+            f"install.sh: warning: {path} has unmatched moorage-next-builds markers; leaving it unchanged.\n"
+        )
+        continue
+    updated = "".join(updated_lines)
     if updated != original or (action == "upsert" and not existed):
         atomic_write(path, updated, mode)
 PY
+}
+
+install_file_if_changed() {
+  local src="$1"
+  local dest="$2"
+  local mode="$3"
+  local staging_dir="$4"
+  if [[ -f "$dest" ]] && [[ "$(sha256sum <"$src")" == "$(sha256sum <"$dest")" ]]; then
+    chmod "$mode" "$dest"
+    return 1
+  fi
+  local staged="$staging_dir/$(basename "$dest")"
+  cp "$src" "$staged"
+  chmod "$mode" "$staged"
+  mv -f "$staged" "$dest"
+  return 0
 }
 
 write_file_if_changed() {
@@ -237,25 +306,6 @@ sys.stdout.write(unit)
 PY
 }
 
-render_server_path_dropin() {
-  local manager_path="$1"
-  python3 - "$builds_bin" "$manager_path" <<'PY'
-import sys
-
-builds_bin = sys.argv[1]
-manager_path = sys.argv[2].strip()
-default_path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-raw_entries = (manager_path or default_path).split(":")
-entries = [builds_bin]
-for entry in raw_entries:
-    if entry and entry != builds_bin and entry not in entries:
-        entries.append(entry)
-combined = ":".join(entries)
-escaped = combined.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"')
-sys.stdout.write(f'[Service]\nEnvironment="PATH={escaped}"\n')
-PY
-}
-
 ensure_linger() {
   if ! command -v loginctl >/dev/null 2>&1; then
     echo "install.sh: loginctl is missing; cannot check whether user services start at boot." >&2
@@ -265,9 +315,11 @@ ensure_linger() {
   uid="$(id -u)"
   linger="$(loginctl show-user "$uid" --property=Linger --value 2>/dev/null || true)"
   if [[ "$linger" == "yes" ]]; then
+    echo "User lingering is enabled (this also starts your other enabled user services at boot)."
     return 0
   fi
   if loginctl enable-linger --no-ask-password "$uid" 2>/dev/null; then
+    echo "Enabled user lingering (this also starts your other enabled user services at boot)."
     return 0
   fi
   echo "install.sh: lingering is disabled; $builds_unit will not start at boot until you run: sudo loginctl enable-linger \"\$(id -un)\"" >&2
@@ -389,39 +441,39 @@ env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-C.UTF-8}" \
 # server restarts, updates, and version pruning never interrupt running builds.
 install_builds() {
   local source_shim="$runtime/build-shim/t3-build-shim"
-  [[ -f "$source_shim" ]] || fail "release $version does not include build-shim/t3-build-shim."
-
-  local prev_builds_version=""
-  if [[ -f "$builds_runtime/.install-complete" ]]; then
-    prev_builds_version="$(tr -d '\r\n' <"$builds_runtime/.install-complete")"
-  fi
-  local builds_runtime_changed=""
-  if [[ "$prev_builds_version" != "$version" || ! -x "$builds_runtime/t3" || ! -x "$builds_runtime/t3-build-shim" ]]; then
-    builds_runtime_changed=1
+  local builds_bin_created=""
+  if [[ ! -d "$builds_bin" ]]; then
+    builds_bin_created=1
   fi
 
   mkdir -p "$builds_runtime/lib" "$builds_bin" "$(dirname "$builds_log")"
-  local builds_staging
-  builds_staging="$(mktemp -d "$builds_runtime/.staging-XXXXXX")"
-  cleanup_dirs+=("$builds_staging")
 
-  cp "$runtime/t3" "$builds_staging/t3"
-  chmod 755 "$builds_staging/t3"
-  cp "$source_shim" "$builds_staging/t3-build-shim"
-  chmod 755 "$builds_staging/t3-build-shim"
+  local stale
+  for stale in "$builds_runtime"/.staging-*; do
+    if [[ -e "$stale" || -L "$stale" ]]; then
+      rm -rf "$stale"
+    fi
+  done
+
+  local builds_staging=""
+  cleanup_builds_staging() {
+    if [[ -n "$builds_staging" ]]; then
+      rm -rf "$builds_staging"
+    fi
+  }
+  trap cleanup_builds_staging EXIT
+  builds_staging="$(mktemp -d "$builds_runtime/.staging-XXXXXX")"
+
+  # Atomic renames preserve open inodes for any already-running build service or shim; unchanged files keep their inode.
   if [[ -f "$runtime/lib/libatomic.so.1" ]]; then
-    cp "$runtime/lib/libatomic.so.1" "$builds_staging/libatomic.so.1"
-    mv -f "$builds_staging/libatomic.so.1" "$builds_runtime/lib/libatomic.so.1"
+    install_file_if_changed "$runtime/lib/libatomic.so.1" "$builds_runtime/lib/libatomic.so.1" 0644 "$builds_staging" || true
   fi
   if [[ -f "$runtime/lib/libatomic.so.1.LICENSE" ]]; then
-    cp "$runtime/lib/libatomic.so.1.LICENSE" "$builds_staging/libatomic.so.1.LICENSE"
-    mv -f "$builds_staging/libatomic.so.1.LICENSE" "$builds_runtime/lib/libatomic.so.1.LICENSE"
+    install_file_if_changed "$runtime/lib/libatomic.so.1.LICENSE" "$builds_runtime/lib/libatomic.so.1.LICENSE" 0644 "$builds_staging" || true
   fi
-  # Atomic renames preserve open inodes for any already-running build service or shim.
-  mv -f "$builds_staging/t3" "$builds_runtime/t3"
-  mv -f "$builds_staging/t3-build-shim" "$builds_runtime/t3-build-shim"
-  printf '%s\n' "$version" >"$builds_staging/.install-complete"
-  mv -f "$builds_staging/.install-complete" "$builds_runtime/.install-complete"
+  install_file_if_changed "$runtime/t3" "$builds_runtime/t3" 0755 "$builds_staging" || true
+  install_file_if_changed "$source_shim" "$builds_runtime/t3-build-shim" 0755 "$builds_staging" || true
+  printf '%s\n' "$version" | write_file_if_changed "$builds_runtime/.install-complete" 0644 || true
 
   # Always rewrite shims and owner CLI so re-running repairs broken or missing entries.
   ln -sfn "../t3-build-shim" "$builds_bin/cargo"
@@ -429,21 +481,30 @@ install_builds() {
   render_build_service_wrapper | write_file_if_changed "$builds_bin/t3-build-service" 0755 || true
 
   local profile_files=("$HOME/.profile" "$HOME/.bashrc")
-  if [[ -f "$HOME/.bash_profile" ]]; then
+  if [[ -e "$HOME/.bash_profile" || -L "$HOME/.bash_profile" ]]; then
     profile_files+=("$HOME/.bash_profile")
-  elif [[ -f "$HOME/.bash_login" ]]; then
+  elif [[ -e "$HOME/.bash_login" || -L "$HOME/.bash_login" ]]; then
     profile_files+=("$HOME/.bash_login")
   fi
-  if [[ -f "$HOME/.zshrc" || -f "$HOME/.zprofile" ]] || command -v zsh >/dev/null 2>&1; then
+  local login_shell="${SHELL:-}"
+  if [[ "${login_shell##*/}" == "zsh" ]]; then
     profile_files+=("$HOME/.zprofile" "$HOME/.zshrc")
+  else
+    if [[ -e "$HOME/.zprofile" || -L "$HOME/.zprofile" ]]; then
+      profile_files+=("$HOME/.zprofile")
+    fi
+    if [[ -e "$HOME/.zshrc" || -L "$HOME/.zshrc" ]]; then
+      profile_files+=("$HOME/.zshrc")
+    fi
   fi
   edit_shell_profiles upsert "$builds_bin" "${profile_files[@]}"
 
-  local manager_path
-  manager_path="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p' | head -n 1 || true)"
-  local dropin_changed=""
-  if render_server_path_dropin "$manager_path" | write_file_if_changed "$builds_dropin_path" 0644; then
-    dropin_changed=1
+  # Remove any legacy PATH drop-in left by an earlier install; the server now prepends builds/bin at startup.
+  local dropin_removed=""
+  if [[ -e "$builds_dropin_path" || -L "$builds_dropin_path" ]]; then
+    rm -f "$builds_dropin_path"
+    rmdir "$builds_dropin_dir" 2>/dev/null || true
+    dropin_removed=1
   fi
 
   local builds_unit_changed=""
@@ -458,24 +519,40 @@ install_builds() {
   if ! systemctl --user is-active --quiet "$builds_unit"; then
     systemctl --user reset-failed "$builds_unit" 2>/dev/null || true
     systemctl --user start "$builds_unit"
-  elif [[ -n "$builds_runtime_changed" || -n "$builds_unit_changed" ]]; then
+  elif [[ -n "$builds_unit_changed" ]]; then
     local status_out
     status_out="$("$builds_runtime/t3" build-service queue status 2>/dev/null || true)"
     if printf '%s\n' "$status_out" | grep -qx 'running: 0' &&
       printf '%s\n' "$status_out" | grep -qx 'waiting: 0'; then
-      systemctl --user restart "$builds_unit"
+      systemctl --user try-restart "$builds_unit"
     else
-      echo "Moorage Next build service ($builds_unit) has active or waiting builds; left running. It will pick up $version on its next restart."
+      echo "Moorage Next build service ($builds_unit) unit updated; left running while builds are active."
     fi
   fi
 
-  if [[ -n "$dropin_changed" ]]; then
+  if [[ -n "$builds_bin_created" || -n "$dropin_removed" ]]; then
     systemctl --user restart "$unit"
   fi
 }
 
-install_builds
 answers || restore "the server did not answer on port $port."
 
 echo "Moorage Next $version is running on http://127.0.0.1:$port ($unit) and updates itself."
-echo "Build service ($builds_unit) is enabled with shims in $builds_bin."
+
+if [[ -f "$runtime/build-shim/t3-build-shim" ]]; then
+  builds_rc=0
+  set +e
+  (
+    set -euo pipefail
+    install_builds
+  )
+  builds_rc=$?
+  set -e
+  if [[ "$builds_rc" -eq 0 ]]; then
+    echo "Build service ($builds_unit) is enabled with shims in $builds_bin."
+  else
+    echo "install.sh: warning: build service setup failed; Moorage Next server was left running. Re-run install.sh to retry." >&2
+  fi
+else
+  echo "Release $version does not include the build service; skipping build service setup."
+fi
