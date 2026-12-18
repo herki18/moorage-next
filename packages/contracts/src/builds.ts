@@ -2,6 +2,8 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
+export const BUILD_LOG_TAIL_BYTES = 2 * 1024 * 1024;
+
 export const BuildTool = Schema.Literals(["cargo", "dotnet"]);
 export type BuildTool = typeof BuildTool.Type;
 
@@ -119,7 +121,7 @@ export type BuildsSetModeInput = typeof BuildsSetModeInput.Type;
 export class BuildsControlError extends Schema.TaggedError<BuildsControlError>()(
   "BuildsControlError",
   {
-    reason: Schema.Literals(["not-installed", "not-running", "unauthorized", "failed"]),
+    reason: Schema.Literals(["not-installed", "not-running", "unauthorized", "closing", "failed"]),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
@@ -131,6 +133,8 @@ export class BuildsControlError extends Schema.TaggedError<BuildsControlError>()
         return "The build service is not running on this computer.";
       case "unauthorized":
         return "Could not authenticate with the local build service.";
+      case "closing":
+        return "The build service is shutting down.";
       case "failed":
         return "Failed to update the build queue.";
     }

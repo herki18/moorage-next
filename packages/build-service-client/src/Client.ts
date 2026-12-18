@@ -50,13 +50,23 @@ export class BuildServiceControlError extends Schema.TaggedError<BuildServiceCon
   "BuildServiceControlError",
   {
     socketPath: Schema.String,
-    reason: Schema.Literals(["connect", "protocol", "decode", "unauthorized", "server-error"]),
+    reason: Schema.Literals([
+      "connect",
+      "protocol",
+      "decode",
+      "unauthorized",
+      "closing",
+      "server-error",
+    ]),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
   override get message(): string {
     if (this.reason === "unauthorized") {
       return `Build service rejected the control key for ${this.socketPath}.`;
+    }
+    if (this.reason === "closing") {
+      return `Build service at ${this.socketPath} is closing.`;
     }
     return `Failed to update build service queue at ${this.socketPath} (${this.reason}).`;
   }
@@ -247,11 +257,18 @@ const sendControlFrame = Effect.fn("BuildServiceClient.sendControlFrame")(functi
       }
       const text = Buffer.from(result.frame.payload).toString("utf8");
       if (result.frame.kind === FRAME_KIND.ERROR) {
+        const trimmed = text.trim();
+        const reason =
+          trimmed === UNAUTHORIZED_CONTROL_ERROR
+            ? "unauthorized"
+            : trimmed.toLowerCase().includes("closing")
+              ? "closing"
+              : "server-error";
         settle(
           Effect.fail(
             new BuildServiceControlError({
               socketPath,
-              reason: text.trim() === UNAUTHORIZED_CONTROL_ERROR ? "unauthorized" : "server-error",
+              reason,
             }),
           ),
         );

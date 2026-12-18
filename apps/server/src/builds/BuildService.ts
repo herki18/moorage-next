@@ -16,6 +16,7 @@ import {
   type BuildServiceSnapshot,
 } from "@t3tools/build-service-client/protocol";
 import {
+  BUILD_LOG_TAIL_BYTES,
   BuildsControlError,
   BuildsLogError,
   type BuildItem,
@@ -294,11 +295,33 @@ const mapControlError = (error: BuildServiceControlError): BuildsControlError =>
       return new BuildsControlError({ reason: "not-running", cause: error });
     case "unauthorized":
       return new BuildsControlError({ reason: "unauthorized", cause: error });
+    case "closing":
+      return new BuildsControlError({ reason: "closing", cause: error });
     case "protocol":
     case "decode":
     case "server-error":
       return new BuildsControlError({ reason: "failed", cause: error });
   }
+};
+
+/**
+ * Advances a mid-file slice to the byte after its first newline so the first visible line is whole,
+ * or to the next UTF-8 character boundary when no newline follows inside the slice.
+ */
+const alignMidLogStart = (
+  bytes: Uint8Array,
+  eof: boolean,
+): { readonly skip: number; readonly aligned: Uint8Array } => {
+  const newlineIndex = bytes.indexOf(0x0a);
+  if (newlineIndex >= 0 && (newlineIndex + 1 < bytes.length || !eof)) {
+    const skip = newlineIndex + 1;
+    return { skip, aligned: bytes.subarray(skip) };
+  }
+  let skip = 0;
+  while (skip < bytes.length && (bytes[skip]! & 0xc0) === 0x80) {
+    skip += 1;
+  }
+  return { skip, aligned: bytes.subarray(skip) };
 };
 
 const mapLogReadError = (buildId: number, error: BuildServiceLogReadError): BuildsLogError => {
@@ -583,7 +606,14 @@ export const make = Effect.fn("BuildService.make")(function* (
             return;
           }
 
-          let cursor = Math.max(0, input.fromOffset ?? 0);
+          const explicitStart = input.fromOffset !== undefined;
+          const initialBuild = initialPage.builds.find(
+            (candidate) => candidate.id === input.buildId,
+          );
+          let cursor = explicitStart
+            ? Math.max(0, input.fromOffset)
+            : Math.max(0, (initialBuild?.logBytes ?? 0) - BUILD_LOG_TAIL_BYTES);
+          let alignTailStart = !explicitStart && cursor > 0;
           let emittedAny = false;
           const decoder = new TextDecoder("utf-8", { fatal: false });
 
@@ -596,15 +626,41 @@ export const make = Effect.fn("BuildService.make")(function* (
                   maxBytes: MAX_LOG_READ_BYTES,
                 })
                 .pipe(Effect.mapError((error) => mapLogReadError(input.buildId, error)));
-              const rawBytes = Buffer.from(reply.dataBase64, "base64");
-              const text = decoder.decode(rawBytes, { stream: !reply.eof });
+
+              // If snapshot logBytes lagged (or the build wasn't listed yet) and the file is larger
+              // than the tail window, jump to the tail before emitting anything to the client.
+              if (
+                !explicitStart &&
+                !emittedAny &&
+                cursor === 0 &&
+                reply.totalBytes > BUILD_LOG_TAIL_BYTES
+              ) {
+                cursor = reply.totalBytes - BUILD_LOG_TAIL_BYTES;
+                alignTailStart = true;
+                continue;
+              }
+
+              let rawBytes: Uint8Array = Buffer.from(reply.dataBase64, "base64");
+              let chunkOffset = Math.max(0, reply.offset);
               const advanced = reply.nextOffset > cursor;
               cursor = reply.nextOffset;
+
+              if (alignTailStart && (rawBytes.length > 0 || reply.eof)) {
+                alignTailStart = false;
+                const aligned = alignMidLogStart(rawBytes, reply.eof);
+                rawBytes = aligned.aligned;
+                chunkOffset = Math.max(0, reply.offset + aligned.skip);
+                if (rawBytes.length === 0 && !reply.eof && reply.nextOffset < reply.totalBytes) {
+                  continue;
+                }
+              }
+
+              const text = decoder.decode(rawBytes, { stream: !reply.eof });
               if (advanced || reply.eof || !emittedAny) {
                 emittedAny = true;
                 yield* Queue.offer(outQueue, {
                   buildId: input.buildId,
-                  offset: Math.max(0, reply.offset),
+                  offset: chunkOffset,
                   nextOffset: Math.max(0, reply.nextOffset),
                   totalBytes: Math.max(0, reply.totalBytes),
                   text,

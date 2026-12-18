@@ -1,23 +1,37 @@
 import {
+  BUILD_LOG_TAIL_BYTES,
+  BuildsControlError,
+  EnvironmentAuthorizationError,
   WS_METHODS,
   type BuildItem,
   type BuildLogChunk,
+  type BuildQueueMode,
   type BuildsPageEvent,
   type BuildsPageSnapshot,
   type BuildsSummary,
+  type EnvironmentId,
 } from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { msg, type M } from "gt-i18n";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
+import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
-const MAX_BUILD_LOG_VIEW_BYTES = 2 * 1024 * 1024;
+const MAX_BUILD_LOG_VIEW_BYTES = BUILD_LOG_TAIL_BYTES;
 const BYTES_PER_GIB = 1024 * 1024 * 1024;
 const BYTES_PER_MIB = 1024 * 1024;
+const MAX_LOG_BLOCK_LINES = 24;
+const MAX_LOG_BLOCK_CHARS = 4096;
+
+const isBuildsControlError = Schema.is(BuildsControlError);
+const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError);
+const isEnvironmentRpcUnavailableError = Schema.is(EnvironmentRpcUnavailableError);
 
 export interface BuildLogChunkEntry {
   readonly id: number;
@@ -36,7 +50,7 @@ export interface BuildLogView {
   readonly eof: boolean;
 }
 
-function applyBuildsPageEvent(
+export function applyBuildsPageEvent(
   current: BuildsPageSnapshot | null,
   event: BuildsPageEvent,
 ): BuildsPageSnapshot {
@@ -94,7 +108,10 @@ function applyBuildsPageEvent(
 
 let nextChunkSeq = 1;
 
-function applyBuildLogChunk(current: BuildLogView | null, chunk: BuildLogChunk): BuildLogView {
+export function applyBuildLogChunk(
+  current: BuildLogView | null,
+  chunk: BuildLogChunk,
+): BuildLogView {
   const base: BuildLogView =
     current !== null && current.buildId === chunk.buildId
       ? current
@@ -156,7 +173,240 @@ function applyBuildLogChunk(current: BuildLogView | null, chunk: BuildLogChunk):
   };
 }
 
-export function shouldShowBuildsMark(summary: BuildsSummary | null | undefined): boolean {
+export interface BuildLogBlock {
+  readonly key: string;
+  readonly text: string;
+}
+
+const chunkPiecesCache = new WeakMap<
+  BuildLogChunkEntry,
+  { readonly pieces: ReadonlyArray<string>; readonly endsWithNewline: boolean }
+>();
+
+function splitTextIntoPieces(text: string): {
+  readonly pieces: ReadonlyArray<string>;
+  readonly endsWithNewline: boolean;
+} {
+  const endsWithNewline = text.endsWith("\n");
+  const normalized = endsWithNewline ? text.slice(0, -1) : text;
+  const lines = normalized.split("\n");
+  const pieces: Array<string> = [];
+  let batch: Array<string> = [];
+  let batchChars = 0;
+
+  const flush = () => {
+    if (batch.length === 0) return;
+    pieces.push(batch.join("\n"));
+    batch = [];
+    batchChars = 0;
+  };
+
+  for (const line of lines) {
+    if (line.length > MAX_LOG_BLOCK_CHARS) {
+      flush();
+      for (let start = 0; start < line.length; start += MAX_LOG_BLOCK_CHARS) {
+        pieces.push(line.slice(start, start + MAX_LOG_BLOCK_CHARS));
+      }
+      continue;
+    }
+    const added = batch.length === 0 ? line.length : line.length + 1;
+    if (
+      batch.length >= MAX_LOG_BLOCK_LINES ||
+      (batch.length > 0 && batchChars + added > MAX_LOG_BLOCK_CHARS)
+    ) {
+      flush();
+    }
+    batch.push(line);
+    batchChars += batch.length === 1 ? line.length : line.length + 1;
+  }
+  flush();
+  return { pieces, endsWithNewline };
+}
+
+/**
+ * Splits log chunks into bounded virtualizable blocks so mobile views never lay out megabytes as
+ * one Text node while keeping cell keys stable as new chunks stream in.
+ */
+export function splitBuildLogBlocks(
+  chunks: ReadonlyArray<BuildLogChunkEntry>,
+): ReadonlyArray<BuildLogBlock> {
+  const blocks: Array<BuildLogBlock> = [];
+  let prevEndedWithNewline = true;
+
+  for (const chunk of chunks) {
+    if (chunk.text.length === 0) continue;
+    let cached = chunkPiecesCache.get(chunk);
+    if (cached === undefined) {
+      cached = splitTextIntoPieces(chunk.text);
+      chunkPiecesCache.set(chunk, cached);
+    }
+
+    let startIndex = 0;
+    if (!prevEndedWithNewline && blocks.length > 0 && cached.pieces.length > 0) {
+      const prev = blocks[blocks.length - 1]!;
+      const firstPiece = cached.pieces[0]!;
+      const firstNewline = firstPiece.indexOf("\n");
+      const continuation = firstNewline >= 0 ? firstPiece.slice(0, firstNewline) : firstPiece;
+      if (prev.text.length + continuation.length <= MAX_LOG_BLOCK_CHARS) {
+        blocks[blocks.length - 1] = {
+          key: prev.key,
+          text: prev.text + continuation,
+        };
+        if (firstNewline >= 0) {
+          blocks.push({
+            key: `${chunk.id}:0`,
+            text: firstPiece.slice(firstNewline + 1),
+          });
+        }
+        startIndex = 1;
+      }
+    }
+
+    for (let index = startIndex; index < cached.pieces.length; index += 1) {
+      blocks.push({
+        key: `${chunk.id}:${index}`,
+        text: cached.pieces[index]!,
+      });
+    }
+    prevEndedWithNewline = cached.endsWithNewline;
+  }
+
+  return blocks;
+}
+
+export function formatBuildsControlError(
+  error: unknown,
+  action: "stop" | "set-mode",
+  resolve: M,
+): string {
+  if (isBuildsControlError(error)) {
+    switch (error.reason) {
+      case "not-installed":
+        return resolve(msg("The build service is not installed on this computer."));
+      case "not-running":
+        return resolve(msg("The build service is not running on this computer."));
+      case "unauthorized":
+        return resolve(msg("You are not allowed to control builds on this computer."));
+      case "closing":
+        return resolve(msg("The build service is shutting down."));
+      case "failed":
+        break;
+    }
+  }
+  if (isEnvironmentAuthorizationError(error)) {
+    return resolve(msg("You are not allowed to control builds on this computer."));
+  }
+  if (isEnvironmentRpcUnavailableError(error)) {
+    return resolve(msg("Could not reach this computer. Reconnect and try again."));
+  }
+  return action === "stop"
+    ? resolve(msg("Could not stop the build. Try again."))
+    : resolve(msg("Could not update the queue mode. Try again."));
+}
+
+export interface EnvironmentBuildsSummary {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly isConnected: boolean;
+  readonly summary: BuildsSummary | null;
+}
+
+export interface AggregatedBuildsSummary {
+  readonly environments: ReadonlyArray<EnvironmentBuildsSummary>;
+  readonly anyInstalled: boolean;
+  readonly showMark: boolean;
+  readonly runningCount: number;
+  readonly waitingCount: number;
+  readonly anyPaused: boolean;
+  readonly anyDraining: boolean;
+  readonly anyOff: boolean;
+  readonly activeMode: BuildQueueMode | null;
+}
+
+export const EMPTY_AGGREGATED_BUILDS_SUMMARY: AggregatedBuildsSummary = {
+  environments: [],
+  anyInstalled: false,
+  showMark: false,
+  runningCount: 0,
+  waitingCount: 0,
+  anyPaused: false,
+  anyDraining: false,
+  anyOff: false,
+  activeMode: null,
+};
+
+export function createBuildsSummariesAtom<
+  P extends {
+    readonly entry: { readonly target: { readonly label: string } };
+    readonly connection: { readonly phase: string };
+  },
+>(input: {
+  readonly label: string;
+  readonly presentationsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, P>>;
+  readonly summaryAtom: (target: {
+    readonly environmentId: EnvironmentId;
+    readonly input: Record<string, never>;
+  }) => Atom.Atom<AsyncResult.AsyncResult<BuildsSummary, unknown>>;
+}): Atom.Atom<AggregatedBuildsSummary> {
+  return Atom.make((get): AggregatedBuildsSummary => {
+    const presentations = get(input.presentationsAtom);
+    const environments: Array<EnvironmentBuildsSummary> = [];
+    let anyInstalled = false;
+    let showMark = false;
+    let runningCount = 0;
+    let waitingCount = 0;
+    let anyPaused = false;
+    let anyDraining = false;
+    let anyOff = false;
+    let activeMode: BuildQueueMode | null = null;
+
+    for (const [environmentId, presentation] of presentations) {
+      const isConnected = presentation.connection.phase === "connected";
+      const summary = isConnected
+        ? AsyncResult.getOrElse(get(input.summaryAtom({ environmentId, input: {} })), () => null)
+        : null;
+
+      environments.push({
+        environmentId,
+        label: presentation.entry.target.label,
+        isConnected,
+        summary,
+      });
+
+      if (summary === null) continue;
+      if (summary.state !== "not-installed") {
+        anyInstalled = true;
+      }
+      if (shouldShowBuildsMark(summary)) {
+        showMark = true;
+      }
+      if (summary.state === "ok") {
+        runningCount += summary.runningCount;
+        waitingCount += summary.waitingCount;
+        if (summary.mode === "paused") anyPaused = true;
+        else if (summary.mode === "draining") anyDraining = true;
+        else if (summary.mode === "off") anyOff = true;
+        if (activeMode === null && summary.mode !== null) {
+          activeMode = summary.mode;
+        }
+      }
+    }
+
+    return {
+      environments,
+      anyInstalled,
+      showMark,
+      runningCount,
+      waitingCount,
+      anyPaused,
+      anyDraining,
+      anyOff,
+      activeMode,
+    };
+  }).pipe(Atom.withLabel(input.label));
+}
+
+function shouldShowBuildsMark(summary: BuildsSummary | null | undefined): boolean {
   if (summary === null || summary === undefined || summary.state !== "ok") {
     return false;
   }

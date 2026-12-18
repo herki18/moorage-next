@@ -8,6 +8,7 @@ import type {
   BuildServiceSnapshot,
 } from "@t3tools/build-service-client/protocol";
 import {
+  BUILD_LOG_TAIL_BYTES,
   BuildsControlError,
   type BuildLogChunk,
   type BuildsPageEvent,
@@ -271,6 +272,93 @@ describe("BuildService ref-counted watch connection and streaming", () => {
           Stream.runCollect,
         );
         expect(Array.from(notInstalledSummary)[0]?.state).toBe("not-installed");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "defaults large logs to the last 2 MiB aligned to a newline or UTF-8 boundary while keeping explicit fromOffset",
+    () =>
+      Effect.gen(function* () {
+        const prefix = "a".repeat(120) + "partial-before-cut\n";
+        const firstWholeLine = "first-whole-line\n";
+        // Cut lands 10 bytes before the end of prefix, inside "partial-before-cut\n".
+        const filler = "x".repeat(BUILD_LOG_TAIL_BYTES - firstWholeLine.length - 10);
+        const newlineLog = Buffer.from(prefix + firstWholeLine + filler, "utf8");
+
+        // Build a > 2 MiB log with no newlines whose tail cut lands in the middle of a 4-byte emoji.
+        const emoji = Buffer.from("🚀", "utf8"); // 4 bytes
+        const headPad = Buffer.alloc(102, 0x61); // 'a'
+        const tailBody = Buffer.alloc(BUILD_LOG_TAIL_BYTES - 2, 0x62); // 'b'
+        // totalBytes = 102 + 4 + (2 MiB - 2) = 2 MiB + 104; tail start = 104, which is byte 2 of emoji!
+        const utf8Log = Buffer.concat([headPad, emoji, tailBody]);
+
+        const logBuffers = new Map<number, Buffer>([
+          [10, newlineLog],
+          [11, utf8Log],
+        ]);
+        const readOffsets: Array<{ readonly buildId: number; readonly offset: number }> = [];
+
+        const fakeClient = BuildService.BuildServiceClient.of({
+          detectState: Effect.succeed("present" as const),
+          watchSnapshots: Stream.make(
+            makeSnapshot({
+              builds: [
+                makeRecord({ id: 10, state: "passed", logBytes: newlineLog.length }),
+                makeRecord({ id: 11, state: "passed", logBytes: utf8Log.length }),
+              ],
+            }),
+          ).pipe(Stream.concat(Stream.never)),
+          readLog: (input) =>
+            Effect.sync(() => {
+              readOffsets.push({ buildId: input.buildId, offset: input.offset });
+              const buf = logBuffers.get(input.buildId) ?? Buffer.alloc(0);
+              const start = Math.min(input.offset, buf.length);
+              const end = Math.min(buf.length, start + input.maxBytes);
+              return {
+                buildId: input.buildId,
+                offset: start,
+                nextOffset: end,
+                totalBytes: buf.length,
+                eof: end >= buf.length,
+                dataBase64: buf.subarray(start, end).toString("base64"),
+              } satisfies BuildLogReadReply;
+            }) as Effect.Effect<BuildLogReadReply, BuildServiceLogReadError>,
+          stopBuild: () => Effect.fail(new BuildsControlError({ reason: "not-running" })),
+          setQueueMode: () => Effect.fail(new BuildsControlError({ reason: "not-running" })),
+        });
+
+        const service = yield* BuildService.make().pipe(
+          Effect.provideService(BuildService.BuildServiceClient, fakeClient),
+        );
+
+        // 1. Default tail start aligns forward past the partial line's newline and reports offset > 0.
+        const newlineChunks = Array.from(
+          yield* service.subscribeLog({ buildId: 10 }).pipe(Stream.runCollect),
+        );
+        expect(readOffsets[0]).toEqual({
+          buildId: 10,
+          offset: newlineLog.length - BUILD_LOG_TAIL_BYTES,
+        });
+        expect(newlineChunks[0]!.offset).toBeGreaterThan(0);
+        expect(newlineChunks[0]!.text.startsWith(firstWholeLine)).toBe(true);
+        expect(newlineChunks.at(-1)!.eof).toBe(true);
+
+        // 2. Without newlines, tail start advances past UTF-8 continuation bytes (no U+FFFD).
+        const utf8Chunks = Array.from(
+          yield* service.subscribeLog({ buildId: 11 }).pipe(Stream.runCollect),
+        );
+        expect(utf8Chunks[0]!.offset).toBe(106);
+        expect(utf8Chunks[0]!.text.includes("\uFFFD")).toBe(false);
+        expect(utf8Chunks[0]!.text.startsWith("bbbb")).toBe(true);
+
+        // 3. Explicit fromOffset: 0 still streams from byte 0.
+        const explicitChunks = Array.from(
+          yield* service
+            .subscribeLog({ buildId: 10, fromOffset: 0 })
+            .pipe(Stream.take(1), Stream.runCollect),
+        );
+        expect(explicitChunks[0]!.offset).toBe(0);
+        expect(explicitChunks[0]!.text.startsWith("aaaa")).toBe(true);
       }).pipe(Effect.scoped),
   );
 });
