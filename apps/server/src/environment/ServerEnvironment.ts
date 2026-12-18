@@ -241,7 +241,9 @@ export const make = Effect.gen(function* () {
       gitLabIssueSummaries: true,
       issueTrackerAccounts: true,
       moorageArtifacts: true,
-      ...((yield* keepsProducts) ? { moorageProducts: true, moorageWork: true } : {}),
+      ...((yield* keepsProducts)
+        ? { moorageProducts: true, moorageWork: true, moorageSkills: true }
+        : {}),
       ...((yield* showsExampleWork) ? { moorageExampleWork: true } : {}),
       sideChats: true,
       vcsBranchStatus: true,
