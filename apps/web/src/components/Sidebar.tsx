@@ -10,8 +10,7 @@ import {
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
 import { startFirstCheckout } from "../moorage/products/firstStart";
-import { inScope, useProjectScope } from "../moorage/products/scope";
-import { groupsInScope, narrowSidebarScope, WHOLE_SIDEBAR } from "../moorage/products/sidebarScope";
+import { groupsInScope, inScope, useProjectScope } from "../moorage/products/scope";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
@@ -929,7 +928,10 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
       ? allServerConfigs
       : new Map([...allServerConfigs].filter(([id]) => !excludedEnvironmentIds.has(id)));
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
-  const projectGroups = useSidebarProjectGroups(excludedEnvironmentIds);
+  const projectGroups = groupsInScope(
+    useProjectScope(),
+    useSidebarProjectGroups(excludedEnvironmentIds),
+  );
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const projectIconFallbacksByKey = useAtomValue(projectIconFallbacksByKeyAtom(groupingSettings));
   const environmentLabelById = new Map(
@@ -1222,26 +1224,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
-  const moorageScope = useProjectScope();
-  const scopeGroups = groupsInScope(moorageScope, pickableProjectGroups(projectGroups));
-  const chosenScope = narrowSidebarScope(
-    moorageScope,
-    resolveSidebarProjectScope({
-      groups: projectGroups,
-      keys: persistedProjectScopeKeys,
-      settings: projectGroupingSettings,
-      canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
-    }),
-    scopeGroups,
-  );
+  const scopeGroups = pickableProjectGroups(projectGroups);
+  const {
+    projectScopeKeys: chosenProjectScopeKeys,
+    projectGroups: chosenProjectGroups,
+    scopedProjectKeys: chosenScopeProjectKeys,
+  } = resolveSidebarProjectScope({
+    groups: projectGroups,
+    keys: persistedProjectScopeKeys,
+    settings: projectGroupingSettings,
+    canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
+  });
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   const allThreads = useQuietThreadShells(isSearchingThreads);
+  const moorageScope = useProjectScope();
   const threads =
-    excludedEnvironmentIds.size === 0
+    excludedEnvironmentIds.size === 0 && moorageScope === null
       ? allThreads
-      : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+      : allThreads.filter(
+          (thread) =>
+            !excludedEnvironmentIds.has(thread.environmentId) && inScope(moorageScope, thread),
+        );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1278,26 +1283,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeKey: routeRevealKey,
     routeKeyInPlace,
     isSearching: !showThreadList,
-    // Only this filter's own choice widens: the breadcrumb's Project stays until it is changed there.
-    scopedProjectKeys:
-      chosenScope.projectScopeKeys.length === 0 ? null : chosenScope.scopedProjectKeys,
+    scopedProjectKeys: chosenScopeProjectKeys,
     delegatedUnderParent,
     // An unsent draft's key names no thread, so it never scans the list.
     findThread: (key) =>
       key === routeRowThreadKey
-        ? threads.find(
-            (candidate) => threadShellKey(candidate) === key && inScope(moorageScope, candidate),
-          )
+        ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
-  const {
-    projectScopeKeys,
-    projectGroups: scopedProjectGroups,
-    scopedProjectKeys,
-  } = revealWidensScope
-    ? narrowSidebarScope(moorageScope, WHOLE_SIDEBAR, scopeGroups)
-    : chosenScope;
-  const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
+  const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
+  const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds, moorageScope?.slug]);
   const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
     const keys = filterSidebarProjectScopeKeysByEnvironment({
       groups: projectGroups,
@@ -1348,7 +1343,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
-  const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
+  const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
+  const scopedProjectRefs = (
+    scopedProjectGroups.length === 0 ? projectGroups : scopedProjectGroups
+  ).flatMap((project) => project.memberProjectRefs);
+  const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
   const searchEnvironmentLabels =
     environmentLabelById.size > 1
       ? Object.fromEntries(
@@ -1359,7 +1358,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         )
       : undefined;
   const threadSearch = useThreadSearch(connectedEnvironmentIds, threadSearchQuery, {
-    ...(scopedProjectKeys === null
+    ...(scopedProjectGroups.length === 0 && moorageScope === null
       ? {}
       : { projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectRefs) }),
     ...(searchEnvironmentLabels === undefined
@@ -3698,7 +3697,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
-  const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
+  // The breadcrumb's Project narrows the list as the machine filter does, so New follows the same rules.
+  const hasEnvironmentFilter = excludedEnvironmentIds.size > 0 || moorageScope !== null;
   const canReuseCurrentProject = shouldCreateNewThreadInCurrentProject(
     hasEnvironmentFilter,
     scopeGroups.length,
@@ -3714,7 +3714,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       scopedProjectGroups:
         hasEnvironmentFilter && scopeGroups.length === 1
           ? scopeGroups
-          : boringSidebarEnabled && moorageScope === null
+          : boringSidebarEnabled
             ? []
             : scopedProjectGroups,
       viewed,
@@ -4002,15 +4002,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         ? gt`No threads in these projects yet`
                         : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
                   </span>
-                  {projectScopeKeys.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setProjectScopeKeys([])}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                    >
-                      <T>Show all projects</T>
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setProjectScopeKeys([])}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                  >
+                    <T>Show all projects</T>
+                  </button>
                 </>
               ) : (
                 <T>No threads yet</T>

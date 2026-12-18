@@ -10,8 +10,7 @@ import { dispatchPreviewAction, type PreviewAction } from "../components/preview
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
 import { startFirstCheckout } from "../moorage/products/firstStart";
-import { foldersInScope, readProjectScope } from "../moorage/products/scope";
-import { narrowSidebarScope, WHOLE_SIDEBAR } from "../moorage/products/sidebarScope";
+import { foldersInScope, groupsInScope, readProjectScope } from "../moorage/products/scope";
 import {
   resolveScopedNewThreadProjectRef,
   shouldCreateNewThreadInCurrentProject,
@@ -161,38 +160,26 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } =
           useUiStateStore.getState();
         const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
-        const groups = readProjectGroups(excludedEnvironmentIds);
+        const moorageScope = readProjectScope();
+        if (startFirstCheckout(moorageScope)) return claim(event);
+        const groups = groupsInScope(moorageScope, readProjectGroups(excludedEnvironmentIds));
         const settings = getClientSettings();
         const scopeKeys = resolveSidebarProjectScopeKeys({
           groups,
           keys: sidebarProjectScopeKeys,
           settings: selectProjectGroupingSettings(settings),
         });
-        const moorageScope = readProjectScope();
-        if (startFirstCheckout(moorageScope)) return claim(event);
         const { activeThread, activeDraftThread } = readThreadContext();
         const visibleGroups = pickableProjectGroups(groups);
-        const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
+        const hasEnvironmentFilter = excludedEnvironmentIds.size > 0 || moorageScope !== null;
         const scopedProjectRef = resolveScopedNewThreadProjectRef({
           shiftKey: false,
-          // The folder sidebar's header button always opens the picker.
           scopedProjectGroups:
-            moorageScope !== null
-              ? narrowSidebarScope(
-                  moorageScope,
-                  {
-                    ...WHOLE_SIDEBAR,
-                    projectGroups: visibleGroups.filter((group) =>
-                      scopeKeys.includes(group.projectKey),
-                    ),
-                  },
-                  visibleGroups,
-                ).projectGroups
-              : hasEnvironmentFilter && visibleGroups.length === 1
-                ? visibleGroups
-                : settings.boringSidebarEnabled
-                  ? []
-                  : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
+            hasEnvironmentFilter && visibleGroups.length === 1
+              ? visibleGroups
+              : settings.boringSidebarEnabled
+                ? []
+                : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
           viewed: activeThread ?? activeDraftThread,
         });
         if (scopedProjectRef) {
