@@ -189,6 +189,13 @@ export function groupsInScope(
     : groups.filter((group) => group.memberProjectRefs.some((ref) => inScope(scope, ref)));
 }
 
+/** The scope's folders as T3 Code's sidebar keys them, for drafts and settled paging. Null under All. */
+export function folderKeys(scope: ProjectScope | null): ReadonlySet<string> | null {
+  return scope === null
+    ? null
+    : new Set(scope.checkouts.map((checkout) => `${checkout.environmentId}:${checkout.id}`));
+}
+
 /** The folders a page picks from: every one of them under All, the Project's checkouts under it. */
 export function foldersInScope(
   scope: ProjectScope | null,

@@ -10,7 +10,7 @@ import {
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
 import { startFirstCheckout } from "../moorage/products/firstStart";
-import { groupsInScope, inScope, useProjectScope } from "../moorage/products/scope";
+import { folderKeys, groupsInScope, inScope, useProjectScope } from "../moorage/products/scope";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
@@ -1347,7 +1347,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const scopedProjectRefs = (
     scopedProjectGroups.length === 0 ? projectGroups : scopedProjectGroups
   ).flatMap((project) => project.memberProjectRefs);
-  const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  const scopedProjectKeys =
+    (revealWidensScope ? null : chosenScopeProjectKeys) ?? folderKeys(moorageScope);
   const searchEnvironmentLabels =
     environmentLabelById.size > 1
       ? Object.fromEntries(
