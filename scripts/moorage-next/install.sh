@@ -197,8 +197,11 @@ for path in files:
     existed = os.path.exists(path)
     if action == "remove" and not existed:
         continue
+    if os.path.islink(path) and not existed:
+        sys.stderr.write(f"install.sh: warning: {path} is a link to a missing file; leaving it unchanged.\n")
+        continue
     real_target = os.path.realpath(path)
-    mode = os.stat(real_target).st_mode if existed else None
+    mode = os.stat(real_target).st_mode if existed else 0o644
     original = ""
     if existed:
         with open(real_target, "r", encoding="utf-8", errors="surrogateescape", newline="") as handle:
@@ -429,6 +432,16 @@ restore() {
   exit 1
 }
 
+# Ready before `service install` restarts the server, which adds builds/bin to its PATH only if it exists
+# at startup. The old PATH drop-in from an earlier install goes too.
+if [[ -f "$runtime/build-shim/t3-build-shim" ]]; then
+  mkdir -p "$builds_bin"
+fi
+if [[ -e "$builds_dropin_path" || -L "$builds_dropin_path" ]]; then
+  rm -f "$builds_dropin_path"
+  rmdir "$builds_dropin_dir" 2>/dev/null || true
+fi
+
 # Only this server's own variables: a T3CODE_* or service variable from the shell would end up in it.
 env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-C.UTF-8}" \
   XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
@@ -441,10 +454,6 @@ env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-C.UTF-8}" \
 # server restarts, updates, and version pruning never interrupt running builds.
 install_builds() {
   local source_shim="$runtime/build-shim/t3-build-shim"
-  local builds_bin_created=""
-  if [[ ! -d "$builds_bin" ]]; then
-    builds_bin_created=1
-  fi
 
   mkdir -p "$builds_runtime/lib" "$builds_bin" "$(dirname "$builds_log")"
 
@@ -499,16 +508,10 @@ install_builds() {
   fi
   edit_shell_profiles upsert "$builds_bin" "${profile_files[@]}"
 
-  # Remove any legacy PATH drop-in left by an earlier install; the server now prepends builds/bin at startup.
-  local dropin_removed=""
-  if [[ -e "$builds_dropin_path" || -L "$builds_dropin_path" ]]; then
-    rm -f "$builds_dropin_path"
-    rmdir "$builds_dropin_dir" 2>/dev/null || true
-    dropin_removed=1
-  fi
-
-  local builds_unit_changed=""
-  if render_builds_unit | write_file_if_changed "$builds_unit_path" 0644; then
+  local builds_unit_changed="" builds_unit_text
+  # Rendered first: a failed render must not write an empty unit.
+  builds_unit_text="$(render_builds_unit)"
+  if printf '%s\n' "$builds_unit_text" | write_file_if_changed "$builds_unit_path" 0644; then
     builds_unit_changed=1
   fi
 
@@ -528,10 +531,6 @@ install_builds() {
     else
       echo "Moorage Next build service ($builds_unit) unit updated; left running while builds are active."
     fi
-  fi
-
-  if [[ -n "$builds_bin_created" || -n "$dropin_removed" ]]; then
-    systemctl --user restart "$unit"
   fi
 }
 

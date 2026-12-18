@@ -347,7 +347,9 @@ const command = Command.make(
       Flag.optional,
     ),
   },
-  (options) => runBuildService(options),
+  // runBuildService returns only to restart on a new executable; exit even if a stray handle is left,
+  // or the service would linger closed and systemd would never restart it.
+  (options) => runBuildService(options).pipe(Effect.andThen(Effect.sync(() => process.exit(0)))),
 ).pipe(
   Command.withDescription("Queue and coordinate heavy cargo and dotnet builds."),
   Command.withSubcommands([queueCommand]),

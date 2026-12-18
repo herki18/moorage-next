@@ -363,7 +363,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         expect(systemctlCalls).toContain("--user daemon-reload");
         expect(systemctlCalls).toContain("--user enable moorage-next-builds.service");
         expect(systemctlCalls).toContain("--user start moorage-next-builds.service");
-        expect(systemctlCalls).toContain("--user restart moorage-next.service");
+        expect(systemctlCalls).not.toContain("--user restart moorage-next.service");
 
         // 4. Real shell resolution checks:
         const loginShell = NodeChildProcess.spawnSync(
