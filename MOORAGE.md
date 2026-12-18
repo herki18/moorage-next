@@ -66,7 +66,8 @@ fork's file.
   - App ID, Linux desktop entry and window class: `DesktopEnvironment.ts`,
     `DesktopEarlyElectronStartup.ts`.
   - The command the app puts on `PATH` is `moorage-next` (never `t3`): `DesktopCliShim.ts`,
-    `DesktopCliCommand.ts`.
+    `DesktopCliCommand.ts`, and inside WSL in WSL-only mode `apps/desktop/src/wsl/wslCliCommand.ts`
+    (which also reads `~/.moorage-next`).
   - Packaging: app ID, schemes, program name, `.deb` package name and paths in
     `scripts/build-desktop-artifact.ts`, and
     `apps/desktop/resources/linux/io.github.herki18.MoorageNext.metainfo.xml`.
