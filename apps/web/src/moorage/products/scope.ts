@@ -20,6 +20,7 @@ import {
   useRightPanelStore,
   type RightPanelSurface,
 } from "~/rightPanelStore";
+import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { readProjects, useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";
 import type { ProjectEntry, WorkScope } from "./data";
 import { isCheckoutOf, isInRepository, repositoryKey } from "./repository";
@@ -173,6 +174,26 @@ export function inScope(
         (ref.environmentId === undefined || checkout.environmentId === ref.environmentId),
     )
   );
+}
+
+/**
+ * The sidebar's project groups under the Project, as T3 Code's machine filter leaves those of the
+ * chosen machines: its menu, New thread and the shortcut then pick from these alone.
+ */
+export function groupsInScope(
+  scope: ProjectScope | null,
+  groups: ReadonlyArray<SidebarProjectSnapshot>,
+): SidebarProjectSnapshot[] {
+  return scope === null
+    ? [...groups]
+    : groups.filter((group) => group.memberProjectRefs.some((ref) => inScope(scope, ref)));
+}
+
+/** The scope's folders as T3 Code's sidebar keys them, for drafts and settled paging. Null under All. */
+export function folderKeys(scope: ProjectScope | null): ReadonlySet<string> | null {
+  return scope === null
+    ? null
+    : new Set(scope.checkouts.map((checkout) => `${checkout.environmentId}:${checkout.id}`));
 }
 
 /** The folders a page picks from: every one of them under All, the Project's checkouts under it. */
