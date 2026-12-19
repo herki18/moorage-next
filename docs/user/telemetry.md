@@ -23,7 +23,7 @@ Ask your agent to report a T3 Code bug or missing capability to the T3 team. Cho
 
 - **Off** (default in Moorage Next) disables feedback tools and `t3 feedback`. Reports go to the T3 team, not to Moorage Next.
 - **When I ask** shows you a report when you ask for one. Nothing is sent until you approve it.
-- **Automatic** also lets agents report T3 Code problems on their own. These reports exclude conversation text. This mode enables `t3 feedback` CLI reporting (up to 10 reports per hour).
+- **Automatic** also lets agents report T3 Code problems on their own. These reports can include the problem kind, tool or command name, error code, provider, and model. They exclude report and conversation text. This mode enables `t3 feedback` CLI reporting (up to 10 reports per hour).
 
 Approval cards show exact payloads (expected/actual/workaround, turn outline with no text, and optional **Include the conversation** up to 16 KB). File paths, usernames, hostnames, git remotes, and secret-like strings are scrubbed before saving, and reports use one-off random IDs. Inspect local reports with `t3 feedback list [--json]`.
 
