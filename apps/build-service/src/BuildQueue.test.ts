@@ -2218,6 +2218,79 @@ describe("Protocol, paths, storage, and lock hardening", () => {
           ["o", "hello-out\n"],
           ["e", "hello-err\n"],
         ]);
+
+        // Framing error after build start terminates the runner and reports the build as failed.
+        let killCount = 0;
+        const badStdoutQueue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+        const badExitDeferred = yield* Deferred.make<ChildProcessSpawner.ExitStatus>();
+        const badSpawner = ChildProcessSpawner.make(() =>
+          Effect.sync(() =>
+            ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(5151),
+              exitCode: Deferred.await(badExitDeferred).pipe(
+                Effect.map((status) =>
+                  status._tag === "Exited" ? status.code : ChildProcessSpawner.ExitCode(1),
+                ),
+              ),
+              exitStatus: Deferred.await(badExitDeferred),
+              isRunning: Effect.sync(() => !Deferred.isDoneUnsafe(badExitDeferred)),
+              kill: () =>
+                Effect.sync(() => {
+                  killCount += 1;
+                  Queue.endUnsafe(badStdoutQueue);
+                }).pipe(
+                  Effect.andThen(
+                    Deferred.succeed(badExitDeferred, {
+                      _tag: "Exited",
+                      code: ChildProcessSpawner.ExitCode(0),
+                    }).pipe(Effect.asVoid),
+                  ),
+                ),
+              stdin: Sink.forEach((chunk: Uint8Array) =>
+                Effect.sync(() => {
+                  if (Buffer.from(chunk).toString("utf8").includes('"type":"start"')) {
+                    Queue.offerUnsafe(
+                      badStdoutQueue,
+                      encodeFrame(FRAME_KIND.CONTROL_REPLY, '{"type":"started","pid":5151}'),
+                    );
+                  }
+                }),
+              ),
+              stdout: Stream.fromQueue(badStdoutQueue),
+              stderr: Stream.empty,
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+              unref: Effect.succeed(Effect.void),
+            }),
+          ),
+        );
+
+        const badIsolation = yield* makeWindowsJobIsolation({
+          slice: "t3buildtest_framing_err.slice",
+          runnerPath: fakeRunner,
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, badSpawner));
+
+        const badOutput: Array<readonly ["o" | "e", string]> = [];
+        const badHandle = yield* badIsolation.spawn({
+          buildId: 2,
+          real: "C:\\cargo.exe",
+          cwd: dir,
+          args: ["build"],
+          env: {},
+          onOutput: (stream, data) => {
+            badOutput.push([stream, Buffer.from(data).toString("utf8")]);
+          },
+        });
+
+        // Push an invalid frame kind after startup.
+        Queue.offerUnsafe(badStdoutQueue, Buffer.from([0x7a, 0, 0, 0, 0]));
+        const badCode = yield* badHandle.waitExit;
+        expect(badCode).toBe(1);
+        expect(killCount).toBe(1);
+        expect(
+          badOutput.some(([s, t]) => s === "e" && t.includes("Job runner framing error")),
+        ).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

@@ -20,7 +20,9 @@ use windows_sys::Win32::Foundation::{
     SetHandleInformation, TRUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::{
-    EqualSid, GetTokenInformation, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    EqualSid, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, PSID,
+    SECURITY_ATTRIBUTES, TOKEN_INFORMATION_CLASS, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TOKEN_USER,
+    TokenIntegrityLevel, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OVERLAPPED,
@@ -429,24 +431,13 @@ enum PipeConnectError {
     Other,
 }
 
-fn query_process_token_user(process_handle: HANDLE) -> Option<Vec<usize>> {
-    let mut token: HANDLE = ptr::null_mut();
-    // SAFETY: Opens the process token for read-only user SID inspection.
-    let ok = unsafe { OpenProcessToken(process_handle, TOKEN_QUERY, &mut token) };
-    if ok == 0 || token.is_null() {
-        return None;
-    }
-    let token_guard = OwnedHandle(token);
+const SECURITY_MANDATORY_MEDIUM_RID: u32 = 0x2000;
+
+fn query_token_info(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> Option<Vec<usize>> {
     let mut needed: u32 = 0;
-    // SAFETY: Queries required buffer size for `TokenUser`.
+    // SAFETY: Queries required buffer size for `class`.
     unsafe {
-        GetTokenInformation(
-            token_guard.raw(),
-            TokenUser,
-            ptr::null_mut(),
-            0,
-            &mut needed,
-        );
+        GetTokenInformation(token, class, ptr::null_mut(), 0, &mut needed);
     }
     if needed == 0 {
         return None;
@@ -454,11 +445,11 @@ fn query_process_token_user(process_handle: HANDLE) -> Option<Vec<usize>> {
     let word_count = (needed as usize).div_ceil(mem::size_of::<usize>());
     let mut buf = vec![0usize; word_count];
     let mut written: u32 = 0;
-    // SAFETY: `buf` is pointer-aligned for `TOKEN_USER` and sized to at least `needed` bytes.
+    // SAFETY: `buf` is pointer-aligned and sized to at least `needed` bytes.
     let ok = unsafe {
         GetTokenInformation(
-            token_guard.raw(),
-            TokenUser,
+            token,
+            class,
             buf.as_mut_ptr().cast(),
             (word_count * mem::size_of::<usize>()) as u32,
             &mut written,
@@ -475,12 +466,56 @@ fn token_user_sid(buf: &[usize]) -> PSID {
     unsafe { (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid }
 }
 
+fn token_integrity_rid(buf: &[usize]) -> Option<u32> {
+    // SAFETY: `buf` was populated by `GetTokenInformation(..., TokenIntegrityLevel, ...)` and is pointer-aligned.
+    let sid = unsafe { (*buf.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid };
+    if sid.is_null() {
+        return None;
+    }
+    // SAFETY: `sid` is a valid mandatory label SID from `GetTokenInformation`.
+    let count_ptr = unsafe { GetSidSubAuthorityCount(sid) };
+    if count_ptr.is_null() {
+        return None;
+    }
+    // SAFETY: `count_ptr` is non-null and points to the sub-authority count byte.
+    let count = unsafe { *count_ptr };
+    if count == 0 {
+        return None;
+    }
+    // SAFETY: `(count - 1)` is a valid sub-authority index for `sid`.
+    let rid_ptr = unsafe { GetSidSubAuthority(sid, (count - 1) as u32) };
+    if rid_ptr.is_null() {
+        return None;
+    }
+    // SAFETY: `rid_ptr` is non-null and points to the integrity level RID.
+    Some(unsafe { *rid_ptr })
+}
+
+fn query_process_identity(process_handle: HANDLE) -> Option<(Vec<usize>, u32)> {
+    let mut token: HANDLE = ptr::null_mut();
+    // SAFETY: Opens the process token for read-only user SID and integrity level inspection.
+    let ok = unsafe { OpenProcessToken(process_handle, TOKEN_QUERY, &mut token) };
+    if ok == 0 || token.is_null() {
+        return None;
+    }
+    let token_guard = OwnedHandle(token);
+    let user_buf = query_token_info(token_guard.raw(), TokenUser)?;
+    let label_buf = query_token_info(token_guard.raw(), TokenIntegrityLevel)?;
+    let integrity_rid = token_integrity_rid(&label_buf)?;
+    Some((user_buf, integrity_rid))
+}
+
+fn integrity_level_trusted(self_level: u32, server_level: u32) -> bool {
+    server_level >= self_level.max(SECURITY_MANDATORY_MEDIUM_RID)
+}
+
 fn verify_process_is_current_user(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
     // SAFETY: `GetCurrentProcess()` returns a pseudo-handle that must not be closed.
-    let Some(self_user) = query_process_token_user(unsafe { GetCurrentProcess() }) else {
+    let Some((self_user, self_integrity)) = query_process_identity(unsafe { GetCurrentProcess() })
+    else {
         return false;
     };
     // SAFETY: Opens target process for read-only token query.
@@ -489,9 +524,12 @@ fn verify_process_is_current_user(pid: u32) -> bool {
         return false;
     }
     let proc_guard = OwnedHandle(proc_handle);
-    let Some(server_user) = query_process_token_user(proc_guard.raw()) else {
+    let Some((server_user, server_integrity)) = query_process_identity(proc_guard.raw()) else {
         return false;
     };
+    if !integrity_level_trusted(self_integrity, server_integrity) {
+        return false;
+    }
     // SAFETY: Both SID pointers remain valid while `self_user` and `server_user` live.
     unsafe { EqualSid(token_user_sid(&self_user), token_user_sid(&server_user)) != 0 }
 }
@@ -2156,6 +2194,28 @@ mod tests {
         // PID 0 (System Idle) and PID 4 (System) must never be accepted as the current user.
         assert!(!verify_process_is_current_user(0));
         assert!(!verify_process_is_current_user(4));
+    }
+
+    #[test]
+    fn requires_server_integrity_at_least_self_and_medium() {
+        const UNTRUSTED: u32 = 0x0000;
+        const LOW: u32 = 0x1000;
+        const MEDIUM: u32 = SECURITY_MANDATORY_MEDIUM_RID;
+        const HIGH: u32 = 0x3000;
+
+        // Low/untrusted servers are always rejected, even when the caller is Low.
+        assert!(!integrity_level_trusted(MEDIUM, UNTRUSTED));
+        assert!(!integrity_level_trusted(MEDIUM, LOW));
+        assert!(!integrity_level_trusted(LOW, LOW));
+
+        // Same-or-higher integrity at or above Medium is accepted.
+        assert!(integrity_level_trusted(LOW, MEDIUM));
+        assert!(integrity_level_trusted(MEDIUM, MEDIUM));
+        assert!(integrity_level_trusted(MEDIUM, HIGH));
+        assert!(integrity_level_trusted(HIGH, HIGH));
+
+        // Elevated shim must not trust a lower-integrity Medium server.
+        assert!(!integrity_level_trusted(HIGH, MEDIUM));
     }
 
     #[test]

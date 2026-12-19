@@ -181,11 +181,12 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
       );
 
     const startedDeferred = yield* Deferred.make<StartedEvent>();
-    const exitedDeferred = yield* Deferred.make<ExitedEvent>();
+    const exitedDeferred = yield* Deferred.make<Option.Option<ExitedEvent>>();
     const stdinQueue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
 
     let observedPeakBytes: number | undefined;
     let stdinClosed = false;
+    let framingError: string | undefined;
     let pendingSample: Deferred.Deferred<BuildScopeMemory | undefined> | undefined;
 
     const closeStdin = () => {
@@ -251,10 +252,12 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
           }
           Deferred.doneUnsafe(
             exitedDeferred,
-            Exit.succeed({
-              exitCode: msg.exitCode,
-              peakBytes,
-            }),
+            Exit.succeed(
+              Option.some({
+                exitCode: msg.exitCode,
+                peakBytes,
+              }),
+            ),
           );
           resolvePendingSample(
             observedPeakBytes !== undefined
@@ -305,17 +308,26 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
     });
 
     const stdoutFiber = yield* Stream.runForEach(child.stdout, (chunk) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         for (const event of frameReader.push(chunk)) {
           if (event._tag === "error") {
-            Deferred.doneUnsafe(
-              startedDeferred,
-              Exit.succeed({
-                ok: false,
-                message: `Job runner framing error: ${event.error.message}`,
-              }),
+            const message = `Job runner framing error: ${event.error.message}`;
+            framingError = message;
+            yield* Effect.logError(message, { buildId: input.buildId, real: input.real });
+            const alreadyStarted = Deferred.isDoneUnsafe(startedDeferred);
+            Deferred.doneUnsafe(startedDeferred, Exit.succeed({ ok: false, message }));
+            resolvePendingSample(
+              observedPeakBytes !== undefined
+                ? { currentBytes: undefined, peakBytes: observedPeakBytes }
+                : undefined,
             );
-            return;
+            if (alreadyStarted) {
+              input.onOutput("e", Buffer.from(`[builds] ${message}; stopping build.\n`, "utf8"));
+            }
+            writeControlLine('{"type":"terminate"}');
+            closeStdin();
+            yield* child.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
+            return yield* Effect.fail("framing-error" as const);
           }
           if (event.frame.kind === FRAME_KIND.STDOUT) {
             input.onOutput("o", event.frame.payload);
@@ -342,6 +354,7 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
               message: "Job runner closed stdout before starting build.",
             }),
           );
+          Deferred.doneUnsafe(exitedDeferred, Exit.succeed(Option.none()));
           resolvePendingSample(
             observedPeakBytes !== undefined
               ? { currentBytes: undefined, peakBytes: observedPeakBytes }
@@ -472,14 +485,17 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
       yield* Effect.all([Fiber.await(stdoutFiber), Fiber.await(stderrFiber)], {
         concurrency: "unbounded",
       }).pipe(Effect.timeoutOption(Duration.millis(DETACHED_PIPE_DRAIN_FALLBACK_MS)));
-      const exitedInfo = yield* Deferred.await(exitedDeferred).pipe(
-        Effect.timeoutOption(EXITED_MESSAGE_GRACE_TIMEOUT),
+      const exitedInfo = Option.flatten(
+        yield* Deferred.await(exitedDeferred).pipe(
+          Effect.timeoutOption(EXITED_MESSAGE_GRACE_TIMEOUT),
+        ),
       );
-      const exitCode = Option.isSome(exitedInfo)
+      const rawExitCode = Option.isSome(exitedInfo)
         ? exitedInfo.value.exitCode
         : status._tag === "Exited"
           ? status.code
           : 1;
+      const exitCode = framingError !== undefined && rawExitCode === 0 ? 1 : rawExitCode;
       if (Option.isSome(exitedInfo) && exitedInfo.value.peakBytes !== undefined) {
         recordPeak({ currentBytes: undefined, peakBytes: exitedInfo.value.peakBytes });
       }
