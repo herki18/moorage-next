@@ -17,6 +17,7 @@ param(
   [string] $ReleaseDir = "",
   [string] $ReleaseVersion = "",
   [switch] $SkipStartBuildsTask,
+  [switch] $DisableBuildsTask,
   [switch] $SkipBroadcast
 )
 
@@ -44,6 +45,32 @@ $conhost = Join-Path $system32 "conhost.exe"
 function Fail([string] $message) {
   Write-Host "Moorage Next: $message" -ForegroundColor Red
   exit 1
+}
+
+# Under Windows PowerShell 5.1 with $ErrorActionPreference = "Stop", any stderr line from a native
+# executable throws even with 2>$null; capture output under Continue and inspect $LASTEXITCODE.
+function Invoke-NativeQuiet([string] $exe, [string[]] $arguments) {
+  $prevPref = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    $output = @(& $exe @arguments 2>&1 | ForEach-Object { $_.ToString() })
+    $code = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $prevPref
+  }
+  return [PSCustomObject]@{
+    ExitCode = $code
+    Output   = $output
+  }
+}
+
+function Write-BuildsInstalledNote {
+  $escapedBuildsBin = $buildsBin.Replace("'", "''")
+  Write-Host "Build service ($BuildsTaskName) is enabled with shims in $buildsBin." -ForegroundColor Green
+  Write-Host "On Windows, agents' cargo and dotnet builds and your own terminal cargo commands go through the queue."
+  Write-Host "Your own terminal dotnet commands do not, because the machine PATH (C:\Program Files\dotnet\) comes before the user PATH."
+  Write-Host "To queue your own terminal dotnet commands too, run this once in an Administrator PowerShell (then open a new terminal):"
+  Write-Host "  `$k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', `$true); `$p = `$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames'); `$k.SetValue('Path', '$escapedBuildsBin;' + `$p, 'ExpandString'); `$k.Dispose()"
 }
 
 # Only the server's own programs: projects, worktrees, and runtime\builds run programs too.
@@ -257,10 +284,11 @@ function Render-BuildsTaskXml([string] $buildsT3Path, [string] $logPath) {
   $userId = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
   $workDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $t3Home }
   $taskArgs = (@($buildsT3Path, "build-service", "--log-file", $logPath) | ForEach-Object { Quote-WinArg $_ }) -join " "
+  $enabledLines = if ($DisableBuildsTask) { @('    <Enabled>false</Enabled>') } else { @() }
   # conhost --headless hides the console window and reports exit 0 regardless of the child exit code,
   # so a 1-minute repeating TimeTrigger with IgnoreNew brings the service back after both crashes
   # and idle self-restarts on executable replacement (same pattern as the server boot task).
-  return @(
+  return (@(
     '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">'
     '  <RegistrationInfo>'
     '    <Description>Moorage Next build service</Description>'
@@ -287,6 +315,7 @@ function Render-BuildsTaskXml([string] $buildsT3Path, [string] $logPath) {
     '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>'
     '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>'
     '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>'
+  ) + $enabledLines + @(
     '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>'
     '    <RestartOnFailure>'
     '      <Interval>PT1M</Interval>'
@@ -303,7 +332,7 @@ function Render-BuildsTaskXml([string] $buildsT3Path, [string] $logPath) {
     '  </Actions>'
     '</Task>'
     ''
-  ) -join "`r`n"
+  )) -join "`r`n"
 }
 
 function Install-Builds([string] $runtimeDir, [string] $ver) {
@@ -344,24 +373,27 @@ function Install-Builds([string] $runtimeDir, [string] $ver) {
     $xmlContent = Render-BuildsTaskXml $buildsT3 $buildsLog
     $taskXmlChanged = Write-TextIfChanged $buildsTaskXml $xmlContent ([System.Text.UnicodeEncoding]::new($false, $true))
 
-    $createOut = & $schtasks /Create /XML $buildsTaskXml /TN $BuildsTaskName /F 2>&1
-    if ($LASTEXITCODE -ne 0) {
-      throw "schtasks /Create failed ($LASTEXITCODE): $($createOut -join ' ')"
+    $createRes = Invoke-NativeQuiet $schtasks @("/Create", "/XML", $buildsTaskXml, "/TN", $BuildsTaskName, "/F")
+    if ($createRes.ExitCode -ne 0) {
+      throw "schtasks /Create failed ($($createRes.ExitCode)): $($createRes.Output -join ' ')"
     }
 
-    if (-not $SkipStartBuildsTask) {
+    if (-not $SkipStartBuildsTask -and -not $DisableBuildsTask) {
       $task = Get-ScheduledTask -TaskName $BuildsTaskName -ErrorAction SilentlyContinue
       if ($null -eq $task -or $task.State -ne "Running") {
-        $runOut = & $schtasks /Run /TN $BuildsTaskName 2>&1
-        if ($LASTEXITCODE -ne 0) {
-          throw "schtasks /Run failed ($LASTEXITCODE): $($runOut -join ' ')"
+        $runRes = Invoke-NativeQuiet $schtasks @("/Run", "/TN", $BuildsTaskName)
+        if ($runRes.ExitCode -ne 0) {
+          throw "schtasks /Run failed ($($runRes.ExitCode)): $($runRes.Output -join ' ')"
         }
       } elseif ($taskXmlChanged) {
-        $statusLines = @(& $buildsT3 build-service queue status 2>$null)
-        if (($statusLines -contains "running: 0") -and ($statusLines -contains "waiting: 0")) {
-          & $schtasks /End /TN $BuildsTaskName 2>$null | Out-Null
+        $statusRes = Invoke-NativeQuiet $buildsT3 @("build-service", "queue", "status")
+        if ($statusRes.ExitCode -eq 0 -and ($statusRes.Output -contains "running: 0") -and ($statusRes.Output -contains "waiting: 0")) {
+          [void](Invoke-NativeQuiet $schtasks @("/End", "/TN", $BuildsTaskName))
           Wait-BuildsStopped
-          & $schtasks /Run /TN $BuildsTaskName 2>&1 | Out-Null
+          $restartRes = Invoke-NativeQuiet $schtasks @("/Run", "/TN", $BuildsTaskName)
+          if ($restartRes.ExitCode -ne 0) {
+            throw "schtasks /Run failed ($($restartRes.ExitCode)): $($restartRes.Output -join ' ')"
+          }
         } else {
           Write-Host "Moorage Next build service ($BuildsTaskName) task updated; left running while builds are active."
         }
@@ -420,7 +452,7 @@ if ($BuildsOnly) {
   }
   try {
     Install-Builds -runtimeDir $ReleaseDir -ver $ver
-    Write-Host "Build service ($BuildsTaskName) is enabled with shims in $buildsBin." -ForegroundColor Green
+    Write-BuildsInstalledNote
   } catch {
     Write-Warning "Moorage Next: build service setup failed ($($_.Exception.Message)); Moorage Next server was left running. Re-run install-windows.ps1 to retry."
   }
@@ -533,7 +565,7 @@ Write-Host "Moorage Next $version runs on this PC, starts when you sign in, and 
 if ($hasBuildShim) {
   try {
     Install-Builds -runtimeDir $runtime -ver $version
-    Write-Host "Build service ($BuildsTaskName) is enabled with shims in $buildsBin." -ForegroundColor Green
+    Write-BuildsInstalledNote
   } catch {
     Write-Warning "Moorage Next: build service setup failed ($($_.Exception.Message)); Moorage Next server was left running. Re-run install-windows.ps1 to retry."
   }

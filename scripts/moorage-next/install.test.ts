@@ -707,12 +707,14 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
           "-ReleaseVersion",
           "0.1.17-nightly.20261218.10",
           "-SkipStartBuildsTask",
+          "-DisableBuildsTask",
           "-SkipBroadcast",
         ];
 
         // Run twice to verify idempotency (one task, one PATH entry, copies not symlinks).
         const first = runPowerShell(baseArgs);
         expect(first.code, first.output).toBe(0);
+        expect(first.output).toContain("machine PATH");
         const second = runPowerShell(baseArgs);
         expect(second.code, second.output).toBe(0);
 
@@ -739,15 +741,18 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
         expect(kind).toBe("ExpandString");
         expect(rawPath).toBe(`${buildsBin};%USERPROFILE%\\.cargo\\bin;C:\\Program Files\\dotnet`);
 
-        // Exactly one scheduled task is registered with conhost --headless and logon/repeating triggers.
+        // Exactly one scheduled task is registered disabled (so tests never fire) with conhost --headless and logon/repeating triggers.
         const taskCheck = runPowerShell([
           "-Command",
-          `$t = @(Get-ScheduledTask -TaskName '${taskName}'); Write-Output $t.Count; Export-ScheduledTask -TaskName '${taskName}'`,
+          `$t = @(Get-ScheduledTask -TaskName '${taskName}'); Write-Output "$($t.Count)|$($t[0].State)"; Export-ScheduledTask -TaskName '${taskName}'`,
         ]);
         expect(taskCheck.code, taskCheck.output).toBe(0);
-        expect(taskCheck.output.startsWith("1\r\n") || taskCheck.output.startsWith("1\n")).toBe(
-          true,
-        );
+        expect(
+          taskCheck.output.startsWith("1|Disabled\r\n") ||
+            taskCheck.output.startsWith("1|Disabled\n"),
+          taskCheck.output,
+        ).toBe(true);
+        expect(taskCheck.output).toContain("<Enabled>false</Enabled>");
         expect(taskCheck.output).toContain("conhost.exe");
         expect(taskCheck.output).toContain("--headless");
         expect(taskCheck.output).toContain("build-service");
@@ -772,6 +777,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
           "-ReleaseVersion",
           "0.1.17-nightly.20261218.20",
           "-SkipStartBuildsTask",
+          "-DisableBuildsTask",
           "-SkipBroadcast",
         ]);
         expect(upgraded.code, upgraded.output).toBe(0);
@@ -799,10 +805,33 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
           "-ReleaseVersion",
           "0.1.17-nightly.20261218.20",
           "-SkipStartBuildsTask",
+          "-DisableBuildsTask",
           "-SkipBroadcast",
         ]);
         expect(failedBuilds.code, failedBuilds.output).toBe(0);
         expect(failedBuilds.output).toContain("build service setup failed");
+
+        // Native command stderr (invalid task name -> schtasks /Create writes to stderr) is captured cleanly under PowerShell 5.1.
+        const badTask = runPowerShell([
+          "-File",
+          psInstaller,
+          "-BuildsOnly",
+          "-RootDir",
+          installRoot,
+          "-BuildsTaskName",
+          "Invalid:Task*Name?",
+          "-PathRegistryKey",
+          regKey,
+          "-ReleaseDir",
+          rel2,
+          "-ReleaseVersion",
+          "0.1.17-nightly.20261218.20",
+          "-SkipStartBuildsTask",
+          "-DisableBuildsTask",
+          "-SkipBroadcast",
+        ]);
+        expect(badTask.code, badTask.output).toBe(0);
+        expect(badTask.output).toContain("schtasks /Create failed");
 
         // -UninstallBuilds removes the task, PATH entry, and runtime\builds directory.
         const removed = runPowerShell([

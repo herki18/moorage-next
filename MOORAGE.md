@@ -383,7 +383,18 @@ The server itself prepends `<data>/runtime/builds/bin` to its `PATH` at startup 
 exists, so provider processes inherit the shims. Re-running either installer repairs units/tasks,
 shims, and `PATH` without duplicating them; binary updates refresh `<data>/runtime/builds`
 (atomically on Linux, rename-then-copy on Windows) and the running build service restarts itself
-once idle to pick up the new version.
+once idle to pick up the new version. On Windows, agents' `cargo` and `dotnet` builds and your own
+terminal `cargo` commands go through the queue, while your own terminal `dotnet` commands do not
+because the machine `PATH` (`C:\Program Files\dotnet\`) comes before the user `PATH` — unless you
+prepend `<data>\runtime\builds\bin` to the machine `PATH` in an Administrator PowerShell:
+
+```powershell
+$k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true); $p = $k.GetValue('Path', '', 'DoNotExpandEnvironmentNames'); $k.SetValue('Path', "$env:LOCALAPPDATA\MoorageNext\home\runtime\builds\bin;$p", 'ExpandString'); $k.Dispose()
+```
+
+Ending a build's Job Object (on Windows, as with a systemd scope on Linux) also ends anything that
+build launched (for example, `cargo doc --open`'s browser or an `sccache` server started inside
+that build).
 `service.env` sets `DO_NOT_TRACK=1`, so the fork sends no usage data to T3's servers. On Windows the
 server runs while the person is signed in, so lock the PC instead of signing out.
 
