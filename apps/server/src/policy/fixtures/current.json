@@ -8,6 +8,7 @@
     "autoResumeLimitedThreads": { "value": false, "locked": true },
     "autoUpdateProviders": { "value": false, "locked": true },
     "automaticGitFetchInterval": { "value": 30000, "locked": true },
+    "automaticServerUpdates": { "value": true, "locked": true },
     "backgroundActivity": {
       "value": { "schemaVersion": 1, "profile": "balanced", "overrides": {} },
       "locked": true

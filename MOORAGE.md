@@ -81,7 +81,8 @@ fork's file.
   source (`vp run dev`, `node src/bin.ts`) still has T3 Code's names.
 - Automatic updates: `apps/server/src/moorage/AutomaticUpdates.ts`, its switch in
   `apps/web/src/moorage/updates/`, and the `automaticServerUpdates` setting in
-  `packages/contracts/src/settings.ts`. The launcher (`serviceLauncher.ts`) also saves and puts back
+  `packages/contracts/src/settings.ts` (also listed in the managed-policy baseline,
+  `apps/server/src/policy/fixtures/current.json`). The launcher (`serviceLauncher.ts`) also saves and puts back
   our own databases with T3 Code's (`apps/server/src/moorage/companionDatabases.ts`).
   GitHub does not list releases in version order (on 15 December 2026 it listed `.9` above `.24`),
   so `newestCliReleaseVersion` in `packages/shared/src/cliRelease.ts` takes the highest version
@@ -259,6 +260,10 @@ fork's file.
 - `knip.jsonc`: the script that fills the dev version.
 - `apps/server/scripts/dev-replay-agent.ts`: our example conversations, turns that stay at work or
   fail, and real calls of T3 Code's own tools.
+- Agent feedback is off by default, since its reports go to the T3 team, who can't act on
+  Moorage Next's own code: the default in `packages/contracts/src/settings.ts`, the order in
+  `apps/server/src/mcp/McpHttpServer.test.ts` and `SettingInheritance.test.ts`, and
+  `docs/user/telemetry.md`. On a conflict keep our default.
 - `README.md`, `MOORAGE.md`, `FEATURES.md`, the second copyright line in `LICENSE`, `.local/` in `.gitignore`, and
   `scripts/moorage-next/`.
 
