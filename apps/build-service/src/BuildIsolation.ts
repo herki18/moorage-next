@@ -38,6 +38,17 @@ const SYSTEMCTL_STOP_TIMEOUT = Duration.seconds(30);
 const SCOPE_WAIT_ATTEMPTS = 20;
 const SCOPE_WAIT_INTERVAL = Duration.millis(50);
 
+export class BuildIsolationUnavailableError extends Schema.TaggedError<BuildIsolationUnavailableError>()(
+  "BuildIsolationUnavailableError",
+  {
+    reason: Schema.String,
+  },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
 export class BuildIsolationSpawnError extends Schema.TaggedError<BuildIsolationSpawnError>()(
   "BuildIsolationSpawnError",
   {
@@ -202,15 +213,7 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
 
   // oxlint-disable-next-line t3code/no-global-process-runtime -- platform selection for build isolation layer
   if (process.platform === "win32" && mode !== "process-group") {
-    const windowsIsolation = yield* makeWindowsJobIsolation(config);
-    if (windowsIsolation !== undefined) {
-      return windowsIsolation;
-    }
-    if (mode === "windows-job") {
-      return yield* Effect.die(
-        new Error("Windows Job Object isolation requested, but t3-build-shim.exe was not found."),
-      );
-    }
+    return yield* makeWindowsJobIsolation(config);
   }
 
   const hostPath = nonEmptyOption(yield* Config.option(Config.String("PATH")));

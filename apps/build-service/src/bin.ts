@@ -50,8 +50,36 @@ interface BuildServiceCliOptions {
   readonly maxLogBytes: Option.Option<number>;
 }
 
+const DEFAULT_MAX_SERVICE_LOG_BYTES = 4 * 1024 * 1024;
+
+export const rotateLogFileIfOversized = (
+  logFilePath: string,
+  maxBytes: number = DEFAULT_MAX_SERVICE_LOG_BYTES,
+): void => {
+  try {
+    const stat = NodeFS.statSync(logFilePath);
+    if (stat.isFile() && stat.size > maxBytes) {
+      const backupPath = `${logFilePath}.1`;
+      try {
+        NodeFS.rmSync(backupPath, { force: true });
+      } catch {
+        // Ignore if previous backup could not be removed before rotating.
+      }
+      try {
+        NodeFS.renameSync(logFilePath, backupPath);
+      } catch {
+        // Fall back to truncating in place if the log file cannot be renamed.
+        NodeFS.truncateSync(logFilePath, 0);
+      }
+    }
+  } catch {
+    // Log file does not exist yet or cannot be stat'd.
+  }
+};
+
 const redirectOutputToLogFile = (logFilePath: string): void => {
   NodeFS.mkdirSync(NodePath.dirname(logFilePath), { recursive: true, mode: 0o700 });
+  rotateLogFileIfOversized(logFilePath);
   const fd = NodeFS.openSync(logFilePath, "a", 0o600);
   const writeToLog = (
     chunk: string | Uint8Array,

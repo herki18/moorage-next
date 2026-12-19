@@ -1,7 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Windows Job Object runner communicates over a per-build named pipe via node:net and node:crypto.
-import * as NodeCrypto from "node:crypto";
-import * as NodeNet from "node:net";
-
+import type * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -11,6 +8,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -18,8 +16,15 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
+  FRAME_KIND,
+  MAX_RESPONSE_FRAME_BYTES,
+  makeMultiFrameReader,
+} from "@t3tools/build-service-client/protocol";
+
+import {
   BuildIsolation,
   BuildIsolationSpawnError,
+  BuildIsolationUnavailableError,
   type BuildIsolationConfig,
   type BuildScopeMemory,
   type BuildSpawnInput,
@@ -32,6 +37,12 @@ const MEMORY_SAMPLE_TIMEOUT = Duration.seconds(2);
 const TERMINATE_SAMPLE_TIMEOUT = Duration.millis(500);
 const TERMINATE_EXIT_WAIT_TIMEOUT = Duration.seconds(5);
 const EXITED_MESSAGE_GRACE_TIMEOUT = Duration.millis(500);
+
+const RUNNER_FRAME_KINDS = new Set<number>([
+  FRAME_KIND.STDOUT,
+  FRAME_KIND.STDERR,
+  FRAME_KIND.CONTROL_REPLY,
+]);
 
 const RunnerMessageSchema = Schema.Union([
   Schema.Struct({
@@ -80,19 +91,18 @@ const nonEmptyOption = (value: Option.Option<string>): string | undefined =>
 const safeMemoryBytes = (raw: number | undefined): number | undefined =>
   raw !== undefined && Number.isFinite(raw) && raw >= 0 ? Math.round(raw) : undefined;
 
-let jobPipeSequence = 0;
-
-const nextJobControlPipeName = (buildId: number): string => {
-  jobPipeSequence += 1;
-  const nonce = NodeCrypto.randomBytes(6).toString("hex");
-  return `\\\\.\\pipe\\moorage-job-${process.pid}-${buildId}-${jobPipeSequence}-${nonce}`;
-};
-
 const resolveWindowsRunnerPath = Effect.fn("BuildIsolation.resolveWindowsRunnerPath")(function* (
   fs: FileSystem.FileSystem,
   path: Path.Path,
   explicitRunnerPath: string | undefined,
 ) {
+  if (explicitRunnerPath !== undefined) {
+    const trimmed = explicitRunnerPath.trim();
+    if (trimmed.length === 0) return undefined;
+    const stat = yield* fs.stat(trimmed).pipe(Effect.option);
+    return Option.isSome(stat) && stat.value.type === "File" ? trimmed : undefined;
+  }
+
   const envRunner = nonEmptyOption(
     yield* Config.option(Config.String("MOORAGE_BUILD_RUNNER")).pipe(
       Effect.orElseSucceed(() => Option.none<string>()),
@@ -101,9 +111,6 @@ const resolveWindowsRunnerPath = Effect.fn("BuildIsolation.resolveWindowsRunnerP
   const execDir = path.dirname(process.execPath);
   const candidates: Array<string> = [];
 
-  if (explicitRunnerPath && explicitRunnerPath.trim().length > 0) {
-    candidates.push(explicitRunnerPath.trim());
-  }
   if (envRunner !== undefined) {
     candidates.push(envRunner);
   }
@@ -148,18 +155,16 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
 
   const runnerPath = yield* resolveWindowsRunnerPath(fs, path, config.runnerPath);
   if (runnerPath === undefined) {
-    yield* Effect.logWarning(
-      "Windows build-shim runner (t3-build-shim.exe) was not found; falling back to direct child spawn.",
-      { slice: config.slice },
-    );
-    return undefined;
+    const reason =
+      "Windows build-shim runner (t3-build-shim.exe) was not found; refusing to start without Job Object isolation.";
+    yield* Effect.logError(reason, { slice: config.slice });
+    return yield* new BuildIsolationUnavailableError({ reason });
   }
 
   const spawnBuild = Effect.fn("BuildIsolation.spawnWindowsJob")(function* (
     input: BuildSpawnInput,
   ): Effect.fn.Return<IsolatedBuildHandle, BuildIsolationSpawnError> {
     const buildScope = yield* Scope.fork(layerScope);
-    const controlPipe = nextJobControlPipeName(input.buildId);
 
     const toSpawnError = (cause: unknown) =>
       new BuildIsolationSpawnError({
@@ -175,14 +180,24 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
         Effect.andThen(Effect.fail(toSpawnError(cause))),
       );
 
-    const connectedDeferred = yield* Deferred.make<NodeNet.Socket>();
     const startedDeferred = yield* Deferred.make<StartedEvent>();
     const exitedDeferred = yield* Deferred.make<ExitedEvent>();
+    const stdinQueue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
 
     let observedPeakBytes: number | undefined;
-    let controlSocket: NodeNet.Socket | undefined;
-    let controlClosed = false;
+    let stdinClosed = false;
     let pendingSample: Deferred.Deferred<BuildScopeMemory | undefined> | undefined;
+
+    const closeStdin = () => {
+      if (stdinClosed) return;
+      stdinClosed = true;
+      Queue.endUnsafe(stdinQueue);
+    };
+
+    const writeControlLine = (line: string): boolean => {
+      if (stdinClosed) return false;
+      return Queue.offerUnsafe(stdinQueue, Buffer.from(`${line}\n`, "utf8"));
+    };
 
     const recordPeak = (reading: BuildScopeMemory) => {
       if (reading.currentBytes !== undefined) {
@@ -251,91 +266,20 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
       }
     };
 
-    const controlServer = yield* Effect.acquireRelease(
-      Effect.callback<NodeNet.Server, BuildIsolationSpawnError>((resume) => {
-        const srv = NodeNet.createServer((socket) => {
-          if (controlSocket !== undefined) {
-            socket.destroy();
-            return;
-          }
-          controlSocket = socket;
-          srv.close();
-          socket.on("error", () => {});
-
-          let buffer = "";
-          socket.on("data", (chunk: Buffer) => {
-            buffer += chunk.toString("utf8");
-            let idx = buffer.indexOf("\n");
-            while (idx >= 0) {
-              const line = buffer.slice(0, idx).trim();
-              buffer = buffer.slice(idx + 1);
-              if (line.length > 0) {
-                const decoded = decodeRunnerMessage(line);
-                if (Option.isSome(decoded)) {
-                  handleControlMessage(decoded.value);
-                }
-              }
-              idx = buffer.indexOf("\n");
-            }
-          });
-
-          socket.once("close", () => {
-            controlClosed = true;
-            Deferred.doneUnsafe(
-              startedDeferred,
-              Exit.succeed({
-                ok: false,
-                message: "Job runner closed control pipe before starting build.",
-              }),
-            );
-            resolvePendingSample(
-              observedPeakBytes !== undefined
-                ? { currentBytes: undefined, peakBytes: observedPeakBytes }
-                : undefined,
-            );
-          });
-
-          Deferred.doneUnsafe(connectedDeferred, Exit.succeed(socket));
-        });
-
-        srv.once("error", (cause) => {
-          resume(Effect.fail(toSpawnError(cause)));
-        });
-        srv.listen(controlPipe, () => {
-          resume(Effect.succeed(srv));
-        });
+    yield* Scope.addFinalizer(
+      buildScope,
+      Effect.sync(() => {
+        closeStdin();
       }),
-      (srv) =>
-        Effect.sync(() => {
-          controlClosed = true;
-          try {
-            controlSocket?.destroy();
-          } catch {
-            // Ignore cleanup errors.
-          }
-          try {
-            srv.close();
-          } catch {
-            // Ignore cleanup errors.
-          }
-        }),
-    ).pipe(
-      Scope.provide(buildScope),
-      Effect.tapError(() => Scope.close(buildScope, Exit.void).pipe(Effect.ignore)),
     );
-    void controlServer;
 
-    const command = ChildProcess.make(
-      runnerPath,
-      ["--moorage-job-runner", "--control-pipe", controlPipe],
-      {
-        cwd: input.cwd,
-        extendEnv: true,
-        stdin: "pipe",
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
+    const command = ChildProcess.make(runnerPath, ["--moorage-job-runner"], {
+      cwd: input.cwd,
+      extendEnv: true,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
 
     const child = yield* spawner.spawn(command).pipe(
       Scope.provide(buildScope),
@@ -344,25 +288,75 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
       Effect.tapError(() => Scope.close(buildScope, Exit.void).pipe(Effect.ignore)),
     );
 
+    yield* Stream.fromQueue(stdinQueue).pipe(
+      Stream.run(child.stdin),
+      Effect.ensuring(
+        Effect.sync(() => {
+          closeStdin();
+        }),
+      ),
+      Effect.ignore,
+      Effect.forkIn(buildScope),
+    );
+
+    const frameReader = makeMultiFrameReader({
+      allowedKinds: RUNNER_FRAME_KINDS,
+      maxBytes: MAX_RESPONSE_FRAME_BYTES,
+    });
+
     const stdoutFiber = yield* Stream.runForEach(child.stdout, (chunk) =>
       Effect.sync(() => {
-        input.onOutput("o", chunk);
+        for (const event of frameReader.push(chunk)) {
+          if (event._tag === "error") {
+            Deferred.doneUnsafe(
+              startedDeferred,
+              Exit.succeed({
+                ok: false,
+                message: `Job runner framing error: ${event.error.message}`,
+              }),
+            );
+            return;
+          }
+          if (event.frame.kind === FRAME_KIND.STDOUT) {
+            input.onOutput("o", event.frame.payload);
+          } else if (event.frame.kind === FRAME_KIND.STDERR) {
+            input.onOutput("e", event.frame.payload);
+          } else if (event.frame.kind === FRAME_KIND.CONTROL_REPLY) {
+            const line = Buffer.from(event.frame.payload).toString("utf8").trim();
+            if (line.length > 0) {
+              const decoded = decodeRunnerMessage(line);
+              if (Option.isSome(decoded)) {
+                handleControlMessage(decoded.value);
+              }
+            }
+          }
+        }
       }),
-    ).pipe(Effect.ignore, Effect.forkIn(buildScope));
-
-    const stderrFiber = yield* Stream.runForEach(child.stderr, (chunk) =>
-      Effect.sync(() => {
-        input.onOutput("e", chunk);
-      }),
-    ).pipe(Effect.ignore, Effect.forkIn(buildScope));
-
-    const connected = yield* Deferred.await(connectedDeferred).pipe(
-      Effect.timeoutOption(RUNNER_HANDSHAKE_TIMEOUT),
+    ).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          Deferred.doneUnsafe(
+            startedDeferred,
+            Exit.succeed({
+              ok: false,
+              message: "Job runner closed stdout before starting build.",
+            }),
+          );
+          resolvePendingSample(
+            observedPeakBytes !== undefined
+              ? { currentBytes: undefined, peakBytes: observedPeakBytes }
+              : undefined,
+          );
+        }),
+      ),
+      Effect.ignore,
+      Effect.forkIn(buildScope),
     );
-    if (Option.isNone(connected)) {
-      yield* child.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
-      return yield* failAndClose(new Error("Timed out waiting for Windows job runner to connect."));
-    }
+
+    const stderrFiber = yield* Stream.runDrain(child.stderr).pipe(
+      Effect.ignore,
+      Effect.forkIn(buildScope),
+    );
 
     const startJson = yield* encodeRunnerStartRequest({
       type: "start",
@@ -377,17 +371,9 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
           .pipe(Effect.ignore, Effect.andThen(failAndClose(cause))),
       ),
     );
-    const startPayload = `${startJson}\n`;
-    const wroteStart = yield* Effect.sync(() => {
-      if (controlClosed || connected.value.destroyed || connected.value.writableEnded) {
-        return false;
-      }
-      connected.value.write(startPayload);
-      return true;
-    });
-    if (!wroteStart) {
+    if (!writeControlLine(startJson)) {
       yield* child.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
-      return yield* failAndClose(new Error("Control pipe closed before sending start request."));
+      return yield* failAndClose(new Error("Runner stdin closed before sending start request."));
     }
 
     const started = yield* Deferred.await(startedDeferred).pipe(
@@ -407,8 +393,7 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
     const sampleLiveMemory = Effect.fnUntraced(function* (
       timeout: Duration.Duration,
     ): Effect.fn.Return<BuildScopeMemory | undefined> {
-      const sock = controlSocket;
-      if (sock === undefined || controlClosed || sock.destroyed || sock.writableEnded) {
+      if (stdinClosed) {
         return observedPeakBytes !== undefined
           ? { currentBytes: undefined, peakBytes: observedPeakBytes }
           : undefined;
@@ -417,7 +402,12 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
       if (waiter === undefined) {
         waiter = yield* Deferred.make<BuildScopeMemory | undefined>();
         pendingSample = waiter;
-        sock.write('{"type":"sample"}\n');
+        if (!writeControlLine('{"type":"sample"}')) {
+          pendingSample = undefined;
+          return observedPeakBytes !== undefined
+            ? { currentBytes: undefined, peakBytes: observedPeakBytes }
+            : undefined;
+        }
       }
       const sampled = yield* Deferred.await(waiter).pipe(Effect.timeoutOption(timeout));
       if (Option.isSome(sampled) && sampled.value !== undefined) {
@@ -443,12 +433,9 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
         }
         terminating = true;
         yield* Effect.gen(function* () {
-          const sock = controlSocket;
-          if (sock !== undefined && !controlClosed && !sock.destroyed && !sock.writableEnded) {
+          if (!stdinClosed) {
             yield* sampleLiveMemory(TERMINATE_SAMPLE_TIMEOUT);
-            if (!controlClosed && !sock.destroyed && !sock.writableEnded) {
-              sock.write('{"type":"terminate"}\n');
-            }
+            writeControlLine('{"type":"terminate"}');
           }
           const exitedGracefully = yield* child.exitStatus.pipe(
             Effect.as(true),
@@ -457,7 +444,7 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
           );
           if (Option.isNone(exitedGracefully)) {
             yield* Effect.sync(() => {
-              controlSocket?.destroy();
+              closeStdin();
             });
             // Killing the runner closes the Job handle, triggering JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE.
             yield* child.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
@@ -482,6 +469,9 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
           code: ChildProcessSpawner.ExitCode(1),
         })),
       );
+      yield* Effect.all([Fiber.await(stdoutFiber), Fiber.await(stderrFiber)], {
+        concurrency: "unbounded",
+      }).pipe(Effect.timeoutOption(Duration.millis(DETACHED_PIPE_DRAIN_FALLBACK_MS)));
       const exitedInfo = yield* Deferred.await(exitedDeferred).pipe(
         Effect.timeoutOption(EXITED_MESSAGE_GRACE_TIMEOUT),
       );
@@ -493,9 +483,6 @@ export const makeWindowsJobIsolation = Effect.fn("BuildIsolation.makeWindows")(f
       if (Option.isSome(exitedInfo) && exitedInfo.value.peakBytes !== undefined) {
         recordPeak({ currentBytes: undefined, peakBytes: exitedInfo.value.peakBytes });
       }
-      yield* Effect.all([Fiber.await(stdoutFiber), Fiber.await(stderrFiber)], {
-        concurrency: "unbounded",
-      }).pipe(Effect.timeoutOption(Duration.millis(DETACHED_PIPE_DRAIN_FALLBACK_MS)));
       yield* Scope.close(buildScope, Exit.void);
       yield* Deferred.succeed(exitDeferred, exitCode).pipe(Effect.ignore);
       return exitCode;

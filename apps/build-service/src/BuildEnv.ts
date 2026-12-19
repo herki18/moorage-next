@@ -378,32 +378,48 @@ export const resolveBuildFolders = Effect.fn("BuildEnv.resolveBuildFolders")(fun
   return Array.from(folders);
 });
 
-const normalizePathForCompare = (raw: string): string => {
-  // oxlint-disable-next-line t3code/no-global-process-runtime -- Windows paths are case-insensitive and use backslash separators
-  const isWin = process.platform === "win32" || /^[A-Za-z]:[\\/]/.test(raw);
-  let normalized = isWin ? raw.replaceAll("/", "\\").toLowerCase() : raw;
-  while (
-    normalized.length > 1 &&
-    (normalized.endsWith("/") || normalized.endsWith("\\")) &&
-    !(isWin && normalized.length === 3 && normalized[1] === ":")
-  ) {
+const normalizePathForCompare = (raw: string, isWin: boolean): string => {
+  if (isWin) {
+    let normalized = raw.replaceAll("/", "\\").toLowerCase();
+    while (
+      normalized.length > 1 &&
+      normalized.endsWith("\\") &&
+      !(normalized.length === 3 && normalized[1] === ":")
+    ) {
+      normalized = normalized.slice(0, -1);
+    }
+    return normalized;
+  }
+  let normalized = raw;
+  while (normalized.length > 1 && normalized.endsWith("/")) {
     normalized = normalized.slice(0, -1);
   }
   return normalized;
 };
 
-const pathContains = (parentRaw: string, childRaw: string): boolean => {
-  const parent = normalizePathForCompare(parentRaw);
-  const child = normalizePathForCompare(childRaw);
+const pathContains = (parentRaw: string, childRaw: string, isWin: boolean): boolean => {
+  const parent = normalizePathForCompare(parentRaw, isWin);
+  const child = normalizePathForCompare(childRaw, isWin);
   if (parent === child) return true;
+  if (isWin) {
+    if (parent.endsWith("\\")) return child.startsWith(parent);
+    return child.startsWith(`${parent}\\`);
+  }
   if (parent === "/") return child.startsWith("/");
-  if (parent.endsWith("\\")) return child.startsWith(parent);
-  const sep = parent.includes("\\") || child.includes("\\") ? "\\" : "/";
-  return child.startsWith(`${parent}${sep}`);
+  return child.startsWith(`${parent}/`);
 };
 
-export const folderSetsConflict = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
-  a.some((left) => b.some((right) => pathContains(left, right) || pathContains(right, left)));
+export const folderSetsConflict = (
+  a: ReadonlyArray<string>,
+  b: ReadonlyArray<string>,
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- platform default for path separator and case sensitivity rules
+  platform: NodeJS.Platform = process.platform,
+): boolean => {
+  const isWin = platform === "win32";
+  return a.some((left) =>
+    b.some((right) => pathContains(left, right, isWin) || pathContains(right, left, isWin)),
+  );
+};
 
 export interface ProjectIdentityInfo {
   readonly projectIdentity: string;

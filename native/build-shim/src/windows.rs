@@ -19,14 +19,16 @@ use windows_sys::Win32::Foundation::{
     GENERIC_WRITE, GetLastError, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
     SetHandleInformation, TRUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
-use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+use windows_sys::Win32::Security::{
+    EqualSid, GetTokenInformation, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+};
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OVERLAPPED,
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle,
-    OPEN_EXISTING, ReadFile, WriteFile,
+    OPEN_EXISTING, ReadFile, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, WriteFile,
 };
 use windows_sys::Win32::System::Console::{
-    GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCtrlHandler,
+    GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCtrlHandler,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::JobObjects::{
@@ -36,17 +38,19 @@ use windows_sys::Win32::System::JobObjects::{
     JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
     SetInformationJobObject, TerminateJobObject,
 };
-use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
+use windows_sys::Win32::System::Pipes::{
+    CreatePipe, GetNamedPipeServerProcessId, WaitNamedPipeW,
+};
 use windows_sys::Win32::System::ProcessStatus::{
     K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX,
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateEventW, CreateProcessW,
-    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE,
-    InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcess,
-    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
-    UpdateProcThreadAttribute, WaitForSingleObject,
+    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
+    GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
+    LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcess, OpenProcessToken, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread, STARTF_USESTDHANDLES,
+    STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 use crate::{
@@ -57,7 +61,9 @@ use crate::{
 
 const ROOT_ENV: &str = "MOORAGE_BUILD_ROOT";
 const RUNNER_FLAG: &str = "--moorage-job-runner";
-const CONTROL_PIPE_FLAG: &str = "--control-pipe";
+const FRAME_RUNNER_STDOUT: u8 = b'o';
+const FRAME_RUNNER_STDERR: u8 = b'e';
+const FRAME_RUNNER_CONTROL: u8 = b'c';
 const DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
 
 fn to_wide_null(s: &OsStr) -> Vec<u16> {
@@ -66,6 +72,20 @@ fn to_wide_null(s: &OsStr) -> Vec<u16> {
 
 fn str_to_wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[derive(Clone, Copy)]
+struct SharedHandle(HANDLE);
+
+// SAFETY: Win32 kernel HANDLEs can be shared across threads with caller synchronization.
+unsafe impl Send for SharedHandle {}
+// SAFETY: Win32 kernel HANDLEs can be shared across threads with caller synchronization.
+unsafe impl Sync for SharedHandle {}
+
+impl SharedHandle {
+    fn raw(self) -> HANDLE {
+        self.0
+    }
 }
 
 struct OwnedHandle(HANDLE);
@@ -401,10 +421,89 @@ pub(crate) fn default_socket_address() -> Option<String> {
     )
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum PipeConnectError {
     NotFound,
     TimedOut,
+    UntrustedServer,
     Other,
+}
+
+fn query_process_token_user(process_handle: HANDLE) -> Option<Vec<usize>> {
+    let mut token: HANDLE = ptr::null_mut();
+    // SAFETY: Opens the process token for read-only user SID inspection.
+    let ok = unsafe { OpenProcessToken(process_handle, TOKEN_QUERY, &mut token) };
+    if ok == 0 || token.is_null() {
+        return None;
+    }
+    let token_guard = OwnedHandle(token);
+    let mut needed: u32 = 0;
+    // SAFETY: Queries required buffer size for `TokenUser`.
+    unsafe {
+        GetTokenInformation(
+            token_guard.raw(),
+            TokenUser,
+            ptr::null_mut(),
+            0,
+            &mut needed,
+        );
+    }
+    if needed == 0 {
+        return None;
+    }
+    let word_count = (needed as usize).div_ceil(mem::size_of::<usize>());
+    let mut buf = vec![0usize; word_count];
+    let mut written: u32 = 0;
+    // SAFETY: `buf` is pointer-aligned for `TOKEN_USER` and sized to at least `needed` bytes.
+    let ok = unsafe {
+        GetTokenInformation(
+            token_guard.raw(),
+            TokenUser,
+            buf.as_mut_ptr().cast(),
+            (word_count * mem::size_of::<usize>()) as u32,
+            &mut written,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    Some(buf)
+}
+
+fn token_user_sid(buf: &[usize]) -> PSID {
+    // SAFETY: `buf` was populated by `GetTokenInformation(..., TokenUser, ...)` and is pointer-aligned.
+    unsafe { (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid }
+}
+
+fn verify_process_is_current_user(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: `GetCurrentProcess()` returns a pseudo-handle that must not be closed.
+    let Some(self_user) = query_process_token_user(unsafe { GetCurrentProcess() }) else {
+        return false;
+    };
+    // SAFETY: Opens target process for read-only token query.
+    let proc_handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) };
+    if proc_handle.is_null() {
+        return false;
+    }
+    let proc_guard = OwnedHandle(proc_handle);
+    let Some(server_user) = query_process_token_user(proc_guard.raw()) else {
+        return false;
+    };
+    // SAFETY: Both SID pointers remain valid while `self_user` and `server_user` live.
+    unsafe { EqualSid(token_user_sid(&self_user), token_user_sid(&server_user)) != 0 }
+}
+
+fn verify_pipe_server_is_current_user(pipe_handle: HANDLE) -> bool {
+    let mut server_pid: u32 = 0;
+    // SAFETY: `pipe_handle` is a valid connected named pipe client handle.
+    let ok = unsafe { GetNamedPipeServerProcessId(pipe_handle, &mut server_pid) };
+    if ok == 0 || server_pid == 0 {
+        return false;
+    }
+    verify_process_is_current_user(server_pid)
 }
 
 fn create_manual_reset_event() -> io::Result<OwnedHandle> {
@@ -524,25 +623,12 @@ fn overlapped_write(
     }
 }
 
-fn overlapped_write_all(handle: HANDLE, mut buf: &[u8], timeout: Option<Duration>) -> io::Result<()> {
-    while !buf.is_empty() {
-        let written = overlapped_write(handle, buf, timeout)?;
-        if written == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::WriteZero,
-                "failed to write to named pipe",
-            ));
-        }
-        buf = &buf[written..];
-    }
-    Ok(())
-}
-
 fn connect_named_pipe(address: &str, timeout: Duration) -> Result<OwnedHandle, PipeConnectError> {
     let wide = str_to_wide_null(address);
     let deadline = Instant::now() + timeout;
 
     loop {
+        // Cap impersonation at Identification so a squatting pipe server cannot impersonate us.
         // SAFETY: `wide` is NUL-terminated UTF-16; handle is non-inheritable (`lpSecurityAttributes = null`).
         let handle = unsafe {
             CreateFileW(
@@ -551,12 +637,16 @@ fn connect_named_pipe(address: &str, timeout: Duration) -> Result<OwnedHandle, P
                 0,
                 ptr::null(),
                 OPEN_EXISTING,
-                FILE_FLAG_OVERLAPPED,
+                FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
                 ptr::null_mut(),
             )
         };
         if handle != INVALID_HANDLE_VALUE && !handle.is_null() {
-            return Ok(OwnedHandle(handle));
+            let owned = OwnedHandle(handle);
+            if !verify_pipe_server_is_current_user(owned.raw()) {
+                return Err(PipeConnectError::UntrustedServer);
+            }
+            return Ok(owned);
         }
         // SAFETY: Reads thread-local error from `CreateFileW`.
         let err = unsafe { GetLastError() };
@@ -660,6 +750,11 @@ pub(crate) fn through_service(
         }
         Err(PipeConnectError::TimedOut) => {
             return ServiceOutcome::Bypass("build service did not respond in time".to_string());
+        }
+        Err(PipeConnectError::UntrustedServer) => {
+            return ServiceOutcome::Bypass(
+                "build service pipe is owned by another user".to_string(),
+            );
         }
     };
     let mut stdout = io::stdout();
@@ -1025,25 +1120,118 @@ fn append_windows_arg(out: &mut String, arg: &str) {
     out.push('"');
 }
 
-fn build_windows_command_line(real: &str, args: &[String]) -> (Option<String>, String) {
+fn append_windows_cmd_arg(out: &mut String, arg: &str) {
+    if arg.is_empty() {
+        out.push_str("\"\"");
+        return;
+    }
+    let needs_quoting = arg.bytes().any(|b| {
+        matches!(
+            b,
+            b' ' | b'\t'
+                | b'"'
+                | b'&'
+                | b'|'
+                | b'<'
+                | b'>'
+                | b'^'
+                | b'%'
+                | b'!'
+                | b'('
+                | b')'
+                | b';'
+                | b','
+                | b'='
+        )
+    });
+    if !needs_quoting {
+        out.push_str(arg);
+        return;
+    }
+    // Keep metacharacters inside quotes, double internal quotes (`""`) to preserve cmd.exe quote
+    // parity while decoding to `"` in MSVC/UCRT, and step outside quotes only for `%` as `^%`
+    // so cmd.exe never expands `%VAR%`.
+    let mut in_quotes = false;
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        if ch == '%' {
+            if in_quotes {
+                for _ in 0..(backslashes * 2) {
+                    out.push('\\');
+                }
+                backslashes = 0;
+                out.push('"');
+                in_quotes = false;
+            } else {
+                for _ in 0..backslashes {
+                    out.push('\\');
+                }
+                backslashes = 0;
+            }
+            out.push_str("^%");
+            continue;
+        }
+        if !in_quotes {
+            out.push('"');
+            in_quotes = true;
+        }
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            for _ in 0..(backslashes * 2) {
+                out.push('\\');
+            }
+            backslashes = 0;
+            out.push_str("\"\"");
+        } else {
+            for _ in 0..backslashes {
+                out.push('\\');
+            }
+            backslashes = 0;
+            out.push(ch);
+        }
+    }
+    if in_quotes {
+        for _ in 0..(backslashes * 2) {
+            out.push('\\');
+        }
+        out.push('"');
+    } else {
+        for _ in 0..backslashes {
+            out.push('\\');
+        }
+    }
+}
+
+fn build_windows_command_line(
+    real: &str,
+    args: &[String],
+) -> Result<(Option<String>, String), String> {
     let lower = real.to_ascii_lowercase();
     if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+        if real.contains(['\r', '\n', '\0'])
+            || args.iter().any(|a| a.contains(['\r', '\n', '\0']))
+        {
+            return Err(
+                "batch file arguments cannot contain CR, LF, or NUL characters".to_string(),
+            );
+        }
         let comspec = env::var("ComSpec")
             .ok()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".to_string());
         let mut inner = String::new();
-        append_windows_arg(&mut inner, real);
+        append_windows_cmd_arg(&mut inner, real);
         for arg in args {
             inner.push(' ');
-            append_windows_arg(&mut inner, arg);
+            append_windows_cmd_arg(&mut inner, arg);
         }
         let mut cmdline = String::new();
         append_windows_arg(&mut cmdline, &comspec);
-        cmdline.push_str(" /d /s /c \"");
+        cmdline.push_str(" /d /v:off /s /c \"");
         cmdline.push_str(&inner);
         cmdline.push('"');
-        return (Some(comspec), cmdline);
+        return Ok((Some(comspec), cmdline));
     }
 
     let mut cmdline = String::new();
@@ -1052,7 +1240,7 @@ fn build_windows_command_line(real: &str, args: &[String]) -> (Option<String>, S
         cmdline.push(' ');
         append_windows_arg(&mut cmdline, arg);
     }
-    (Some(real.to_string()), cmdline)
+    Ok((Some(real.to_string()), cmdline))
 }
 
 fn build_windows_env_block(env_map: &BTreeMap<String, String>) -> Vec<u16> {
@@ -1081,35 +1269,72 @@ fn build_windows_env_block(env_map: &BTreeMap<String, String>) -> Vec<u16> {
     block
 }
 
-fn send_control_line(pipe: HANDLE, write_lock: &Mutex<()>, line: &str) -> io::Result<()> {
-    let _guard = write_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let mut payload = Vec::with_capacity(line.len() + 1);
-    payload.extend_from_slice(line.as_bytes());
-    payload.push(b'\n');
-    overlapped_write_all(pipe, &payload, Some(Duration::from_secs(5)))
+fn write_all_handle(handle: HANDLE, mut buf: &[u8]) -> io::Result<()> {
+    while !buf.is_empty() {
+        let len = buf.len().min(u32::MAX as usize) as u32;
+        let mut written: u32 = 0;
+        // SAFETY: `handle` is a valid synchronous anonymous pipe write handle and `buf` is readable.
+        let ok = unsafe { WriteFile(handle, buf.as_ptr(), len, &mut written, ptr::null_mut()) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if written == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "failed to write to runner stdout pipe",
+            ));
+        }
+        buf = &buf[written as usize..];
+    }
+    Ok(())
 }
 
-fn send_spawn_error(pipe: HANDLE, write_lock: &Mutex<()>, message: &str) {
+fn send_runner_frame(
+    stdout_handle: SharedHandle,
+    write_lock: &Mutex<()>,
+    kind: u8,
+    payload: &[u8],
+) -> io::Result<()> {
+    let _guard = write_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let mut header = [0u8; 5];
+    header[0] = kind;
+    header[1..5].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+    write_all_handle(stdout_handle.raw(), &header)?;
+    if !payload.is_empty() {
+        write_all_handle(stdout_handle.raw(), payload)?;
+    }
+    Ok(())
+}
+
+fn send_runner_control(
+    stdout_handle: SharedHandle,
+    write_lock: &Mutex<()>,
+    json: &str,
+) -> io::Result<()> {
+    send_runner_frame(stdout_handle, write_lock, FRAME_RUNNER_CONTROL, json.as_bytes())
+}
+
+fn send_spawn_error(stdout_handle: SharedHandle, write_lock: &Mutex<()>, message: &str) {
     let mut out = String::from("{\"type\":\"spawn-error\",\"message\":");
     push_json_string(&mut out, message);
     out.push('}');
-    let _ = send_control_line(pipe, write_lock, &out);
+    let _ = send_runner_control(stdout_handle, write_lock, &out);
 }
 
-struct LinePipeReader {
-    pipe: Arc<OwnedHandle>,
+struct StdinLineReader {
+    handle: SharedHandle,
     buf: Vec<u8>,
 }
 
-impl LinePipeReader {
-    fn new(pipe: Arc<OwnedHandle>) -> Self {
+impl StdinLineReader {
+    fn new(handle: SharedHandle) -> Self {
         Self {
-            pipe,
+            handle,
             buf: Vec::new(),
         }
     }
 
-    fn read_line(&mut self, timeout: Option<Duration>) -> io::Result<Option<String>> {
+    fn read_line(&mut self) -> io::Result<Option<String>> {
         let mut chunk = [0u8; 4096];
         loop {
             if let Some(pos) = self.buf.iter().position(|&b| b == b'\n') {
@@ -1119,15 +1344,37 @@ impl LinePipeReader {
                 }
                 return Ok(Some(String::from_utf8_lossy(&line_bytes).into_owned()));
             }
-            let n = overlapped_read(self.pipe.raw(), &mut chunk, timeout)?;
-            if n == 0 {
+            let mut read_bytes: u32 = 0;
+            // SAFETY: `self.handle` is a valid synchronous stdin pipe handle and `chunk` is writable.
+            let ok = unsafe {
+                ReadFile(
+                    self.handle.raw(),
+                    chunk.as_mut_ptr(),
+                    chunk.len() as u32,
+                    &mut read_bytes,
+                    ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                // SAFETY: Reads thread-local Win32 error from `ReadFile`.
+                let err = unsafe { GetLastError() };
+                if err == ERROR_BROKEN_PIPE || err == ERROR_PIPE_NOT_CONNECTED {
+                    if self.buf.is_empty() {
+                        return Ok(None);
+                    }
+                    let line_bytes = mem::take(&mut self.buf);
+                    return Ok(Some(String::from_utf8_lossy(&line_bytes).into_owned()));
+                }
+                return Err(io::Error::from_raw_os_error(err as i32));
+            }
+            if read_bytes == 0 {
                 if self.buf.is_empty() {
                     return Ok(None);
                 }
                 let line_bytes = mem::take(&mut self.buf);
                 return Ok(Some(String::from_utf8_lossy(&line_bytes).into_owned()));
             }
-            self.buf.extend_from_slice(&chunk[..n]);
+            self.buf.extend_from_slice(&chunk[..read_bytes as usize]);
             if self.buf.len() > 2 * 1024 * 1024 {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -1311,29 +1558,42 @@ fn open_inheritable_nul() -> io::Result<OwnedHandle> {
     Ok(OwnedHandle(handle))
 }
 
+fn create_child_output_pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
+    let mut read_handle: HANDLE = ptr::null_mut();
+    let mut write_handle: HANDLE = ptr::null_mut();
+    // SAFETY: Creates an anonymous pipe with both ends non-inheritable by default.
+    let ok = unsafe { CreatePipe(&mut read_handle, &mut write_handle, ptr::null(), 0) };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let read = OwnedHandle(read_handle);
+    let write = OwnedHandle(write_handle);
+    // Mark only the write end inheritable so the build child never inherits the read end.
+    // SAFETY: `write` is a valid pipe handle.
+    let inherit_ok =
+        unsafe { SetHandleInformation(write.raw(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+    if inherit_ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((read, write))
+}
+
 struct SpawnedChild {
     process: OwnedHandle,
     pid: u32,
+    stdout_read: OwnedHandle,
+    stderr_read: OwnedHandle,
 }
 
 fn spawn_suspended_in_job(job: HANDLE, req: &StartRequest) -> Result<SpawnedChild, String> {
     let nul_stdin = open_inheritable_nul().map_err(|e| format!("open NUL failed: {e}"))?;
-    // SAFETY: Queries standard handles of the runner process.
-    let stdout_handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
-    let stderr_handle = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+    let (stdout_read, stdout_write) =
+        create_child_output_pipe().map_err(|e| format!("CreatePipe(stdout) failed: {e}"))?;
+    let (stderr_read, stderr_write) =
+        create_child_output_pipe().map_err(|e| format!("CreatePipe(stderr) failed: {e}"))?;
 
-    let mut inherit_handles: Vec<HANDLE> = vec![nul_stdin.raw()];
-    for h in [stdout_handle, stderr_handle] {
-        if !h.is_null() && h != INVALID_HANDLE_VALUE {
-            // SAFETY: Marks stdout/stderr inheritable so the child writes directly to them.
-            unsafe {
-                let _ = SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-            }
-            if !inherit_handles.contains(&h) {
-                inherit_handles.push(h);
-            }
-        }
-    }
+    let mut inherit_handles: Vec<HANDLE> =
+        vec![nul_stdin.raw(), stdout_write.raw(), stderr_write.raw()];
 
     let mut attr_list_size: usize = 0;
     // SAFETY: Queries required byte size for a 1-entry attribute list.
@@ -1363,7 +1623,8 @@ fn spawn_suspended_in_job(job: HANDLE, req: &StartRequest) -> Result<SpawnedChil
     }
     let _attr_guard = AttrListGuard(attr_list);
 
-    // SAFETY: Restricts handle inheritance strictly to `[nul_stdin, stdout, stderr]`, keeping Job and control pipe private.
+    // SAFETY: Restricts handle inheritance strictly to `[nul_stdin, stdout_write, stderr_write]`,
+    // keeping Job, runner stdin, runner stdout, and pipe read ends private.
     let upd_ok = unsafe {
         UpdateProcThreadAttribute(
             attr_list,
@@ -1386,11 +1647,11 @@ fn spawn_suspended_in_job(job: HANDLE, req: &StartRequest) -> Result<SpawnedChil
     startup.StartupInfo.cb = mem::size_of::<STARTUPINFOEXW>() as u32;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     startup.StartupInfo.hStdInput = nul_stdin.raw();
-    startup.StartupInfo.hStdOutput = stdout_handle;
-    startup.StartupInfo.hStdError = stderr_handle;
+    startup.StartupInfo.hStdOutput = stdout_write.raw();
+    startup.StartupInfo.hStdError = stderr_write.raw();
     startup.lpAttributeList = attr_list;
 
-    let (app_opt, cmdline) = build_windows_command_line(&req.real, &req.args);
+    let (app_opt, cmdline) = build_windows_command_line(&req.real, &req.args)?;
     let app_wide = app_opt.as_deref().map(str_to_wide_null);
     let mut cmdline_wide = str_to_wide_null(&cmdline);
     let cwd_wide = str_to_wide_null(&req.cwd);
@@ -1425,6 +1686,11 @@ fn spawn_suspended_in_job(job: HANDLE, req: &StartRequest) -> Result<SpawnedChil
     let process = OwnedHandle(pi.hProcess);
     let thread_handle = OwnedHandle(pi.hThread);
 
+    // Close the runner's copies of child stdio write ends so relay threads observe EOF once the job drains.
+    drop(stdout_write);
+    drop(stderr_write);
+    drop(nul_stdin);
+
     // Assign suspended process to the Job Object BEFORE resuming so no child can ever escape.
     // SAFETY: `job` and `process` are valid handles.
     let assigned = unsafe { AssignProcessToJobObject(job, process.raw()) };
@@ -1448,43 +1714,66 @@ fn spawn_suspended_in_job(job: HANDLE, req: &StartRequest) -> Result<SpawnedChil
     Ok(SpawnedChild {
         process,
         pid: pi.dwProcessId,
+        stdout_read,
+        stderr_read,
     })
 }
 
-fn parse_control_pipe_arg(args: &[String]) -> Option<String> {
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == CONTROL_PIPE_FLAG {
-            return args.get(i + 1).cloned();
+fn relay_child_pipe(
+    read_handle: OwnedHandle,
+    kind: u8,
+    runner_stdout: SharedHandle,
+    write_lock: Arc<Mutex<()>>,
+) {
+    let mut buf = [0u8; 5 + 16 * 1024];
+    buf[0] = kind;
+    loop {
+        let mut read_bytes: u32 = 0;
+        // SAFETY: `read_handle` is a valid anonymous pipe read handle and `buf[5..]` is writable.
+        let ok = unsafe {
+            ReadFile(
+                read_handle.raw(),
+                buf[5..].as_mut_ptr(),
+                (buf.len() - 5) as u32,
+                &mut read_bytes,
+                ptr::null_mut(),
+            )
+        };
+        if ok == 0 || read_bytes == 0 {
+            break;
         }
-        if let Some(val) = args[i].strip_prefix(&format!("{CONTROL_PIPE_FLAG}=")) {
-            return Some(val.to_string());
+        buf[1..5].copy_from_slice(&read_bytes.to_le_bytes());
+        let _guard = write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if write_all_handle(runner_stdout.raw(), &buf[..5 + read_bytes as usize]).is_err() {
+            break;
         }
-        i += 1;
     }
-    None
 }
 
-fn run_job_runner(args: &[String]) -> i32 {
-    let Some(pipe_name) = parse_control_pipe_arg(args) else {
-        eprintln!("[builds] missing {CONTROL_PIPE_FLAG} argument.");
+fn run_job_runner(_args: &[String]) -> i32 {
+    // SAFETY: Queries inherited anonymous stdio pipes provided by the build service.
+    let stdin_raw = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+    let stdout_raw = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    if stdin_raw.is_null()
+        || stdin_raw == INVALID_HANDLE_VALUE
+        || stdout_raw.is_null()
+        || stdout_raw == INVALID_HANDLE_VALUE
+    {
         return 2;
-    };
-    let pipe = match connect_named_pipe(&pipe_name, Duration::from_secs(10)) {
-        Ok(h) => Arc::new(h),
-        Err(_) => return 2,
-    };
+    }
+    let stdin_handle = SharedHandle(stdin_raw);
+    let stdout_handle = SharedHandle(stdout_raw);
     let write_lock = Arc::new(Mutex::new(()));
-    let mut reader = LinePipeReader::new(Arc::clone(&pipe));
+    let mut reader = StdinLineReader::new(stdin_handle);
 
-    let start_line = match reader.read_line(Some(Duration::from_secs(10))) {
+    let start_line = match reader.read_line() {
         Ok(Some(line)) => line,
         _ => return 2,
     };
     let req = match parse_start_request(&start_line) {
         Ok(r) => r,
         Err(msg) => {
-            send_spawn_error(pipe.raw(), &write_lock, &msg);
+            send_spawn_error(stdout_handle, &write_lock, &msg);
             return 2;
         }
     };
@@ -1492,7 +1781,11 @@ fn run_job_runner(args: &[String]) -> i32 {
     let job = match create_build_job() {
         Ok(j) => Arc::new(j),
         Err(err) => {
-            send_spawn_error(pipe.raw(), &write_lock, &format!("CreateJobObjectW failed: {err}"));
+            send_spawn_error(
+                stdout_handle,
+                &write_lock,
+                &format!("CreateJobObjectW failed: {err}"),
+            );
             return 1;
         }
     };
@@ -1500,13 +1793,13 @@ fn run_job_runner(args: &[String]) -> i32 {
     let child = match spawn_suspended_in_job(job.raw(), &req) {
         Ok(c) => c,
         Err(msg) => {
-            send_spawn_error(pipe.raw(), &write_lock, &msg);
+            send_spawn_error(stdout_handle, &write_lock, &msg);
             return 1;
         }
     };
 
-    if send_control_line(
-        pipe.raw(),
+    if send_runner_control(
+        stdout_handle,
         &write_lock,
         &format!("{{\"type\":\"started\",\"pid\":{}}}", child.pid),
     )
@@ -1516,15 +1809,29 @@ fn run_job_runner(args: &[String]) -> i32 {
         return 1;
     }
 
+    let stdout_relay = {
+        let lock = Arc::clone(&write_lock);
+        let read_handle = child.stdout_read;
+        thread::spawn(move || {
+            relay_child_pipe(read_handle, FRAME_RUNNER_STDOUT, stdout_handle, lock);
+        })
+    };
+    let stderr_relay = {
+        let lock = Arc::clone(&write_lock);
+        let read_handle = child.stderr_read;
+        thread::spawn(move || {
+            relay_child_pipe(read_handle, FRAME_RUNNER_STDERR, stdout_handle, lock);
+        })
+    };
+
     let main_finished = Arc::new(AtomicBool::new(false));
     let control_job = Arc::clone(&job);
-    let control_pipe = Arc::clone(&pipe);
     let control_write_lock = Arc::clone(&write_lock);
     let control_finished = Arc::clone(&main_finished);
 
     thread::spawn(move || {
         loop {
-            match reader.read_line(None) {
+            match reader.read_line() {
                 Ok(Some(line)) => {
                     let trimmed = line.trim();
                     if trimmed.is_empty() {
@@ -1547,11 +1854,7 @@ fn run_job_runner(args: &[String]) -> i32 {
                                 resp.push_str(&format!(",\"peakBytes\":{p}"));
                             }
                             resp.push('}');
-                            let _ = send_control_line(
-                                control_pipe.raw(),
-                                &control_write_lock,
-                                &resp,
-                            );
+                            let _ = send_runner_control(stdout_handle, &control_write_lock, &resp);
                         }
                         "terminate" => {
                             terminate_and_drain_job(control_job.raw());
@@ -1560,7 +1863,7 @@ fn run_job_runner(args: &[String]) -> i32 {
                     }
                 }
                 Ok(None) | Err(_) => {
-                    // Control pipe broke (service died or closed pipe): kill entire job immediately.
+                    // Service closed stdin or died: kill entire job immediately.
                     if !control_finished.load(Ordering::SeqCst) {
                         terminate_and_drain_job(control_job.raw());
                         exit(1);
@@ -1593,6 +1896,10 @@ fn run_job_runner(args: &[String]) -> i32 {
         (a, b) => a.or(b),
     };
 
+    // Wait for output relays to flush all remaining child bytes before sending the final exit message.
+    let _ = stdout_relay.join();
+    let _ = stderr_relay.join();
+
     main_finished.store(true, Ordering::SeqCst);
 
     let mut exit_msg = format!("{{\"type\":\"exited\",\"exitCode\":{exit_code}");
@@ -1600,7 +1907,7 @@ fn run_job_runner(args: &[String]) -> i32 {
         exit_msg.push_str(&format!(",\"peakBytes\":{peak}"));
     }
     exit_msg.push('}');
-    let _ = send_control_line(pipe.raw(), &write_lock, &exit_msg);
+    let _ = send_runner_control(stdout_handle, &write_lock, &exit_msg);
 
     exit_code
 }
@@ -1732,10 +2039,129 @@ mod tests {
                 r#"--arg="quoted""#.to_string(),
                 r"C:\path with space\".to_string(),
             ],
-        );
+        )
+        .unwrap();
         assert_eq!(
             cmd,
             r#""C:\Program Files\cargo.exe" build "--arg=\"quoted\"" "C:\path with space\\""#
         );
+    }
+
+    #[test]
+    fn escapes_cmd_batch_args_with_metacharacters_and_percent() {
+        let root = make_temp_dir("win-cmd-escape");
+        let ps1 = root.join("print-args.ps1");
+        let bat = root.join("echo-args.cmd");
+        let marker = root.join("injected.txt");
+        fs::write(&ps1, "[Console]::Out.Write(($args -join '|'))\r\n").unwrap();
+        fs::write(
+            &bat,
+            format!(
+                "@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{}\" %*\r\n",
+                ps1.display()
+            ),
+        )
+        .unwrap();
+
+        let verbatim_args = vec![
+            "a&b".to_string(),
+            "%T3_TEST_SECRET%".to_string(),
+            "x&%T3_TEST_SECRET%|y<z>^w!v!".to_string(),
+            r#"--msg="quoted""#.to_string(),
+        ];
+        let injection_arg = format!("p\" & echo BAD > \"{}\" & \"q", marker.display());
+
+        let (app, cmdline) =
+            build_windows_command_line(bat.to_str().unwrap(), &verbatim_args).unwrap();
+        assert!(app.unwrap().to_ascii_lowercase().ends_with("cmd.exe"));
+        assert!(cmdline.contains(" /d /v:off /s /c "));
+        assert!(cmdline.contains("\"a&b\""));
+        assert!(cmdline.contains("^%\"T3_TEST_SECRET\"^%"));
+
+        // Reject CR/LF in batch arguments rather than letting cmd.exe execute a second line.
+        assert!(
+            build_windows_command_line(bat.to_str().unwrap(), &["ok\necho bad".to_string()])
+                .is_err()
+        );
+
+        let run_bat = |run_args: &[String]| {
+            let job = create_build_job().unwrap();
+            let mut env_map = BTreeMap::new();
+            for key in ["SystemRoot", "ComSpec", "PATH", "Path", "TEMP", "TMP"] {
+                if let Ok(val) = env::var(key) {
+                    env_map.insert(key.to_string(), val);
+                }
+            }
+            env_map.insert("T3_TEST_SECRET".to_string(), "MUST_NOT_EXPAND".to_string());
+            let req = StartRequest {
+                real: bat.to_string_lossy().into_owned(),
+                cwd: root.to_string_lossy().into_owned(),
+                args: run_args.to_vec(),
+                env: env_map,
+            };
+            let child = spawn_suspended_in_job(job.raw(), &req).unwrap();
+            let read_all = |h: OwnedHandle| {
+                let mut out = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let mut n = 0u32;
+                    let ok = unsafe {
+                        ReadFile(
+                            h.raw(),
+                            buf.as_mut_ptr(),
+                            buf.len() as u32,
+                            &mut n,
+                            ptr::null_mut(),
+                        )
+                    };
+                    if ok == 0 || n == 0 {
+                        break;
+                    }
+                    out.extend_from_slice(&buf[..n as usize]);
+                }
+                out
+            };
+            let stderr_thread = thread::spawn(move || read_all(child.stderr_read));
+            let out = read_all(child.stdout_read);
+            let err = stderr_thread.join().unwrap();
+            unsafe {
+                WaitForSingleObject(child.process.raw(), INFINITE);
+            }
+            terminate_and_drain_job(job.raw());
+            (
+                String::from_utf8_lossy(&out).trim().to_string(),
+                String::from_utf8_lossy(&err).trim().to_string(),
+            )
+        };
+
+        // Execute through spawn_suspended_in_job with a fake env var to prove verbatim args and zero expansion.
+        let (stdout, stderr) = run_bat(&verbatim_args);
+        assert!(
+            !stdout.contains("MUST_NOT_EXPAND"),
+            "env var expanded in stdout: {stdout}"
+        );
+        assert_eq!(stdout, verbatim_args.join("|"), "stderr: {stderr}");
+
+        // Quote + `&` injection payload must never execute the redirected command even through `%*`.
+        let (inj_out, _) = run_bat(&[injection_arg]);
+        assert!(!marker.exists(), "command injection created marker file");
+        assert!(!inj_out.contains("MUST_NOT_EXPAND"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn verifies_process_identity_for_named_pipe_server() {
+        assert!(verify_process_is_current_user(std::process::id()));
+        // PID 0 (System Idle) and PID 4 (System) must never be accepted as the current user.
+        assert!(!verify_process_is_current_user(0));
+        assert!(!verify_process_is_current_user(4));
+    }
+
+    #[test]
+    fn hashes_non_ascii_state_dir_with_ascii_only_lowercasing() {
+        // Must match RuntimePaths.ts (`windowsBuildPipePath`) exactly: ASCII A-Z lowercased, Ü untouched.
+        let pipe = windows_build_pipe_path(Path::new(r"C:\Users\Ülo\AppData\Local\moorage-builds"));
+        assert_eq!(pipe, r"\\.\pipe\moorage-builds-9aff6e444f99ee34");
     }
 }

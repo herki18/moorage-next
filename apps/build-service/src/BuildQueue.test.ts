@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import type * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -9,10 +10,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
+import { folderSetsConflict } from "./BuildEnv.ts";
 import * as BuildEstimateStore from "./BuildEstimateStore.ts";
 import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
@@ -30,6 +35,8 @@ import * as QueueStateStore from "./QueueStateStore.ts";
 import { awaitExecutableUpdateRestart, makeExecutableReplacementDetector } from "./SelfRestart.ts";
 import { acquireServiceLock } from "./ServiceLock.ts";
 import * as SystemMemory from "./SystemMemory.ts";
+import { makeWindowsJobIsolation } from "./WindowsBuildIsolation.ts";
+import { rotateLogFileIfOversized } from "./bin.ts";
 
 const GIB = BuildEstimateStore.BYTES_PER_GIB;
 const MIB = 1024 * 1024;
@@ -1770,6 +1777,10 @@ describe("Protocol, paths, storage, and lock hardening", () => {
         expect(windowsBuildPipePath("c:/users/alice/appdata/local/moorage-builds\\")).toBe(
           expectedPipe,
         );
+        // Non-ASCII characters stay untouched while ASCII A-Z lowercases, matching Rust's to_ascii_lowercase().
+        expect(windowsBuildPipePath("C:\\Users\\Ülo\\AppData\\Local\\moorage-builds")).toBe(
+          "\\\\.\\pipe\\moorage-builds-9aff6e444f99ee34",
+        );
 
         const customPipe = "\\\\.\\pipe\\moorage-builds-custom";
         const explicit = yield* resolveRuntimePaths({ platform: "win32" }).pipe(
@@ -2064,5 +2075,174 @@ describe("Protocol, paths, storage, and lock hardening", () => {
         });
         expect(yield* deletedDetector).toBe(true);
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it("checks folder conflicts with platform path rules rather than inspecting path contents", () => {
+    // Linux: backslashes are ordinary filename characters, '/' is the only separator, case-sensitive.
+    expect(folderSetsConflict(["/workspace/foo\\bar"], ["/workspace/foo\\bar/sub"], "linux")).toBe(
+      true,
+    );
+    expect(folderSetsConflict(["/workspace/dir\\"], ["/workspace/dir"], "linux")).toBe(false);
+    expect(folderSetsConflict(["/workspace/Repo"], ["/workspace/repo"], "linux")).toBe(false);
+
+    // Windows: '/' and '\\' both separate segments, case-insensitive.
+    expect(folderSetsConflict(["C:\\Repo"], ["c:/repo/sub"], "win32")).toBe(true);
+    expect(folderSetsConflict(["C:\\Repo"], ["C:\\Repo2"], "win32")).toBe(false);
+  });
+
+  it.effect(
+    "sends Windows runner start/control messages strictly over stdin and fails closed when runner is missing",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-win-iso-" });
+        const fakeRunner = path.join(dir, "t3-build-shim.exe");
+        yield* fs.writeFileString(fakeRunner, "fake-runner");
+
+        // Fail closed when runner executable is missing.
+        const missingErr = yield* makeWindowsJobIsolation({
+          slice: "t3buildtest_missing.slice",
+          runnerPath: path.join(dir, "missing-runner.exe"),
+        }).pipe(Effect.flip);
+        expect(missingErr._tag).toBe("BuildIsolationUnavailableError");
+
+        const spawnedArgs: Array<ReadonlyArray<string>> = [];
+        const stdinLines: Array<string> = [];
+        const stdoutQueue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+        const exitDeferred = yield* Deferred.make<ChildProcessSpawner.ExitStatus>();
+
+        const fakeSpawner = ChildProcessSpawner.make((cmd) =>
+          Effect.sync(() => {
+            const standard = cmd as ChildProcess.StandardCommand;
+            spawnedArgs.push(standard.args.map((arg) => String(arg)));
+            let stdinBuf = "";
+            const stdinSink = Sink.forEach((chunk: Uint8Array) =>
+              Effect.sync(() => {
+                stdinBuf += Buffer.from(chunk).toString("utf8");
+                let idx = stdinBuf.indexOf("\n");
+                while (idx >= 0) {
+                  const line = stdinBuf.slice(0, idx).trim();
+                  stdinBuf = stdinBuf.slice(idx + 1);
+                  if (line.length > 0) {
+                    stdinLines.push(line);
+                    const parsed = JSON.parse(line) as { readonly type?: string };
+                    if (parsed.type === "start") {
+                      Queue.offerUnsafe(
+                        stdoutQueue,
+                        encodeFrame(FRAME_KIND.CONTROL_REPLY, '{"type":"started","pid":4242}'),
+                      );
+                      Queue.offerUnsafe(stdoutQueue, encodeFrame(FRAME_KIND.STDOUT, "hello-out\n"));
+                      Queue.offerUnsafe(stdoutQueue, encodeFrame(FRAME_KIND.STDERR, "hello-err\n"));
+                    } else if (parsed.type === "sample") {
+                      Queue.offerUnsafe(
+                        stdoutQueue,
+                        encodeFrame(
+                          FRAME_KIND.CONTROL_REPLY,
+                          '{"type":"memory","currentBytes":1024,"peakBytes":2048}',
+                        ),
+                      );
+                    }
+                  }
+                  idx = stdinBuf.indexOf("\n");
+                }
+              }),
+            );
+            return ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(4242),
+              exitCode: Deferred.await(exitDeferred).pipe(
+                Effect.map((status) =>
+                  status._tag === "Exited" ? status.code : ChildProcessSpawner.ExitCode(1),
+                ),
+              ),
+              exitStatus: Deferred.await(exitDeferred),
+              isRunning: Effect.sync(() => !Deferred.isDoneUnsafe(exitDeferred)),
+              kill: () =>
+                Deferred.succeed(exitDeferred, {
+                  _tag: "Exited",
+                  code: ChildProcessSpawner.ExitCode(1),
+                }).pipe(Effect.asVoid),
+              stdin: stdinSink,
+              stdout: Stream.fromQueue(stdoutQueue),
+              stderr: Stream.empty,
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+              unref: Effect.succeed(Effect.void),
+            });
+          }),
+        );
+
+        const isolation = yield* makeWindowsJobIsolation({
+          slice: "t3buildtest_stdin.slice",
+          runnerPath: fakeRunner,
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fakeSpawner));
+
+        const output: Array<readonly ["o" | "e", string]> = [];
+        const handle = yield* isolation.spawn({
+          buildId: 1,
+          real: "C:\\cargo.exe",
+          cwd: dir,
+          args: ["build"],
+          env: { FAKE_TEST_SECRET: "tok-do-not-expose" },
+          onOutput: (stream, data) => {
+            output.push([stream, Buffer.from(data).toString("utf8")]);
+          },
+        });
+
+        // No --control-pipe argument and no secret in argv; start payload arrived only on stdin.
+        expect(spawnedArgs).toEqual([["--moorage-job-runner"]]);
+        expect(handle.pid).toBe(4242);
+        expect(stdinLines).toHaveLength(1);
+        expect(JSON.parse(stdinLines[0]!)).toMatchObject({
+          type: "start",
+          real: "C:\\cargo.exe",
+          env: { FAKE_TEST_SECRET: "tok-do-not-expose" },
+        });
+
+        const mem = yield* handle.readMemory;
+        expect(mem).toEqual({ currentBytes: 1024, peakBytes: 2048 });
+
+        Queue.offerUnsafe(
+          stdoutQueue,
+          encodeFrame(FRAME_KIND.CONTROL_REPLY, '{"type":"exited","exitCode":0,"peakBytes":4096}'),
+        );
+        Queue.endUnsafe(stdoutQueue);
+        yield* Deferred.succeed(exitDeferred, {
+          _tag: "Exited",
+          code: ChildProcessSpawner.ExitCode(0),
+        });
+
+        expect(yield* handle.waitExit).toBe(0);
+        expect(output).toEqual([
+          ["o", "hello-out\n"],
+          ["e", "hello-err\n"],
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("rotates build-service.log to a single .1 backup when over the size cap", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-build-log-rotate-" });
+      const logPath = path.join(dir, "build-service.log");
+      const backupPath = `${logPath}.1`;
+
+      yield* fs.writeFileString(logPath, "small");
+      rotateLogFileIfOversized(logPath, 10);
+      expect(yield* fs.readFileString(logPath)).toBe("small");
+      expect(yield* fs.exists(backupPath)).toBe(false);
+
+      yield* fs.writeFileString(logPath, "first-oversized-content");
+      rotateLogFileIfOversized(logPath, 10);
+      expect(yield* fs.exists(logPath)).toBe(false);
+      expect(yield* fs.readFileString(backupPath)).toBe("first-oversized-content");
+
+      yield* fs.writeFileString(logPath, "second-oversized-content");
+      rotateLogFileIfOversized(logPath, 10);
+      expect(yield* fs.exists(logPath)).toBe(false);
+      expect(yield* fs.readFileString(backupPath)).toBe("second-oversized-content");
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

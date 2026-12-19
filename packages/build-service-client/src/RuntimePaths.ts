@@ -40,8 +40,10 @@ const normalizeWindowsNamedPipe = (raw: string): string | undefined => {
 export const isWindowsNamedPipe = (socketPath: string): boolean =>
   normalizeWindowsNamedPipe(socketPath) !== undefined;
 
+const asciiLowerCase = (raw: string): string => raw.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+
 const normalizeWindowsPathForHash = (raw: string): string => {
-  let normalized = raw.replaceAll("/", "\\").toLowerCase();
+  let normalized = asciiLowerCase(raw.replaceAll("/", "\\"));
   while (
     normalized.length > 1 &&
     normalized.endsWith("\\") &&
