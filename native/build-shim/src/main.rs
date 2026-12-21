@@ -11,7 +11,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, exit};
+use std::process::{Command, Stdio, exit};
 use std::ptr;
 use std::time::Duration;
 
@@ -177,14 +177,16 @@ fn next_visited_env(own: &Path, existing: Option<&str>) -> Option<String> {
     }
 }
 
-fn find_real_tool_in_dirs(
+fn find_real_tools_in_dirs(
     tool: &str,
     own: &Path,
     visited: &HashSet<(u64, u64)>,
     dirs: impl IntoIterator<Item = PathBuf>,
-) -> Option<PathBuf> {
+) -> Vec<PathBuf> {
     let own_canonical = fs::canonicalize(own).ok();
     let own_identity = fs::metadata(own).ok().map(|m| (m.dev(), m.ino()));
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
 
     for dir in dirs {
         if dir.as_os_str().is_empty() {
@@ -203,12 +205,43 @@ fn find_real_tool_in_dirs(
         {
             continue;
         }
-        return Some(candidate);
+        if seen.insert(identity) {
+            found.push(candidate);
+        }
     }
-    None
+    found
 }
 
-fn real_tool(tool: &str, own: &Path, visited: &HashSet<(u64, u64)>) -> Option<PathBuf> {
+/// Only the dotnet install that has the SDK a `global.json` pins can build there, and only dotnet
+/// knows its roll-forward rules, so each install is asked. If none can, the first one shows its error.
+fn pick_dotnet(candidates: Vec<PathBuf>, cwd: &Path, visited_env: Option<&str>) -> Option<PathBuf> {
+    let has_global_json = cwd.ancestors().any(|dir| dir.join("global.json").is_file());
+    if candidates.len() < 2 || !has_global_json {
+        return candidates.into_iter().next();
+    }
+    let satisfied = candidates.iter().position(|candidate| {
+        let mut command = Command::new(candidate);
+        command
+            .arg("--version")
+            .current_dir(cwd)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        // A candidate can be another stand-in; this stops it from calling back here.
+        if let Some(visited) = visited_env {
+            command.env(SHIM_VISITED_ENV, visited);
+        }
+        command.status().is_ok_and(|status| status.success())
+    });
+    candidates.into_iter().nth(satisfied.unwrap_or(0))
+}
+
+fn real_tool(
+    tool: &str,
+    own: &Path,
+    visited: &HashSet<(u64, u64)>,
+    visited_env: Option<&str>,
+) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = env::var_os("PATH")
         .map(|p| env::split_paths(&p).collect())
         .unwrap_or_default();
@@ -231,7 +264,11 @@ fn real_tool(tool: &str, own: &Path, visited: &HashSet<(u64, u64)>) -> Option<Pa
         }
     }
 
-    find_real_tool_in_dirs(tool, own, visited, dirs)
+    let candidates = find_real_tools_in_dirs(tool, own, visited, dirs);
+    match env::current_dir() {
+        Ok(cwd) if tool == "dotnet" => pick_dotnet(candidates, &cwd, visited_env),
+        _ => candidates.into_iter().next(),
+    }
 }
 
 fn is_help_flag(tool: &str, arg: &str) -> bool {
@@ -646,6 +683,7 @@ fn encode_run_request_json(
     cwd: &Path,
     args: &[String],
     env_map: &BTreeMap<String, String>,
+    memory_limit: Option<u64>,
 ) -> String {
     let mut out = String::with_capacity(4096);
     out.push_str("{\"tool\":");
@@ -670,8 +708,25 @@ fn encode_run_request_json(
         out.push(':');
         push_json_string(&mut out, v);
     }
-    out.push_str("}}");
+    out.push('}');
+    if let Some(bytes) = memory_limit {
+        out.push_str(&format!(",\"memoryLimitBytes\":{bytes}"));
+    }
+    out.push('}');
     out
+}
+
+/// The queued build runs in the service's own cgroup, so a limit on this process has to be sent along.
+fn tightest_memory_limit(proc_cgroup: &str, cgroup_root: &Path) -> Option<u64> {
+    let own = proc_cgroup
+        .lines()
+        .find_map(|line| line.strip_prefix("0::/"))?;
+    let own = cgroup_root.join(own);
+    own.ancestors()
+        .take_while(|dir| dir.starts_with(cgroup_root))
+        .filter_map(|dir| fs::read_to_string(dir.join("memory.max")).ok())
+        .filter_map(|raw| raw.trim().parse::<u64>().ok())
+        .min()
 }
 
 fn is_usable_run_user_dir(dir: &Path, uid: u32) -> bool {
@@ -881,6 +936,7 @@ struct ServiceRequest<'a> {
     cwd: &'a Path,
     args: &'a [String],
     env_map: &'a BTreeMap<String, String>,
+    memory_limit: Option<u64>,
     redirect_stdout_to_stderr: bool,
 }
 
@@ -897,6 +953,7 @@ fn through_service_stream(
         request.cwd,
         request.args,
         request.env_map,
+        request.memory_limit,
     );
     if payload.len() > MAX_REQUEST_FRAME_BYTES {
         return ServiceOutcome::Bypass("request exceeds size limit".to_string());
@@ -987,7 +1044,7 @@ fn main() {
     let visited = parse_visited_identities(existing_visited.as_deref());
     let next_visited = next_visited_env(&own, existing_visited.as_deref());
 
-    let Some(real) = real_tool(&tool, &own, &visited) else {
+    let Some(real) = real_tool(&tool, &own, &visited, next_visited.as_deref()) else {
         eprintln!("[builds] {tool} is not installed, or not on PATH.");
         exit(127)
     };
@@ -1005,6 +1062,9 @@ fn main() {
         env_map.insert(SHIM_VISITED_ENV.to_string(), next.clone());
     }
     let address = default_socket_address();
+    let memory_limit = fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|own| tightest_memory_limit(&own, Path::new("/sys/fs/cgroup")));
 
     match action {
         Action::Direct => run_real(&real, &args, None, next_visited.as_deref()),
@@ -1016,6 +1076,7 @@ fn main() {
                 cwd: &cwd,
                 args: &args,
                 env_map: &env_map,
+                memory_limit,
                 redirect_stdout_to_stderr: false,
             },
         ) {
@@ -1042,6 +1103,7 @@ fn main() {
                 cwd: &cwd,
                 args: &build_args,
                 env_map: &env_map,
+                memory_limit,
                 // dotnet build writes MSBuild progress to stdout; keep stdout clean for the app run.
                 redirect_stdout_to_stderr: tool == "dotnet",
             },
@@ -1136,19 +1198,57 @@ mod tests {
 
         // First shim skips itself and its symlink, finding the second copy on PATH.
         let visited0 = parse_visited_identities(None);
-        let first_hop = find_real_tool_in_dirs("cargo", &shim1, &visited0, dirs.clone());
-        assert_eq!(first_hop, Some(shim2.clone()));
+        let first_hop = find_real_tools_in_dirs("cargo", &shim1, &visited0, dirs.clone());
+        assert_eq!(first_hop, vec![shim2.clone(), real.clone()]);
 
         // Second shim receives MOORAGE_BUILD_SHIM_VISITED from shim1 so it skips shim1 and finds real cargo.
         let visited1_raw = next_visited_env(&shim1, None);
         let visited1 = parse_visited_identities(visited1_raw.as_deref());
-        let second_hop = find_real_tool_in_dirs("cargo", &shim2, &visited1, dirs.clone());
-        assert_eq!(second_hop, Some(real));
+        let second_hop = find_real_tools_in_dirs("cargo", &shim2, &visited1, dirs.clone());
+        assert_eq!(second_hop, vec![real]);
 
-        // If no real cargo exists on PATH, the second shim returns None instead of looping back to shim1.
+        // If no real cargo exists on PATH, the second shim finds nothing instead of looping back to shim1.
         let only_shims = vec![shim1_dir, shim2_dir];
-        let exhausted = find_real_tool_in_dirs("cargo", &shim2, &visited1, only_shims);
-        assert_eq!(exhausted, None);
+        let exhausted = find_real_tools_in_dirs("cargo", &shim2, &visited1, only_shims);
+        assert!(exhausted.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn picks_the_dotnet_install_that_satisfies_global_json() {
+        let root = make_temp_dir("dotnet-pin");
+        let project = root.join("project");
+        let nested = project.join("src").join("App");
+        fs::create_dir_all(&nested).unwrap();
+
+        // Stands in for the real muxer: it fails unless this install has the SDK the project pins.
+        let install = |name: &str, sdk: &str| {
+            let path = root.join(name);
+            fs::write(
+                &path,
+                format!("#!/bin/sh\ngrep -q '\"{sdk}\"' ../../global.json\n"),
+            )
+            .unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let first = install("first", "10.0.116");
+        let second = install("second", "10.0.112");
+        let pick = || pick_dotnet(vec![first.clone(), second.clone()], &nested, None);
+
+        assert_eq!(pick(), Some(first.clone()));
+        let pin = |sdk: &str| {
+            fs::write(
+                project.join("global.json"),
+                format!("{{\"sdk\":{{\"version\":\"{sdk}\"}}}}"),
+            )
+            .unwrap();
+        };
+        pin("10.0.112");
+        assert_eq!(pick(), Some(second.clone()));
+        pin("9.0.100");
+        assert_eq!(pick(), Some(first.clone()));
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -1464,6 +1564,7 @@ mod tests {
             cwd: Path::new("/tmp"),
             args: &args,
             env_map: &env_map,
+            memory_limit: None,
             redirect_stdout_to_stderr: false,
         };
         let mut out = Vec::new();
@@ -1566,10 +1667,11 @@ mod tests {
             Path::new("/tmp/p"),
             &s(&["build", "--message-format=short"]),
             &env_map,
+            Some(1 << 30),
         );
         assert_eq!(
             json,
-            "{\"tool\":\"cargo\",\"real\":\"/usr/bin/cargo\",\"cwd\":\"/tmp/p\",\"args\":[\"build\",\"--message-format=short\"],\"env\":{\"K\":\"a\\\"b\\\\c\\nd\"}}"
+            "{\"tool\":\"cargo\",\"real\":\"/usr/bin/cargo\",\"cwd\":\"/tmp/p\",\"args\":[\"build\",\"--message-format=short\"],\"env\":{\"K\":\"a\\\"b\\\\c\\nd\"},\"memoryLimitBytes\":1073741824}"
         );
     }
 }

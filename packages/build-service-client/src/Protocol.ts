@@ -88,6 +88,8 @@ const BuildRunRequestSchema = Schema.Struct({
   cwd: Schema.NonEmptyString,
   args: Schema.Array(Schema.String),
   env: Schema.Record(Schema.String, Schema.String),
+  /** The tightest memory limit the caller runs under. Older stand-ins don't send it. */
+  memoryLimitBytes: Schema.optionalKey(Schema.Int),
 });
 export type BuildRunRequest = typeof BuildRunRequestSchema.Type;
 

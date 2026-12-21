@@ -28,6 +28,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
+import { prependBuildServiceBinToPath } from "./moorage/buildServiceRuntime.ts";
 
 // A single-executable server resolves packages on disk only through `require`.
 const requireForKoffi = NodeModule.createRequire(import.meta.url);
@@ -299,6 +300,11 @@ export const refreshPathFromLoginShell = Effect.fn("refreshPathFromLoginShell")(
   const shellEnvironment = extractEnvironmentValues(output.value, LOGIN_SHELL_ENV_NAMES);
   if (shellEnvironment.PATH) {
     applyLoginShellEnvironment(env, platform, shellEnvironment);
+    if (platform === "linux" && env.T3CODE_HOME?.trim()) {
+      yield* Effect.promise(() =>
+        prependBuildServiceBinToPath(env, env.T3CODE_HOME!.trim(), { platform }),
+      );
+    }
   } else {
     yield* Effect.logWarning(`Login shell ${shell} printed no PATH; PATH is unchanged.`);
   }

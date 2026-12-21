@@ -53,6 +53,7 @@ import {
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { claimLoopback, needsLoopbackClaim } from "./loopbackClaim.ts";
 import { fixPath } from "./os-jank.ts";
+import { prependBuildServiceBinToPath } from "./moorage/buildServiceRuntime.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -1154,6 +1155,11 @@ const layerMakeServer = Layer.unwrap(
     // Before fixPath: its login shell probe inherits PATH.
     yield* pointServicePathAtRuntime(config.baseDir, packageJson.version);
     yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
+    const hostEnvironment = yield* HostProcess.Environment;
+    const hostPlatform = yield* HostProcess.Platform;
+    yield* Effect.promise(() =>
+      prependBuildServiceBinToPath(hostEnvironment, config.baseDir, { platform: hostPlatform }),
+    );
 
     const layerHttpListening = Layer.effectDiscard(
       Effect.gen(function* () {

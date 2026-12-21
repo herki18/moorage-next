@@ -12,6 +12,7 @@ import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./cloud/userManagerOom.ts";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { isNoCopyOnWrite, markNoCopyOnWrite, onBtrfs, setNoCopyOnWrite } from "./noCopyOnWrite.ts";
+import * as MoorageBuildServiceRuntime from "./moorage/buildServiceRuntime.ts";
 import * as MoorageDatabases from "./moorage/companionDatabases.ts";
 
 import type {
@@ -2048,6 +2049,10 @@ export class Launcher {
     } finally {
       await this.#discardDatabaseBackup(committed.id).catch(() => undefined);
       await this.#repointServiceUnit(committed.targetVersion);
+      await MoorageBuildServiceRuntime.refreshBuildServiceRuntime(
+        this.#baseDir,
+        committed.targetVersion,
+      ).catch(() => undefined);
     }
   }
 

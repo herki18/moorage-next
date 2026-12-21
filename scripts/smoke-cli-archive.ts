@@ -41,13 +41,14 @@ const runExecutable = Effect.fn("runExecutable")(function* (
   executable: string,
   args: ReadonlyArray<string>,
   cwd: string,
+  envOverrides?: Readonly<Record<string, string>>,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const child = yield* spawner.spawn(
     ChildProcess.make(executable, args, {
       cwd,
       // Isolate system Node and inherited launcher context from the archive smoke check.
-      env: { PATH: "", HOME: cwd, USERPROFILE: cwd, TMPDIR: cwd, TEMP: cwd },
+      env: { PATH: "", HOME: cwd, USERPROFILE: cwd, TMPDIR: cwd, TEMP: cwd, ...envOverrides },
       extendEnv: false,
     }),
   );
@@ -58,9 +59,131 @@ const runExecutable = Effect.fn("runExecutable")(function* (
   return { stdout, stderr, exitCode };
 });
 
+const smokeLinuxBuildService = Effect.fn("smokeLinuxBuildService")(function* (input: {
+  readonly executable: string;
+  readonly shimBinary: string;
+  readonly contentDir: string;
+  readonly scratch: string;
+  readonly home: string;
+  readonly expectVersion: string;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const buildVersion = yield* runExecutable(
+    input.executable,
+    ["build-service", "--version"],
+    input.contentDir,
+  );
+  if (buildVersion.exitCode !== 0 || !buildVersion.stdout.includes(input.expectVersion)) {
+    return yield* new CliArchiveSmokeError({
+      step: "running build-service --version",
+      detail: `exit ${String(buildVersion.exitCode)}\n${buildVersion.stdout}${buildVersion.stderr}`,
+    });
+  }
+
+  const stateDir = path.join(input.scratch, "build-state");
+  const socketPath = path.join(input.scratch, "build-service.sock");
+  const serviceEnv = {
+    PATH: "",
+    HOME: input.home,
+    USERPROFILE: input.home,
+    TMPDIR: input.scratch,
+    TEMP: input.scratch,
+  };
+  const service = yield* spawner.spawn(
+    ChildProcess.make(
+      input.executable,
+      ["build-service", "--state-dir", stateDir, "--socket", socketPath],
+      {
+        cwd: input.contentDir,
+        env: serviceEnv,
+        extendEnv: false,
+      },
+    ),
+  );
+  const serviceOutput = yield* Effect.forkScoped(
+    Effect.all([collect(service.stdout), collect(service.stderr)]),
+  );
+
+  const stopService = Effect.gen(function* () {
+    yield* service.kill({ killSignal: "SIGTERM" }).pipe(Effect.ignore);
+    yield* service.exitCode.pipe(Effect.timeout(Duration.seconds(10)), Effect.ignore);
+    return yield* Fiber.join(serviceOutput).pipe(
+      Effect.timeout(Duration.seconds(5)),
+      Effect.orElseSucceed(() => ["", ""] as const),
+    );
+  });
+
+  const pollStatus = Effect.gen(function* () {
+    while (true) {
+      const status = yield* runExecutable(
+        input.executable,
+        ["build-service", "queue", "status", "--state-dir", stateDir, "--socket", socketPath],
+        input.contentDir,
+        serviceEnv,
+      );
+      if (status.exitCode === 0 && status.stdout.includes("mode: running")) {
+        return true;
+      }
+      yield* Effect.sleep(Duration.millis(200));
+    }
+  });
+  const serviceReady = yield* pollStatus.pipe(
+    Effect.timeout(Duration.seconds(15)),
+    Effect.orElseSucceed(() => false),
+  );
+  if (!serviceReady) {
+    const [stdout, stderr] = yield* stopService;
+    return yield* new CliArchiveSmokeError({
+      step: "starting build-service from the extracted archive",
+      detail: `queue status did not report mode: running within 15s\n${stdout}${stderr}`,
+    });
+  }
+
+  const realBinDir = path.join(input.scratch, "smoke-real");
+  const shimBinDir = path.join(input.scratch, "smoke-shim");
+  yield* fs.makeDirectory(realBinDir, { recursive: true });
+  yield* fs.makeDirectory(shimBinDir, { recursive: true });
+  const fakeCargo = path.join(realBinDir, "cargo");
+  yield* fs.writeFileString(fakeCargo, "#!/bin/sh\nprintf 'smoke-real-cargo:%s\\n' \"$*\"\n");
+  yield* fs.chmod(fakeCargo, 0o755);
+  const shimCargo = path.join(shimBinDir, "cargo");
+  yield* fs.symlink(input.shimBinary, shimCargo);
+
+  const shimRun = yield* runExecutable(shimCargo, ["build", "--smoke-flag"], input.scratch, {
+    PATH: `${shimBinDir}:${realBinDir}`,
+    HOME: input.home,
+    USERPROFILE: input.home,
+    TMPDIR: input.scratch,
+    TEMP: input.scratch,
+    MOORAGE_BUILD_SOCKET: socketPath,
+    MOORAGE_BUILD_ROOT: stateDir,
+  });
+  const history = yield* fs
+    .readFileString(path.join(stateDir, "history.jsonl"))
+    .pipe(Effect.orElseSucceed(() => ""));
+  const [serviceStdout, serviceStderr] = yield* stopService;
+
+  if (shimRun.exitCode !== 0 || !shimRun.stdout.includes("smoke-real-cargo:build --smoke-flag")) {
+    return yield* new CliArchiveSmokeError({
+      step: "running t3-build-shim against build-service",
+      detail: `exit ${String(shimRun.exitCode)}\n${shimRun.stdout}${shimRun.stderr}\nservice:\n${serviceStdout}${serviceStderr}`,
+    });
+  }
+  if (!history.includes("--smoke-flag")) {
+    return yield* new CliArchiveSmokeError({
+      step: "recording the smoke build in build-service history",
+      detail: `history.jsonl did not contain the smoke build:\n${history}\nservice:\n${serviceStdout}${serviceStderr}`,
+    });
+  }
+});
+
 const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   readonly archive: string;
   readonly expectVersion: string;
+  readonly expectBuildShim: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -98,11 +221,15 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   const contentDir = path.join(scratch, root);
   const executable = path.join(contentDir, platform === "win32" ? "t3.exe" : "t3");
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
+  const buildShim = path.join(contentDir, "build-shim/t3-build-shim");
+  const checkBuildShim = platform === "linux" && input.expectBuildShim;
   for (const required of [
     executable,
     path.join(contentDir, "client/index.html"),
     path.join(contentDir, "client/.vite/manifest.json"),
-    ...(platform === "linux" ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`] : []),
+    ...(platform === "linux"
+      ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`, ...(checkBuildShim ? [buildShim] : [])]
+      : []),
   ]) {
     if (!(yield* fs.exists(required))) {
       return yield* new CliArchiveSmokeError({
@@ -148,6 +275,16 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   const net = yield* NetService.NetService;
   const port = yield* net.findAvailablePort(47700);
   const home = path.join(scratch, "home");
+  if (checkBuildShim) {
+    yield* smokeLinuxBuildService({
+      executable,
+      shimBinary: buildShim,
+      contentDir,
+      scratch,
+      home,
+      expectVersion: input.expectVersion,
+    });
+  }
   const server = yield* spawner.spawn(
     ChildProcess.make(
       executable,
@@ -202,7 +339,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
   yield* Effect.log(
-    `[cli-smoke] ${root}: --version and __service-launcher passed, and serve answered on ${String(port)}.`,
+    `[cli-smoke] ${root}: --version, __service-launcher${checkBuildShim ? ", build-service, and t3-build-shim" : ""} passed, and serve answered on ${String(port)}.`,
   );
 });
 
@@ -211,6 +348,7 @@ const command = Command.make(
   {
     archive: Flag.String("archive"),
     expectVersion: Flag.String("expect-version"),
+    expectBuildShim: Flag.Boolean("expect-build-shim").pipe(Flag.withDefault(false)),
   },
   (input) => smokeCliArchive(input).pipe(Effect.scoped),
 ).pipe(Command.withDescription("Extract a CLI archive and run its executable."));

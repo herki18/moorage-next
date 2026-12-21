@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The key for hashing settings has to be random.
+import * as NodeCrypto from "node:crypto";
+
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -12,6 +15,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
+  OWNER_REQUESTER,
   canonicalizePath,
   extractRequester,
   extractSubcommand,
@@ -24,6 +28,15 @@ import {
   resolveProjectIdentity,
   type ProjectIdentityInfo,
 } from "./BuildEnv.ts";
+import {
+  changedSettings,
+  hashSettings,
+  makeFingerprintReader,
+  readLockStamp,
+  type SettingHashes,
+  type SourceFingerprint,
+  type SourceLocation,
+} from "./BuildFreshness.ts";
 import * as BuildEstimateStore from "./BuildEstimateStore.ts";
 import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
@@ -48,6 +61,10 @@ export const DEFAULT_MAX_CONCURRENT = 2;
 export const DEFAULT_REJOIN_TIMEOUT_MS = 600_000;
 export const DEFAULT_HANG_TIMEOUT_MS = 20 * 60 * 1000;
 export const DEFAULT_KEEP_FREE_BYTES = 4 * BuildEstimateStore.BYTES_PER_GIB;
+// Room running builds always get to grow, so a build can still finish on a computer already short of memory.
+const MIN_BUILD_HEADROOM_BYTES = 2 * BuildEstimateStore.BYTES_PER_GIB;
+// Smaller moves of the shared limit aren't worth a call to systemd.
+const MEMORY_LIMIT_STEP_BYTES = BuildEstimateStore.BYTES_PER_GIB / 4;
 const DEFAULT_MEMORY_CHECK_INTERVAL_MS = 5_000;
 const DEFAULT_MEMORY_SAMPLE_INTERVAL_MS = 1_000;
 
@@ -100,6 +117,7 @@ interface ActiveBuild {
   estimateBytes: number;
   currentMemoryBytes: number | undefined;
   peakMemoryBytes: number | undefined;
+  readonly memoryLimitBytes: number | undefined;
   readonly args: ReadonlyArray<string>;
   readonly command: string;
   readonly askedAt: number;
@@ -116,6 +134,13 @@ interface ActiveBuild {
   endedAt: number | undefined;
   exitCode: number | undefined;
   pendingEnv: Record<string, string> | undefined;
+  readonly settings: SettingHashes;
+  /** Undefined outside a git repository, where a change to the code can't be noticed. */
+  readonly sourceLocation: SourceLocation | undefined;
+  /** The code as it was just before the build started. */
+  source: SourceFingerprint | undefined;
+  /** The lock file as cargo left it when it began to compile. */
+  resolvedLock: string | undefined;
   handle: BuildIsolation.IsolatedBuildHandle | undefined;
   aloneFiber: Fiber.Fiber<void, never> | undefined;
   hangFiber: Fiber.Fiber<void, never> | undefined;
@@ -165,6 +190,8 @@ export class BuildQueue extends Context.Service<
       readonly maxBytes: number;
     }) => Effect.Effect<BuildLogReadReply, BuildLogNotFoundError | BuildLogStore.BuildLogReadError>;
     readonly subscribeChanges: (listener: () => void) => () => void;
+    readonly subscribeIdle: (listener: () => void) => () => void;
+    readonly tryCloseIfIdle: (shouldClose: Effect.Effect<boolean>) => Effect.Effect<boolean>;
     readonly shutdown: Effect.Effect<void>;
     readonly snapshot: Effect.Effect<BuildServiceSnapshot>;
   }
@@ -191,6 +218,30 @@ const formatHangStopMessage = (hangTimeoutMs: number): string => {
     return `stopped: no output in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
   }
   return `stopped: no output in ${hangTimeoutMs} ms.`;
+};
+
+const formatNames = (names: ReadonlyArray<string>): string =>
+  names.length > 3
+    ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
+    : names.join(", ");
+
+/** Why a rerun can't take the result of `build`, or undefined when it can. */
+const whyNotJoin = (
+  build: ActiveBuild,
+  settings: SettingHashes,
+  source: SourceFingerprint | undefined,
+): string | undefined => {
+  const changed = changedSettings(build.settings, settings);
+  if (changed.length > 0) return `the build settings changed (${formatNames(changed)})`;
+  // It hasn't read the code yet.
+  if (build.handle === undefined) return undefined;
+  if (build.source === undefined || source === undefined) {
+    return "git can't tell whether the code changed since it started";
+  }
+  return source.source === build.source.source &&
+    (source.lock === build.source.lock || source.lock === build.resolvedLock)
+    ? undefined
+    : "the code changed since it started";
 };
 
 const argsEqual = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean => {
@@ -343,6 +394,8 @@ export const layer = (config: BuildQueueConfig = {}) =>
       const learnedEstimates = new Map<string, BuildEstimateStore.LearnedBuildEstimate>(
         loadedEstimates,
       );
+      const settingsKey = NodeCrypto.randomBytes(32);
+      const readFingerprint = makeFingerprintReader({ fs, path, spawner });
       const projectIdentityCache = new Map<string, ProjectIdentityInfo>();
 
       let nextId = loaded.nextId;
@@ -355,12 +408,24 @@ export const layer = (config: BuildQueueConfig = {}) =>
       }
       const activeBuilds: Array<ActiveBuild> = [];
       const changeListeners = new Set<() => void>();
+      const idleListeners = new Set<() => void>();
       const notifyChanged = () => {
         for (const listener of changeListeners) {
           listener();
         }
       };
+      const notifyIdle = () => {
+        for (const listener of idleListeners) {
+          listener();
+        }
+      };
+      const isIdleLocked = (): boolean =>
+        !activeBuilds.some(
+          (b) => b.endedAt === undefined && (b.state === "building" || b.state === "waiting"),
+        );
       const gate = yield* Semaphore.make(1);
+      const limitGate = yield* Semaphore.make(1);
+      let totalLimitBytes: number | undefined;
       let memoryTimerToken: symbol | undefined;
       let memoryTimerFiber: Fiber.Fiber<void, never> | undefined;
 
@@ -377,7 +442,9 @@ export const layer = (config: BuildQueueConfig = {}) =>
           path,
           canonicalProjectRoot,
         });
-        projectIdentityCache.set(canonicalProjectRoot, resolved);
+        if (resolved.gitTopLevel !== undefined) {
+          projectIdentityCache.set(canonicalProjectRoot, resolved);
+        }
         return resolved;
       });
 
@@ -533,6 +600,27 @@ export const layer = (config: BuildQueueConfig = {}) =>
           notifyChanged();
         }
       });
+
+      // Other programs grow and shrink while builds run, so the shared limit follows them.
+      const syncTotalMemoryLimit = Effect.fnUntraced(function* () {
+        const running = activeBuilds.filter((b) => b.state === "building");
+        for (const build of running) {
+          yield* updateBuildMemory(build);
+        }
+        const availableBytes = yield* systemMemory.availableBytes;
+        if (availableBytes === undefined) return;
+        const inUse = running.reduce((sum, b) => sum + (b.currentMemoryBytes ?? 0), 0);
+        const next =
+          inUse + Math.max(MIN_BUILD_HEADROOM_BYTES, Math.floor(availableBytes - keepFreeBytes));
+        if (
+          totalLimitBytes !== undefined &&
+          Math.abs(next - totalLimitBytes) < MEMORY_LIMIT_STEP_BYTES
+        ) {
+          return;
+        }
+        yield* isolation.limitTotalMemory(next);
+        totalLimitBytes = next;
+      }, limitGate.withPermit);
 
       const computeFreeForBuilds = (
         availableBytes: number | undefined,
@@ -702,6 +790,9 @@ export const layer = (config: BuildQueueConfig = {}) =>
         build.callers.clear();
         build.heldNotifiedCallers.clear();
         notifyChanged();
+        if (!closing && isIdleLocked()) {
+          notifyIdle();
+        }
       });
 
       const startBuildLocked = Effect.fn("BuildQueue.startBuild")(function* (
@@ -716,14 +807,43 @@ export const layer = (config: BuildQueueConfig = {}) =>
         build.lastOutputAt = now;
         yield* cancelAloneTimer(build);
 
-        // Drop env from the build record immediately before spawning so neither running nor finished builds retain it.
-        const spawnEnv = build.pendingEnv ?? {};
-        build.pendingEnv = undefined;
-
         const waitedSeconds = Math.max(0, Math.round((now - build.askedAt) / 1000));
         if (hadWaited || waitedSeconds >= 1) {
           emitNotice(build, `started after waiting ${waitedSeconds} s.`);
         }
+
+        const location = build.sourceLocation;
+        if (location === undefined) {
+          yield* launchLocked(build, { readmit: false });
+          return;
+        }
+        // git can take seconds in a large repository, so the build holds its place, not the gate.
+        yield* readFingerprint(location).pipe(
+          Effect.flatMap((source) => {
+            build.source = source;
+            return gate.withPermit(launchLocked(build).pipe(Effect.uninterruptible));
+          }),
+          Effect.forkIn(scope),
+        );
+      });
+
+      const launchLocked = Effect.fn("BuildQueue.launch")(function* (
+        build: ActiveBuild,
+        options?: { readonly readmit?: boolean },
+      ): Effect.fn.Return<void> {
+        if (build.endedAt !== undefined) return;
+
+        // Drop env from the build record immediately before spawning so neither running nor finished builds retain it.
+        const spawnEnv = build.pendingEnv ?? {};
+        build.pendingEnv = undefined;
+
+        if (build.memoryLimitBytes !== undefined && isolation.backend === "process-group") {
+          emitNotice(
+            build,
+            `this computer can't hold the build to the ${formatMemoryGb(build.memoryLimitBytes)} limit it was started under.`,
+          );
+        }
+        yield* syncTotalMemoryLimit();
 
         const spawned = yield* isolation
           .spawn({
@@ -732,9 +852,17 @@ export const layer = (config: BuildQueueConfig = {}) =>
             cwd: build.cwd,
             args: build.args,
             env: spawnEnv,
+            memoryLimitBytes: build.memoryLimitBytes,
             onOutput: (stream, data) => {
               if (data.length === 0) return;
               build.lastOutputAt = clock.currentTimeMillisUnsafe();
+              if (
+                build.source !== undefined &&
+                build.resolvedLock === undefined &&
+                /Compiling|Checking|Documenting/.test(Buffer.from(data).toString("utf8"))
+              ) {
+                build.resolvedLock = readLockStamp(build.sourceLocation!);
+              }
               emitChunk(build, stream, data);
             },
           })
@@ -745,7 +873,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
         if (!spawned.ok) {
           emitNotice(build, `could not start ${build.tool}.`);
-          yield* finishBuildLocked(build, 127, undefined, { readmit: false });
+          yield* finishBuildLocked(build, 127, undefined, options);
           return;
         }
 
@@ -756,12 +884,12 @@ export const layer = (config: BuildQueueConfig = {}) =>
           if (firstSampleDelayMs < memorySampleIntervalMs) {
             yield* Effect.sleep(Duration.millis(firstSampleDelayMs));
             if (build.endedAt !== undefined || build.state !== "building") return;
-            yield* updateBuildMemory(build);
+            yield* syncTotalMemoryLimit();
           }
           while (build.endedAt === undefined && build.state === "building") {
             yield* Effect.sleep(Duration.millis(memorySampleIntervalMs));
             if (build.endedAt !== undefined || build.state !== "building") return;
-            yield* updateBuildMemory(build);
+            yield* syncTotalMemoryLimit();
           }
         }).pipe(Effect.forkIn(scope));
 
@@ -794,8 +922,14 @@ export const layer = (config: BuildQueueConfig = {}) =>
         }).pipe(Effect.forkIn(scope));
 
         yield* spawned.handle.waitExit.pipe(
-          Effect.flatMap((exitCode) =>
-            gate.withPermit(finishBuildLocked(build, exitCode).pipe(Effect.uninterruptible)),
+          Effect.zip(spawned.handle.ranOutOfMemory),
+          Effect.flatMap(([exitCode, ranOutOfMemory]) =>
+            gate.withPermit(
+              (ranOutOfMemory && exitCode !== 0
+                ? stopForMemoryLocked(build, exitCode)
+                : finishBuildLocked(build, exitCode)
+              ).pipe(Effect.uninterruptible),
+            ),
           ),
           Effect.forkIn(scope),
         );
@@ -926,6 +1060,27 @@ export const layer = (config: BuildQueueConfig = {}) =>
         });
       });
 
+      const stopForMemoryLocked = Effect.fnUntraced(function* (
+        build: ActiveBuild,
+        exitCode: number,
+      ) {
+        const callerLimit = build.memoryLimitBytes ?? Infinity;
+        const totalLimit = totalLimitBytes ?? Infinity;
+        const alone = !activeBuilds.some((b) => b !== build && b.state === "building");
+        // Memory can go from little to the limit between two samples.
+        const reachedBytes = callerLimit <= totalLimit ? callerLimit : alone ? totalLimit : 0;
+        if (reachedBytes < Infinity) {
+          build.peakMemoryBytes = Math.max(build.peakMemoryBytes ?? 0, reachedBytes);
+        }
+        const why =
+          callerLimit <= totalLimit && callerLimit < Infinity
+            ? ` The command was started under a limit of ${formatMemoryGb(callerLimit)}.`
+            : totalLimit < Infinity
+              ? ` Builds could use ${formatMemoryGb(totalLimit)} together, to keep the computer usable.`
+              : "";
+        yield* stopBuildLocked(build, `stopped: out of memory.${why}`, { exitCode });
+      });
+
       const submit: BuildQueue["Service"]["submit"] = Effect.fn("BuildQueue.submit")(
         function* (request, caller) {
           if (closing) {
@@ -982,21 +1137,40 @@ export const layer = (config: BuildQueueConfig = {}) =>
             relativeProjectPath: identity.relativeProjectPath,
           });
 
+          const sourceLocation: SourceLocation | undefined =
+            identity.gitTopLevel === undefined
+              ? undefined
+              : { tool: request.tool, gitTopLevel: identity.gitTopLevel, projectRoot, folders };
+          const settings = hashSettings(settingsKey, request);
+          const isSameCommand = (b: ActiveBuild): boolean =>
+            b.endedAt === undefined &&
+            b.tool === request.tool &&
+            b.cwd === canonicalCwd &&
+            b.requester === requester &&
+            argsEqual(b.args, request.args);
+          const source =
+            sourceLocation !== undefined &&
+            activeBuilds.some((b) => b.state === "building" && isSameCommand(b))
+              ? yield* readFingerprint(sourceLocation)
+              : undefined;
+
           return yield* gate.withPermit(
             Effect.gen(function* () {
               if (closing) {
                 caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
                 return { _tag: "bypassed" } satisfies SubmitOutcome;
               }
-              const existing = activeBuilds.find(
-                (b) =>
-                  b.endedAt === undefined &&
-                  (b.state === "waiting" || b.state === "building") &&
-                  b.tool === request.tool &&
-                  b.cwd === canonicalCwd &&
-                  b.requester === requester &&
-                  argsEqual(b.args, request.args),
-              );
+              // The newest with these settings first: it is the one this command would return to.
+              const reruns = activeBuilds
+                .filter(isSameCommand)
+                .reverse()
+                .toSorted(
+                  (a, b) =>
+                    Math.min(1, changedSettings(a.settings, settings).length) -
+                    Math.min(1, changedSettings(b.settings, settings).length),
+                );
+              const reasons = reruns.map((b) => whyNotJoin(b, settings, source));
+              const existing = reruns[reasons.indexOf(undefined)];
 
               if (existing !== undefined) {
                 yield* cancelAloneTimer(existing);
@@ -1059,6 +1233,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 estimateBytes: getEstimateBytes(estimateKey),
                 currentMemoryBytes: undefined,
                 peakMemoryBytes: undefined,
+                memoryLimitBytes: request.memoryLimitBytes,
                 args: [...request.args],
                 command: formatBuildCommand(request.tool, request.args),
                 askedAt,
@@ -1075,6 +1250,10 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 endedAt: undefined,
                 exitCode: undefined,
                 pendingEnv: preparedEnv,
+                settings,
+                sourceLocation,
+                source: undefined,
+                resolvedLock: undefined,
                 handle: undefined,
                 aloneFiber: undefined,
                 hangFiber: undefined,
@@ -1085,6 +1264,12 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
               activeBuilds.push(build);
               caller.sendAck(id);
+              if (reruns[0] !== undefined) {
+                emitNotice(
+                  build,
+                  `this is a new build, not a return to build ${reruns[0].id}: ${reasons[0]}.`,
+                );
+              }
               yield* admitLocked();
               notifyChanged();
               return { _tag: "queued", buildId: id } satisfies SubmitOutcome;
@@ -1104,7 +1289,12 @@ export const layer = (config: BuildQueueConfig = {}) =>
             build.heldNotifiedCallers.delete(caller);
             notifyChanged();
             if (build.endedAt !== undefined || build.callers.size > 0) return;
-            // Only queued builds expire when abandoned; running builds finish so callers can rejoin.
+            // A person who ends their command wants the build gone. An agent's command may only have
+            // timed out, so its running build finishes and its queued one waits a while for a rerun.
+            if (build.requester === OWNER_REQUESTER) {
+              yield* stopBuildLocked(build, "stopped: the command that asked for it was ended.");
+              return;
+            }
             if (build.state !== "waiting") return;
 
             yield* cancelAloneTimer(build);
@@ -1283,6 +1473,27 @@ export const layer = (config: BuildQueueConfig = {}) =>
         };
       };
 
+      const subscribeIdle: BuildQueue["Service"]["subscribeIdle"] = (listener) => {
+        idleListeners.add(listener);
+        return () => {
+          idleListeners.delete(listener);
+        };
+      };
+
+      const tryCloseIfIdle: BuildQueue["Service"]["tryCloseIfIdle"] = Effect.fn(
+        "BuildQueue.tryCloseIfIdle",
+      )(function* (shouldClose) {
+        return yield* gate.withPermit(
+          Effect.gen(function* () {
+            if (closing || !isIdleLocked()) return false;
+            if (!(yield* shouldClose)) return false;
+            closing = true;
+            yield* syncMemoryTimerLocked(false);
+            return true;
+          }).pipe(Effect.uninterruptible),
+        );
+      });
+
       const shutdown: BuildQueue["Service"]["shutdown"] = gate
         .withPermit(
           Effect.gen(function* () {
@@ -1322,6 +1533,8 @@ export const layer = (config: BuildQueueConfig = {}) =>
         stopBuild,
         readLog,
         subscribeChanges,
+        subscribeIdle,
+        tryCloseIfIdle,
         shutdown,
         snapshot,
       });

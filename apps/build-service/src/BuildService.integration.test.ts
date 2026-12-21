@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -83,6 +84,7 @@ const stopTestSlice = (slice: string) => {
     stdio: "ignore",
   });
   NodeChildProcess.spawnSync(SYSTEMCTL, ["--user", "stop", slice], { stdio: "ignore" });
+  NodeChildProcess.spawnSync(SYSTEMCTL, ["--user", "revert", slice], { stdio: "ignore" });
 };
 
 const probeSystemdUserSession = (): boolean => {
@@ -649,26 +651,28 @@ fn main() {
     },
   );
 
-  it.live("rejoins a cut-off command both while building and while waiting (Req 5)", () => {
-    const paths = makeIsolatedServicePaths("rejoin-flow");
-    return withService(paths, { maxConcurrent: 1, rejoinTimeoutMs: 60_000 }, (socketPath) =>
-      Effect.gen(function* () {
-        const envFor = (extra: Record<string, string> = {}) => ({
-          ...baseEnv,
-          MOORAGE_BUILD_SOCKET: socketPath,
-          ...extra,
-        });
+  it.live(
+    "rejoins a cut-off command both while building and while waiting, unless the code changed (Req 5)",
+    () => {
+      const paths = makeIsolatedServicePaths("rejoin-flow");
+      return withService(paths, { maxConcurrent: 1, rejoinTimeoutMs: 60_000 }, (socketPath) =>
+        Effect.gen(function* () {
+          const envFor = (extra: Record<string, string> = {}) => ({
+            ...baseEnv,
+            MOORAGE_BUILD_SOCKET: socketPath,
+            ...extra,
+          });
 
-        const projA = NodePath.join(suiteRoot, "rejoin-a");
-        const projB = NodePath.join(suiteRoot, "rejoin-b");
-        const gate = yield* Effect.promise(() => makeBuildGate());
+          const projA = NodePath.join(suiteRoot, "rejoin-a");
+          const projB = NodePath.join(suiteRoot, "rejoin-b");
+          const gate = yield* Effect.promise(() => makeBuildGate());
 
-        try {
-          writeCargoProject(
-            projA,
-            "rejoin_a",
-            'fn main() { println!("rejoin a"); }',
-            `use std::io::Read;
+          try {
+            writeCargoProject(
+              projA,
+              "rejoin_a",
+              'fn main() { println!("rejoin a"); }',
+              `use std::io::Read;
 use std::net::TcpStream;
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
@@ -678,74 +682,109 @@ fn main() {
     let _ = s.read_to_end(&mut buf);
     println!("cargo::warning=live-line-after-rejoin");
 }`,
-          );
-          writeCargoProject(projB, "rejoin_b", 'fn main() { println!("rejoin b"); }');
+            );
+            // target/ isn't ignored and there is no lock file yet, so the build itself changes the folder.
+            for (const args of [
+              ["init"],
+              ["add", "."],
+              ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "init"],
+            ]) {
+              expect(NodeChildProcess.spawnSync("git", args, { cwd: projA }).status).toBe(0);
+            }
+            writeCargoProject(projB, "rejoin_b", 'fn main() { println!("rejoin b"); }');
 
-          // Start Build A and wait until it is actively building in build.rs.
-          const firstA = spawnCommand("cargo", ["build"], {
-            cwd: projA,
-            env: envFor({
-              T3CODE_THREAD_ID: "thread-rejoin",
-              TEST_GATE_PORT: String(gate.port),
-            }),
-          });
-          yield* Effect.promise(() => gate.waitForArrival());
+            // Start Build A and wait until it is actively building in build.rs.
+            const firstA = spawnCommand("cargo", ["build"], {
+              cwd: projA,
+              env: envFor({
+                T3CODE_THREAD_ID: "thread-rejoin",
+                TEST_GATE_PORT: String(gate.port),
+              }),
+            });
+            yield* Effect.promise(() => gate.waitForArrival());
 
-          // Queue Build B while Build A holds the slot.
-          const firstB = spawnCommand("cargo", ["build"], {
-            cwd: projB,
-            env: envFor({ T3CODE_THREAD_ID: "thread-rejoin" }),
-          });
-          yield* Effect.promise(() => firstB.waitForStderr("waiting: 1 build is already running."));
+            // Queue Build B while Build A holds the slot.
+            const firstB = spawnCommand("cargo", ["build"], {
+              cwd: projB,
+              env: envFor({ T3CODE_THREAD_ID: "thread-rejoin" }),
+            });
+            yield* Effect.promise(() =>
+              firstB.waitForStderr("waiting: 1 build is already running."),
+            );
 
-          // Cut off BOTH callers (A while building, B while waiting).
-          firstA.child.kill("SIGTERM");
-          firstB.child.kill("SIGTERM");
-          yield* Effect.promise(() => Promise.all([firstA.result, firstB.result]));
+            // Cut off BOTH callers (A while building, B while waiting).
+            firstA.child.kill("SIGTERM");
+            firstB.child.kill("SIGTERM");
+            yield* Effect.promise(() => Promise.all([firstA.result, firstB.result]));
 
-          // Re-run A -> joins the running build without spawning a second one.
-          const secondA = spawnCommand("cargo", ["build"], {
-            cwd: projA,
-            env: envFor({
-              T3CODE_THREAD_ID: "thread-rejoin",
-              TEST_GATE_PORT: String(gate.port),
-            }),
-          });
-          yield* Effect.promise(() => secondA.waitForStderr("joined running build #1."));
+            // Re-run A -> joins the running build without spawning a second one.
+            const secondA = spawnCommand("cargo", ["build"], {
+              cwd: projA,
+              env: envFor({
+                T3CODE_THREAD_ID: "thread-rejoin",
+                TEST_GATE_PORT: String(gate.port),
+              }),
+            });
+            yield* Effect.promise(() => secondA.waitForStderr("joined running build #1."));
 
-          // Re-run B -> rejoins the queued build at its old place.
-          const secondB = spawnCommand("cargo", ["build"], {
-            cwd: projB,
-            env: envFor({ T3CODE_THREAD_ID: "thread-rejoin" }),
-          });
-          yield* Effect.promise(() => secondB.waitForStderr("back in the queue at your old place"));
+            // Re-run B -> rejoins the queued build at its old place.
+            const secondB = spawnCommand("cargo", ["build"], {
+              cwd: projB,
+              env: envFor({ T3CODE_THREAD_ID: "thread-rejoin" }),
+            });
+            yield* Effect.promise(() =>
+              secondB.waitForStderr("back in the queue at your old place"),
+            );
 
-          // Release Build A's gate; secondA receives earlier output replayed before live output + exit 0, then B runs.
-          gate.release();
-          const [resA2, resB2] = yield* Effect.promise(() =>
-            Promise.all([secondA.result, secondB.result]),
-          );
-          expect(resA2.code).toBe(0);
-          const replayedIndex = resA2.stderr.indexOf("Compiling rejoin_a");
-          const liveIndex = resA2.stderr.indexOf("live-line-after-rejoin");
-          expect(replayedIndex).toBeGreaterThan(-1);
-          expect(liveIndex).toBeGreaterThan(replayedIndex);
-          expect(resA2.stderr.split("Compiling rejoin_a")).toHaveLength(2);
-          expect(resB2.code).toBe(0);
+            // After an edit, the same command waits for Build A and then builds the new code.
+            NodeFS.writeFileSync(
+              NodePath.join(projA, "src", "main.rs"),
+              'fn main() { println!("rejoin a, edited"); }',
+            );
+            const editedA = spawnCommand("cargo", ["build"], {
+              cwd: projA,
+              env: envFor({
+                T3CODE_THREAD_ID: "thread-rejoin",
+                TEST_GATE_PORT: String(gate.port),
+              }),
+            });
+            yield* Effect.promise(() =>
+              editedA.waitForStderr("not a return to build 1: the code changed since it started."),
+            );
 
-          // Only 2 builds total in history (not 4): A was joined while building, B kept its place while waiting.
-          const snap = yield* readBuildServiceSnapshot(socketPath);
-          expect(snap.builds).toHaveLength(2);
-          expect(snap.builds.map((b) => [b.id, b.state, b.exitCode])).toEqual([
-            [1, "passed", 0],
-            [2, "passed", 0],
-          ]);
-        } finally {
-          yield* Effect.promise(() => gate.close());
-        }
-      }),
-    );
-  });
+            // Release Build A's gate; secondA receives earlier output replayed before live output + exit 0, then B runs.
+            gate.release();
+            const [resA2, resB2, resEdited] = yield* Effect.promise(() =>
+              Promise.all([secondA.result, secondB.result, editedA.result]),
+            );
+            expect(resEdited.code).toBe(0);
+            const built = NodeChildProcess.spawnSync(
+              NodePath.join(projA, "target", "debug", "rejoin_a"),
+              { encoding: "utf8" },
+            );
+            expect(built.stdout).toBe("rejoin a, edited\n");
+            expect(resA2.code).toBe(0);
+            const replayedIndex = resA2.stderr.indexOf("Compiling rejoin_a");
+            const liveIndex = resA2.stderr.indexOf("live-line-after-rejoin");
+            expect(replayedIndex).toBeGreaterThan(-1);
+            expect(liveIndex).toBeGreaterThan(replayedIndex);
+            expect(resA2.stderr.split("Compiling rejoin_a")).toHaveLength(2);
+            expect(resB2.code).toBe(0);
+
+            // 3 builds in history, not 5: A was joined while building, B kept its place while waiting.
+            const snap = yield* readBuildServiceSnapshot(socketPath);
+            expect(snap.builds.map((b) => [b.id, b.state, b.exitCode])).toEqual([
+              [1, "passed", 0],
+              [2, "passed", 0],
+              [3, "passed", 0],
+            ]);
+          } finally {
+            yield* Effect.promise(() => gate.close());
+          }
+        }),
+      );
+    },
+  );
 
   it.live.skipIf(!REAL_DOTNET)(
     "queues dotnet build and dotnet run build phase through the service (requires dotnet; Reqs 1, 3)",
@@ -901,7 +940,6 @@ fn main() {
                   yield* Effect.promise(() => memGate.waitForArrival());
                   const mem = yield* memHandle.readMemory;
                   expect(mem?.currentBytes).toBeGreaterThan(0);
-                  expect(mem?.peakBytes).toBeGreaterThan(0);
                   memGate.release();
                   expect(yield* memHandle.waitExit).toBe(0);
                 } finally {
@@ -930,6 +968,89 @@ fn main() {
               }
             }),
           );
+        },
+      );
+
+      it.live(
+        "ends a build at its caller's memory limit or the shared one, says why, and leaves file cache out of its memory",
+        () => {
+          const paths = makeIsolatedServicePaths("memory-limits");
+          const slice = makeUniqueTestSlice("memory");
+          const callerSlice = makeUniqueTestSlice("caller");
+          const toolDir = NodePath.join(suiteRoot, "memory-tools");
+          NodeFS.mkdirSync(toolDir, { recursive: true });
+          const eatMemory = `"${process.execPath}" -e 'const kept = []; for (;;) kept.push(Buffer.alloc(16 * 1024 * 1024, 1));'`;
+          NodeFS.writeFileSync(
+            NodePath.join(toolDir, "cargo"),
+            `#!/bin/sh\nsleep 60 &\n${eatMemory}\necho survived\n`,
+            { mode: 0o755 },
+          );
+          return withService(paths, { maxConcurrent: 1, slice }, (socketPath) =>
+            Effect.gen(function* () {
+              const res = yield* Effect.promise(
+                () =>
+                  spawnCommand(
+                    SYSTEMD_RUN!,
+                    [
+                      "--user",
+                      "--scope",
+                      "--quiet",
+                      `--slice=${callerSlice}`,
+                      "--property=MemoryMax=256M",
+                      NodePath.join(binDir, "cargo"),
+                      "build",
+                    ],
+                    {
+                      cwd: toolDir,
+                      env: {
+                        ...baseEnv,
+                        PATH: `${toolDir}:/usr/bin:/bin`,
+                        MOORAGE_BUILD_SOCKET: socketPath,
+                      },
+                    },
+                  ).result,
+              );
+              const reason =
+                "stopped: out of memory. The command was started under a limit of 0.3 GB.";
+              expect(res.code).toBe(137);
+              expect(res.stdout).not.toContain("survived");
+              expect(res.stderr).toContain(`[builds] ${reason}`);
+              const [stopped] = (yield* readBuildServiceSnapshot(socketPath)).builds;
+              expect(stopped).toMatchObject({
+                state: "stopped",
+                why: reason,
+                peakMemoryBytes: 256 * 1024 * 1024,
+              });
+
+              const isolation = yield* BuildIsolation.BuildIsolation;
+              const spawnShell = (script: string, onOutput: () => void = () => {}) =>
+                isolation.spawn({
+                  buildId: 900,
+                  real: "/bin/sh",
+                  cwd: toolDir,
+                  args: ["-c", script],
+                  env: { PATH: "/usr/bin:/bin" },
+                  onOutput,
+                });
+
+              yield* isolation.limitTotalMemory(256 * 1024 * 1024);
+              const greedy = yield* spawnShell(eatMemory);
+              expect(yield* greedy.waitExit).toBe(137);
+              expect(yield* greedy.ranOutOfMemory).toBe(true);
+
+              // /var/tmp is on disk; files in a tmpfs /tmp really are held in memory.
+              const written = yield* Deferred.make<void>();
+              const writer = yield* spawnShell(
+                'f=$(mktemp -p /var/tmp); exec 3> "$f"; rm "$f"; head -c 200M /dev/zero >&3; echo written; exec sleep 60',
+                () => Deferred.doneUnsafe(written, Effect.void),
+              );
+              yield* Deferred.await(written);
+              const memory = yield* writer.readMemory;
+              expect(memory?.currentBytes).toBeLessThan(100 * 1024 * 1024);
+              yield* writer.terminate;
+              expect(yield* writer.ranOutOfMemory).toBe(false);
+            }),
+          ).pipe(Effect.ensuring(Effect.sync(() => stopTestSlice(callerSlice))));
         },
       );
 

@@ -569,6 +569,9 @@ function FinishedBuildsTable({
                   <TableCell>
                     <span className="text-muted-foreground">{projectName} · </span>
                     <span className="font-mono text-foreground">{build.command}</span>
+                    {build.state === "stopped" && build.why ? (
+                      <div className="whitespace-normal text-muted-foreground">{build.why}</div>
+                    ) : null}
                   </TableCell>
                   <TableCell className="text-right">
                     <span className="tabular-nums text-muted-foreground">

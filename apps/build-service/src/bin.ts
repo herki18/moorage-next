@@ -23,6 +23,7 @@ import { readControlKey } from "@t3tools/build-service-client/control-key";
 import { resolveRuntimePaths } from "@t3tools/build-service-client/paths";
 import type { BuildServiceSnapshot, QueueMode } from "@t3tools/build-service-client/protocol";
 import * as QueueStateStore from "./QueueStateStore.ts";
+import { awaitExecutableUpdateRestart, makeExecutableReplacementDetector } from "./SelfRestart.ts";
 import { startSocketServer } from "./SocketServer.ts";
 import * as SystemMemory from "./SystemMemory.ts";
 
@@ -140,11 +141,15 @@ const runBuildService = Effect.fn("buildService.run")(function* (options: BuildS
     Layer.provide(SystemMemory.layerProc),
   );
 
+  const isExecutableReplaced = yield* makeExecutableReplacementDetector();
+
   return yield* Effect.scoped(
     Effect.gen(function* () {
+      const queue = yield* BuildQueue.BuildQueue;
       const running = yield* startSocketServer(paths);
       yield* Console.log(`Build service ready: ${running.socketPath}`);
-      return yield* Effect.never;
+      yield* awaitExecutableUpdateRestart({ queue, isExecutableReplaced });
+      yield* Console.log("Build service executable updated while idle; exiting to restart.");
     }),
   ).pipe(Effect.provide(serviceLayer));
 });
@@ -342,15 +347,24 @@ const command = Command.make(
       Flag.optional,
     ),
   },
-  (options) => runBuildService(options),
+  // runBuildService returns only to restart on a new executable; exit even if a stray handle is left,
+  // or the service would linger closed and systemd would never restart it.
+  (options) => runBuildService(options).pipe(Effect.andThen(Effect.sync(() => process.exit(0)))),
 ).pipe(
   Command.withDescription("Queue and coordinate heavy cargo and dotnet builds."),
   Command.withSubcommands([queueCommand]),
 );
 
-if (import.meta.main) {
-  Command.run(command, { version: "0.0.0" }).pipe(
+export const runBuildServiceCli = (
+  args: ReadonlyArray<string> = process.argv.slice(2),
+  version = "0.0.0",
+): void => {
+  Command.runWith(command, { version })(args).pipe(
     Effect.provide(NodeServices.layer),
     NodeRuntime.runMain,
   );
+};
+
+if (import.meta.main) {
+  runBuildServiceCli();
 }

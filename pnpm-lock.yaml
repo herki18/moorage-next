@@ -1317,6 +1317,9 @@ importers:
       '@t3tools/audio-cpp':
         specifier: workspace:*
         version: link:../../packages/audio-cpp
+      '@t3tools/build-service':
+        specifier: workspace:*
+        version: link:../build-service
       '@t3tools/build-service-client':
         specifier: workspace:*
         version: link:../../packages/build-service-client
