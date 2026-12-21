@@ -683,6 +683,7 @@ fn encode_run_request_json(
     cwd: &Path,
     args: &[String],
     env_map: &BTreeMap<String, String>,
+    memory_limit: Option<u64>,
 ) -> String {
     let mut out = String::with_capacity(4096);
     out.push_str("{\"tool\":");
@@ -707,8 +708,25 @@ fn encode_run_request_json(
         out.push(':');
         push_json_string(&mut out, v);
     }
-    out.push_str("}}");
+    out.push('}');
+    if let Some(bytes) = memory_limit {
+        out.push_str(&format!(",\"memoryLimitBytes\":{bytes}"));
+    }
+    out.push('}');
     out
+}
+
+/// The queued build runs in the service's own cgroup, so a limit on this process has to be sent along.
+fn tightest_memory_limit(proc_cgroup: &str, cgroup_root: &Path) -> Option<u64> {
+    let own = proc_cgroup
+        .lines()
+        .find_map(|line| line.strip_prefix("0::/"))?;
+    let own = cgroup_root.join(own);
+    own.ancestors()
+        .take_while(|dir| dir.starts_with(cgroup_root))
+        .filter_map(|dir| fs::read_to_string(dir.join("memory.max")).ok())
+        .filter_map(|raw| raw.trim().parse::<u64>().ok())
+        .min()
 }
 
 fn is_usable_run_user_dir(dir: &Path, uid: u32) -> bool {
@@ -918,6 +936,7 @@ struct ServiceRequest<'a> {
     cwd: &'a Path,
     args: &'a [String],
     env_map: &'a BTreeMap<String, String>,
+    memory_limit: Option<u64>,
     redirect_stdout_to_stderr: bool,
 }
 
@@ -934,6 +953,7 @@ fn through_service_stream(
         request.cwd,
         request.args,
         request.env_map,
+        request.memory_limit,
     );
     if payload.len() > MAX_REQUEST_FRAME_BYTES {
         return ServiceOutcome::Bypass("request exceeds size limit".to_string());
@@ -1042,6 +1062,9 @@ fn main() {
         env_map.insert(SHIM_VISITED_ENV.to_string(), next.clone());
     }
     let address = default_socket_address();
+    let memory_limit = fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|own| tightest_memory_limit(&own, Path::new("/sys/fs/cgroup")));
 
     match action {
         Action::Direct => run_real(&real, &args, None, next_visited.as_deref()),
@@ -1053,6 +1076,7 @@ fn main() {
                 cwd: &cwd,
                 args: &args,
                 env_map: &env_map,
+                memory_limit,
                 redirect_stdout_to_stderr: false,
             },
         ) {
@@ -1079,6 +1103,7 @@ fn main() {
                 cwd: &cwd,
                 args: &build_args,
                 env_map: &env_map,
+                memory_limit,
                 // dotnet build writes MSBuild progress to stdout; keep stdout clean for the app run.
                 redirect_stdout_to_stderr: tool == "dotnet",
             },
@@ -1539,6 +1564,7 @@ mod tests {
             cwd: Path::new("/tmp"),
             args: &args,
             env_map: &env_map,
+            memory_limit: None,
             redirect_stdout_to_stderr: false,
         };
         let mut out = Vec::new();
@@ -1641,10 +1667,11 @@ mod tests {
             Path::new("/tmp/p"),
             &s(&["build", "--message-format=short"]),
             &env_map,
+            Some(1 << 30),
         );
         assert_eq!(
             json,
-            "{\"tool\":\"cargo\",\"real\":\"/usr/bin/cargo\",\"cwd\":\"/tmp/p\",\"args\":[\"build\",\"--message-format=short\"],\"env\":{\"K\":\"a\\\"b\\\\c\\nd\"}}"
+            "{\"tool\":\"cargo\",\"real\":\"/usr/bin/cargo\",\"cwd\":\"/tmp/p\",\"args\":[\"build\",\"--message-format=short\"],\"env\":{\"K\":\"a\\\"b\\\\c\\nd\"},\"memoryLimitBytes\":1073741824}"
         );
     }
 }

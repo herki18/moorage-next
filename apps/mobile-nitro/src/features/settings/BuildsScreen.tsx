@@ -296,7 +296,9 @@ function NitroBuildRow(props: {
           ? m(msg`#${{ position: props.queuePosition }} in line · ${{ reason: build.why }}`)
           : m(msg`#${{ position: props.queuePosition }} in line`)
         : build.why
-      : null;
+      : build.state === "stopped"
+        ? build.why
+        : null;
 
   return (
     <View

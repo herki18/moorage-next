@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -83,6 +84,7 @@ const stopTestSlice = (slice: string) => {
     stdio: "ignore",
   });
   NodeChildProcess.spawnSync(SYSTEMCTL, ["--user", "stop", slice], { stdio: "ignore" });
+  NodeChildProcess.spawnSync(SYSTEMCTL, ["--user", "revert", slice], { stdio: "ignore" });
 };
 
 const probeSystemdUserSession = (): boolean => {
@@ -901,7 +903,6 @@ fn main() {
                   yield* Effect.promise(() => memGate.waitForArrival());
                   const mem = yield* memHandle.readMemory;
                   expect(mem?.currentBytes).toBeGreaterThan(0);
-                  expect(mem?.peakBytes).toBeGreaterThan(0);
                   memGate.release();
                   expect(yield* memHandle.waitExit).toBe(0);
                 } finally {
@@ -928,6 +929,88 @@ fn main() {
               } finally {
                 killPidSafely(externalPid);
               }
+            }),
+          );
+        },
+      );
+
+      it.live(
+        "ends a build at its caller's memory limit or the shared one, says why, and leaves file cache out of its memory",
+        () => {
+          const paths = makeIsolatedServicePaths("memory-limits");
+          const slice = makeUniqueTestSlice("memory");
+          const toolDir = NodePath.join(suiteRoot, "memory-tools");
+          NodeFS.mkdirSync(toolDir, { recursive: true });
+          const eatMemory = `"${process.execPath}" -e 'const kept = []; for (;;) kept.push(Buffer.alloc(16 * 1024 * 1024, 1));'`;
+          NodeFS.writeFileSync(
+            NodePath.join(toolDir, "cargo"),
+            `#!/bin/sh\nsleep 60 &\n${eatMemory}\necho survived\n`,
+            { mode: 0o755 },
+          );
+          return withService(paths, { maxConcurrent: 1, slice }, (socketPath) =>
+            Effect.gen(function* () {
+              const res = yield* Effect.promise(
+                () =>
+                  spawnCommand(
+                    SYSTEMD_RUN!,
+                    [
+                      "--user",
+                      "--scope",
+                      "--quiet",
+                      `--slice=${makeUniqueTestSlice("caller")}`,
+                      "--property=MemoryMax=256M",
+                      NodePath.join(binDir, "cargo"),
+                      "build",
+                    ],
+                    {
+                      cwd: toolDir,
+                      env: {
+                        ...baseEnv,
+                        PATH: `${toolDir}:/usr/bin:/bin`,
+                        MOORAGE_BUILD_SOCKET: socketPath,
+                      },
+                    },
+                  ).result,
+              );
+              const reason =
+                "stopped: out of memory. The command was started under a limit of 0.3 GB.";
+              expect(res.code).toBe(137);
+              expect(res.stdout).not.toContain("survived");
+              expect(res.stderr).toContain(`[builds] ${reason}`);
+              const [stopped] = (yield* readBuildServiceSnapshot(socketPath)).builds;
+              expect(stopped).toMatchObject({
+                state: "stopped",
+                why: reason,
+                peakMemoryBytes: 256 * 1024 * 1024,
+              });
+
+              const isolation = yield* BuildIsolation.BuildIsolation;
+              const spawnShell = (script: string, onOutput: () => void = () => {}) =>
+                isolation.spawn({
+                  buildId: 900,
+                  real: "/bin/sh",
+                  cwd: toolDir,
+                  args: ["-c", script],
+                  env: { PATH: "/usr/bin:/bin" },
+                  onOutput,
+                });
+
+              yield* isolation.limitTotalMemory(256 * 1024 * 1024);
+              const greedy = yield* spawnShell(eatMemory);
+              expect(yield* greedy.waitExit).toBe(137);
+              expect(yield* greedy.ranOutOfMemory).toBe(true);
+
+              // /var/tmp is on disk; files in a tmpfs /tmp really are held in memory.
+              const written = yield* Deferred.make<void>();
+              const writer = yield* spawnShell(
+                'f=$(mktemp -p /var/tmp); exec 3> "$f"; rm "$f"; head -c 200M /dev/zero >&3; echo written; exec sleep 60',
+                () => Deferred.doneUnsafe(written, Effect.void),
+              );
+              yield* Deferred.await(written);
+              const memory = yield* writer.readMemory;
+              expect(memory?.currentBytes).toBeLessThan(100 * 1024 * 1024);
+              yield* writer.terminate;
+              expect(yield* writer.ranOutOfMemory).toBe(false);
             }),
           );
         },

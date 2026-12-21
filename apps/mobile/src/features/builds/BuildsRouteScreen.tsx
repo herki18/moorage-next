@@ -456,6 +456,8 @@ function MobileBuildRow({
               : gt`#${{ position: queuePosition }} in line`
             : build.why}
         </Text>
+      ) : build.state === "stopped" && build.why ? (
+        <Text className="text-xs text-foreground-muted">{build.why}</Text>
       ) : null}
       <View className="flex-row flex-wrap items-center gap-2 pt-1">
         {build.state !== "waiting" || build.logBytes > 0 ? (

@@ -47,11 +47,13 @@ const makeFakeIsolation = (
   options: { readonly terminateDelay?: Duration.Duration | undefined } = {},
 ) => {
   const spawns: Array<FakeSpawnRecord> = [];
+  const totalLimits: Array<number> = [];
 
   const service = BuildIsolation.BuildIsolation.of({
     backend: "process-group",
     slice: "test-fake.slice",
     cleanupLeftovers: Effect.void,
+    limitTotalMemory: (bytes) => Effect.sync(() => void totalLimits.push(bytes)),
     spawn: Effect.fn("FakeIsolation.spawn")(function* (input) {
       const exitDeferred = yield* Deferred.make<number>();
       let terminateCount = 0;
@@ -82,12 +84,14 @@ const makeFakeIsolation = (
           ),
         ),
         readMemory: Effect.sync(() => memoryReading),
+        ranOutOfMemory: Effect.succeed(false),
       } satisfies BuildIsolation.IsolatedBuildHandle;
     }),
   });
 
   return {
     spawns,
+    totalLimits,
     layer: Layer.succeed(BuildIsolation.BuildIsolation, service),
   };
 };
@@ -1008,6 +1012,32 @@ describe("BuildQueue", () => {
           }),
         );
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("moves the shared memory limit with what other programs leave free", () =>
+    Effect.gen(function* () {
+      const harness = makeQueueHarness({}, { availableMemoryBytes: 20 * GIB });
+      yield* Effect.gen(function* () {
+        const queue = yield* BuildQueue.BuildQueue;
+        const c1 = yield* makeRecordedCaller("c1");
+        yield* queue.submit(makeRequest(), c1.caller);
+        const limits = harness.isolation.totalLimits;
+        expect(limits).toEqual([16 * GIB]);
+
+        // Other programs took memory: the build keeps what it has and a little room, no more.
+        harness.isolation.spawns[0]!.setMemory({ currentBytes: 10 * GIB, peakBytes: undefined });
+        harness.systemMemory.setAvailableBytes(5 * GIB);
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(limits.at(-1)).toBe(12 * GIB);
+
+        harness.systemMemory.setAvailableBytes(30 * GIB);
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(limits.at(-1)).toBe(36 * GIB);
+
+        yield* harness.isolation.spawns[0]!.complete(0);
+        yield* c1.awaitExit;
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 
   it.effect(

@@ -48,6 +48,10 @@ export const DEFAULT_MAX_CONCURRENT = 2;
 export const DEFAULT_REJOIN_TIMEOUT_MS = 600_000;
 export const DEFAULT_HANG_TIMEOUT_MS = 20 * 60 * 1000;
 export const DEFAULT_KEEP_FREE_BYTES = 4 * BuildEstimateStore.BYTES_PER_GIB;
+// Room running builds always get to grow, so a build can still finish on a computer already short of memory.
+const MIN_BUILD_HEADROOM_BYTES = 2 * BuildEstimateStore.BYTES_PER_GIB;
+// Smaller moves of the shared limit aren't worth a call to systemd.
+const MEMORY_LIMIT_STEP_BYTES = BuildEstimateStore.BYTES_PER_GIB / 4;
 const DEFAULT_MEMORY_CHECK_INTERVAL_MS = 5_000;
 const DEFAULT_MEMORY_SAMPLE_INTERVAL_MS = 1_000;
 
@@ -100,6 +104,7 @@ interface ActiveBuild {
   estimateBytes: number;
   currentMemoryBytes: number | undefined;
   peakMemoryBytes: number | undefined;
+  readonly memoryLimitBytes: number | undefined;
   readonly args: ReadonlyArray<string>;
   readonly command: string;
   readonly askedAt: number;
@@ -373,6 +378,8 @@ export const layer = (config: BuildQueueConfig = {}) =>
           (b) => b.endedAt === undefined && (b.state === "building" || b.state === "waiting"),
         );
       const gate = yield* Semaphore.make(1);
+      const limitGate = yield* Semaphore.make(1);
+      let totalLimitBytes: number | undefined;
       let memoryTimerToken: symbol | undefined;
       let memoryTimerFiber: Fiber.Fiber<void, never> | undefined;
 
@@ -545,6 +552,27 @@ export const layer = (config: BuildQueueConfig = {}) =>
           notifyChanged();
         }
       });
+
+      // Other programs grow and shrink while builds run, so the shared limit follows them.
+      const syncTotalMemoryLimit = Effect.fnUntraced(function* () {
+        const running = activeBuilds.filter((b) => b.state === "building");
+        for (const build of running) {
+          yield* updateBuildMemory(build);
+        }
+        const availableBytes = yield* systemMemory.availableBytes;
+        if (availableBytes === undefined) return;
+        const inUse = running.reduce((sum, b) => sum + (b.currentMemoryBytes ?? 0), 0);
+        const next =
+          inUse + Math.max(MIN_BUILD_HEADROOM_BYTES, Math.floor(availableBytes - keepFreeBytes));
+        if (
+          totalLimitBytes !== undefined &&
+          Math.abs(next - totalLimitBytes) < MEMORY_LIMIT_STEP_BYTES
+        ) {
+          return;
+        }
+        yield* isolation.limitTotalMemory(next);
+        totalLimitBytes = next;
+      }, limitGate.withPermit);
 
       const computeFreeForBuilds = (
         availableBytes: number | undefined,
@@ -740,6 +768,14 @@ export const layer = (config: BuildQueueConfig = {}) =>
           emitNotice(build, `started after waiting ${waitedSeconds} s.`);
         }
 
+        if (build.memoryLimitBytes !== undefined && isolation.backend === "process-group") {
+          emitNotice(
+            build,
+            `this computer can't hold the build to the ${formatMemoryGb(build.memoryLimitBytes)} limit it was started under.`,
+          );
+        }
+        yield* syncTotalMemoryLimit();
+
         const spawned = yield* isolation
           .spawn({
             buildId: build.id,
@@ -747,6 +783,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
             cwd: build.cwd,
             args: build.args,
             env: spawnEnv,
+            memoryLimitBytes: build.memoryLimitBytes,
             onOutput: (stream, data) => {
               if (data.length === 0) return;
               build.lastOutputAt = clock.currentTimeMillisUnsafe();
@@ -771,12 +808,12 @@ export const layer = (config: BuildQueueConfig = {}) =>
           if (firstSampleDelayMs < memorySampleIntervalMs) {
             yield* Effect.sleep(Duration.millis(firstSampleDelayMs));
             if (build.endedAt !== undefined || build.state !== "building") return;
-            yield* updateBuildMemory(build);
+            yield* syncTotalMemoryLimit();
           }
           while (build.endedAt === undefined && build.state === "building") {
             yield* Effect.sleep(Duration.millis(memorySampleIntervalMs));
             if (build.endedAt !== undefined || build.state !== "building") return;
-            yield* updateBuildMemory(build);
+            yield* syncTotalMemoryLimit();
           }
         }).pipe(Effect.forkIn(scope));
 
@@ -809,8 +846,14 @@ export const layer = (config: BuildQueueConfig = {}) =>
         }).pipe(Effect.forkIn(scope));
 
         yield* spawned.handle.waitExit.pipe(
-          Effect.flatMap((exitCode) =>
-            gate.withPermit(finishBuildLocked(build, exitCode).pipe(Effect.uninterruptible)),
+          Effect.zip(spawned.handle.ranOutOfMemory),
+          Effect.flatMap(([exitCode, ranOutOfMemory]) =>
+            gate.withPermit(
+              (ranOutOfMemory && exitCode !== 0
+                ? stopForMemoryLocked(build, exitCode)
+                : finishBuildLocked(build, exitCode)
+              ).pipe(Effect.uninterruptible),
+            ),
           ),
           Effect.forkIn(scope),
         );
@@ -939,6 +982,27 @@ export const layer = (config: BuildQueueConfig = {}) =>
           ...options,
           stopReason: reason,
         });
+      });
+
+      const stopForMemoryLocked = Effect.fnUntraced(function* (
+        build: ActiveBuild,
+        exitCode: number,
+      ) {
+        const callerLimit = build.memoryLimitBytes ?? Infinity;
+        const totalLimit = totalLimitBytes ?? Infinity;
+        const alone = !activeBuilds.some((b) => b !== build && b.state === "building");
+        // Memory can go from little to the limit between two samples.
+        const reachedBytes = callerLimit <= totalLimit ? callerLimit : alone ? totalLimit : 0;
+        if (reachedBytes < Infinity) {
+          build.peakMemoryBytes = Math.max(build.peakMemoryBytes ?? 0, reachedBytes);
+        }
+        const why =
+          callerLimit <= totalLimit && callerLimit < Infinity
+            ? ` The command was started under a limit of ${formatMemoryGb(callerLimit)}.`
+            : totalLimit < Infinity
+              ? ` Builds could use ${formatMemoryGb(totalLimit)} together, to keep the computer usable.`
+              : "";
+        yield* stopBuildLocked(build, `stopped: out of memory.${why}`, { exitCode });
       });
 
       const submit: BuildQueue["Service"]["submit"] = Effect.fn("BuildQueue.submit")(
@@ -1074,6 +1138,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 estimateBytes: getEstimateBytes(estimateKey),
                 currentMemoryBytes: undefined,
                 peakMemoryBytes: undefined,
+                memoryLimitBytes: request.memoryLimitBytes,
                 args: [...request.args],
                 command: formatBuildCommand(request.tool, request.args),
                 askedAt,
