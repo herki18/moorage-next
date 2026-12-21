@@ -107,6 +107,18 @@ fork's file.
   with what other programs leave free, because a fixed share of the memory may already be in use.
   Figures learned while file cache still counted are kept: they are only too high, and the next
   full build corrects them.
+- Memory limits for agents on Linux (`apps/server/src/moorage/agentMemory/`, called from
+  `process/agentScope.ts`; `server.ts` has one line for the notices). T3 Code throttles all agents
+  with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with
+  `OOMPolicy=continue`, so only the command ends. If a merge brings T3 Code's version back, every
+  test about an agent's end can still pass while one runaway command takes its agent along. With
+  `continue`, systemd no longer records that an agent died of memory: `agentMemoryKills.ts` works it
+  out from the kernel's counters, and needs every adapter to call `AgentScope.stop` once its process
+  has exited. `app-t3code-agents.slice` is shared with any other T3 Code on the computer, and the
+  one that started last sets its limits. The notice
+  is a `system` notification marked `memoryKill`, which `NotificationMailbox.ts` and the
+  `unread-steers` query in `ProjectionStore.ts` treat like a launch notice. The build stand-in knows these units by name and does not
+  hold a queued build to them (`is_agent_cgroup` in `native/build-shim/src/main.rs`).
 - Artifacts, the server's side. Ours alone: `apps/server/src/moorage/`,
   `packages/contracts/src/moorageArtifacts.ts` and
   `packages/client-runtime/src/state/moorageArtifacts.ts`. T3 Code's files hold a few lines each:

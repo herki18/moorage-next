@@ -1,11 +1,27 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Scope from "effect/Scope";
+import type * as Stream from "effect/Stream";
 
 export interface AgentProcess {
   readonly agent: string;
   readonly threadId?: string | undefined;
   readonly registeredAt: number;
+}
+
+/** Processes the kernel ended for memory while the agent that started them carried on. */
+export interface AgentMemoryKill {
+  readonly unit: string;
+  /** What launched the scope, such as `claude` or `codex`. */
+  readonly agent: string;
+  /** Undefined for a process several threads share. */
+  readonly threadId: string | undefined;
+  readonly count: number;
+  /** All such kills in this scope so far. */
+  readonly total: number;
+  /** Whose memory was full: this agent's, that of all agents together, or the whole computer's. */
+  readonly reached: "agent" | "all-agents" | "computer";
+  readonly limitBytes: number | undefined;
 }
 
 export interface AgentScopeShape {
@@ -28,10 +44,13 @@ export interface AgentScopeShape {
      */
     readonly shared?: boolean | undefined;
   }) => Effect.Effect<AgentScopeCommand>;
+  /** Whether the thread's own agent was killed for memory; a command it outlived does not count. */
   readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
+  /** Linux only. */
+  readonly memoryKills?: Stream.Stream<AgentMemoryKill>;
   /**
    * Reaps processes left after the owning agent exits, including setsid
-   * descendants outside its process group. Preserves systemd OOM diagnosis.
+   * descendants outside its process group. Called when the agent's process has exited.
    */
   readonly stop: (unit: string) => Effect.Effect<void>;
   /**

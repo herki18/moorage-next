@@ -1698,6 +1698,8 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
     Schema.Struct({
       kind: Schema.Literal("system"),
       launchedThreadId: Schema.optional(ThreadId),
+      /** A command the thread's agent started was killed for memory. */
+      memoryKill: Schema.optional(Schema.Literal(true)),
     }),
   ],
   (kind) => Schema.Struct({ kind }),

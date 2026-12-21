@@ -23,7 +23,6 @@ const GiB = 1024 ** 3;
 interface FakeUnit {
   activeState: string;
   result: string;
-  oomPolicy?: string;
   controlGroup?: string;
 }
 
@@ -35,7 +34,7 @@ const withFakeSystemd = <A, E>(
     readonly failingVerbs: Set<string>;
     readonly stateDir: string;
     readonly cgroupRoot: string;
-    readonly memory: { total: number; swapKb: number };
+    readonly memory: { total: number };
   }) => Effect.Effect<A, E>,
   // A user manager older than systemd 253 rejects OOMPolicy on scopes.
   {
@@ -57,7 +56,7 @@ const withFakeSystemd = <A, E>(
     const units = new Map<string, FakeUnit>();
     const calls: Array<ReadonlyArray<string>> = [];
     const failingVerbs = new Set<string>();
-    const memory = { total: 16 * GiB, swapKb: 2 * 1024 ** 2 };
+    const memory = { total: 16 * GiB };
     const output = (stdout: string, code = 0): ProcessRunner.ProcessRunOutput => ({
       stdout,
       stderr: "",
@@ -84,7 +83,7 @@ const withFakeSystemd = <A, E>(
             state === undefined
               ? "LoadState=not-found\nActiveState=inactive\nResult=success\n"
               : `LoadState=loaded\nActiveState=${state.activeState}\nResult=${state.result}\n` +
-                  `OOMPolicy=${state.oomPolicy ?? ""}\nControlGroup=${state.controlGroup ?? ""}\n`,
+                  `ControlGroup=${state.controlGroup ?? ""}\n`,
           );
         }),
     });
@@ -105,9 +104,7 @@ const withFakeSystemd = <A, E>(
       Effect.provideService(FileSystem.FileSystem, {
         ...fileSystem,
         readFileString: (path, encoding) =>
-          path === "/proc/meminfo"
-            ? Effect.sync(() => `MemTotal:       16384 kB\nSwapTotal:      ${memory.swapKb} kB\n`)
-            : fileSystem.readFileString(path.replace("/sys/fs/cgroup", cgroupRoot), encoding),
+          fileSystem.readFileString(path.replace("/sys/fs/cgroup", cgroupRoot), encoding),
         readDirectory: (path, options) =>
           fileSystem.readDirectory(path.replace("/sys/fs/cgroup", cgroupRoot), options),
         writeFileString: (path, data, options) =>
@@ -140,15 +137,7 @@ const exitedAgent = (
   units: Map<string, FakeUnit>,
   cgroupRoot: string,
   unit: string,
-  {
-    populated,
-    oomKills,
-    oomPolicy = "stop",
-  }: {
-    readonly populated: boolean;
-    readonly oomKills: number | undefined;
-    readonly oomPolicy?: string;
-  },
+  { populated }: { readonly populated: boolean },
 ) => {
   const controlGroup = `/${unit}`;
   NodeFS.mkdirSync(NodePath.join(cgroupRoot, controlGroup), { recursive: true });
@@ -156,14 +145,7 @@ const exitedAgent = (
     NodePath.join(cgroupRoot, controlGroup, "cgroup.events"),
     `populated ${populated ? 1 : 0}\nfrozen 0\n`,
   );
-  // An undefined count leaves memory.events unreadable.
-  if (oomKills !== undefined) {
-    NodeFS.writeFileSync(
-      NodePath.join(cgroupRoot, controlGroup, "memory.events"),
-      `low 0\nhigh 0\nmax 0\noom ${oomKills}\noom_kill ${oomKills}\noom_group_kill 0\n`,
-    );
-  }
-  units.set(unit, { activeState: "active", result: "success", oomPolicy, controlGroup });
+  units.set(unit, { activeState: "active", result: "success", controlGroup });
 };
 
 const stopsOf = (calls: ReadonlyArray<ReadonlyArray<string>>) =>
@@ -209,7 +191,7 @@ describe("AgentScope service", () => {
       withFakeSystemd(({ scope, units, calls }) =>
         Effect.gen(function* () {
           const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
-          expect(agent.args).toContain("--property=OOMPolicy=stop");
+          expect(agent.args).toContain("--property=OOMPolicy=continue");
           units.set(unitOf(agent), { activeState: "failed", result: "oom-kill" });
           expect(yield* scope.oomKilled("a")).toBe(true);
 
@@ -222,7 +204,6 @@ describe("AgentScope service", () => {
           expect(NodePath.isAbsolute(anchored)).toBe(true);
           expect(NodePath.resolve(anchored)).toBe(executable);
           expect(codex.args).toContain("--property=OOMPolicy=continue");
-          expect(codex.args).not.toContain("--property=OOMPolicy=stop");
           expect(codex.args).toContain("--property=TimeoutStopSec=10s");
           expect(codex.args).toContain("--collect");
           units.set(unitOf(codex), { activeState: "active", result: "success" });
@@ -248,9 +229,9 @@ describe("AgentScope service", () => {
               name: "t",
               threadId: "a",
             });
-            exitedAgent(units, cgroupRoot, unitOf(agent), { populated: true, oomKills: 0 });
+            exitedAgent(units, cgroupRoot, unitOf(agent), { populated: true });
             const codex = yield* launchCodex(scope, "b");
-            exitedAgent(units, cgroupRoot, unitOf(codex), { populated: true, oomKills: 0 });
+            exitedAgent(units, cgroupRoot, unitOf(codex), { populated: true });
 
             expect(yield* scope.kill("a")).toBe(true);
             expect(
@@ -266,7 +247,7 @@ describe("AgentScope service", () => {
       ),
   );
 
-  it.effect("follows a live memory or swap change at the next launch", () =>
+  it.effect("follows a live memory change at the next launch", () =>
     withFakeSystemd(({ scope, calls, failingVerbs, memory }) =>
       Effect.gen(function* () {
         const launch = scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
@@ -276,30 +257,80 @@ describe("AgentScope service", () => {
               ([, verb, , slice]) => verb === "set-property" && slice === "app-t3code-agents.slice",
             )
             .map((args) => args.slice(4));
+        const gib = (properties: ReadonlyArray<string>) =>
+          properties.flatMap((property) => {
+            const [, name, bytes] = /(Memory\w*Max)=(\d+)$/.exec(property) ?? [];
+            return name === undefined ? [] : [`${name} ${(Number(bytes) / GiB).toFixed(1)}`];
+          });
         yield* launch;
-        yield* launch;
-        expect(memoryLimits()).toEqual([[`MemoryHigh=${10 * GiB}`, `MemoryMax=${12 * GiB}`]]);
+        expect(gib((yield* launch).args)).toEqual(["MemoryMax 6.0", "MemorySwapMax 1.0"]);
+        expect(memoryLimits().map(gib)).toEqual([["MemoryMax 7.2", "MemorySwapMax 1.0"]]);
+        expect(memoryLimits()[0]).toContain("MemoryHigh=infinity");
 
         // A VM balloon or `pct set --memory` grows RAM while the server keeps running.
-        memory.total = 22 * GiB;
+        memory.total = 64 * GiB;
         failingVerbs.add("set-property");
         yield* launch;
         yield* launch;
         failingVerbs.delete("set-property");
         yield* launch;
-        yield* launch;
-        const grown = [`MemoryHigh=${16 * GiB}`, `MemoryMax=${18 * GiB}`];
-        expect(memoryLimits()).toEqual([
-          [`MemoryHigh=${10 * GiB}`, `MemoryMax=${12 * GiB}`],
-          grown,
-          grown,
-          grown,
-        ]);
+        expect(gib((yield* launch).args)).toEqual(["MemoryMax 17.3", "MemorySwapMax 1.0"]);
+        const grown = ["MemoryMax 28.8", "MemorySwapMax 4.0"];
+        expect(memoryLimits().slice(1).map(gib)).toEqual([grown, grown, grown]);
 
-        // Without swap, MemoryHigh only throttles; MemoryMax must OOM-kill the runaway.
-        memory.swapKb = 0;
-        yield* launch;
-        expect(memoryLimits().at(-1)).toEqual(["MemoryHigh=infinity", `MemoryMax=${18 * GiB}`]);
+        const terminal = yield* scope.wrap({
+          command: "agent",
+          args: [],
+          name: "terminal",
+          survivesRestart: true,
+        });
+        expect(gib(terminal.args)).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("blames memory for an agent's end only when the kernel killed it", () =>
+    withFakeSystemd(({ scope, units, stateDir, cgroupRoot }) =>
+      Effect.gen(function* () {
+        const owned = `/agents/${ownedAgentSlice(stateDir)}`;
+        const count = (controlGroup: string, kills: number) => {
+          const directory = NodePath.join(cgroupRoot, controlGroup);
+          NodeFS.mkdirSync(directory, { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(directory, "memory.events"), `oom_kill ${kills}\n`);
+        };
+        const agents = { activeState: "active", result: "success", controlGroup: "/agents" };
+        units.set("app-t3code-agents.slice", agents);
+        // Kills an earlier server's agents left in the counter are nobody's here.
+        count(owned, 5);
+        const launch = Effect.fnUntraced(function* (threadId: string) {
+          const unit = unitOf(
+            yield* scope.wrap({ command: "agent", args: [], name: "claude", threadId }),
+          );
+          units.set(unit, { ...agents, controlGroup: `${owned}/${unit}` });
+          count(`${owned}/${unit}`, 0);
+          return unit;
+        });
+        // systemd drops an empty scope, and the kernel its counter, with nothing to say why.
+        const vanish = (unit: string) => {
+          units.delete(unit);
+          NodeFS.rmSync(NodePath.join(cgroupRoot, owned, unit), { recursive: true });
+          return scope.stop(unit);
+        };
+        const alone = yield* launch("alone");
+        const crashed = yield* launch("crashed");
+        const busy = yield* launch("busy");
+
+        count(owned, 6);
+        yield* vanish(alone);
+        yield* vanish(crashed);
+        expect(yield* scope.oomKilled("alone")).toBe(true);
+        expect(yield* scope.oomKilled("crashed")).toBe(false);
+
+        // Work it started is still in the scope.
+        count(owned, 7);
+        count(`${owned}/${busy}`, 1);
+        yield* scope.stop(busy);
+        expect(yield* scope.oomKilled("busy")).toBe(true);
       }),
     ),
   );
@@ -343,9 +374,9 @@ describe("AgentScope service", () => {
         yield* scope.stop("session-2.scope");
         expect(calls.some((args) => args.includes("session-2.scope"))).toBe(false);
         yield* scope.stop(unit);
-        exitedAgent(units, cgroupRoot, unit, { populated: false, oomKills: 0 });
+        exitedAgent(units, cgroupRoot, unit, { populated: false });
         yield* scope.stop(unit);
-        exitedAgent(units, cgroupRoot, unit, { populated: true, oomKills: 0 });
+        exitedAgent(units, cgroupRoot, unit, { populated: true });
         units.get(unit)!.activeState = "deactivating";
         yield* scope.stop(unit);
         expect(stopsOf(calls)).toEqual([]);

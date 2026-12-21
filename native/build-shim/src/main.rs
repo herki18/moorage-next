@@ -626,6 +626,7 @@ fn encode_run_request_json(
 }
 
 /// The queued build runs in the service's own cgroup, so a limit on this process has to be sent along.
+/// Moorage Next's limits on agents are not: builds have a limit of their own, beside the agents'.
 fn tightest_memory_limit(proc_cgroup: &str, cgroup_root: &Path) -> Option<u64> {
     let own = proc_cgroup
         .lines()
@@ -633,9 +634,21 @@ fn tightest_memory_limit(proc_cgroup: &str, cgroup_root: &Path) -> Option<u64> {
     let own = cgroup_root.join(own);
     own.ancestors()
         .take_while(|dir| dir.starts_with(cgroup_root))
+        .filter(|dir| !is_agent_cgroup(dir))
         .filter_map(|dir| fs::read_to_string(dir.join("memory.max")).ok())
         .filter_map(|raw| raw.trim().parse::<u64>().ok())
         .min()
+}
+
+/// The units `apps/server/src/process/agentScope.ts` creates.
+fn is_agent_cgroup(dir: &Path) -> bool {
+    dir.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name == "app-t3code.slice"
+                || (name.starts_with("app-t3code-agents") && name.ends_with(".slice"))
+                || (name.starts_with("t3code-") && name.ends_with(".scope"))
+        })
 }
 
 fn is_usable_run_user_dir(dir: &Path, uid: u32) -> bool {
@@ -1469,6 +1482,27 @@ mod tests {
         );
         server_thread.join().unwrap();
         assert_eq!(acked, ServiceOutcome::Exited(0));
+    }
+
+    #[test]
+    fn sends_a_callers_own_memory_limit_but_not_an_agents() {
+        let root = make_temp_dir("memory-limit");
+        let agent = "app-t3code.slice/app-t3code-agents.slice/app-t3code-agents-0a.slice/t3code-claude-0a.scope";
+        let limits = [
+            ("app-t3code.slice/app-t3code-agents.slice", "28"),
+            (agent, "16"),
+            ("run-1.scope", "8"),
+        ];
+        for (dir, max) in limits {
+            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("memory.max"), format!("{max}\n")).unwrap();
+        }
+        assert_eq!(
+            tightest_memory_limit(&format!("0::/{agent}\n"), &root),
+            None
+        );
+        assert_eq!(tightest_memory_limit("0::/run-1.scope\n", &root), Some(8));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
