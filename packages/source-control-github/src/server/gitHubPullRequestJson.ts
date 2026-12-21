@@ -1176,7 +1176,8 @@ export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullReq
   const repository = result.repository;
   const pr = repository?.pullRequest;
   if (repository == null || pr == null) return null;
-  const contexts = nodesOf(pr.commits)[0]?.commit.statusCheckRollup?.contexts;
+  const rollup = nodesOf(pr.commits)[0]?.commit.statusCheckRollup;
+  const contexts = rollup?.contexts;
   const removal = nodesOf(pr.mergeQueueRemovals).at(-1);
   return {
     ...(removal === undefined || !("id" in removal)
@@ -1212,7 +1213,18 @@ export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullReq
               ],
       ),
       labels: nodesOf(pr.labels),
-      statusCheckRollup: toCheckContexts(nodesOf(contexts)),
+      statusCheckRollup:
+        rollup != null && contexts === undefined
+          ? [
+              {
+                context: "Overall check status",
+                state: rollup.state,
+                description:
+                  "Individual checks are unavailable with the current GitHub credential.",
+                targetUrl: `${pr.url}/checks`,
+              },
+            ]
+          : toCheckContexts(nodesOf(contexts)),
     }),
     headRepositoryNameWithOwner: trimmed(pr.headRepository?.nameWithOwner),
     maintainerCanModify: pr.maintainerCanModify,
@@ -1385,14 +1397,16 @@ function toCheckContexts(nodes: ReadonlyArray<CheckContext>): ReadonlyArray<GitH
   );
 }
 
-export function toPullRequestCheckContextsPage(result: PullRequestCheckContexts.Result): {
+export function toPullRequestCheckContextsPage(
+  result: PullRequestCheckContexts.Result | PullRequestCore.Result,
+): {
   readonly headSha: string;
   readonly contexts: ReadonlyArray<GitHubCheckContext>;
   readonly nextCursor: string | null;
 } | null {
   const pr = result.repository?.pullRequest;
   if (pr == null) return null;
-  const contexts = nodesOf(pr.commits)[0]?.commit.statusCheckRollup?.contexts;
+  const contexts = pr.commits.nodes?.[0]?.commit.statusCheckRollup?.contexts;
   return {
     headSha: pr.headRefOid,
     contexts: toCheckContexts(nodesOf(contexts)),
@@ -1924,6 +1938,7 @@ export interface GitHubViewerAccess {
   /** Detail-only readiness; omitted by the lightweight action permission read. */
   readonly canMergeNow?: boolean;
   readonly approvalAdvisory?: boolean;
+  readonly headSha?: string | undefined;
 }
 
 export function toViewerPermissions(result: ViewerPermissions.Result): GitHubViewerAccess | null {
@@ -1935,6 +1950,7 @@ export function toViewerPermissions(result: ViewerPermissions.Result): GitHubVie
     canDeleteBranch: toCanWrite(repository.pullRequest?.headRepository?.viewerPermission),
     canTriage: toCanTriage(repository.viewerPermission),
     ...toPullRequestViewerFields(repository.pullRequest),
+    headSha: repository.pullRequest?.headRefOid,
   };
 }
 

@@ -15,8 +15,10 @@ and desktop app.
   them, so every browser, desktop app and phone connected to it shows the same ones. (moorage#7009,
   [#2](https://github.com/herki18/moorage-next/pull/2),
   [#12](https://github.com/herki18/moorage-next/pull/12))
-- The top bar says which Product or Project you are in and narrows the pages to it.
-  (moorage#7010, [#2](https://github.com/herki18/moorage-next/pull/2))
+- The top bar says which Product or Project you are in and narrows the pages to it. Each browser
+  tab keeps its own. In the thread sidebar it narrows the list the way T3 Code's machine filter
+  does, and the two apply together. (moorage#7010, Story 10239,
+  [#2](https://github.com/herki18/moorage-next/pull/2))
 - Pull requests and Issues show only the repositories you want to see; a fork's original starts
   hidden. The phone apps hide the original too but can't choose yet. (moorage#7011,
   [#2](https://github.com/herki18/moorage-next/pull/2))

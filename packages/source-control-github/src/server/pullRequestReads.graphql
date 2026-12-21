@@ -172,7 +172,8 @@ fragment PullRequestCoreFields on PullRequest {
     nodes {
       commit {
         statusCheckRollup {
-          contexts(first: 100) {
+          state
+          contexts(first: 100) @include(if: $detailedChecks) {
             nodes {
               ...CheckContext
             }
@@ -196,6 +197,7 @@ query PullRequestCore(
   $headRef: String!
   $required: Boolean!
   $requestedReviewers: Int!
+  $detailedChecks: Boolean!
   $mergeQueue: Boolean!
   $branchRules: Boolean!
 ) {
@@ -229,6 +231,7 @@ query PullRequestCoreEnterprise(
   $headRef: String!
   $required: Boolean!
   $requestedReviewers: Int!
+  $detailedChecks: Boolean!
   $mergeQueue: Boolean!
 ) {
   repository(owner: $owner, name: $name) {
@@ -495,12 +498,14 @@ query PullRequestSubject($owner: String!, $name: String!, $number: Int!, $subjec
   }
 }
 
-# The lightweight permission check does not resolve merge methods.
+# The lightweight permission check does not resolve merge methods. It carries the head, so a write
+# pinned to a commit needs no second read.
 query ViewerPermissions($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     autoMergeAllowed
     viewerPermission
     pullRequest(number: $number) {
+      headRefOid
       viewerCanUpdate
       viewerDidAuthor
       headRepository {

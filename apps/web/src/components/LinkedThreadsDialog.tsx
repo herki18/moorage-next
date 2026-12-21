@@ -1,3 +1,4 @@
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationReadScope, type EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -13,7 +14,6 @@ import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { textDirection } from "~/textDirection";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { DialogWindow } from "./DialogWindow";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -137,8 +137,8 @@ function LinkedThreadsDialog({ request }: { readonly request: LinkedThreadsReque
                 {list.map((thread) => {
                   const time = formatRelativeTimeLabel(
                     DateTime.formatIso(thread.updatedAt),
-                    nowMs,
                     m,
+                    nowMs,
                   );
                   return (
                     <DiscoveryListRow

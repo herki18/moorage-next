@@ -1,27 +1,10 @@
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
-import { inScope, type ProjectScope } from "./scope";
+import { groupsInScope, inScope, type ProjectScope } from "./scope";
 
 interface SidebarScope {
   readonly projectScopeKeys: string[];
   readonly projectGroups: SidebarProjectSnapshot[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
-}
-
-/** No project filter at all, as T3 Code's thread list starts. */
-export const WHOLE_SIDEBAR: SidebarScope = {
-  projectScopeKeys: [],
-  projectGroups: [],
-  scopedProjectKeys: null,
-};
-
-/** The groups T3 Code's own project filter can pick from under the Project. */
-export function groupsInScope(
-  scope: ProjectScope | null,
-  groups: ReadonlyArray<SidebarProjectSnapshot>,
-): SidebarProjectSnapshot[] {
-  return scope === null
-    ? [...groups]
-    : groups.filter((group) => group.memberProjectRefs.some((ref) => inScope(scope, ref)));
 }
 
 /**
