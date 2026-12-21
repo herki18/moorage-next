@@ -60,22 +60,21 @@ export function withMessageReferences<Message extends PromptMessage>(
   return text.length < message.text.length ? { ...message, text } : message;
 }
 
+/** Notices the agent should read during its turn, and again if that turn ended before it did. */
+const steersWhenRead = (
+  source: Extract<OrchestrationV2TurnItem, { type: "notification" }>["source"] | undefined,
+) =>
+  source?.kind === "system" &&
+  (source.launchedThreadId !== undefined || source.memoryKill === true);
+
 export function isLaunchCompletion(
   message: Pick<OrchestrationV2ConversationMessage, "creationSource" | "notification">,
 ) {
-  return (
-    message.creationSource === "server" &&
-    message.notification?.source.kind === "system" &&
-    message.notification.source.launchedThreadId !== undefined
-  );
+  return message.creationSource === "server" && steersWhenRead(message.notification?.source);
 }
 
 export function isLaunchNoticeItem(item: OrchestrationV2TurnItem) {
-  return (
-    item.type === "notification" &&
-    item.source.kind === "system" &&
-    item.source.launchedThreadId !== undefined
-  );
+  return item.type === "notification" && steersWhenRead(item.source);
 }
 
 export function isUnreadSteer(item: OrchestrationV2TurnItem) {
