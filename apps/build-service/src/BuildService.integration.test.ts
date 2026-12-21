@@ -1565,6 +1565,10 @@ fn main() {
                 args: ["build"],
                 env: { T3CODE_THREAD_ID: "thread-1" },
               });
+              // Two requests sent together can arrive in either order.
+              while (!latestSnap.builds.some((b) => b.state === "building")) {
+                latestSnap = yield* Queue.take(watchQueue);
+              }
               const caller2 = openRunConnection(socketPath, {
                 tool: "cargo",
                 real: slowTool,
