@@ -10,7 +10,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio, exit};
 use std::ptr;
 use std::time::Duration;
@@ -18,7 +18,6 @@ use std::time::Duration;
 const INSIDE_ENV: &str = "MOORAGE_BUILD_INSIDE";
 const SOCKET_ENV: &str = "MOORAGE_BUILD_SOCKET";
 const SHIM_VISITED_ENV: &str = "MOORAGE_BUILD_SHIM_VISITED";
-const CARGO_TARGET_DIR_ENVS: &[&str] = &["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"];
 
 const FRAME_RUN_REQUEST: u8 = b'R';
 const FRAME_ACK: u8 = b'a';
@@ -566,96 +565,6 @@ fn is_long_running(tool: &str, subcmd: &str, rest: &[String]) -> bool {
     }
 }
 
-fn normalize_lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
-fn resolve_path_with_existing_prefix(path: &Path) -> PathBuf {
-    let normalized = normalize_lexical(path);
-    let mut existing = normalized.as_path();
-    let mut tail: Vec<OsString> = Vec::new();
-    loop {
-        if let Ok(canon) = fs::canonicalize(existing) {
-            let mut result = canon;
-            for part in tail.into_iter().rev() {
-                result.push(part);
-            }
-            return result;
-        }
-        let Some(name) = existing.file_name() else {
-            return normalized;
-        };
-        tail.push(name.to_os_string());
-        let Some(parent) = existing.parent() else {
-            return normalized;
-        };
-        existing = parent;
-    }
-}
-
-fn find_cargo_project_root(canonical_cwd: &Path) -> PathBuf {
-    let mut nearest_manifest: Option<PathBuf> = None;
-
-    for dir in canonical_cwd.ancestors() {
-        let manifest = dir.join("Cargo.toml");
-        if manifest.is_file() {
-            if nearest_manifest.is_none() {
-                nearest_manifest = Some(dir.to_path_buf());
-            }
-            if let Ok(content) = fs::read_to_string(&manifest)
-                && content
-                    .lines()
-                    .any(|line| line.trim().starts_with("[workspace]"))
-            {
-                return dir.to_path_buf();
-            }
-        }
-    }
-
-    nearest_manifest.unwrap_or_else(|| canonical_cwd.to_path_buf())
-}
-
-fn should_keep_cargo_target_dir(target_dir: &str, canonical_cwd: &Path) -> bool {
-    let trimmed = target_dir.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    let project_root = find_cargo_project_root(canonical_cwd);
-    let candidate = Path::new(trimmed);
-    let absolute = if candidate.is_absolute() {
-        candidate.to_path_buf()
-    } else {
-        canonical_cwd.join(candidate)
-    };
-    let resolved = resolve_path_with_existing_prefix(&absolute);
-    resolved.starts_with(&project_root)
-}
-
-fn sanitize_cargo_env(tool: &str, cwd: &Path, env_map: &mut BTreeMap<String, String>) {
-    if tool != "cargo" {
-        return;
-    }
-    let canonical_cwd = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
-    for key in CARGO_TARGET_DIR_ENVS {
-        let keep = env_map
-            .get(*key)
-            .is_some_and(|target_dir| should_keep_cargo_target_dir(target_dir, &canonical_cwd));
-        if !keep {
-            env_map.remove(*key);
-        }
-    }
-}
-
 fn push_json_string(out: &mut String, value: &str) {
     out.push('"');
     for ch in value.chars() {
@@ -1020,18 +929,9 @@ fn collect_env() -> BTreeMap<String, String> {
         .collect()
 }
 
-fn run_real(
-    real: &Path,
-    args: &[String],
-    env_override: Option<&BTreeMap<String, String>>,
-    visited_env: Option<&str>,
-) -> ! {
+fn run_real(real: &Path, args: &[String], visited_env: Option<&str>) -> ! {
     let mut command = Command::new(real);
     command.args(args);
-    if let Some(env_map) = env_override {
-        command.env_clear();
-        command.envs(env_map);
-    }
     if let Some(visited) = visited_env {
         command.env(SHIM_VISITED_ENV, visited);
     }
@@ -1065,12 +965,11 @@ fn main() {
     let inside = env::var_os(INSIDE_ENV).is_some_and(|v| !v.is_empty());
     let action = classify_command(&tool, &args, inside);
     if action == Action::Direct {
-        run_real(&real, &args, None, next_visited.as_deref());
+        run_real(&real, &args, next_visited.as_deref());
     }
 
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut env_map = collect_env();
-    sanitize_cargo_env(&tool, &cwd, &mut env_map);
     if let Some(ref next) = next_visited {
         env_map.insert(SHIM_VISITED_ENV.to_string(), next.clone());
     }
@@ -1080,7 +979,7 @@ fn main() {
         .and_then(|own| tightest_memory_limit(&own, Path::new("/sys/fs/cgroup")));
 
     match action {
-        Action::Direct => run_real(&real, &args, None, next_visited.as_deref()),
+        Action::Direct => run_real(&real, &args, next_visited.as_deref()),
         Action::Queue => match through_service(
             address.as_deref(),
             &ServiceRequest {
@@ -1096,13 +995,13 @@ fn main() {
             ServiceOutcome::Exited(code) => exit(code),
             ServiceOutcome::NoService => {
                 eprintln!("[builds] no build service is running; building directly.");
-                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
+                run_real(&real, &args, next_visited.as_deref());
             }
             ServiceOutcome::Bypass(reason) => {
                 if !reason.is_empty() {
                     eprintln!("[builds] {reason}; building directly.");
                 }
-                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
+                run_real(&real, &args, next_visited.as_deref());
             }
         },
         Action::BuildThenRun {
@@ -1122,23 +1021,18 @@ fn main() {
             },
         ) {
             ServiceOutcome::Exited(0) => {
-                run_real(
-                    &real,
-                    &run_args_after_build,
-                    Some(&env_map),
-                    next_visited.as_deref(),
-                );
+                run_real(&real, &run_args_after_build, next_visited.as_deref());
             }
             ServiceOutcome::Exited(code) => exit(code),
             ServiceOutcome::NoService => {
                 eprintln!("[builds] no build service is running; building directly.");
-                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
+                run_real(&real, &args, next_visited.as_deref());
             }
             ServiceOutcome::Bypass(reason) => {
                 if !reason.is_empty() {
                     eprintln!("[builds] {reason}; building directly.");
                 }
-                run_real(&real, &args, Some(&env_map), next_visited.as_deref());
+                run_real(&real, &args, next_visited.as_deref());
             }
         },
     }
@@ -1513,35 +1407,6 @@ mod tests {
         // Passwd lookup resolves an absolute home directory for the current user.
         let passwd_home = passwd_home_dir(uid);
         assert!(passwd_home.as_ref().is_some_and(|p| p.is_absolute()));
-
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn sanitizes_cargo_target_dir_outside_project_but_keeps_inside_project() {
-        let root = make_temp_dir("target-dir");
-        let project = root.join("proj");
-        let member = project.join("crates").join("app");
-        let shared = root.join("everyone");
-        fs::create_dir_all(&member).unwrap();
-        fs::create_dir_all(&shared).unwrap();
-        fs::write(
-            project.join("Cargo.toml"),
-            "[workspace]\nmembers = [\"crates/app\"]\n",
-        )
-        .unwrap();
-        fs::write(member.join("Cargo.toml"), "[package]\nname = \"app\"\n").unwrap();
-
-        let canon_member = fs::canonicalize(&member).unwrap();
-        assert!(!should_keep_cargo_target_dir(
-            &shared.to_string_lossy(),
-            &canon_member
-        ));
-        assert!(should_keep_cargo_target_dir("target-alt", &canon_member));
-        assert!(should_keep_cargo_target_dir(
-            &project.join("target-custom").to_string_lossy(),
-            &canon_member
-        ));
 
         let _ = fs::remove_dir_all(&root);
     }

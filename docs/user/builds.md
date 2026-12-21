@@ -28,6 +28,10 @@ Guests and users without settings access on a computer can view its queue and lo
 - **Agents' builds**: A build an agent started carries on when its command is cut off, for example by a timeout, so the agent can run the command again and pick up where it left off.
 - **Running the same command again**: It joins the build that is already going when nothing changed. If the code or the build settings changed, or the project isn't in a git repository, it gets its own build after the current one, with one line saying why. Changes outside the project's repository, and in files git ignores, aren't noticed.
 
+## Where builds are written
+
+A queued build writes to the same folder it would without the queue, including one set with `CARGO_TARGET_DIR` or `--target-dir`. Builds that write to the same folder take turns, so projects sharing one build one at a time.
+
 ## Memory and processor use
 
 - **Shared limit**: All running builds together stay under a memory limit that leaves room for your other programs, and they don't use swap. The limit moves as other programs need more or less.
