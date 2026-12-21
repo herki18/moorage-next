@@ -438,6 +438,7 @@ class T3WorkspaceNavigationView(
     "workflows" -> "Workflows"
     "work" -> "Work"
     "usage" -> "Usage"
+    "builds" -> "Builds"
     else -> "Settings"
   }
 
@@ -453,6 +454,7 @@ class T3WorkspaceNavigationView(
       "workflows" -> R.drawable.t3_workflows
       "work" -> R.drawable.t3_work
       "usage" -> R.drawable.t3_usage
+      "builds" -> R.drawable.t3_builds
       else -> R.drawable.t3_settings
     }
   )

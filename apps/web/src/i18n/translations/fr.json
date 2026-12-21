@@ -331,6 +331,7 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Tickets",
   "883cb1fd1467ce6f": "Utilisation",
+  "2baae2bbdbb987bc": "Builds",
   "a4656c0da1840e7b": [
     ["names"],
     " nécessite ",
@@ -3191,6 +3192,13 @@
     ]
   ],
   "5906e2d9c2a37c35": ["« ", ["name"], " » dépasse la limite de ", ["size"], " par pièce jointe."],
+  "8df7f6547ad4f56d": "Le service de build n’est pas installé sur cet ordinateur.",
+  "d7c17264b2b2bcab": "Le service de build n’est pas en cours d’exécution sur cet ordinateur.",
+  "416af5347ebecdc4": "Vous n’êtes pas autorisé à contrôler les builds sur cet ordinateur.",
+  "65a3c83d6c186d7a": "Le service de build est en cours d’arrêt.",
+  "d24f2631ba2c5d19": "Impossible de joindre cet ordinateur. Reconnectez-vous et réessayez.",
+  "eaf441071118ae30": "Impossible d’arrêter le build. Réessayez.",
+  "a3b1d5f71f0875e4": "Impossible de mettre à jour le mode de la file d’attente. Réessayez.",
   "b4761d662bed1fc9": "Impossible de créer un fork depuis la dernière réponse.",
   "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
   "2cab5cc58b8bf952": "Les versions des outils d’appareil n’ont pas été vérifiées.",
@@ -6779,6 +6787,7 @@
   "c239ef746faef305": "Utiliser T3 Code dans une autre app (MCP)",
   "c4a57796810f295b": "Ouvrir les workflows",
   "cb786d50180baabf": "Ouvrir l’utilisation",
+  "5d52db801b0128f3": "Ouvrir les builds",
   "43bf8f748f083289": "Activer la zone de travail suivante",
   "b67bb846c01caafa": "Activer la zone de travail précédente",
   "534ca1f3a56c84db": "Ouvrir les paramètres",
@@ -8467,7 +8476,11 @@
           [
             "term",
             "select",
-            { "cr": "demande de modification", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "demande de modification",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8476,7 +8489,11 @@
           [
             "term",
             "select",
-            { "cr": "demandes de modification", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "demandes de modification",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -9474,6 +9491,45 @@
   "984c25ffcae69300": "Ajouter le backend",
   "08570ee0982df89d": "Appairage...",
   "3bbae7c96b6cbfc3": "Ouvrir l’app",
+  "73ac7f0ad40a3766": "Journal de build",
+  "f27540f89fdecc24": "Aucune sortie enregistrée.",
+  "752acbb7da59340a": "En attente de sortie…",
+  "467d28772f532a34": "Impossible de charger le journal de build.",
+  "9ed792fb64e9cf0b": "Chargement du journal…",
+  "3e9ced8e724eccf2": "Affichage des 2 derniers Mo",
+  "ba400c7c3881af91": "un fil",
+  "90f585b28fb9cfb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " build restant"],
+        "other": [["count"], " builds restants"]
+      }
+    ]
+  ],
+  "85aa58a34a8fcc59": "Raison facultative sur une ligne affichée aux builds en attente…",
+  "9f7dc29f42e8e986": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commande suit ce build"],
+        "other": [["count"], " commandes suivent ce build"]
+      }
+    ]
+  ],
+  "90ccec40604a0e75": "Réussi",
+  "b8848d2d42e97cfd": "Bloqué",
+  "69f2546d80ad87a7": "Fil d'Ariane des builds",
+  "bc6d7c6f8a892c2c": "Ordinateur",
+  "30f663b4cfd45082": "Mode de file",
+  "c3fdf2b1f8d89e5e": "Impossible d’arrêter le build",
+  "c8b11a034b3e39f6": "Impossible de mettre à jour le mode de la file",
+  "c75422a6ba8f8cf2": "Builds",
+  "91c45b992a5471c8": "Vous · terminal",
+  "e2f5a3551c85ac34": "Vous",
+  "4a9d1ef90a1471fa": "terminal",
   "b2df1f5aabfaddb7": "Ajouter au message",
   "27418c5d14b935cf": "Utilisez des lettres, des chiffres et des tirets bas, en commençant par une lettre ou un tiret bas.",
   "706af922fb7e59d9": "Ce message contient déjà une clé portant ce nom.",
@@ -13724,7 +13780,17 @@
   "ec4bf0bce12d6b9c": "Association...",
   "3e42814d5a07cf27": "Associer",
   "2fa87a620c5db1e0": "Associer une pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " veut fusionner dans ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " veut fusionner dans ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Impossible d’enregistrer l’accès des mainteneurs",
   "0132728080519974": [
     "Impossible de copier le lien de la ",
@@ -15383,7 +15449,14 @@
   "90084d8fffa782d8": "Associée par vous",
   "d7ed527e069220cf": "Créée depuis ce fil",
   "8f6d43742110dd63": "Associée par l’agent",
-  "a3d03da7c8b9912e": ["associée", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "associée",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Trouvée dans la pile",
   "edd5611a96a67013": "Écartée",
   "3d6039f3e56f6448": "En attente de l’état de l’hôte",
@@ -15416,10 +15489,24 @@
   "5f029a6440de2840": "Éléments associés indisponibles",
   "f4c3f09d10b451b3": "L’environnement du fil n’est pas disponible.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " associée"], "other": [["count"], " associées"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " associée"],
+        "other": [["count"], " associées"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " ouverte"], "other": [["count"], " ouvertes"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ouverte"],
+        "other": [["count"], " ouvertes"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Surveillance : l’agent se réveille quand les checks se terminent, que quelqu’un commente ou que la branche entre en conflit",
   "15a560968264b0ed": "Ouvrir",
@@ -16115,7 +16202,16 @@
   "e05df18a60c4310e": "Politique partagée",
   "1a242d5421628927": "Détermine si le travail en arrière-plan peut s’exécuter après le déclenchement d’un intervalle abonné.",
   "77fdf9a4e5c0285d": "Actualiser l’état des branches distantes en arrière-plan.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "seconde", "other": "secondes" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "seconde",
+        "other": "secondes"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalle de santé des fournisseurs",
   "bae66b38e31db722": "Actualise la disponibilité, les versions et l’état d’authentification des fournisseurs. Les mises à jour du catalogue de modèles suivent les vérifications de mise à jour des fournisseurs.",
   "4105164e21ea3baf": "Moniteur d’alimentation de l’hôte",
@@ -17002,6 +17098,87 @@
   "1ee723c0197d6afc": "Chargement des noms de spans...",
   "ee028b4f46a2c336": "CPU",
   "09cc0b4b5cb9b64b": "Mémoire",
+  "189e5718d1263435": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " libres pour les builds"
+  ],
+  "8d655c363d54ecd0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " utilisés · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " libres pour les builds"
+  ],
+  "ce6f54e832b4e1fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " utilisés"
+  ],
+  "b63de5f04fb7f308": [
+    "Builds ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9331ddc26524a31b": [
+    "Tout le reste ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d6220cc01d6f45c1": [
+    "Conservés libres ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f5d9457411661860": "En pause. Les builds en cours se terminent ; aucun nouveau ne démarre.",
+  "571ed3ede702a791": [
+    "Vidage en cours. ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " en cours, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " en attente), puis la file se met en pause."
+  ],
+  "74ff6e412d4dc1a9": "Désactivée. Les builds s'exécutent immédiatement, sans file d'attente.",
+  "f5000975f03c3c89": "Rien n'attend et rien n'est limité. Réactivez-la pour mettre les builds en file.",
+  "b24efa1abab7095d": "Les builds demandés à partir de maintenant attendent. L'auteur voit ceci une fois :",
+  "131607bb72516423": "Les builds demandés maintenant attendent. L'auteur voit ceci une fois :",
+  "502df93a7b0d118b": "Ce mode n'a pas pu être enregistré sur le disque et sera réinitialisé au redémarrage du service.",
   "eb630eef24d5c30a": "PID",
   "6d1395f41c06e0c9": "Type",
   "a2d779b25fa4a143": "Tuer",
@@ -17010,6 +17187,14 @@
   "4842a70a611cde2a": "Actuel",
   "7e09fc7d5ec8c2b1": "Moyenne",
   "f43cf926f684788a": "Pic",
+  "0038c1446c05d86c": "Code",
+  "6019071b9ab8027c": "bloqué",
+  "06657e689fbb7e9a": "arrêté",
+  "489f38831c549764": "Cliquez sur une ligne pour lire son journal. L'historique et les journaux sont conservés par le service de build sur cet ordinateur.",
+  "d13cb3a4ad055923": "Builds",
+  "622a159ad0eabdcb": "Actif",
+  "6848686ec40ee487": "Pause",
+  "f6b080d0da408c38": "Vider",
   "7a0e38a775cd4e6d": "Mém. max",
   "1889dba20d4bd661": "Vérification",
   "c40a1eb48fd35be8": "Vérification indisponible",
@@ -18121,6 +18306,20 @@
   "6d08f0285e2bbf34": "Ajouter un dossier",
   "b7820a37d8ff1918": "Les dépôts situés dans ce dossier font partie du projet dès qu’ils s’y trouvent. Ajoutez un dossier pour en intégrer un situé ailleurs.",
   "111a44209dc6e701": "Supprimer",
+  "64579675536418bf": "Masquer le journal",
+  "3a7a505e7bb890be": "Afficher le journal",
+  "4c5fcc114ca8561a": [
+    "n°",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dans la file"
+  ],
+  "abe5f91b9f590697": "Demandé par",
+  "8a5502f2b180c8ec": "Projet · commande",
+  "428533d96bb2b71d": "Attente",
+  "3dac24bae2095401": "Durée",
   "daafb41c2b3c066f": "Dans le fichier d’espace de travail",
   "2c5c798252f91fdc": "Ajouter",
   "7e4d1ce9725c2327": "Suivez un dépôt ou un dossier situé n’importe où sur la machine de ce projet.",
@@ -18203,6 +18402,30 @@
     " de ce projet prépare les fils en worktree avec ses propres commandes. Elles s’exécutent sur la machine de cet environnement avec vos autorisations, et uniquement telles qu’approuvées ici : une commande dont le texte change doit être approuvée de nouveau."
   ],
   "8e73b883d41d4102": "Désactivé",
+  "65b8f11bd3738112": "Le service de build n'est pas installé sur cet ordinateur.",
+  "096a2423eab8b8ae": [
+    "Installez et démarrez le service de file de build Linux sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour coordonner les builds cargo et dotnet ici."
+  ],
+  "e58770213351c9f1": "Le service de build n'est pas en cours d'exécution.",
+  "e21cd3596f34b3a8": [
+    "Démarrez le service de build sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour voir l'activité en direct, la mémoire et l'historique des builds."
+  ],
+  "5d3a9db42ba88e3b": "En cours",
+  "69ae61d8914bfde2": "Aucun build n'est en cours pour le moment.",
+  "ee2e4562ff3c6874": "En attente",
+  "3d41cc1139ee6de7": "Terminés",
+  "64b7aed0c75f4044": "Aucun build terminé enregistré pour le moment.",
+  "398ca381eca74666": "Connectez un environnement pour voir les builds.",
   "f6a91589456cca50": "Approuvée",
   "c92657bb7f2293ff": "Approbation requise",
   "f1e5c1be1ac92361": "Approuver",
@@ -21615,6 +21838,12 @@
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
   "18600b36873c0a35": "Accueil T3 Code",
+  "a0bc6f6aea316c39": ["Builds · ", ["running"], " en cours, ", ["waiting"], " en attente"],
+  "5a6ad1a44195b2ac": ["Builds · ", ["running"], " en cours"],
+  "04826f88ee6d41d3": ["Builds · ", ["waiting"], " en attente"],
+  "8671ae1862b6184a": "Builds · en pause",
+  "eb4b668362b7411d": "Builds · vidage",
+  "2f3c43ef89a48b9b": "Builds · désactivée",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22983,6 +23212,20 @@
     }
   ],
   "3d9761e81798fcd8": "Reprendre",
+  "1c55e4889760406f": [
+    "attente ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "682d47a65a56b995": [
+    "nécessite ~",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8cebd63fc4c967d5": "Seule l’étape en échec est relancée ; ce qui s’est terminé avant est conservé.",
   "bc1e0a2a0f1e9552": "Vous attendent",
   "baafd874834e2074": "Aller à la décision",
@@ -23054,7 +23297,14 @@
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Type",
   "d912dcb32fa08ba6": [
-    ["count", "plural", { "one": [["count"], " type"], "other": [["count"], " types"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " type"],
+        "other": [["count"], " types"]
+      }
+    ]
   ],
   "be2cf7354c77a8dd": "tri décroissant",
   "5263a898435f5cc2": "tri croissant",
@@ -23924,8 +24174,21 @@
   "a0a40e4f3b7652dd": ["Entrées du ", ["label"]],
   "6bfbb7478e35f0f6": "dictionnaire",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
   "c626556267b04869": "La dictée n’a pas été envoyée. Sécurisez ou retirez les clés du brouillon d’origine, puis renvoyez-le.",

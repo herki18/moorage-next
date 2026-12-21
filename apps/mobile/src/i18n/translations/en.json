@@ -10,6 +10,7 @@
   "fa6d4078ba835d1f": "Issues",
   "3230b4dad06dff84": "Usage",
   "1d27750e85c2b8dc": "Account",
+  "04505f2576670677": "Builds",
   "a959d634705a5dc5": "New chat",
   "744985ab3a0d1e4e": "Cancel",
   "e65bbe9fcd576a10": "OK",
@@ -922,6 +923,7 @@
   "c1d65ff684515b18": "Scheduled tasks",
   "66029954dc3532cb": "MCP servers",
   "6c6f3fe0e66aed59": "Usage",
+  "e47c963efa01b576": "Builds",
   "3ef2f40a87c9dfca": "Archived threads",
   "2ea232f9a98b7594": "Toggle inspector",
   "674a06a6b0479a5a": "Toggle sidebar",
@@ -2292,6 +2294,8 @@
   "e15dec65e9af7991": "No archived threads",
   "51be347f869ce7c8": "Try another search or environment.",
   "4763a31cc2958f08": "Threads you archive will appear here.",
+  "8e87a705b94895b2": "Running",
+  "5b5d473cbbc3fa54": "Drain",
   "14e2cedff2cdec36": ["Could not save the ", ["provider"], " account."],
   "2b2a670d42a82cb0": "Turned off",
   "2c5ad3233c3687d6": "Signed in",
@@ -2304,6 +2308,50 @@
     ". The config folder and its sign-in stay on the server."
   ],
   "795f6b613f378165": "Remove",
+  "7519228d5d26a53f": [["memory"], " free for builds"],
+  "e37184266ea31872": [["used"], " of ", ["total"], " in use · ", ["free"], " free for builds"],
+  "93ba7d21e65ee9fc": [["used"], " of ", ["total"], " in use"],
+  "529393bf135def1d": [
+    "Builds ",
+    ["builds"],
+    " · Everything else ",
+    ["other"],
+    " · Kept free ",
+    ["kept"]
+  ],
+  "c3fdf2b1f8d89e5e": "Could not stop build",
+  "c8b11a034b3e39f6": "Could not update queue mode",
+  "4c847be8c5024f2e": "Loading build queue…",
+  "8df7f6547ad4f56d": "The build service is not installed on this computer.",
+  "2d4255a68e674130": [
+    "Install and start the Linux build queue service on ",
+    ["computer"],
+    " to coordinate cargo and dotnet builds here."
+  ],
+  "07a3dccf70cbef22": "The build service is not running.",
+  "abd882c46d58c2e3": [
+    "Start the build service on ",
+    ["computer"],
+    " to see live queue activity, memory usage, and build history."
+  ],
+  "89648f6a5fddb805": "Paused. Running builds finish; nothing new starts.",
+  "c9670898189de6e3": [
+    "Draining. ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " build left"],
+        "other": [["count"], " builds left"]
+      }
+    ],
+    ", then the queue pauses."
+  ],
+  "4f9934de19df5e14": "Off. Builds run straight away, without the queue.",
+  "9db4530ec93e9734": "This mode could not be saved to disk and will reset if the build service restarts.",
+  "ed37257d804de2af": "Optional one-line reason…",
+  "a17ed7b10d7fe1d1": "Save reason",
+  "e0ba31a8b02bd1a8": "Turn on",
   "9b65a664cac0ff3b": "Default config folder",
   "01b8416f538d6481": [["account"], " options"],
   "be53fcb88a74fd09": "Edit",
@@ -2419,6 +2467,19 @@
   "27c4ea0622dd8d08": "No environments connected yet.",
   "20fb17df3ae85930": "Tap + to add one.",
   "30744965b7824336": "Off",
+  "bb83136fb818db9f": "Could not load build log.",
+  "4529793a517e7386": "Loading log…",
+  "4cad27b9ef3c9048": "Showing the last 2 MB",
+  "cca151a9d6436b5a": "Jump to bottom",
+  "f27540f89fdecc24": "No output recorded.",
+  "752acbb7da59340a": "Waiting for output…",
+  "21cc87c38c0d9d77": "You · terminal",
+  "ba400c7c3881af91": "a thread",
+  "1b8333be8db783df": ["waited ", ["duration"]],
+  "9a7d6d6aac9a62c4": ["needs ~", ["memory"]],
+  "b8045540e512f73a": ["peak ", ["memory"]],
+  "90ccec40604a0e75": "Passed",
+  "b8848d2d42e97cfd": "Hung",
   "a0027242afc82925": "Agents send no feedback to the T3 team.",
   "67b629d0f2dcabdb": "When I ask",
   "0c642bfe7530bfda": "When you ask, you see a short report and send it if you approve.",
@@ -2638,6 +2699,13 @@
   "b1da843da12c2933": ["Last run failed: ", ["error"]],
   "8e922e5211799412": ["Actions for ", ["title"]],
   "201d23b39a70d0df": "Resume",
+  "9a7160012020a576": "Memory",
+  "0c2a2fd94a8f6200": ["Building (", ["count"], ")"],
+  "938c3b1149cb2e0f": "No builds are running right now.",
+  "c40e563d59e402b4": ["Waiting (", ["count"], ")"],
+  "f17fdb5ce7631f0c": ["Finished (", ["count"], ")"],
+  "68fbeccca6e04077": "No finished builds recorded yet.",
+  "43b107177a6d543a": "Connect an environment to see builds.",
   "ee3624f690dee81b": "Run now",
   "fd18f42dccbb6610": "Delete task?",
   "323911d52a848a99": "New scheduled task",
@@ -2970,6 +3038,7 @@
   "99bb2928628f0d6e": "branch prefix",
   "e1bf0806ee9ffbe2": "submodules",
   "8256c42ae74786f2": "start from remote",
+  "2baae2bbdbb987bc": "Builds",
   "d4f8c09b90b099fd": "updates",
   "d35062d3bf8aee3b": "provider updates",
   "231fe0fdc5cf87a1": "restart",
@@ -3003,6 +3072,7 @@
   "5dcbe777fa8e5518": "Cloud providers",
   "0fbd3d602ac34d33": "Provider",
   "24c9086f53cbbcf3": "Issue tracker",
+  "aa220de251e68e03": "Builds",
   "7fb67bd2033ffe8f": "Scheduled task",
   "91f39260b17d267c": "License notice",
   "49cdf81a7cacba8c": "Legal",
@@ -7597,6 +7667,12 @@
     ]
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' exceeds the ", ["size"], " attachment limit."],
+  "d7c17264b2b2bcab": "The build service is not running on this computer.",
+  "416af5347ebecdc4": "You are not allowed to control builds on this computer.",
+  "65a3c83d6c186d7a": "The build service is shutting down.",
+  "d24f2631ba2c5d19": "Could not reach this computer. Reconnect and try again.",
+  "eaf441071118ae30": "Could not stop the build. Try again.",
+  "a3b1d5f71f0875e4": "Could not update the queue mode. Try again.",
   "b4761d662bed1fc9": "Cannot fork from the last response.",
   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",
   "2cab5cc58b8bf952": "Device tool versions have not been checked.",
@@ -7985,6 +8061,12 @@
   "775c4a4f12684201": "Needs your input",
   "7648cd8201317d85": "Failed",
   "cfc3f175863ddf0f": "Stopped",
+  "c6f40dc8fb84f5f5": ["Exit ", ["code"]],
+  "e49527d08ba278e9": ["#", ["position"], " in line · ", ["reason"]],
+  "03d378b7da9764ff": ["#", ["position"], " in line"],
+  "30a645d2d7e5da0c": "Hide log",
+  "ce9050b171499978": "Show log",
+  "d7d74ac6a9f96f6a": "Stop",
   "914c456caa0095e0": ["Loading ", ["provider"], " plugins"],
   "51922e4821d3a5fd": ["Starting ", ["provider"], " MCP servers"],
   "c357fbf49a743a2a": ["Loading ", ["provider"], " hooks"],
@@ -11177,6 +11259,124 @@
       "t": "s"
     }
   },
+  "90f585b28fb9cfb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " build left"],
+        "other": [["count"], " builds left"]
+      }
+    ]
+  ],
+  "bc6d7c6f8a892c2c": "Computer",
+  "467d28772f532a34": "Could not load build log.",
+  "9ed792fb64e9cf0b": "Loading log…",
+  "3e9ced8e724eccf2": "Showing the last 2 MB",
+  "91c45b992a5471c8": "You · terminal",
+  "189e5718d1263435": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " free for builds"
+  ],
+  "8d655c363d54ecd0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " in use ·",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " free for builds"
+  ],
+  "ce6f54e832b4e1fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " in use"
+  ],
+  "b63de5f04fb7f308": [
+    "Builds ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9331ddc26524a31b": [
+    "Everything else ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d6220cc01d6f45c1": [
+    "Kept free ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f5d9457411661860": "Paused. Running builds finish; nothing new starts.",
+  "571ed3ede702a791": [
+    "Draining.",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "(",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " building, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " waiting), then the queue pauses."
+  ],
+  "74ff6e412d4dc1a9": "Off. Builds run straight away, without the queue.",
+  "502df93a7b0d118b": "This mode could not be saved to disk and will reset if the build service restarts.",
+  "2f6781b6be9de4c1": "Loading build queue…",
+  "65b8f11bd3738112": "The build service is not installed on this computer.",
+  "470873e4ba1480b0": [
+    "Install and start the Linux build queue service on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to coordinate cargo and dotnet builds here."
+  ],
+  "e58770213351c9f1": "The build service is not running.",
+  "e21cd3596f34b3a8": [
+    "Start the build service on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to see live queue activity, memory usage, and build history."
+  ],
+  "69ae61d8914bfde2": "No builds are running right now.",
+  "64b7aed0c75f4044": "No finished builds recorded yet.",
+  "398ca381eca74666": "Connect an environment to see builds.",
   "bb42e5259b4a0da4": "Helps the T3 Code team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About T3 Code > Diagnostics.",
   "303f9e0e53a6ce33": ["Actions for ", ["environment"]],
   "380ac33a4ff9f22e": "Loading environments",

@@ -303,6 +303,7 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Usage",
+  "2baae2bbdbb987bc": "Builds",
   "a4656c0da1840e7b": [
     "Using ",
     ["names"],
@@ -3093,6 +3094,13 @@
     ]
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' exceeds the ", ["size"], " attachment limit."],
+  "8df7f6547ad4f56d": "The build service is not installed on this computer.",
+  "d7c17264b2b2bcab": "The build service is not running on this computer.",
+  "416af5347ebecdc4": "You are not allowed to control builds on this computer.",
+  "65a3c83d6c186d7a": "The build service is shutting down.",
+  "d24f2631ba2c5d19": "Could not reach this computer. Reconnect and try again.",
+  "eaf441071118ae30": "Could not stop the build. Try again.",
+  "a3b1d5f71f0875e4": "Could not update the queue mode. Try again.",
   "b4761d662bed1fc9": "Cannot fork from the last response.",
   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",
   "2cab5cc58b8bf952": "Device tool versions have not been checked.",
@@ -6602,6 +6610,7 @@
   "c239ef746faef305": "Use T3 Code in another app (MCP)",
   "c4a57796810f295b": "Open workflows",
   "cb786d50180baabf": "Open usage",
+  "5d52db801b0128f3": "Open builds",
   "43bf8f748f083289": "Focus Next Workspace Area",
   "b67bb846c01caafa": "Focus Previous Workspace Area",
   "534ca1f3a56c84db": "Open settings",
@@ -8281,7 +8290,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8290,7 +8303,11 @@
           [
             "term",
             "select",
-            { "cr": "change requests", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "change requests",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -9269,6 +9286,45 @@
   "984c25ffcae69300": "Add backend",
   "08570ee0982df89d": "Pairing...",
   "3bbae7c96b6cbfc3": "Open app",
+  "73ac7f0ad40a3766": "Build log",
+  "f27540f89fdecc24": "No output recorded.",
+  "752acbb7da59340a": "Waiting for output…",
+  "467d28772f532a34": "Could not load build log.",
+  "9ed792fb64e9cf0b": "Loading log…",
+  "3e9ced8e724eccf2": "Showing the last 2 MB",
+  "ba400c7c3881af91": "a thread",
+  "90f585b28fb9cfb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " build left"],
+        "other": [["count"], " builds left"]
+      }
+    ]
+  ],
+  "85aa58a34a8fcc59": "Optional one-line reason shown to waiting builds…",
+  "9f7dc29f42e8e986": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " command following this build"],
+        "other": [["count"], " commands following this build"]
+      }
+    ]
+  ],
+  "90ccec40604a0e75": "Passed",
+  "b8848d2d42e97cfd": "Hung",
+  "69f2546d80ad87a7": "Builds breadcrumb",
+  "bc6d7c6f8a892c2c": "Computer",
+  "30f663b4cfd45082": "Queue mode",
+  "c3fdf2b1f8d89e5e": "Could not stop build",
+  "c8b11a034b3e39f6": "Could not update queue mode",
+  "c75422a6ba8f8cf2": "Builds",
+  "91c45b992a5471c8": "You · terminal",
+  "e2f5a3551c85ac34": "You",
+  "4a9d1ef90a1471fa": "terminal",
   "b2df1f5aabfaddb7": "Add to message",
   "27418c5d14b935cf": "Use letters, digits and underscores, starting with a letter or underscore.",
   "706af922fb7e59d9": "This message already has a key with that name.",
@@ -13437,7 +13493,17 @@
   "ec4bf0bce12d6b9c": "Linking...",
   "3e42814d5a07cf27": "Link",
   "2fa87a620c5db1e0": "Link pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " wants to merge into ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wants to merge into ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Could not save maintainer access",
   "0132728080519974": [
     "Failed to copy ",
@@ -15117,7 +15183,14 @@
   "90084d8fffa782d8": "Linked by you",
   "d7ed527e069220cf": "Created from this thread",
   "8f6d43742110dd63": "Linked by the agent",
-  "a3d03da7c8b9912e": ["linked", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "linked",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Found in the stack",
   "edd5611a96a67013": "Dismissed",
   "3d6039f3e56f6448": "Waiting for host state",
@@ -15149,10 +15222,24 @@
   "5f029a6440de2840": "Linked items unavailable",
   "f4c3f09d10b451b3": "The thread's environment is not available.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " linked"], "other": [["count"], " linked"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linked"],
+        "other": [["count"], " linked"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " open"], "other": [["count"], " open"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open"],
+        "other": [["count"], " open"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts",
   "15a560968264b0ed": "Open",
@@ -15843,7 +15930,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -16713,6 +16809,90 @@
   "1ee723c0197d6afc": "Loading span names...",
   "ee028b4f46a2c336": "CPU",
   "09cc0b4b5cb9b64b": "Memory",
+  "189e5718d1263435": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " free for builds"
+  ],
+  "8d655c363d54ecd0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " in use ·",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " free for builds"
+  ],
+  "ce6f54e832b4e1fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " in use"
+  ],
+  "b63de5f04fb7f308": [
+    "Builds ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9331ddc26524a31b": [
+    "Everything else ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d6220cc01d6f45c1": [
+    "Kept free ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f5d9457411661860": "Paused. Running builds finish; nothing new starts.",
+  "571ed3ede702a791": [
+    "Draining.",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "(",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " building, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " waiting), then the queue pauses."
+  ],
+  "74ff6e412d4dc1a9": "Off. Builds run straight away, without the queue.",
+  "f5000975f03c3c89": "Nothing waits and nothing is limited. Turn it on again to queue builds.",
+  "b24efa1abab7095d": "Builds asked for from now on wait. Whoever asked sees this once:",
+  "131607bb72516423": "Builds asked for now wait. Whoever asked sees this once:",
+  "502df93a7b0d118b": "This mode could not be saved to disk and will reset if the build service restarts.",
   "eb630eef24d5c30a": "PID",
   "6d1395f41c06e0c9": "Type",
   "a2d779b25fa4a143": "Kill",
@@ -16721,6 +16901,14 @@
   "4842a70a611cde2a": "Current",
   "7e09fc7d5ec8c2b1": "Average",
   "f43cf926f684788a": "Peak",
+  "0038c1446c05d86c": "Exit",
+  "6019071b9ab8027c": "hung",
+  "06657e689fbb7e9a": "stopped",
+  "489f38831c549764": "Click a row to read its log. History and logs are kept by the build service on that computer.",
+  "d13cb3a4ad055923": "Builds",
+  "622a159ad0eabdcb": "Running",
+  "6848686ec40ee487": "Pause",
+  "f6b080d0da408c38": "Drain",
   "7a0e38a775cd4e6d": "Max Mem",
   "1889dba20d4bd661": "Checking",
   "c40a1eb48fd35be8": "Checked unavailable",
@@ -17815,6 +18003,20 @@
   "6d08f0285e2bbf34": "Add folder",
   "b7820a37d8ff1918": "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.",
   "111a44209dc6e701": "Remove",
+  "64579675536418bf": "Hide log",
+  "3a7a505e7bb890be": "Show log",
+  "4c5fcc114ca8561a": [
+    "#",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in line"
+  ],
+  "abe5f91b9f590697": "Asked by",
+  "8a5502f2b180c8ec": "Project · command",
+  "428533d96bb2b71d": "Waited",
+  "3dac24bae2095401": "Took",
   "daafb41c2b3c066f": "In workspace file",
   "2c5c798252f91fdc": "Add",
   "7e4d1ce9725c2327": "Track a repository or folder anywhere on this project's machine.",
@@ -17896,6 +18098,31 @@
     " sets up worktree threads with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again."
   ],
   "8e73b883d41d4102": "Off",
+  "65b8f11bd3738112": "The build service is not installed on this computer.",
+  "096a2423eab8b8ae": [
+    "Install and start the Linux build queue service on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "to coordinate cargo and dotnet builds here."
+  ],
+  "e58770213351c9f1": "The build service is not running.",
+  "e21cd3596f34b3a8": [
+    "Start the build service on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to see live queue activity, memory usage, and build history."
+  ],
+  "5d3a9db42ba88e3b": "Building",
+  "69ae61d8914bfde2": "No builds are running right now.",
+  "ee2e4562ff3c6874": "Waiting",
+  "3d41cc1139ee6de7": "Finished",
+  "64b7aed0c75f4044": "No finished builds recorded yet.",
+  "398ca381eca74666": "Connect an environment to see builds.",
   "f6a91589456cca50": "Approved",
   "c92657bb7f2293ff": "Needs approval",
   "f1e5c1be1ac92361": "Approve",
@@ -21231,6 +21458,12 @@
   "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
   "18600b36873c0a35": "T3 Code home",
+  "a0bc6f6aea316c39": ["Builds · ", ["running"], " building, ", ["waiting"], " waiting"],
+  "5a6ad1a44195b2ac": ["Builds · ", ["running"], " building"],
+  "04826f88ee6d41d3": ["Builds · ", ["waiting"], " waiting"],
+  "8671ae1862b6184a": "Builds · paused",
+  "eb4b668362b7411d": "Builds · draining",
+  "2f3c43ef89a48b9b": "Builds · off",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22577,6 +22810,20 @@
     }
   ],
   "3d9761e81798fcd8": "Resume",
+  "1c55e4889760406f": [
+    "waited ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "682d47a65a56b995": [
+    "needs ~",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8cebd63fc4c967d5": "Only the failed step runs again; what finished before it is kept.",
   "bc1e0a2a0f1e9552": "Needs you",
   "baafd874834e2074": "Go to decision",
@@ -22648,7 +22895,14 @@
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Kind",
   "d912dcb32fa08ba6": [
-    ["count", "plural", { "one": [["count"], " kind"], "other": [["count"], " kinds"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kind"],
+        "other": [["count"], " kinds"]
+      }
+    ]
   ],
   "be2cf7354c77a8dd": "sorted descending",
   "5263a898435f5cc2": "sorted ascending",
@@ -23508,8 +23762,23 @@
   "a0a40e4f3b7652dd": [["label"], " entries"],
   "6bfbb7478e35f0f6": "dictionary",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" ", "via", " ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " ",
+        "via",
+        " ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
   "c626556267b04869": "Dictation wasn’t sent. Secure or remove the keys in the original draft, then send again.",

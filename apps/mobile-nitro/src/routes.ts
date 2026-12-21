@@ -383,6 +383,11 @@ export type SettingsRoutes = {
   OverflowPullRequests: undefined;
   OverflowIssues: undefined;
   OverflowUsage: undefined;
+  OverflowBuilds: undefined;
+};
+
+export type BuildsRoutes = {
+  Builds: undefined;
 };
 
 export type UsageRoutes = {
@@ -407,5 +412,6 @@ export type TabRoutes = {
   PullRequests: undefined;
   IssuesTab: undefined;
   UsageTab: undefined;
+  BuildsTab: undefined;
   SettingsTab: undefined;
 };

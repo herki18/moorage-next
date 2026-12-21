@@ -37,6 +37,7 @@ import { ProjectScreen, ProjectsScreen } from "./ProjectsScreen.tsx";
 import { ProvidersScreen } from "./ProvidersScreen.tsx";
 import { ScheduledTaskBranchScreen, ScheduledTaskThreadScreen } from "./ScheduledTaskPickers.tsx";
 import { ScheduledTaskScreen, ScheduledTasksScreen } from "./ScheduledTasksScreen.tsx";
+import { BuildsScreen } from "./BuildsScreen.tsx";
 import { HomeWidgetsScreen } from "./HomeWidgetsScreen.tsx";
 import { SERVER_SETTINGS_TITLES, ServerSettingsScreen } from "./ServerSettingsScreen.tsx";
 import { SettingsScreen } from "./SettingsScreen.tsx";
@@ -83,6 +84,7 @@ const StandardProvidersScreen = standardSettings(ProvidersScreen);
 const StandardSourceControlProviderScreen = standardSettings(SourceControlProviderScreen);
 const StandardIssueTrackerScreen = standardSettings(IssueTrackerScreen);
 const StandardScheduledTasksScreen = standardSettings(ScheduledTasksScreen);
+const StandardBuildsScreen = standardSettings(BuildsScreen);
 const StandardHomeWidgetsScreen = standardSettings(HomeWidgetsScreen);
 const StandardScheduledTaskScreen = standardSettings(ScheduledTaskScreen);
 const StandardProjectsScreen = standardSettings(ProjectsScreen);
@@ -338,6 +340,12 @@ export function SettingsTab() {
         component={UsageScreen}
         getId={() => "OverflowUsage"}
         options={{ title: m(msg({ context: "navigation tab, provider usage limits" })`Usage`) }}
+      />
+      <SettingsStack.Screen
+        name="OverflowBuilds"
+        component={StandardBuildsScreen}
+        getId={() => "OverflowBuilds"}
+        options={{ title: m(msg({ context: "navigation tab, build queue" })`Builds`) }}
       />
       <SettingsStack.Screen
         name="UsageAccount"

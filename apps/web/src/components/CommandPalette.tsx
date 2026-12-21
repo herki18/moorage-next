@@ -70,6 +70,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  HammerIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -2141,6 +2142,17 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:builds",
+    searchTerms: ["builds", "build", "queue", "cargo", "dotnet", "compile"],
+    title: gt`Open builds`,
+    icon: <HammerIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/builds" });
     },
   });
 

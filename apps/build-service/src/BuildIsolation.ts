@@ -1,0 +1,665 @@
+import * as NodeOS from "node:os";
+
+import * as Config from "effect/Config";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+// One slice per state dir: startup kills everything left in it, so two services must never share one.
+// Dashes nest slices, so the name stays under app.slice and clear of the original Moorage's moorage.slice.
+export const ownedBuildSlice = (stateDir: string): string => {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(stateDir)) {
+    hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return `app-mooragebuilds-${hash.toString(16).padStart(16, "0").slice(0, 12)}.slice`;
+};
+
+const SLICE_NAME = /^[A-Za-z0-9_-]+\.slice$/;
+
+const DETACHED_PIPE_DRAIN_FALLBACK_MS = 1_000;
+const SYSTEMCTL_TIMEOUT = Duration.seconds(5);
+const SYSTEMCTL_STOP_TIMEOUT = Duration.seconds(30);
+const SCOPE_WAIT_ATTEMPTS = 20;
+const SCOPE_WAIT_INTERVAL = Duration.millis(50);
+
+export class BuildIsolationSpawnError extends Schema.TaggedError<BuildIsolationSpawnError>()(
+  "BuildIsolationSpawnError",
+  {
+    buildId: Schema.Int,
+    real: Schema.String,
+    cwd: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Failed to spawn isolated build ${this.buildId} (${this.real}) in ${this.cwd}.`;
+  }
+}
+
+export interface BuildScopeMemory {
+  readonly currentBytes: number | undefined;
+  readonly peakBytes: number | undefined;
+}
+
+export type BuildIsolationBackend = "systemd-scope" | "process-group";
+
+export interface BuildIsolationConfig {
+  readonly slice: string;
+  readonly mode?: "auto" | "process-group" | undefined;
+}
+
+export interface BuildSpawnInput {
+  readonly buildId: number;
+  readonly real: string;
+  readonly cwd: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env: Readonly<Record<string, string>>;
+  readonly onOutput: (stream: "o" | "e", data: Uint8Array) => void;
+}
+
+export interface IsolatedBuildHandle {
+  readonly pid: number | undefined;
+  readonly waitExit: Effect.Effect<number>;
+  readonly terminate: Effect.Effect<void>;
+  readonly readMemory: Effect.Effect<BuildScopeMemory | undefined>;
+}
+
+export class BuildIsolation extends Context.Service<
+  BuildIsolation,
+  {
+    readonly backend: BuildIsolationBackend;
+    readonly slice: string;
+    readonly cleanupLeftovers: Effect.Effect<void>;
+    readonly spawn: (
+      input: BuildSpawnInput,
+    ) => Effect.Effect<IsolatedBuildHandle, BuildIsolationSpawnError>;
+  }
+>()("@t3tools/build-service/BuildIsolation") {}
+
+const nonEmptyOption = (value: Option.Option<string>): string | undefined =>
+  Option.match(value, {
+    onNone: () => undefined,
+    onSome: (raw) => {
+      const trimmed = raw.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    },
+  });
+
+const exitCodeFromSignal = (signal: ChildProcess.Signal): number => {
+  const numeric = NodeOS.constants.signals[signal as NodeJS.Signals];
+  return typeof numeric === "number" ? 128 + numeric : 137;
+};
+
+const parseKeyValues = (text: string): Map<string, string> => {
+  const values = new Map<string, string>();
+  for (const line of text.split("\n")) {
+    const index = line.indexOf("=");
+    if (index > 0) {
+      values.set(line.slice(0, index), line.slice(index + 1).trim());
+    }
+  }
+  return values;
+};
+
+const parseCgroupCounter = (text: string, key: string): number | undefined => {
+  const match = new RegExp(`^${key} (\\d+)$`, "m").exec(text);
+  return match === null ? undefined : Number(match[1]);
+};
+
+const parseCgroupBytes = (text: string): number | undefined => {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : undefined;
+};
+
+const killProcessGroupSync = (pid: number | undefined) => {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Process already exited.
+    }
+  }
+};
+
+let unitSequence = 0;
+
+const unitNameForBuild = (buildId: number): string => {
+  unitSequence += 1;
+  return `moorage-build-${process.pid}-${buildId}-${unitSequence}.scope`;
+};
+
+const collectBytes = (
+  stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>,
+): Effect.Effect<string> =>
+  Stream.runCollect(stream).pipe(
+    Effect.map((chunks) => Buffer.concat(chunks).toString("utf8")),
+    Effect.orElseSucceed(() => ""),
+  );
+
+const resolveExecutableOnPath = Effect.fn("BuildIsolation.resolveExecutableOnPath")(function* (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  name: string,
+  pathEnv: string | undefined,
+) {
+  const dirs = (pathEnv ?? "").split(":").filter((d) => d.length > 0);
+  for (const dir of dirs) {
+    const candidate = path.join(dir, name);
+    const stat = yield* fs.stat(candidate).pipe(Effect.option);
+    if (stat._tag === "Some" && stat.value.type === "File" && (stat.value.mode & 0o111) !== 0) {
+      return candidate;
+    }
+  }
+  return undefined;
+});
+
+interface SystemdRuntime {
+  readonly systemdRun: string;
+  readonly systemctl: string;
+  readonly xdgRuntimeDir: string;
+  sliceControlGroup: string | undefined;
+}
+
+interface ToolRunResult {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationConfig) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const layerScope = yield* Scope.Scope;
+
+  const slice = config.slice;
+  if (!SLICE_NAME.test(slice)) {
+    return yield* Effect.die(new Error(`Invalid build slice name: ${slice}`));
+  }
+  const mode = config.mode ?? "auto";
+
+  const hostPath = nonEmptyOption(yield* Config.option(Config.String("PATH")));
+  const xdgRuntimeDir = nonEmptyOption(yield* Config.option(Config.String("XDG_RUNTIME_DIR")));
+  const dbusAddress = nonEmptyOption(
+    yield* Config.option(Config.String("DBUS_SESSION_BUS_ADDRESS")),
+  );
+  const hostHome = nonEmptyOption(yield* Config.option(Config.String("HOME")));
+
+  const helperEnv: Record<string, string> = {};
+  if (hostPath !== undefined) helperEnv.PATH = hostPath;
+  if (xdgRuntimeDir !== undefined) helperEnv.XDG_RUNTIME_DIR = xdgRuntimeDir;
+  if (dbusAddress !== undefined) helperEnv.DBUS_SESSION_BUS_ADDRESS = dbusAddress;
+  if (hostHome !== undefined) helperEnv.HOME = hostHome;
+
+  // Helper shared under BuildIsolation operation spans.
+  const runTool = Effect.fnUntraced(function* (
+    command: string,
+    args: ReadonlyArray<string>,
+    timeout: Duration.Duration = SYSTEMCTL_TIMEOUT,
+  ): Effect.fn.Return<Option.Option<ToolRunResult>> {
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(command, [...args], {
+            env: helperEnv,
+            extendEnv: false,
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+            forceKillAfter: Duration.seconds(1),
+          }),
+        );
+        const [stdout, stderr, code] = yield* Effect.all(
+          [collectBytes(handle.stdout), collectBytes(handle.stderr), handle.exitCode],
+          { concurrency: "unbounded" },
+        );
+        return { code, stdout, stderr } satisfies ToolRunResult;
+      }),
+    ).pipe(
+      Effect.timeoutOption(timeout),
+      Effect.orElseSucceed(() => Option.none<ToolRunResult>()),
+    );
+  });
+
+  const readCgroupFile = (controlGroup: string, file: string) =>
+    fs
+      .readFileString(path.join("/sys/fs/cgroup", controlGroup, file))
+      .pipe(Effect.orElseSucceed(() => ""));
+
+  const readCgroupMemory = Effect.fn("BuildIsolation.readCgroupMemory")(function* (
+    controlGroup: string,
+  ): Effect.fn.Return<BuildScopeMemory | undefined> {
+    if (controlGroup.length === 0) return undefined;
+    const [currentRaw, peakRaw] = yield* Effect.all(
+      [readCgroupFile(controlGroup, "memory.current"), readCgroupFile(controlGroup, "memory.peak")],
+      { concurrency: "unbounded" },
+    );
+    const currentBytes = parseCgroupBytes(currentRaw);
+    const peakBytes = parseCgroupBytes(peakRaw);
+    if (currentBytes === undefined && peakBytes === undefined) {
+      return undefined;
+    }
+    return { currentBytes, peakBytes } satisfies BuildScopeMemory;
+  });
+
+  const probeSystemd = Effect.fn("BuildIsolation.probeSystemd")(function* (): Effect.fn.Return<
+    SystemdRuntime | undefined
+  > {
+    if (mode === "process-group") {
+      return undefined;
+    }
+    if (xdgRuntimeDir === undefined) {
+      yield* Effect.logWarning(
+        "Systemd user scopes are unavailable; falling back to process-group isolation.",
+        { reason: "missing-xdg-runtime-dir", slice },
+      );
+      return undefined;
+    }
+    const systemdRun = yield* resolveExecutableOnPath(fs, path, "systemd-run", hostPath);
+    const systemctl = yield* resolveExecutableOnPath(fs, path, "systemctl", hostPath);
+    if (systemdRun === undefined || systemctl === undefined) {
+      yield* Effect.logWarning(
+        "Systemd user scopes are unavailable; falling back to process-group isolation.",
+        { reason: "missing-systemd-tools", slice },
+      );
+      return undefined;
+    }
+
+    const probeRun = yield* runTool(systemdRun, [
+      "--user",
+      "--scope",
+      "--quiet",
+      "--collect",
+      "--no-ask-password",
+      "--property=TimeoutStopSec=5s",
+      `--slice=${slice}`,
+      "--",
+      "true",
+    ]);
+    const probeShow =
+      probeRun._tag === "Some" && probeRun.value.code === 0
+        ? yield* runTool(systemctl, [
+            "--user",
+            "show",
+            slice,
+            "--property=ActiveState,ControlGroup",
+          ])
+        : Option.none<ToolRunResult>();
+
+    if (probeShow._tag === "None" || probeShow.value.code !== 0) {
+      yield* Effect.logWarning(
+        "Systemd user scopes are unavailable; falling back to process-group isolation.",
+        { reason: "no-user-manager", slice },
+      );
+      return undefined;
+    }
+
+    const sliceControlGroup =
+      parseKeyValues(probeShow.value.stdout).get("ControlGroup") || undefined;
+
+    return {
+      systemdRun,
+      systemctl,
+      xdgRuntimeDir,
+      sliceControlGroup,
+    } satisfies SystemdRuntime;
+  });
+
+  const systemd = yield* probeSystemd();
+
+  const readUnitState = Effect.fn("BuildIsolation.readUnitState")(function* (
+    runtime: SystemdRuntime,
+    unit: string,
+  ) {
+    const shown = yield* runTool(runtime.systemctl, [
+      "--user",
+      "show",
+      unit,
+      "--property=LoadState,ActiveState,ControlGroup",
+    ]);
+    if (shown._tag === "None" || shown.value.code !== 0) return undefined;
+    const values = parseKeyValues(shown.value.stdout);
+    const controlGroup = values.get("ControlGroup") ?? "";
+    const cgroupEvents = controlGroup ? yield* readCgroupFile(controlGroup, "cgroup.events") : "";
+    const populated = parseCgroupCounter(cgroupEvents, "populated");
+    return {
+      loadState: values.get("LoadState") ?? "",
+      activeState: values.get("ActiveState") ?? "",
+      controlGroup,
+      populated,
+    };
+  });
+
+  const isUnitGone = (
+    state:
+      | {
+          readonly loadState: string;
+          readonly activeState: string;
+          readonly populated: number | undefined;
+        }
+      | undefined,
+  ): boolean =>
+    state === undefined ||
+    state.loadState !== "loaded" ||
+    state.activeState === "inactive" ||
+    state.activeState === "failed";
+
+  const killCgroup = (controlGroup: string) =>
+    controlGroup.length === 0
+      ? Effect.succeed(false)
+      : fs.writeFileString(path.join("/sys/fs/cgroup", controlGroup, "cgroup.kill"), "1").pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+
+  const killAndWaitScope = Effect.fn("BuildIsolation.killAndWaitScope")(function* (
+    runtime: SystemdRuntime,
+    unit: string,
+  ) {
+    const initial = yield* readUnitState(runtime, unit);
+    if (isUnitGone(initial)) {
+      if (initial?.activeState === "failed") {
+        yield* runTool(runtime.systemctl, ["--user", "reset-failed", unit]);
+      }
+      return;
+    }
+
+    // cgroup.kill kills the entire tree atomically on Linux 5.14+; systemctl kill is the fallback.
+    const killedByCgroup = yield* killCgroup(initial!.controlGroup);
+    if (!killedByCgroup) {
+      yield* runTool(runtime.systemctl, ["--user", "kill", "--signal=SIGKILL", unit]);
+    }
+    yield* runTool(runtime.systemctl, ["--user", "stop", unit], SYSTEMCTL_STOP_TIMEOUT);
+
+    for (let attempt = 0; attempt < SCOPE_WAIT_ATTEMPTS; attempt += 1) {
+      const state = yield* readUnitState(runtime, unit);
+      if (isUnitGone(state)) {
+        if (state?.activeState === "failed") {
+          yield* runTool(runtime.systemctl, ["--user", "reset-failed", unit]);
+        }
+        return;
+      }
+      if (attempt === 0) {
+        yield* runTool(runtime.systemctl, ["--user", "kill", "--signal=SIGKILL", unit]);
+      }
+      yield* Effect.sleep(SCOPE_WAIT_INTERVAL);
+    }
+  });
+
+  const cleanupLeftovers: BuildIsolation["Service"]["cleanupLeftovers"] = Effect.gen(function* () {
+    if (systemd === undefined) return;
+    const state = yield* readUnitState(systemd, slice);
+    if (state === undefined || state.activeState !== "active") return;
+
+    const entries =
+      state.controlGroup.length > 0
+        ? yield* fs
+            .readDirectory(path.join("/sys/fs/cgroup", state.controlGroup))
+            .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+        : [];
+    const leftoverScopes = entries.filter((entry) => entry.endsWith(".scope"));
+    if (state.populated === 0 && leftoverScopes.length === 0) return;
+
+    yield* Effect.logWarning("Stopping leftover builds from a previous build service.", {
+      slice,
+      scopeCount: leftoverScopes.length,
+    });
+
+    yield* killCgroup(state.controlGroup);
+    for (const scopeUnit of leftoverScopes) {
+      yield* runTool(systemd.systemctl, ["--user", "kill", "--signal=SIGKILL", scopeUnit]);
+    }
+    yield* runTool(systemd.systemctl, ["--user", "kill", "--signal=SIGKILL", slice]);
+    const stopped = yield* runTool(
+      systemd.systemctl,
+      ["--user", "stop", slice],
+      SYSTEMCTL_STOP_TIMEOUT,
+    );
+    if (stopped._tag === "None" || stopped.value.code !== 0) {
+      yield* Effect.logWarning("Could not cleanly stop leftover build slice.", {
+        slice,
+        exitCode: stopped._tag === "Some" ? stopped.value.code : undefined,
+      });
+    }
+
+    for (let attempt = 0; attempt < SCOPE_WAIT_ATTEMPTS; attempt += 1) {
+      const after = yield* readUnitState(systemd, slice);
+      if (after === undefined || after.activeState !== "active" || after.populated === 0) {
+        return;
+      }
+      yield* Effect.sleep(SCOPE_WAIT_INTERVAL);
+    }
+  }).pipe(Effect.withSpan("BuildIsolation.cleanupLeftovers"));
+
+  const spawnBuild = Effect.fn("BuildIsolation.spawn")(function* (
+    input: BuildSpawnInput,
+  ): Effect.fn.Return<IsolatedBuildHandle, BuildIsolationSpawnError> {
+    const buildScope = yield* Scope.fork(layerScope);
+    const unit = systemd !== undefined ? unitNameForBuild(input.buildId) : undefined;
+
+    const command =
+      systemd !== undefined
+        ? ChildProcess.make(
+            systemd.systemdRun,
+            [
+              "--user",
+              "--scope",
+              "--quiet",
+              "--collect",
+              "--no-ask-password",
+              "--property=TimeoutStopSec=5s",
+              `--slice=${slice}`,
+              `--unit=${unit!}`,
+              "--",
+              input.real,
+              ...input.args,
+            ],
+            {
+              cwd: input.cwd,
+              env: {
+                ...input.env,
+                // The startup probe proved the service's runtime dir; a caller's stale one fails the scope.
+                XDG_RUNTIME_DIR: systemd.xdgRuntimeDir,
+                ...(dbusAddress !== undefined && !input.env.DBUS_SESSION_BUS_ADDRESS
+                  ? { DBUS_SESSION_BUS_ADDRESS: dbusAddress }
+                  : {}),
+              },
+              extendEnv: false,
+              stdin: "ignore",
+              stdout: "pipe",
+              stderr: "pipe",
+              detached: true,
+            },
+          )
+        : ChildProcess.make(input.real, [...input.args], {
+            cwd: input.cwd,
+            env: { ...input.env },
+            extendEnv: false,
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+            detached: true,
+          });
+
+    const toSpawnError = (cause: unknown) =>
+      new BuildIsolationSpawnError({
+        buildId: input.buildId,
+        real: input.real,
+        cwd: input.cwd,
+        cause,
+      });
+
+    const child = yield* spawner.spawn(command).pipe(
+      Scope.provide(buildScope),
+      Effect.mapError(toSpawnError),
+      Effect.catchDefect((cause) => Effect.fail(toSpawnError(cause))),
+      Effect.tapError(() => Scope.close(buildScope, Exit.void)),
+    );
+
+    const pid = Number(child.pid);
+
+    const stdoutFiber = yield* Stream.runForEach(child.stdout, (chunk) =>
+      Effect.sync(() => {
+        input.onOutput("o", chunk);
+      }),
+    ).pipe(Effect.ignore, Effect.forkIn(buildScope));
+
+    const stderrFiber = yield* Stream.runForEach(child.stderr, (chunk) =>
+      Effect.sync(() => {
+        input.onOutput("e", chunk);
+      }),
+    ).pipe(Effect.ignore, Effect.forkIn(buildScope));
+
+    let cachedControlGroup: string | undefined;
+    let observedPeakBytes: number | undefined;
+
+    const recordObservedPeak = (reading: BuildScopeMemory) => {
+      if (reading.currentBytes !== undefined) {
+        observedPeakBytes =
+          observedPeakBytes === undefined
+            ? reading.currentBytes
+            : Math.max(observedPeakBytes, reading.currentBytes);
+      }
+      if (reading.peakBytes !== undefined) {
+        observedPeakBytes =
+          observedPeakBytes === undefined
+            ? reading.peakBytes
+            : Math.max(observedPeakBytes, reading.peakBytes);
+      }
+    };
+
+    // Helper shared under readMemory and terminate spans.
+    const sampleLiveMemory = Effect.fnUntraced(function* (): Effect.fn.Return<
+      BuildScopeMemory | undefined
+    > {
+      if (systemd === undefined || unit === undefined) return undefined;
+      if (cachedControlGroup === undefined && systemd.sliceControlGroup !== undefined) {
+        const directPath = path.join(systemd.sliceControlGroup, unit);
+        const directReading = yield* readCgroupMemory(directPath);
+        if (directReading !== undefined) {
+          cachedControlGroup = directPath;
+          recordObservedPeak(directReading);
+          return directReading;
+        }
+      }
+      if (cachedControlGroup === undefined) {
+        const state = yield* readUnitState(systemd, unit);
+        if (state !== undefined && state.controlGroup.length > 0) {
+          cachedControlGroup = state.controlGroup;
+          systemd.sliceControlGroup ??= path.dirname(state.controlGroup);
+        }
+      }
+      if (cachedControlGroup === undefined) return undefined;
+      const reading = yield* readCgroupMemory(cachedControlGroup);
+      if (reading === undefined) return undefined;
+      recordObservedPeak(reading);
+      return reading;
+    });
+
+    let terminating = false;
+    const terminatedDeferred = yield* Deferred.make<void>();
+
+    const terminate = Effect.uninterruptible(
+      Effect.gen(function* () {
+        if (terminating) {
+          yield* Deferred.await(terminatedDeferred);
+          return;
+        }
+        terminating = true;
+        yield* Effect.gen(function* () {
+          if (systemd !== undefined && unit !== undefined) {
+            yield* sampleLiveMemory();
+            yield* killAndWaitScope(systemd, unit);
+            const stillRunning = yield* child.isRunning.pipe(Effect.orElseSucceed(() => false));
+            if (stillRunning) {
+              // Covers the brief window before systemd-run finishes registering the transient scope.
+              killProcessGroupSync(pid);
+              yield* child.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
+              yield* killAndWaitScope(systemd, unit);
+            }
+          } else {
+            killProcessGroupSync(pid);
+            yield* child.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
+          }
+        }).pipe(
+          Effect.ensuring(Deferred.succeed(terminatedDeferred, undefined).pipe(Effect.ignore)),
+        );
+      }),
+    ).pipe(Effect.withSpan("BuildIsolation.terminate"));
+
+    const readMemory: Effect.Effect<BuildScopeMemory | undefined> =
+      systemd === undefined || unit === undefined
+        ? Effect.undefined
+        : Effect.gen(function* () {
+            const live = yield* sampleLiveMemory();
+            if (live !== undefined) return live;
+            if (observedPeakBytes !== undefined) {
+              return {
+                currentBytes: undefined,
+                peakBytes: observedPeakBytes,
+              } satisfies BuildScopeMemory;
+            }
+            return undefined;
+          }).pipe(Effect.withSpan("BuildIsolation.readMemory"));
+
+    const exitDeferred = yield* Deferred.make<number>();
+    let waitingExit = false;
+
+    const waitExit = Effect.gen(function* () {
+      if (waitingExit) {
+        return yield* Deferred.await(exitDeferred);
+      }
+      waitingExit = true;
+      const status = yield* child.exitStatus.pipe(
+        Effect.orElseSucceed(() => ({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(1),
+        })),
+      );
+      const exitCode = status._tag === "Exited" ? status.code : exitCodeFromSignal(status.signal);
+      // Kill any detached helpers in the scope/group so pipe writers close while buffered output drains.
+      yield* terminate;
+      yield* Effect.all([Fiber.await(stdoutFiber), Fiber.await(stderrFiber)], {
+        concurrency: "unbounded",
+      }).pipe(Effect.timeoutOption(Duration.millis(DETACHED_PIPE_DRAIN_FALLBACK_MS)));
+      yield* Scope.close(buildScope, Exit.void);
+      yield* Deferred.succeed(exitDeferred, exitCode).pipe(Effect.ignore);
+      return exitCode;
+    }).pipe(Effect.withSpan("BuildIsolation.waitExit"));
+
+    return {
+      pid,
+      waitExit,
+      terminate,
+      readMemory,
+    } satisfies IsolatedBuildHandle;
+  });
+
+  return BuildIsolation.of({
+    backend: systemd !== undefined ? "systemd-scope" : "process-group",
+    slice,
+    cleanupLeftovers,
+    spawn: spawnBuild,
+  });
+});
+
+export const layer = (config: BuildIsolationConfig) => Layer.effect(BuildIsolation, make(config));

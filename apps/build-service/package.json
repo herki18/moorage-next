@@ -1,0 +1,23 @@
+{
+  "name": "@t3tools/build-service",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "t3-build-service": "./src/bin.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "start": "node src/bin.ts",
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@t3tools/build-service-client": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

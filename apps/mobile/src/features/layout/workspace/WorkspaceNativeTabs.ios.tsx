@@ -2,6 +2,7 @@ import { useGT, useMessages } from "gt-react-native";
 import {
   WORKSPACE_TAB_LABELS,
   NAVIGATION_TAB_ICONS,
+  useBuildsTabStatus,
   useEnabledNavigationTabs,
 } from "./navigation-tabs";
 import {
@@ -163,6 +164,7 @@ export function WorkspaceNativeTabs(props: {
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
   const order = useEnabledNavigationTabs();
+  const buildsStatus = useBuildsTabStatus();
   const primaryTabs = order.slice(0, 4);
   const overflow = order[4];
   const selectTab = useSelectWorkspaceTab();
@@ -247,6 +249,9 @@ export function WorkspaceNativeTabs(props: {
                 title=""
                 tabBarItemAccessibilityLabel={
                   settings ? gt`Settings` : m(WORKSPACE_TAB_LABELS[tab])
+                }
+                badgeValue={
+                  !settings && tab === "builds" && buildsStatus.showMark ? "•" : undefined
                 }
                 ios={{
                   prewarmRequest: prewarmRequests.get(slot) ?? 0,

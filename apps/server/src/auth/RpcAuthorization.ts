@@ -280,6 +280,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeServerConfig]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeServerLifecycle]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeAuthAccess]: AuthAccessReadScope,
+  [WS_METHODS.buildsSubscribeSummary]: AuthOrchestrationReadScope,
+  [WS_METHODS.buildsSubscribePage]: AuthOrchestrationReadScope,
+  // Build logs are readable like thread tool output by decision.
+  [WS_METHODS.buildsSubscribeLog]: AuthOrchestrationReadScope,
 } as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope>>;
 
 export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope {

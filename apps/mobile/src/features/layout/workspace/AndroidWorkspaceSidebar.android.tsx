@@ -59,7 +59,7 @@ export function AndroidWorkspaceSidebar() {
               <WorkspaceTabsContext value={context}>
                 <WorkScreen sidebar />
               </WorkspaceTabsContext>
-            ) : tab === "usage" || tab === "workflows" ? (
+            ) : tab === "usage" || tab === "workflows" || tab === "builds" ? (
               <View className="flex-1 bg-screen" />
             ) : tab === "issues" ? (
               <WorkspaceTabsContext value={context}>

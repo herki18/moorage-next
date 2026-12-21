@@ -22,6 +22,7 @@ import {
   useSplitRole,
 } from "../../navigation/splitView.ts";
 import type { SettingsRoutes } from "../../routes.ts";
+import { buildsTabStatusAtom } from "../../state/builds.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
@@ -46,6 +47,7 @@ interface SettingsListRow {
   readonly title: string;
   readonly terms?: ReadonlyArray<string | Msg>;
   readonly detail?: string;
+  readonly showMark?: boolean;
   /** Greyed out and inert, like apps/mobile's server pages while no environment is connected. */
   readonly disabled?: boolean;
   /** Unset for a page that needs native work the trial does not have yet. */
@@ -135,6 +137,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "overflow-issues";
     case "OverflowUsage":
       return "overflow-usage";
+    case "OverflowBuilds":
+      return "overflow-builds";
     default:
       return null;
   }
@@ -143,18 +147,20 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
 const OVERFLOW_ROUTE: Readonly<
   Record<
     NavigationTab,
-    "OverflowChats" | "OverflowPullRequests" | "OverflowIssues" | "OverflowUsage"
+    "OverflowChats" | "OverflowPullRequests" | "OverflowIssues" | "OverflowUsage" | "OverflowBuilds"
   >
 > = {
   threads: "OverflowChats",
   pullRequests: "OverflowPullRequests",
   issues: "OverflowIssues",
   usage: "OverflowUsage",
+  builds: "OverflowBuilds",
 };
 
 /** apps/mobile's settings list, in its groups. Terms mirror its settings search keywords. */
 function settingsSections(input: {
   readonly overflowTabs: ReadonlyArray<NavigationTab>;
+  readonly buildsShowMark: boolean;
   readonly environmentCount: number;
   readonly accountLabel: string;
   readonly accountLoaded: boolean;
@@ -174,6 +180,7 @@ function settingsSections(input: {
               id: `overflow-${tab}`,
               icon: NAVIGATION_TAB_ICONS[tab],
               title: m(NAVIGATION_TAB_SETTINGS_LABELS[tab]),
+              ...(tab === "builds" && input.buildsShowMark ? { showMark: true } : {}),
               open: openPage(OVERFLOW_ROUTE[tab]),
             })),
           },
@@ -576,13 +583,14 @@ export function SettingsScreen() {
   const account = useAtomValue(cloudAccountAtom);
   const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
   const preferences = useAtomValue(preferencesAtom);
+  const buildsStatus = useAtomValue(buildsTabStatusAtom);
   const environmentMenu = useSettingsEnvironmentMenu();
   const m = useMessages();
   const [query, setQuery] = useState("");
-  const overflowTabs = overflowNavigationTabs(
-    preferences.navigationTabOrder,
-    preferences.hiddenNavigationTabs,
-  );
+  const effectiveHidden = buildsStatus.anyInstalled
+    ? preferences.hiddenNavigationTabs
+    : [...preferences.hiddenNavigationTabs, "builds" as const];
+  const overflowTabs = overflowNavigationTabs(preferences.navigationTabOrder, effectiveHidden);
   const accountLabel = !accountLoaded
     ? m(msg("Checking"))
     : account === null
@@ -594,6 +602,7 @@ export function SettingsScreen() {
     () =>
       settingsSections({
         overflowTabs,
+        buildsShowMark: buildsStatus.showMark,
         environmentCount,
         accountLabel,
         accountLoaded,
@@ -604,6 +613,7 @@ export function SettingsScreen() {
       }),
     [
       overflowTabs,
+      buildsStatus.showMark,
       environmentCount,
       accountLabel,
       accountLoaded,
@@ -673,6 +683,16 @@ export function SettingsScreen() {
                     selected={selectedRowId === row.id}
                     {...(disabled ? { tint: theme.tertiary, iconColor: theme.tertiary } : {})}
                     {...(row.detail === undefined ? {} : { detail: row.detail })}
+                    {...(row.showMark === true
+                      ? {
+                          accessory: (
+                            <View
+                              layout={{ width: 8, height: 8 }}
+                              style={{ background: theme.warningForeground, cornerRadius: 4 }}
+                            />
+                          ),
+                        }
+                      : {})}
                     chevron
                     {...(disabled ? {} : { onPress: () => open(navigation, splitRole) })}
                   />

@@ -1034,3 +1034,101 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "requires settings write permission to stop builds or change the build queue mode, while allowing read-only subscribers",
+  () =>
+    Effect.gen(function* () {
+      const targetMethods = new Set<string>([
+        WS_METHODS.buildsSubscribeSummary,
+        WS_METHODS.buildsSubscribePage,
+        WS_METHODS.buildsSubscribeLog,
+        WS_METHODS.buildsStopBuild,
+        WS_METHODS.buildsSetQueueMode,
+      ]);
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RPC_REQUIRED_SCOPES,
+            | typeof WS_METHODS.buildsSubscribeSummary
+            | typeof WS_METHODS.buildsSubscribePage
+            | typeof WS_METHODS.buildsSubscribeLog
+            | typeof WS_METHODS.buildsStopBuild
+            | typeof WS_METHODS.buildsSetQueueMode
+          > => !targetMethods.has(tag),
+        ),
+      );
+      const handled: string[] = [];
+      const handlers = Layer.mergeAll(
+        group.toLayerHandler(WS_METHODS.buildsSubscribeSummary, () =>
+          Stream.make({
+            state: "not-installed" as const,
+            mode: null,
+            waitingCount: 0,
+            runningCount: 0,
+          }),
+        ),
+        group.toLayerHandler(WS_METHODS.buildsSubscribePage, () =>
+          Stream.make({
+            type: "snapshot" as const,
+            state: "not-installed" as const,
+            mode: null,
+            reason: null,
+            changedAt: null,
+            drainRemaining: 0,
+            modeSaved: true,
+            maxConcurrent: 0,
+            memory: null,
+            builds: [],
+          }),
+        ),
+        group.toLayerHandler(WS_METHODS.buildsSubscribeLog, () => Stream.empty),
+        group.toLayerHandler(WS_METHODS.buildsStopBuild, ({ buildId }) =>
+          Effect.sync(() => {
+            handled.push(`stop:${buildId}`);
+            return {};
+          }),
+        ),
+        group.toLayerHandler(WS_METHODS.buildsSetQueueMode, ({ mode }) =>
+          Effect.sync(() => {
+            handled.push(`mode:${mode}`);
+            return {};
+          }),
+        ),
+      );
+
+      const guest = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
+          ),
+        ),
+      );
+
+      yield* Stream.runDrain(guest[WS_METHODS.buildsSubscribeSummary]({}));
+      yield* Stream.runDrain(guest[WS_METHODS.buildsSubscribePage]({}));
+      yield* Stream.runDrain(guest[WS_METHODS.buildsSubscribeLog]({ buildId: 1 }));
+      expect(
+        yield* guest[WS_METHODS.buildsStopBuild]({ buildId: 1 }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(
+        yield* guest[WS_METHODS.buildsSetQueueMode]({ mode: "paused" }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(handled).toEqual([]);
+
+      const owner = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthSettingsWriteScope]),
+          ),
+        ),
+      );
+      yield* owner[WS_METHODS.buildsStopBuild]({ buildId: 7 });
+      yield* owner[WS_METHODS.buildsSetQueueMode]({ mode: "paused", reason: "releasing" });
+      expect(handled).toEqual(["stop:7", "mode:paused"]);
+    }).pipe(Effect.scoped),
+);

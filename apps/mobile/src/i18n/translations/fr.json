@@ -10,6 +10,7 @@
   "fa6d4078ba835d1f": "Tickets",
   "3230b4dad06dff84": "Utilisation",
   "1d27750e85c2b8dc": "Compte",
+  "04505f2576670677": "Builds",
   "a959d634705a5dc5": "Nouvelle discussion",
   "744985ab3a0d1e4e": "Annuler",
   "e65bbe9fcd576a10": "OK",
@@ -938,6 +939,7 @@
   "c1d65ff684515b18": "Tâches planifiées",
   "66029954dc3532cb": "Serveurs MCP",
   "6c6f3fe0e66aed59": "Utilisation",
+  "e47c963efa01b576": "Builds",
   "3ef2f40a87c9dfca": "Fils archivés",
   "2ea232f9a98b7594": "Afficher/masquer l’inspecteur",
   "674a06a6b0479a5a": "Afficher/masquer la barre latérale",
@@ -2323,6 +2325,8 @@
   "e15dec65e9af7991": "Aucun fil archivé",
   "51be347f869ce7c8": "Essayez une autre recherche ou un autre environnement.",
   "4763a31cc2958f08": "Les fils que vous archivez apparaîtront ici.",
+  "8e87a705b94895b2": "Actif",
+  "5b5d473cbbc3fa54": "Vider",
   "14e2cedff2cdec36": ["Impossible d’enregistrer le compte ", ["provider"], "."],
   "2b2a670d42a82cb0": "Désactivé",
   "2c5ad3233c3687d6": "Connecté",
@@ -2335,6 +2339,57 @@
     ". Le dossier de configuration et sa connexion restent sur le serveur."
   ],
   "795f6b613f378165": "Supprimer",
+  "7519228d5d26a53f": [["memory"], " libres pour les builds"],
+  "e37184266ea31872": [
+    ["used"],
+    " sur ",
+    ["total"],
+    " utilisés · ",
+    ["free"],
+    " libres pour les builds"
+  ],
+  "93ba7d21e65ee9fc": [["used"], " sur ", ["total"], " utilisés"],
+  "529393bf135def1d": [
+    "Builds ",
+    ["builds"],
+    " · Tout le reste ",
+    ["other"],
+    " · Conservés libres ",
+    ["kept"]
+  ],
+  "c3fdf2b1f8d89e5e": "Impossible d’arrêter le build",
+  "c8b11a034b3e39f6": "Impossible de mettre à jour le mode de la file",
+  "4c847be8c5024f2e": "Chargement de la file de builds…",
+  "8df7f6547ad4f56d": "Le service de build n’est pas installé sur cet ordinateur.",
+  "2d4255a68e674130": [
+    "Installez et démarrez le service de file de build Linux sur ",
+    ["computer"],
+    " pour coordonner les builds cargo et dotnet ici."
+  ],
+  "07a3dccf70cbef22": "Le service de build n'est pas en cours d'exécution.",
+  "abd882c46d58c2e3": [
+    "Démarrez le service de build sur ",
+    ["computer"],
+    " pour voir l'activité en direct, la mémoire et l'historique des builds."
+  ],
+  "89648f6a5fddb805": "En pause. Les builds en cours se terminent ; aucun nouveau ne démarre.",
+  "c9670898189de6e3": [
+    "Vidage en cours. ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " build restant"],
+        "other": [["count"], " builds restants"]
+      }
+    ],
+    ", puis la file se met en pause."
+  ],
+  "4f9934de19df5e14": "Désactivée. Les builds s'exécutent immédiatement, sans file d'attente.",
+  "9db4530ec93e9734": "Ce mode n'a pas pu être enregistré sur le disque et sera réinitialisé au redémarrage du service.",
+  "ed37257d804de2af": "Raison facultative sur une ligne…",
+  "a17ed7b10d7fe1d1": "Enregistrer la raison",
+  "e0ba31a8b02bd1a8": "Activer",
   "9b65a664cac0ff3b": "Dossier de configuration par défaut",
   "01b8416f538d6481": ["Options de ", ["account"]],
   "be53fcb88a74fd09": "Modifier",
@@ -2458,6 +2513,19 @@
   "27c4ea0622dd8d08": "Aucun environnement connecté pour l’instant.",
   "20fb17df3ae85930": "Touchez + pour en ajouter une.",
   "30744965b7824336": "Désactivé",
+  "bb83136fb818db9f": "Impossible de charger le journal de build.",
+  "4529793a517e7386": "Chargement du journal…",
+  "4cad27b9ef3c9048": "Affichage des 2 derniers Mo",
+  "cca151a9d6436b5a": "Aller en bas",
+  "f27540f89fdecc24": "Aucune sortie enregistrée.",
+  "752acbb7da59340a": "En attente de sortie…",
+  "21cc87c38c0d9d77": "Vous · terminal",
+  "ba400c7c3881af91": "un fil",
+  "1b8333be8db783df": ["attente ", ["duration"]],
+  "9a7d6d6aac9a62c4": ["nécessite ~", ["memory"]],
+  "b8045540e512f73a": ["pic ", ["memory"]],
+  "90ccec40604a0e75": "Réussi",
+  "b8848d2d42e97cfd": "Bloqué",
   "a0027242afc82925": "Les agents n'envoient aucun retour à l'équipe T3.",
   "67b629d0f2dcabdb": "À ma demande",
   "0c642bfe7530bfda": "À votre demande, un court rapport vous est présenté et vous l'envoyez si vous l'approuvez.",
@@ -2690,6 +2758,13 @@
   "b1da843da12c2933": ["Échec de la dernière exécution : ", ["error"]],
   "8e922e5211799412": ["Actions pour ", ["title"]],
   "201d23b39a70d0df": "Reprendre",
+  "9a7160012020a576": "Mémoire",
+  "0c2a2fd94a8f6200": ["En cours (", ["count"], ")"],
+  "938c3b1149cb2e0f": "Aucun build n'est en cours pour le moment.",
+  "c40e563d59e402b4": ["En attente (", ["count"], ")"],
+  "f17fdb5ce7631f0c": ["Terminés (", ["count"], ")"],
+  "68fbeccca6e04077": "Aucun build terminé enregistré pour le moment.",
+  "43b107177a6d543a": "Connectez un environnement pour voir les builds.",
   "ee3624f690dee81b": "Exécuter maintenant",
   "fd18f42dccbb6610": "Supprimer la tâche ?",
   "323911d52a848a99": "Nouvelle tâche planifiée",
@@ -3033,6 +3108,7 @@
   "99bb2928628f0d6e": "préfixe de branche",
   "e1bf0806ee9ffbe2": "sous-modules",
   "8256c42ae74786f2": "partir du distant",
+  "2baae2bbdbb987bc": "Builds",
   "d4f8c09b90b099fd": "mises à jour",
   "d35062d3bf8aee3b": "mises à jour des fournisseurs",
   "231fe0fdc5cf87a1": "redémarrer",
@@ -3066,6 +3142,7 @@
   "5dcbe777fa8e5518": "Fournisseurs cloud",
   "0fbd3d602ac34d33": "Fournisseur",
   "24c9086f53cbbcf3": "Gestionnaire de tickets",
+  "aa220de251e68e03": "Builds",
   "7fb67bd2033ffe8f": "Tâche planifiée",
   "91f39260b17d267c": "Mention de licence",
   "49cdf81a7cacba8c": "Mentions légales",
@@ -7783,6 +7860,12 @@
     ]
   ],
   "5906e2d9c2a37c35": ["« ", ["name"], " » dépasse la limite de ", ["size"], " par pièce jointe."],
+  "d7c17264b2b2bcab": "Le service de build n’est pas en cours d’exécution sur cet ordinateur.",
+  "416af5347ebecdc4": "Vous n’êtes pas autorisé à contrôler les builds sur cet ordinateur.",
+  "65a3c83d6c186d7a": "Le service de build est en cours d’arrêt.",
+  "d24f2631ba2c5d19": "Impossible de joindre cet ordinateur. Reconnectez-vous et réessayez.",
+  "eaf441071118ae30": "Impossible d’arrêter le build. Réessayez.",
+  "a3b1d5f71f0875e4": "Impossible de mettre à jour le mode de la file d’attente. Réessayez.",
   "b4761d662bed1fc9": "Impossible de créer un fork depuis la dernière réponse.",
   "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
   "2cab5cc58b8bf952": "Les versions des outils d’appareil n’ont pas été vérifiées.",
@@ -8183,6 +8266,12 @@
   "775c4a4f12684201": "Attend votre réponse",
   "7648cd8201317d85": "Échec",
   "cfc3f175863ddf0f": "Arrêté",
+  "c6f40dc8fb84f5f5": ["Code ", ["code"]],
+  "e49527d08ba278e9": ["n°", ["position"], " dans la file · ", ["reason"]],
+  "03d378b7da9764ff": ["n°", ["position"], " dans la file"],
+  "30a645d2d7e5da0c": "Masquer le journal",
+  "ce9050b171499978": "Afficher le journal",
+  "d7d74ac6a9f96f6a": "Arrêter",
   "914c456caa0095e0": ["Chargement des plugins de ", ["provider"]],
   "51922e4821d3a5fd": ["Démarrage des serveurs MCP de ", ["provider"]],
   "c357fbf49a743a2a": ["Chargement des hooks de ", ["provider"]],
@@ -11430,6 +11519,121 @@
       "t": "s"
     }
   },
+  "90f585b28fb9cfb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " build restant"],
+        "other": [["count"], " builds restants"]
+      }
+    ]
+  ],
+  "bc6d7c6f8a892c2c": "Ordinateur",
+  "467d28772f532a34": "Impossible de charger le journal de build.",
+  "9ed792fb64e9cf0b": "Chargement du journal…",
+  "3e9ced8e724eccf2": "Affichage des 2 derniers Mo",
+  "91c45b992a5471c8": "Vous · terminal",
+  "189e5718d1263435": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " libres pour les builds"
+  ],
+  "8d655c363d54ecd0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " utilisés · ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " libres pour les builds"
+  ],
+  "ce6f54e832b4e1fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " utilisés"
+  ],
+  "b63de5f04fb7f308": [
+    "Builds ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9331ddc26524a31b": [
+    "Tout le reste ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d6220cc01d6f45c1": [
+    "Conservés libres ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f5d9457411661860": "En pause. Les builds en cours se terminent ; aucun nouveau ne démarre.",
+  "571ed3ede702a791": [
+    "Vidage en cours. ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " en cours, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " en attente), puis la file se met en pause."
+  ],
+  "74ff6e412d4dc1a9": "Désactivée. Les builds s'exécutent immédiatement, sans file d'attente.",
+  "502df93a7b0d118b": "Ce mode n'a pas pu être enregistré sur le disque et sera réinitialisé au redémarrage du service.",
+  "2f6781b6be9de4c1": "Chargement de la file de builds…",
+  "65b8f11bd3738112": "Le service de build n'est pas installé sur cet ordinateur.",
+  "470873e4ba1480b0": [
+    "Installez et démarrez le service de file de build Linux sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour coordonner les builds cargo et dotnet ici."
+  ],
+  "e58770213351c9f1": "Le service de build n'est pas en cours d'exécution.",
+  "e21cd3596f34b3a8": [
+    "Démarrez le service de build sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour voir l'activité en direct, la mémoire et l'historique des builds."
+  ],
+  "69ae61d8914bfde2": "Aucun build n'est en cours pour le moment.",
+  "64b7aed0c75f4044": "Aucun build terminé enregistré pour le moment.",
+  "398ca381eca74666": "Connectez un environnement pour voir les builds.",
   "bb42e5259b4a0da4": "Aide l’équipe T3 Code à résoudre les problèmes de connexion. Les traces contiennent des durées, des types d’erreur, un identifiant de cette session de l’app et la version de l’app, jamais vos fils, prompts ni votre code. Modifiable dans Réglages > À propos de T3 Code > Diagnostic.",
   "303f9e0e53a6ce33": ["Actions pour ", ["environment"]],
   "380ac33a4ff9f22e": "Chargement des environnements",
