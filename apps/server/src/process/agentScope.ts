@@ -19,6 +19,11 @@ import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import * as AgentMemoryKills from "../moorage/agentMemory/agentMemoryKills.ts";
+import {
+  agentMemoryLimits,
+  memoryLimitProperties,
+} from "../moorage/agentMemory/agentMemoryLimits.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
 import { type WindowsKillJob, windowsKillJob } from "./windowsJob.ts";
@@ -36,30 +41,14 @@ export function ownedAgentSlice(stateDir: string): string {
   return `app-t3code-agents-${hash}.slice`;
 }
 
-const GiB = 1024 ** 3;
-
-/**
- * Agents leave about 6 GB free before throttling and 4 GB before an OOM kill (at
- * least half and three quarters of RAM go to agents) so the server and sshd keep
- * working. Without swap, MemoryHigh stalls every agent and never reaches the kill.
- */
-function agentSliceMemoryLimits(totalBytes: number, hasSwap: boolean) {
-  return {
-    high: hasSwap ? Math.max(totalBytes - 6 * GiB, Math.floor(totalBytes / 2)) : "infinity",
-    max: Math.max(totalBytes - 4 * GiB, Math.floor(totalBytes * 0.75)),
-  };
-}
-
 export interface ScopeState {
   readonly loadState: string;
   readonly activeState: string;
   readonly result: string;
-  readonly oomPolicy: string;
-  readonly oomKills: number | undefined;
   readonly populated: boolean | undefined;
 }
 
-/** Pipes can close before systemd records oom-kill; stopping, empty or OOM-counted scopes remain pending. */
+/** Pipes can close before systemd records an end, so stopping and empty scopes remain pending. */
 function classifyScope(state: ScopeState): "oom-killed" | "gone" | "running" | "stopping" {
   if (state.result === "oom-kill") return "oom-killed";
   if (
@@ -69,13 +58,7 @@ function classifyScope(state: ScopeState): "oom-killed" | "gone" | "running" | "
   ) {
     return "gone";
   }
-  if (
-    state.activeState === "deactivating" ||
-    (state.oomKills ?? 0) > 0 ||
-    state.populated === false
-  ) {
-    return "stopping";
-  }
+  if (state.activeState === "deactivating" || state.populated === false) return "stopping";
   return "running";
 }
 
@@ -243,7 +226,7 @@ export const make = Effect.gen(function* () {
           "true",
         ]).pipe(Effect.map((result) => result._tag === "Some" && result.value.code === 0));
       // Scopes take OOMPolicy from systemd 253; older managers still get scopes.
-      const supportsOomPolicy = yield* probe([...SCOPE_OPTIONS, "--property=OOMPolicy=stop"]);
+      const supportsOomPolicy = yield* probe([...SCOPE_OPTIONS, "--property=OOMPolicy=continue"]);
       if (!supportsOomPolicy && !(yield* probe(SCOPE_OPTIONS))) {
         yield* Effect.logInfo("Agent scopes are off: no systemd user manager");
         return undefined;
@@ -269,25 +252,19 @@ export const make = Effect.gen(function* () {
       });
       // VMs and containers can resize RAM live, so each launch re-checks the total
       // the limits came from. A failed update is retried by the next launch.
-      // An unreadable meminfo keeps the throttle, as before swap was checked.
-      const readHasSwap = fileSystem.readFileString("/proc/meminfo").pipe(
-        Effect.map((text) => /^SwapTotal:\s*0 kB$/m.exec(text) === null),
-        Effect.orElseSucceed(() => true),
-      );
       let appliedTotal: number | undefined;
-      let appliedHasSwap: boolean | undefined;
       const memoryLimitsLock = yield* Semaphore.make(1);
       const applyMemoryLimits = memoryLimitsLock.withPermits(1)(
         Effect.gen(function* () {
           const total = totalMemoryBytes();
-          const hasSwap = yield* readHasSwap;
-          if (total === appliedTotal && hasSwap === appliedHasSwap) return;
-          const limits = agentSliceMemoryLimits(total, hasSwap);
+          const limits = agentMemoryLimits(total);
+          if (total === appliedTotal) return limits;
+          // An earlier version throttled the slice, and that outlives the server.
           const applied = yield* setProperties(AGENT_SLICE, [
-            `MemoryHigh=${limits.high}`,
-            `MemoryMax=${limits.max}`,
+            "MemoryHigh=infinity",
+            ...memoryLimitProperties(limits.all),
           ]);
-          if (!applied) return;
+          if (!applied) return limits;
           if (appliedTotal !== undefined) {
             yield* Effect.logInfo("Agent memory limits follow a memory change", {
               slice: AGENT_SLICE,
@@ -297,14 +274,14 @@ export const make = Effect.gen(function* () {
             });
           }
           appliedTotal = total;
-          appliedHasSwap = hasSwap;
+          return limits;
         }),
       );
       yield* applyMemoryLimits;
       yield* setProperties(AGENTS_PARENT_SLICE, AGENTS_PARENT_PROPERTIES);
       yield* Effect.logInfo("Agent scopes are on", {
         slice: AGENT_SLICE,
-        ...agentSliceMemoryLimits(totalMemoryBytes(), yield* readHasSwap),
+        ...agentMemoryLimits(totalMemoryBytes()),
         oomPolicy: supportsOomPolicy,
       });
       return {
@@ -329,22 +306,43 @@ export const make = Effect.gen(function* () {
       "--user",
       "show",
       unit,
-      "--property=LoadState,ActiveState,Result,OOMPolicy,ControlGroup",
+      "--property=LoadState,ActiveState,Result,ControlGroup",
     ]);
     if (shown._tag === "None" || shown.value.code !== 0) return undefined;
     const values = parseKeyValues(shown.value.stdout);
     const controlGroup = values.get("ControlGroup") ?? "";
-    const memoryEvents = controlGroup ? yield* readCgroupFile(controlGroup, "memory.events") : "";
     const cgroupEvents = controlGroup ? yield* readCgroupFile(controlGroup, "cgroup.events") : "";
     const populated = parseCgroupCounter(cgroupEvents, "populated");
     return {
       loadState: values.get("LoadState") ?? "",
       activeState: values.get("ActiveState") ?? "",
       result: values.get("Result") ?? "",
-      oomPolicy: values.get("OOMPolicy") ?? "",
-      oomKills: parseCgroupCounter(memoryEvents, "oom_kill"),
       populated: populated === undefined ? undefined : populated === 1,
     } satisfies ScopeState;
+  });
+
+  let sliceControlGroup: string | undefined;
+  const agentsControlGroup = Effect.gen(function* () {
+    if (sliceControlGroup !== undefined) return sliceControlGroup;
+    const scope = yield* systemd;
+    if (scope === undefined) return undefined;
+    const shown = yield* run(scope.systemctl, [
+      "--user",
+      "show",
+      AGENT_SLICE,
+      "--property=ControlGroup",
+    ]);
+    const controlGroup =
+      shown._tag === "Some" ? parseKeyValues(shown.value.stdout).get("ControlGroup") : undefined;
+    // Empty until the first agent starts the slice.
+    if (controlGroup === undefined || controlGroup.length === 0) return undefined;
+    sliceControlGroup = controlGroup;
+    return controlGroup;
+  });
+  const memoryKills = yield* AgentMemoryKills.make({
+    read: readCgroupFile,
+    allAgents: agentsControlGroup,
+    ownedSlice,
   });
 
   const clearFailed = Effect.fn("agentScope.clearFailed")(function* (
@@ -364,7 +362,12 @@ export const make = Effect.gen(function* () {
   });
 
   const forget = (systemctl: string, unit: string) =>
-    clearFailed(systemctl, unit).pipe(Effect.forkIn(layerScope), Effect.asVoid);
+    memoryKills
+      .forget(unit)
+      .pipe(
+        Effect.andThen(clearFailed(systemctl, unit).pipe(Effect.forkIn(layerScope))),
+        Effect.asVoid,
+      );
 
   const evictOldest = Effect.fn("agentScope.evictOldest")(function* (systemctl: string) {
     const oldest = scopeByThread.entries().next();
@@ -405,13 +408,16 @@ export const make = Effect.gen(function* () {
         const state = yield* readScope(scope.systemctl, tracked.unit);
         if (state === undefined) return false;
         const status = classifyScope(state);
-        if (status === "running") return false;
-        if (status === "stopping") {
-          yield* Effect.sleep(STOPPING_POLL_INTERVAL);
-          continue;
+        const agentKilled = yield* memoryKills.agentKilled(tracked.unit);
+        if (status !== "oom-killed" && agentKilled !== "yes") {
+          if (status === "stopping" || agentKilled === "unsure") {
+            yield* Effect.sleep(STOPPING_POLL_INTERVAL);
+            continue;
+          }
+          if (status === "gone") yield* forget(scope.systemctl, tracked.unit);
+          return false;
         }
         yield* forget(scope.systemctl, tracked.unit);
-        if (status === "gone") return false;
         yield* Effect.logWarning("Agent scope was killed: out of memory", {
           threadId,
           unit: tracked.unit,
@@ -427,6 +433,8 @@ export const make = Effect.gen(function* () {
     if (!unit.startsWith("t3code-") || !unit.endsWith(".scope")) return;
     const scope = yield* systemd;
     if (scope === undefined) return;
+    // Reads the scope's count of killed processes before stopping it removes the counter.
+    yield* memoryKills.ended(unit);
     const state = yield* readScope(scope.systemctl, unit);
     if (
       state === undefined ||
@@ -434,16 +442,6 @@ export const make = Effect.gen(function* () {
       state.activeState !== "active" ||
       state.result === "oom-kill" ||
       state.populated === false
-    )
-      return;
-    // The kernel counts OOM kills before signaling the victim. Let OOMPolicy
-    // record the result before a manual stop can overwrite it; an unreadable
-    // counter cannot rule out that race. Older managers need us to stop it, and
-    // a continuing shared scope records no OOM result: a tool's past kill stays counted.
-    if (
-      scope.supportsOomPolicy &&
-      state.oomPolicy !== "continue" &&
-      (state.oomKills === undefined || state.oomKills > 0)
     )
       return;
     const stopped = yield* run(scope.systemctl, ["--user", "stop", "--no-block", unit]);
@@ -489,23 +487,11 @@ export const make = Effect.gen(function* () {
     return killed._tag === "Some" && killed.value.code === 0;
   });
 
-  let sliceControlGroup: string | undefined;
   const controlGroups: AgentScopeShape["controlGroups"] = Effect.gen(function* () {
     const scope = yield* systemd;
     if (scope === undefined) return undefined;
-    if (sliceControlGroup === undefined) {
-      const shown = yield* run(scope.systemctl, [
-        "--user",
-        "show",
-        AGENT_SLICE,
-        "--property=ControlGroup",
-      ]);
-      const controlGroup =
-        shown._tag === "Some" ? parseKeyValues(shown.value.stdout).get("ControlGroup") : undefined;
-      // Empty until the first agent starts the slice.
-      if (controlGroup === undefined || controlGroup.length === 0) return undefined;
-      sliceControlGroup = controlGroup;
-    }
+    const sliceControlGroup = yield* agentsControlGroup;
+    if (sliceControlGroup === undefined) return undefined;
     const ownedControlGroup = path.join(sliceControlGroup, ownedSlice);
     const entries = yield* fileSystem
       .readDirectory(path.join("/sys/fs/cgroup", ownedControlGroup))
@@ -546,7 +532,7 @@ export const make = Effect.gen(function* () {
       if (resolved === null) return { command, args };
       const scope = yield* systemd;
       if (scope === undefined) return agentScopeCommand({ command: resolved, args, shell });
-      yield* scope.applyMemoryLimits;
+      const limits = yield* scope.applyMemoryLimits;
       const unit = unitName(name, "scope");
       // A continuing shared scope cannot attribute a tool's OOM to one thread.
       // Clear the launch thread's previous scope instead.
@@ -554,6 +540,8 @@ export const make = Effect.gen(function* () {
       const owned = threadId !== undefined && !continuing;
       if (threadId !== undefined)
         yield* track(scope.systemctl, threadId, owned ? unit : undefined, shared === true);
+      if (survivesRestart !== true)
+        yield* memoryKills.started(unit, name, owned ? threadId : undefined);
       const systemdScope: AgentSystemdScope = {
         systemdRun: scope.systemdRun,
         runtimeDir: scope.runtimeDir,
@@ -563,9 +551,12 @@ export const make = Effect.gen(function* () {
         // unload the unit even when it fails.
         options: [
           ...SCOPE_OPTIONS,
-          ...(scope.supportsOomPolicy
-            ? [`--property=OOMPolicy=${continuing ? "continue" : "stop"}`]
-            : []),
+          // The kernel ends the largest process; the agent and the rest of its work carry on.
+          ...(scope.supportsOomPolicy ? ["--property=OOMPolicy=continue"] : []),
+          // A terminal is the user's own, held only by the limit for all agents.
+          ...(survivesRestart === true && shared !== true
+            ? []
+            : memoryLimitProperties(limits.one).map((property) => `--property=${property}`)),
           ...(owned ? [] : ["--collect"]),
         ],
       };
@@ -575,6 +566,7 @@ export const make = Effect.gen(function* () {
       };
     }),
     oomKilled,
+    memoryKills: memoryKills.kills,
     stop,
     hold: () => Effect.void,
     kill,
