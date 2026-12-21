@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
@@ -48,6 +49,7 @@ const makeFakeIsolation = (
 ) => {
   const spawns: Array<FakeSpawnRecord> = [];
   const totalLimits: Array<number> = [];
+  const spawnQueue = Queue.unbounded<FakeSpawnRecord>().pipe(Effect.runSync);
 
   const service = BuildIsolation.BuildIsolation.of({
     backend: "process-group",
@@ -72,6 +74,7 @@ const makeFakeIsolation = (
         getTerminateCount: () => terminateCount,
       };
       spawns.push(record);
+      yield* Queue.offer(spawnQueue, record);
 
       return {
         pid: 1000 + spawns.length,
@@ -91,6 +94,8 @@ const makeFakeIsolation = (
 
   return {
     spawns,
+    /** The next build to start. In a git repository that is only once git has been asked. */
+    nextSpawn: Queue.take(spawnQueue),
     totalLimits,
     layer: Layer.succeed(BuildIsolation.BuildIsolation, service),
   };
@@ -152,8 +157,42 @@ const makeRequest = (overrides: Partial<BuildRunRequest> = {}): BuildRunRequest 
   real: "/usr/bin/cargo",
   cwd: "/workspace/proj-a",
   args: ["build"],
-  env: { PATH: "/usr/bin" },
+  env: { PATH: "/usr/bin", T3CODE_THREAD_ID: "thread-1" },
   ...overrides,
+});
+
+const runGit = Effect.fn("Test.runGit")(function* (cwd: string, args: ReadonlyArray<string>) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+  const handle = yield* spawner.spawn(
+    ChildProcess.make("git", [...identity, ...args], {
+      cwd,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    }),
+  );
+  expect(yield* handle.exitCode).toBe(0);
+}, Effect.scoped);
+
+/** A rerun only joins a running build where git can tell that the code is unchanged. */
+const makeGitCrate = Effect.fn("Test.makeGitCrate")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-build-git-crate-" });
+  yield* fs.writeFileString(path.join(cwd, "Cargo.toml"), '[package]\nname = "a"\n[workspace]\n');
+  yield* fs.writeFileString(path.join(cwd, "Cargo.lock"), "old lock");
+  yield* fs.writeFileString(path.join(cwd, "main.rs"), "fn main() {}");
+  yield* runGit(cwd, ["init"]);
+  yield* runGit(cwd, ["add", "."]);
+  yield* runGit(cwd, ["commit", "-m", "init"]);
+  return {
+    cwd,
+    write: (file: string, text: string) =>
+      fs
+        .makeDirectory(path.dirname(path.join(cwd, file)), { recursive: true })
+        .pipe(Effect.andThen(fs.writeFileString(path.join(cwd, file), text))),
+  };
 });
 
 const makeQueueHarness = (
@@ -364,6 +403,7 @@ describe("BuildQueue", () => {
     "rejoins a running build on exact key match and replays earlier output before live output without gaps or duplicates",
     () =>
       Effect.gen(function* () {
+        const crate = yield* makeGitCrate();
         const harness = makeQueueHarness({ maxConcurrent: 1, rejoinTimeoutMs: 5_000 });
         yield* Effect.gen(function* () {
           const queue = yield* BuildQueue.BuildQueue;
@@ -374,12 +414,13 @@ describe("BuildQueue", () => {
 
           const req = makeRequest({
             tool: "cargo",
-            cwd: "/workspace/a",
+            cwd: crate.cwd,
             args: ["build", "--release"],
             env: { PATH: "/usr/bin", T3CODE_THREAD_ID: "t1" },
           });
           const first = yield* queue.submit(req, c1.caller);
           expect(first).toEqual({ _tag: "queued", buildId: 1 });
+          yield* harness.isolation.nextSpawn;
 
           harness.isolation.spawns[0]!.emit("o", "before detach\n");
           harness.isolation.spawns[0]!.emit("e", "warn before\n");
@@ -423,7 +464,59 @@ describe("BuildQueue", () => {
 
           yield* queue.shutdown;
         }).pipe(Effect.provide(harness.layer));
-      }),
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "gives a rerun its own build once the code or the settings changed, but not for what the build itself wrote",
+    () =>
+      Effect.gen(function* () {
+        const crate = yield* makeGitCrate();
+        const harness = makeQueueHarness({ maxConcurrent: 1 });
+        yield* Effect.gen(function* () {
+          const queue = yield* BuildQueue.BuildQueue;
+          const submit = Effect.fnUntraced(function* (env: Record<string, string> = {}) {
+            const recorded = yield* makeRecordedCaller("rerun");
+            const outcome = yield* queue.submit(
+              makeRequest({
+                cwd: crate.cwd,
+                env: { PATH: "/usr/bin", T3CODE_THREAD_ID: "t1", ...env },
+              }),
+              recorded.caller,
+            );
+            return { outcome, stderr: recorded.stderr() };
+          });
+
+          expect((yield* submit()).outcome).toEqual({ _tag: "queued", buildId: 1 });
+          const running = yield* harness.isolation.nextSpawn;
+
+          // What cargo writes itself: its folder, and the lock file before it compiles.
+          yield* crate.write("target/debug/a", "binary");
+          yield* crate.write("Cargo.lock", "a newer lock file");
+          running.emit("e", "   Compiling a v0.1.0\n");
+          yield* TestClock.adjust(Duration.seconds(1));
+          expect((yield* submit({ OLDPWD: "/elsewhere" })).outcome).toEqual({
+            _tag: "joined",
+            buildId: 1,
+          });
+
+          const flags = yield* submit({ RUSTFLAGS: "-Dsecret" });
+          expect(flags.outcome).toEqual({ _tag: "queued", buildId: 2 });
+          expect(flags.stderr).toContain("build 1: the build settings changed (RUSTFLAGS).");
+          expect(flags.stderr).not.toContain("secret");
+
+          yield* crate.write("main.rs", "fn main() { edited() }");
+          const edited = yield* submit();
+          expect(edited.outcome).toEqual({ _tag: "queued", buildId: 3 });
+          expect(edited.stderr).toContain("the code changed since it started.");
+          expect(edited.stderr).toContain("waiting: build 1 is still running in this folder.");
+
+          // Build 3 hasn't started, so it will read whatever is there by then.
+          yield* crate.write("main.rs", "fn main() { edited_again() }");
+          expect((yield* submit()).outcome).toEqual({ _tag: "joined", buildId: 3 });
+          yield* queue.shutdown;
+        }).pipe(Effect.provide(harness.layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect(
@@ -1046,22 +1139,7 @@ describe("BuildQueue", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-build-git-id-" });
-
-        const runGit = (cwd: string, args: ReadonlyArray<string>) =>
-          Effect.scoped(
-            spawner
-              .spawn(
-                ChildProcess.make("git", [...args], {
-                  cwd,
-                  stdin: "ignore",
-                  stdout: "ignore",
-                  stderr: "ignore",
-                }),
-              )
-              .pipe(Effect.flatMap((h) => h.exitCode)),
-          );
 
         // Repo with origin remote: main checkout + linked worktree + separate clone.
         const originRepo = path.join(root, "origin.git");
@@ -1069,8 +1147,8 @@ describe("BuildQueue", () => {
         const repoWt = path.join(root, "repo-wt");
         const repoClone = path.join(root, "repo-clone");
         yield* fs.makeDirectory(originRepo, { recursive: true });
-        expect(yield* runGit(originRepo, ["init", "--bare"])).toBe(0);
-        expect(yield* runGit(root, ["clone", originRepo, repoMain])).toBe(0);
+        yield* runGit(originRepo, ["init", "--bare"]);
+        yield* runGit(root, ["clone", originRepo, repoMain]);
         yield* fs.makeDirectory(path.join(repoMain, "crates", "a"), { recursive: true });
         yield* fs.makeDirectory(path.join(repoMain, "crates", "b"), { recursive: true });
         yield* fs.writeFileString(
@@ -1081,44 +1159,24 @@ describe("BuildQueue", () => {
           path.join(repoMain, "crates", "b", "Cargo.toml"),
           '[package]\nname = "b"\n[workspace]\n',
         );
-        expect(yield* runGit(repoMain, ["add", "."])).toBe(0);
-        expect(
-          yield* runGit(repoMain, [
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "commit",
-            "-m",
-            "init",
-          ]),
-        ).toBe(0);
-        expect(yield* runGit(repoMain, ["push", "-u", "origin", "HEAD"])).toBe(0);
-        expect(yield* runGit(repoMain, ["worktree", "add", "-b", "wt-branch", repoWt])).toBe(0);
-        expect(yield* runGit(root, ["clone", originRepo, repoClone])).toBe(0);
+        yield* runGit(repoMain, ["add", "."]);
+        yield* runGit(repoMain, ["commit", "-m", "init"]);
+        yield* runGit(repoMain, ["push", "-u", "origin", "HEAD"]);
+        yield* runGit(repoMain, ["worktree", "add", "-b", "wt-branch", repoWt]);
+        yield* runGit(root, ["clone", originRepo, repoClone]);
 
         // Local repo without origin remote: main checkout + linked worktree share git common dir.
         const localRepo = path.join(root, "local-repo");
         const localWt = path.join(root, "local-wt");
         yield* fs.makeDirectory(localRepo, { recursive: true });
-        expect(yield* runGit(localRepo, ["init"])).toBe(0);
+        yield* runGit(localRepo, ["init"]);
         yield* fs.writeFileString(
           path.join(localRepo, "Cargo.toml"),
           '[package]\nname = "local"\n[workspace]\n',
         );
-        expect(yield* runGit(localRepo, ["add", "."])).toBe(0);
-        expect(
-          yield* runGit(localRepo, [
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "commit",
-            "-m",
-            "init",
-          ]),
-        ).toBe(0);
-        expect(yield* runGit(localRepo, ["worktree", "add", "-b", "local-wt", localWt])).toBe(0);
+        yield* runGit(localRepo, ["add", "."]);
+        yield* runGit(localRepo, ["commit", "-m", "init"]);
+        yield* runGit(localRepo, ["worktree", "add", "-b", "local-wt", localWt]);
 
         const harness = makeQueueHarness({}, { availableMemoryBytes: 32 * GIB });
         yield* Effect.gen(function* () {
@@ -1130,7 +1188,10 @@ describe("BuildQueue", () => {
             makeRequest({ cwd: path.join(repoMain, "crates", "a"), args: ["build"] }),
             c1.caller,
           );
-          harness.isolation.spawns[0]!.setMemory({ currentBytes: 6 * GIB, peakBytes: 6 * GIB });
+          (yield* harness.isolation.nextSpawn).setMemory({
+            currentBytes: 6 * GIB,
+            peakBytes: 6 * GIB,
+          });
           yield* TestClock.adjust(Duration.seconds(30));
           yield* harness.isolation.spawns[0]!.complete(0);
           expect(yield* c1.awaitExit).toBe(0);
@@ -1149,8 +1210,8 @@ describe("BuildQueue", () => {
           const snapShared = yield* queue.snapshot;
           expect(snapShared.builds.find((b) => b.id === 2)?.estimateBytes).toBe(6 * GIB);
           expect(snapShared.builds.find((b) => b.id === 3)?.estimateBytes).toBe(6 * GIB);
-          yield* harness.isolation.spawns[1]!.complete(0);
-          yield* harness.isolation.spawns[2]!.complete(0);
+          yield* (yield* harness.isolation.nextSpawn).complete(0);
+          yield* (yield* harness.isolation.nextSpawn).complete(0);
           expect(yield* cWt.awaitExit).toBe(0);
           expect(yield* cClone.awaitExit).toBe(0);
 
@@ -1168,15 +1229,18 @@ describe("BuildQueue", () => {
           const snapDistinct = yield* queue.snapshot;
           expect(snapDistinct.builds.find((b) => b.id === 4)?.estimateBytes).toBe(4 * GIB);
           expect(snapDistinct.builds.find((b) => b.id === 5)?.estimateBytes).toBe(4 * GIB);
-          yield* harness.isolation.spawns[3]!.complete(0);
-          yield* harness.isolation.spawns[4]!.complete(0);
+          yield* (yield* harness.isolation.nextSpawn).complete(0);
+          yield* (yield* harness.isolation.nextSpawn).complete(0);
           expect(yield* cTest.awaitExit).toBe(0);
           expect(yield* cOther.awaitExit).toBe(0);
 
           // Local repo without origin: worktree shares estimate via canonical git common dir.
           const cLocal1 = yield* makeRecordedCaller("cLocal1");
           yield* queue.submit(makeRequest({ cwd: localRepo, args: ["build"] }), cLocal1.caller);
-          harness.isolation.spawns[5]!.setMemory({ currentBytes: 7 * GIB, peakBytes: 7 * GIB });
+          (yield* harness.isolation.nextSpawn).setMemory({
+            currentBytes: 7 * GIB,
+            peakBytes: 7 * GIB,
+          });
           yield* TestClock.adjust(Duration.seconds(20));
           yield* harness.isolation.spawns[5]!.complete(0);
           expect(yield* cLocal1.awaitExit).toBe(0);
@@ -1186,7 +1250,7 @@ describe("BuildQueue", () => {
           expect((yield* queue.snapshot).builds.find((b) => b.id === 7)?.estimateBytes).toBe(
             7 * GIB,
           );
-          yield* harness.isolation.spawns[6]!.complete(0);
+          yield* (yield* harness.isolation.nextSpawn).complete(0);
           expect(yield* cLocalWt.awaitExit).toBe(0);
         }).pipe(Effect.provide(harness.layer));
       }).pipe(Effect.provide(NodeServices.layer)),
@@ -1331,6 +1395,7 @@ describe("BuildQueue", () => {
     "off mode bypasses waiting and new builds with empty reason, lets running builds finish and rejoin, and drops abandoned waiters",
     () =>
       Effect.gen(function* () {
+        const crate = yield* makeGitCrate();
         const harness = makeQueueHarness({ maxConcurrent: 1, rejoinTimeoutMs: 5_000 });
         yield* Effect.gen(function* () {
           const queue = yield* BuildQueue.BuildQueue;
@@ -1341,7 +1406,8 @@ describe("BuildQueue", () => {
           const c4 = yield* makeRecordedCaller("c4");
           const c5 = yield* makeRecordedCaller("c5");
 
-          yield* queue.submit(makeRequest({ cwd: "/workspace/off-1" }), c1.caller);
+          yield* queue.submit(makeRequest({ cwd: crate.cwd }), c1.caller);
+          yield* harness.isolation.nextSpawn;
           yield* queue.submit(makeRequest({ cwd: "/workspace/off-2" }), c2.caller);
           yield* queue.submit(makeRequest({ cwd: "/workspace/off-3" }), c3.caller);
           yield* queue.detachCaller(3, c3.caller);
@@ -1374,10 +1440,7 @@ describe("BuildQueue", () => {
           // Rejoin of an already-running build still attaches while off.
           yield* queue.detachCaller(1, c1.caller);
           harness.isolation.spawns[0]!.emit("o", "still running\n");
-          const joined = yield* queue.submit(
-            makeRequest({ cwd: "/workspace/off-1" }),
-            c1Rejoin.caller,
-          );
+          const joined = yield* queue.submit(makeRequest({ cwd: crate.cwd }), c1Rejoin.caller);
           expect(joined).toEqual({ _tag: "joined", buildId: 1 });
           yield* harness.isolation.spawns[0]!.complete(0);
           expect(yield* c1Rejoin.awaitExit).toBe(0);
@@ -1403,7 +1466,7 @@ describe("BuildQueue", () => {
           yield* harness.isolation.spawns[1]!.complete(0);
           expect(yield* c6.awaitExit).toBe(0);
         }).pipe(Effect.provide(harness.layer));
-      }),
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect(

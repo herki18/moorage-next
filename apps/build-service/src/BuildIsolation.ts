@@ -650,13 +650,16 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
           code: ChildProcessSpawner.ExitCode(1),
         })),
       );
-      const exitCode = status._tag === "Exited" ? status.code : exitCodeFromSignal(status.signal);
+      const ownExitCode =
+        status._tag === "Exited" ? status.code : exitCodeFromSignal(status.signal);
       // Kill any detached helpers in the scope/group so pipe writers close while buffered output drains.
       yield* terminate;
       yield* Effect.all([Fiber.await(stdoutFiber), Fiber.await(stderrFiber)], {
         concurrency: "unbounded",
       }).pipe(Effect.timeoutOption(Duration.millis(DETACHED_PIPE_DRAIN_FALLBACK_MS)));
       yield* Scope.close(buildScope, Exit.void);
+      // systemd's SIGTERM can reach a process just before the kernel's SIGKILL does.
+      const exitCode = outOfMemory && ownExitCode !== 0 ? 137 : ownExitCode;
       yield* Deferred.succeed(exitDeferred, exitCode).pipe(Effect.ignore);
       return exitCode;
     }).pipe(Effect.withSpan("BuildIsolation.waitExit"));

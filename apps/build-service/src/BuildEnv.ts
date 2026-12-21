@@ -354,7 +354,7 @@ export const resolveBuildFolders = Effect.fn("BuildEnv.resolveBuildFolders")(fun
   return Array.from(folders);
 });
 
-const pathContains = (parent: string, child: string): boolean => {
+export const pathContains = (parent: string, child: string): boolean => {
   if (parent === child) return true;
   if (parent === "/") return child.startsWith("/");
   return child.startsWith(`${parent}/`);
@@ -366,6 +366,7 @@ export const folderSetsConflict = (a: ReadonlyArray<string>, b: ReadonlyArray<st
 export interface ProjectIdentityInfo {
   readonly projectIdentity: string;
   readonly relativeProjectPath: string;
+  readonly gitTopLevel: string | undefined;
 }
 
 const stripTrailingGitAndSlashes = (value: string): string => {
@@ -402,11 +403,12 @@ const normalizeOriginUrl = Effect.fnUntraced(function* (
   return stripTrailingGitAndSlashes(stripUrlCredentials(trimmed));
 });
 
-// Helper shared under BuildEnv.resolveProjectIdentity's span.
-const runGitCommand = Effect.fnUntraced(function* (
+// Helper shared under its callers' spans.
+export const runGitCommand = Effect.fnUntraced(function* (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
   cwd: string,
   args: ReadonlyArray<string>,
+  timeout: Duration.Duration = GIT_TIMEOUT,
 ): Effect.fn.Return<string | undefined> {
   return yield* Effect.scoped(
     Effect.gen(function* () {
@@ -432,7 +434,7 @@ const runGitCommand = Effect.fnUntraced(function* (
       return exitCode === 0 ? stdout : undefined;
     }),
   ).pipe(
-    Effect.timeoutOption(GIT_TIMEOUT),
+    Effect.timeoutOption(timeout),
     Effect.map((opt) => (opt._tag === "Some" ? opt.value : undefined)),
     Effect.orElseSucceed(() => undefined),
   );
@@ -448,6 +450,7 @@ export const resolveProjectIdentity = Effect.fn("BuildEnv.resolveProjectIdentity
     const fallback: ProjectIdentityInfo = {
       projectIdentity: `dir:${input.canonicalProjectRoot}`,
       relativeProjectPath: "",
+      gitTopLevel: undefined,
     };
 
     const exists = yield* input.fs
@@ -503,6 +506,7 @@ export const resolveProjectIdentity = Effect.fn("BuildEnv.resolveProjectIdentity
     return {
       projectIdentity: originUrl !== undefined ? `origin:${originUrl}` : `git:${commonDir}`,
       relativeProjectPath: relative === "." ? "" : relative,
+      gitTopLevel: topLevel,
     };
   },
 );

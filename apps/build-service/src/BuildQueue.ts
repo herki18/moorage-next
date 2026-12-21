@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The key for hashing settings has to be random.
+import * as NodeCrypto from "node:crypto";
+
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -24,6 +27,15 @@ import {
   resolveProjectIdentity,
   type ProjectIdentityInfo,
 } from "./BuildEnv.ts";
+import {
+  changedSettings,
+  hashSettings,
+  makeFingerprintReader,
+  readLockStamp,
+  type SettingHashes,
+  type SourceFingerprint,
+  type SourceLocation,
+} from "./BuildFreshness.ts";
 import * as BuildEstimateStore from "./BuildEstimateStore.ts";
 import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
@@ -121,6 +133,13 @@ interface ActiveBuild {
   endedAt: number | undefined;
   exitCode: number | undefined;
   pendingEnv: Record<string, string> | undefined;
+  readonly settings: SettingHashes;
+  /** Undefined outside a git repository, where a change to the code can't be noticed. */
+  readonly sourceLocation: SourceLocation | undefined;
+  /** The code as it was just before the build started. */
+  source: SourceFingerprint | undefined;
+  /** The lock file as cargo left it when it began to compile. */
+  resolvedLock: string | undefined;
   handle: BuildIsolation.IsolatedBuildHandle | undefined;
   aloneFiber: Fiber.Fiber<void, never> | undefined;
   hangFiber: Fiber.Fiber<void, never> | undefined;
@@ -198,6 +217,30 @@ const formatHangStopMessage = (hangTimeoutMs: number): string => {
     return `stopped: no output in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
   }
   return `stopped: no output in ${hangTimeoutMs} ms.`;
+};
+
+const formatNames = (names: ReadonlyArray<string>): string =>
+  names.length > 3
+    ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
+    : names.join(", ");
+
+/** Why a rerun can't take the result of `build`, or undefined when it can. */
+const whyNotJoin = (
+  build: ActiveBuild,
+  settings: SettingHashes,
+  source: SourceFingerprint | undefined,
+): string | undefined => {
+  const changed = changedSettings(build.settings, settings);
+  if (changed.length > 0) return `the build settings changed (${formatNames(changed)})`;
+  // It hasn't read the code yet.
+  if (build.handle === undefined) return undefined;
+  if (build.source === undefined || source === undefined) {
+    return "git can't tell whether the code changed since it started";
+  }
+  return source.source === build.source.source &&
+    (source.lock === build.source.lock || source.lock === build.resolvedLock)
+    ? undefined
+    : "the code changed since it started";
 };
 
 const argsEqual = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean => {
@@ -350,6 +393,8 @@ export const layer = (config: BuildQueueConfig = {}) =>
       const learnedEstimates = new Map<string, BuildEstimateStore.LearnedBuildEstimate>(
         loadedEstimates,
       );
+      const settingsKey = NodeCrypto.randomBytes(32);
+      const readFingerprint = makeFingerprintReader({ fs, path, spawner });
       const projectIdentityCache = new Map<string, ProjectIdentityInfo>();
 
       let nextId = loaded.nextId;
@@ -396,7 +441,9 @@ export const layer = (config: BuildQueueConfig = {}) =>
           path,
           canonicalProjectRoot,
         });
-        projectIdentityCache.set(canonicalProjectRoot, resolved);
+        if (resolved.gitTopLevel !== undefined) {
+          projectIdentityCache.set(canonicalProjectRoot, resolved);
+        }
         return resolved;
       });
 
@@ -759,14 +806,35 @@ export const layer = (config: BuildQueueConfig = {}) =>
         build.lastOutputAt = now;
         yield* cancelAloneTimer(build);
 
-        // Drop env from the build record immediately before spawning so neither running nor finished builds retain it.
-        const spawnEnv = build.pendingEnv ?? {};
-        build.pendingEnv = undefined;
-
         const waitedSeconds = Math.max(0, Math.round((now - build.askedAt) / 1000));
         if (hadWaited || waitedSeconds >= 1) {
           emitNotice(build, `started after waiting ${waitedSeconds} s.`);
         }
+
+        const location = build.sourceLocation;
+        if (location === undefined) {
+          yield* launchLocked(build, { readmit: false });
+          return;
+        }
+        // git can take seconds in a large repository, so the build holds its place, not the gate.
+        yield* readFingerprint(location).pipe(
+          Effect.flatMap((source) => {
+            build.source = source;
+            return gate.withPermit(launchLocked(build).pipe(Effect.uninterruptible));
+          }),
+          Effect.forkIn(scope),
+        );
+      });
+
+      const launchLocked = Effect.fn("BuildQueue.launch")(function* (
+        build: ActiveBuild,
+        options?: { readonly readmit?: boolean },
+      ): Effect.fn.Return<void> {
+        if (build.endedAt !== undefined) return;
+
+        // Drop env from the build record immediately before spawning so neither running nor finished builds retain it.
+        const spawnEnv = build.pendingEnv ?? {};
+        build.pendingEnv = undefined;
 
         if (build.memoryLimitBytes !== undefined && isolation.backend === "process-group") {
           emitNotice(
@@ -787,6 +855,13 @@ export const layer = (config: BuildQueueConfig = {}) =>
             onOutput: (stream, data) => {
               if (data.length === 0) return;
               build.lastOutputAt = clock.currentTimeMillisUnsafe();
+              if (
+                build.source !== undefined &&
+                build.resolvedLock === undefined &&
+                /Compiling|Checking|Documenting/.test(Buffer.from(data).toString("utf8"))
+              ) {
+                build.resolvedLock = readLockStamp(build.sourceLocation!);
+              }
               emitChunk(build, stream, data);
             },
           })
@@ -797,7 +872,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
         if (!spawned.ok) {
           emitNotice(build, `could not start ${build.tool}.`);
-          yield* finishBuildLocked(build, 127, undefined, { readmit: false });
+          yield* finishBuildLocked(build, 127, undefined, options);
           return;
         }
 
@@ -1061,21 +1136,40 @@ export const layer = (config: BuildQueueConfig = {}) =>
             relativeProjectPath: identity.relativeProjectPath,
           });
 
+          const sourceLocation: SourceLocation | undefined =
+            identity.gitTopLevel === undefined
+              ? undefined
+              : { tool: request.tool, gitTopLevel: identity.gitTopLevel, projectRoot, folders };
+          const settings = hashSettings(settingsKey, request);
+          const isSameCommand = (b: ActiveBuild): boolean =>
+            b.endedAt === undefined &&
+            b.tool === request.tool &&
+            b.cwd === canonicalCwd &&
+            b.requester === requester &&
+            argsEqual(b.args, request.args);
+          const source =
+            sourceLocation !== undefined &&
+            activeBuilds.some((b) => b.state === "building" && isSameCommand(b))
+              ? yield* readFingerprint(sourceLocation)
+              : undefined;
+
           return yield* gate.withPermit(
             Effect.gen(function* () {
               if (closing) {
                 caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
                 return { _tag: "bypassed" } satisfies SubmitOutcome;
               }
-              const existing = activeBuilds.find(
-                (b) =>
-                  b.endedAt === undefined &&
-                  (b.state === "waiting" || b.state === "building") &&
-                  b.tool === request.tool &&
-                  b.cwd === canonicalCwd &&
-                  b.requester === requester &&
-                  argsEqual(b.args, request.args),
-              );
+              // The newest with these settings first: it is the one this command would return to.
+              const reruns = activeBuilds
+                .filter(isSameCommand)
+                .reverse()
+                .toSorted(
+                  (a, b) =>
+                    Math.min(1, changedSettings(a.settings, settings).length) -
+                    Math.min(1, changedSettings(b.settings, settings).length),
+                );
+              const reasons = reruns.map((b) => whyNotJoin(b, settings, source));
+              const existing = reruns[reasons.indexOf(undefined)];
 
               if (existing !== undefined) {
                 yield* cancelAloneTimer(existing);
@@ -1155,6 +1249,10 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 endedAt: undefined,
                 exitCode: undefined,
                 pendingEnv: preparedEnv,
+                settings,
+                sourceLocation,
+                source: undefined,
+                resolvedLock: undefined,
                 handle: undefined,
                 aloneFiber: undefined,
                 hangFiber: undefined,
@@ -1165,6 +1263,12 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
               activeBuilds.push(build);
               caller.sendAck(id);
+              if (reruns[0] !== undefined) {
+                emitNotice(
+                  build,
+                  `this is a new build, not a return to build ${reruns[0].id}: ${reasons[0]}.`,
+                );
+              }
               yield* admitLocked();
               notifyChanged();
               return { _tag: "queued", buildId: id } satisfies SubmitOutcome;
