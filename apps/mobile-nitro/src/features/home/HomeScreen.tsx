@@ -10,6 +10,7 @@ import {
   resolveOlderSettledScopes,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
+  threadGroupHeadingPermissions,
   threadGroupHeadingsEqual,
   threadListInboxReturns,
   threadListLayoutTime,
@@ -209,13 +210,7 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 type Rows = {
   shelfGap: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
-  group: {
-    readonly heading: ThreadListGroupHeading;
-    readonly sharedWakeLabelText: string | undefined;
-    readonly canEdit: boolean;
-    readonly sidebarPane: boolean;
-    readonly onToggle: () => void;
-  };
+  group: Parameters<typeof ThreadGroupHeader>[0] & { readonly sidebarPane: boolean };
   thread: ThreadRowData;
   threadGroup: ThreadRowData;
   threadSlim: ThreadRowData;
@@ -396,6 +391,10 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
     left.data.sharedWakeLabelText === right.data.sharedWakeLabelText &&
     left.data.canEdit === right.data.canEdit &&
+    left.data.canPin === right.data.canPin &&
+    left.data.canSettle === right.data.canSettle &&
+    left.data.canSnooze === right.data.canSnooze &&
+    left.data.snoozePresetSettings === right.data.snoozePresetSettings &&
     left.data.sidebarPane === right.data.sidebarPane,
   thread: sameThreadRow,
   threadGroup: sameThreadRow,
@@ -1426,8 +1425,16 @@ function ChatsContent() {
           data: {
             heading: entry.heading,
             sharedWakeLabelText: entry.sharedWakeLabelText,
-            canEdit: entry.heading.environmentIds.every(
-              (id) => operateScopes.get(id)?.canOperate === true,
+            ...threadGroupHeadingPermissions({
+              heading: entry.heading,
+              canOperate: (id) => operateScopes.get(id)?.canOperate === true,
+              canTriage: (id) => operateScopes.get(id)?.denied !== true,
+              pinningEnvironmentIds: listEnvironments.pinningEnvironmentIds,
+              settlementEnvironmentIds,
+              snoozeEnvironmentIds,
+            }),
+            snoozePresetSettings: listEnvironments.snoozePresetsByEnvironmentId.get(
+              entry.heading.environmentIds[0]!,
             ),
             sidebarPane: inSidebar,
             onToggle: () => toggleThreadGroup(entry.heading),
@@ -1575,6 +1582,9 @@ function ChatsContent() {
     machineByEnvironmentId,
     projectIconFallbacksByKey,
     operateScopes,
+    listEnvironments,
+    settlementEnvironmentIds,
+    snoozeEnvironmentIds,
     folderScopeByKey,
     preferredFolderProjectRef,
     toggleProjectFolder,

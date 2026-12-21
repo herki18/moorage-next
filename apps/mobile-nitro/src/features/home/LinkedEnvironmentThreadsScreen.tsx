@@ -1,3 +1,4 @@
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -16,7 +17,6 @@ import { useTheme } from "../../ui/theme.ts";
 import { Note, SETTINGS_SECTION_GAP, SettingsPage } from "../settings/controls.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { workflowQueryError } from "../workflows/WorkflowStepCard.tsx";
-import { relativeTime } from "./threadRowStatus.ts";
 
 /**
  * apps/mobile's LinkedEnvironmentThreadsSheet: a linked machine's threads, read once on open
@@ -84,7 +84,7 @@ export function LinkedEnvironmentThreadsScreen() {
                 <GroupedRow
                   title={thread.title || m(msg("Untitled thread"))}
                   {...(subtitle.length === 0 ? {} : { subtitle: subtitle.join(" · ") })}
-                  detail={relativeTime(DateTime.formatIso(thread.updatedAt), nowMs, m)}
+                  detail={formatCompactRelativeTime(DateTime.formatIso(thread.updatedAt), m, nowMs)}
                   onPress={() =>
                     navigation.push("LinkedThread", {
                       viaEnvironmentId: target.environmentId,
