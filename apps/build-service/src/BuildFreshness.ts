@@ -110,8 +110,13 @@ const lockPath = (location: SourceLocation) => `${location.projectRoot}/Cargo.lo
  */
 export const readLockStamp = (location: SourceLocation): string => {
   if (location.tool !== "cargo") return "";
-  const stat = NodeFS.statSync(lockPath(location), { throwIfNoEntry: false });
-  return stat === undefined ? "missing" : `${stat.size}:${stat.mtimeMs}:${stat.ino}`;
+  try {
+    const stat = NodeFS.statSync(lockPath(location));
+    return `${stat.size}:${stat.mtimeMs}:${stat.ino}`;
+  } catch {
+    // A throw here would end the fiber that starts the build and leave its place in the queue taken.
+    return "missing";
+  }
 };
 
 export const makeFingerprintReader = (deps: {
