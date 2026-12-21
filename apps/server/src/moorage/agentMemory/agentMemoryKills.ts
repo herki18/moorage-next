@@ -81,7 +81,6 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
     sharedLimitHits ??= yield* readSharedLimitHits(all);
     seenTotal = total;
     const now = yield* Clock.currentTimeMillis;
-    // Read after the scopes, so it has the hit that any kill they show comes from.
     const killed: Array<{ readonly unit: Unit; readonly ownLimit: boolean }> = [];
     const left: Array<Unit> = [];
     for (const [name, unit] of units) {
@@ -108,6 +107,7 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
       unit.ownLimitHits = ownLimitHits;
     }
     if (killed.length > 0) {
+      // Read after the scopes, so it has the hit that any kill they show comes from.
       const hits = yield* readSharedLimitHits(all);
       const shared = hits > sharedLimitHits;
       sharedLimitHits = hits;
