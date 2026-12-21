@@ -516,7 +516,7 @@ function ModelChip(props: {
     >
       {summary.driver === null ? null : (
         <View layout={{ width: 16, height: 22, justifyContent: "center" }}>
-          <ProviderIcon driver={summary.driver} size={16} />
+          <ProviderIcon driver={summary.driver} iconUrl={summary.iconUrl} size={16} />
           <UsageBar mark={usage} driver={summary.driver} inset={0} bottom={0} />
         </View>
       )}
