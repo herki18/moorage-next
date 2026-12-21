@@ -464,7 +464,8 @@ install_builds() {
     fi
   done
 
-  local builds_staging=""
+  # Not local: the exit trap runs after this function has returned.
+  builds_staging=""
   cleanup_builds_staging() {
     if [[ -n "$builds_staging" ]]; then
       rm -rf "$builds_staging"

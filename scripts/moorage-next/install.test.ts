@@ -324,6 +324,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
       try {
         const first = await fixture.runInstaller();
         expect(first.code, first.output).toBe(0);
+        // A failed build setup only warns, so the exit code alone would hide it.
+        expect(first.output).toContain("is enabled with shims in");
+        expect(
+          (await NodeFSP.readdir(fixture.buildsRuntime)).filter((name) =>
+            name.startsWith(".staging"),
+          ),
+        ).toEqual([]);
 
         // 1. Independent systemd user unit and no server PATH drop-in.
         const buildsUnit = await NodeFSP.readFile(
