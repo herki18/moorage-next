@@ -8,7 +8,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import type { BuildTool } from "@t3tools/build-service-client/protocol";
 
-const OWNER_REQUESTER = "you";
+export const OWNER_REQUESTER = "you";
 const INSIDE_BUILD_ENV = "MOORAGE_BUILD_INSIDE";
 const GIT_TIMEOUT = Duration.seconds(2);
 

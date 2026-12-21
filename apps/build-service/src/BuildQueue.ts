@@ -15,6 +15,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
+  OWNER_REQUESTER,
   canonicalizePath,
   extractRequester,
   extractSubcommand,
@@ -1288,7 +1289,12 @@ export const layer = (config: BuildQueueConfig = {}) =>
             build.heldNotifiedCallers.delete(caller);
             notifyChanged();
             if (build.endedAt !== undefined || build.callers.size > 0) return;
-            // Only queued builds expire when abandoned; running builds finish so callers can rejoin.
+            // A person who ends their command wants the build gone. An agent's command may only have
+            // timed out, so its running build finishes and its queued one waits a while for a rerun.
+            if (build.requester === OWNER_REQUESTER) {
+              yield* stopBuildLocked(build, "stopped: the command that asked for it was ended.");
+              return;
+            }
             if (build.state !== "waiting") return;
 
             yield* cancelAloneTimer(build);

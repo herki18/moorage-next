@@ -467,6 +467,41 @@ describe("BuildQueue", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("stops a person's build when their last terminal leaves, and frees its place", () =>
+    Effect.gen(function* () {
+      const crate = yield* makeGitCrate();
+      const harness = makeQueueHarness({ maxConcurrent: 1 });
+      yield* Effect.gen(function* () {
+        const queue = yield* BuildQueue.BuildQueue;
+        const env = { PATH: "/usr/bin" };
+        const mine = makeRequest({ cwd: crate.cwd, env });
+        const c1 = yield* makeRecordedCaller("c1");
+        const c2 = yield* makeRecordedCaller("c2");
+        const queued = yield* makeRecordedCaller("queued");
+        const agent = yield* makeRecordedCaller("agent");
+
+        yield* queue.submit(mine, c1.caller);
+        const running = yield* harness.isolation.nextSpawn;
+        expect(yield* queue.submit(mine, c2.caller)).toEqual({ _tag: "joined", buildId: 1 });
+        yield* queue.submit(makeRequest({ cwd: "/workspace/b", env }), queued.caller);
+        yield* queue.submit(makeRequest({ cwd: "/workspace/c" }), agent.caller);
+
+        yield* queue.detachCaller(2, queued.caller);
+        yield* queue.detachCaller(1, c1.caller);
+        expect((yield* queue.snapshot).builds.map((b) => [b.id, b.state])).toEqual([
+          [2, "stopped"],
+          [1, "building"],
+          [3, "waiting"],
+        ]);
+
+        yield* queue.detachCaller(1, c2.caller);
+        expect(running.getTerminateCount()).toBe(1);
+        expect((yield* harness.isolation.nextSpawn).input.buildId).toBe(3);
+        yield* queue.shutdown;
+      }).pipe(Effect.provide(harness.layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "gives a rerun its own build once the code or the settings changed, but not for what the build itself wrote",
     () =>
