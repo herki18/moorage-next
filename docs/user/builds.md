@@ -31,7 +31,7 @@ Guests and users without settings access on a computer can view its queue and lo
 ## Memory and processor use
 
 - **Shared limit**: All running builds together stay under a memory limit that leaves room for your other programs, and they don't use swap. The limit moves as other programs need more or less.
-- **Your own limit**: A build started under a stricter memory limit, for example with `systemd-run --user --scope -p MemoryMax=1G cargo build`, is held to it.
+- **Your own limit**: A build started under a stricter memory limit, for example with `systemd-run --user --scope -p MemoryMax=1G cargo build`, is held to it. The [memory limit of the agent](./background-service.md#memory-limits-for-agents) that started a build doesn't count.
 - **Out of memory**: A build that reaches a limit is stopped. The command ends with exit code 137 and a `[builds] stopped: out of memory` line, and the Builds page shows the same reason.
 - **Processor**: Builds give way when other programs want the processor.
 

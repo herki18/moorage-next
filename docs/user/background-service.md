@@ -54,6 +54,20 @@ t3 service protect
 
 It previews system changes, asks for confirmation and `sudo`, and optionally protects Tailscale and SSH too. Run `t3 service restart` for OOM-killer protection to take effect, or `t3 service protect --undo` to remove it.
 
+### Memory limits for agents
+
+Each agent, together with everything it starts, has a memory limit, and so do all agents together. The limits follow the computer's memory, with nothing to set up:
+
+| Computer's memory | One agent | All agents together |
+| ----------------- | --------- | ------------------- |
+| 16 GB             | 6.0 GB    | 7.2 GB              |
+| 32 GB             | 8.6 GB    | 14.4 GB             |
+| 64 GB             | 17.3 GB   | 28.8 GB             |
+
+At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open count towards the limit for all agents, but have none of their own. Builds in the [build queue](./builds.md) have their own limit instead.
+
+These limits need systemd user sessions.
+
 When the host is in trouble, the sidebar (or a pill at the bottom of the thread
 list on mobile) says so: **Low on memory** (this can happen before
 memory runs out), **Almost out of disk space** (where T3 Code keeps its data and
