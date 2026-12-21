@@ -372,6 +372,8 @@ describe.skipIf(!REAL_CARGO)("BuildService end-to-end integration (requires carg
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1",
     };
     delete baseEnv.T3CODE_THREAD_ID;
+    delete baseEnv.CARGO_TARGET_DIR;
+    delete baseEnv.CARGO_BUILD_TARGET_DIR;
   });
 
   afterAll(() => {
@@ -597,7 +599,7 @@ fn main() {
             expect(resRun.code).toBe(0);
             expect(resRun.stdout.trim()).toBe("hi from b: --help");
 
-            // Req 6: Outside-project CARGO_TARGET_DIR is stripped; inside-project CARGO_TARGET_DIR is kept.
+            // Req 6: Output lands in the folder the caller chose, inside the project or outside it.
             const sharedTarget = NodePath.join(suiteRoot, "shared-everyone");
             const customInsideTarget = NodePath.join(projB, "target-custom");
             NodeFS.rmSync(NodePath.join(projB, "target"), { recursive: true, force: true });
@@ -610,8 +612,8 @@ fn main() {
                 }).result,
             );
             expect(resShared.code).toBe(0);
-            expect(NodeFS.existsSync(NodePath.join(projB, "target"))).toBe(true);
-            expect(NodeFS.existsSync(sharedTarget)).toBe(false);
+            expect(NodeFS.existsSync(NodePath.join(sharedTarget, "debug"))).toBe(true);
+            expect(NodeFS.existsSync(NodePath.join(projB, "target"))).toBe(false);
 
             const resInside = yield* Effect.promise(
               () =>
