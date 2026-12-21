@@ -92,7 +92,12 @@ fork's file.
   `build-shim/t3-build-shim` in the Linux x64 archive. `scripts/smoke-cli-archive.ts` verifies both
   on Linux when passed `--expect-build-shim`. On Linux, `server.ts` (and `refreshPathFromLoginShell`
   in `os-jank.ts`) prepends `<data>/runtime/builds/bin` to `PATH` when that folder exists so
-  provider processes inherit the stand-ins without a static systemd drop-in.
+  provider processes inherit the stand-ins without a static systemd drop-in. The service's slice
+  must stay directly under `app.slice`: a CPU weight only counts against siblings, so on a nested
+  slice it would do nothing against other programs. Its memory limit is set at run time and moves
+  with what other programs leave free, because a fixed share of the memory may already be in use.
+  Figures learned while file cache still counted are kept: they are only too high, and the next
+  full build corrects them.
   GitHub does not list releases in version order (on 15 December 2026 it listed `.9` above `.24`),
   so `newestCliReleaseVersion` in `packages/shared/src/cliRelease.ts` takes the highest version
   rather than the first one listed, and `resolveNewestVersion` in `apps/server/src/cli/update.ts`
