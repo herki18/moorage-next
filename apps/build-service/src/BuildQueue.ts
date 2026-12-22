@@ -72,7 +72,7 @@ const START_WAIT_MS = 5 * 60 * 1000;
 // How long a build waiting for memory keeps newer ones out, and then lets them by, in turn. Always
 // out: one that needs more than is ever free stops everyone. Always by: its memory never gets free.
 const MEMORY_HOLD_MS = 10 * 60 * 1000;
-export const DEFAULT_UNFOLLOWED_TIMEOUT_MS = 60 * 60 * 1000;
+const DEFAULT_UNFOLLOWED_TIMEOUT_MS = 60 * 60 * 1000;
 // One reader that takes nothing for this long no longer slows down the others of the same build.
 const STUCK_READER_MS = 60 * 1000;
 const MAX_SHOWN_COMMAND_CHARS = 500;

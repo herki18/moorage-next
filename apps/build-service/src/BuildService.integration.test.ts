@@ -1189,7 +1189,7 @@ fn main() {
       );
 
       it.live(
-        "stops running builds with exit 75 and releases waiting callers to build directly when closing (Req 3)",
+        "a restart stops running builds with exit 75 and keeps waiting and new commands in the queue (Req 3)",
         () =>
           Effect.gen(function* () {
             const paths = makeIsolatedServicePaths("systemd-shutdown");
@@ -1258,9 +1258,7 @@ fn main() {
                 }),
               );
 
-              const [resRun, resWait] = yield* Effect.promise(() =>
-                Promise.all([cmdRun.result, cmdWait.result]),
-              );
+              const resRun = yield* Effect.promise(() => cmdRun.result);
               expect(resRun.code).toBe(75);
               expect(resRun.stderr).toContain(
                 "[builds] the build service closed; run the command again.",
@@ -1269,19 +1267,28 @@ fn main() {
               const helperPid = Number(NodeFS.readFileSync(helperPidFile, "utf8").trim());
               expect(isPidAlive(helperPid)).toBe(false);
 
-              expect(resWait.code).toBe(0);
-              expect(resWait.stderr).toContain(
-                "[builds] the build service is closing; building directly.",
+              // While no service is there, neither the waiting command nor a new one goes around it.
+              const cmdNew = spawnCommand("cargo", ["build"], {
+                cwd: projWait,
+                env: { ...baseEnv, MOORAGE_BUILD_SOCKET: paths.socketPath },
+              });
+              yield* Effect.promise(() => cmdNew.waitForStderr("waiting for it."));
+              const [resWait, resNew] = yield* withService(paths, { maxConcurrent: 1, slice }, () =>
+                Effect.promise(() => Promise.all([cmdWait.result, cmdNew.result])),
               );
+              expect([resWait.code, resNew.code]).toEqual([0, 0]);
+              expect(resWait.stderr).toContain("this command keeps its place.");
+              expect(resWait.stderr + resNew.stderr).not.toContain("directly");
 
-              // History records only build 1 as stopped (exit 75); build 2 was never started by the service.
               const historyLines = NodeFS.readFileSync(paths.historyPath, "utf8")
                 .trim()
                 .split("\n")
                 .map((line) => JSON.parse(line) as { id: number; state: string; exitCode: number });
-              expect(historyLines).toHaveLength(2);
-              expect(historyLines[0]).toMatchObject({ id: 1, state: "stopped", exitCode: 75 });
-              expect(historyLines[1]).toMatchObject({ id: 2, state: "stopped", exitCode: 75 });
+              expect(historyLines.map((line) => [line.id, line.state, line.exitCode])).toEqual([
+                [1, "stopped", 75],
+                [2, "passed", 0],
+                [3, "passed", 0],
+              ]);
             } finally {
               yield* Effect.promise(() => gate.close());
             }

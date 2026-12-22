@@ -354,9 +354,11 @@ fn explain(caller: &Caller, args: &[String]) {
         match rules::lookup(&rules_path_or_fail(caller), program) {
             Lookup::Missing => {
                 let real = caller.real_tool(program);
-                let always = match rules::refusal(program, real.as_deref()) {
-                    None => ". To always queue it: t3-build-service add",
-                    Some(_) => "",
+                let can_add = real.is_some() && rules::refusal(program, real.as_deref()).is_none();
+                let always = if can_add {
+                    ". To always queue it: t3-build-service add"
+                } else {
+                    ""
                 };
                 direct(&format!(
                     "it is not in the list. To queue it once: t3-build-service run -- <command>{always}"
