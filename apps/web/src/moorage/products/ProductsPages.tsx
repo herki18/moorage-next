@@ -149,7 +149,8 @@ function ProjectPageFor({
   const item = useOpenItem(slug, address, "item");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- this page's address names the Project, so a link, Back and Forward bring back its scope
   useEffect(() => {
-    chooseScope(slug);
+    // A reload is no new choice, so it leaves alone where the next new tab starts.
+    if (lastScopeSlug() !== slug) chooseScope(slug);
   }, [slug]);
   const chooseItem = useEffectEvent((row: WorkRowView) => item.choose(row));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lists that open items through the panel's ref, such as a Milestone's, reach this page's address from outside React
