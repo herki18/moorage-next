@@ -331,6 +331,13 @@ describe("AgentScope service", () => {
         count(`${owned}/${busy}`, 1);
         yield* scope.stop(busy);
         expect(yield* scope.oomKilled("busy")).toBe(true);
+
+        // Claude's MCP commands get a moment before the scope stops.
+        const held = yield* launch("held");
+        count(owned, 8);
+        count(`${owned}/${held}`, 1);
+        yield* scope.ended!(held);
+        expect(yield* scope.oomKilled("held")).toBe(true);
       }),
     ),
   );

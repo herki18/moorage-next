@@ -1881,7 +1881,14 @@ export const makeClaudeQueryRunner = (
           : () => {
               // Let MCP children handle EOF and SIGINT before stopping the whole scope.
               const stop = agentScope.stop(unit);
-              runFork(startedStdio ? Effect.delay(stop, "2 seconds") : stop);
+              runFork(
+                startedStdio
+                  ? Effect.andThen(
+                      agentScope.ended?.(unit) ?? Effect.void,
+                      Effect.delay(stop, "2 seconds"),
+                    )
+                  : stop,
+              );
             };
       // Only a CLI that fails before its first message explains itself on
       // stderr. The known root refusal becomes a curated failure; any other

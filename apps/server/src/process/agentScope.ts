@@ -572,6 +572,7 @@ export const make = Effect.gen(function* () {
     oomKilled,
     memoryKills: memoryKills.kills,
     stop,
+    ended: memoryKills.ended,
     hold: () => Effect.void,
     kill,
     controlGroups,
