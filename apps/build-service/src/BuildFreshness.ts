@@ -9,7 +9,7 @@ import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import type { BuildRunRequest, BuildTool } from "@t3tools/build-service-client/protocol";
+import type { BuildRunRequest } from "@t3tools/build-service-client/protocol";
 import { pathContains, runGitCommand } from "./BuildEnv.ts";
 
 // A stand-in gives up and builds directly after 10 s without an answer, and this runs before one.
@@ -60,7 +60,7 @@ export const changedSettings = (a: SettingHashes, b: SettingHashes): ReadonlyArr
   [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
 
 export interface SourceLocation {
-  readonly tool: BuildTool;
+  readonly tool: string;
   readonly gitTopLevel: string;
   readonly projectRoot: string;
   /** The project folder and the folders the build writes to. */

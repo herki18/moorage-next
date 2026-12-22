@@ -54,7 +54,12 @@ import {
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { claimLoopback, needsLoopbackClaim } from "./loopbackClaim.ts";
 import { fixPath } from "./os-jank.ts";
-import { prependBuildServiceBinToPath } from "./moorage/buildServiceRuntime.ts";
+import {
+  isBuildQueueInstalled,
+  linkStandIns,
+  prependBuildServiceBinToPath,
+} from "./moorage/buildServiceRuntime.ts";
+import { setBuildQueueInstalled } from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -1193,6 +1198,8 @@ const layerMakeServer = Layer.unwrap(
     yield* Effect.promise(() =>
       prependBuildServiceBinToPath(hostEnvironment, config.baseDir, { platform: hostPlatform }),
     );
+    yield* Effect.promise(() => linkStandIns(config.baseDir));
+    setBuildQueueInstalled(yield* Effect.promise(() => isBuildQueueInstalled(config.baseDir)));
 
     const layerHttpListening = Layer.effectDiscard(
       Effect.gen(function* () {

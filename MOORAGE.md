@@ -105,8 +105,22 @@ fork's file.
   must stay directly under `app.slice`: a CPU weight only counts against siblings, so on a nested
   slice it would do nothing against other programs. Its memory limit is set at run time and moves
   with what other programs leave free, because a fixed share of the memory may already be in use.
+  `t3-build-service` is the stand-in too (`cli.rs`): an agent must not wait seconds for the server
+  program to start, so only `queue ...` goes on to it. The stand-in for `dotnet` is a file of its own
+  in `<data>/runtime/builds/dotnet`, with links to the real install beside it, because build scripts
+  follow the link and run or look around what they find. Snapshots name every other program `cargo`,
+  since clients released before 22 December 2026 reject a list with an unknown one.
   Figures learned while file cache still counted are kept: they are only too high, and the next
   full build corrects them.
+  After an update the service starts nothing new for up to 15 minutes in every 75, exits once nothing
+  runs, and waiting stand-ins connect again; a `restarting` file beside the socket tells new ones to wait up to a minute for it.
+  More than five starts in five minutes trip the unit's start limit and leave it down until
+  `systemctl --user reset-failed moorage-next-builds.service` and a `start`. `systemd-run` needs
+  `--expand-environment=no`, or it empties `${name}` in queued commands.
+  To go back to an older queue, swap its `t3` and `t3-build-shim` into `<data>/runtime/builds` by
+  rename, never by copying over them. Going back to before 22 December 2026 also needs the two things
+  that version had in `bin`: its `t3-build-service` script, and `dotnet` as a link to
+  `../t3-build-shim`.
 - Memory limits for agents on Linux (`apps/server/src/moorage/agentMemory/`, called from
   `process/agentScope.ts`; `server.ts` has one line for the notices). T3 Code throttles all agents
   with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with

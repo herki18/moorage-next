@@ -251,14 +251,6 @@ write_file_if_changed() {
   return 0
 }
 
-render_build_service_wrapper() {
-  python3 - "$builds_runtime/t3" <<'PY'
-import sys
-quoted = "'" + sys.argv[1].replace("'", "'\\''") + "'"
-sys.stdout.write(f"#!/bin/sh\nexec {quoted} build-service \"$@\"\n")
-PY
-}
-
 render_builds_unit() {
   python3 - "$builds_runtime/t3" "$builds_log" <<'PY'
 import re
@@ -488,7 +480,15 @@ install_builds() {
   # Always rewrite shims and owner CLI so re-running repairs broken or missing entries.
   ln -sfn "../t3-build-shim" "$builds_bin/cargo"
   ln -sfn "../t3-build-shim" "$builds_bin/dotnet"
-  render_build_service_wrapper | write_file_if_changed "$builds_bin/t3-build-service" 0755 || true
+  ln -sfn "../t3-build-shim" "$builds_bin/t3-build-service"
+  # The rest needs to look at this computer: which .NET it has and which programs people added.
+  # The server tries again at its next start when this fails.
+  : >"$builds_runtime/.links-pending"
+  if "$builds_bin/t3-build-service" link; then
+    rm -f "$builds_runtime/.links-pending"
+  else
+    echo "install.sh: warning: some stand-ins could not be created; the server retries when it starts." >&2
+  fi
 
   local profile_files=("$HOME/.profile" "$HOME/.bashrc")
   if [[ -e "$HOME/.bash_profile" || -L "$HOME/.bash_profile" ]]; then

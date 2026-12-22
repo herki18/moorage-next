@@ -1,0 +1,45 @@
+THE BUILD QUEUE
+
+Many agents share this computer. Heavy commands take turns here, so they don't run it out of memory. A command in the queue prints its output live and ends with its real exit code.
+
+WHAT TO DO
+- cargo and dotnet: type them as usual. They already take turns.
+- Any other heavy command (type check, bundler, full test suite, Unity, a build script):
+    t3-build-service run --memory 8 --name "type check" -- npx tsc --noEmit
+  --memory is how many GB to keep free for it, at most what this computer can give; --name is what others see; both are optional. Add --lock if only one such command may run in this checkout at a time.
+  Shell syntax needs a shell: t3-build-service run -- bash -c 'cd web && npm run build'
+- Heavy means: more than about 2 GB of memory, or a minute or more on several processor cores. Run everything else directly.
+
+WAITING
+- Lines starting with [builds] say what a command waits for, when it starts and why it was stopped. Waiting can take minutes, sometimes an hour.
+- Start it as a background command and carry on; you are told when it ends. Don't poll, and don't wrap it in a short `timeout`: that also counts the waiting.
+- If your command is cut off, a running one carries on for up to an hour. Run exactly the same command again, from the same folder, to get back to it. That only works in a git checkout whose files haven't changed since; otherwise a second copy starts. A command with piped input (`|` or `<`) ends with yours instead.
+- To stop your own command, waiting or running: t3-build-service stop 17. The number is in the status list, marked "yours". Ending your side alone doesn't stop it.
+- "running it directly" means the queue isn't protecting you right now. The command works, but don't start several.
+- "builds are held" means a person paused the queue. Leave it waiting, or tell them.
+- See the queue: t3-build-service status
+
+LONG TESTS
+- A command is stopped only after 20 minutes with no output and no processor use. A quiet test that is working is safe.
+- Normal output and errors arrive separately, so with `2>&1` their order can differ a little from a direct run.
+- Piped input works. Queued commands can't read the keyboard, so pass flags like --yes. Never queue something that doesn't end by itself, such as a dev server or a watcher.
+- If a script starts several builds, queue the script: it waits once, and the builds inside it don't wait again.
+
+TEACH THE QUEUE A PROGRAM
+Do this when agents often type a heavy program by its name. It counts for everyone from the next command; nothing restarts.
+    t3-build-service add ng --heavy build,test --memory 3
+    t3-build-service explain -- ng build     what would happen, without running it
+    t3-build-service list
+    t3-build-service remove ng
+- --heavy a,b: only these first words wait. --light a,b: everything except these waits. Neither: every use waits.
+- --memory: a first guess in GB; the queue learns the real figure. --lock: one at a time per checkout.
+- Adding a program again replaces its entry.
+- A shell that used the program before keeps the old path: run `hash -r` in it after add or remove.
+- It then looks installed to everyone. Where it isn't, it ends with 127, so scripts that test for it and fall back to npx break. Add only what every project here has installed.
+- Programs with many small commands, like make, docker, go or uv, need --heavy with the few heavy words.
+- Only a program typed by name and found on PATH is caught. One started by its full path, by npx, or from node_modules/.bin by a package script is NOT caught. Most web tools start that way: use `run` for them.
+
+DON'T ADD
+- Programs everything depends on, like shells, git, node, python or npm. They are refused.
+- Programs that mostly do small or endless things. Queue the one heavy command with `run` instead.
+- Something only you need once. Use `run`.

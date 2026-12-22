@@ -248,6 +248,8 @@ function launcherFixture() {
           encoding: "utf8",
           env: {
             ...env,
+            // Never through this computer's real build queue.
+            MOORAGE_BUILD_INSIDE: "1",
             TEMP: NodeOS.tmpdir(),
             RECORDS: records,
             FAIL_STEP: failStep,
