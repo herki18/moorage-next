@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::os::unix::fs::symlink;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -183,18 +183,17 @@ const MAX_NOTES_CHARS: usize = 6000;
 
 /// The text that is true everywhere, then what people and agents noted about this computer.
 fn guide(caller: &Caller) {
-    println!("{}", GUIDE.trim_end());
-    let Some(path) = caller
-        .rules_path()
-        .map(|rules| rules.with_file_name("notes.md"))
-    else {
-        return;
-    };
-    println!(
-        "\nNOTES FOR THIS COMPUTER ({})\n{}",
-        path.display(),
-        notes(&path)
-    );
+    let mut text = GUIDE.to_string();
+    if let Some(rules) = caller.rules_path() {
+        let path = rules.with_file_name("notes.md");
+        text.push_str(&format!(
+            "\nNOTES FOR THIS COMPUTER ({})\n{}\n",
+            path.display(),
+            notes(&path)
+        ));
+    }
+    // In one piece and without complaint, for `guide | head`.
+    let _ = io::stdout().write_all(text.as_bytes());
 }
 
 fn notes(path: &Path) -> String {

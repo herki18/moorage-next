@@ -14,7 +14,7 @@ Monitor and manage builds queued by the Linux build service across your connecte
   t3-build-service run --memory 6 --name "type check" -- npx tsc --noEmit
   ```
 
-  You get its live output and its real exit code. `--memory` is optional: how many gigabytes to keep free for it at least, up to what this computer can give, `--name` is what the Builds page shows, and `--lock` lets only one such command run in a checkout at a time. Piped input works; the keyboard doesn't. Commands it starts don't wait again, so queue a whole script rather than each step in it.
+  You get its live output and its real exit code. `--memory` is optional: the least memory to keep free for it, in gigabytes, up to what this computer can give. `--name` is what the Builds page shows. `--lock` makes it take turns with `cargo`, `dotnet` and other `--lock` commands in the same checkout. Piped input works; the keyboard doesn't. Commands it starts don't wait again, so queue a whole script rather than each step in it.
 
 - **Programs you add**: Teach the queue a program once, and everyone's use of it takes turns from the next command. Nothing restarts.
 

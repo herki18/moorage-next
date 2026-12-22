@@ -9,22 +9,23 @@ WHAT TO DO
   --name is what others see. --memory 6 keeps that many GB free for it: only give it when you know the figure, because the queue then never reserves less. --lock makes it take turns with cargo, dotnet and other --lock commands in this checkout.
   Shell syntax needs a shell: t3-build-service run -- bash -c 'cd web && npm run build'
 - Heavy means: more than about 2 GB of memory, or a minute or more on several processor cores. Run everything else directly.
-- If a script starts several builds, queue the script: it waits once, and the builds inside it don't wait again.
+- If a script starts several builds, queue the script (with --lock if it runs cargo or dotnet): it waits once, and the builds inside it don't wait again.
 - Subagents you start don't always know about this queue. Tell them.
 
 WAITING
 - Lines starting with [builds] say what a command waits for, when it starts and why it was stopped. Waiting can take minutes, sometimes an hour.
-- Your tool's time limit and `timeout` count the waiting too. Start the command in the background with the longest limit your tool allows, and carry on. Don't poll. To limit only the work: t3-build-service run -- timeout 600 <command>
+- Your tool's time limit and `timeout` count the waiting too. Start the command in the background with the longest limit your tool allows, and carry on with work that doesn't change files in this checkout. Don't poll. To limit only the work: t3-build-service run -- timeout 600 <command>
 - Before you end your turn on it, mark it as work you wait for if you have a tool for that. If another agent gave you the task, report back only when it has ended.
-- Cut off while waiting, a command keeps its place for 10 minutes. Cut off while running, it carries on for up to an hour. To get back to it, run exactly the same command from the same folder.
-- Getting back to a running one only works in a git checkout whose files haven't changed since. Otherwise a second copy starts, so stop the first before you change files. A command with piped input (`|` or `<`) ends with yours instead.
+- Cut off while waiting, a command keeps its place for 10 minutes. Cut off while running, it carries on for up to an hour. To get back to it, soon run exactly the same command from the same folder. Once it has ended, its result is gone and the same command starts over.
+- Getting back to a running one only works in a git checkout where no file has changed since, including files the command itself wrote (ignored files don't count). Otherwise a new one starts and [builds] says so: stop the old one.
+- A command that reads its input from a pipe or file (`x | command`, `command < file`) ends with yours instead.
 - To stop your own command: t3-build-service stop 17. The number is in the status list, marked "yours". Ending only your side (your tool's stop, a timeout) doesn't stop a running one.
-- "running it directly" means the queue isn't protecting this command. It works, but don't start several.
+- "running it directly" or "building directly" means the queue isn't protecting this command. It works, but don't start several.
 - "builds are held" means a person paused the queue. Leave it waiting, or tell them.
 - See the queue: t3-build-service status
 
 LOCKS, LIMITS AND LONG COMMANDS
-- Never queue a command that waits for a lock or slot of its own: it takes a place while it does nothing, and can block the one it waits for. Use the queue instead of a home-made slot script. If the project needs its lock, take the lock first and queue the command inside it.
+- Never queue a command that waits for a lock or slot of its own: it takes a place while it does nothing, and can block the one it waits for. If a project's slot script only limits how many heavy commands run, use the queue instead. If it protects something shared (a database, port or device), keep it outside: <lock script> t3-build-service run -- <command>. If that is cut off, the lock may be released while the command still runs: get back to it or stop it.
 - Don't start work with systemd-run inside a queued command: it leaves the queue's memory limit. What you leave in the background (`&`, nohup) is ended when the command ends.
 - A command is stopped after 20 minutes with no output and no processor use. A quiet test that is computing is safe.
 - Don't put a toolchain's folder first in PATH: its programs then skip the queue.
