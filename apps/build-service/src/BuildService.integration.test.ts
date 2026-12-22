@@ -710,6 +710,53 @@ fn main() {
     },
   );
 
+  it.live("a queued command gets the same input, output and arguments as a direct one", () => {
+    const paths = makeIsolatedServicePaths("same-as-direct");
+    const env: Record<string, string> = {
+      ...baseEnv,
+      CLI: shimBinary,
+      MOORAGE_BUILD_ROOT: paths.stateDir,
+      MOORAGE_BUILD_SOCKET: paths.socketPath,
+      T3CODE_THREAD_ID: "agent",
+    };
+    const folder = NodePath.join(suiteRoot, "same-as-direct-files");
+    NodeFS.mkdirSync(folder);
+    return withService(paths, {}, (socketPath) =>
+      Effect.gen(function* () {
+        const shell = (script: string) =>
+          Effect.promise(() => spawnCommand("bash", ["-c", script], { cwd: folder, env }).result);
+
+        // Piped input, with its end; what a command leaves is still there for the next one.
+        expect((yield* shell('echo hello | "$CLI" run -- wc -c')).stdout.trim()).toBe("6");
+        expect(
+          (yield* shell(
+            'printf "1\\n2\\n3\\n" > list; while read -r n; do "$CLI" run -- echo "got $n"; done < list',
+          )).stdout,
+        ).toBe("got 1\ngot 2\ngot 3\n");
+
+        // Far more output than fits in any buffer, to a reader that starts late.
+        const large = yield* shell(
+          'set -o pipefail; "$CLI" run -- head -c 30000000 /dev/zero | (sleep 1; wc -c)',
+        );
+        expect(large).toMatchObject({ code: 0, stdout: "30000000\n" });
+
+        // A reader that leaves ends the command, as in any pipe.
+        const cut = yield* shell('"$CLI" run -- yes | head -1; echo "${PIPESTATUS[0]}"');
+        expect(cut.stdout).toBe("y\n141\n");
+
+        const odd = yield* shell(
+          'f=$(printf "odd\\377"); echo found > "$f"; "$CLI" run -- cat "$f"',
+        );
+        expect(odd).toMatchObject({ code: 0, stdout: "found\n" });
+        expect(odd.stderr).toContain("running it directly");
+
+        const { builds } = yield* readBuildServiceSnapshot(socketPath);
+        expect(builds.filter((b) => b.state === "building" || b.state === "waiting")).toEqual([]);
+        expect(NodeFS.readdirSync(paths.socketDir)).toEqual(["service.sock"]);
+      }),
+    );
+  });
+
   it.live(
     "rejoins a cut-off command both while building and while waiting, unless the code changed (Req 5)",
     () => {

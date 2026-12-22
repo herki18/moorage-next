@@ -12,6 +12,7 @@ export const FRAME_KIND = {
   CONTROL_REQUEST: 0x43, // 'C'
   WATCH_REQUEST: 0x57, // 'W'
   LOG_READ_REQUEST: 0x4c, // 'L'
+  OUTPUT_CLOSED: 0x50, // 'P', from a caller whose own output nobody reads any more
   ACK: 0x61, // 'a'
   STDOUT: 0x6f, // 'o'
   STDERR: 0x65, // 'e'
@@ -99,6 +100,15 @@ const BuildRunRequestSchema = Schema.Struct({
   minimumEstimateBytes: Schema.optionalKey(Schema.Int),
   /** Reserved until a run was measured. */
   firstEstimateBytes: Schema.optionalKey(Schema.Int),
+  /** The caller's own stdin, which the command collects from `socket` through `launcher`. */
+  input: Schema.optionalKey(
+    Schema.Struct({
+      socket: Schema.NonEmptyString,
+      launcher: Schema.NonEmptyString,
+      /** From a pipe or a file, so meant for this command alone. */
+      given: Schema.Boolean,
+    }),
+  ),
   /** What people see in front of the command. */
   name: Schema.optionalKey(Schema.String),
   /** Whether a program other than cargo and dotnet, which always do, takes turns in its checkout. */
