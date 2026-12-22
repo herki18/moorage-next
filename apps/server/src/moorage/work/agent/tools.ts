@@ -265,7 +265,7 @@ const DecideTool = Tool.make("work_decide", {
 
 const MarkDoneTool = Tool.make("work_mark_done", {
   description:
-    "Mark a Work Item Done when the person asks you to, from the revision you last read. A Story or Bug must be Merged, On dev or Released first: it moves to Merged by itself once every acceptance line's landing is on the project's branch. An Epic or Feature must be accepted.",
+    "Mark a Work Item Done when the person asks you to, from the revision you last read. A Story or Bug must be Merged, On dev or Released first: it moves to Merged by itself once every acceptance line's landing is on the project's branch. An Epic or Feature must be accepted, with everything under it Done or Rejected.",
   parameters: Schema.Struct({ ...NumberParameter, expectedRevision: PositiveInt }),
   success: WorkItemRef,
   failure: WorkToolFailure,

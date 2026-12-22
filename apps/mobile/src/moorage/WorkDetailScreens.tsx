@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import type { WorkRow } from "@t3tools/client-runtime/moorage-sample-work";
+import { countUnder, rowsUnder, type WorkRow } from "@t3tools/client-runtime/moorage-sample-work";
 import { useState, type ReactNode } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,6 +19,13 @@ import { addItemNote, decideItem, markItemDone, useMayChangeWork, useWholeRow } 
 
 const KIND = { story: "Story", bug: "Bug", feature: "Feature", epic: "Epic" };
 const DONE_FROM: ReadonlyArray<WorkRow["state"]> = ["landed", "on_dev", "released"];
+
+/** An Epic or Feature waits for the items under it, as on the web; the rest for their merge. */
+function mayBeDone(row: WorkRow, items: ReadonlyArray<WorkRow>) {
+  if (row.kind !== "feature" && row.kind !== "epic") return DONE_FROM.includes(row.state);
+  const { done, total } = countUnder(rowsUnder(row, items));
+  return row.state === "accepted" && total > 0 && done === total;
+}
 
 /** Shows what a change said when it was not kept. */
 const told = (problem: string | null) => {
@@ -217,7 +224,7 @@ export function WorkItemScreen({
       action={
         !mayChange ? null : row.state === "proposed" ? (
           <Decide row={row} />
-        ) : DONE_FROM.includes(row.state) ? (
+        ) : mayBeDone(row, project.items) ? (
           <Button
             label="Mark done"
             icon="checkmark"

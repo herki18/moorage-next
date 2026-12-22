@@ -72,9 +72,9 @@ export class WorkStore extends Context.Service<
     ) => Effect.Effect<MoorageWorkRead, MoorageWorkNotFoundError | MoorageWorkUnavailableError>;
     readonly create: (input: MoorageWorkCreateInput, by: Actor) => Change<MoorageWorkItem>;
     readonly update: (input: MoorageWorkUpdateInput, by: Actor) => Change<MoorageWorkItem>;
-    /** Only a person accepts or rejects, and an accept keeps their words. */
+    /** A person, or an agent a person asked, accepts or rejects; any words are kept. */
     readonly decide: (input: MoorageWorkDecideInput, by: Actor) => Change<MoorageWorkItem>;
-    /** Only a person marks an item Done. */
+    /** An Epic or Feature is Done only once nothing under it is open. */
     readonly markDone: (input: MoorageWorkMarkDoneInput, by: Actor) => Change<MoorageWorkItem>;
     readonly recordLanding: (
       input: MoorageWorkRecordLandingInput,
@@ -1107,6 +1107,22 @@ const make = Effect.gen(function* () {
         const row = yield* existingItem(input.number);
         yield* changeChecked(kinds, row, input.expectedRevision);
         yield* moveAllowed(kinds, row, "done");
+        if (row.kind === "epic" || row.kind === "feature") {
+          const under = yield* sql<ItemRow>`
+            SELECT * FROM work_items WHERE parent = ${row.number} AND archived = 0 ORDER BY number
+          `;
+          const open = under.filter(({ kind, state }) => !stateOf(kinds, kind, state)?.final);
+          if (open.length > 0)
+            return yield* rejected(
+              "open-under-it",
+              open
+                .map(
+                  ({ kind, number }) =>
+                    `${kinds.find((entry) => entry.key === kind)?.label ?? kind} ${number}`,
+                )
+                .join(", "),
+            );
+        }
         const now = yield* Clock.currentTimeMillis;
         const landings = standingLandings(yield* readItem(row)).map(({ line, sequence }) => ({
           line,

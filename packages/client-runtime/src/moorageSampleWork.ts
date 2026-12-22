@@ -121,6 +121,21 @@ const OPEN_STATES: ReadonlySet<WorkRow["state"]> = new Set(["proposed", "accepte
 /** Not built yet. What is merged or released is past this, and still open until a person marks it Done. */
 export const isOpenWork = (row: WorkRow) => OPEN_STATES.has(row.state);
 
+/** The Stories and Bugs under a Feature, or the Features under an Epic. */
+export const rowsUnder = (
+  parent: Pick<WorkRow, "kind" | "number">,
+  items: ReadonlyArray<WorkRow>,
+): ReadonlyArray<WorkRow> =>
+  items.filter(
+    (row) => (parent.kind === "epic" ? row.record.epic : row.record.feature) === parent.number,
+  );
+
+/** Counted as a Milestone counts: only Done is done, and rejected items are left out. */
+export function countUnder(rows: ReadonlyArray<WorkRow>) {
+  const left = rows.filter((row) => row.state !== "rejected");
+  return { done: left.filter((row) => row.state === "done").length, total: left.length };
+}
+
 function item(
   number: number,
   kind: WorkRow["kind"],

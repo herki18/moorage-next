@@ -24,7 +24,8 @@ and desktop app.
   [#2](https://github.com/herki18/moorage-next/pull/2))
 - A pull request is never opened on a repository picked only by a remote's name. When a checkout's
   remotes name a fork and its original and no default is set, opening one is refused with how to
-  choose, instead of going to the original. (Bug 10005,
+  choose, instead of going to the original. The default counts whatever other remotes the checkout
+  has, and two defaults are refused too. (Bug 10005,
   [#35](https://github.com/herki18/moorage-next/pull/35))
 
 ## Work
@@ -57,6 +58,8 @@ and desktop app.
 - An agent plans an Epic or a Feature with the items under it. You or an agent can move a Story or
   Bug under another Feature, or a Feature under an Epic, after it is filed. (Story 10000,
   [#30](https://github.com/herki18/moorage-next/pull/30))
+- A Feature or Epic is marked Done on the web, on the phone or by an agent once everything under it
+  is finished. Before that it is refused, and the message names what is still open. (Bug 10472)
 - Every agent with the Work tools gets the rules, and names items like Bug 233 so they show as
   chips. (moorage#7042, [#22](https://github.com/herki18/moorage-next/pull/22))
 - A Work Item or artifact named in a thread shows as a chip, and one click opens it on the right.

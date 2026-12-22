@@ -1157,8 +1157,7 @@ export const make = Effect.gen(function* () {
     ),
     // `createChangeRequest` targets what `resolveRepository` picks: GH_REPO when it parses, else
     // gh's pick among the checkout's remotes, led by the one `gh repo set-default` marked
-    // (`gh-resolved`). An HTTPS remote keeps a non-default port in the context's host, and the
-    // mark is then ignored.
+    // (`gh-resolved`).
     createsChangeRequestsIn: Effect.fn("GitHubSourceControlProvider.createsChangeRequestsIn")(
       function* ({ cwd, context, repository }) {
         const host = URL.canParse(context.provider.baseUrl)
@@ -1260,7 +1259,7 @@ export const make = Effect.gen(function* () {
             : [];
         if (unchosen.length > 0) {
           return yield* failure(
-            `This checkout's remotes name several GitHub repositories (${unchosen.join(", ")}) and none is set as the default, so no pull request was opened. Choose one with \`gh repo set-default <owner>/<name>\`, then try again.`,
+            `This checkout's remotes name several GitHub repositories (${unchosen.join(", ")}) and not exactly one is set as the default, so no pull request was opened. Choose one with \`gh repo set-default <owner>/<name>\` (if several are set, run \`gh repo set-default --unset\` first), then try again.`,
           );
         }
         const body = yield* fileSystem
