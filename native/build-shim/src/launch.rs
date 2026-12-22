@@ -1,6 +1,7 @@
-//! Hands this process's own stdin to the queued command, which the service starts elsewhere. Passing
-//! the open file itself, not its bytes, keeps everything as in a direct run: end-of-file,
-//! back-pressure, the position in a file, and input the command never reads stays unread.
+//! The service starts a queued command elsewhere, through this, so it still gets what a direct run
+//! would inherit: stdin, umask and the limit on open files. Passing on stdin as the open file itself,
+//! not its bytes, keeps end-of-file, back-pressure and the position in a file, and input the command
+//! never reads stays unread.
 
 use std::ffi::{OsString, c_int, c_void};
 use std::fs;
@@ -11,10 +12,11 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio, exit};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 
 /// First argument of this program when the service starts it in front of the real command.
-pub const LAUNCH_VERB: &str = "__with-input";
+pub const LAUNCH_VERB: &str = "__launch";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum InputKind {
@@ -82,6 +84,48 @@ unsafe extern "C" {
     fn ioctl(fd: c_int, request: u64, ...) -> c_int;
     fn sendmsg(fd: c_int, message: *const MsgHdr, flags: c_int) -> isize;
     fn recvmsg(fd: c_int, message: *mut MsgHdr, flags: c_int) -> isize;
+}
+
+const RLIMIT_NOFILE: c_int = 7;
+
+#[repr(C)]
+struct Limit {
+    soft: u64,
+    hard: u64,
+}
+
+unsafe extern "C" {
+    fn umask(mask: u32) -> u32;
+    fn getrlimit(kind: c_int, limit: *mut Limit) -> c_int;
+    fn setrlimit(kind: c_int, limit: *const Limit) -> c_int;
+}
+
+pub fn open_files() -> u64 {
+    let mut limit = Limit { soft: 0, hard: 0 };
+    // SAFETY: fills in the struct it is given.
+    unsafe { getrlimit(RLIMIT_NOFILE, &mut limit) };
+    // "Unlimited" is more than JSON can carry; the launcher keeps to its own hard limit anyway.
+    limit.soft.min(1 << 40)
+}
+
+fn set_open_files(soft: u64) {
+    let mut limit = Limit { soft: 0, hard: 0 };
+    // SAFETY: both only use the struct they are given.
+    unsafe {
+        if soft > 0 && getrlimit(RLIMIT_NOFILE, &mut limit) == 0 {
+            limit.soft = soft.min(limit.hard);
+            setrlimit(RLIMIT_NOFILE, &limit);
+        }
+    }
+}
+
+pub fn current_umask() -> u32 {
+    // SAFETY: umask can't fail, and nothing creates files in between.
+    unsafe {
+        let mask = umask(0o077);
+        umask(mask);
+        mask
+    }
 }
 
 fn bytes_waiting() -> c_int {
@@ -159,7 +203,10 @@ pub struct Offer {
 
 impl Offer {
     pub fn new(folder: &Path) -> io::Result<Self> {
-        let socket = folder.join(format!("input-{}", std::process::id()));
+        // A new name for each connection: the service removes the last one's when it notices its end.
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let socket = folder.join(format!("input-{}-{count}", std::process::id()));
         let _ = fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket)?;
         thread::spawn(move || {
@@ -177,28 +224,37 @@ impl Drop for Offer {
     }
 }
 
-/// `__with-input <socket> <program> [arguments]`: becomes the program, with the caller's stdin.
+/// `__launch <umask> <open files> <input socket, or -> <program> [arguments]`: becomes the program.
 pub fn launch(args: &[OsString]) -> ! {
-    let [socket, program, rest @ ..] = args else {
+    let [mask, files, socket, program, rest @ ..] = args else {
         exit(2)
     };
-    let error = match UnixStream::connect(socket).and_then(|stream| receive_fd(&stream)) {
-        Ok(stdin) => {
-            let error = Command::new(program)
-                .args(rest)
-                .stdin(Stdio::from(stdin))
-                .exec();
-            eprintln!(
-                "[builds] could not start {}: {error}",
-                program.to_string_lossy()
-            );
-            exit(127)
+    let number = |text: &OsString| text.to_str().and_then(|text| text.parse::<u64>().ok());
+    if let Some(mask) = number(mask) {
+        // SAFETY: umask can't fail.
+        unsafe { umask(mask as u32 & 0o777) };
+    }
+    set_open_files(number(files).unwrap_or(0));
+    let mut command = Command::new(program);
+    command.args(rest);
+    if socket != "-" {
+        match UnixStream::connect(socket).and_then(|stream| receive_fd(&stream)) {
+            Ok(stdin) => {
+                command.stdin(Stdio::from(stdin));
+            }
+            Err(error) => {
+                // Running it with other input than it was given would be worse than not running it.
+                eprintln!("[builds] the command's input is gone ({error}); run it again.");
+                exit(75)
+            }
         }
-        Err(error) => error,
-    };
-    // Running it with other input than it was given would be worse than not running it.
-    eprintln!("[builds] the command's input is gone ({error}); run it again.");
-    exit(75)
+    }
+    let error = command.exec();
+    eprintln!(
+        "[builds] could not start {}: {error}",
+        program.to_string_lossy()
+    );
+    exit(127)
 }
 
 #[cfg(test)]

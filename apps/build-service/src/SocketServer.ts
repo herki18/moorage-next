@@ -22,6 +22,7 @@ import {
   encodeFrame,
   makeMultiFrameReader,
   makeSingleFrameReader,
+  type BuildServiceSnapshot,
   type FrameKind,
 } from "@t3tools/build-service-client/protocol";
 import * as Clock from "effect/Clock";
@@ -106,6 +107,7 @@ const makeCallerWriter = (id: string, socket: NodeNet.Socket): CallerWriter => {
         sendFrame(stream === "o" ? FRAME_KIND.STDOUT : FRAME_KIND.STDERR, data),
       sendExit: (exitCode) => sendLastFrame(FRAME_KIND.EXIT, String(exitCode)),
       sendBypass: (reason) => sendLastFrame(FRAME_KIND.BYPASS, reason),
+      sendRetry: (askedAt) => sendLastFrame(FRAME_KIND.RETRY, String(askedAt)),
       isClosed,
       behindBytes: () => (socket.writableLength > MAX_CALLER_LAG_BYTES ? socket.writableLength : 0),
       caughtUp: Effect.callback<void>((resume) => {
@@ -187,6 +189,9 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
       // No stale socket file present.
     }
   });
+
+  // Stand-ins that find no service look at the age of this file to tell a restart from no service.
+  const restartingPath = NodePath.join(paths.socketDir, "restarting");
 
   const handlerFibers = yield* FiberSet.make<void, never>();
   const runHandler = yield* FiberSet.runtime(handlerFibers)<never>();
@@ -436,9 +441,40 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
 
           if (result.frame.kind === FRAME_KIND.CONTROL_REQUEST) {
             const rawText = Buffer.from(result.frame.payload).toString("utf8");
+            const replyWithSnapshot = <E>(action: Effect.Effect<BuildServiceSnapshot, E>) =>
+              action.pipe(
+                Effect.flatMap((snapshot) =>
+                  encodeSnapshot(snapshot).pipe(
+                    Effect.tap((json) =>
+                      Effect.sync(() => {
+                        if (!socket.destroyed && !socket.writableEnded) {
+                          socket.end(encodeFrame(FRAME_KIND.CONTROL_REPLY, json));
+                        }
+                      }),
+                    ),
+                    Effect.catch(() =>
+                      Effect.sync(() => {
+                        sendProtocolErrorAndClose(
+                          socket,
+                          "Failed to encode build service snapshot.",
+                        );
+                      }),
+                    ),
+                  ),
+                ),
+              );
             runHandler(
               decodeControlRequest(rawText).pipe(
                 Effect.flatMap((request) => {
+                  if (
+                    request.action === "stop" &&
+                    request.key === undefined &&
+                    request.requester !== undefined
+                  ) {
+                    return replyWithSnapshot(
+                      queue.stopBuild(request.buildId, { requester: request.requester }),
+                    );
+                  }
                   // Key check only prevents agents' ordinary build commands from mutating state.
                   if (request.key === undefined || !constantTimeEqual(request.key, controlKey)) {
                     return Effect.sync(() => {
@@ -452,34 +488,16 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
                           mode: request.mode,
                           reason: request.reason,
                         });
-                  return actionEffect.pipe(
-                    Effect.flatMap((snapshot) =>
-                      encodeSnapshot(snapshot).pipe(
-                        Effect.tap((json) =>
-                          Effect.sync(() => {
-                            if (!socket.destroyed && !socket.writableEnded) {
-                              socket.end(encodeFrame(FRAME_KIND.CONTROL_REPLY, json));
-                            }
-                          }),
-                        ),
-                        Effect.catch(() =>
-                          Effect.sync(() => {
-                            sendProtocolErrorAndClose(
-                              socket,
-                              "Failed to encode build service snapshot.",
-                            );
-                          }),
-                        ),
-                      ),
-                    ),
-                  );
+                  return replyWithSnapshot(actionEffect);
                 }),
                 Effect.catch((error) =>
                   Effect.sync(() => {
                     const message =
                       error._tag === "BuildQueueClosingError"
                         ? "Build service is closing."
-                        : "Malformed control request payload.";
+                        : error._tag === "BuildNotYoursError"
+                          ? error.message
+                          : "Malformed control request payload.";
                     sendProtocolErrorAndClose(socket, message);
                   }),
                 ),
@@ -520,7 +538,7 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
               Effect.tap((request) =>
                 Effect.sync(() => {
                   // A killed caller leaves this behind.
-                  const inputSocket = request.input?.socket;
+                  const inputSocket = request.launch?.input?.socket;
                   if (inputSocket === undefined) return;
                   if (NodePath.dirname(inputSocket) !== paths.socketDir) return;
                   const remove = () => NodeFS.rm(inputSocket, { force: true }, () => {});
@@ -578,6 +596,7 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
           );
           return;
         }
+        NodeFS.rmSync(restartingPath, { force: true });
         resume(Effect.succeed(srv));
       });
     }),
@@ -592,6 +611,11 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
 
         // Stop accepting first so no new submit can start while stopping builds.
         yield* Effect.sync(() => {
+          try {
+            NodeFS.writeFileSync(restartingPath, "", { mode: 0o600 });
+          } catch {
+            // Commands then run directly until the service is back.
+          }
           srv.close(() => {
             resolveServerClosed();
           });

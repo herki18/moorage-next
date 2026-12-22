@@ -31,7 +31,7 @@ const nonEmptyString = (raw: string | undefined): string | undefined => {
   return trimmed.length > 0 ? trimmed : undefined;
 };
 
-export const extractRequester = (env: Readonly<Record<string, string>>): string => {
+export const extractRequester = (env: Readonly<Record<string, string | undefined>>): string => {
   const raw = env.T3CODE_THREAD_ID?.trim();
   return raw && raw.length > 0 ? raw : OWNER_REQUESTER;
 };

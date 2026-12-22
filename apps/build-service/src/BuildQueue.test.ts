@@ -116,6 +116,7 @@ interface RecordedCaller {
   readonly stderr: () => string;
   readonly exitCodes: Array<number>;
   readonly bypasses: Array<string>;
+  readonly retries: Array<number>;
   readonly isDisconnected: () => boolean;
   readonly fallBehind: (bytes: number) => void;
   readonly awaitExit: Effect.Effect<number>;
@@ -130,6 +131,7 @@ const makeRecordedCaller = Effect.fn("Test.makeRecordedCaller")(function* (
   const stderrChunks: Array<Uint8Array> = [];
   const exitCodes: Array<number> = [];
   const bypasses: Array<string> = [];
+  const retries: Array<number> = [];
   const exitDeferred = yield* Deferred.make<number>();
   let behindBytes = 0;
   let caughtUp = Deferred.makeUnsafe<void>();
@@ -151,6 +153,9 @@ const makeRecordedCaller = Effect.fn("Test.makeRecordedCaller")(function* (
     sendBypass: (reason) => {
       bypasses.push(reason);
     },
+    sendRetry: (askedAt) => {
+      retries.push(askedAt);
+    },
     isClosed: () => disconnected || (options.closed ?? false),
     behindBytes: () => behindBytes,
     caughtUp: Effect.suspend(() => Deferred.await(caughtUp)),
@@ -167,6 +172,7 @@ const makeRecordedCaller = Effect.fn("Test.makeRecordedCaller")(function* (
     stderr: () => Buffer.concat(stderrChunks).toString("utf8"),
     exitCodes,
     bypasses,
+    retries,
     isDisconnected: () => disconnected,
     fallBehind: (bytes) => {
       behindBytes = bytes;
@@ -2245,7 +2251,7 @@ describe("Protocol, paths, storage, and lock hardening", () => {
   );
 
   it.effect(
-    "waits for running and waiting builds to finish before self-restarting immediately on idle",
+    "restarts for an update once running builds end, and hands waiting ones on in their old order",
     () =>
       Effect.gen(function* () {
         const harness = makeQueueHarness({ maxConcurrent: 1 });
@@ -2260,8 +2266,13 @@ describe("Protocol, paths, storage, and lock hardening", () => {
 
           const first = yield* makeRecordedCaller("first");
           const second = yield* makeRecordedCaller("second");
+          const third = yield* makeRecordedCaller("third");
           yield* queue.submit(makeRequest({ cwd: "/workspace/proj-a" }), first.caller);
           yield* queue.submit(makeRequest({ cwd: "/workspace/proj-b" }), second.caller);
+          yield* queue.submit(
+            makeRequest({ cwd: "/workspace/proj-c", reconnects: true }),
+            third.caller,
+          );
           expect(harness.isolation.spawns).toHaveLength(1);
 
           // Executable is replaced while build 1 is running and build 2 is waiting.
@@ -2269,23 +2280,78 @@ describe("Protocol, paths, storage, and lock hardening", () => {
           yield* TestClock.adjust(Duration.seconds(60));
           expect(restartFiber.pollUnsafe()).toBeUndefined();
 
-          // Completing build 1 starts build 2, so the queue is still not idle.
+          expect(third.stderr()).toContain("the build queue is being updated");
+
+          // The stand-in of build 2 is older and can't connect again, so its build still runs here.
           yield* harness.isolation.spawns[0]!.complete(0);
           yield* first.awaitExit;
           expect(harness.isolation.spawns).toHaveLength(2);
           expect(restartFiber.pollUnsafe()).toBeUndefined();
 
-          // Completing build 2 transitions the queue to idle and triggers exit without another clock tick.
+          // Then the queue closes at once, although build 3 waits.
           yield* harness.isolation.spawns[1]!.complete(0);
           yield* second.awaitExit;
           yield* Fiber.join(restartFiber);
+          yield* queue.shutdown;
+          expect(harness.isolation.spawns).toHaveLength(2);
+          expect(third.retries).toEqual([0]);
+          expect(third.bypasses).toEqual([]);
+          expect(harness.historyStore.entries.map((e) => e.id)).toEqual([1, 2]);
 
           const lateCaller = yield* makeRecordedCaller("after-idle");
-          const lateOutcome = yield* queue.submit(makeRequest(), lateCaller.caller);
-          expect(lateOutcome).toEqual({ _tag: "bypassed" });
-          expect(lateCaller.bypasses).toEqual(["the build service is closing"]);
+          yield* queue.submit(makeRequest({ reconnects: true }), lateCaller.caller);
+          expect(lateCaller.retries).toHaveLength(1);
         }).pipe(Effect.scoped, Effect.provide(harness.layer));
       }),
+  );
+
+  it.effect("after a restart the oldest command starts first, whoever comes back first", () =>
+    Effect.gen(function* () {
+      const harness = makeQueueHarness({ maxConcurrent: 1, settleMs: 2_000 });
+      yield* Effect.gen(function* () {
+        const queue = yield* BuildQueue.BuildQueue;
+        yield* TestClock.adjust(Duration.seconds(1));
+        for (const [cwd, askedAt] of [
+          ["/workspace/b", 200],
+          ["/workspace/a", 100],
+          ["/workspace/new", undefined],
+        ] as const) {
+          const caller = yield* makeRecordedCaller(cwd);
+          yield* queue.submit(
+            makeRequest({ cwd, ...(askedAt === undefined ? {} : { askedAt }) }),
+            caller.caller,
+          );
+        }
+        expect(harness.isolation.spawns).toHaveLength(0);
+        yield* TestClock.adjust(Duration.seconds(1));
+        for (const index of [0, 1, 2]) {
+          const build = harness.isolation.spawns[index]!;
+          yield* build.complete(0);
+          yield* TestClock.adjust(Duration.millis(1));
+        }
+        expect(harness.isolation.spawns.map((s) => s.input.cwd)).toEqual([
+          "/workspace/a",
+          "/workspace/b",
+          "/workspace/new",
+        ]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("lets whoever asked for a build stop it, and nobody else", () =>
+    Effect.gen(function* () {
+      const harness = makeQueueHarness();
+      yield* Effect.gen(function* () {
+        const queue = yield* BuildQueue.BuildQueue;
+        const caller = yield* makeRecordedCaller("mine");
+        yield* queue.submit(makeRequest(), caller.caller);
+        const refused = yield* Effect.flip(queue.stopBuild(1, { requester: "thread-2" }));
+        expect(refused._tag).toBe("BuildNotYoursError");
+        expect(harness.isolation.spawns[0]!.getTerminateCount()).toBe(0);
+        yield* queue.stopBuild(1, { requester: "thread-1" });
+        expect(yield* caller.awaitExit).toBe(130);
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 
   it.effect(

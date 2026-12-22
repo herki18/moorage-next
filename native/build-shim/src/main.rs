@@ -3,7 +3,7 @@
 //! Called as `t3-build-service` it is the queue's command line.
 
 mod cli;
-mod input;
+mod launch;
 mod rules;
 
 use std::collections::{BTreeMap, HashSet};
@@ -20,7 +20,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio, exit};
 use std::ptr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const INSIDE_ENV: &str = "MOORAGE_BUILD_INSIDE";
 const SOCKET_ENV: &str = "MOORAGE_BUILD_SOCKET";
@@ -31,16 +31,23 @@ const FRAME_RUN_REQUEST: u8 = b'R';
 /// Nobody reads this command's output any more: `o` or `e`.
 const FRAME_OUTPUT_CLOSED: u8 = b'P';
 const FRAME_SNAPSHOT_REQUEST: u8 = b'S';
+const FRAME_CONTROL_REQUEST: u8 = b'C';
+const FRAME_CONTROL_REPLY: u8 = b'c';
 const FRAME_SNAPSHOT: u8 = b's';
 const FRAME_ACK: u8 = b'a';
 const FRAME_STDOUT: u8 = b'o';
 const FRAME_STDERR: u8 = b'e';
 const FRAME_EXIT: u8 = b'x';
 const FRAME_BYPASS: u8 = b'b';
+/// The service restarts before this command began: connect again.
+const FRAME_RETRY: u8 = b'r';
 const FRAME_ERROR: u8 = b'E';
 
 const MAX_REQUEST_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_RESPONSE_FRAME_BYTES: usize = 4 * 1024 * 1024;
+/// How long a command waits for a service that said it restarts. Starting one took 17 s on a busy computer.
+const RESTART_WAIT: Duration = Duration::from_secs(60);
+const RECONNECT_INTERVAL: Duration = Duration::from_millis(250);
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[repr(C)]
@@ -136,6 +143,10 @@ enum Action {
 enum ServiceOutcome {
     Exited(i32),
     NoService,
+    /// It hung up before it took the command.
+    Lost,
+    /// With when the command was first asked for.
+    Retry(String),
     Bypass(String),
 }
 
@@ -705,12 +716,24 @@ fn encode_run_request_json(request: &ServiceRequest<'_>) -> String {
         out.push_str(",\"name\":");
         push_json_string(&mut out, name);
     }
+    out.push_str(",\"launch\":{\"launcher\":");
+    push_json_string(&mut out, &request.launcher.to_string_lossy());
+    out.push_str(&format!(
+        ",\"umask\":{},\"openFiles\":{}",
+        request.umask, request.open_files
+    ));
     if let Some((socket, kind)) = request.input {
         out.push_str(",\"input\":{\"socket\":");
         push_json_string(&mut out, &socket.to_string_lossy());
-        out.push_str(",\"launcher\":");
-        push_json_string(&mut out, &request.launcher.to_string_lossy());
-        out.push_str(&format!(",\"given\":{}}}", kind == input::InputKind::Given));
+        let given = kind == launch::InputKind::Given;
+        out.push_str(&format!(",\"given\":{given}}}"));
+    }
+    out.push_str("},\"reconnects\":true");
+    if let Some(asked_at) = request
+        .asked_at
+        .filter(|at| at.parse::<f64>().is_ok_and(f64::is_finite))
+    {
+        out.push_str(&format!(",\"askedAt\":{asked_at}"));
     }
     if request.lock_folder {
         out.push_str(",\"lockFolder\":true");
@@ -856,9 +879,7 @@ fn read_response_loop(
                         "build service did not respond in time".to_string(),
                     );
                 }
-                return ServiceOutcome::Bypass(
-                    "build service closed before accepting request".to_string(),
-                );
+                return ServiceOutcome::Lost;
             }
             let _ = writeln!(
                 stderr,
@@ -893,9 +914,7 @@ fn read_response_loop(
                         "build service did not respond in time".to_string(),
                     );
                 }
-                return ServiceOutcome::Bypass(
-                    "build service closed before accepting request".to_string(),
-                );
+                return ServiceOutcome::Lost;
             }
             let _ = writeln!(
                 stderr,
@@ -943,6 +962,10 @@ fn read_response_loop(
                     .unwrap_or(1);
                 return ServiceOutcome::Exited(code);
             }
+            FRAME_RETRY => {
+                let asked_at = String::from_utf8_lossy(&data).trim().to_string();
+                return ServiceOutcome::Retry(asked_at);
+            }
             FRAME_BYPASS => {
                 let reason = String::from_utf8_lossy(&data).trim().to_string();
                 return ServiceOutcome::Bypass(reason);
@@ -974,7 +997,10 @@ fn read_response_loop(
 
 struct ServiceRequest<'a> {
     launcher: &'a Path,
-    input: Option<(&'a Path, input::InputKind)>,
+    umask: u32,
+    open_files: u64,
+    asked_at: Option<&'a str>,
+    input: Option<(&'a Path, launch::InputKind)>,
     tool: &'a str,
     real: &'a Path,
     cwd: &'a Path,
@@ -1025,22 +1051,83 @@ fn through_service_stream(
     )
 }
 
+/// Left by a service that closed properly, which is most likely back in a moment.
+fn is_restarting(address: &str) -> bool {
+    fs::metadata(Path::new(address).with_file_name("restarting"))
+        .and_then(|meta| meta.modified())
+        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < RESTART_WAIT))
+}
+
+/// None at once when there is no service, and after a bounded wait when one only restarts.
+fn connect(address: &str, told_to_retry: Option<Instant>) -> Option<UnixStream> {
+    let started = Instant::now();
+    let mut announced = told_to_retry.is_some();
+    loop {
+        if let Ok(conn) = UnixStream::connect(address) {
+            return Some(conn);
+        }
+        if !told_to_retry.is_some_and(|at| at.elapsed() < RESTART_WAIT) && !is_restarting(address) {
+            return None;
+        }
+        if !announced && started.elapsed() > Duration::from_secs(1) {
+            announced = true;
+            eprintln!("[builds] the build queue restarts; waiting for it.");
+        }
+        std::thread::sleep(RECONNECT_INTERVAL);
+    }
+}
+
 fn through_service(
     address: Option<&str>,
     takes_input: bool,
-    request: ServiceRequest<'_>,
+    request: &ServiceRequest<'_>,
 ) -> ServiceOutcome {
     let Some(address) = address else {
         return ServiceOutcome::NoService;
     };
-    let Ok(mut conn) = UnixStream::connect(address) else {
-        return ServiceOutcome::NoService;
-    };
-    let kind = if takes_input { input::kind() } else { None };
+    let mut asked_at: Option<String> = None;
+    let mut told_to_retry = None;
+    loop {
+        let Some(mut conn) = connect(address, told_to_retry) else {
+            return ServiceOutcome::NoService;
+        };
+        match ask_service(
+            &mut conn,
+            address,
+            takes_input,
+            asked_at.as_deref(),
+            request,
+        ) {
+            ServiceOutcome::Retry(at) => {
+                if told_to_retry.is_none() {
+                    eprintln!("[builds] the build queue restarts; this command keeps its place.");
+                }
+                asked_at.get_or_insert(at);
+                told_to_retry = Some(Instant::now());
+            }
+            ServiceOutcome::Lost if !is_restarting(address) => {
+                return ServiceOutcome::Bypass(
+                    "build service closed before accepting request".to_string(),
+                );
+            }
+            ServiceOutcome::Lost => {}
+            outcome => return outcome,
+        }
+        std::thread::sleep(RECONNECT_INTERVAL);
+    }
+}
+
+fn ask_service(
+    conn: &mut UnixStream,
+    address: &str,
+    takes_input: bool,
+    asked_at: Option<&str>,
+    request: &ServiceRequest<'_>,
+) -> ServiceOutcome {
+    let kind = if takes_input { launch::kind() } else { None };
     // Kept until the command has ended: it collects the input only once it starts.
-    let offer = match kind
-        .map(|_| input::Offer::new(Path::new(address).parent().unwrap_or(Path::new("/"))))
-    {
+    let folder = Path::new(address).parent().unwrap_or(Path::new("/"));
+    let offer = match kind.map(|_| launch::Offer::new(folder)) {
         None => None,
         Some(Ok(offer)) => Some(offer),
         Some(Err(error)) => {
@@ -1051,18 +1138,38 @@ fn through_service(
         .as_ref()
         .zip(kind)
         .map(|(offer, kind)| (offer.socket.as_path(), kind));
-    let request = ServiceRequest { input, ..request };
+    let request = ServiceRequest {
+        input,
+        asked_at,
+        ..*request
+    };
     // Not io::stdout(): its line buffer would keep a part back when a write fails halfway.
     // SAFETY: both stay open as long as this process.
     let (stdout, stderr) = unsafe { (fs::File::from_raw_fd(1), fs::File::from_raw_fd(2)) };
     let (mut stdout, mut stderr) = (ManuallyDrop::new(stdout), ManuallyDrop::new(stderr));
     through_service_stream(
-        &mut conn,
+        conn,
         &request,
         FIRST_FRAME_TIMEOUT,
         &mut *stdout,
         &mut *stderr,
     )
+}
+
+/// Sends one question and returns the answer's kind and text.
+fn ask(kind: u8, payload: &[u8]) -> Option<(u8, String)> {
+    let mut conn = connect(&default_socket_address()?, None)?;
+    conn.set_read_timeout(Some(FIRST_FRAME_TIMEOUT)).ok()?;
+    write_frame(&mut conn, kind, payload).ok()?;
+    let mut head = [0u8; 5];
+    conn.read_exact(&mut head).ok()?;
+    let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
+    // The part that matters stands first; a list of builds can be long.
+    let mut start = Vec::new();
+    conn.take(u64::from(len.min(4096)))
+        .read_to_end(&mut start)
+        .ok()?;
+    Some((head[0], String::from_utf8_lossy(&start).into_owned()))
 }
 
 /// None when a name or value can't be sent as it is.
@@ -1074,20 +1181,28 @@ fn collect_env() -> Option<BTreeMap<String, String>> {
 
 /// `running`, `paused`, `draining` or `off`, or None when no service answers.
 fn queue_mode() -> Option<String> {
-    let mut conn = UnixStream::connect(default_socket_address()?).ok()?;
-    conn.set_read_timeout(Some(FIRST_FRAME_TIMEOUT)).ok()?;
-    write_frame(&mut conn, FRAME_SNAPSHOT_REQUEST, b"").ok()?;
-    let mut head = [0u8; 5];
-    conn.read_exact(&mut head).ok()?;
-    let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
-    // The mode stands before the builds; their commands can't be mistaken for it.
-    let mut start = Vec::new();
-    conn.take(u64::from(len.min(4096)))
-        .read_to_end(&mut start)
-        .ok()?;
-    let start = String::from_utf8_lossy(&start);
+    let (kind, start) = ask(FRAME_SNAPSHOT_REQUEST, b"")?;
+    // It stands before the builds, so no command can be mistaken for it.
     let (_, after) = start.split_once("\"mode\":\"")?;
-    (head[0] == FRAME_SNAPSHOT).then(|| after.split('"').next().unwrap_or_default().to_string())
+    (kind == FRAME_SNAPSHOT).then(|| after.split('"').next().unwrap_or_default().to_string())
+}
+
+/// Stops a build this agent, or this person's terminals, asked for.
+fn stop_own_build(id: u32) -> Result<(), String> {
+    let requester = env::var("T3CODE_THREAD_ID").unwrap_or_default();
+    let requester = if requester.trim().is_empty() {
+        "you"
+    } else {
+        requester.trim()
+    };
+    let mut request = format!("{{\"action\":\"stop\",\"buildId\":{id},\"requester\":");
+    push_json_string(&mut request, requester);
+    request.push('}');
+    match ask(FRAME_CONTROL_REQUEST, request.as_bytes()) {
+        Some((FRAME_CONTROL_REPLY, _)) => Ok(()),
+        Some((_, why)) => Err(why),
+        None => Err("No build service answers.".to_string()),
+    }
 }
 
 struct QueueRequest<'a> {
@@ -1151,8 +1266,11 @@ fn send_to_queue(
     let outcome = through_service(
         default_socket_address().as_deref(),
         takes_input,
-        ServiceRequest {
+        &ServiceRequest {
             launcher: &caller.own,
+            umask: launch::current_umask(),
+            open_files: launch::open_files(),
+            asked_at: None,
             input: None,
             tool: request.tool,
             real: request.real,
@@ -1169,6 +1287,8 @@ fn send_to_queue(
     );
     match outcome {
         ServiceOutcome::Exited(code) => return Some(code),
+        // Both were dealt with while connecting.
+        ServiceOutcome::Lost | ServiceOutcome::Retry(_) => {}
         ServiceOutcome::NoService => {
             eprintln!("[builds] no build service is running; {directly}.");
         }
@@ -1182,8 +1302,8 @@ fn send_to_queue(
 
 fn main() {
     let raw: Vec<OsString> = env::args_os().skip(1).collect();
-    if raw.first().is_some_and(|verb| verb == input::LAUNCH_VERB) {
-        input::launch(&raw[1..]);
+    if raw.first().is_some_and(|verb| verb == launch::LAUNCH_VERB) {
+        launch::launch(&raw[1..]);
     }
     let caller = Caller::new();
     let called = env::args_os().next().map(PathBuf::from).unwrap_or_default();
@@ -1643,6 +1763,9 @@ mod tests {
         let args = s(&["build"]);
         let request = ServiceRequest {
             launcher: Path::new("/b/t3-build-shim"),
+            umask: 0o22,
+            open_files: 1024,
+            asked_at: None,
             input: None,
             tool: "cargo",
             real: Path::new("/usr/bin/cargo"),
@@ -1813,7 +1936,10 @@ mod tests {
         env_map.insert("K".to_string(), "a\"b\\c\nd".to_string());
         let json = encode_run_request_json(&ServiceRequest {
             launcher: Path::new("/b/t3-build-shim"),
-            input: None,
+            umask: 0o22,
+            open_files: 1024,
+            asked_at: Some("17.5"),
+            input: Some((Path::new("/run/in"), launch::InputKind::Given)),
             tool: "cargo",
             real: Path::new("/usr/bin/cargo"),
             cwd: Path::new("/tmp/p"),
@@ -1828,7 +1954,7 @@ mod tests {
         });
         assert_eq!(
             json,
-            "{\"tool\":\"cargo\",\"real\":\"/usr/bin/cargo\",\"cwd\":\"/tmp/p\",\"args\":[\"build\",\"--message-format=short\"],\"env\":{\"K\":\"a\\\"b\\\\c\\nd\"},\"memoryLimitBytes\":1073741824,\"minimumEstimateBytes\":2147483648,\"firstEstimateBytes\":1073741824,\"name\":\"type \\\"check\\\"\",\"lockFolder\":true}"
+            "{\"tool\":\"cargo\",\"real\":\"/usr/bin/cargo\",\"cwd\":\"/tmp/p\",\"args\":[\"build\",\"--message-format=short\"],\"env\":{\"K\":\"a\\\"b\\\\c\\nd\"},\"memoryLimitBytes\":1073741824,\"minimumEstimateBytes\":2147483648,\"firstEstimateBytes\":1073741824,\"name\":\"type \\\"check\\\"\",\"launch\":{\"launcher\":\"/b/t3-build-shim\",\"umask\":18,\"openFiles\":1024,\"input\":{\"socket\":\"/run/in\",\"given\":true}},\"reconnects\":true,\"askedAt\":17.5,\"lockFolder\":true}"
         );
     }
 }

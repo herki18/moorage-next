@@ -25,7 +25,7 @@ Monitor and manage builds queued by the Linux build service across your connecte
   t3-build-service remove ng
   ```
 
-  `--light serve,lint` does the opposite: everything except those words waits. Without either, every use waits. Here `--memory` is only a first guess; the queue learns the real figure.
+  A shell that used the program before needs `hash -r` after you add or remove it. `--light serve,lint` does the opposite: everything except those words waits. Without either, every use waits. Here `--memory` is only a first guess; the queue learns the real figure.
 
 Only programs typed by name are caught. A program started by its full path, by `npx`, or by a package script from `node_modules/.bin` isn't, which is how most web tools start: use `run` for those. Programs that everything depends on, such as shells, Git, Node and Python, can't be added.
 
@@ -33,7 +33,7 @@ An added program looks installed to everyone who shares the queue. Where it isn'
 
 The list is a small text file, `~/.local/state/moorage-builds/programs.conf`. A damaged line is ignored with a message, and that program runs directly.
 
-Agents get the same instructions from `t3-build-service guide`. To see the queue in a terminal, run `t3-build-service queue status`.
+Agents get the same instructions from `t3-build-service guide`. To see the queue in a terminal, run `t3-build-service status`; `t3-build-service stop <number>` ends a build you asked for.
 
 ## Inspecting builds and logs
 
@@ -90,7 +90,7 @@ Installing or repairing Moorage Next on Linux with `scripts/moorage-next/install
 
 - **Independent background service**: Runs as its own systemd user unit (`moorage-next-builds.service`), enabled to start at boot without Moorage Next being opened. User lingering is required so it starts before you log in (which also starts your other enabled user services at boot); the installer enables it or prints the `sudo loginctl enable-linger` command if your account needs administrator approval.
 - **Automatic `cargo` and `dotnet` stand-ins**: Places stand-in `cargo` and `dotnet` commands (and the `t3-build-service` CLI) ahead of real toolchains on `PATH` for new login and interactive shells, and Moorage Next automatically prepends them to its own `PATH` at startup for agent processes.
-- **Survives Moorage Next restarts and updates**: Restarting or updating Moorage Next never interrupts active builds; after an update refreshes the build service binaries, the running service restarts itself cleanly once idle to pick up the new version. Re-running `install.sh` repairs the unit, stand-ins, and shell `PATH` entries without duplicating them.
+- **Survives Moorage Next restarts and updates**: Restarting or updating Moorage Next never interrupts active builds; after an update refreshes the build service binaries, the running service starts nothing new, lets running builds finish, and restarts. Waiting commands keep their place. Re-running `install.sh` repairs the unit, stand-ins, and shell `PATH` entries without duplicating them.
 
 ## Turning off or removing the build service
 

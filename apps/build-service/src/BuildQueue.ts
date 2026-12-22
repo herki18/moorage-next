@@ -91,16 +91,19 @@ const WELL_SAMPLED_COUNT = 10;
 const MAX_REPLAY_BUFFER_BYTES = 2 * 1024 * 1024;
 const FIRST_MEMORY_SAMPLE_DELAY_MS = 200;
 const ALONE_WAITING_REASON = "waiting for caller to rejoin";
-// `input.rs` of the stand-in, which becomes the command with the caller's stdin.
-const INPUT_LAUNCH_VERB = "__with-input";
+// `launch.rs` of the stand-in, which becomes the command as the caller would have started it.
+const LAUNCH_VERB = "__launch";
 const SERVICE_CLOSING_BYPASS_REASON = "the build service is closing";
 const SERVICE_CLOSED_RUNNING_NOTICE = "the build service closed; run the command again.";
+const STOPPED_BY_REQUESTER_REASON = "stopped: whoever asked for it stopped it.";
 const STOPPED_FROM_BUILDS_PAGE_REASON = "stopped from the Builds page.";
 
 export interface BuildQueueConfig {
   readonly maxConcurrent?: number | undefined;
   readonly rejoinTimeoutMs?: number | undefined;
   readonly hangTimeoutMs?: number | undefined;
+  /** After a restart, how long callers get to come back before the oldest of them starts. */
+  readonly settleMs?: number | undefined;
   readonly unfollowedTimeoutMs?: number | undefined;
   readonly maxInMemoryHistory?: number | undefined;
   readonly keepFreeBytes?: number | undefined;
@@ -115,6 +118,8 @@ export interface BuildCaller {
   readonly sendOutput: (stream: "o" | "e", data: Uint8Array) => void;
   readonly sendExit: (exitCode: number) => void;
   readonly sendBypass: (reason: string) => void;
+  /** Only for callers whose request says that they reconnect. */
+  readonly sendRetry: (askedAt: number) => void;
   readonly isClosed: () => boolean;
   /** Output it hasn't taken yet, or 0 while that is little enough to go on. */
   readonly behindBytes: () => number;
@@ -132,6 +137,8 @@ interface ReplayChunk {
   readonly stream: "o" | "e";
   readonly data: Uint8Array;
 }
+
+type CallerInput = NonNullable<NonNullable<BuildRunRequest["launch"]>["input"]>;
 
 interface ActiveBuild {
   readonly id: number;
@@ -188,7 +195,8 @@ interface ActiveBuild {
   hangFiber: Fiber.Fiber<void, never> | undefined;
   memoryFiber: Fiber.Fiber<void, never> | undefined;
   readonly callers: Set<BuildCaller>;
-  readonly callerInputs: Map<BuildCaller, NonNullable<BuildRunRequest["input"]>>;
+  readonly launch: BuildRunRequest["launch"];
+  readonly callerInputs: Map<BuildCaller, CallerInput>;
   readonly heldNotifiedCallers: Set<BuildCaller>;
 }
 
@@ -198,6 +206,15 @@ export class BuildQueueClosingError extends Schema.TaggedError<BuildQueueClosing
 ) {
   override get message(): string {
     return "Build service is closing.";
+  }
+}
+
+export class BuildNotYoursError extends Schema.TaggedError<BuildNotYoursError>()(
+  "BuildNotYoursError",
+  { buildId: Schema.Int },
+) {
+  override get message(): string {
+    return `Build ${this.buildId} has ended, or someone else asked for it.`;
   }
 }
 
@@ -226,9 +243,14 @@ export class BuildQueue extends Context.Service<
       readonly mode: QueueMode;
       readonly reason?: string | undefined;
     }) => Effect.Effect<BuildServiceSnapshot, BuildQueueClosingError>;
-    readonly stopBuild: (
-      buildId: number,
-    ) => Effect.Effect<BuildServiceSnapshot, BuildQueueClosingError>;
+    /** With `by`, only a build that requester asked for. */
+    readonly stopBuild: {
+      (buildId: number): Effect.Effect<BuildServiceSnapshot, BuildQueueClosingError>;
+      (
+        buildId: number,
+        by: { readonly requester: string },
+      ): Effect.Effect<BuildServiceSnapshot, BuildQueueClosingError | BuildNotYoursError>;
+    };
     readonly readLog: (input: {
       readonly buildId: number;
       readonly offset: number;
@@ -236,7 +258,11 @@ export class BuildQueue extends Context.Service<
     }) => Effect.Effect<BuildLogReadReply, BuildLogNotFoundError | BuildLogStore.BuildLogReadError>;
     readonly subscribeChanges: (listener: () => void) => () => void;
     readonly subscribeIdle: (listener: () => void) => () => void;
-    readonly tryCloseIfIdle: (shouldClose: Effect.Effect<boolean>) => Effect.Effect<boolean>;
+    /**
+     * Once `shouldClose` holds, starts nothing new and closes when what runs has ended. Returns whether
+     * it closed. Waiting callers are told to connect again, by `shutdown`.
+     */
+    readonly tryCloseForRestart: (shouldClose: Effect.Effect<boolean>) => Effect.Effect<boolean>;
     readonly shutdown: Effect.Effect<void>;
     readonly snapshot: Effect.Effect<BuildServiceSnapshot>;
   }
@@ -476,6 +502,9 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
       let nextId = loaded.nextId;
       let closing = false;
+      let restarting = false;
+      let settled = (config.settleMs ?? 0) <= 0;
+      const reconnecting = new WeakSet<BuildCaller>();
       const completedRecords: Array<BuildRecord> = [];
       for (const entry of loaded.entries) {
         const logBytes =
@@ -499,6 +528,10 @@ export const layer = (config: BuildQueueConfig = {}) =>
         !activeBuilds.some(
           (b) => b.endedAt === undefined && (b.state === "building" || b.state === "waiting"),
         );
+      const isRunningLocked = () => activeBuilds.some((b) => b.state === "building");
+      // An older stand-in would give up its place, so its build still starts here.
+      const canMoveToNextService = (build: ActiveBuild) =>
+        [...build.callers].every((caller) => caller.isClosed() || reconnecting.has(caller));
       const gate = yield* Semaphore.make(1);
       const limitGate = yield* Semaphore.make(1);
       let totalLimitBytes: number | undefined;
@@ -924,7 +957,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         build.callers.clear();
         build.heldNotifiedCallers.clear();
         notifyChanged();
-        if (!closing && isIdleLocked()) {
+        if (!closing && (isIdleLocked() || (restarting && !isRunningLocked()))) {
           notifyIdle();
         }
       });
@@ -985,12 +1018,19 @@ export const layer = (config: BuildQueueConfig = {}) =>
         const spawned = yield* isolation
           .spawn({
             buildId: build.id,
-            real: input?.launcher ?? build.real,
+            real: build.launch?.launcher ?? build.real,
             cwd: build.cwd,
             args:
-              input === undefined
+              build.launch === undefined
                 ? build.args
-                : [INPUT_LAUNCH_VERB, input.socket, build.real, ...build.args],
+                : [
+                    LAUNCH_VERB,
+                    String(build.launch.umask),
+                    String(build.launch.openFiles),
+                    input?.socket ?? "-",
+                    build.real,
+                    ...build.args,
+                  ],
             env: spawnEnv,
             memoryLimitBytes: build.memoryLimitBytes,
             awaitReaders: () => awaitReaders(build),
@@ -1100,6 +1140,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
           yield* syncMemoryTimerLocked(false, callerToken);
           return;
         }
+        if (!settled) return;
         const waiting = activeBuilds.filter((b) => b.state === "waiting");
         const heldWaiting: Array<ActiveBuild> = [];
         const eligibleWaiting: Array<ActiveBuild> = [];
@@ -1156,6 +1197,16 @@ export const layer = (config: BuildQueueConfig = {}) =>
           if (![...build.callers].some((c) => !c.isClosed())) {
             build.why = ALONE_WAITING_REASON;
             build.whyKind = "alone";
+            continue;
+          }
+
+          if (restarting && canMoveToNextService(build)) {
+            if (build.whyKind !== "restart") {
+              build.why =
+                "the build queue is being updated, and goes on once what runs now has ended";
+              build.whyKind = "restart";
+              emitNotice(build, `waiting: ${build.why}.`);
+            }
             continue;
           }
 
@@ -1261,10 +1312,17 @@ export const layer = (config: BuildQueueConfig = {}) =>
         yield* stopBuildLocked(build, `stopped: out of memory.${why}`, { exitCode });
       });
 
+      // Helper shared under BuildQueue.submit's span.
+      const sendAway = Effect.fnUntraced(function* (caller: BuildCaller) {
+        if (reconnecting.has(caller)) caller.sendRetry(yield* Clock.currentTimeMillis);
+        else caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
+      });
+
       const submit: BuildQueue["Service"]["submit"] = Effect.fn("BuildQueue.submit")(
         function* (request, caller) {
+          if (request.reconnects === true) reconnecting.add(caller);
           if (closing) {
-            caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
+            yield* sendAway(caller);
             return { _tag: "bypassed" } satisfies SubmitOutcome;
           }
           if (
@@ -1299,7 +1357,8 @@ export const layer = (config: BuildQueueConfig = {}) =>
             canonicalCwd,
           });
           const requester = extractRequester(request.env);
-          const hasGivenInput = request.input?.given === true;
+          const callerInput = request.launch?.input;
+          const hasGivenInput = request.launch?.input?.given === true;
           const { totalBytes } = yield* systemMemory.read;
           const mostBytes =
             totalBytes === undefined
@@ -1350,7 +1409,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
           return yield* gate.withPermit(
             Effect.gen(function* () {
               if (closing) {
-                caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
+                yield* sendAway(caller);
                 return { _tag: "bypassed" } satisfies SubmitOutcome;
               }
               // The newest with these settings first: it is the one this command would return to.
@@ -1367,7 +1426,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
               if (existing !== undefined) {
                 yield* cancelAloneTimer(existing);
-                if (request.input !== undefined) existing.callerInputs.set(caller, request.input);
+                if (callerInput !== undefined) existing.callerInputs.set(caller, callerInput);
                 caller.sendAck(existing.id);
                 if (existing.state === "waiting") {
                   existing.callers.add(caller);
@@ -1414,7 +1473,8 @@ export const layer = (config: BuildQueueConfig = {}) =>
               const id = nextId;
               nextId += 1;
               const log = yield* logStore.open(id);
-              const askedAt = yield* Clock.currentTimeMillis;
+              const now = yield* Clock.currentTimeMillis;
+              const askedAt = Math.min(now, request.askedAt ?? now);
 
               const build: ActiveBuild = {
                 id,
@@ -1469,13 +1529,17 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 hangFiber: undefined,
                 memoryFiber: undefined,
                 callers: new Set([caller]),
+                launch: request.launch,
                 callerInputs: new Map(
-                  request.input === undefined ? [] : [[caller, request.input] as const],
+                  callerInput === undefined ? [] : [[caller, callerInput] as const],
                 ),
                 heldNotifiedCallers: new Set(),
               };
 
-              activeBuilds.push(build);
+              const next = activeBuilds.findIndex(
+                (b) => b.state === "waiting" && b.askedAt > askedAt,
+              );
+              activeBuilds.splice(next < 0 ? activeBuilds.length : next, 0, build);
               caller.sendAck(id);
               const asked = Math.max(minimumEstimateBytes, request.firstEstimateBytes ?? 0);
               if (asked > mostBytes) {
@@ -1652,24 +1716,30 @@ export const layer = (config: BuildQueueConfig = {}) =>
         },
       );
 
-      const stopBuild: BuildQueue["Service"]["stopBuild"] = Effect.fn("BuildQueue.stopBuild")(
-        function* (buildId) {
-          return yield* gate.withPermit(
-            Effect.gen(function* () {
-              if (closing) {
-                return yield* new BuildQueueClosingError({});
-              }
-              const target = activeBuilds.find((b) => b.id === buildId && b.endedAt === undefined);
-              if (target !== undefined) {
-                yield* stopBuildLocked(target, STOPPED_FROM_BUILDS_PAGE_REASON, {
-                  exitCode: 130,
-                });
-              }
-              return yield* buildSnapshotLocked();
-            }).pipe(Effect.uninterruptible),
-          );
-        },
-      );
+      const stopBuild = Effect.fn("BuildQueue.stopBuild")(function* (
+        buildId: number,
+        by?: { readonly requester: string },
+      ) {
+        return yield* gate.withPermit(
+          Effect.gen(function* () {
+            if (closing) {
+              return yield* new BuildQueueClosingError({});
+            }
+            const target = activeBuilds.find((b) => b.id === buildId && b.endedAt === undefined);
+            if (by !== undefined && target?.requester !== by.requester) {
+              return yield* new BuildNotYoursError({ buildId });
+            }
+            if (target !== undefined) {
+              yield* stopBuildLocked(
+                target,
+                by === undefined ? STOPPED_FROM_BUILDS_PAGE_REASON : STOPPED_BY_REQUESTER_REASON,
+                { exitCode: 130 },
+              );
+            }
+            return yield* buildSnapshotLocked();
+          }).pipe(Effect.uninterruptible),
+        );
+      }) as BuildQueue["Service"]["stopBuild"];
 
       const readLog: BuildQueue["Service"]["readLog"] = Effect.fn("BuildQueue.readLog")(
         function* (input) {
@@ -1720,13 +1790,21 @@ export const layer = (config: BuildQueueConfig = {}) =>
         };
       };
 
-      const tryCloseIfIdle: BuildQueue["Service"]["tryCloseIfIdle"] = Effect.fn(
-        "BuildQueue.tryCloseIfIdle",
+      const tryCloseForRestart: BuildQueue["Service"]["tryCloseForRestart"] = Effect.fn(
+        "BuildQueue.tryCloseForRestart",
       )(function* (shouldClose) {
         return yield* gate.withPermit(
           Effect.gen(function* () {
-            if (closing || !isIdleLocked()) return false;
-            if (!(yield* shouldClose)) return false;
+            if (closing || !(yield* shouldClose)) return false;
+            if (!restarting) {
+              restarting = true;
+              yield* admitLocked();
+            }
+            const mustEndHere = activeBuilds.some(
+              (b) =>
+                b.endedAt === undefined && (b.state === "building" || !canMoveToNextService(b)),
+            );
+            if (mustEndHere) return false;
             closing = true;
             yield* syncMemoryTimerLocked(false);
             return true;
@@ -1752,6 +1830,15 @@ export const layer = (config: BuildQueueConfig = {}) =>
 
             for (const build of snapshotBuilds) {
               if (build.state !== "waiting" || build.endedAt !== undefined) continue;
+              if (canMoveToNextService(build)) {
+                // Not a result, so it leaves no trace here: the next service gets it as new.
+                yield* cancelAloneTimer(build);
+                yield* build.log.close;
+                removeActiveBuild(build);
+                for (const caller of build.callers) caller.sendRetry(build.askedAt);
+                build.callers.clear();
+                continue;
+              }
               for (const caller of build.callers) {
                 caller.sendBypass(SERVICE_CLOSING_BYPASS_REASON);
               }
@@ -1766,6 +1853,20 @@ export const layer = (config: BuildQueueConfig = {}) =>
         .withPermit(buildSnapshotLocked())
         .pipe(Effect.withSpan("BuildQueue.snapshot"));
 
+      if (!settled) {
+        yield* Effect.sleep(Duration.millis(config.settleMs ?? 0)).pipe(
+          Effect.andThen(
+            gate.withPermit(
+              Effect.suspend(() => {
+                settled = true;
+                return admitLocked();
+              }).pipe(Effect.uninterruptible),
+            ),
+          ),
+          Effect.forkIn(scope),
+        );
+      }
+
       return BuildQueue.of({
         submit,
         detachCaller,
@@ -1775,7 +1876,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
         readLog,
         subscribeChanges,
         subscribeIdle,
-        tryCloseIfIdle,
+        tryCloseForRestart,
         shutdown,
         snapshot,
       });

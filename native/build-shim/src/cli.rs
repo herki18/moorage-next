@@ -12,7 +12,7 @@ use std::process::{Command, exit};
 use crate::rules::{self, HeavyArgs, Lookup, Rule};
 use crate::{
     Action, Caller, QueueRequest, classify_command, find_real_tools_in_dirs, is_executable_file,
-    path_dirs, queue_mode, queue_or_run,
+    path_dirs, queue_mode, queue_or_run, stop_own_build,
 };
 
 const GUIDE: &str = include_str!("guide.txt");
@@ -23,8 +23,10 @@ t3-build-service add <program> [--heavy a,b | --light a,b] [--memory <GB>] [--lo
 t3-build-service remove <program>
 t3-build-service list
 t3-build-service explain -- <command...>
+t3-build-service status
+t3-build-service stop <number>
 t3-build-service guide
-t3-build-service queue status";
+t3-build-service queue on | off | pause | drain | resume";
 
 fn fail(message: &str) -> ! {
     eprintln!("[builds] {message}");
@@ -351,9 +353,14 @@ fn explain(caller: &Caller, args: &[String]) {
     } else {
         match rules::lookup(&rules_path_or_fail(caller), program) {
             Lookup::Missing => {
-                direct(
-                    "it is not in the list. To queue it once: t3-build-service run -- <command>. To always queue it: t3-build-service add",
-                );
+                let real = caller.real_tool(program);
+                let always = match rules::refusal(program, real.as_deref()) {
+                    None => ". To always queue it: t3-build-service add",
+                    Some(_) => "",
+                };
+                direct(&format!(
+                    "it is not in the list. To queue it once: t3-build-service run -- <command>{always}"
+                ));
                 return;
             }
             Lookup::Broken(why) => {
@@ -483,10 +490,10 @@ pub fn main(caller: &Caller, args: &[String], raw: &[OsString]) -> ! {
     let verb = args.first().map_or("", String::as_str);
     let ours = matches!(
         verb,
-        "run" | "add" | "remove" | "list" | "explain" | "guide" | "link"
+        "run" | "add" | "remove" | "list" | "explain" | "guide" | "link" | "status" | "stop"
     );
     if (ours && asks_help && rest.first().is_some_and(|a| a.starts_with('-')))
-        || matches!(verb, "help" | "--help" | "-h")
+        || matches!(verb, "" | "help" | "--help" | "-h")
     {
         println!("{USAGE}");
         exit(0)
@@ -504,14 +511,31 @@ pub fn main(caller: &Caller, args: &[String], raw: &[OsString]) -> ! {
             Some(mode) => println!("{mode}"),
             None => exit(1),
         },
-        _ => {
-            let service = caller.own.with_file_name("t3");
-            let error = Command::new(&service).arg("build-service").args(raw).exec();
-            eprintln!("[builds] could not start {}: {error}", service.display());
-            exit(127)
-        }
+        "stop" => match rest {
+            [id] if id.trim_start_matches('#').parse::<u32>().is_ok() => {
+                let id = id.trim_start_matches('#').parse().unwrap_or_default();
+                if let Err(why) = stop_own_build(id) {
+                    fail(&format!("not stopped: {why}"));
+                }
+                println!("Stopped {id}.");
+            }
+            _ => fail("stop needs a build's number. See yours with: t3-build-service status"),
+        },
+        "status" => through_service_program(caller, &["queue".into(), "status".into()]),
+        "queue" | "--version" => through_service_program(caller, raw),
+        _ => fail(&format!("unknown command {verb}.\n{USAGE}")),
     }
     exit(0)
+}
+
+fn through_service_program(caller: &Caller, args: &[OsString]) -> ! {
+    let service = caller.own.with_file_name("t3");
+    let error = Command::new(&service)
+        .arg("build-service")
+        .args(args)
+        .exec();
+    eprintln!("[builds] could not start {}: {error}", service.display());
+    exit(127)
 }
 
 /// What the stand-in of an added program does with a command.

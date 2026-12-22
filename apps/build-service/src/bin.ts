@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 
+import { extractRequester } from "./BuildEnv.ts";
 import * as BuildEstimateStore from "./BuildEstimateStore.ts";
 import * as BuildHistoryStore from "./BuildHistoryStore.ts";
 import * as BuildIsolation from "./BuildIsolation.ts";
@@ -132,6 +133,7 @@ const runBuildService = Effect.fn("buildService.run")(function* (options: BuildS
     defaultEstimateBytes: Math.round(estimateGb * BuildEstimateStore.BYTES_PER_GIB),
     rejoinTimeoutMs: rejoinSeconds * 1000,
     hangTimeoutMs: hangSeconds * 1000,
+    settleMs: 2_000,
   }).pipe(
     Layer.provideMerge(isolationLayer),
     Layer.provide(BuildLogStore.layerFile({ logsDir: paths.logsDir, maxLogBytes })),
@@ -149,7 +151,7 @@ const runBuildService = Effect.fn("buildService.run")(function* (options: BuildS
       const running = yield* startSocketServer(paths);
       yield* Console.log(`Build service ready: ${running.socketPath}`);
       yield* awaitExecutableUpdateRestart({ queue, isExecutableReplaced });
-      yield* Console.log("Build service executable updated while idle; exiting to restart.");
+      yield* Console.log("Build service executable updated; exiting to restart.");
     }),
   ).pipe(Effect.provide(serviceLayer));
 });
@@ -161,7 +163,7 @@ interface QueueLocationOptions {
 
 const MAX_STATUS_COMMAND_CHARS = 120;
 
-const formatQueueStatus = (snapshot: BuildServiceSnapshot): string => {
+const formatQueueStatus = (snapshot: BuildServiceSnapshot, requester: string): string => {
   const running = snapshot.builds.filter((build) => build.state === "building");
   const waiting = snapshot.builds.filter((build) => build.state === "waiting");
   const lines = [
@@ -176,7 +178,8 @@ const formatQueueStatus = (snapshot: BuildServiceSnapshot): string => {
     ...[...running, ...waiting].map((build) => {
       const command = build.command.replace(/\s+/g, " ").slice(0, MAX_STATUS_COMMAND_CHARS);
       const state = build.state === "waiting" ? `waits: ${build.why}` : "runs";
-      return `#${build.id} ${command} (${build.cwd}) ${state}`;
+      const yours = build.requester === requester ? "yours, " : "";
+      return `#${build.id} ${command} (${build.cwd}) ${yours}${state}`;
     }),
   ];
   return lines.join("\n");
@@ -202,7 +205,9 @@ const runQueueStatus = Effect.fn("buildService.queueStatus")(function* (
     socketPath: Option.getOrUndefined(options.socket),
   });
   yield* readBuildServiceSnapshot(paths.socketPath).pipe(
-    Effect.flatMap((snapshot) => Console.log(formatQueueStatus(snapshot))),
+    Effect.flatMap((snapshot) =>
+      Console.log(formatQueueStatus(snapshot, extractRequester(process.env))),
+    ),
     Effect.catch((error) =>
       Console.error(error.message).pipe(
         Effect.andThen(
@@ -235,7 +240,7 @@ const runQueueControl = Effect.fn("buildService.queueControl")(function* (
       }),
     ),
     Effect.flatMap((snapshot) =>
-      Console.log(formatQueueStatus(snapshot)).pipe(
+      Console.log(formatQueueStatus(snapshot, extractRequester(process.env))).pipe(
         Effect.andThen(
           Effect.sync(() => {
             if (!snapshot.modeSaved) process.exitCode = 1;

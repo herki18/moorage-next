@@ -112,6 +112,15 @@ fork's file.
   since clients released before 22 December 2026 reject a list with an unknown one.
   Figures learned while file cache still counted are kept: they are only too high, and the next
   full build corrects them.
+  After an update the service starts nothing new, exits once running builds end, and waiting stand-ins
+  connect again; a `restarting` file beside the socket tells new ones to wait up to a minute for it.
+  More than five starts in five minutes trip the unit's start limit and leave it down until
+  `systemctl --user reset-failed moorage-next-builds.service` and a `start`. `systemd-run` needs
+  `--expand-environment=no`, or it empties `${name}` in queued commands.
+  To go back to an older queue, swap its `t3` and `t3-build-shim` into `<data>/runtime/builds` by
+  rename, never by copying over them. Going back to before 22 December 2026 also needs the two things
+  that version had in `bin`: its `t3-build-service` script, and `dotnet` as a link to
+  `../t3-build-shim`.
 - Memory limits for agents on Linux (`apps/server/src/moorage/agentMemory/`, called from
   `process/agentScope.ts`; `server.ts` has one line for the notices). T3 Code throttles all agents
   with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with

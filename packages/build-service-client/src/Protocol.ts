@@ -18,6 +18,7 @@ export const FRAME_KIND = {
   STDERR: 0x65, // 'e'
   EXIT: 0x78, // 'x'
   BYPASS: 0x62, // 'b'
+  RETRY: 0x72, // 'r', the service restarts before this command began: connect again
   SNAPSHOT: 0x73, // 's'
   CONTROL_REPLY: 0x63, // 'c'
   LOG_READ_REPLY: 0x6c, // 'l'
@@ -61,6 +62,8 @@ const QueueSetModeControlRequestSchema = Schema.Struct({
 const QueueStopBuildControlRequestSchema = Schema.Struct({
   action: Schema.Literal("stop"),
   key: Schema.optionalKey(Schema.String),
+  /** Instead of the key: whoever asked for a build may stop it. */
+  requester: Schema.optionalKey(Schema.String),
   buildId: Schema.Int,
 });
 
@@ -100,15 +103,26 @@ const BuildRunRequestSchema = Schema.Struct({
   minimumEstimateBytes: Schema.optionalKey(Schema.Int),
   /** Reserved until a run was measured. */
   firstEstimateBytes: Schema.optionalKey(Schema.Int),
-  /** The caller's own stdin, which the command collects from `socket` through `launcher`. */
-  input: Schema.optionalKey(
+  /** How `launcher`, the stand-in itself, starts the command as if the caller had. */
+  launch: Schema.optionalKey(
     Schema.Struct({
-      socket: Schema.NonEmptyString,
       launcher: Schema.NonEmptyString,
-      /** From a pipe or a file, so meant for this command alone. */
-      given: Schema.Boolean,
+      umask: Schema.Int,
+      openFiles: Schema.Int,
+      /** The caller's own stdin, handed over through `socket`. */
+      input: Schema.optionalKey(
+        Schema.Struct({
+          socket: Schema.NonEmptyString,
+          /** From a pipe or a file, so meant for this command alone. */
+          given: Schema.Boolean,
+        }),
+      ),
     }),
   ),
+  /** Whether the caller understands RETRY. */
+  reconnects: Schema.optionalKey(Schema.Boolean),
+  /** From an earlier RETRY: when the command was first asked for, which is its place in the queue. */
+  askedAt: Schema.optionalKey(Schema.Number),
   /** What people see in front of the command. */
   name: Schema.optionalKey(Schema.String),
   /** Whether a program other than cargo and dotnet, which always do, takes turns in its checkout. */
