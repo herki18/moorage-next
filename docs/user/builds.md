@@ -5,6 +5,34 @@ Monitor and manage builds queued by the Linux build service across your connecte
 - **Open Builds**: Click **Builds** beside **Usage** in the sidebar footer (web/desktop), open **Builds** beside **Usage** in navigation (in the tab bar or at the top of Settings on phones), or type **Builds** in the command palette.
 - **Navigation indicator**: The **Builds** entry stays hidden when no connected computer has the build service installed, and shows a dot while builds are waiting or the queue is held. You can also hide it in **Settings → Appearance → Sidebar** (web/desktop) or **Settings → Navigation tabs** (mobile).
 
+## What goes through the queue
+
+- **`cargo` and `dotnet`**: Type them as usual. Heavy commands take turns; small ones, such as `cargo fmt`, run directly.
+- **Any other command**: Put `t3-build-service run --` in front of it:
+
+  ```sh
+  t3-build-service run --memory 8 --name "type check" -- npx tsc --noEmit
+  ```
+
+  You get its live output and its real exit code. `--memory` is how many gigabytes to keep free for it, `--name` is what the Builds page shows, and `--lock` lets only one such command run in a checkout at a time. A queued command can't read the keyboard. Commands it starts don't wait again, so queue a whole script rather than each step in it.
+
+- **Programs you add**: Teach the queue a program once, and everyone's use of it takes turns from the next command. Nothing restarts.
+
+  ```sh
+  t3-build-service add ng --heavy build,test --memory 3   # only these first words wait
+  t3-build-service explain -- ng build                    # what would happen, without running it
+  t3-build-service list
+  t3-build-service remove ng
+  ```
+
+  `--light serve,lint` does the opposite: everything except those words waits. Without either, every use waits. Here `--memory` is only a first guess; the queue learns the real figure.
+
+Only programs typed by name are caught. A program started by its full path, by `npx`, or by a package script from `node_modules/.bin` isn't, which is how most web tools start: use `run` for those. Programs that everything depends on, such as shells, Git, Node and Python, can't be added.
+
+The list is a small text file, `~/.local/state/moorage-builds/programs.conf`. A damaged line is ignored with a message, and that program runs directly.
+
+Agents get the same instructions from `t3-build-service guide`. To see the queue in a terminal, run `t3-build-service queue status`.
+
 ## Inspecting builds and logs
 
 Select a computer from the environment switcher to inspect its build queue:
@@ -22,6 +50,12 @@ People allowed to change a computer's settings can manage its queue from the Bui
 
 Guests and users without settings access on a computer can view its queue and logs, but cannot stop builds or change the queue mode.
 
+## Order and quiet builds
+
+- **Turns**: Up to four builds run at once, while there is memory for them. The oldest goes first, and newer builds don't take a folder an older one is waiting for.
+- **Memory**: The first run of a build reserves 4 GB. Later runs reserve what earlier ones used.
+- **Quiet builds**: A build is stopped after 20 minutes with no output and no processor use. A long test that prints nothing but keeps working is left alone.
+
 ## Ending or repeating a command
 
 - **Your own builds**: Pressing Ctrl-C, closing the terminal, or ending the command another way stops the build or takes it out of the queue. If another of your terminals follows the same build, it carries on.
@@ -37,13 +71,14 @@ A queued build writes to the same folder it would without the queue, including o
 - **Shared limit**: All running builds together stay under a memory limit that leaves room for your other programs, and they don't use swap. The limit moves as other programs need more or less.
 - **Your own limit**: A build started under a stricter memory limit, for example with `systemd-run --user --scope -p MemoryMax=1G cargo build`, is held to it. The [memory limit of the agent](./background-service.md#memory-limits-for-agents) that started a build doesn't count.
 - **Out of memory**: A build that reaches a limit is stopped. The command ends with exit code 137 and a `[builds] stopped: out of memory` line, and the Builds page shows the same reason.
-- **Processor**: Builds give way when other programs want the processor.
+- **Whole computer out of memory**: Builds never take the last gigabyte. If other programs do, the system ends a build before an agent.
+- **Processor**: Builds together get as much as all agents together, and both give way to your other programs.
 
 These limits need systemd user sessions. Without them, builds still queue but aren't limited or measured.
 
 ## Projects that pin a .NET SDK
 
-Type plain `dotnet`, even when a project's `global.json` pins an SDK that only one of your .NET installs has: the stand-in picks the first install that can satisfy it, looking along `PATH`, then in `DOTNET_ROOT` and `~/.dotnet`. Calling an install by its full path skips the queue.
+Type plain `dotnet`, even when a project's `global.json` pins an SDK that only one of your .NET installs has: the stand-in picks the first install that can satisfy it, looking along `PATH`, then in `DOTNET_ROOT` and `~/.dotnet`. Calling an install by its full path skips the queue. Scripts that follow the `dotnet` command to its folder find the first .NET install on your `PATH`, as they would without the queue; re-run the installer after moving that install.
 
 ## Installation on Linux
 

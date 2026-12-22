@@ -105,6 +105,11 @@ fork's file.
   must stay directly under `app.slice`: a CPU weight only counts against siblings, so on a nested
   slice it would do nothing against other programs. Its memory limit is set at run time and moves
   with what other programs leave free, because a fixed share of the memory may already be in use.
+  `t3-build-service` is the stand-in too (`cli.rs`): an agent must not wait seconds for the server
+  program to start, so only `queue ...` goes on to it. The stand-in for `dotnet` is a file of its own
+  in `<data>/runtime/builds/dotnet`, with links to the real install beside it, because build scripts
+  follow the link and run or look around what they find. Snapshots name every other program `cargo`,
+  since clients released before 22 December 2026 reject a list with an unknown one.
   Figures learned while file cache still counted are kept: they are only too high, and the next
   full build corrects them.
 - Memory limits for agents on Linux (`apps/server/src/moorage/agentMemory/`, called from
