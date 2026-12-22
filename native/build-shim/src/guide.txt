@@ -21,6 +21,7 @@ WAITING
 
 LONG TESTS
 - A command is stopped only after 20 minutes with no output and no processor use. A quiet test that is working is safe.
+- Normal output and errors arrive separately, so with `2>&1` their order can differ a little from a direct run.
 - Piped input works. Queued commands can't read the keyboard, so pass flags like --yes. Never queue something that doesn't end by itself, such as a dev server or a watcher.
 - If a script starts several builds, queue the script: it waits once, and the builds inside it don't wait again.
 

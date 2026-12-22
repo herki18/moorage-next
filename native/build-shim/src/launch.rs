@@ -5,15 +5,15 @@
 
 use std::ffi::{OsString, c_int, c_void};
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio, exit};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
+use std::time::Duration;
 
 /// First argument of this program when the service starts it in front of the real command.
 pub const LAUNCH_VERB: &str = "__launch";
@@ -44,6 +44,8 @@ pub fn kind() -> Option<InputKind> {
         (!quiet).then_some(InputKind::Given)
     }
 }
+
+const HANDOVER_TIMEOUT: Duration = Duration::from_secs(10);
 
 const DEV_NULL: u64 = 0x103;
 const FIONREAD: u64 = 0x541b;
@@ -175,6 +177,8 @@ fn send_stdin(to: &UnixStream) -> io::Result<()> {
 }
 
 fn receive_fd(from: &UnixStream) -> io::Result<OwnedFd> {
+    // A caller stopped with Ctrl-Z never answers, and this holds a place in the queue.
+    from.set_read_timeout(Some(HANDOVER_TIMEOUT))?;
     let mut control = FdMessage {
         len: 0,
         level: 0,
@@ -203,11 +207,10 @@ pub struct Offer {
 
 impl Offer {
     pub fn new(folder: &Path) -> io::Result<Self> {
-        // A new name for each connection: the service removes the last one's when it notices its end.
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let socket = folder.join(format!("input-{}-{count}", std::process::id()));
-        let _ = fs::remove_file(&socket);
+        // Process numbers repeat between sandboxes, and a taken name would hand over another's input.
+        let mut random = [0u8; 8];
+        fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+        let socket = folder.join(format!("input-{:016x}", u64::from_ne_bytes(random)));
         let listener = UnixListener::bind(&socket)?;
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
