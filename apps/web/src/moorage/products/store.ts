@@ -61,10 +61,17 @@ const LAST_PROJECT = "moorage:last-project";
  * Each tab keeps its own scope, so choosing one in a tab never moves another. A new tab starts at
  * the scope chosen last in any tab, which is all `localStorage` is for here.
  */
-let tabScope: string | null =
+let tabScope =
   globalThis.sessionStorage?.getItem(LAST_PROJECT) ??
   globalThis.localStorage?.getItem(LAST_PROJECT) ??
-  null;
+  ALL_SCOPE;
+
+function keepTabScope(slug: string) {
+  tabScope = slug;
+  globalThis.sessionStorage?.setItem(LAST_PROJECT, slug);
+}
+// Kept from the start, or a reload would take what another tab chose since.
+keepTabScope(tabScope);
 
 interface Server {
   readonly id: EnvironmentId;
@@ -467,8 +474,6 @@ function closeTabsOf(slugs: ReadonlySet<string>) {
 
 /** `scopes` are the removed Projects' slugs, and the Product's scope when it went too. */
 function forget(scopes: ReadonlyArray<string>) {
-  // Adding the same repository again must not bring its scope back by itself.
-  if (tabScope && scopes.includes(tabScope)) rememberScope(ALL_SCOPE);
   const last = globalThis.localStorage?.getItem(LAST_PROJECT);
   if (last && scopes.includes(last)) globalThis.localStorage?.setItem(LAST_PROJECT, ALL_SCOPE);
   closeTabsOf(new Set(scopes));
@@ -666,8 +671,20 @@ appAtomRegistry.subscribe(productsStateAtom, () => void tieSentDrafts(), { immed
 
 /** The tab's scope. While the list is still being read, a saved Project counts as there. */
 export function lastScopeSlug(): string {
-  return tabScope && (readProductsState().loading || findScope(tabScope)) ? tabScope : ALL_SCOPE;
+  return readProductsState().loading || findScope(tabScope) ? tabScope : ALL_SCOPE;
 }
+
+// Wherever a Project was removed, adding its repository again must not bring the scope back by itself.
+appAtomRegistry.subscribe(
+  productsStateAtom,
+  ({ fresh }) => {
+    if (!fresh || findScope(tabScope)) return;
+    if (globalThis.localStorage?.getItem(LAST_PROJECT) === tabScope)
+      globalThis.localStorage?.setItem(LAST_PROJECT, ALL_SCOPE);
+    keepTabScope(ALL_SCOPE);
+  },
+  { immediate: true },
+);
 
 const lastListeners = new Set<() => void>();
 const onProductsChange = (listener: () => void) =>
@@ -689,9 +706,9 @@ export function useLastScopeSlug(): string {
 }
 
 export function rememberScope(slug: string) {
-  if (tabScope === slug) return;
-  tabScope = slug;
-  globalThis.sessionStorage?.setItem(LAST_PROJECT, slug);
+  // Also when this tab shows it already: it is still the latest choice, for the next new tab.
   globalThis.localStorage?.setItem(LAST_PROJECT, slug);
+  if (tabScope === slug) return;
+  keepTabScope(slug);
   for (const listener of lastListeners) listener();
 }
