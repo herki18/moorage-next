@@ -655,7 +655,7 @@ export function IssuesPage() {
     />
   ) : listGap !== null ? (
     listGap
-  ) : noneAnswered && list.isPending ? (
+  ) : noneAnswered && list.awaitingFirstAnswer ? (
     <PullRequestListGhost ariaLabel={gt`Loading issues`} />
   ) : noneAnswered && list.error ? (
     <PullRequestsUnavailableState
