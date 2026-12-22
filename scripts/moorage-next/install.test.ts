@@ -354,11 +354,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         expect(await NodeFSP.readlink(NodePath.join(fixture.buildsBin, "dotnet"))).toBe(
           "../t3-build-shim",
         );
-        const cliWrapper = await NodeFSP.readFile(
-          NodePath.join(fixture.buildsBin, "t3-build-service"),
-          "utf8",
+        expect(await NodeFSP.readlink(NodePath.join(fixture.buildsBin, "t3-build-service"))).toBe(
+          "../t3-build-shim",
         );
-        expect(cliWrapper).toContain(`exec '${fixture.buildsRuntime}/t3' build-service "$@"`);
+        expect(first.output).toContain("t3-build-service:link");
 
         // 3. Linger check enabled and notes effect on other enabled user services.
         const loginctlCalls = await NodeFSP.readFile(fixture.loginctlLog, "utf8");

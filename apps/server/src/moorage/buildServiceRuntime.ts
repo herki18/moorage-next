@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- runs inside the service launcher, which uses Node built-ins without Effect
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -12,6 +13,19 @@ export const buildServiceRuntimeDir = (baseDir: string): string =>
 
 export const buildServiceBinDir = (baseDir: string): string =>
   NodePath.join(buildServiceRuntimeDir(baseDir), "bin");
+
+/** Whether agents can use `t3-build-service run` and `guide`: the stand-in answers those itself. */
+export const isBuildQueueInstalled = (baseDir: string): Promise<boolean> =>
+  NodeFSP.realpath(NodePath.join(buildServiceBinDir(baseDir), "t3-build-service")).then(
+    (target) => NodePath.basename(target) === "t3-build-shim",
+    () => false,
+  );
+
+/** Lets the new stand-in lay down its links. The update is done by then, so a failure only leaves the old ones. */
+const linkStandIns = (shim: string) =>
+  new Promise<void>((resolve) => {
+    NodeChildProcess.execFile(shim, ["link"], { timeout: 10_000 }, () => resolve());
+  });
 
 /**
  * Prepends `<baseDir>/runtime/builds/bin` to `env.PATH` on Linux when that directory exists,
@@ -119,6 +133,7 @@ export async function refreshBuildServiceRuntime(
     await NodeFSP.rename(stagedT3, NodePath.join(buildsDir, "t3"));
     await NodeFSP.rename(stagedShim, NodePath.join(buildsDir, "t3-build-shim"));
     await NodeFSP.rename(stagedSentinel, sentinelPath);
+    await linkStandIns(NodePath.join(buildsDir, "t3-build-shim"));
     return true;
   } finally {
     await NodeFSP.rm(staging, { recursive: true, force: true }).catch(() => undefined);

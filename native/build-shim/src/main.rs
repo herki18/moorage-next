@@ -1,5 +1,9 @@
-//! Stand-in binary for build tools (`cargo`, `dotnet`) on Linux.
+//! Stand-in binary for `cargo`, `dotnet` and the programs people added, on Linux.
 //! Sends heavy commands through the build service queue and runs everything else directly.
+//! Called as `t3-build-service` it is the queue's command line.
+
+mod cli;
+mod rules;
 
 use std::collections::{BTreeMap, HashSet};
 use std::env;
@@ -17,6 +21,7 @@ use std::time::Duration;
 
 const INSIDE_ENV: &str = "MOORAGE_BUILD_INSIDE";
 const SOCKET_ENV: &str = "MOORAGE_BUILD_SOCKET";
+const ROOT_ENV: &str = "MOORAGE_BUILD_ROOT";
 const SHIM_VISITED_ENV: &str = "MOORAGE_BUILD_SHIM_VISITED";
 
 const FRAME_RUN_REQUEST: u8 = b'R';
@@ -235,38 +240,98 @@ fn pick_dotnet(candidates: Vec<PathBuf>, cwd: &Path, visited_env: Option<&str>) 
     candidates.into_iter().nth(satisfied.unwrap_or(0))
 }
 
-fn real_tool(
-    tool: &str,
-    own: &Path,
-    visited: &HashSet<(u64, u64)>,
-    visited_env: Option<&str>,
-) -> Option<PathBuf> {
-    let mut dirs: Vec<PathBuf> = env::var_os("PATH")
+fn path_dirs() -> Vec<PathBuf> {
+    env::var_os("PATH")
         .map(|p| env::split_paths(&p).collect())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
 
-    // Login shells can drop user toolchain folders from PATH.
-    let home = resolve_home_dir(current_uid());
-    if tool == "cargo" {
-        if let Some(cargo_home) = env::var_os("CARGO_HOME").filter(|v| !v.is_empty()) {
-            dirs.push(PathBuf::from(cargo_home).join("bin"));
-        }
-        if let Some(ref home_dir) = home {
-            dirs.push(home_dir.join(".cargo").join("bin"));
-        }
-    } else if tool == "dotnet" {
-        if let Some(dotnet_root) = env::var_os("DOTNET_ROOT").filter(|v| !v.is_empty()) {
-            dirs.push(PathBuf::from(dotnet_root));
-        }
-        if let Some(ref home_dir) = home {
-            dirs.push(home_dir.join(".dotnet"));
+/// This process and where it was called.
+struct Caller {
+    own: PathBuf,
+    cwd: PathBuf,
+    /// The stand-ins already passed on the way here.
+    visited: HashSet<(u64, u64)>,
+    visited_env: Option<String>,
+    /// A command started by a queued one: queueing it again would wait for its own parent.
+    inside: bool,
+}
+
+impl Caller {
+    fn new() -> Self {
+        let own = env::current_exe().unwrap_or_default();
+        let existing = env::var(SHIM_VISITED_ENV).ok();
+        Self {
+            cwd: env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            visited: parse_visited_identities(existing.as_deref()),
+            visited_env: next_visited_env(&own, existing.as_deref()),
+            inside: env::var_os(INSIDE_ENV).is_some_and(|v| !v.is_empty()),
+            own,
         }
     }
 
-    let candidates = find_real_tools_in_dirs(tool, own, visited, dirs);
-    match env::current_dir() {
-        Ok(cwd) if tool == "dotnet" => pick_dotnet(candidates, &cwd, visited_env),
-        _ => candidates.into_iter().next(),
+    /// Beside the queue's own state, so tests and a second queue have their own list.
+    fn rules_path(&self) -> Option<PathBuf> {
+        env::var_os(ROOT_ENV)
+            .map(PathBuf::from)
+            .filter(|root| root.is_absolute())
+            .or_else(|| {
+                resolve_home_dir(current_uid())
+                    .map(|home| home.join(".local").join("state").join("moorage-builds"))
+            })
+            .map(|root| root.join("programs.conf"))
+    }
+
+    fn dotnet_folder(&self) -> PathBuf {
+        self.own.with_file_name("dotnet")
+    }
+
+    fn is_stand_in_dotnet(&self, path: &Path) -> bool {
+        fs::canonicalize(path).ok() == fs::canonicalize(self.dotnet_folder().join("dotnet")).ok()
+    }
+
+    fn search_dirs(&self, tool: &str) -> Vec<PathBuf> {
+        let mut dirs = path_dirs();
+        // Login shells can drop user toolchain folders from PATH.
+        let home = resolve_home_dir(current_uid());
+        let (variable, below_variable, below_home) = match tool {
+            "cargo" => ("CARGO_HOME", "bin", ".cargo/bin"),
+            "dotnet" => ("DOTNET_ROOT", "", ".dotnet"),
+            _ => return dirs,
+        };
+        if let Some(root) = env::var_os(variable).filter(|v| !v.is_empty()) {
+            dirs.push(PathBuf::from(root).join(below_variable));
+        }
+        if let Some(home) = home {
+            dirs.push(home.join(below_home));
+        }
+        dirs
+    }
+
+    fn real_tool(&self, tool: &str) -> Option<PathBuf> {
+        let candidates =
+            find_real_tools_in_dirs(tool, &self.own, &self.visited, self.search_dirs(tool));
+        // The dotnet stand-in is a file of its own, which only its own identity check would skip.
+        let candidates: Vec<PathBuf> = candidates
+            .into_iter()
+            .filter(|found| tool != "dotnet" || !self.is_stand_in_dotnet(found))
+            .collect();
+        if tool == "dotnet" {
+            pick_dotnet(candidates, &self.cwd, self.visited_env.as_deref())
+        } else {
+            candidates.into_iter().next()
+        }
+    }
+
+    fn run_real(&self, real: &Path, args: &[String]) -> ! {
+        let mut command = Command::new(real);
+        command.args(args);
+        if let Some(visited) = &self.visited_env {
+            command.env(SHIM_VISITED_ENV, visited);
+        }
+        let error = command.exec();
+        eprintln!("[builds] could not start {}: {error}", real.display());
+        exit(127)
     }
 }
 
@@ -586,14 +651,16 @@ fn push_json_string(out: &mut String, value: &str) {
     out.push('"');
 }
 
-fn encode_run_request_json(
-    tool: &str,
-    real: &Path,
-    cwd: &Path,
-    args: &[String],
-    env_map: &BTreeMap<String, String>,
-    memory_limit: Option<u64>,
-) -> String {
+fn encode_run_request_json(request: &ServiceRequest<'_>) -> String {
+    let ServiceRequest {
+        tool,
+        real,
+        cwd,
+        args,
+        env_map,
+        memory_limit,
+        ..
+    } = *request;
     let mut out = String::with_capacity(4096);
     out.push_str("{\"tool\":");
     push_json_string(&mut out, tool);
@@ -620,6 +687,19 @@ fn encode_run_request_json(
     out.push('}');
     if let Some(bytes) = memory_limit {
         out.push_str(&format!(",\"memoryLimitBytes\":{bytes}"));
+    }
+    if let Some(bytes) = request.minimum_estimate {
+        out.push_str(&format!(",\"minimumEstimateBytes\":{bytes}"));
+    }
+    if let Some(bytes) = request.first_estimate {
+        out.push_str(&format!(",\"firstEstimateBytes\":{bytes}"));
+    }
+    if let Some(name) = request.name {
+        out.push_str(",\"name\":");
+        push_json_string(&mut out, name);
+    }
+    if request.lock_folder {
+        out.push_str(",\"lockFolder\":true");
     }
     out.push('}');
     out
@@ -859,6 +939,10 @@ struct ServiceRequest<'a> {
     args: &'a [String],
     env_map: &'a BTreeMap<String, String>,
     memory_limit: Option<u64>,
+    minimum_estimate: Option<u64>,
+    first_estimate: Option<u64>,
+    name: Option<&'a str>,
+    lock_folder: bool,
     redirect_stdout_to_stderr: bool,
 }
 
@@ -869,14 +953,7 @@ fn through_service_stream(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ServiceOutcome {
-    let payload = encode_run_request_json(
-        request.tool,
-        request.real,
-        request.cwd,
-        request.args,
-        request.env_map,
-        request.memory_limit,
-    );
+    let payload = encode_run_request_json(request);
     if payload.len() > MAX_REQUEST_FRAME_BYTES {
         return ServiceOutcome::Bypass("request exceeds size limit".to_string());
     }
@@ -929,112 +1006,128 @@ fn collect_env() -> BTreeMap<String, String> {
         .collect()
 }
 
-fn run_real(real: &Path, args: &[String], visited_env: Option<&str>) -> ! {
-    let mut command = Command::new(real);
-    command.args(args);
-    if let Some(visited) = visited_env {
-        command.env(SHIM_VISITED_ENV, visited);
+fn service_answers() -> bool {
+    default_socket_address().is_some_and(|address| UnixStream::connect(address).is_ok())
+}
+
+struct QueueRequest<'a> {
+    tool: &'a str,
+    real: &'a Path,
+    args: &'a [String],
+    minimum_estimate: Option<u64>,
+    first_estimate: Option<u64>,
+    name: Option<&'a str>,
+    lock_folder: bool,
+}
+
+/// Runs `request` through the queue and ends with its result. Without a queue the whole command,
+/// `direct_args`, runs directly instead.
+fn queue_or_run(caller: &Caller, request: &QueueRequest<'_>, direct_args: &[String]) -> ! {
+    match send_to_queue(caller, request, false) {
+        Some(code) => exit(code),
+        None => caller.run_real(request.real, direct_args),
     }
-    let error = command.exec();
-    eprintln!("[builds] could not start {}: {error}", real.display());
-    exit(127)
+}
+
+/// The exit code, or None after saying why the command has to run directly.
+fn send_to_queue(
+    caller: &Caller,
+    request: &QueueRequest<'_>,
+    redirect_stdout_to_stderr: bool,
+) -> Option<i32> {
+    let mut env_map = collect_env();
+    if let Some(visited) = &caller.visited_env {
+        env_map.insert(SHIM_VISITED_ENV.to_string(), visited.clone());
+    }
+    let memory_limit = fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|own| tightest_memory_limit(&own, Path::new("/sys/fs/cgroup")));
+    let outcome = through_service(
+        default_socket_address().as_deref(),
+        &ServiceRequest {
+            tool: request.tool,
+            real: request.real,
+            cwd: &caller.cwd,
+            args: request.args,
+            env_map: &env_map,
+            memory_limit,
+            minimum_estimate: request.minimum_estimate,
+            first_estimate: request.first_estimate,
+            name: request.name,
+            lock_folder: request.lock_folder,
+            redirect_stdout_to_stderr,
+        },
+    );
+    let directly = if matches!(request.tool, "cargo" | "dotnet") {
+        "building directly"
+    } else {
+        "running it directly"
+    };
+    match outcome {
+        ServiceOutcome::Exited(code) => return Some(code),
+        ServiceOutcome::NoService => {
+            eprintln!("[builds] no build service is running; {directly}.");
+        }
+        ServiceOutcome::Bypass(reason) if !reason.is_empty() => {
+            eprintln!("[builds] {reason}; {directly}.");
+        }
+        ServiceOutcome::Bypass(_) => {}
+    }
+    None
 }
 
 fn main() {
-    let own = env::current_exe().unwrap_or_default();
+    let caller = Caller::new();
     let called = env::args_os().next().map(PathBuf::from).unwrap_or_default();
     let tool = called
-        .file_stem()
+        .file_name()
         .unwrap_or_default()
         .to_string_lossy()
-        .to_lowercase();
-    let args: Vec<String> = env::args_os()
-        .skip(1)
-        .map(|a: OsString| a.to_string_lossy().into_owned())
+        .into_owned();
+    let raw: Vec<OsString> = env::args_os().skip(1).collect();
+    let args: Vec<String> = raw
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
         .collect();
 
-    let existing_visited = env::var(SHIM_VISITED_ENV).ok();
-    let visited = parse_visited_identities(existing_visited.as_deref());
-    let next_visited = next_visited_env(&own, existing_visited.as_deref());
+    if matches!(tool.as_str(), "t3-build-service" | "t3-build-shim") {
+        cli::main(&caller, &args, raw);
+    }
 
-    let Some(real) = real_tool(&tool, &own, &visited, next_visited.as_deref()) else {
+    let Some(real) = caller.real_tool(&tool) else {
         eprintln!("[builds] {tool} is not installed, or not on PATH.");
         exit(127)
     };
 
-    let inside = env::var_os(INSIDE_ENV).is_some_and(|v| !v.is_empty());
-    let action = classify_command(&tool, &args, inside);
-    if action == Action::Direct {
-        run_real(&real, &args, next_visited.as_deref());
-    }
-
-    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let mut env_map = collect_env();
-    if let Some(ref next) = next_visited {
-        env_map.insert(SHIM_VISITED_ENV.to_string(), next.clone());
-    }
-    let address = default_socket_address();
-    let memory_limit = fs::read_to_string("/proc/self/cgroup")
-        .ok()
-        .and_then(|own| tightest_memory_limit(&own, Path::new("/sys/fs/cgroup")));
-
+    let built_in = matches!(tool.as_str(), "cargo" | "dotnet");
+    let (action, rule) = if built_in || caller.inside {
+        (classify_command(&tool, &args, caller.inside), None)
+    } else {
+        cli::added_action(&caller, &tool, &args)
+    };
+    let request = |args| QueueRequest {
+        tool: &tool,
+        real: &real,
+        args,
+        minimum_estimate: None,
+        first_estimate: rule.as_ref().and_then(|rule| rule.memory_bytes),
+        name: None,
+        lock_folder: rule.as_ref().is_some_and(|rule| rule.lock_folder),
+    };
     match action {
-        Action::Direct => run_real(&real, &args, next_visited.as_deref()),
-        Action::Queue => match through_service(
-            address.as_deref(),
-            &ServiceRequest {
-                tool: &tool,
-                real: &real,
-                cwd: &cwd,
-                args: &args,
-                env_map: &env_map,
-                memory_limit,
-                redirect_stdout_to_stderr: false,
-            },
-        ) {
-            ServiceOutcome::Exited(code) => exit(code),
-            ServiceOutcome::NoService => {
-                eprintln!("[builds] no build service is running; building directly.");
-                run_real(&real, &args, next_visited.as_deref());
-            }
-            ServiceOutcome::Bypass(reason) => {
-                if !reason.is_empty() {
-                    eprintln!("[builds] {reason}; building directly.");
-                }
-                run_real(&real, &args, next_visited.as_deref());
-            }
-        },
+        Action::Direct => caller.run_real(&real, &args),
+        Action::Queue => queue_or_run(&caller, &request(&args), &args),
         Action::BuildThenRun {
             build_args,
             run_args_after_build,
-        } => match through_service(
-            address.as_deref(),
-            &ServiceRequest {
-                tool: &tool,
-                real: &real,
-                cwd: &cwd,
-                args: &build_args,
-                env_map: &env_map,
-                memory_limit,
-                // dotnet build writes MSBuild progress to stdout; keep stdout clean for the app run.
-                redirect_stdout_to_stderr: tool == "dotnet",
-            },
-        ) {
-            ServiceOutcome::Exited(0) => {
-                run_real(&real, &run_args_after_build, next_visited.as_deref());
+        } => {
+            // dotnet build writes MSBuild progress to stdout; keep stdout clean for the app run.
+            match send_to_queue(&caller, &request(&build_args), tool == "dotnet") {
+                Some(0) => caller.run_real(&real, &run_args_after_build),
+                Some(code) => exit(code),
+                None => caller.run_real(&real, &args),
             }
-            ServiceOutcome::Exited(code) => exit(code),
-            ServiceOutcome::NoService => {
-                eprintln!("[builds] no build service is running; building directly.");
-                run_real(&real, &args, next_visited.as_deref());
-            }
-            ServiceOutcome::Bypass(reason) => {
-                if !reason.is_empty() {
-                    eprintln!("[builds] {reason}; building directly.");
-                }
-                run_real(&real, &args, next_visited.as_deref());
-            }
-        },
+        }
     }
 }
 
@@ -1443,6 +1536,10 @@ mod tests {
             args: &args,
             env_map: &env_map,
             memory_limit: None,
+            minimum_estimate: None,
+            first_estimate: None,
+            name: None,
+            lock_folder: false,
             redirect_stdout_to_stderr: false,
         };
         let mut out = Vec::new();
@@ -1560,17 +1657,22 @@ mod tests {
     fn encodes_escaped_json_request() {
         let mut env_map = BTreeMap::new();
         env_map.insert("K".to_string(), "a\"b\\c\nd".to_string());
-        let json = encode_run_request_json(
-            "cargo",
-            Path::new("/usr/bin/cargo"),
-            Path::new("/tmp/p"),
-            &s(&["build", "--message-format=short"]),
-            &env_map,
-            Some(1 << 30),
-        );
+        let json = encode_run_request_json(&ServiceRequest {
+            tool: "cargo",
+            real: Path::new("/usr/bin/cargo"),
+            cwd: Path::new("/tmp/p"),
+            args: &s(&["build", "--message-format=short"]),
+            env_map: &env_map,
+            memory_limit: Some(1 << 30),
+            minimum_estimate: Some(2 << 30),
+            first_estimate: Some(1 << 30),
+            name: Some("type \"check\""),
+            lock_folder: true,
+            redirect_stdout_to_stderr: false,
+        });
         assert_eq!(
             json,
-            "{\"tool\":\"cargo\",\"real\":\"/usr/bin/cargo\",\"cwd\":\"/tmp/p\",\"args\":[\"build\",\"--message-format=short\"],\"env\":{\"K\":\"a\\\"b\\\\c\\nd\"},\"memoryLimitBytes\":1073741824}"
+            "{\"tool\":\"cargo\",\"real\":\"/usr/bin/cargo\",\"cwd\":\"/tmp/p\",\"args\":[\"build\",\"--message-format=short\"],\"env\":{\"K\":\"a\\\"b\\\\c\\nd\"},\"memoryLimitBytes\":1073741824,\"minimumEstimateBytes\":2147483648,\"firstEstimateBytes\":1073741824,\"name\":\"type \\\"check\\\"\",\"lockFolder\":true}"
         );
     }
 }

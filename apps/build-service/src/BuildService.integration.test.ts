@@ -654,6 +654,63 @@ fn main() {
   );
 
   it.live(
+    "runs any command and added programs in the queue without waiting for itself, until they are removed",
+    () => {
+      const paths = makeIsolatedServicePaths("any-command");
+      const install = NodePath.join(suiteRoot, "any-install");
+      const tools = NodePath.join(suiteRoot, "any-tools");
+      const pathWithInstall = [NodePath.join(install, "bin"), tools, baseEnv.PATH].join(":");
+      return withService(paths, { maxConcurrent: 1 }, (socketPath) =>
+        Effect.gen(function* () {
+          NodeFS.mkdirSync(NodePath.join(install, "bin"), { recursive: true });
+          NodeFS.mkdirSync(tools);
+          NodeFS.copyFileSync(shimBinary, NodePath.join(install, "t3-build-shim"));
+          NodeFS.writeFileSync(
+            NodePath.join(tools, "heavytool"),
+            '#!/bin/sh\necho "tool $1 inside=$MOORAGE_BUILD_INSIDE"\nexit 7\n',
+            { mode: 0o755 },
+          );
+          const env = {
+            ...baseEnv,
+            PATH: pathWithInstall,
+            MOORAGE_BUILD_ROOT: paths.stateDir,
+            MOORAGE_BUILD_SOCKET: socketPath,
+          };
+          const run = (command: string, args: ReadonlyArray<string>) =>
+            Effect.promise(() => spawnCommand(command, [...args], { cwd: tools, env }).result);
+          const cli = (...args: ReadonlyArray<string>) =>
+            run(NodePath.join(install, "t3-build-shim"), args);
+
+          expect((yield* cli("link")).code).toBe(0);
+          // With one place and a locked folder, a nested command that queued again would never start.
+          const nested = yield* run("t3-build-service", [
+            ..."run --lock --name nested -- sh -c".split(" "),
+            "t3-build-service run --lock -- echo inner; echo problem >&2; exit 3",
+          ]);
+          expect(nested).toMatchObject({ code: 3, stdout: "inner\n", stderr: "problem\n" });
+
+          expect((yield* cli("add", "bash")).code).toBe(2);
+          expect((yield* cli("add", "heavytool", "--heavy", "build")).code).toBe(0);
+          expect(yield* run("heavytool", ["build"])).toMatchObject({
+            code: 7,
+            stdout: "tool build inside=1\n",
+          });
+          expect((yield* run("heavytool", ["serve"])).stdout).toBe("tool serve inside=\n");
+          expect((yield* cli("remove", "heavytool")).code).toBe(0);
+          expect((yield* run("heavytool", ["build"])).stdout).toBe("tool build inside=\n");
+
+          expect(
+            (yield* readBuildServiceSnapshot(socketPath)).builds.map((b) => b.command),
+          ).toEqual([
+            "nested: sh -c t3-build-service run --lock -- echo inner; echo problem >&2; exit 3",
+            "heavytool build",
+          ]);
+        }),
+      );
+    },
+  );
+
+  it.live(
     "rejoins a cut-off command both while building and while waiting, unless the code changed (Req 5)",
     () => {
       const paths = makeIsolatedServicePaths("rejoin-flow");
@@ -1333,8 +1390,8 @@ fn main() {
                   BuildEstimateStore.DEFAULT_ESTIMATE_BYTES,
                 );
                 expect(historyLines[0]?.peakMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
-                // A first run below the 4 GB first guess can't tell a full build from a no-change one.
-                expect(NodeFS.existsSync(paths.estimatesPath)).toBe(false);
+                // It compiled, so even a first run below the 4 GB guess is worth learning from.
+                expect(NodeFS.existsSync(paths.estimatesPath)).toBe(true);
               } finally {
                 yield* Effect.promise(() => gate.close());
               }
