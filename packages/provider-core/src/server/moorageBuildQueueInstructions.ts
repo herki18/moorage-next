@@ -8,8 +8,12 @@ export const setBuildQueueInstalled = (value: boolean): void => {
   installed = value;
 };
 
+const INSTRUCTIONS =
+  "Heavy commands take turns in this computer's build queue. Before your first build, type check, large test run or other heavy command, run `t3-build-service guide` and follow it.";
+
 /** Empty where no queue is installed: an agent would look for a command that isn't there. */
 export const buildQueueInstructions = (): string =>
-  installed
-    ? " Heavy commands take turns in this computer's build queue. Before your first build, type check, large test run or other heavy command, read `t3-build-service guide`."
-    : "";
+  installed ? ` ${INSTRUCTIONS} Tell subagents you start to do the same.` : "";
+
+/** For a provider's own subagents, which don't see the runtime info. */
+export const buildQueueSubagentInstructions = (): string => (installed ? INSTRUCTIONS : "");

@@ -178,6 +178,46 @@ fn run(caller: &Caller, args: &[String], raw: &[OsString]) -> ! {
     queue_or_run(caller, &request, raw_args)
 }
 
+/// Printed whole, so a file that keeps growing must not bury the guide.
+const MAX_NOTES_CHARS: usize = 6000;
+
+/// The text that is true everywhere, then what people and agents noted about this computer.
+fn guide(caller: &Caller) {
+    println!("{}", GUIDE.trim_end());
+    let Some(path) = caller
+        .rules_path()
+        .map(|rules| rules.with_file_name("notes.md"))
+    else {
+        return;
+    };
+    println!(
+        "\nNOTES FOR THIS COMPUTER ({})\n{}",
+        path.display(),
+        notes(&path)
+    );
+}
+
+fn notes(path: &Path) -> String {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return "None yet.".to_string(),
+        Err(error) => return format!("They can't be read ({error})."),
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let text = text.trim();
+    if text.is_empty() {
+        return "None yet.".to_string();
+    }
+    let written = "Written by people and agents here, so check a line before you rely on it.";
+    match text.char_indices().nth(MAX_NOTES_CHARS) {
+        None => format!("{written}\n{text}"),
+        Some((end, _)) => format!(
+            "{written}\n{}\n[cut off: the file is too long, please shorten it]",
+            &text[..end]
+        ),
+    }
+}
+
 fn describe(rule: &Rule) -> String {
     let mut parts = vec![match &rule.args {
         HeavyArgs::All => "always waits".to_string(),
@@ -506,7 +546,7 @@ pub fn main(caller: &Caller, args: &[String], raw: &[OsString]) -> ! {
         "remove" => remove(caller, rest),
         "list" => list(caller),
         "explain" => explain(caller, rest),
-        "guide" => print!("{GUIDE}"),
+        "guide" => guide(caller),
         "link" => link(caller),
         // For scripts that act differently without a queue.
         "mode" => match queue_mode() {
@@ -559,5 +599,23 @@ pub fn added_action(caller: &Caller, tool: &str, args: &[String]) -> (Action, Op
             eprintln!("[builds] {why}; running {tool} directly.");
             (Action::Direct, None)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prints_the_computers_notes_but_not_without_end() {
+        let dir = std::env::temp_dir().join(format!("build-shim-notes-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notes.md");
+        assert_eq!(notes(&path), "None yet.");
+        fs::write(&path, "- 2026-01-01 é: one fact\n").unwrap();
+        assert!(notes(&path).ends_with("- 2026-01-01 é: one fact"));
+        fs::write(&path, "é".repeat(MAX_NOTES_CHARS + 1)).unwrap();
+        assert!(notes(&path).contains("[cut off"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

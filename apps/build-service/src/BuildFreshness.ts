@@ -37,7 +37,7 @@ const VOLATILE_NAMES = new Set([
   ),
 ]);
 // Agent programs describe their own session here: process ids, sockets and tokens.
-const VOLATILE_PREFIXES = ["CLAUDE_", "CODEX_"];
+const VOLATILE_PREFIXES = ["CLAUDE_", "CODEX_", "T3_ACP_MCP_"];
 
 /** One keyed hash per setting: enough to name what changed, never to show a value. */
 export type SettingHashes = ReadonlyMap<string, string>;

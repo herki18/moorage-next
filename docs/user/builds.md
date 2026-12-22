@@ -11,10 +11,10 @@ Monitor and manage builds queued by the Linux build service across your connecte
 - **Any other command**: Put `t3-build-service run --` in front of it:
 
   ```sh
-  t3-build-service run --memory 8 --name "type check" -- npx tsc --noEmit
+  t3-build-service run --memory 6 --name "type check" -- npx tsc --noEmit
   ```
 
-  You get its live output and its real exit code. `--memory` is how many gigabytes to keep free for it (at most what this computer can give), `--name` is what the Builds page shows, and `--lock` lets only one such command run in a checkout at a time. Piped input works; the keyboard doesn't. Commands it starts don't wait again, so queue a whole script rather than each step in it.
+  You get its live output and its real exit code. `--memory` is optional: how many gigabytes to keep free for it at least, up to what this computer can give, `--name` is what the Builds page shows, and `--lock` lets only one such command run in a checkout at a time. Piped input works; the keyboard doesn't. Commands it starts don't wait again, so queue a whole script rather than each step in it.
 
 - **Programs you add**: Teach the queue a program once, and everyone's use of it takes turns from the next command. Nothing restarts.
 
@@ -33,7 +33,16 @@ An added program looks installed to everyone who shares the queue. Where it isn'
 
 The list is a small text file, `~/.local/state/moorage-builds/programs.conf`. A damaged line is ignored with a message, and that program runs directly.
 
-Agents get the same instructions from `t3-build-service guide`. To see the queue in a terminal, run `t3-build-service status`; `t3-build-service stop <number>` ends a build you asked for.
+## What agents are told
+
+Moorage Next only tells agents that this computer has a build queue and that `t3-build-service guide` explains it. The guide has two parts:
+
+- **How the queue works**: the same on every computer, and updated with the queue.
+- **Notes for this computer**: whatever you or your agents write in `~/.local/state/moorage-builds/notes.md`, one line per fact. Use it for things other agents should know here, such as a graphics card that doesn't work, or how much memory one project's tests need on this computer. Changes count the next time an agent reads the guide, and updates leave the file alone. Don't put secrets in it.
+
+How a project is built stays in the project itself.
+
+To see the queue in a terminal, run `t3-build-service status`; `t3-build-service stop <number>` ends a build you asked for.
 
 ## Inspecting builds and logs
 
@@ -63,7 +72,7 @@ Guests and users without settings access on a computer can view its queue and lo
 ## Ending or repeating a command
 
 - **Your own builds**: Pressing Ctrl-C, closing the terminal, or ending the command another way stops the build or takes it out of the queue. If another of your terminals follows the same build, it carries on.
-- **Agents' builds**: A build an agent started carries on when its command is cut off, for example by a timeout, so the agent can run the command again and pick up where it left off. After 60 minutes without anyone following it, it is stopped. A command that got its input from a pipe or a file can't be picked up again, so it ends with the command that gave it.
+- **Agents' builds**: A build an agent started carries on when its command is cut off, for example by a timeout, so the agent can run the command again and pick up where it left off. After 60 minutes without anyone following it, it is stopped. A command that got its input from a pipe or a file can't be picked up again, so it ends with the command that gave it. Stopping a thread doesn't stop a build that is already running: stop that on the Builds page.
 - **Running the same command again**: It joins the build that is already going when nothing changed. If the code or the build settings changed, or the project isn't in a git repository, it gets its own build after the current one, with one line saying why. Changes outside the project's repository, and in files git ignores, aren't noticed.
 
 ## Where builds are written

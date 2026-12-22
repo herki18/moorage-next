@@ -121,6 +121,10 @@ fork's file.
   rename, never by copying over them. Going back to before 22 December 2026 also needs the two things
   that version had in `bin`: its `t3-build-service` script, and `dotnet` as a link to
   `../t3-build-shim`.
+  Text for agents has three places. What is true everywhere goes in `guide.txt`, without the name of
+  any project or computer. Facts about one computer, or one project's heavy work on it, go in that
+  computer's `notes.md`, which `guide` prints. The prompt only says that the guide exists, and only
+  if the installed stand-in has one when the server starts: update the queue before the server.
 - Memory limits for agents on Linux (`apps/server/src/moorage/agentMemory/`, called from
   `process/agentScope.ts`; `server.ts` has one line for the notices). T3 Code throttles all agents
   with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with
