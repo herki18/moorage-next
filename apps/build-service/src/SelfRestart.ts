@@ -62,8 +62,8 @@ export const makeExecutableReplacementDetector = Effect.fn(
 });
 
 /**
- * Waits until the build queue is idle and the running executable has been replaced, then closes
- * the queue under its lock so no new work starts before the service exits for systemd to restart it.
+ * Waits until the running executable has been replaced. Then the queue starts nothing new, and once
+ * what runs has ended the service exits for systemd to restart it. Waiting stand-ins connect again.
  */
 export const awaitExecutableUpdateRestart = Effect.fn("buildService.awaitExecutableUpdateRestart")(
   function* (options: {
@@ -80,7 +80,7 @@ export const awaitExecutableUpdateRestart = Effect.fn("buildService.awaitExecuta
     yield* Effect.gen(function* () {
       while (true) {
         yield* Queue.take(wake).pipe(Effect.timeoutOption(checkInterval));
-        const shouldExit = yield* options.queue.tryCloseIfIdle(options.isExecutableReplaced);
+        const shouldExit = yield* options.queue.tryCloseForRestart(options.isExecutableReplaced);
         if (shouldExit) {
           return;
         }

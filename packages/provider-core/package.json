@@ -6,6 +6,7 @@
     "./client": "./src/client.ts",
     "./modelShortName": "./src/modelShortName.ts",
     "./server/adapterDriver": "./src/server/adapterDriver.ts",
+    "./server/moorageBuildQueueInstructions": "./src/server/moorageBuildQueueInstructions.ts",
     "./server/moorageWorkInstructions": "./src/server/moorageWorkInstructions.ts",
     "./server/attachmentPrompt": "./src/server/attachmentPrompt.ts",
     "./server/promptSuggestion": "./src/server/promptSuggestion.ts",
