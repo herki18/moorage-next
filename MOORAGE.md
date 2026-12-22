@@ -128,8 +128,14 @@ fork's file.
   test about an agent's end can still pass while one runaway command takes its agent along. With
   `continue`, systemd no longer records that an agent died of memory: `agentMemoryKills.ts` works it
   out from the kernel's counters, and needs every adapter to call `AgentScope.stop` once its process
-  has exited. `app-t3code-agents.slice` is shared with any other T3 Code on the computer, and the
-  one that started last sets its limits. The notice
+  has exited. T3 Code puts every copy's agents under one `app-t3code-agents.slice`, and any copy
+  can set limits on it. Ours are in `app-t3code-agents_<hash>.slice`, one per copy: systemd reads
+  `-` as nesting, so the `_` keeps it beside the shared slice, out of reach of those limits. It has
+  the limit for all agents and holds the terminals and the OpenCode service, which outlive a
+  restart; the agents are one level down, in `…_<hash>-run.slice`, so that a starting server can
+  stop leftover agents alone. Older releases don't look there: before going back to one after a
+  crash, stop the `-run` slice by hand (`systemctl --user stop`), or two copies of a session may
+  run at once. The notice
   is a `system` notification marked `memoryKill`, which `NotificationMailbox.ts` and the
   `unread-steers` query in `ProjectionStore.ts` treat like a launch notice. The build stand-in knows these units by name and does not
   hold a queued build to them (`is_agent_cgroup` in `native/build-shim/src/main.rs`).
