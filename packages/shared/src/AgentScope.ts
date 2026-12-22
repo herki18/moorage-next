@@ -21,7 +21,7 @@ export interface AgentMemoryKill {
   readonly count: number;
   /** All such kills in this scope so far. */
   readonly total: number;
-  /** Whose memory was full: this agent's, that of all agents together, or the whole computer's. */
+  /** Whose memory was full: this agent's, that of all its server's agents together, or the whole computer's. */
   readonly reached: "agent" | "all-agents" | "computer";
   readonly limitBytes: number | undefined;
 }
@@ -75,7 +75,7 @@ export interface AgentScopeShape {
    */
   readonly kill: (threadId: string) => Effect.Effect<boolean>;
   /**
-   * Where agents' memory can be read: the cgroup of the agents slice and of each
+   * Where agents' memory can be read: the cgroup of this server's agents slice and of each
    * live agent scope, with the thread that owns it. Undefined without scopes.
    */
   readonly controlGroups: Effect.Effect<AgentControlGroups | undefined>;
@@ -141,7 +141,7 @@ export function createScopeStopper(agentScope: AgentScopeShape, unit: string | u
 }
 
 export interface AgentControlGroups {
-  /** Relative to the cgroup root, such as `/user.slice/.../app-t3code-agents.slice`. */
+  /** Relative to the cgroup root, such as `/user.slice/.../app-t3code-agents_0123456789ab.slice`. */
   readonly slice: string;
   readonly scopes: ReadonlyArray<{
     readonly path: string;

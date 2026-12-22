@@ -59,5 +59,18 @@ it.effect("reports commands killed for memory, each with the limit that was full
       { threadId: "b", count: 1, reached: "all-agents", limitBytes: 28 },
     ]);
     expect(yield* ledger.agentKilled("dying")).toBe("yes");
+
+    // Both slices were stopped and made again, so the kernel counts from zero.
+    for (const unit of ["a", "b", "dying"]) files.delete(`/agents/own/${unit}/memory.events`);
+    totals(0, 0);
+    yield* ledger.started("later", "claude", "later");
+    events("later", 0, 0);
+    yield* TestClock.adjust("1 second");
+    events("later", 0, 1);
+    totals(1, 1);
+    yield* TestClock.adjust("4 seconds");
+    expect(reports.splice(0)).toEqual([
+      { threadId: "later", count: 1, reached: "all-agents", limitBytes: 28 },
+    ]);
   }),
 );
