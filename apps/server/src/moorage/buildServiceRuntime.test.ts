@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   buildServiceBinDir,
   buildServiceRuntimeDir,
+  linkStandIns,
   prependBuildServiceBinToPath,
   refreshBuildServiceRuntime,
 } from "./buildServiceRuntime.ts";
@@ -90,6 +91,32 @@ describe("refreshBuildServiceRuntime", () => {
     expect(
       (await NodeFSP.readFile(NodePath.join(buildsDir, ".install-complete"), "utf8")).trim(),
     ).toBe("0.1.17-nightly.20261218.20");
+  });
+
+  it("lays down the stand-ins at a later server start when that failed during the update", async () => {
+    const baseDir = await makeTempBaseDir();
+    const buildsDir = await seedInstalledBuilds(baseDir, "0.1.17-nightly.20261218.10");
+    await seedVersion(baseDir, "0.1.17-nightly.20261218.20");
+    const works = NodePath.join(baseDir, "works");
+    const linked = NodePath.join(baseDir, "linked");
+    await NodeFSP.writeFile(
+      NodePath.join(
+        baseDir,
+        "runtime/versions/0.1.17-nightly.20261218.20/build-shim/t3-build-shim",
+      ),
+      `#!/bin/sh\n[ -e '${works}' ] || exit 1\necho "$1" >> '${linked}'\n`,
+    );
+    const refresh = () =>
+      refreshBuildServiceRuntime(baseDir, "0.1.17-nightly.20261218.20", { platform: "linux" });
+
+    expect(await refresh()).toBe(true);
+    expect(await refresh()).toBe(false);
+    await linkStandIns(baseDir);
+    await NodeFSP.writeFile(works, "");
+    await linkStandIns(baseDir);
+    await linkStandIns(baseDir);
+    expect(await NodeFSP.readFile(linked, "utf8")).toBe("link\n");
+    expect(await NodeFSP.readdir(buildsDir)).not.toContain(".links-pending");
   });
 
   it("does nothing when builds are not installed, on non-Linux, on downgrades, or when shim is absent", async () => {

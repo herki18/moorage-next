@@ -482,8 +482,13 @@ install_builds() {
   ln -sfn "../t3-build-shim" "$builds_bin/dotnet"
   ln -sfn "../t3-build-shim" "$builds_bin/t3-build-service"
   # The rest needs to look at this computer: which .NET it has and which programs people added.
-  "$builds_bin/t3-build-service" link ||
-    echo "install.sh: warning: some stand-ins could not be created; re-run install.sh to retry." >&2
+  # The server tries again at its next start when this fails.
+  : >"$builds_runtime/.links-pending"
+  if "$builds_bin/t3-build-service" link; then
+    rm -f "$builds_runtime/.links-pending"
+  else
+    echo "install.sh: warning: some stand-ins could not be created; the server retries when it starts." >&2
+  fi
 
   local profile_files=("$HOME/.profile" "$HOME/.bashrc")
   if [[ -e "$HOME/.bash_profile" || -L "$HOME/.bash_profile" ]]; then

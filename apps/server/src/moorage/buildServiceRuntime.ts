@@ -21,11 +21,22 @@ export const isBuildQueueInstalled = (baseDir: string): Promise<boolean> =>
     () => false,
   );
 
-/** Lets the new stand-in lay down its links. The update is done by then, so a failure only leaves the old ones. */
-const linkStandIns = (shim: string) =>
-  new Promise<void>((resolve) => {
-    NodeChildProcess.execFile(shim, ["link"], { timeout: 10_000 }, () => resolve());
+const LINKS_PENDING = ".links-pending";
+
+/** Lets the stand-in lay down its links, when an update left that to do. Retried at every server start until it works. */
+export async function linkStandIns(baseDir: string): Promise<void> {
+  const buildsDir = buildServiceRuntimeDir(baseDir);
+  const pending = NodePath.join(buildsDir, LINKS_PENDING);
+  if (!(await exists(pending))) return;
+  const linked = await new Promise<boolean>((resolve) => {
+    const shim = NodePath.join(buildsDir, "t3-build-shim");
+    NodeChildProcess.execFile(shim, ["link"], { timeout: 10_000 }, (error) =>
+      resolve(error === null),
+    );
   });
+  // Left behind, it only means linking once more.
+  if (linked) await NodeFSP.rm(pending, { force: true }).catch(() => undefined);
+}
 
 /**
  * Prepends `<baseDir>/runtime/builds/bin` to `env.PATH` on Linux when that directory exists,
@@ -132,8 +143,10 @@ export async function refreshBuildServiceRuntime(
     }
     await NodeFSP.rename(stagedT3, NodePath.join(buildsDir, "t3"));
     await NodeFSP.rename(stagedShim, NodePath.join(buildsDir, "t3-build-shim"));
+    // Before the version is marked done: nothing looks at this release again after that.
+    await NodeFSP.writeFile(NodePath.join(buildsDir, LINKS_PENDING), "");
     await NodeFSP.rename(stagedSentinel, sentinelPath);
-    await linkStandIns(NodePath.join(buildsDir, "t3-build-shim"));
+    await linkStandIns(baseDir);
     return true;
   } finally {
     await NodeFSP.rm(staging, { recursive: true, force: true }).catch(() => undefined);

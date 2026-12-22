@@ -14,7 +14,7 @@ Monitor and manage builds queued by the Linux build service across your connecte
   t3-build-service run --memory 8 --name "type check" -- npx tsc --noEmit
   ```
 
-  You get its live output and its real exit code. `--memory` is how many gigabytes to keep free for it, `--name` is what the Builds page shows, and `--lock` lets only one such command run in a checkout at a time. A queued command can't read the keyboard. Commands it starts don't wait again, so queue a whole script rather than each step in it.
+  You get its live output and its real exit code. `--memory` is how many gigabytes to keep free for it (at most what this computer can give), `--name` is what the Builds page shows, and `--lock` lets only one such command run in a checkout at a time. Piped input works; the keyboard doesn't. Commands it starts don't wait again, so queue a whole script rather than each step in it.
 
 - **Programs you add**: Teach the queue a program once, and everyone's use of it takes turns from the next command. Nothing restarts.
 
@@ -28,6 +28,8 @@ Monitor and manage builds queued by the Linux build service across your connecte
   `--light serve,lint` does the opposite: everything except those words waits. Without either, every use waits. Here `--memory` is only a first guess; the queue learns the real figure.
 
 Only programs typed by name are caught. A program started by its full path, by `npx`, or by a package script from `node_modules/.bin` isn't, which is how most web tools start: use `run` for those. Programs that everything depends on, such as shells, Git, Node and Python, can't be added.
+
+An added program looks installed to everyone who shares the queue. Where it isn't, it ends with exit code 127, so scripts that test for it and fall back to something else, such as `npx`, stop working there. Give programs with many small commands, such as `make`, `docker`, `go` or `uv`, a `--heavy` list.
 
 The list is a small text file, `~/.local/state/moorage-builds/programs.conf`. A damaged line is ignored with a message, and that program runs directly.
 
@@ -53,13 +55,15 @@ Guests and users without settings access on a computer can view its queue and lo
 ## Order and quiet builds
 
 - **Turns**: Up to four builds run at once, while there is memory for them. The oldest goes first, and newer builds don't take a folder an older one is waiting for.
-- **Memory**: The first run of a build reserves 4 GB. Later runs reserve what earlier ones used.
+- **Memory**: The first run of a build reserves 4 GB. Later runs reserve what earlier ones used, and at least 1 GB after a single run.
+- **Large builds**: A build waiting for memory keeps newer ones out for 10 minutes, then lets them by for 10, and so on. One that needs more than is ever free can't stop everyone, and still gets its turn.
+- **Memory nearly gone**: When nothing is building and there is no sensible room to start, a build waits up to 5 minutes and then starts anyway.
 - **Quiet builds**: A build is stopped after 20 minutes with no output and no processor use. A long test that prints nothing but keeps working is left alone.
 
 ## Ending or repeating a command
 
 - **Your own builds**: Pressing Ctrl-C, closing the terminal, or ending the command another way stops the build or takes it out of the queue. If another of your terminals follows the same build, it carries on.
-- **Agents' builds**: A build an agent started carries on when its command is cut off, for example by a timeout, so the agent can run the command again and pick up where it left off.
+- **Agents' builds**: A build an agent started carries on when its command is cut off, for example by a timeout, so the agent can run the command again and pick up where it left off. After 60 minutes without anyone following it, it is stopped. A command that got its input from a pipe or a file can't be picked up again, so it ends with the command that gave it.
 - **Running the same command again**: It joins the build that is already going when nothing changed. If the code or the build settings changed, or the project isn't in a git repository, it gets its own build after the current one, with one line saying why. Changes outside the project's repository, and in files git ignores, aren't noticed.
 
 ## Where builds are written
@@ -71,7 +75,7 @@ A queued build writes to the same folder it would without the queue, including o
 - **Shared limit**: All running builds together stay under a memory limit that leaves room for your other programs, and they don't use swap. The limit moves as other programs need more or less.
 - **Your own limit**: A build started under a stricter memory limit, for example with `systemd-run --user --scope -p MemoryMax=1G cargo build`, is held to it. The [memory limit of the agent](./background-service.md#memory-limits-for-agents) that started a build doesn't count.
 - **Out of memory**: A build that reaches a limit is stopped. The command ends with exit code 137 and a `[builds] stopped: out of memory` line, and the Builds page shows the same reason.
-- **Whole computer out of memory**: Builds never take the last gigabyte. If other programs do, the system ends a build before an agent.
+- **Whole computer out of memory**: The system ends a build before an agent.
 - **Processor**: Builds together get as much as all agents together, and both give way to your other programs.
 
 These limits need systemd user sessions. Without them, builds still queue but aren't limited or measured.
