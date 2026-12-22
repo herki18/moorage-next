@@ -53,6 +53,8 @@ export interface AgentScopeShape {
    * descendants outside its process group. Called when the agent's process has exited.
    */
   readonly stop: (unit: string) => Effect.Effect<void>;
+  /** Linux only: tells `oomKilled` that the agent's process exited, for a caller that delays `stop`. */
+  readonly ended?: (unit: string) => Effect.Effect<void>;
   /**
    * Windows has no scope to launch into: once the agent is running, this puts it in a job
    * object that `stop` ends, so background work whose shell has exited ends with it.

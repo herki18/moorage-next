@@ -240,6 +240,7 @@ export const make = Effect.gen(function* () {
       linkedThreadRefreshes: true,
       issueLinkedThreads: true,
       gitLabIssueSummaries: true,
+      reviewFileGroups: true,
       issueTrackerAccounts: true,
       moorageArtifacts: true,
       ...((yield* keepsProducts) ? { moorageProducts: true, moorageWork: true } : {}),
