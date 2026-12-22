@@ -933,6 +933,43 @@ describe("BuildQueue", () => {
       }),
   );
 
+  it.effect("builds that don't fit take turns together, from when the first of them waits", () =>
+    Effect.gen(function* () {
+      const harness = makeQueueHarness({}, { availableMemoryBytes: 20 * GIB });
+      yield* Effect.gen(function* () {
+        const queue = yield* BuildQueue.BuildQueue;
+        const submit = Effect.fnUntraced(function* (tool: string, gigabytes: number) {
+          const caller = yield* makeRecordedCaller(tool);
+          yield* queue.submit(
+            makeRequest({ tool, minimumEstimateBytes: gigabytes * GIB }),
+            caller.caller,
+          );
+          return caller.caller;
+        });
+        const count = () => harness.isolation.spawns.length;
+        yield* submit("long", 1);
+        const first = yield* submit("big-1", 30);
+        // Its own clock would start here, exactly one turn after the first one's.
+        yield* TestClock.adjust(Duration.minutes(10));
+        const second = yield* submit("big-2", 30);
+        yield* submit("tiny-1", 1);
+        expect(count()).toBe(2);
+
+        // Nobody lacks memory any more, so the next one that does keeps newer ones out from the start.
+        yield* TestClock.adjust(Duration.minutes(2));
+        yield* queue.detachCaller(2, first);
+        yield* queue.detachCaller(3, second);
+        yield* submit("big-3", 30);
+        yield* submit("tiny-2", 1);
+        yield* TestClock.adjust(Duration.minutes(5));
+        expect(count()).toBe(2);
+        yield* TestClock.adjust(Duration.minutes(5));
+        expect(count()).toBe(3);
+        yield* queue.shutdown;
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect("slows a build down to its slowest reader, unless that one is stuck", () =>
     Effect.gen(function* () {
       const harness = makeQueueHarness();
@@ -1140,7 +1177,7 @@ describe("BuildQueue", () => {
           yield* TestClock.adjust(Duration.minutes(4));
           expect(harness.isolation.spawns).toHaveLength(0);
           expect(c1.stderr()).toBe(
-            "[builds] waiting: this computer has only 2.0 GB of memory left; it starts anyway after 5 minutes.\n",
+            "[builds] waiting: this computer has only 2.0 GB of memory left; builds start anyway after 5 minutes of that.\n",
           );
           yield* TestClock.adjust(Duration.minutes(1));
           expect(harness.isolation.totalLimits).toEqual([2 * GIB]);
@@ -1151,13 +1188,27 @@ describe("BuildQueue", () => {
           expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1]);
           expect(c2.stderr()).toContain("needs about 4.0 GB of memory, 0.0 GB is free for builds.");
 
-          // With a little more free, build 2 starts at once although it exceeds what builds may take.
-          harness.systemMemory.setAvailableBytes(3 * GIB);
+          // The wait counts for everyone: build 2 starts at once, although memory is as low as before.
           yield* harness.isolation.spawns[0]!.complete(0);
           expect(yield* c1.awaitExit).toBe(0);
           expect(harness.isolation.spawns.map((s) => s.input.buildId)).toEqual([1, 2]);
+
+          // Once there was enough memory, or nobody looked for a while, a new shortage is waited out again.
+          harness.systemMemory.setAvailableBytes(3 * GIB);
+          const c3 = yield* makeRecordedCaller("c3");
+          yield* queue.submit(makeRequest({ cwd: "/workspace/huge-3" }), c3.caller);
+          harness.systemMemory.setAvailableBytes(2 * GIB);
           yield* harness.isolation.spawns[1]!.complete(0);
           expect(yield* c2.awaitExit).toBe(0);
+          expect(harness.isolation.spawns).toHaveLength(2);
+          yield* TestClock.adjust(Duration.minutes(5));
+          expect(harness.isolation.spawns).toHaveLength(3);
+          yield* harness.isolation.spawns[2]!.complete(0);
+          expect(yield* c3.awaitExit).toBe(0);
+          yield* TestClock.adjust(Duration.minutes(6));
+          const c4 = yield* makeRecordedCaller("c4");
+          yield* queue.submit(makeRequest({ cwd: "/workspace/huge-4" }), c4.caller);
+          expect(harness.isolation.spawns).toHaveLength(3);
         }).pipe(Effect.provide(harness.layer));
       }),
   );
@@ -2303,6 +2354,55 @@ describe("Protocol, paths, storage, and lock hardening", () => {
           expect(lateCaller.retries).toHaveLength(1);
         }).pipe(Effect.scoped, Effect.provide(harness.layer));
       }),
+  );
+
+  it.effect("an update holds new builds for 15 minutes, then leaves them alone for an hour", () =>
+    Effect.gen(function* () {
+      const harness = makeQueueHarness();
+      yield* Effect.gen(function* () {
+        const queue = yield* BuildQueue.BuildQueue;
+        const restartFiber = yield* awaitExecutableUpdateRestart({
+          queue,
+          isExecutableReplaced: Effect.succeed(true),
+          checkInterval: Duration.seconds(60),
+        }).pipe(Effect.forkScoped);
+        const submit = Effect.fnUntraced(function* (cwd: string) {
+          const caller = yield* makeRecordedCaller(cwd);
+          yield* queue.submit(makeRequest({ cwd, reconnects: true }), caller.caller);
+          return caller;
+        });
+        const started = () => harness.isolation.spawns.map((s) => s.input.cwd);
+        // Uses the processor throughout, like a long test.
+        let cpuMs = 0;
+        const pass = Effect.fnUntraced(function* (minutes: number) {
+          for (let minute = 0; minute < minutes; minute += 1) {
+            cpuMs += 60_000;
+            for (const spawn of harness.isolation.spawns) spawn.setCpuMs(cpuMs);
+            yield* TestClock.adjust(Duration.minutes(1));
+          }
+        });
+
+        yield* submit("/long");
+        yield* pass(1);
+        yield* submit("/a");
+        yield* pass(14);
+        expect(started()).toEqual(["/long"]);
+        yield* pass(1);
+        expect(started()).toEqual(["/long", "/a"]);
+        yield* pass(58);
+        yield* submit("/b");
+        expect(started()).toEqual(["/long", "/a", "/b"]);
+        yield* pass(2);
+        const c = yield* submit("/c");
+        expect(started()).toEqual(["/long", "/a", "/b"]);
+        expect(restartFiber.pollUnsafe()).toBeUndefined();
+
+        for (const spawn of harness.isolation.spawns) yield* spawn.complete(0);
+        yield* Fiber.join(restartFiber);
+        yield* queue.shutdown;
+        expect(c.retries).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(harness.layer));
+    }),
   );
 
   it.effect("after a restart the oldest command starts first, whoever comes back first", () =>

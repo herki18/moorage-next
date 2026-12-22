@@ -56,8 +56,8 @@ const MAX_WATCHER_BUFFER_BYTES = 4 * 1024 * 1024;
 // A caller this far behind slows its build down.
 const MAX_CALLER_LAG_BYTES = 256 * 1024;
 const DEFAULT_SHUTDOWN_DRAIN_MS = 2_000;
-// A finished build's caller may still be reading its last output. systemd allows 90 s to stop.
-const UNREAD_OUTPUT_DRAIN_MS = 30_000;
+// A finished build's caller may still be reading its last output, but waiting ones give up after 60 s.
+const UNREAD_OUTPUT_DRAIN_MS = 10_000;
 const WATCH_COALESCE_MS = 250;
 
 export class SocketServerListenError extends Schema.TaggedError<SocketServerListenError>()(

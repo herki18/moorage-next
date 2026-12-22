@@ -744,6 +744,12 @@ fn main() {
         const cut = yield* shell('"$CLI" run -- yes | head -1; echo "${PIPESTATUS[0]}"');
         expect(cut.stdout).toBe("y\n141\n");
 
+        // Commands may open their own output again, which only works with a real pipe.
+        const reopened = yield* shell(
+          `"$CLI" run -- bash -c 'echo out > /dev/stdout; echo hi | tee /dev/stderr; [ -p /dev/stdout ] && echo pipe'`,
+        );
+        expect(reopened).toMatchObject({ code: 0, stdout: "out\nhi\npipe\n", stderr: "hi\n" });
+
         const odd = yield* shell(
           'f=$(printf "odd\\377"); echo found > "$f"; "$CLI" run -- cat "$f"',
         );

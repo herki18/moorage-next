@@ -57,7 +57,7 @@ Guests and users without settings access on a computer can view its queue and lo
 - **Turns**: Up to four builds run at once, while there is memory for them. The oldest goes first, and newer builds don't take a folder an older one is waiting for.
 - **Memory**: The first run of a build reserves 4 GB. Later runs reserve what earlier ones used, and at least 1 GB after a single run.
 - **Large builds**: A build waiting for memory keeps newer ones out for 10 minutes, then lets them by for 10, and so on. One that needs more than is ever free can't stop everyone, and still gets its turn.
-- **Memory nearly gone**: When nothing is building and there is no sensible room to start, a build waits up to 5 minutes and then starts anyway.
+- **Memory nearly gone**: When nothing is building and there is no sensible room to start, builds wait up to 5 minutes together and then start anyway.
 - **Quiet builds**: A build is stopped after 20 minutes with no output and no processor use. A long test that prints nothing but keeps working is left alone.
 
 ## Ending or repeating a command
@@ -90,7 +90,7 @@ Installing or repairing Moorage Next on Linux with `scripts/moorage-next/install
 
 - **Independent background service**: Runs as its own systemd user unit (`moorage-next-builds.service`), enabled to start at boot without Moorage Next being opened. User lingering is required so it starts before you log in (which also starts your other enabled user services at boot); the installer enables it or prints the `sudo loginctl enable-linger` command if your account needs administrator approval.
 - **Automatic `cargo` and `dotnet` stand-ins**: Places stand-in `cargo` and `dotnet` commands (and the `t3-build-service` CLI) ahead of real toolchains on `PATH` for new login and interactive shells, and Moorage Next automatically prepends them to its own `PATH` at startup for agent processes.
-- **Survives Moorage Next restarts and updates**: Restarting or updating Moorage Next never interrupts active builds; after an update refreshes the build service binaries, the running service starts nothing new, lets running builds finish, and restarts. Waiting commands keep their place. Re-running `install.sh` repairs the unit, stand-ins, and shell `PATH` entries without duplicating them.
+- **Survives Moorage Next restarts and updates**: Restarting or updating Moorage Next never interrupts active builds; after an update refreshes the build service binaries, the running service starts nothing new, lets running builds finish, and restarts. Waiting commands keep their place. If running builds take longer than 15 minutes, new ones start again, and the next attempt comes an hour later or as soon as nothing runs. Re-running `install.sh` repairs the unit, stand-ins, and shell `PATH` entries without duplicating them.
 
 ## Turning off or removing the build service
 

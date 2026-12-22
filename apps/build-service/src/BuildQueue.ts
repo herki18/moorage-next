@@ -69,6 +69,9 @@ const MIN_BUILD_HEADROOM_BYTES = 2 * BuildEstimateStore.BYTES_PER_GIB;
 // Starting into less than this and what the build needs would likely end that way, so it waits a while.
 const MIN_FREE_AT_START_BYTES = BuildEstimateStore.BYTES_PER_GIB;
 const START_WAIT_MS = 5 * 60 * 1000;
+// How long an update may keep new builds waiting for running ones, and then how long it leaves them alone.
+const RESTART_HOLD_MS = 15 * 60 * 1000;
+const RESTART_PAUSE_MS = 60 * 60 * 1000;
 // How long a build waiting for memory keeps newer ones out, and then lets them by, in turn. Always
 // out: one that needs more than is ever free stops everyone. Always by: its memory never gets free.
 const MEMORY_HOLD_MS = 10 * 60 * 1000;
@@ -173,9 +176,6 @@ interface ActiveBuild {
   /** The last check that found the build using the processor. */
   lastWorkedAt: number | undefined;
   compiled: boolean;
-  /** Since when it couldn't start, or couldn't fit, for lack of memory. */
-  shortOfMemorySince: number | undefined;
-  waitingForMemorySince: number | undefined;
   /** Its input came from a pipe or a file, so no other command can take it over. */
   readonly hasGivenInput: boolean;
   outputClosed: boolean;
@@ -259,8 +259,8 @@ export class BuildQueue extends Context.Service<
     readonly subscribeChanges: (listener: () => void) => () => void;
     readonly subscribeIdle: (listener: () => void) => () => void;
     /**
-     * Once `shouldClose` holds, starts nothing new and closes when what runs has ended. Returns whether
-     * it closed. Waiting callers are told to connect again, by `shutdown`.
+     * Once `shouldClose` holds, closes as soon as nothing runs, and to get there starts nothing new for
+     * a limited time. Call it again for the time to pass. Returns whether it closed. Waiting callers are told to connect again, by `shutdown`.
      */
     readonly tryCloseForRestart: (shouldClose: Effect.Effect<boolean>) => Effect.Effect<boolean>;
     readonly shutdown: Effect.Effect<void>;
@@ -503,6 +503,11 @@ export const layer = (config: BuildQueueConfig = {}) =>
       let nextId = loaded.nextId;
       let closing = false;
       let restarting = false;
+      let restartHoldStartedAt: number | undefined;
+      // One clock each for the whole queue. With one per build, two that don't fit take opposite turns
+      // and block everyone, and each command would sit out the low-memory wait anew.
+      let waitingForMemorySince: number | undefined;
+      let lowMemory: { readonly since: number; readonly seenAt: number } | undefined;
       let settled = (config.settleMs ?? 0) <= 0;
       const reconnecting = new WeakSet<BuildCaller>();
       const completedRecords: Array<BuildRecord> = [];
@@ -1171,6 +1176,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
             build.why = ALONE_WAITING_REASON;
             build.whyKind = "alone";
           }
+          waitingForMemorySince = undefined;
           yield* syncMemoryTimerLocked(false, callerToken);
           return;
         }
@@ -1181,7 +1187,18 @@ export const layer = (config: BuildQueueConfig = {}) =>
         }
         const availableBytes = yield* systemMemory.availableBytes;
         const now = yield* Clock.currentTimeMillis;
+        if (
+          availableBytes === undefined ||
+          availableBytes >= MIN_FREE_AT_START_BYTES + MIN_BUILD_HEADROOM_BYTES
+        ) {
+          lowMemory = undefined;
+        } else {
+          // Nothing looks while the queue is empty, so an old sighting says nothing about now.
+          const isRecent = lowMemory !== undefined && now - lowMemory.seenAt <= START_WAIT_MS;
+          lowMemory = { since: isRecent ? lowMemory!.since : now, seenAt: now };
+        }
 
+        let someoneLacksMemory = false;
         let blockedByConcurrency = false;
         let blockedByMemory = false;
         let anyWaitingForMemory = false;
@@ -1203,7 +1220,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
           if (restarting && canMoveToNextService(build)) {
             if (build.whyKind !== "restart") {
               build.why =
-                "the build queue is being updated, and goes on once what runs now has ended";
+                "the build queue is being updated, and goes on once what runs now has ended, or after about 15 minutes";
               build.whyKind = "restart";
               emitNotice(build, `waiting: ${build.why}.`);
             }
@@ -1232,16 +1249,16 @@ export const layer = (config: BuildQueueConfig = {}) =>
             // Nothing here will free memory, so it starts in the end whatever is free.
             const enough =
               MIN_FREE_AT_START_BYTES + Math.min(build.estimateBytes, MIN_BUILD_HEADROOM_BYTES);
-            if (availableBytes === undefined || availableBytes >= enough) {
-              build.shortOfMemorySince = undefined;
-            } else {
-              build.shortOfMemorySince ??= now;
-              if (now - build.shortOfMemorySince < START_WAIT_MS) {
-                why = `this computer has only ${formatMemoryGb(availableBytes)} of memory left; it starts anyway after ${START_WAIT_MS / 60_000} minutes`;
-                whyKind = "short";
-                blockedByMemory = true;
-                anyWaitingForMemory = true;
-              }
+            if (
+              availableBytes !== undefined &&
+              availableBytes < enough &&
+              lowMemory !== undefined &&
+              now - lowMemory.since < START_WAIT_MS
+            ) {
+              why = `this computer has only ${formatMemoryGb(availableBytes)} of memory left; builds start anyway after ${START_WAIT_MS / 60_000} minutes of that`;
+              whyKind = "short";
+              blockedByMemory = true;
+              anyWaitingForMemory = true;
             }
           } else if (running.length >= maxConcurrent) {
             why = `${maxConcurrent} ${maxConcurrent === 1 ? "build is" : "builds are"} already running`;
@@ -1252,9 +1269,10 @@ export const layer = (config: BuildQueueConfig = {}) =>
             if (freeForBuilds !== undefined && freeForBuilds < build.estimateBytes) {
               why = `needs about ${formatMemoryGb(build.estimateBytes)} of memory, ${formatMemoryGb(freeForBuilds)} is free for builds`;
               whyKind = "memory";
-              build.waitingForMemorySince ??= now;
+              someoneLacksMemory = true;
+              waitingForMemorySince ??= now;
               blockedByMemory =
-                Math.floor((now - build.waitingForMemorySince) / MEMORY_HOLD_MS) % 2 === 0;
+                Math.floor((now - waitingForMemorySince) / MEMORY_HOLD_MS) % 2 === 0;
               anyWaitingForMemory = true;
             }
           }
@@ -1275,6 +1293,7 @@ export const layer = (config: BuildQueueConfig = {}) =>
           }
         }
 
+        if (!someoneLacksMemory) waitingForMemorySince = undefined;
         yield* syncMemoryTimerLocked(anyWaitingForMemory, callerToken);
       });
 
@@ -1512,8 +1531,6 @@ export const layer = (config: BuildQueueConfig = {}) =>
                 lastOutputAt: undefined,
                 lastWorkedAt: undefined,
                 compiled: false,
-                shortOfMemorySince: undefined,
-                waitingForMemorySince: undefined,
                 hasGivenInput,
                 outputClosed: false,
                 waitingForReaders: 0,
@@ -1796,8 +1813,16 @@ export const layer = (config: BuildQueueConfig = {}) =>
         return yield* gate.withPermit(
           Effect.gen(function* () {
             if (closing || !(yield* shouldClose)) return false;
-            if (!restarting) {
-              restarting = true;
+            const now = yield* Clock.currentTimeMillis;
+            if (
+              restartHoldStartedAt === undefined ||
+              now - restartHoldStartedAt >= RESTART_HOLD_MS + RESTART_PAUSE_MS
+            ) {
+              restartHoldStartedAt = now;
+            }
+            const holds = now - restartHoldStartedAt < RESTART_HOLD_MS;
+            if (restarting !== holds) {
+              restarting = holds;
               yield* admitLocked();
             }
             const mustEndHere = activeBuilds.some(

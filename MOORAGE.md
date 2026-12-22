@@ -112,8 +112,8 @@ fork's file.
   since clients released before 22 December 2026 reject a list with an unknown one.
   Figures learned while file cache still counted are kept: they are only too high, and the next
   full build corrects them.
-  After an update the service starts nothing new, exits once running builds end, and waiting stand-ins
-  connect again; a `restarting` file beside the socket tells new ones to wait up to a minute for it.
+  After an update the service starts nothing new for up to 15 minutes in every 75, exits once nothing
+  runs, and waiting stand-ins connect again; a `restarting` file beside the socket tells new ones to wait up to a minute for it.
   More than five starts in five minutes trip the unit's start limit and leave it down until
   `systemctl --user reset-failed moorage-next-builds.service` and a `start`. `systemd-run` needs
   `--expand-environment=no`, or it empties `${name}` in queued commands.
