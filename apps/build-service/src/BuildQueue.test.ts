@@ -40,6 +40,7 @@ interface FakeSpawnRecord {
   readonly exitDeferred: Deferred.Deferred<number>;
   readonly emit: (stream: "o" | "e", text: string) => void;
   readonly setMemory: (reading: BuildIsolation.BuildScopeMemory | undefined) => void;
+  readonly setCpuMs: (total: number) => void;
   readonly complete: (exitCode: number) => Effect.Effect<void>;
   readonly getTerminateCount: () => number;
 }
@@ -61,6 +62,8 @@ const makeFakeIsolation = (
       let terminateCount = 0;
       let memoryReading: BuildIsolation.BuildScopeMemory | undefined;
 
+      let cpuMs: number | undefined;
+
       const record: FakeSpawnRecord = {
         input,
         exitDeferred,
@@ -69,6 +72,9 @@ const makeFakeIsolation = (
         },
         setMemory: (reading) => {
           memoryReading = reading;
+        },
+        setCpuMs: (total) => {
+          cpuMs = total;
         },
         complete: (exitCode) => Deferred.succeed(exitDeferred, exitCode).pipe(Effect.asVoid),
         getTerminateCount: () => terminateCount,
@@ -87,6 +93,7 @@ const makeFakeIsolation = (
           ),
         ),
         readMemory: Effect.sync(() => memoryReading),
+        readCpuMs: Effect.sync(() => cpuMs),
         ranOutOfMemory: Effect.succeed(false),
       } satisfies BuildIsolation.IsolatedBuildHandle;
     }),
@@ -790,7 +797,7 @@ describe("BuildQueue", () => {
   );
 
   it.effect(
-    "stops a build with no output for 20 minutes (exit 124), resets on output, and admits waiting builds",
+    "stops a build with no output and no processor use for 20 minutes (exit 124), and admits waiting builds",
     () =>
       Effect.gen(function* () {
         const harness = makeQueueHarness({ maxConcurrent: 1 });
@@ -813,11 +820,19 @@ describe("BuildQueue", () => {
           expect(harness.isolation.spawns[0]!.getTerminateCount()).toBe(0);
           expect(c1.exitCodes).toEqual([]);
 
-          // At 20 minutes of silence, the build is stopped with exit 124 and build 2 starts.
+          // Quiet but computing: it gets another 20 minutes from the last time it did.
+          harness.isolation.spawns[0]!.setCpuMs(60_000);
+          yield* TestClock.adjust(Duration.minutes(20));
+          expect(harness.isolation.spawns[0]!.getTerminateCount()).toBe(0);
+
+          // A hung process that only wakes up now and then is stopped, and build 2 starts.
+          harness.isolation.spawns[0]!.setCpuMs(60_100);
           yield* TestClock.adjust(Duration.minutes(1));
           expect(yield* c1.awaitExit).toBe(124);
           expect(harness.isolation.spawns[0]!.getTerminateCount()).toBe(1);
-          expect(c1.stderr()).toContain("[builds] stopped: no output in 20 minutes.");
+          expect(c1.stderr()).toContain(
+            "[builds] stopped: no output and no processor use in 20 minutes.",
+          );
           expect(harness.historyStore.entries.find((e) => e.id === 1)).toMatchObject({
             id: 1,
             state: "stopped",
@@ -883,12 +898,11 @@ describe("BuildQueue", () => {
     "gates concurrent builds by free memory oldest-first without overtaking, emits one wait line, and re-checks on timer",
     () =>
       Effect.gen(function* () {
-        const harness = makeQueueHarness({}, { availableMemoryBytes: 11 * GIB });
+        const harness = makeQueueHarness({ maxConcurrent: 2 }, { availableMemoryBytes: 11 * GIB });
         yield* Effect.gen(function* () {
           const queue = yield* BuildQueue.BuildQueue;
 
-          // Seed a small 1 GB learned estimate for /workspace/small so it would fit if overtaking were allowed:
-          // a first run can only raise the figure, and an equally long run then lowers it.
+          // Seed a small 1 GB learned estimate for /workspace/small so it would fit if overtaking were allowed.
           for (const peakBytes of [5 * GIB, 1 * GIB]) {
             const seedCaller = yield* makeRecordedCaller("seed");
             yield* queue.submit(makeRequest({ cwd: "/workspace/small" }), seedCaller.caller);
@@ -902,7 +916,7 @@ describe("BuildQueue", () => {
           const c2 = yield* makeRecordedCaller("c2");
           const c3 = yield* makeRecordedCaller("c3");
 
-          // Default maxConcurrent is 2, keepFree is 4 GB, MemAvailable is 11 GB -> 7 GB free for builds.
+          // maxConcurrent is 2, keepFree is 4 GB, MemAvailable is 11 GB -> 7 GB free for builds.
           // Build 3 starts (4 GB estimate, 0 current -> 3 GB free for builds left).
           yield* queue.submit(makeRequest({ cwd: "/workspace/heavy-1" }), c1.caller);
           // Build 4 needs 4 GB > 3 GB free -> waits for memory.
@@ -1117,6 +1131,21 @@ describe("BuildQueue", () => {
             yield* TestClock.adjust(Duration.seconds(30));
             yield* harness.isolation.spawns[6]!.complete(0);
             expect(yield* c7.awaitExit).toBe(0);
+
+            // 8) A first run below the 4 GB guess counts when cargo compiled, and not when it had nothing to do.
+            for (const [cwd, output] of [
+              ["/workspace/learn-small", "   Compiling small v0.1.0\n"],
+              ["/workspace/learn-nothing", "    Finished `dev` profile\n"],
+            ] as const) {
+              const caller = yield* makeRecordedCaller(cwd);
+              yield* queue.submit(makeRequest({ cwd }), caller.caller);
+              const spawn = harness.isolation.spawns.at(-1)!;
+              spawn.emit("e", output);
+              spawn.setMemory({ currentBytes: 400 * MIB, peakBytes: undefined });
+              yield* TestClock.adjust(Duration.seconds(2));
+              yield* spawn.complete(0);
+              expect(yield* caller.awaitExit).toBe(0);
+            }
           }),
         );
 
@@ -1132,6 +1161,14 @@ describe("BuildQueue", () => {
             const snap = yield* queue.snapshot;
             expect(snap.builds.find((b) => b.id === 1)?.estimateBytes).toBe(256 * MIB);
             expect(snap.builds.find((b) => b.id === 2)?.estimateBytes).toBe(5 * GIB);
+
+            const small = yield* makeRecordedCaller("small");
+            const nothing = yield* makeRecordedCaller("nothing");
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-small" }), small.caller);
+            yield* queue.submit(makeRequest({ cwd: "/workspace/learn-nothing" }), nothing.caller);
+            const next = (yield* queue.snapshot).builds;
+            expect(next.find((b) => b.id === 3)?.estimateBytes).toBe(400 * MIB);
+            expect(next.find((b) => b.id === 4)?.estimateBytes).toBe(4 * GIB);
 
             yield* harness.isolation.spawns[0]!.complete(0);
             yield* harness.isolation.spawns[1]!.complete(0);
@@ -1157,6 +1194,14 @@ describe("BuildQueue", () => {
         harness.systemMemory.setAvailableBytes(5 * GIB);
         yield* TestClock.adjust(Duration.seconds(1));
         expect(limits.at(-1)).toBe(12 * GIB);
+
+        // Almost nothing is left: the build may not take the last gigabyte from the other programs.
+        harness.systemMemory.setAvailableBytes(1.5 * GIB);
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(limits.at(-1)).toBe(10.5 * GIB);
+        harness.systemMemory.setAvailableBytes(0.5 * GIB);
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(limits.at(-1)).toBe(10 * GIB);
 
         harness.systemMemory.setAvailableBytes(30 * GIB);
         yield* TestClock.adjust(Duration.seconds(1));
@@ -1422,6 +1467,56 @@ describe("BuildQueue", () => {
           expect(harness.isolation.spawns.slice(6).map((s) => s.input.buildId)).toEqual([7, 8]);
           yield* harness.isolation.spawns[7]!.complete(0);
           expect(yield* dB.awaitExit).toBe(0);
+
+          const sibling = path.join(outer, "newer");
+          yield* fs.makeDirectory(sibling);
+          yield* fs.writeFileString(
+            path.join(sibling, "Cargo.toml"),
+            '[package]\nname="newer"\n[workspace]\n',
+          );
+
+          // 4) A build that needs the whole project isn't passed by newer builds of its parts. A program
+          // that takes no folder is, and older clients still read it.
+          const callers = yield* Effect.forEach(["part", "whole", "newer", "other"], (id) =>
+            makeRecordedCaller(id),
+          );
+          const [part, whole, newer, other] = callers as [
+            RecordedCaller,
+            RecordedCaller,
+            RecordedCaller,
+            RecordedCaller,
+          ];
+          yield* queue.submit(makeRequest({ cwd: nested }), part.caller);
+          yield* queue.submit(makeRequest({ cwd: outer }), whole.caller);
+          yield* queue.submit(makeRequest({ cwd: sibling }), newer.caller);
+          yield* queue.submit(
+            makeRequest({
+              tool: "ng",
+              cwd: outer,
+              name: "web",
+              minimumEstimateBytes: 7 * GIB,
+            }),
+            other.caller,
+          );
+          const started = () => harness.isolation.spawns.slice(8).map((s) => s.input.buildId);
+          expect(started()).toEqual([9, 12]);
+          expect((yield* queue.snapshot).builds.find((b) => b.id === 12)).toMatchObject({
+            tool: "cargo",
+            command: "web: ng build",
+            estimateBytes: 7 * GIB,
+          });
+          yield* harness.isolation.spawns[9]!.complete(0);
+          yield* other.awaitExit;
+          expect(started()).toEqual([9, 12]);
+          expect(newer.stderr()).toContain("waiting: build 10 asked for this folder first.");
+          yield* harness.isolation.spawns[8]!.complete(0);
+          yield* part.awaitExit;
+          expect(started()).toEqual([9, 12, 10]);
+          yield* harness.isolation.spawns[10]!.complete(0);
+          yield* whole.awaitExit;
+          expect(started()).toEqual([9, 12, 10, 11]);
+          yield* harness.isolation.spawns[11]!.complete(0);
+          yield* newer.awaitExit;
         }).pipe(Effect.provide(harness.layer));
       }).pipe(Effect.provide(NodeServices.layer)),
   );

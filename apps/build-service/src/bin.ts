@@ -159,22 +159,25 @@ interface QueueLocationOptions {
   readonly socket: Option.Option<string>;
 }
 
+const MAX_STATUS_COMMAND_CHARS = 120;
+
 const formatQueueStatus = (snapshot: BuildServiceSnapshot): string => {
-  let running = 0;
-  let waiting = 0;
-  for (const build of snapshot.builds) {
-    if (build.state === "building") running += 1;
-    else if (build.state === "waiting") waiting += 1;
-  }
+  const running = snapshot.builds.filter((build) => build.state === "building");
+  const waiting = snapshot.builds.filter((build) => build.state === "waiting");
   const lines = [
     `mode: ${snapshot.mode}`,
     ...(snapshot.reason !== undefined ? [`reason: ${snapshot.reason}`] : []),
     `drainRemaining: ${snapshot.drainRemaining}`,
-    `running: ${running}`,
-    `waiting: ${waiting}`,
+    `running: ${running.length}`,
+    `waiting: ${waiting.length}`,
     ...(snapshot.modeSaved
       ? []
       : ["warning: this mode could not be saved and will be lost if the service restarts"]),
+    ...[...running, ...waiting].map((build) => {
+      const command = build.command.replace(/\s+/g, " ").slice(0, MAX_STATUS_COMMAND_CHARS);
+      const state = build.state === "waiting" ? `waits: ${build.why}` : "runs";
+      return `#${build.id} ${command} (${build.cwd}) ${state}`;
+    }),
   ];
   return lines.join("\n");
 };
@@ -318,7 +321,7 @@ const command = Command.make(
     ...locationFlags,
     maxConcurrent: Flag.String("max-concurrent").pipe(
       Flag.withSchema(PositiveIntSchema),
-      Flag.withDescription("Maximum number of builds running concurrently (default: 2)."),
+      Flag.withDescription("Maximum number of builds running concurrently (default: 4)."),
       Flag.optional,
     ),
     keepFreeGb: Flag.String("keep-free-gb").pipe(
@@ -338,7 +341,9 @@ const command = Command.make(
     ),
     hangSeconds: Flag.String("hang-seconds").pipe(
       Flag.withSchema(PositiveIntSchema),
-      Flag.withDescription("Seconds of silence before a running build is stopped (default: 1200)."),
+      Flag.withDescription(
+        "Seconds without output or processor use before a build is stopped (default: 1200).",
+      ),
       Flag.optional,
     ),
     maxLogBytes: Flag.String("max-log-bytes").pipe(
@@ -351,7 +356,7 @@ const command = Command.make(
   // or the service would linger closed and systemd would never restart it.
   (options) => runBuildService(options).pipe(Effect.andThen(Effect.sync(() => process.exit(0)))),
 ).pipe(
-  Command.withDescription("Queue and coordinate heavy cargo and dotnet builds."),
+  Command.withDescription("Queue and coordinate heavy commands."),
   Command.withSubcommands([queueCommand]),
 );
 

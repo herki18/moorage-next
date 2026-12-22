@@ -27,8 +27,12 @@ export type FrameKind = (typeof FRAME_KIND)[keyof typeof FRAME_KIND];
 
 export const UNAUTHORIZED_CONTROL_ERROR = "Unauthorized control request.";
 
+// Clients that read builds know only these two. Any other program is sent as "cargo": clients show
+// `command`, and an unknown value here would make an older one reject the whole list.
 const BuildToolSchema = Schema.Literals(["cargo", "dotnet"]);
 export type BuildTool = typeof BuildToolSchema.Type;
+export const toBuildTool = (program: string): BuildTool =>
+  program === "dotnet" ? "dotnet" : "cargo";
 
 const BuildStateSchema = Schema.Literals(["waiting", "building", "passed", "failed", "stopped"]);
 export type BuildState = typeof BuildStateSchema.Type;
@@ -83,13 +87,22 @@ const BuildLogReadReplySchema = Schema.Struct({
 export type BuildLogReadReply = typeof BuildLogReadReplySchema.Type;
 
 const BuildRunRequestSchema = Schema.Struct({
-  tool: BuildToolSchema,
+  /** The program's name. A service from before 22 December 2026 takes only cargo and dotnet. */
+  tool: Schema.NonEmptyString,
   real: Schema.NonEmptyString,
   cwd: Schema.NonEmptyString,
   args: Schema.Array(Schema.String),
   env: Schema.Record(Schema.String, Schema.String),
   /** The tightest memory limit the caller runs under. Older stand-ins don't send it. */
   memoryLimitBytes: Schema.optionalKey(Schema.Int),
+  /** Reserved at least, whatever earlier runs used. */
+  minimumEstimateBytes: Schema.optionalKey(Schema.Int),
+  /** Reserved until a run was measured. */
+  firstEstimateBytes: Schema.optionalKey(Schema.Int),
+  /** What people see in front of the command. */
+  name: Schema.optionalKey(Schema.String),
+  /** Whether a program other than cargo and dotnet, which always do, takes turns in its checkout. */
+  lockFolder: Schema.optionalKey(Schema.Boolean),
 });
 export type BuildRunRequest = typeof BuildRunRequestSchema.Type;
 

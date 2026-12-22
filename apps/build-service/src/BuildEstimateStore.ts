@@ -8,6 +8,8 @@ import * as Schema from "effect/Schema";
 export const BYTES_PER_GIB = 1024 * 1024 * 1024;
 export const MIN_ESTIMATE_BYTES = 256 * 1024 * 1024;
 export const DEFAULT_ESTIMATE_BYTES = 4 * BYTES_PER_GIB;
+// More than a no-change `dotnet build`, which prints the same as a full one.
+const UNPROVEN_FIRST_ESTIMATE_BYTES = BYTES_PER_GIB;
 
 const LearnedBuildEstimateSchema = Schema.Struct({
   bytes: Schema.Int,
@@ -66,17 +68,26 @@ export const learnEstimate = (input: {
   readonly measuredPeakBytes: number;
   readonly durationMs: number;
   readonly succeeded: boolean;
+  /** Whether the run is known to have built something. Undefined when it can't be told. */
+  readonly didFullWork: boolean | undefined;
   readonly now: number;
 }): LearnedBuildEstimate | undefined => {
   const clampedPeak = Math.max(MIN_ESTIMATE_BYTES, Math.round(input.measuredPeakBytes));
   const durationMs = Math.max(0, input.durationMs);
 
-  // Without a full run to compare against, a run can't tell full from no-change: only raise.
+  // A first run that only found nothing to do uses far less than the next full one. With no earlier
+  // run to compare its length with, a low figure needs other proof, or stays above a no-change run.
   if (input.current === undefined) {
     if (clampedPeak > input.defaultEstimateBytes) {
       return { bytes: clampedPeak, durationMs, updatedAt: input.now };
     }
-    return undefined;
+    if (!input.succeeded || input.didFullWork === false) return undefined;
+    const floor = input.didFullWork ? 0 : UNPROVEN_FIRST_ESTIMATE_BYTES;
+    return {
+      bytes: Math.min(input.defaultEstimateBytes, Math.max(clampedPeak, floor)),
+      durationMs,
+      updatedAt: input.now,
+    };
   }
 
   if (clampedPeak > input.current.bytes) {

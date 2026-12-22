@@ -31,8 +31,14 @@ export const ownedBuildSlice = (stateDir: string): string => {
 
 const SLICE_NAME = /^[A-Za-z0-9_-]+\.slice$/;
 
-// Below every other program, including agents' own work, which T3 Code gives a weight of 10 of the usual 100.
-const BUILDS_CPU_WEIGHT = 2;
+// The weight T3 Code gives all agents together, against the usual 100 and the server's 1000. The
+// share is split between a few builds here and among all busy agents there, so queueing never makes
+// a build slower, and slots free sooner. Lower, a build would crawl whenever agents are busy.
+const BUILDS_CPU_WEIGHT = 10;
+
+// When the whole computer runs out, the kernel ends the process with the highest score. Agents have
+// 300, and one step is about 0.1% of memory and swap, so this outweighs any size an agent can reach.
+const BUILD_OOM_SCORE_ADJUST = "700";
 
 const DETACHED_PIPE_DRAIN_FALLBACK_MS = 1_000;
 const SYSTEMCTL_TIMEOUT = Duration.seconds(5);
@@ -57,6 +63,8 @@ export class BuildIsolationSpawnError extends Schema.TaggedError<BuildIsolationS
 export interface BuildScopeMemory {
   readonly currentBytes: number | undefined;
   readonly peakBytes: number | undefined;
+  /** The kernel's own peak: never missed between two samples, but it counts file cache too. */
+  readonly peakWithCacheBytes?: number | undefined;
 }
 
 export type BuildIsolationBackend = "systemd-scope" | "process-group";
@@ -82,6 +90,8 @@ export interface IsolatedBuildHandle {
   readonly waitExit: Effect.Effect<number>;
   readonly terminate: Effect.Effect<void>;
   readonly readMemory: Effect.Effect<BuildScopeMemory | undefined>;
+  /** Processor time everything in the build has used, or undefined where that can't be measured. */
+  readonly readCpuMs: Effect.Effect<number | undefined>;
   /** Whether the kernel ended the build for reaching a memory limit. Settled once `waitExit` is. */
   readonly ranOutOfMemory: Effect.Effect<boolean>;
 }
@@ -259,8 +269,12 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
     controlGroup: string,
   ): Effect.fn.Return<BuildScopeMemory | undefined> {
     if (controlGroup.length === 0) return undefined;
-    const [currentRaw, stat] = yield* Effect.all(
-      [readCgroupFile(controlGroup, "memory.current"), readCgroupFile(controlGroup, "memory.stat")],
+    const [currentRaw, stat, peakRaw] = yield* Effect.all(
+      [
+        readCgroupFile(controlGroup, "memory.current"),
+        readCgroupFile(controlGroup, "memory.stat"),
+        readCgroupFile(controlGroup, "memory.peak"),
+      ],
       { concurrency: "unbounded" },
     );
     const chargedBytes = parseCgroupBytes(currentRaw);
@@ -272,7 +286,11 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       droppableBytes += parseCgroupCounter(stat, key) ?? 0;
     }
     const currentBytes = Math.max(0, chargedBytes - droppableBytes);
-    return { currentBytes, peakBytes: undefined } satisfies BuildScopeMemory;
+    return {
+      currentBytes,
+      peakBytes: undefined,
+      peakWithCacheBytes: parseCgroupBytes(peakRaw),
+    } satisfies BuildScopeMemory;
   });
 
   const probeSystemd = Effect.fn("BuildIsolation.probeSystemd")(function* (): Effect.fn.Return<
@@ -562,6 +580,10 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
     );
 
     const pid = Number(child.pid);
+    // systemd-run becomes the build itself, and everything the build starts inherits this.
+    yield* fs
+      .writeFileString(`/proc/${pid}/oom_score_adj`, BUILD_OOM_SCORE_ADJUST)
+      .pipe(Effect.ignore);
 
     const stdoutFiber = yield* Stream.runForEach(child.stdout, (chunk) =>
       Effect.sync(() => {
@@ -636,6 +658,17 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
         ? Effect.undefined
         : sampleLiveMemory().pipe(Effect.withSpan("BuildIsolation.readMemory"));
 
+    const readCpuMs = Effect.suspend(() =>
+      cachedControlGroup === undefined
+        ? Effect.undefined
+        : readCgroupFile(cachedControlGroup, "cpu.stat").pipe(
+            Effect.map((stat) => {
+              const micros = parseCgroupCounter(stat, "usage_usec");
+              return micros === undefined ? undefined : micros / 1000;
+            }),
+          ),
+    );
+
     const exitDeferred = yield* Deferred.make<number>();
     let waitingExit = false;
 
@@ -669,6 +702,7 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       waitExit,
       terminate,
       readMemory,
+      readCpuMs,
       ranOutOfMemory: Effect.sync(() => outOfMemory),
     } satisfies IsolatedBuildHandle;
   });
