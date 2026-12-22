@@ -90,6 +90,7 @@ describe("Work tools", () => {
       "work_update",
       "work_decide",
       "work_mark_done",
+      "work_send_back",
       "work_note",
       "work_record_landing",
       "work_link_pull_request",
@@ -149,9 +150,14 @@ describe("Work tools", () => {
         { project: "wayfarer-app", kind: "story", title: "Trips can be shared" },
         { type: "person", name: null },
       );
+      const proposed = yield* call("work_attach", { number: story.number });
+      assert.deepInclude(proposed, { how: "worked_on", state: "proposed" });
+      assert.match(proposed.next ?? "", /ask them before you build/);
+      yield* call("work_decide", { number: story.number, expectedRevision: 1, decision: "accept" });
       assert.deepStrictEqual(yield* call("work_attach", { number: story.number }), {
         number: story.number,
         how: "worked_on",
+        state: "in_progress",
       });
     }),
   );

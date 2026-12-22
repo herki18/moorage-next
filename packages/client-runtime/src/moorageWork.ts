@@ -100,7 +100,9 @@ function eventsOf(item: MoorageWorkItem, now: number): ReadonlyArray<WorkEvent> 
         ? "filed"
         : entry.from === "in_progress" && entry.to === "accepted"
           ? "stopped"
-          : TIMELINE_EVENT[entry.to];
+          : entry.to === "in_progress" && entry.from !== "accepted"
+            ? "sent-back"
+            : TIMELINE_EVENT[entry.to];
     if (kind === undefined) continue;
     const decision = entry.decision === null ? undefined : decided.get(entry.decision);
     const words = decision?.words ?? entry.why ?? undefined;

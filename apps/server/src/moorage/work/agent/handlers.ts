@@ -19,6 +19,10 @@ import { type WorkItemRef, WorkToolkit } from "./tools.ts";
 
 const NAME_MAX = 120;
 
+/** A Proposed item keeps no landings, so work on it would not show. */
+const PROPOSED_NEXT =
+  "Nobody accepted this item yet. If the person asked you to build it, accept it with work_decide and their words; if not, ask them before you build. It takes landings only once it is accepted.";
+
 /**
  * The agent as Work keeps it: its name carries the thread's title, because the history shows only
  * the name, and `thread` keeps where it ran for good.
@@ -279,6 +283,13 @@ const make = Effect.gen(function* () {
         return refOf(yield* service.markDone(input, actor));
       }),
     ),
+    work_send_back: McpToolAccess.writesWithCapability((input) =>
+      Effect.gen(function* () {
+        const service = yield* work();
+        const { actor } = yield* caller();
+        return refOf(yield* service.sendBack(input, actor));
+      }),
+    ),
     work_note: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const service = yield* work();
@@ -309,7 +320,13 @@ const make = Effect.gen(function* () {
           { number: input.number, environmentId, threadId, how: "worked_on" },
           actor,
         );
-        return { number: tie.number, how: tie.how };
+        const { state } = (yield* service.get(tie.number)).item;
+        return {
+          number: tie.number,
+          how: tie.how,
+          state,
+          ...(state === "proposed" ? { next: PROPOSED_NEXT } : {}),
+        };
       }),
     ),
   } satisfies McpToolAccess.Handlers<typeof WorkToolkit.tools>;

@@ -132,6 +132,17 @@ export async function markDone(row: WorkRowView): Promise<Kept> {
   );
 }
 
+/** `words` say what does not work. */
+export async function sendBack(row: WorkRowView, words: string): Promise<Kept> {
+  return kept(
+    await change(
+      workEnvironment.sendBack,
+      { number: row.number, expectedRevision: row.revision ?? 1, words: words.trim() },
+      showsItem,
+    ),
+  );
+}
+
 export async function addNote(row: WorkRowView, text: string): Promise<Kept> {
   const touched = row.touched ?? 0;
   return kept(

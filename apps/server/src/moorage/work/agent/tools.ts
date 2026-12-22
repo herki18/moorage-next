@@ -278,6 +278,27 @@ const MarkDoneTool = Tool.make("work_mark_done", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
 
+const SendBackTool = Tool.make("work_send_back", {
+  description:
+    "Send a Merged Story or Bug back to In progress when the person says it does not work, from the revision you last read. Its landings stop counting: after the fix, record one for every line again.",
+  parameters: Schema.Struct({
+    ...NumberParameter,
+    expectedRevision: PositiveInt,
+    words: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)).annotate({
+      description: "What does not work, in the person's words.",
+    }),
+  }),
+  success: WorkItemRef,
+  failure: WorkToolFailure,
+  dependencies,
+})
+  .annotate(Tool.Title, "Send back")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+
 const NoteTool = Tool.make("work_note", {
   description: "Add a note to a Work Item: what you found, checked or left for later.",
   parameters: Schema.Struct({
@@ -335,9 +356,14 @@ const LinkPullRequestTool = Tool.make("work_link_pull_request", {
 
 const AttachTool = Tool.make("work_attach", {
   description:
-    "Add a Work Item you start working on to this thread, as worked on here, so it shows in the thread's Linked items. A Ready Story or Bug then shows In progress. Call it also for an item you filed here.",
+    "Add a Work Item you start working on to this thread, as worked on here, so it shows in the thread's Linked items. A Ready Story or Bug then shows In progress. Call it also for an item you filed here. `next` says what to do first when it is still Proposed.",
   parameters: Schema.Struct(NumberParameter),
-  success: Schema.Struct({ number: MoorageWorkNumber, how: MoorageWorkThreadHow }),
+  success: Schema.Struct({
+    number: MoorageWorkNumber,
+    how: MoorageWorkThreadHow,
+    state: MoorageWorkState,
+    next: Schema.optionalKey(Schema.String),
+  }),
   failure: WorkToolFailure,
   dependencies,
 })
@@ -356,6 +382,7 @@ export const WorkToolkit = Toolkit.make(
   UpdateTool,
   DecideTool,
   MarkDoneTool,
+  SendBackTool,
   NoteTool,
   RecordLandingTool,
   LinkPullRequestTool,

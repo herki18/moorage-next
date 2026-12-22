@@ -40,20 +40,75 @@ export const makeCheck = Effect.fnUntraced(function* (input: {
   const notOnBranch = new Map<string, { readonly tip: string; readonly commits: Set<string> }>();
   // Commits looked at once; a Work change only wakes the check for a new one.
   const seen = new Set<string>();
+  // Projects whose branch was missing when last looked for, so each is logged once.
+  const warned = new Set<string>();
 
   const run = (args: ReadonlyArray<string>, cwd: string) =>
     git.execute({ operation: "WorkBranchMerges", cwd, args, allowNonZeroExit: true });
 
-  /** The tip of the Project's branch in a checkout: as last pushed or fetched, else the local one. */
-  const branchTip = Effect.fnUntraced(function* (cwd: string, remoteName: string, branch: string) {
-    const name =
-      branch.trim() !== "" ? branch.trim() : yield* git.resolveDefaultBranchName(cwd, remoteName);
+  /**
+   * A branch's tip in a checkout, as last pushed or fetched, else the local one; `branch` null is
+   * the repository's default branch.
+   */
+  const branchTip = Effect.fnUntraced(function* (
+    { cwd, identity }: { readonly cwd: string; readonly identity: RepositoryIdentity },
+    branch: string | null,
+  ) {
+    const { remoteName } = identity.locator;
+    const name = branch ?? (yield* git.resolveDefaultBranchName(cwd, remoteName));
     if (name === null) return undefined;
     for (const ref of [`refs/remotes/${remoteName}/${name}`, `refs/heads/${name}`]) {
-      const tip = yield* run(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd);
-      if (tip.exitCode === 0) return tip.stdout.trim();
+      const read = yield* run(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd);
+      if (read.exitCode === 0) return { name, tip: read.stdout.trim() };
+      // Exit 1 is "no such ref"; anything else means that git could not look.
+      if (read.exitCode !== 1) return "unread" as const;
     }
     return undefined;
+  });
+
+  /** The first checkout that has the branch, with its tip; another clone holds the same history. */
+  const checkoutWith = Effect.fnUntraced(function* (
+    checkouts: ReadonlyArray<{ readonly cwd: string; readonly identity: RepositoryIdentity }>,
+    branch: string | null,
+  ) {
+    let unread = false;
+    for (const checkout of checkouts) {
+      const read = yield* branchTip(checkout, branch).pipe(
+        Effect.catchCause(() => Effect.succeed("unread" as const)),
+      );
+      if (read === "unread") unread = true;
+      else if (read !== undefined) return { ...checkout, ...read };
+    }
+    return unread ? ("unread" as const) : undefined;
+  });
+
+  /**
+   * Where the Project's branch is read. The repository's default branch stands in only when git says
+   * that no checkout has the Project's: what counts as merged stays so, and a failed read must not
+   * count work on another branch.
+   */
+  const findBranch = Effect.fnUntraced(function* (
+    checkouts: ReadonlyArray<{ readonly cwd: string; readonly identity: RepositoryIdentity }>,
+    key: string,
+    branch: string,
+  ) {
+    const named = branch === "" ? undefined : yield* checkoutWith(checkouts, branch);
+    if (named === "unread") return undefined;
+    if (named !== undefined) {
+      warned.delete(key);
+      return named;
+    }
+    const standIn = yield* checkoutWith(checkouts, null);
+    const found = standIn === "unread" ? undefined : standIn;
+    if (branch !== "" && checkouts.length > 0 && !warned.has(key)) {
+      warned.add(key);
+      yield* Effect.logWarning("A Project's branch is not in its repository", {
+        repository: key,
+        branch,
+        used: found?.name ?? null,
+      });
+    }
+    return found;
   });
 
   /** The checkouts of a repository, each with the remote that names it there. */
@@ -71,28 +126,23 @@ export const makeCheck = Effect.fnUntraced(function* (input: {
   ) {
     const key = repositoryKey(project.repository);
     if (key === null) return [];
-    for (const { cwd, identity } of checkoutsOf(checkouts, key)) {
-      const tip = yield* branchTip(cwd, identity.locator.remoteName, project.branch).pipe(
-        Effect.catchCause(() => Effect.undefined),
-      );
-      if (tip === undefined) continue;
-      const cacheKey = `${cwd}\0${key}`;
-      const cached = notOnBranch.get(cacheKey);
-      const missing = cached?.tip === tip ? cached.commits : new Set<string>();
-      notOnBranch.set(cacheKey, { tip, commits: missing });
-      const web = (identity.webUrl ?? `https://${key}`).replace(/\/+$/, "");
-      const merged: Array<{ readonly commit: string; readonly reference: string }> = [];
-      for (const commit of commits) {
-        if (missing.has(commit)) continue;
-        // Exit 1 is "not an ancestor"; 128 is a commit this checkout does not have.
-        const result = yield* run(["merge-base", "--is-ancestor", commit, tip], cwd);
-        if (result.exitCode === 0) merged.push({ commit, reference: `${web}/commit/${commit}` });
-        else missing.add(commit);
-      }
-      // The first checkout that has the branch decides; another clone holds the same history.
-      return merged;
+    const found = yield* findBranch(checkoutsOf(checkouts, key), key, project.branch.trim());
+    if (found === undefined) return [];
+    const { cwd, identity, tip } = found;
+    const cacheKey = `${cwd}\0${key}`;
+    const cached = notOnBranch.get(cacheKey);
+    const missing = cached?.tip === tip ? cached.commits : new Set<string>();
+    notOnBranch.set(cacheKey, { tip, commits: missing });
+    const web = (identity.webUrl ?? `https://${key}`).replace(/\/+$/, "");
+    const merged: Array<{ readonly commit: string; readonly reference: string }> = [];
+    for (const commit of commits) {
+      if (missing.has(commit)) continue;
+      // Exit 1 is "not an ancestor"; 128 is a commit this checkout does not have.
+      const result = yield* run(["merge-base", "--is-ancestor", commit, tip], cwd);
+      if (result.exitCode === 0) merged.push({ commit, reference: `${web}/commit/${commit}` });
+      else missing.add(commit);
     }
-    return [];
+    return merged;
   });
 
   const checkAll = (onlyNew: boolean) =>
@@ -163,9 +213,18 @@ export const start = Effect.gen(function* () {
   );
   const checkAll = yield* makeCheck({ store, products: foundProducts.value, checkouts });
 
+  // Items an earlier release left In progress with everything merged.
+  const settleLeftBehind = store.settleAll(WATCH).pipe(
+    Effect.tap(({ moved }) =>
+      moved.length > 0 ? Effect.logInfo("Work Items moved to Merged", { moved }) : Effect.void,
+    ),
+    Effect.catchCause((cause) => Effect.logWarning("Could not settle Work Items", { cause })),
+  );
+
   // The first change is the state on subscribing, so this also checks every landing at start.
   yield* forkParked(
-    Stream.runForEach(store.changes, () => checkAll(true)).pipe(
+    settleLeftBehind.pipe(
+      Effect.andThen(Stream.runForEach(store.changes, () => checkAll(true))),
       Effect.catchCause((cause) => Effect.logWarning("Work changes stopped", { cause })),
     ),
   );

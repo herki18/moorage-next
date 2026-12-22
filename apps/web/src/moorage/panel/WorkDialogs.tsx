@@ -32,6 +32,7 @@ import {
   createItem,
   decide,
   markDone,
+  sendBack,
   setMilestone,
   updateItem,
   type Kept,
@@ -136,15 +137,30 @@ function ParentChoice({
   );
 }
 
-/** Reject, with an optional reason; a rejected item is finished for good, so it asks first. */
-export function RejectDialog({
-  row,
-  open,
-  onClose,
-}: {
+interface RowDialogProps {
   readonly row: WorkRowView;
   readonly open: boolean;
   readonly onClose: () => void;
+}
+
+/** One change to an item that takes the person's words with it. */
+function WordsDialog({
+  row,
+  open,
+  onClose,
+  title,
+  label,
+  placeholder,
+  confirm,
+  required = false,
+  change,
+}: RowDialogProps & {
+  readonly title: string;
+  readonly label: string;
+  readonly placeholder: string;
+  readonly confirm: string;
+  readonly required?: boolean;
+  readonly change: (words: string) => Promise<Kept>;
 }) {
   const [words, setWords] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -156,7 +172,7 @@ export function RejectDialog({
   };
   const send = async () => {
     setSending(true);
-    const result = await decide(row, "reject", words);
+    const result = await change(words);
     setSending(false);
     if (result) return setProblem(result.problem);
     close();
@@ -165,18 +181,18 @@ export function RejectDialog({
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())}>
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Reject {itemName(row)}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{row.title}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <Field label="Why not (optional)">
+          <Field label={label}>
             {(id) => (
               <Textarea
                 id={id}
                 autoFocus
                 value={words}
                 onChange={(event) => setWords(event.target.value)}
-                placeholder="Not needed any more."
+                placeholder={placeholder}
               />
             )}
           </Field>
@@ -186,12 +202,46 @@ export function RejectDialog({
           <Button variant="outline" size="sm" onClick={close}>
             Cancel
           </Button>
-          <Button size="sm" variant="destructive" disabled={sending} onClick={() => void send()}>
-            Reject
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={sending || (required && words.trim() === "")}
+            onClick={() => void send()}
+          >
+            {confirm}
           </Button>
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** Reject, with an optional reason; a rejected item is finished for good, so it asks first. */
+export function RejectDialog(props: RowDialogProps) {
+  return (
+    <WordsDialog
+      {...props}
+      title={`Reject ${itemName(props.row)}`}
+      label="Why not (optional)"
+      placeholder="Not needed any more."
+      confirm="Reject"
+      change={(words) => decide(props.row, "reject", words)}
+    />
+  );
+}
+
+/** Sends merged work back; whoever fixes it needs to know what is wrong, so the reason is asked for. */
+export function SendBackDialog(props: RowDialogProps) {
+  return (
+    <WordsDialog
+      {...props}
+      title={`Send ${itemName(props.row)} back`}
+      label="What doesn't work?"
+      placeholder="The old link still opens."
+      confirm="Send back"
+      required
+      change={(words) => sendBack(props.row, words)}
+    />
   );
 }
 

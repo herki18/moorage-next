@@ -75,6 +75,10 @@ export function createMoorageWorkEnvironmentAtoms<R, E>(
       label: "environment-command:moorage-work:mark-done",
       tag: WS_METHODS.moorageWorkMarkDone,
     }),
+    sendBack: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-work:send-back",
+      tag: WS_METHODS.moorageWorkSendBack,
+    }),
     addNote: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:moorage-work:add-note",
       tag: WS_METHODS.moorageWorkAddNote,

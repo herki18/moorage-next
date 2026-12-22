@@ -10,6 +10,7 @@ import {
   type MoorageWorkRecordMergedInput,
   type MoorageWorkRemoveInput,
   type MoorageWorkSaveMilestoneInput,
+  type MoorageWorkSendBackInput,
   type MoorageWorkSetMilestoneInput,
   type MoorageWorkTieInput,
   MoorageWorkUnavailableError,
@@ -55,6 +56,8 @@ export const makeWorkRpcHandlers = Effect.gen(function* () {
       withStore((service) => service.decide(input, PERSON)),
     [WS_METHODS.moorageWorkMarkDone]: (input: MoorageWorkMarkDoneInput) =>
       withStore((service) => service.markDone(input, PERSON)),
+    [WS_METHODS.moorageWorkSendBack]: (input: MoorageWorkSendBackInput) =>
+      withStore((service) => service.sendBack(input, PERSON)),
     [WS_METHODS.moorageWorkRecordLanding]: (input: MoorageWorkRecordLandingInput) =>
       withStore((service) => service.recordLanding(input, PERSON)),
     [WS_METHODS.moorageWorkRecordMerged]: (input: MoorageWorkRecordMergedInput) =>

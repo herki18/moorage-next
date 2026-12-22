@@ -12,11 +12,13 @@ import { makeLayerFromPath, makeLayerSetup } from "../../persistence/Sqlite.ts";
 import Migration0001 from "./migrations/001_Work.ts";
 import Migration0002 from "./migrations/002_ThreadTies.ts";
 import Migration0003 from "./migrations/003_MergedOnBranch.ts";
+import Migration0004 from "./migrations/004_SendBack.ts";
 
 const MIGRATIONS = {
   "1_Work": Migration0001,
   "2_ThreadTies": Migration0002,
   "3_MergedOnBranch": Migration0003,
+  "4_SendBack": Migration0004,
 };
 const LATEST_MIGRATION = Object.keys(MIGRATIONS).length;
 const MIGRATIONS_TABLE = "moorage_work_migrations";
