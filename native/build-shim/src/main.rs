@@ -1487,7 +1487,7 @@ mod tests {
     #[test]
     fn sends_a_callers_own_memory_limit_but_not_an_agents() {
         let root = make_temp_dir("memory-limit");
-        let agent = "app-t3code.slice/app-t3code-agents_0a.slice/t3code-claude-0a.scope";
+        let agent = "app-t3code.slice/app-t3code-agents_0a.slice/app-t3code-agents_0a-run.slice/t3code-claude-0a.scope";
         let limits = [
             ("app-t3code.slice/app-t3code-agents_0a.slice", "36"),
             (agent, "16"),

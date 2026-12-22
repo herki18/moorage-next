@@ -18,7 +18,7 @@ import * as ServerConfig from "../config.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { formerAgentSlice, make, ownedAgentSlice } from "./agentScope.ts";
+import { allAgentsSlice, formerAgentSlice, make, ownedAgentSlice } from "./agentScope.ts";
 
 const GiB = 1024 ** 3;
 
@@ -451,7 +451,7 @@ describe("AgentScope service", () => {
                 verb === "set-property" && properties.some((value) => value.startsWith("Memory")),
             )
             .map(([, , , slice, ...properties]) => {
-              expect(slice).toBe(ownedAgentSlice(stateDir));
+              expect(slice).toBe(allAgentsSlice(stateDir));
               return properties;
             });
         const gib = (properties: ReadonlyArray<string>) =>
@@ -488,7 +488,7 @@ describe("AgentScope service", () => {
   it.effect("blames memory for an agent's end only when the kernel killed it", () =>
     withFakeSystemd(({ scope, units, stateDir, cgroupRoot }) =>
       Effect.gen(function* () {
-        const owned = "/agents";
+        const owned = `/agents/${ownedAgentSlice(stateDir)}`;
         const count = (controlGroup: string, kills: number) => {
           const directory = NodePath.join(cgroupRoot, controlGroup);
           NodeFS.mkdirSync(directory, { recursive: true });
@@ -498,9 +498,9 @@ describe("AgentScope service", () => {
           activeState: "active",
           result: "success",
           oomPolicy: "continue",
-          controlGroup: owned,
+          controlGroup: "/agents",
         };
-        units.set(ownedAgentSlice(stateDir), agents);
+        units.set(allAgentsSlice(stateDir), agents);
         // Kills an earlier server's agents left in the counter are nobody's here.
         count(owned, 5);
         const launch = Effect.fnUntraced(function* (threadId: string) {
@@ -572,7 +572,7 @@ describe("AgentScope service", () => {
             name: "terminal",
             survivesRestart: true,
           });
-          expect(sliceOf(terminal)).toBe("app-t3code.slice");
+          expect(sliceOf(terminal)).toBe(allAgentsSlice(stateDir));
           expect(terminal.args).toContain("--no-ask-password");
           expect(terminal.args).toContain("--property=OOMPolicy=continue");
           expect(stopsOf(calls)).toHaveLength(2);

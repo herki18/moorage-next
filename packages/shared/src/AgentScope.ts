@@ -21,7 +21,7 @@ export interface AgentMemoryKill {
   readonly count: number;
   /** All such kills in this scope so far. */
   readonly total: number;
-  /** Whose memory was full: this agent's, that of all this server's agents together, or the whole computer's. */
+  /** Whose memory was full: this agent's, that of all its server's agents together, or the whole computer's. */
   readonly reached: "agent" | "all-agents" | "computer";
   readonly limitBytes: number | undefined;
 }

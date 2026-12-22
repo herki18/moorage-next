@@ -66,7 +66,7 @@ Each agent, together with everything it starts, has a memory limit, and so do al
 | 32 GB             | 8.6 GB    | 19.2 GB             |
 | 64 GB             | 17.3 GB   | 38.4 GB             |
 
-At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open have no limit. Builds in the [build queue](./builds.md) have their own limit instead.
+At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open and the OpenCode service count towards the limit for all agents, and terminals have no limit of their own. Builds in the [build queue](./builds.md) have their own limit instead.
 
 These limits need systemd user sessions.
 
