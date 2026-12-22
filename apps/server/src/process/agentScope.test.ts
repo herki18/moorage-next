@@ -18,7 +18,7 @@ import * as ServerConfig from "../config.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { make, ownedAgentSlice } from "./agentScope.ts";
+import { formerAgentSlice, make, ownedAgentSlice } from "./agentScope.ts";
 
 const GiB = 1024 ** 3;
 
@@ -99,7 +99,9 @@ const withFakeSystemd = <A, E>(
     const fileSystem = yield* FileSystem.FileSystem;
     const { stateDir } = yield* ServerConfig.ServerConfig;
     if (leftovers) {
-      units.set(ownedAgentSlice(stateDir), { activeState: "active", result: "success" });
+      for (const slice of [ownedAgentSlice(stateDir), formerAgentSlice(stateDir)]) {
+        units.set(slice, { activeState: "active", result: "success" });
+      }
     }
     const scope = yield* make.pipe(
       Effect.provideService(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner: liveOwner }),
@@ -439,15 +441,19 @@ describe("AgentScope service", () => {
   );
 
   it.effect("follows a live memory change at the next launch", () =>
-    withFakeSystemd(({ scope, calls, failingVerbs, memory }) =>
+    withFakeSystemd(({ scope, calls, failingVerbs, memory, stateDir }) =>
       Effect.gen(function* () {
         const launch = scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
         const memoryLimits = () =>
           calls
             .filter(
-              ([, verb, , slice]) => verb === "set-property" && slice === "app-t3code-agents.slice",
+              ([, verb, , , ...properties]) =>
+                verb === "set-property" && properties.some((value) => value.startsWith("Memory")),
             )
-            .map((args) => args.slice(4));
+            .map(([, , , slice, ...properties]) => {
+              expect(slice).toBe(ownedAgentSlice(stateDir));
+              return properties;
+            });
         const gib = (properties: ReadonlyArray<string>) =>
           properties.flatMap((property) => {
             const [, name, bytes] = /(Memory\w*Max)=(\d+)$/.exec(property) ?? [];
@@ -455,8 +461,7 @@ describe("AgentScope service", () => {
           });
         yield* launch;
         expect(gib((yield* launch).args)).toEqual(["MemoryMax 6.0", "MemorySwapMax 1.0"]);
-        expect(memoryLimits().map(gib)).toEqual([["MemoryMax 7.2", "MemorySwapMax 1.0"]]);
-        expect(memoryLimits()[0]).toContain("MemoryHigh=infinity");
+        expect(memoryLimits().map(gib)).toEqual([["MemoryMax 9.6", "MemorySwapMax 1.0"]]);
 
         // A VM balloon or `pct set --memory` grows RAM while the server keeps running.
         memory.total = 64 * GiB;
@@ -466,7 +471,7 @@ describe("AgentScope service", () => {
         failingVerbs.delete("set-property");
         yield* launch;
         expect(gib((yield* launch).args)).toEqual(["MemoryMax 17.3", "MemorySwapMax 1.0"]);
-        const grown = ["MemoryMax 28.8", "MemorySwapMax 4.0"];
+        const grown = ["MemoryMax 38.4", "MemorySwapMax 4.0"];
         expect(memoryLimits().slice(1).map(gib)).toEqual([grown, grown, grown]);
 
         const terminal = yield* scope.wrap({
@@ -483,7 +488,7 @@ describe("AgentScope service", () => {
   it.effect("blames memory for an agent's end only when the kernel killed it", () =>
     withFakeSystemd(({ scope, units, stateDir, cgroupRoot }) =>
       Effect.gen(function* () {
-        const owned = `/agents/${ownedAgentSlice(stateDir)}`;
+        const owned = "/agents";
         const count = (controlGroup: string, kills: number) => {
           const directory = NodePath.join(cgroupRoot, controlGroup);
           NodeFS.mkdirSync(directory, { recursive: true });
@@ -493,9 +498,9 @@ describe("AgentScope service", () => {
           activeState: "active",
           result: "success",
           oomPolicy: "continue",
-          controlGroup: "/agents",
+          controlGroup: owned,
         };
-        units.set("app-t3code-agents.slice", agents);
+        units.set(ownedAgentSlice(stateDir), agents);
         // Kills an earlier server's agents left in the counter are nobody's here.
         count(owned, 5);
         const launch = Effect.fnUntraced(function* (threadId: string) {
@@ -554,7 +559,10 @@ describe("AgentScope service", () => {
     withFakeSystemd(
       ({ scope, calls, stateDir }) =>
         Effect.gen(function* () {
-          expect(stopsOf(calls)).toEqual([["--user", "stop", ownedAgentSlice(stateDir)]]);
+          expect(stopsOf(calls)).toEqual([
+            ["--user", "stop", ownedAgentSlice(stateDir)],
+            ["--user", "stop", formerAgentSlice(stateDir)],
+          ]);
           const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
           expect(sliceOf(agent)).toBe(ownedAgentSlice(stateDir));
           expect(agent.args).toContain("--property=TimeoutStopSec=10s");
@@ -564,10 +572,10 @@ describe("AgentScope service", () => {
             name: "terminal",
             survivesRestart: true,
           });
-          expect(sliceOf(terminal)).toBe("app-t3code-agents.slice");
+          expect(sliceOf(terminal)).toBe("app-t3code.slice");
           expect(terminal.args).toContain("--no-ask-password");
           expect(terminal.args).toContain("--property=OOMPolicy=continue");
-          expect(stopsOf(calls)).toHaveLength(1);
+          expect(stopsOf(calls)).toHaveLength(2);
         }),
       { leftovers: true },
     ),

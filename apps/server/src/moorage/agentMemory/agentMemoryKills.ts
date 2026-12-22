@@ -48,26 +48,24 @@ const limit = (text: string) => {
 export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
   /** Reads a file of a cgroup; "" when there is none. */
   readonly read: (controlGroup: string, file: string) => Effect.Effect<string>;
-  /** The cgroup of all agents, once it exists. */
+  /** The cgroup that holds this server's agents, once it exists. */
   readonly allAgents: Effect.Effect<string | undefined>;
-  /** The slice under it that holds this server's agents. */
-  readonly ownedSlice: string;
 }) {
   const units = new Map<string, Unit>();
   const lock = yield* Semaphore.make(1);
   const kills = yield* PubSub.unbounded<AgentMemoryKill>();
   let accounted: number | undefined;
-  let sharedLimitHits: number | undefined;
+  let allLimitHits: number | undefined;
   let seenTotal: number | undefined;
 
   const readTotal = Effect.fnUntraced(function* (all: string) {
-    return counter(yield* input.read(`${all}/${input.ownedSlice}`, "memory.events"), "oom_kill");
+    return counter(yield* input.read(all, "memory.events"), "oom_kill");
   });
 
-  const readSharedLimitHits = (all: string) =>
+  const readAllLimitHits = (all: string) =>
     input
       .read(all, "memory.events.local")
-      .pipe(Effect.map((text) => counter(text, "oom") ?? sharedLimitHits ?? 0));
+      .pipe(Effect.map((text) => counter(text, "oom") ?? allLimitHits ?? 0));
 
   /** `accounted` starts at what an earlier server's agents left in the counter. */
   const refresh = Effect.fnUntraced(function* () {
@@ -78,14 +76,14 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
     // A slice that systemd made again counts from zero.
     if (seenTotal !== undefined && total < seenTotal) accounted = 0;
     accounted ??= total;
-    sharedLimitHits ??= yield* readSharedLimitHits(all);
+    allLimitHits ??= yield* readAllLimitHits(all);
     seenTotal = total;
     const now = yield* Clock.currentTimeMillis;
     const killed: Array<{ readonly unit: Unit; readonly ownLimit: boolean }> = [];
     const left: Array<Unit> = [];
     for (const [name, unit] of units) {
       if (unit.gone) continue;
-      const events = yield* input.read(`${all}/${input.ownedSlice}/${name}`, "memory.events");
+      const events = yield* input.read(`${all}/${name}`, "memory.events");
       const count = counter(events, "oom_kill");
       if (count === undefined) {
         if (unit.seen || unit.ended) {
@@ -108,11 +106,11 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
     }
     if (killed.length > 0) {
       // Read after the scopes, so it has the hit that any kill they show comes from.
-      const hits = yield* readSharedLimitHits(all);
-      const shared = hits > sharedLimitHits;
-      sharedLimitHits = hits;
+      const hits = yield* readAllLimitHits(all);
+      const allLimit = hits > allLimitHits;
+      allLimitHits = hits;
       for (const { unit, ownLimit } of killed) {
-        unit.reached = ownLimit ? "agent" : shared ? "all-agents" : "computer";
+        unit.reached = ownLimit ? "agent" : allLimit ? "all-agents" : "computer";
       }
     }
     if (total > accounted) {
@@ -148,12 +146,7 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
         const limitBytes =
           reached === "computer"
             ? undefined
-            : limit(
-                yield* input.read(
-                  reached === "agent" ? `${all}/${input.ownedSlice}/${name}` : all,
-                  "memory.max",
-                ),
-              );
+            : limit(yield* input.read(reached === "agent" ? `${all}/${name}` : all, "memory.max"));
         yield* PubSub.publish(kills, {
           unit: name,
           agent: unit.agent,
@@ -185,7 +178,7 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
       if (accounted === undefined) {
         yield* lock.withPermit(refresh());
         accounted ??= 0;
-        sharedLimitHits ??= 0;
+        allLimitHits ??= 0;
       }
       units.set(unit, {
         agent,

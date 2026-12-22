@@ -25,7 +25,7 @@ function memoryKillNotice(
   const limit = kill.limitBytes === undefined ? "" : ` of ${gigabytes(kill.limitBytes)}`;
   const reason = {
     agent: `This agent and everything it starts reached their memory limit${limit}.`,
-    "all-agents": `All agents on this computer together reached their memory limit${limit}.`,
+    "all-agents": `All agents of this server together reached their memory limit${limit}.`,
     computer: "The computer ran out of memory.",
   }[kill.reached];
   const what = many ? `${kill.count} processes` : "A command";

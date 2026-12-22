@@ -58,15 +58,15 @@ It previews system changes, asks for confirmation and `sudo`, and optionally pro
 
 ### Memory limits for agents
 
-Each agent, together with everything it starts, has a memory limit, and so do all agents together. The limits follow the computer's memory, with nothing to set up:
+Each agent, together with everything it starts, has a memory limit, and so do all agents of one server together. A second copy of the app on the same computer has limits of its own, for its own agents. The limits follow the computer's memory, with nothing to set up:
 
 | Computer's memory | One agent | All agents together |
 | ----------------- | --------- | ------------------- |
-| 16 GB             | 6.0 GB    | 7.2 GB              |
-| 32 GB             | 8.6 GB    | 14.4 GB             |
-| 64 GB             | 17.3 GB   | 28.8 GB             |
+| 16 GB             | 6.0 GB    | 9.6 GB              |
+| 32 GB             | 8.6 GB    | 19.2 GB             |
+| 64 GB             | 17.3 GB   | 38.4 GB             |
 
-At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open count towards the limit for all agents, but have none of their own. Builds in the [build queue](./builds.md) have their own limit instead.
+At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open have no limit. Builds in the [build queue](./builds.md) have their own limit instead.
 
 These limits need systemd user sessions.
 
