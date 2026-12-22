@@ -195,6 +195,7 @@ interface SystemdRuntime {
   readonly systemdRun: string;
   readonly systemctl: string;
   readonly xdgRuntimeDir: string;
+  readonly keepArguments: ReadonlyArray<string>;
   sliceControlGroup: string | undefined;
 }
 
@@ -315,17 +316,27 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       return undefined;
     }
 
-    const probeRun = yield* runTool(systemdRun, [
-      "--user",
-      "--scope",
-      "--quiet",
-      "--collect",
-      "--no-ask-password",
-      "--property=TimeoutStopSec=5s",
-      `--slice=${slice}`,
-      "--",
-      "true",
-    ]);
+    const probe = (options: ReadonlyArray<string>) =>
+      runTool(systemdRun, [
+        "--user",
+        "--scope",
+        "--quiet",
+        "--collect",
+        "--no-ask-password",
+        ...options,
+        "--property=TimeoutStopSec=5s",
+        `--slice=${slice}`,
+        "--",
+        "true",
+      ]);
+    // Newer versions replace ${name} and $$ in the command of a scope unless told not to. Those from
+    // before the option existed never touched a scope's command.
+    let keepArguments: ReadonlyArray<string> = ["--expand-environment=no"];
+    let probeRun = yield* probe(keepArguments);
+    if (probeRun._tag === "None" || probeRun.value.code !== 0) {
+      keepArguments = [];
+      probeRun = yield* probe(keepArguments);
+    }
     const probeShow =
       probeRun._tag === "Some" && probeRun.value.code === 0
         ? yield* runTool(systemctl, [
@@ -351,6 +362,7 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       systemdRun,
       systemctl,
       xdgRuntimeDir,
+      keepArguments,
       sliceControlGroup,
     } satisfies SystemdRuntime;
   });
@@ -525,6 +537,7 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
               "--quiet",
               // Without --collect a scope that ran out of memory stays loaded until its Result is read.
               "--no-ask-password",
+              ...systemd.keepArguments,
               "--property=TimeoutStopSec=5s",
               "--property=OOMPolicy=kill",
               ...(input.memoryLimitBytes !== undefined

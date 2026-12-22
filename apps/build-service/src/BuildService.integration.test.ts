@@ -750,6 +750,34 @@ fn main() {
         expect(odd).toMatchObject({ code: 0, stdout: "found\n" });
         expect(odd.stderr).toContain("running it directly");
 
+        // systemd-run replaces ${name} and $$ in a command unless told not to.
+        const literal = ["a ${x} $x $$ %h %% ${PATH}", "$x", "$$"];
+        const tools = NodePath.join(folder, "bin");
+        NodeFS.mkdirSync(tools);
+        for (const name of ["cargo", "dotnet", "heavytool"]) {
+          NodeFS.writeFileSync(
+            NodePath.join(tools, name),
+            '#!/bin/sh\nfor arg; do printf "<%s>" "$arg"; done\n',
+            { mode: 0o755 },
+          );
+        }
+        NodeFS.symlinkSync(shimBinary, NodePath.join(folder, "heavytool"));
+        NodeFS.writeFileSync(NodePath.join(paths.stateDir, "programs.conf"), "heavytool\n");
+        const PATH = [binDir, folder, tools, "/usr/bin", "/bin"].join(":");
+        for (const [program, ...args] of [
+          [shimBinary, "run", "--", NodePath.join(tools, "heavytool"), "build"],
+          ["heavytool", "build"],
+          ["cargo", "build"],
+          ["dotnet", "build"],
+        ] as const) {
+          const result = yield* Effect.promise(
+            () =>
+              spawnCommand(program, [...args, ...literal], { cwd: folder, env: { ...env, PATH } })
+                .result,
+          );
+          expect(result.stdout).toBe(`<build>${literal.map((arg) => `<${arg}>`).join("")}`);
+        }
+
         const { builds } = yield* readBuildServiceSnapshot(socketPath);
         expect(builds.filter((b) => b.state === "building" || b.state === "waiting")).toEqual([]);
         expect(NodeFS.readdirSync(paths.socketDir)).toEqual(["service.sock"]);
