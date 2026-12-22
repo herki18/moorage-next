@@ -3,6 +3,7 @@
 //! Called as `t3-build-service` it is the queue's command line.
 
 mod cli;
+mod input;
 mod rules;
 
 use std::collections::{BTreeMap, HashSet};
@@ -10,6 +11,8 @@ use std::env;
 use std::ffi::{CStr, OsStr, OsString, c_char, c_int};
 use std::fs;
 use std::io::{self, Read, Write};
+use std::mem::ManuallyDrop;
+use std::os::fd::FromRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
@@ -25,6 +28,10 @@ const ROOT_ENV: &str = "MOORAGE_BUILD_ROOT";
 const SHIM_VISITED_ENV: &str = "MOORAGE_BUILD_SHIM_VISITED";
 
 const FRAME_RUN_REQUEST: u8 = b'R';
+/// Nobody reads this command's output any more: `o` or `e`.
+const FRAME_OUTPUT_CLOSED: u8 = b'P';
+const FRAME_SNAPSHOT_REQUEST: u8 = b'S';
+const FRAME_SNAPSHOT: u8 = b's';
 const FRAME_ACK: u8 = b'a';
 const FRAME_STDOUT: u8 = b'o';
 const FRAME_STDERR: u8 = b'e';
@@ -323,7 +330,7 @@ impl Caller {
         }
     }
 
-    fn run_real(&self, real: &Path, args: &[String]) -> ! {
+    fn run_real<A: AsRef<OsStr>>(&self, real: &Path, args: &[A]) -> ! {
         let mut command = Command::new(real);
         command.args(args);
         if let Some(visited) = &self.visited_env {
@@ -698,6 +705,13 @@ fn encode_run_request_json(request: &ServiceRequest<'_>) -> String {
         out.push_str(",\"name\":");
         push_json_string(&mut out, name);
     }
+    if let Some((socket, kind)) = request.input {
+        out.push_str(",\"input\":{\"socket\":");
+        push_json_string(&mut out, &socket.to_string_lossy());
+        out.push_str(",\"launcher\":");
+        push_json_string(&mut out, &request.launcher.to_string_lossy());
+        out.push_str(&format!(",\"given\":{}}}", kind == input::InputKind::Given));
+    }
     if request.lock_folder {
         out.push_str(",\"lockFolder\":true");
     }
@@ -802,13 +816,32 @@ fn write_frame(conn: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()
     conn.flush()
 }
 
+/// Whether the bytes were taken. Unlike `write_all`, waits when someone made our output non-blocking.
+fn write_fully(to: &mut (impl Write + ?Sized), mut data: &[u8]) -> bool {
+    while !data.is_empty() {
+        match to.write(data) {
+            Ok(0) => return false,
+            Ok(count) => data = &data[count..],
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => return false,
+        }
+    }
+    to.flush().is_ok()
+}
+
 fn read_response_loop(
     conn: &mut impl Read,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
     redirect_stdout_to_stderr: bool,
     mut on_acknowledged: impl FnMut(),
+    mut on_output_closed: impl FnMut(&[u8]),
 ) -> ServiceOutcome {
+    let mut stdout_open = true;
+    let mut stderr_open = true;
     let mut head = [0u8; 5];
     let mut acknowledged = false;
 
@@ -887,14 +920,21 @@ fn read_response_loop(
                 } else {
                     stdout
                 };
-                let _ = target.write_all(&data).and_then(|()| target.flush());
+                // The command has to learn it, or `yes | head -1` would never end.
+                if stdout_open && !write_fully(target, &data) {
+                    stdout_open = false;
+                    on_output_closed(b"o");
+                }
             }
             FRAME_STDERR => {
                 if !acknowledged {
                     acknowledged = true;
                     on_acknowledged();
                 }
-                let _ = stderr.write_all(&data).and_then(|()| stderr.flush());
+                if stderr_open && !write_fully(stderr, &data) {
+                    stderr_open = false;
+                    on_output_closed(b"e");
+                }
             }
             FRAME_EXIT => {
                 let code = String::from_utf8_lossy(&data)
@@ -933,6 +973,8 @@ fn read_response_loop(
 }
 
 struct ServiceRequest<'a> {
+    launcher: &'a Path,
+    input: Option<(&'a Path, input::InputKind)>,
     tool: &'a str,
     real: &'a Path,
     cwd: &'a Path,
@@ -964,6 +1006,7 @@ fn through_service_stream(
     let _ = conn.set_write_timeout(None);
     let _ = conn.set_read_timeout(Some(first_frame_timeout));
     let clear_conn = conn.try_clone().ok();
+    let mut closing_conn = conn.try_clone().ok();
     read_response_loop(
         conn,
         stdout,
@@ -974,40 +1017,77 @@ fn through_service_stream(
                 let _ = cloned.set_read_timeout(None);
             }
         },
+        |stream| {
+            if let Some(conn) = &mut closing_conn {
+                let _ = write_frame(conn, FRAME_OUTPUT_CLOSED, stream);
+            }
+        },
     )
 }
 
-fn through_service(address: Option<&str>, request: &ServiceRequest<'_>) -> ServiceOutcome {
+fn through_service(
+    address: Option<&str>,
+    takes_input: bool,
+    request: ServiceRequest<'_>,
+) -> ServiceOutcome {
     let Some(address) = address else {
         return ServiceOutcome::NoService;
     };
     let Ok(mut conn) = UnixStream::connect(address) else {
         return ServiceOutcome::NoService;
     };
-    let mut stdout = io::stdout();
-    let mut stderr = io::stderr();
+    let kind = if takes_input { input::kind() } else { None };
+    // Kept until the command has ended: it collects the input only once it starts.
+    let offer = match kind
+        .map(|_| input::Offer::new(Path::new(address).parent().unwrap_or(Path::new("/"))))
+    {
+        None => None,
+        Some(Ok(offer)) => Some(offer),
+        Some(Err(error)) => {
+            return ServiceOutcome::Bypass(format!("the queue can't take its input ({error})"));
+        }
+    };
+    let input = offer
+        .as_ref()
+        .zip(kind)
+        .map(|(offer, kind)| (offer.socket.as_path(), kind));
+    let request = ServiceRequest { input, ..request };
+    // Not io::stdout(): its line buffer would keep a part back when a write fails halfway.
+    // SAFETY: both stay open as long as this process.
+    let (stdout, stderr) = unsafe { (fs::File::from_raw_fd(1), fs::File::from_raw_fd(2)) };
+    let (mut stdout, mut stderr) = (ManuallyDrop::new(stdout), ManuallyDrop::new(stderr));
     through_service_stream(
         &mut conn,
-        request,
+        &request,
         FIRST_FRAME_TIMEOUT,
-        &mut stdout,
-        &mut stderr,
+        &mut *stdout,
+        &mut *stderr,
     )
 }
 
-fn collect_env() -> BTreeMap<String, String> {
+/// None when a name or value can't be sent as it is.
+fn collect_env() -> Option<BTreeMap<String, String>> {
     env::vars_os()
-        .map(|(k, v)| {
-            (
-                k.to_string_lossy().into_owned(),
-                v.to_string_lossy().into_owned(),
-            )
-        })
+        .map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
         .collect()
 }
 
-fn service_answers() -> bool {
-    default_socket_address().is_some_and(|address| UnixStream::connect(address).is_ok())
+/// `running`, `paused`, `draining` or `off`, or None when no service answers.
+fn queue_mode() -> Option<String> {
+    let mut conn = UnixStream::connect(default_socket_address()?).ok()?;
+    conn.set_read_timeout(Some(FIRST_FRAME_TIMEOUT)).ok()?;
+    write_frame(&mut conn, FRAME_SNAPSHOT_REQUEST, b"").ok()?;
+    let mut head = [0u8; 5];
+    conn.read_exact(&mut head).ok()?;
+    let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
+    // The mode stands before the builds; their commands can't be mistaken for it.
+    let mut start = Vec::new();
+    conn.take(u64::from(len.min(4096)))
+        .read_to_end(&mut start)
+        .ok()?;
+    let start = String::from_utf8_lossy(&start);
+    let (_, after) = start.split_once("\"mode\":\"")?;
+    (head[0] == FRAME_SNAPSHOT).then(|| after.split('"').next().unwrap_or_default().to_string())
 }
 
 struct QueueRequest<'a> {
@@ -1022,10 +1102,26 @@ struct QueueRequest<'a> {
 
 /// Runs `request` through the queue and ends with its result. Without a queue the whole command,
 /// `direct_args`, runs directly instead.
-fn queue_or_run(caller: &Caller, request: &QueueRequest<'_>, direct_args: &[String]) -> ! {
-    match send_to_queue(caller, request, false) {
+fn queue_or_run(caller: &Caller, request: &QueueRequest<'_>, direct_args: &[OsString]) -> ! {
+    let sent = if direct_args.iter().all(|arg| arg.to_str().is_some()) {
+        send_to_queue(caller, request, false, true)
+    } else {
+        eprintln!("[builds] {NOT_TEXT}; {}.", directly(request.tool));
+        None
+    };
+    match sent {
         Some(code) => exit(code),
         None => caller.run_real(request.real, direct_args),
+    }
+}
+
+const NOT_TEXT: &str = "its arguments, folder or environment aren't valid UTF-8 text";
+
+fn directly(tool: &str) -> &'static str {
+    if matches!(tool, "cargo" | "dotnet") {
+        "building directly"
+    } else {
+        "running it directly"
     }
 }
 
@@ -1034,8 +1130,18 @@ fn send_to_queue(
     caller: &Caller,
     request: &QueueRequest<'_>,
     redirect_stdout_to_stderr: bool,
+    takes_input: bool,
 ) -> Option<i32> {
-    let mut env_map = collect_env();
+    let directly = directly(request.tool);
+    let sendable = collect_env().filter(|_| {
+        // Without a folder there is nothing to name either: it was deleted.
+        env::current_dir().is_ok_and(|cwd| cwd.to_str().is_some())
+            && request.real.to_str().is_some()
+    });
+    let Some(mut env_map) = sendable else {
+        eprintln!("[builds] {NOT_TEXT}; {directly}.");
+        return None;
+    };
     if let Some(visited) = &caller.visited_env {
         env_map.insert(SHIM_VISITED_ENV.to_string(), visited.clone());
     }
@@ -1044,7 +1150,10 @@ fn send_to_queue(
         .and_then(|own| tightest_memory_limit(&own, Path::new("/sys/fs/cgroup")));
     let outcome = through_service(
         default_socket_address().as_deref(),
-        &ServiceRequest {
+        takes_input,
+        ServiceRequest {
+            launcher: &caller.own,
+            input: None,
             tool: request.tool,
             real: request.real,
             cwd: &caller.cwd,
@@ -1058,11 +1167,6 @@ fn send_to_queue(
             redirect_stdout_to_stderr,
         },
     );
-    let directly = if matches!(request.tool, "cargo" | "dotnet") {
-        "building directly"
-    } else {
-        "running it directly"
-    };
     match outcome {
         ServiceOutcome::Exited(code) => return Some(code),
         ServiceOutcome::NoService => {
@@ -1077,6 +1181,10 @@ fn send_to_queue(
 }
 
 fn main() {
+    let raw: Vec<OsString> = env::args_os().skip(1).collect();
+    if raw.first().is_some_and(|verb| verb == input::LAUNCH_VERB) {
+        input::launch(&raw[1..]);
+    }
     let caller = Caller::new();
     let called = env::args_os().next().map(PathBuf::from).unwrap_or_default();
     let tool = called
@@ -1084,14 +1192,13 @@ fn main() {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    let raw: Vec<OsString> = env::args_os().skip(1).collect();
     let args: Vec<String> = raw
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
 
     if matches!(tool.as_str(), "t3-build-service" | "t3-build-shim") {
-        cli::main(&caller, &args, raw);
+        cli::main(&caller, &args, &raw);
     }
 
     let Some(real) = caller.real_tool(&tool) else {
@@ -1115,17 +1222,22 @@ fn main() {
         lock_folder: rule.as_ref().is_some_and(|rule| rule.lock_folder),
     };
     match action {
-        Action::Direct => caller.run_real(&real, &args),
-        Action::Queue => queue_or_run(&caller, &request(&args), &args),
+        Action::Direct => caller.run_real(&real, &raw),
+        Action::Queue => queue_or_run(&caller, &request(&args), &raw),
         Action::BuildThenRun {
             build_args,
             run_args_after_build,
         } => {
             // dotnet build writes MSBuild progress to stdout; keep stdout clean for the app run.
-            match send_to_queue(&caller, &request(&build_args), tool == "dotnet") {
+            // The input is for the program that runs afterwards.
+            if raw.iter().any(|arg| arg.to_str().is_none()) {
+                eprintln!("[builds] {NOT_TEXT}; {}.", directly(&tool));
+                caller.run_real(&real, &raw);
+            }
+            match send_to_queue(&caller, &request(&build_args), tool == "dotnet", false) {
                 Some(0) => caller.run_real(&real, &run_args_after_build),
                 Some(code) => exit(code),
-                None => caller.run_real(&real, &args),
+                None => caller.run_real(&real, &raw),
             }
         }
     }
@@ -1516,7 +1628,7 @@ mod tests {
         let mut cursor = Cursor::new(raw);
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false, || {});
+        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false, || {}, |_| {});
         assert_eq!(
             outcome,
             ServiceOutcome::Bypass(
@@ -1530,6 +1642,8 @@ mod tests {
         let env_map = BTreeMap::new();
         let args = s(&["build"]);
         let request = ServiceRequest {
+            launcher: Path::new("/b/t3-build-shim"),
+            input: None,
             tool: "cargo",
             real: Path::new("/usr/bin/cargo"),
             cwd: Path::new("/tmp"),
@@ -1614,9 +1728,49 @@ mod tests {
         let mut cursor = Cursor::new(raw);
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false, || {});
+        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false, || {}, |_| {});
         assert_eq!(outcome, ServiceOutcome::Exited(75));
         assert!(String::from_utf8_lossy(&err).contains("oversized frame"));
+    }
+
+    #[test]
+    fn says_once_that_an_output_was_closed_and_still_reports_the_result() {
+        struct Closed;
+        impl Write for Closed {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut raw = Vec::new();
+        for (kind, data) in [
+            (FRAME_ACK, "1"),
+            (FRAME_STDOUT, "y"),
+            (FRAME_STDOUT, "y"),
+            (FRAME_STDERR, "seen"),
+            (FRAME_EXIT, "141"),
+        ] {
+            write_frame(&mut raw, kind, data.as_bytes()).unwrap();
+        }
+        let mut err = Vec::new();
+        let mut closed = Vec::new();
+        let outcome = read_response_loop(
+            &mut Cursor::new(raw),
+            &mut Closed,
+            &mut err,
+            false,
+            || {},
+            |stream| {
+                closed.extend_from_slice(stream);
+            },
+        );
+        assert_eq!(outcome, ServiceOutcome::Exited(141));
+        assert_eq!(
+            (closed.as_slice(), err.as_slice()),
+            (&b"o"[..], &b"seen"[..])
+        );
     }
 
     #[test]
@@ -1630,7 +1784,7 @@ mod tests {
         let mut cursor = Cursor::new(raw);
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false, || {});
+        let outcome = read_response_loop(&mut cursor, &mut out, &mut err, false, || {}, |_| {});
         assert_eq!(
             outcome,
             ServiceOutcome::Bypass("build queue is off".to_string())
@@ -1645,7 +1799,7 @@ mod tests {
         let mut cursor = Cursor::new(ack_only);
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let dropped = read_response_loop(&mut cursor, &mut out, &mut err, false, || {});
+        let dropped = read_response_loop(&mut cursor, &mut out, &mut err, false, || {}, |_| {});
         assert_eq!(dropped, ServiceOutcome::Exited(75));
         assert!(
             String::from_utf8_lossy(&err)
@@ -1658,6 +1812,8 @@ mod tests {
         let mut env_map = BTreeMap::new();
         env_map.insert("K".to_string(), "a\"b\\c\nd".to_string());
         let json = encode_run_request_json(&ServiceRequest {
+            launcher: Path::new("/b/t3-build-shim"),
+            input: None,
             tool: "cargo",
             real: Path::new("/usr/bin/cargo"),
             cwd: Path::new("/tmp/p"),

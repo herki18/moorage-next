@@ -12,7 +12,7 @@ use std::process::{Command, exit};
 use crate::rules::{self, HeavyArgs, Lookup, Rule};
 use crate::{
     Action, Caller, QueueRequest, classify_command, find_real_tools_in_dirs, is_executable_file,
-    path_dirs, queue_or_run, service_answers,
+    path_dirs, queue_mode, queue_or_run,
 };
 
 const GUIDE: &str = include_str!("guide.txt");
@@ -136,7 +136,7 @@ fn put_link(dir: &Path, name: &str, target: &Path) -> io::Result<()> {
     fs::rename(&temporary, &link)
 }
 
-fn run(caller: &Caller, args: &[String]) -> ! {
+fn run(caller: &Caller, args: &[String], raw: &[OsString]) -> ! {
     let options = parse_options(args, &["--memory", "--name", "--lock"], false);
     let Some((program, program_args)) = options.rest.split_first() else {
         fail(&format!("run needs a command.\n{USAGE}"));
@@ -146,7 +146,9 @@ fn run(caller: &Caller, args: &[String]) -> ! {
         |name| name.to_string_lossy().into_owned(),
     );
     // Typed as a path it is that file, unless that file is a stand-in.
-    let typed = PathBuf::from(program);
+    let raw_command = &raw[raw.len() - options.rest.len()..];
+    let raw_args = &raw_command[1..];
+    let typed = PathBuf::from(&raw_command[0]);
     let as_path = (program.contains('/') && is_executable_file(&typed).is_some())
         .then(|| caller.cwd.join(&typed))
         .filter(|path| fs::canonicalize(path).ok() != fs::canonicalize(&caller.own).ok());
@@ -169,9 +171,9 @@ fn run(caller: &Caller, args: &[String]) -> ! {
         lock_folder: options.lock,
     };
     if caller.inside {
-        caller.run_real(&real, program_args);
+        caller.run_real(&real, raw_args);
     }
-    queue_or_run(caller, &request, program_args)
+    queue_or_run(caller, &request, raw_args)
 }
 
 fn describe(rule: &Rule) -> String {
@@ -249,6 +251,9 @@ fn add(caller: &Caller, args: &[String]) {
     println!(
         "It counts from the next command, for everyone whose PATH starts with {}.",
         dir.display()
+    );
+    println!(
+        "Note: {program} now looks installed to everyone here. Where it isn't, it ends with exit code 127, so a script that tests for it and falls back to something else, such as npx, stops working."
     );
     warn_if_not_caught(caller, program);
 }
@@ -381,8 +386,15 @@ fn explain(caller: &Caller, args: &[String]) {
             "not locked"
         }
     );
-    if !warn_if_not_caught(caller, program) && !service_answers() {
-        println!("The queue isn't running now, so it would run directly.");
+    if !warn_if_not_caught(caller, program) {
+        match queue_mode().as_deref() {
+            None => println!("The queue isn't running now, so it would run directly."),
+            Some("off") => println!("The queue is turned off now, so it would run directly."),
+            Some("paused" | "draining") => {
+                println!("The queue is paused now, so it waits until someone resumes it.")
+            }
+            Some(_) => {}
+        }
     }
 }
 
@@ -445,12 +457,13 @@ fn link_dotnet(caller: &Caller, dir: &Path) -> io::Result<()> {
             .map(Path::to_path_buf)
     })
     .find(|root| root.join("host").is_dir() && *root != folder);
-    for entry in fs::read_dir(&folder)?.flatten() {
-        if entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
+    // None found is more likely a short PATH than .NET being gone, so the old links stay.
     if let Some(root) = root {
+        for entry in fs::read_dir(&folder)?.flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
         for entry in fs::read_dir(&root)?.flatten() {
             let name = entry.file_name();
             if name != "dotnet" && !name.to_string_lossy().starts_with('.') {
@@ -461,7 +474,7 @@ fn link_dotnet(caller: &Caller, dir: &Path) -> io::Result<()> {
     put_link(dir, "dotnet", Path::new("../dotnet/dotnet"))
 }
 
-pub fn main(caller: &Caller, args: &[String], raw: Vec<OsString>) -> ! {
+pub fn main(caller: &Caller, args: &[String], raw: &[OsString]) -> ! {
     let rest = args.get(1..).unwrap_or_default();
     let asks_help = rest
         .iter()
@@ -479,13 +492,18 @@ pub fn main(caller: &Caller, args: &[String], raw: Vec<OsString>) -> ! {
         exit(0)
     }
     match verb {
-        "run" => run(caller, rest),
+        "run" => run(caller, rest, raw),
         "add" => add(caller, rest),
         "remove" => remove(caller, rest),
         "list" => list(caller),
         "explain" => explain(caller, rest),
         "guide" => print!("{GUIDE}"),
         "link" => link(caller),
+        // For scripts that act differently without a queue.
+        "mode" => match queue_mode() {
+            Some(mode) => println!("{mode}"),
+            None => exit(1),
+        },
         _ => {
             let service = caller.own.with_file_name("t3");
             let error = Command::new(&service).arg("build-service").args(raw).exec();
