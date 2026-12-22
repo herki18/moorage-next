@@ -57,6 +57,7 @@ import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { setBuildQueueInstalled } from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { formatClaudeResumeCompactionQuestion } from "@t3tools/shared/claudeCompaction";
@@ -1199,6 +1200,15 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ),
       "t3_feedback",
     );
+    setBuildQueueInstalled(true);
+    try {
+      assert.include(
+        encodeJsonString(await subagentContext({ mcp: false, deviceToolsAvailable: false })),
+        "t3-build-service guide",
+      );
+    } finally {
+      setBuildQueueInstalled(false);
+    }
   });
 
   it.effect(
