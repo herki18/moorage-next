@@ -222,6 +222,8 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
           return unit.ended || unit.gone ? ("yes" as const) : ("unsure" as const);
         }),
       ),
+    /** How many kills in the scope are known to be the agent's commands. */
+    outlived: (name: string) => units.get(name)?.outlived ?? 0,
     forget: (name: string) => Effect.sync(() => void units.delete(name)),
   };
 });

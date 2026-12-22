@@ -14,6 +14,7 @@ import { hasPendingKeys } from "./components/chat/pendingKeys";
 import { sortScopedProjectsForSidebar } from "./components/Sidebar.logic";
 import { composerDraftHasUserContent, useComposerDraftStore } from "./composerDraftStore";
 import { getClientSettings } from "./hooks/useSettings";
+import { readNewThreadProject } from "./lib/newThreadProject";
 import { foldersInScope, readProjectScope } from "./moorage/products/scope";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readProjects, readThreadShell, readVisibleThreadShells } from "./state/entities";
@@ -53,13 +54,14 @@ export function isHomeDraftOpen(router: AnyRouter): boolean {
   const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
   if (target?.kind !== "draft") return false;
   const primaryId = readPrimaryEnvironmentId();
-  const project = pickHomeProject({
+  const homeProject = pickHomeProject({
     projects: foldersInScope(readProjectScope(), readProjects()),
     threads: readVisibleThreadShells(),
     connectedEnvironmentIds: appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom),
     primary: primaryId === null ? null : readEnvironment(primaryId),
   });
-  if (project === null) return false;
+  if (homeProject === null) return false;
+  const project = readNewThreadProject(homeProject);
   const { getComposerDraft, getDraftSessionByLogicalProjectKey } = useComposerDraftStore.getState();
   const draft = getDraftSessionByLogicalProjectKey(
     deriveLogicalProjectKeyFromSettings(
