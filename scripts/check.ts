@@ -18,7 +18,7 @@ const direct = [
   ],
 ] as const;
 const [command, commandArgs] =
-  queuedTypeCheck(["effect-tsgo", args], hasPaths ? "some files" : "everything") ?? direct;
+  queuedTypeCheck(["effect-tsgo", args], hasPaths ? "some files" : "everything")?.command ?? direct;
 
 const child = NodeChildProcess.spawn(command, commandArgs, { stdio: "inherit" });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {

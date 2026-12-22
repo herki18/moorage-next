@@ -683,7 +683,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const queuedCheck = queuedTypeCheck(["vp", checkArgs], "everything");
   if (queuedCheck !== undefined && checkPaths.length > 0) {
     yield* Console.log(
-      "check:changed: the type check takes its turn in the build queue (t3-build-service queue status).",
+      queuedCheck.isPaused
+        ? "check:changed: the build queue is paused, so the type check waits until someone resumes it on the Builds page."
+        : "check:changed: the type check takes its turn in the build queue (t3-build-service queue status).",
     );
   }
 
@@ -697,7 +699,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
           {
             // Lint rules, type errors and the Effect rules, which only this build of Oxlint has.
             name: "check",
-            run: queuedCheck === undefined ? vp(checkArgs) : spawnStep(queuedCheck, root),
+            run: queuedCheck === undefined ? vp(checkArgs) : spawnStep(queuedCheck.command, root),
             timed: queuedCheck === undefined,
             // The queue sees to its memory, so the other steps need not wait for its turn.
             weight: queuedCheck === undefined ? concurrency : 1,
