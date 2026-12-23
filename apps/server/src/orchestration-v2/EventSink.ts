@@ -45,7 +45,6 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
-import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -134,6 +133,8 @@ export interface EventSinkV2Shape {
     readonly commandId?: CommandId;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     readonly moveTurnItemToEnd?: OrchestrationV2TurnItem["id"];
+    /** Superseded provider-session.updated sequences deleted in the same transaction after insert. */
+    readonly replaceProviderSessionSequences?: ReadonlyArray<number>;
   }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, EventSinkV2Error>;
   readonly writeWithEffects: (input: {
     /**
@@ -756,7 +757,7 @@ const layerBase: Layer.Layer<
       input: Parameters<EventSinkV2Shape["writeWithEffects"]>[0] &
         Pick<
           Parameters<EventSinkV2Shape["write"]>[0],
-          "moveTurnItemToEnd" | "skipUnchangedNode" | "decoded"
+          "moveTurnItemToEnd" | "skipUnchangedNode" | "decoded" | "replaceProviderSessionSequences"
         >,
     ) {
       yield* Effect.annotateCurrentSpan({
@@ -775,6 +776,7 @@ const layerBase: Layer.Layer<
         input.events.length === 1 &&
         input.effects.length === 0 &&
         input.onlyIf === undefined &&
+        input.replaceProviderSessionSequences === undefined &&
         input.commandId === undefined &&
         input.unlessNativeThreadOwned === undefined &&
         prepareInsert &&
@@ -870,6 +872,18 @@ const layerBase: Layer.Layer<
             ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
             events: normalized,
           });
+          if (committed.length > 0 && input.replaceProviderSessionSequences?.length) {
+            const minSeq = Math.min(...committed.map((stored) => stored.sequence));
+            const threads = [...new Set(committed.map((stored) => stored.event.threadId))];
+            yield* sql`
+              DELETE FROM orchestration_events
+              WHERE sequence IN ${sql.in(input.replaceProviderSessionSequences)}
+                AND sequence < ${minSeq}
+                AND aggregate_kind = 'thread'
+                AND stream_id IN ${sql.in(threads)}
+                AND event_type = 'provider-session.updated'
+            `;
+          }
           const outcomes = yield* applyStoredEvents(committed);
           yield* effectOutbox.enqueue(input.effects);
           return { committed, outcomes };
@@ -1761,7 +1775,7 @@ export const layer: Layer.Layer<
   Layer.provide(
     Layer.mergeAll(
       CommandReceiptStore.layer,
-      EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
+      EffectOutbox.layer,
       ProjectStore.layer,
       TurnItemPositionStore.layer,
       ThreadViewers.layer,

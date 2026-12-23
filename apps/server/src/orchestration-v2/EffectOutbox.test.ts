@@ -35,7 +35,6 @@ import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 import * as UpdateDrainHeldStore from "./UpdateDrainHeldStore.ts";
 import {
-  makePersistenceLayers,
   makeProviderSession,
   makeProviderThread,
   makeRun,
@@ -46,6 +45,7 @@ import {
   TEST_PROVIDER_INSTANCE_ID,
   threadCreatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
+import { makePersistenceLayers } from "../../testkit/PersistenceLayers.ts";
 
 const { layerDatabase, layerEffectOutbox, layerAll: layerTest } = makePersistenceLayers();
 const layerIsolatedOutbox = Layer.fresh(

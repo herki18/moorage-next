@@ -22,7 +22,6 @@ import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import * as ThreadCommandExecutor from "../src/orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
 import * as TurnItemPositionStore from "../src/orchestration-v2/TurnItemPositionStore.ts";
-import * as UpdateDrainGate from "../src/orchestration-v2/UpdateDrainGate.ts";
 import * as PullRequestFilesViewed from "../src/persistence/PullRequestFilesViewed.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
@@ -109,7 +108,7 @@ const makeIsolatedSupport = (prefix: string) => {
         EffectOutbox.layer,
         TurnItemPositionStore.layer,
         ThreadViewers.layer,
-      ).pipe(Layer.provide(UpdateDrainGate.layer)),
+      ),
     ),
     Layer.provide(Layer.mergeAll(layerProjectStore, layerProjectionStore)),
     Layer.provide(layerBase),

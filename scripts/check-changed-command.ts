@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Standalone Node tooling looks at PATH before any Effect runtime exists.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 export function vitePlusCommand(
@@ -15,4 +18,42 @@ export function vitePlusCommand(
     ];
   }
   return ["vp", [...args]];
+}
+
+function isProgram(file: string): boolean {
+  try {
+    NodeFS.accessSync(file, NodeFS.constants.X_OK);
+    return NodeFS.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// The whole workspace was measured at 7 to 11.6 GB. A few files use far less, more when many others
+// import them.
+const TYPE_CHECK_GIGABYTES = { everything: 13, "some files": 6 };
+
+/**
+ * The same command, waiting until this computer has room for another type check. Unchanged where
+ * `turn` (native/turn) isn't installed, as in CI, on Windows and on most computers.
+ */
+export function typeCheckInTurn(
+  [name, args]: readonly [command: string, args: ReadonlyArray<string>],
+  scope: keyof typeof TYPE_CHECK_GIGABYTES,
+  env: NodeJS.ProcessEnv = process.env,
+): { readonly command: [string, Array<string>]; readonly takesTurn: boolean } {
+  const turn = (env.PATH ?? "")
+    .split(NodePath.delimiter)
+    .filter((dir) => dir !== "")
+    .map((dir) => NodePath.join(dir, "turn"))
+    .find((file) => isProgram(file));
+  return turn === undefined
+    ? { command: [name, [...args]], takesTurn: false }
+    : {
+        command: [
+          turn,
+          ["typecheck", "--memory", String(TYPE_CHECK_GIGABYTES[scope]), "--", name, ...args],
+        ],
+        takesTurn: true,
+      };
 }

@@ -42,7 +42,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
-import { vitePlusCommand } from "./check-changed-command.ts";
+import { typeCheckInTurn, vitePlusCommand } from "./check-changed-command.ts";
 
 const GiB = 1024 ** 3;
 
@@ -104,6 +104,8 @@ export interface Step<R> {
   readonly weight?: number;
   // Vitest runs started together race to rebuild node_modules/.vitest-cache (ENOTEMPTY).
   readonly serial?: boolean;
+  // Waiting for a turn isn't hanging.
+  readonly timed?: boolean;
 }
 
 // Interrupting a step at its timeout closes the scopes of the processes it
@@ -126,7 +128,10 @@ export const runSteps = Effect.fn("checkChanged.runSteps")(function* <R>(
     (step) => {
       const timed = Effect.gen(function* () {
         const started = yield* Clock.currentTimeMillis;
-        const result = yield* Effect.timeoutOption(step.run, `${options.timeoutSeconds} seconds`);
+        const result =
+          step.timed === false
+            ? Option.some(yield* step.run)
+            : yield* Effect.timeoutOption(step.run, `${options.timeoutSeconds} seconds`);
         const seconds = ((yield* Clock.currentTimeMillis) - started) / 1000;
         const outcome: Outcome = Option.match(result, {
           onNone: () => "TIMEOUT",
@@ -460,10 +465,14 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
 
   // Output is piped, so keep the colors a terminal would get.
   const env = process.stdout.isTTY ? { FORCE_COLOR: "1" } : {};
-  const vp = (args: ReadonlyArray<string>, cwd = root) =>
+  const vpCommand = (args: ReadonlyArray<string>) => vitePlusCommand(args, platform);
+  const vp = (args: ReadonlyArray<string>, cwd = root) => spawnStep(vpCommand(args), cwd);
+  const spawnStep = (
+    [command, commandArgs]: readonly [command: string, args: ReadonlyArray<string>],
+    cwd: string,
+  ) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const [command, commandArgs] = vitePlusCommand(args, platform);
         const handle = yield* spawner.spawn(
           ChildProcess.make(command, commandArgs, {
             cwd,
@@ -662,6 +671,20 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
         ];
   const compilerFiles = compilerApps.reduce((count, app) => count + app.names.length, 0);
 
+  const checkArgs = [
+    "exec",
+    "effect-tsgo",
+    "vp",
+    "check",
+    "--no-fmt",
+    "--no-error-on-unmatched-pattern",
+    ...checkPaths,
+  ];
+  const typeCheck = typeCheckInTurn(vpCommand(checkArgs), "everything");
+  if (typeCheck.takesTurn && checkPaths.length > 0) {
+    yield* Console.log("check:changed: the type check waits for its turn (see `turn list`).");
+  }
+
   const steps: Array<Step<never>> = [
     ...(runPatchCheck ? [{ name: "unused patches", run: checkPatches }] : []),
     ...(preResults.length === 0 && present.length > 0
@@ -671,16 +694,11 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       ? [
           {
             // Lint rules, type errors and the Effect rules, which only this build of Oxlint has.
-            ...command("check", [
-              "exec",
-              "effect-tsgo",
-              "vp",
-              "check",
-              "--no-fmt",
-              "--no-error-on-unmatched-pattern",
-              ...checkPaths,
-            ]),
-            weight: concurrency,
+            name: "check",
+            run: spawnStep(typeCheck.command, root),
+            timed: !typeCheck.takesTurn,
+            // `turn` sees to its memory, so the other steps need not wait for it.
+            weight: typeCheck.takesTurn ? 1 : concurrency,
           },
         ]
       : []),

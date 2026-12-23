@@ -324,6 +324,10 @@ export interface EffectOutboxV2Shape {
   readonly clearCancellation: (effectId: string) => Effect.Effect<void>;
   /** Resolves once the effect is neither pending nor running, or right away when it does not exist. */
   readonly awaitSettled: (effectId: string) => Effect.Effect<void, EffectOutboxError>;
+  /** Resolves once the thread's interrupted turns have been resumed or declined. */
+  readonly awaitRestartContinuations: (
+    threadId: ThreadId,
+  ) => Effect.Effect<void, EffectOutboxError>;
   readonly reconcileAfterProcessLoss: Effect.Effect<
     { readonly requeued: number; readonly cancelled: number },
     EffectOutboxError
@@ -408,11 +412,7 @@ const rowToEffect = (row: EffectRow) =>
     })),
   );
 
-export const layer: Layer.Layer<
-  EffectOutboxV2,
-  never,
-  SqlClient.SqlClient | UpdateDrainGate.UpdateDrainGate
-> = Layer.effect(
+export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = Layer.effect(
   EffectOutboxV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -773,6 +773,25 @@ export const layer: Layer.Layer<
         }
         yield* signalSettled([effectId]);
       }),
+      awaitRestartContinuations: Effect.fn("EffectOutbox.awaitRestartContinuations")(
+        function* (threadId) {
+          const rows = yield* sql<{ readonly effect_id: string }>`
+            SELECT effect_id
+            FROM orchestration_v2_effect_outbox
+            WHERE thread_id = ${threadId}
+              AND status IN ('pending', 'running')
+              AND effect_type = 'provider-runtime.continue'
+          `.pipe(NodeSqliteClient.readOnly);
+          yield* Effect.forEach(rows, ({ effect_id }) => service.awaitSettled(effect_id), {
+            discard: true,
+          });
+        },
+        Effect.mapError((cause) =>
+          isEffectOutboxError(cause)
+            ? cause
+            : new EffectOutboxError({ operation: "await-restart-continuations", cause }),
+        ),
+      ),
       reconcileAfterProcessLoss: Effect.gen(function* () {
         const now = DateTime.formatIso(yield* DateTime.now);
         const cancelledRows = yield* sql<{ readonly effect_id: string }>`
@@ -1099,7 +1118,7 @@ export const layer: Layer.Layer<
 
     return service;
   }),
-);
+).pipe(Layer.provide(UpdateDrainGate.layer));
 
 export const layerPruneWorker = Layer.effectDiscard(
   Effect.gen(function* () {

@@ -5,6 +5,45 @@ Monitor and manage builds queued by the Linux build service across your connecte
 - **Open Builds**: Click **Builds** beside **Usage** in the sidebar footer (web/desktop), open **Builds** beside **Usage** in navigation (in the tab bar or at the top of Settings on phones), or type **Builds** in the command palette.
 - **Navigation indicator**: The **Builds** entry stays hidden when no connected computer has the build service installed, and shows a dot while builds are waiting or the queue is held. You can also hide it in **Settings → Appearance → Sidebar** (web/desktop) or **Settings → Navigation tabs** (mobile).
 
+## What goes through the queue
+
+- **`cargo` and `dotnet`**: Type them as usual. Heavy commands take turns; small ones, such as `cargo fmt`, run directly.
+- **Any other command**: Put `t3-build-service run --` in front of it:
+
+  ```sh
+  t3-build-service run --memory 6 --name "type check" -- npx tsc --noEmit
+  ```
+
+  You get its live output and its real exit code. `--memory` is optional: the least memory to keep free for it, in gigabytes, up to what this computer can give. `--name` is what the Builds page shows. `--lock` makes it take turns with `cargo`, `dotnet` and other `--lock` commands in the same checkout. Piped input works; the keyboard doesn't. Commands it starts don't wait again, so queue a whole script rather than each step in it.
+
+- **Programs you add**: Teach the queue a program once, and everyone's use of it takes turns from the next command. Nothing restarts.
+
+  ```sh
+  t3-build-service add ng --heavy build,test --memory 3   # only these first words wait
+  t3-build-service explain -- ng build                    # what would happen, without running it
+  t3-build-service list
+  t3-build-service remove ng
+  ```
+
+  A shell that used the program before needs `hash -r` after you add or remove it. `--light serve,lint` does the opposite: everything except those words waits. Without either, every use waits. Here `--memory` is only a first guess; the queue learns the real figure.
+
+Only programs typed by name are caught. A program started by its full path, by `npx`, or by a package script from `node_modules/.bin` isn't, which is how most web tools start: use `run` for those. Programs that everything depends on, such as shells, Git, Node and Python, can't be added.
+
+An added program looks installed to everyone who shares the queue. Where it isn't, it ends with exit code 127, so scripts that test for it and fall back to something else, such as `npx`, stop working there. Give programs with many small commands, such as `make`, `docker`, `go` or `uv`, a `--heavy` list.
+
+The list is a small text file, `~/.local/state/moorage-builds/programs.conf`. A damaged line is ignored with a message, and that program runs directly.
+
+## What agents are told
+
+Moorage Next only tells agents that this computer has a build queue and that `t3-build-service guide` explains it. The guide has two parts:
+
+- **How the queue works**: the same on every computer, and updated with the queue.
+- **Notes for this computer**: whatever you or your agents write in `~/.local/state/moorage-builds/notes.md`, one line per fact. Use it for things other agents should know here, such as a graphics card that doesn't work, or how much memory one project's tests need on this computer. Changes count the next time an agent reads the guide, and updates leave the file alone. Don't put secrets in it.
+
+How a project is built stays in the project itself.
+
+To see the queue in a terminal, run `t3-build-service status`; `t3-build-service stop <number>` ends a build you asked for.
+
 ## Inspecting builds and logs
 
 Select a computer from the environment switcher to inspect its build queue:
@@ -22,10 +61,18 @@ People allowed to change a computer's settings can manage its queue from the Bui
 
 Guests and users without settings access on a computer can view its queue and logs, but cannot stop builds or change the queue mode.
 
+## Order and quiet builds
+
+- **Turns**: Up to four builds run at once, while there is memory for them. The oldest goes first, and newer builds don't take a folder an older one is waiting for.
+- **Memory**: The first run of a build reserves 4 GB. Later runs reserve what earlier ones used, and at least 1 GB after a single run.
+- **Large builds**: A build waiting for memory keeps newer ones out for 10 minutes, then lets them by for 10, and so on. One that needs more than is ever free can't stop everyone, and still gets its turn.
+- **Memory nearly gone**: When nothing is building and there is no sensible room to start, builds wait up to 5 minutes together and then start anyway.
+- **Quiet builds**: A build is stopped after 20 minutes with no output and no processor use. A long test that prints nothing but keeps working is left alone.
+
 ## Ending or repeating a command
 
 - **Your own builds**: Pressing Ctrl-C, closing the terminal, or ending the command another way stops the build or takes it out of the queue. If another of your terminals follows the same build, it carries on.
-- **Agents' builds**: A build an agent started carries on when its command is cut off, for example by a timeout, so the agent can run the command again and pick up where it left off.
+- **Agents' builds**: A build an agent started carries on when its command is cut off, for example by a timeout, so the agent can run the command again and pick up where it left off. After 60 minutes without anyone following it, it is stopped. A command that got its input from a pipe or a file can't be picked up again, so it ends with the command that gave it. Stopping a thread doesn't stop a build that is already running: stop that on the Builds page.
 - **Running the same command again**: It joins the build that is already going when nothing changed. If the code or the build settings changed, or the project isn't in a git repository, it gets its own build after the current one, with one line saying why. Changes outside the project's repository, and in files git ignores, aren't noticed.
 
 ## Where builds are written
@@ -37,13 +84,14 @@ A queued build writes to the same folder it would without the queue, including o
 - **Shared limit**: All running builds together stay under a memory limit that leaves room for your other programs, and they don't use swap. The limit moves as other programs need more or less.
 - **Your own limit**: A build started under a stricter memory limit, for example with `systemd-run --user --scope -p MemoryMax=1G cargo build`, is held to it. The [memory limit of the agent](./background-service.md#memory-limits-for-agents) that started a build doesn't count.
 - **Out of memory**: A build that reaches a limit is stopped. The command ends with exit code 137 and a `[builds] stopped: out of memory` line, and the Builds page shows the same reason.
-- **Processor**: Builds give way when other programs want the processor.
+- **Whole computer out of memory**: The system ends a build before an agent.
+- **Processor**: Builds together get as much as all agents together, and both give way to your other programs.
 
 These limits need systemd user sessions. Without them, builds still queue but aren't limited or measured.
 
 ## Projects that pin a .NET SDK
 
-Type plain `dotnet`, even when a project's `global.json` pins an SDK that only one of your .NET installs has: the stand-in picks the first install that can satisfy it, looking along `PATH`, then in `DOTNET_ROOT` and `~/.dotnet`. Calling an install by its full path skips the queue.
+Type plain `dotnet`, even when a project's `global.json` pins an SDK that only one of your .NET installs has: the stand-in picks the first install that can satisfy it, looking along `PATH`, then in `DOTNET_ROOT` and `~/.dotnet`. Calling an install by its full path skips the queue. Scripts that follow the `dotnet` command to its folder find the first .NET install on your `PATH`, as they would without the queue; re-run the installer after moving that install.
 
 ## Installation on Linux
 
@@ -51,7 +99,7 @@ Installing or repairing Moorage Next on Linux with `scripts/moorage-next/install
 
 - **Independent background service**: Runs as its own systemd user unit (`moorage-next-builds.service`), enabled to start at boot without Moorage Next being opened. User lingering is required so it starts before you log in (which also starts your other enabled user services at boot); the installer enables it or prints the `sudo loginctl enable-linger` command if your account needs administrator approval.
 - **Automatic `cargo` and `dotnet` stand-ins**: Places stand-in `cargo` and `dotnet` commands (and the `t3-build-service` CLI) ahead of real toolchains on `PATH` for new login and interactive shells, and Moorage Next automatically prepends them to its own `PATH` at startup for agent processes.
-- **Survives Moorage Next restarts and updates**: Restarting or updating Moorage Next never interrupts active builds; after an update refreshes the build service binaries, the running service restarts itself cleanly once idle to pick up the new version. Re-running `install.sh` repairs the unit, stand-ins, and shell `PATH` entries without duplicating them.
+- **Survives Moorage Next restarts and updates**: Restarting or updating Moorage Next never interrupts active builds; after an update refreshes the build service binaries, the running service starts nothing new, lets running builds finish, and restarts. Waiting commands keep their place. If running builds take longer than 15 minutes, new ones start again, and the next attempt comes an hour later or as soon as nothing runs. Re-running `install.sh` repairs the unit, stand-ins, and shell `PATH` entries without duplicating them.
 
 ## Turning off or removing the build service
 

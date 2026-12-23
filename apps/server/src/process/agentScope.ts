@@ -5,6 +5,7 @@ import {
   type AgentControlGroups,
   type AgentProcess,
   AgentScope,
+  type AgentScopeCommand,
   agentScopeCommand,
   type AgentScopeShape,
   type AgentSystemdScope,
@@ -13,6 +14,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -24,11 +26,11 @@ import {
   agentMemoryLimits,
   memoryLimitProperties,
 } from "../moorage/agentMemory/agentMemoryLimits.ts";
+import { currentAgentWorkers, withCurrentAgentWorkers } from "../moorage/agentWorkers.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
 import { type WindowsKillJob, windowsKillJob } from "./windowsJob.ts";
 
-const AGENT_SLICE = "app-t3code-agents.slice";
 // Owns every agent slice and competes with the server's unit or scope under app.slice.
 const AGENTS_PARENT_SLICE = "app-t3code.slice";
 // Low weights yield CPU and disk to the server under contention, where the user manager
@@ -36,9 +38,26 @@ const AGENTS_PARENT_SLICE = "app-t3code.slice";
 // below logind's 33% per-user task limit, leaving forks for the server.
 const AGENTS_PARENT_PROPERTIES = ["CPUWeight=10", "IOWeight=10", "TasksMax=25%"];
 
+const stateDirHash = (stateDir: string) =>
+  NodeCrypto.createHash("sha256").update(stateDir).digest("hex").slice(0, 12);
+
+/**
+ * All of this server's agents and terminals, and their common memory limit. "_" keeps it beside
+ * `app-t3code-agents.slice`, where "-" would nest it: other versions of T3 Code set memory limits
+ * on that one, which would bind these agents too.
+ */
+export function allAgentsSlice(stateDir: string): string {
+  return `app-t3code-agents_${stateDirHash(stateDir)}.slice`;
+}
+
+/** Only the agents, inside the slice above: a starting server stops it to end leftover ones. */
 export function ownedAgentSlice(stateDir: string): string {
-  const hash = NodeCrypto.createHash("sha256").update(stateDir).digest("hex").slice(0, 12);
-  return `app-t3code-agents-${hash}.slice`;
+  return `app-t3code-agents_${stateDirHash(stateDir)}-run.slice`;
+}
+
+/** Where earlier versions put this server's agents. */
+export function formerAgentSlice(stateDir: string): string {
+  return `app-t3code-agents-${stateDirHash(stateDir)}.slice`;
 }
 
 export interface ScopeState {
@@ -113,12 +132,21 @@ const unitName = (name: string, suffix: string) =>
   `t3code-${name}-${NodeCrypto.randomUUID().slice(0, 8)}.${suffix}`;
 
 // A job is created only once the agent runs, so a unit that is never held costs nothing.
-function makeWindows(): AgentScopeShape {
+function makeWindows(hostEnvironment: NodeJS.ProcessEnv): AgentScopeShape {
   const jobs = new Map<string, WindowsKillJob>();
   return {
     ...AgentScope.defaultValue(),
-    wrap: ({ command, args, name }) =>
-      Effect.sync(() => ({ command, args, unit: unitName(name, "job") })),
+    wrap: ({ command, args, name, env, survivesRestart }) =>
+      Effect.sync(() => {
+        // There is no launch script here; providers start the agent with this very object.
+        if (env !== undefined && env !== hostEnvironment && survivesRestart !== true) {
+          for (const [variable, value] of currentAgentWorkers(hostEnvironment, env)) {
+            if (value === undefined) delete env[variable];
+            else env[variable] = value;
+          }
+        }
+        return { command, args, unit: unitName(name, "job") };
+      }),
     hold: (unit, pid) =>
       Effect.sync(() => {
         const existing = jobs.get(unit);
@@ -143,12 +171,19 @@ function makeWindows(): AgentScopeShape {
 
 export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
-  if (platform === "win32") return makeWindows();
+  const hostEnvironment = yield* HostProcess.Environment;
+  if (platform === "win32") return makeWindows(hostEnvironment);
   if (platform === "darwin") {
     const clock = yield* Clock.Clock;
     const roots = new Map<number, AgentProcess>();
     return {
       ...AgentScope.defaultValue(),
+      wrap: ({ command, args, env, survivesRestart }) =>
+        Effect.sync((): AgentScopeCommand =>
+          survivesRestart === true
+            ? { command, args }
+            : withCurrentAgentWorkers({ command, args }, hostEnvironment, env ?? hostEnvironment),
+        ),
       processes: {
         roots,
         register(pid, agent, threadId) {
@@ -166,10 +201,10 @@ export const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const hostEnvironment = yield* HostProcess.Environment;
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
   const totalMemoryBytes = yield* HostProcess.TotalMemoryBytes;
+  const allSlice = allAgentsSlice(stateDir);
   const ownedSlice = ownedAgentSlice(stateDir);
   const layerScope = yield* Effect.scope;
 
@@ -204,12 +239,12 @@ export const make = Effect.gen(function* () {
   // session never work in the same worktree.
   const stopLeftoverAgents = Effect.fn("agentScope.stopLeftoverAgents")(function* (
     systemctl: string,
+    slice: string,
   ) {
-    if (hasOtherLiveOwner) return;
     const shown = yield* run(systemctl, [
       "--user",
       "show",
-      ownedSlice,
+      slice,
       "--property=ActiveState,ControlGroup",
     ]);
     if (shown._tag === "None") return;
@@ -218,115 +253,132 @@ export const make = Effect.gen(function* () {
     const controlGroup = values.get("ControlGroup") ?? "";
     const events = controlGroup ? yield* readCgroupFile(controlGroup, "cgroup.events") : "";
     if (parseCgroupCounter(events, "populated") === 0) return;
-    yield* Effect.logWarning("Stopping agents left by a previous server", { slice: ownedSlice });
+    yield* Effect.logWarning("Stopping agents left by a previous server", { slice });
     const stopped = yield* runner
-      .run({ command: systemctl, args: ["--user", "stop", ownedSlice], timeout: "30 seconds" })
+      .run({ command: systemctl, args: ["--user", "stop", slice], timeout: "30 seconds" })
       .pipe(Effect.option);
     if (stopped._tag === "None" || stopped.value.code !== 0) {
       yield* Effect.logWarning("Could not stop agents left by a previous server", {
-        slice: ownedSlice,
+        slice,
         stderr: stopped._tag === "Some" ? stopped.value.stderr.trim() : undefined,
       });
     }
   });
 
-  const systemd = yield* Effect.cached(
-    Effect.gen(function* () {
-      const runtimeDir = hostEnvironment.XDG_RUNTIME_DIR;
-      if (runtimeDir === undefined || runtimeDir.length === 0) {
-        yield* Effect.logInfo("Agent scopes are off: XDG_RUNTIME_DIR is not set");
-        return undefined;
-      }
-      const systemdRun = yield* resolve("systemd-run", hostEnvironment);
-      const systemctl = yield* resolve("systemctl", hostEnvironment);
-      if (systemdRun === null || systemctl === null) {
-        yield* Effect.logInfo("Agent scopes are off: systemd-run or systemctl not found");
-        return undefined;
-      }
-      yield* stopLeftoverAgents(systemctl);
-      const probe = (options: ReadonlyArray<string>) =>
-        run(systemdRun, [
-          "--user",
-          "--scope",
-          "--quiet",
-          "--collect",
-          `--slice=${AGENT_SLICE}`,
-          ...options,
-          "--",
-          "true",
-        ]).pipe(Effect.map((result) => result._tag === "Some" && result.value.code === 0));
-      // Scopes take OOMPolicy from systemd 253; older managers still get scopes.
-      const supportsOomPolicy = yield* probe([...SCOPE_OPTIONS, "--property=OOMPolicy=stop"]);
-      if (!supportsOomPolicy && !(yield* probe(SCOPE_OPTIONS))) {
-        yield* Effect.logInfo("Agent scopes are off: no systemd user manager");
-        return undefined;
-      }
-      const setProperties = Effect.fn("agentScope.setProperties")(function* (
-        slice: string,
-        properties: ReadonlyArray<string>,
-      ) {
-        const result = yield* run(systemctl, [
-          "--user",
-          "set-property",
-          "--runtime",
-          slice,
-          ...properties,
-        ]);
-        if (result._tag === "Some" && result.value.code === 0) return true;
-        yield* Effect.logWarning("Could not set resource limits on an agents slice", {
-          slice,
-          properties,
-          stderr: result._tag === "Some" ? result.value.stderr.trim() : undefined,
-        });
-        return false;
-      });
-      // VMs and containers can resize RAM live, so each launch re-checks the total
-      // the limits came from. A failed update is retried by the next launch.
-      let appliedTotal: number | undefined;
-      const memoryLimitsLock = yield* Semaphore.make(1);
-      const applyMemoryLimits = memoryLimitsLock.withPermits(1)(
-        Effect.gen(function* () {
-          const total = totalMemoryBytes();
-          const limits = agentMemoryLimits(total);
-          if (total === appliedTotal) return limits;
-          // An earlier version throttled the slice, and that outlives the server.
-          const applied = yield* setProperties(AGENT_SLICE, [
-            "MemoryHigh=infinity",
-            ...memoryLimitProperties(limits.all),
-          ]);
-          if (!applied) return limits;
-          if (appliedTotal !== undefined) {
-            yield* Effect.logInfo("Agent memory limits follow a memory change", {
-              slice: AGENT_SLICE,
-              previousTotal: appliedTotal,
-              total,
-              ...limits,
-            });
-          }
-          appliedTotal = total;
-          return limits;
-        }),
-      );
-      yield* applyMemoryLimits;
-      yield* setProperties(AGENTS_PARENT_SLICE, AGENTS_PARENT_PROPERTIES);
-      yield* Effect.logInfo("Agent scopes are on", {
-        slice: AGENT_SLICE,
-        ...agentMemoryLimits(totalMemoryBytes()),
-        oomPolicy: supportsOomPolicy,
-      });
-      return {
-        systemdRun,
-        systemctl,
-        runtimeDir,
-        supportsOomPolicy,
-        applyMemoryLimits,
-      };
-    }),
-  );
+  const findSystemd = Effect.fn("agentScope.findSystemd")(function* () {
+    const runtimeDir = hostEnvironment.XDG_RUNTIME_DIR;
+    if (runtimeDir === undefined || runtimeDir.length === 0) {
+      yield* Effect.logInfo("Agent scopes are off: XDG_RUNTIME_DIR is not set");
+      return undefined;
+    }
+    const systemdRun = yield* resolve("systemd-run", hostEnvironment);
+    const systemctl = yield* resolve("systemctl", hostEnvironment);
+    if (systemdRun === null || systemctl === null) {
+      yield* Effect.logInfo("Agent scopes are off: systemd-run or systemctl not found");
+      return undefined;
+    }
+    return { systemdRun, systemctl, runtimeDir };
+  });
 
+  const setUpScopes = Effect.fn("agentScope.setUpScopes")(function* ({
+    systemdRun,
+    systemctl,
+    runtimeDir,
+  }: {
+    readonly systemdRun: string;
+    readonly systemctl: string;
+    readonly runtimeDir: string;
+  }) {
+    const probe = (options: ReadonlyArray<string>) =>
+      run(systemdRun, [
+        "--user",
+        "--scope",
+        "--quiet",
+        "--collect",
+        `--slice=${AGENTS_PARENT_SLICE}`,
+        ...options,
+        "--",
+        "true",
+      ]).pipe(Effect.map((result) => result._tag === "Some" && result.value.code === 0));
+    // Scopes take OOMPolicy from systemd 253; older managers still get scopes.
+    const supportsOomPolicy = yield* probe([...SCOPE_OPTIONS, "--property=OOMPolicy=stop"]);
+    if (!supportsOomPolicy && !(yield* probe(SCOPE_OPTIONS))) {
+      yield* Effect.logInfo("Agent scopes are off: no systemd user manager");
+      return undefined;
+    }
+    const setProperties = Effect.fn("agentScope.setProperties")(function* (
+      slice: string,
+      properties: ReadonlyArray<string>,
+    ) {
+      const result = yield* run(systemctl, [
+        "--user",
+        "set-property",
+        "--runtime",
+        slice,
+        ...properties,
+      ]);
+      if (result._tag === "Some" && result.value.code === 0) return true;
+      yield* Effect.logWarning("Could not set resource limits on an agents slice", {
+        slice,
+        properties,
+        stderr: result._tag === "Some" ? result.value.stderr.trim() : undefined,
+      });
+      return false;
+    });
+    // VMs and containers can resize RAM live, so each launch re-checks the total
+    // the limits came from. A failed update is retried by the next launch.
+    let appliedTotal: number | undefined;
+    const memoryLimitsLock = yield* Semaphore.make(1);
+    const applyMemoryLimits = memoryLimitsLock.withPermits(1)(
+      Effect.gen(function* () {
+        const total = totalMemoryBytes();
+        const limits = agentMemoryLimits(total);
+        if (total === appliedTotal) return limits;
+        const applied = yield* setProperties(allSlice, memoryLimitProperties(limits.all));
+        if (!applied) return limits;
+        if (appliedTotal !== undefined) {
+          yield* Effect.logInfo("Agent memory limits follow a memory change", {
+            slice: allSlice,
+            previousTotal: appliedTotal,
+            total,
+            ...limits,
+          });
+        }
+        appliedTotal = total;
+        return limits;
+      }),
+    );
+    yield* Effect.all(
+      [applyMemoryLimits, setProperties(AGENTS_PARENT_SLICE, AGENTS_PARENT_PROPERTIES)],
+      { concurrency: 2, discard: true },
+    );
+    yield* Effect.logInfo("Agent scopes are on", {
+      slice: allSlice,
+      ...agentMemoryLimits(totalMemoryBytes()),
+      oomPolicy: supportsOomPolicy,
+    });
+    return {
+      systemdRun,
+      systemctl,
+      runtimeDir,
+      supportsOomPolicy,
+      applyMemoryLimits,
+    };
+  });
+
+  const found = yield* findSystemd();
   // Layer acquisition is the startup barrier: recovery must not terminalize or
   // continue old runs while a previous server's providers can still execute.
-  yield* systemd;
+  if (found !== undefined && !hasOtherLiveOwner) {
+    yield* stopLeftoverAgents(found.systemctl, ownedSlice);
+    yield* stopLeftoverAgents(found.systemctl, formerAgentSlice(stateDir));
+  }
+  // Only launches and readings need the rest, so they wait for it instead of startup.
+  // The layer owns the fiber: an interrupted waiter leaves it running for the others.
+  const systemd =
+    found === undefined
+      ? Effect.undefined
+      : Fiber.join(yield* setUpScopes(found).pipe(Effect.forkIn(layerScope)));
 
   // `shared` scopes serve other threads too: tracked only for OOM diagnosis on old systemd.
   interface TrackedScope {
@@ -377,7 +429,7 @@ export const make = Effect.gen(function* () {
     const shown = yield* run(scope.systemctl, [
       "--user",
       "show",
-      AGENT_SLICE,
+      allSlice,
       "--property=ControlGroup",
     ]);
     const controlGroup =
@@ -666,15 +718,23 @@ export const make = Effect.gen(function* () {
   return {
     wrap: Effect.fn("AgentScope.wrap")(function* ({
       command,
-      args,
+      args: givenArgs,
       name,
       threadId,
       env,
       survivesRestart,
       shared,
     }) {
-      const resolved = yield* resolve(command, env ?? hostEnvironment);
-      if (resolved === null) return { command, args };
+      const found = yield* resolve(command, env ?? hostEnvironment);
+      if (found === null) return { command, args: givenArgs };
+      const { command: resolved, args } =
+        survivesRestart === true
+          ? { command: found, args: givenArgs }
+          : withCurrentAgentWorkers(
+              { command: anchor(found), args: givenArgs },
+              hostEnvironment,
+              env ?? hostEnvironment,
+            );
       const scope = yield* systemd;
       if (scope === undefined) return agentScopeCommand({ command: resolved, args, shell });
       const limits = yield* scope.applyMemoryLimits;
@@ -691,7 +751,7 @@ export const make = Effect.gen(function* () {
       const systemdScope: AgentSystemdScope = {
         systemdRun: scope.systemdRun,
         runtimeDir: scope.runtimeDir,
-        slice: survivesRestart === true ? AGENT_SLICE : ownedSlice,
+        slice: survivesRestart === true ? allSlice : ownedSlice,
         unit,
         // Without an owning thread nothing reads the result, so let systemd
         // unload the unit even when it fails.

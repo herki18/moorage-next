@@ -12,11 +12,13 @@ export const FRAME_KIND = {
   CONTROL_REQUEST: 0x43, // 'C'
   WATCH_REQUEST: 0x57, // 'W'
   LOG_READ_REQUEST: 0x4c, // 'L'
+  OUTPUT_CLOSED: 0x50, // 'P', from a caller whose own output nobody reads any more
   ACK: 0x61, // 'a'
   STDOUT: 0x6f, // 'o'
   STDERR: 0x65, // 'e'
   EXIT: 0x78, // 'x'
   BYPASS: 0x62, // 'b'
+  RETRY: 0x72, // 'r', the service restarts before this command began: connect again
   SNAPSHOT: 0x73, // 's'
   CONTROL_REPLY: 0x63, // 'c'
   LOG_READ_REPLY: 0x6c, // 'l'
@@ -27,8 +29,12 @@ export type FrameKind = (typeof FRAME_KIND)[keyof typeof FRAME_KIND];
 
 export const UNAUTHORIZED_CONTROL_ERROR = "Unauthorized control request.";
 
+// Clients that read builds know only these two. Any other program is sent as "cargo": clients show
+// `command`, and an unknown value here would make an older one reject the whole list.
 const BuildToolSchema = Schema.Literals(["cargo", "dotnet"]);
 export type BuildTool = typeof BuildToolSchema.Type;
+export const toBuildTool = (program: string): BuildTool =>
+  program === "dotnet" ? "dotnet" : "cargo";
 
 const BuildStateSchema = Schema.Literals(["waiting", "building", "passed", "failed", "stopped"]);
 export type BuildState = typeof BuildStateSchema.Type;
@@ -56,6 +62,8 @@ const QueueSetModeControlRequestSchema = Schema.Struct({
 const QueueStopBuildControlRequestSchema = Schema.Struct({
   action: Schema.Literal("stop"),
   key: Schema.optionalKey(Schema.String),
+  /** Instead of the key: whoever asked for a build may stop it. */
+  requester: Schema.optionalKey(Schema.String),
   buildId: Schema.Int,
 });
 
@@ -83,13 +91,42 @@ const BuildLogReadReplySchema = Schema.Struct({
 export type BuildLogReadReply = typeof BuildLogReadReplySchema.Type;
 
 const BuildRunRequestSchema = Schema.Struct({
-  tool: BuildToolSchema,
+  /** The program's name. A service from before 22 December 2026 takes only cargo and dotnet. */
+  tool: Schema.NonEmptyString,
   real: Schema.NonEmptyString,
   cwd: Schema.NonEmptyString,
   args: Schema.Array(Schema.String),
   env: Schema.Record(Schema.String, Schema.String),
   /** The tightest memory limit the caller runs under. Older stand-ins don't send it. */
   memoryLimitBytes: Schema.optionalKey(Schema.Int),
+  /** Reserved at least, whatever earlier runs used. */
+  minimumEstimateBytes: Schema.optionalKey(Schema.Int),
+  /** Reserved until a run was measured. */
+  firstEstimateBytes: Schema.optionalKey(Schema.Int),
+  /** How `launcher`, the stand-in itself, starts the command as if the caller had. */
+  launch: Schema.optionalKey(
+    Schema.Struct({
+      launcher: Schema.NonEmptyString,
+      umask: Schema.Int,
+      openFiles: Schema.Int,
+      /** The caller's own stdin, handed over through `socket`. */
+      input: Schema.optionalKey(
+        Schema.Struct({
+          socket: Schema.NonEmptyString,
+          /** From a pipe or a file, so meant for this command alone. */
+          given: Schema.Boolean,
+        }),
+      ),
+    }),
+  ),
+  /** Whether the caller understands RETRY. */
+  reconnects: Schema.optionalKey(Schema.Boolean),
+  /** From an earlier RETRY: when the command was first asked for, which is its place in the queue. */
+  askedAt: Schema.optionalKey(Schema.Number),
+  /** What people see in front of the command. */
+  name: Schema.optionalKey(Schema.String),
+  /** Whether a program other than cargo and dotnet, which always do, takes turns in its checkout. */
+  lockFolder: Schema.optionalKey(Schema.Boolean),
 });
 export type BuildRunRequest = typeof BuildRunRequestSchema.Type;
 

@@ -24,7 +24,6 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
-import * as UpdateDrainGate from "../orchestration-v2/UpdateDrainGate.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -52,7 +51,7 @@ const layerTest = OrchestrationMilestones.layer.pipe(
         Layer.provide(NodeCrypto.layerDigest),
         Layer.provide(layerDatabase),
       ),
-      EffectOutbox.layer.pipe(Layer.provide(layerDatabase), Layer.provide(UpdateDrainGate.layer)),
+      EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
       ProviderReplayHarness.layerWithRegistry(
         { name: "milestones" },
         ProviderAdapterRegistry.layerFromAdapters([adapter]),

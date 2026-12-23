@@ -34,7 +34,6 @@ import * as ThreadLaunchService from "../src/orchestration-v2/ThreadLaunchServic
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
 import * as TurnItemPositionStore from "../src/orchestration-v2/TurnItemPositionStore.ts";
-import * as UpdateDrainGate from "../src/orchestration-v2/UpdateDrainGate.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
 import * as ManagedProjectFolders from "../src/project/ManagedProjectFolders.ts";
@@ -63,6 +62,7 @@ import * as TaskFolders from "../src/workspace/TaskFolders.ts";
 import * as TaskFolderStore from "../src/workspace/TaskFolderStore.ts";
 import * as WorkspacePaths from "../src/workspace/WorkspacePaths.ts";
 import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
+import { makeThread } from "./PersistenceFixtures.ts";
 
 const defaultCodexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -181,7 +181,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
     CommandReceiptStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
     EffectOutbox.layer,
     TurnItemPositionStore.layer,
-  ).pipe(Layer.provide(UpdateDrainGate.layer));
+  );
   const layerEventSink = EventSink.layerFromStores.pipe(
     Layer.provide(Layer.mergeAll(layerStores, ProjectionStore.layer, ThreadViewers.layer)),
   );
@@ -241,10 +241,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
     Layer.provide(NodeCrypto.layerDigest),
     Layer.provide(layerDatabase),
   );
-  const layerOutbox = EffectOutbox.layer.pipe(
-    Layer.provide(layerDatabase),
-    Layer.provide(UpdateDrainGate.layer),
-  );
+  const layerOutbox = EffectOutbox.layer.pipe(Layer.provide(layerDatabase));
 
   const layerBaseThreadManagement = Layer.fresh(
     ThreadManagementService.layerWithLegacyImporter,
@@ -419,29 +416,14 @@ export function makeStubLaunchResult(
 ): ThreadLaunchService.ThreadLaunchResult {
   const now = DateTime.makeUnsafe("2026-07-01T00:00:00.000Z");
   const projection: OrchestrationV2ThreadProjection = {
-    thread: {
-      id: threadId,
+    thread: makeThread(threadId, now, {
       projectId: input.projectId,
       title: input.title,
       providerInstanceId: input.modelSelection.instanceId,
       modelSelection: input.modelSelection,
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
-      branch: null,
-      worktreePath: null,
-      activeProviderThreadId: null,
-      lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
-      forkedFrom: null,
-      createdBy: "user",
-      creationSource: "web",
-      createdAt: now,
-      updatedAt: now,
-      archivedAt: null,
-      settledOverride: null,
-      settledAt: null,
-      lastVisitedAt: null,
-      deletedAt: null,
-    },
+    }),
     runs: [],
     attempts: [],
     nodes: [],

@@ -228,7 +228,11 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     path.join(contentDir, "client/index.html"),
     path.join(contentDir, "client/.vite/manifest.json"),
     ...(platform === "linux"
-      ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`, ...(checkBuildShim ? [buildShim] : [])]
+      ? [
+          bundledLibatomic,
+          `${bundledLibatomic}.LICENSE`,
+          ...(checkBuildShim ? [buildShim, path.join(contentDir, "turn")] : []),
+        ]
       : []),
   ]) {
     if (!(yield* fs.exists(required))) {
