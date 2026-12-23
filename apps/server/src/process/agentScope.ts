@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- unit names and RAM size come from the host.
 import * as NodeCrypto from "node:crypto";
 
-import type { AgentMemorySetting } from "@t3tools/contracts";
+import type { AgentMemorySetting } from "@t3tools/contracts/moorageMemory";
 import {
   type AgentControlGroups,
   type AgentProcess,
@@ -20,7 +20,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import * as AgentMemoryKills from "../moorage/agentMemory/agentMemoryKills.ts";
