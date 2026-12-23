@@ -308,6 +308,16 @@ fn stop_ends_only_the_named_command_and_a_limit_counts_at_once() {
     let mut second = home.start("x", "exit 5");
     let mut third = home.start("x", "exit 6");
     home.wait_for("waiting");
+    // The server shows the reason from the command's own file.
+    let written = |id: u32| {
+        let files = fs::read_dir(home.0.join("commands")).unwrap();
+        let mut own = files
+            .map(|file| file.unwrap().path())
+            .filter(|path| path.to_str().unwrap().ends_with(&format!("-{id}.json")));
+        fs::read_to_string(own.next().unwrap()).unwrap()
+    };
+    assert!(written(second.id()).contains(r#""code":"total-full""#));
+    assert!(!written(first.id()).contains(r#""code""#));
     assert!(
         home.turn(&["stop", &second.id().to_string()])
             .status

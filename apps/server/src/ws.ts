@@ -170,6 +170,7 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import { makeArtifactRpcHandlers } from "./moorage/artifacts/artifactRpc.ts";
 import { makeProductRpcHandlers } from "./moorage/products/productRpc.ts";
+import { makeTurnRpcHandlers } from "./moorage/turns/turnRpc.ts";
 import { makeWorkRpcHandlers } from "./moorage/work/workRpc.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
@@ -3433,7 +3434,10 @@ const layerWsRpc = (
   Layer.mergeAll(
     layerServerConfigWsRpc({
       currentSession,
-      settingsClient,
+      settingsClient: {
+        ...settingsClient,
+        canWriteSettings: currentSession.scopes.includes(AuthSettingsWriteScope),
+      },
       directFileAttachments,
     }),
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
@@ -3721,6 +3725,7 @@ const layerWsRpc = (
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* makeArtifactRpcHandlers),
           ...(yield* makeProductRpcHandlers),
+          ...(yield* makeTurnRpcHandlers(currentSession.scopes)),
           ...(yield* makeWorkRpcHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),

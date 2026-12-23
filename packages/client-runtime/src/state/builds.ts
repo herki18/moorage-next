@@ -10,6 +10,7 @@ import {
   type BuildsPageSnapshot,
   type BuildsSummary,
   type EnvironmentId,
+  type TurnsCounts,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -347,6 +348,8 @@ export function createBuildsSummariesAtom<
     readonly environmentId: EnvironmentId;
     readonly input: Record<string, never>;
   }) => Atom.Atom<AsyncResult.AsyncResult<BuildsSummary, unknown>>;
+  /** What takes turns with `turn`, which the older build queue knows nothing about. */
+  readonly turnsAtom: (environmentId: EnvironmentId) => Atom.Atom<TurnsCounts | null>;
 }): Atom.Atom<AggregatedBuildsSummary> {
   return Atom.make((get): AggregatedBuildsSummary => {
     const presentations = get(input.presentationsAtom);
@@ -365,6 +368,14 @@ export function createBuildsSummariesAtom<
       const summary = isConnected
         ? AsyncResult.getOrElse(get(input.summaryAtom({ environmentId, input: {} })), () => null)
         : null;
+
+      const turns = get(input.turnsAtom(environmentId));
+      if (turns?.status === "ok") {
+        anyInstalled = true;
+        runningCount += turns.running;
+        waitingCount += turns.waiting;
+        if (turns.waiting > 0) showMark = true;
+      }
 
       environments.push({
         environmentId,
@@ -492,6 +503,16 @@ export function partitionBuilds(builds: ReadonlyArray<BuildItem>): {
   finished.sort((a, b) => (b.endedAt ?? b.askedAt) - (a.endedAt ?? a.askedAt) || b.id - a.id);
   return { building, waiting, finished };
 }
+
+/** Installed once, but not at work: `cargo` and `dotnet` start at once then. */
+export const isOlderBuildQueueStopped = (page: BuildsPageSnapshot | null) =>
+  page?.state === "not-running";
+
+/** Whether the older build queue has anything to show. */
+export const isOlderBuildQueueUsed = (
+  page: BuildsPageSnapshot | null,
+): page is BuildsPageSnapshot =>
+  page?.state === "ok" && (page.builds.length > 0 || page.mode !== "running");
 
 export function createBuildsEnvironmentAtoms<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,

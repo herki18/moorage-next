@@ -39,6 +39,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as AgentWorkers from "./moorage/agentWorkers.ts";
+import * as Turns from "./moorage/turns/Turns.ts";
 import * as AutomaticUpdates from "./moorage/AutomaticUpdates.ts";
 import * as AgentMemoryNotices from "./moorage/agentMemory/AgentMemoryNotices.ts";
 import * as ServerConfig from "./config.ts";
@@ -823,6 +824,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(MoorageWorkBranchMerges.start),
   KeepAwake.layer,
   AgentWorkers.layer,
+  Turns.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {

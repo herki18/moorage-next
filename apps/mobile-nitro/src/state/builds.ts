@@ -3,6 +3,7 @@ import {
   createBuildsEnvironmentAtoms,
   createBuildsSummariesAtom,
 } from "@t3tools/client-runtime/state/builds";
+import { createTurnsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-turns";
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
@@ -11,10 +12,16 @@ import { preferencesAtom } from "./preferences.ts";
 
 export const buildsEnvironment = createBuildsEnvironmentAtoms(connectionAtomRuntime);
 
+export const turnsEnvironment = createTurnsEnvironmentAtoms(
+  connectionAtomRuntime,
+  environmentPresentations.presentationsAtom,
+);
+
 const buildsSummariesAtom = createBuildsSummariesAtom({
   label: "mobile-nitro-builds-summaries",
   presentationsAtom: environmentPresentations.presentationsAtom,
   summaryAtom: buildsEnvironment.summary,
+  turnsAtom: turnsEnvironment.counts,
 });
 
 export const buildsTabStatusAtom = Atom.make((get) => {

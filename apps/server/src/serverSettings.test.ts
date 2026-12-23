@@ -731,6 +731,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const store = yield* ServerSecretStore.ServerSecretStore;
         const instanceId = ProviderInstanceId.make("antigravity_secrets");
         const saved = yield* service.updateSettings({
+          turnLimits: {
+            total: 3,
+            kinds: {},
+            folders: [{ folders: ["/home/me/private"], off: true, total: null, kinds: {} }],
+          },
           providerInstances: {
             [instanceId]: {
               driver: ProviderDriverKind.make("antigravity"),
@@ -778,6 +783,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const client = ServerSettingsModule.redactServerSettingsForClient(saved, {
           secretReferences: true,
         });
+        // Folders outside the app's projects are only for people who may change settings.
+        assert.deepEqual(client.turnLimits, { total: 3, kinds: {}, folders: [] });
+        assert.deepEqual(
+          ServerSettingsModule.redactServerSettingsForClient(saved, {
+            secretReferences: true,
+            canWriteSettings: true,
+          }).turnLimits,
+          saved.turnLimits,
+        );
         const disk = yield* fs.readFileString(config.settingsPath);
         for (const value of values) {
           assert.include(JSON.stringify(saved), value);
