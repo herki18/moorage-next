@@ -70,7 +70,9 @@ To change a limit or go back to these, open [**Builds → Limits**](./builds.md#
 
 At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, the agent is told too, and **Builds → Ended** lists it for two weeks. Terminals you open and the OpenCode service count towards the limit for all agents, and terminals have no limit of their own. Commands started with [`turn --memory`](./builds.md) and builds in the older build queue have their own limit instead.
 
-These limits need systemd user sessions.
+On Linux, these limits need systemd user sessions.
+
+On Windows, the limits count the memory that programs reserve, which is often far more than they use, so they are higher: on a computer with 64 GB, 22.4 GB for one agent and 44.8 GB for all. Windows ends nothing at a limit. It refuses more memory, and most programs then fail by themselves. The thread and the agent are told that memory was the reason, also when a program was refused memory and goes on. .NET programs stop at three quarters of the limit with an `OutOfMemoryException`, which is not reported. Terminals you open have no limit and don't count. If you gave Windows a small fixed page file, or none, lower the limits: other programs could otherwise be refused memory first.
 
 When the host is in trouble, the sidebar (or a pill at the bottom of the thread
 list on mobile) says so: **Low on memory** (this can happen before
