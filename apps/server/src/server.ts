@@ -853,7 +853,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(layerPullRequestService),
     Layer.provide(ProjectionStoreV2.layer),
   ),
-  AgentMemoryNotices.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+  AgentMemoryNotices.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
+    ),
+  ),
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;

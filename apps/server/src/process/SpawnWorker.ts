@@ -11,7 +11,7 @@ import { supportsEnvChdir } from "@t3tools/shared/envTrampoline";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { rawAsset } from "../rawAsset.ts";
-import { takeWindowsLaunch, type WindowsLaunch } from "./windowsLaunches.ts";
+import { KERNEL32, takeWindowsLaunch, type WindowsLaunch } from "./windowsLaunches.ts";
 
 // Windows runs CreateProcess synchronously on the calling thread, and antivirus or a busy disk can
 // hold it for seconds; Linux's spawn waits for chdir and the PATH search, which a hung mount
@@ -235,6 +235,7 @@ class SpawnWorker {
       workerData: {
         lock: pool.platform === "win32" ? windowsSpawnLock : undefined,
         requireFrom: import.meta.url,
+        kernel32: KERNEL32,
       },
     });
     this.threadId = this.worker.threadId;
@@ -268,11 +269,10 @@ class SpawnWorker {
         child.once("exit", () => signal.removeEventListener("abort", abort));
       }
     }
-    if (this.pool.platform === "win32") {
-      // oxlint-disable-next-line effecttsgo/global-date -- Node calls this outside any Effect.
-      child.launch = takeWindowsLaunch(command, args, Date.now());
-    }
-    const jobs = child.launch?.jobs() ?? [];
+    // A worker's process.env is a copy from when it started; children get the server's current one.
+    const { env, launch } = takeWindowsLaunch(rest.env ?? { ...process.env });
+    child.launch = launch;
+    const jobs = launch?.jobs ?? [];
     this.children.set(id, child);
     this.launching++;
     this.syncRef();
@@ -281,8 +281,7 @@ class SpawnWorker {
       id,
       command,
       args: [...args],
-      // A worker's process.env is a copy from when it started; children get the server's current one.
-      options: { ...rest, stdio, env: rest.env ?? { ...process.env } },
+      options: { ...rest, stdio, env },
       ...(jobs.length === 0 ? {} : { jobs }),
     });
     return child;
@@ -304,13 +303,14 @@ class SpawnWorker {
         this.launching--;
         child.spawned = true;
         child.pid = message.pid;
+        child.launch?.settled(true);
         child.emit("spawn");
         break;
       case "error":
         if (!child.spawned) {
           this.launching--;
           child.exited = true;
-          child.launch?.failed();
+          child.launch?.settled(false);
           this.release(child);
         }
         child.emit("error", toError(message.error));
@@ -356,7 +356,7 @@ class SpawnWorker {
       }
       if (!child.spawned) {
         child.exited = true;
-        child.launch?.failed();
+        child.launch?.settled(false);
         child.emit("error", error);
         continue;
       }
