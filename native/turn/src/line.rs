@@ -1,7 +1,7 @@
 //! The line: one locked file per command, read and changed only while holding `gate`.
 
 use crate::os;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
@@ -14,6 +14,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const TOTAL: &str = "total";
+const OFF: &str = "off";
 /// A command whose `turn` hasn't looked for this long is paused, and others may pass it.
 const ASLEEP: Duration = Duration::from_secs(15);
 const LOOK_AFTER: Duration = Duration::from_secs(1);
@@ -55,11 +56,96 @@ pub struct Ticket {
 
 pub enum Answer {
     Start,
+    /// Turned off for this project or computer: run it as if this program weren't here.
+    Off,
     Wait(String),
     Stopped,
 }
 
-type Limits = BTreeMap<String, usize>;
+/// What the owner set for this computer. A project of `None` stands for all of them.
+#[derive(Default)]
+struct Settings {
+    limits: BTreeMap<(Option<String>, String), usize>,
+    off: BTreeSet<Option<String>>,
+}
+
+impl Settings {
+    fn is_off(&self, project: &str) -> bool {
+        self.off.contains(&None) || self.off.contains(&Some(project.to_owned()))
+    }
+
+    /// Why no other command like this one may start now, if so.
+    fn full(&self, taken: &[&Entry], next: &Entry) -> Option<String> {
+        for project in [None, Some(&next.project)] {
+            for kind in [next.kind.as_str(), TOTAL] {
+                let key = (project.cloned(), kind.to_owned());
+                let Some(count) = self.limits.get(&key) else {
+                    continue;
+                };
+                let who = in_use(taken, project, kind);
+                if who.len() < *count {
+                    continue;
+                }
+                let of = project.map_or(String::new(), |name| format!(" for {name}"));
+                if *count == 0 {
+                    return Some(format!(
+                        "the limit for `{kind}`{of} is 0, so nothing new starts"
+                    ));
+                }
+                let what = if kind == TOTAL {
+                    "heavy commands"
+                } else {
+                    kind
+                };
+                // Without times: a page would get a new text every second.
+                let who: Vec<_> = who.iter().map(|seen| seen.project.as_str()).collect();
+                return Some(format!(
+                    "{} of {count} {what}{of} running ({})",
+                    who.len(),
+                    who.join(", ")
+                ));
+            }
+        }
+        None
+    }
+
+    /// Goes through the line in order, and says for each waiting command why it can't start yet.
+    fn plan(&self, all: &[Entry]) -> BTreeMap<String, Option<String>> {
+        let mut plan = BTreeMap::new();
+        let mut taken: Vec<&Entry> = all.iter().filter(|seen| seen.holds_place()).collect();
+        let mut room = free_memory(all);
+        for next in all.iter().filter(|seen| seen.started.is_none()) {
+            if self.is_off(&next.project) {
+                continue;
+            }
+            if next.is_asleep {
+                plan.insert(next.id.clone(), Some("its caller is paused".to_owned()));
+                continue;
+            }
+            let mut wait = self.full(&taken, next);
+            if wait.is_none()
+                && let Some(need) = next.memory
+            {
+                // On a smaller computer the whole number might never be free.
+                let need = need.min(os::computer_memory("MemTotal").unwrap_or(need) / 2);
+                if need > room {
+                    let (need, room) = (need >> 30, room >> 30);
+                    wait = Some(format!(
+                        "needs {need} GB of memory, and {room} GB is free for it"
+                    ));
+                }
+                // Also when it waits: smaller ones behind it would keep taking what comes free.
+                room = room.saturating_sub(need);
+            }
+            // An older one that can start goes first; one that can't doesn't hold up the rest.
+            if wait.is_none() {
+                taken.push(next);
+            }
+            plan.insert(next.id.clone(), wait);
+        }
+        plan
+    }
+}
 
 impl Entry {
     fn holds_place(&self) -> bool {
@@ -222,44 +308,21 @@ impl Line {
         if self.stop_file(&ticket.entry.id).exists() {
             return Ok(Answer::Stopped);
         }
+        let settings = self.read_settings();
+        if settings.is_off(&ticket.entry.project) {
+            self.forget(&ticket.entry.id);
+            return Ok(Answer::Off);
+        }
         ticket.file.set_modified(SystemTime::now())?;
-        let limits = self.read_limits();
-        let all = self.look()?;
-        let mut taken: Vec<&Entry> = all.iter().filter(|seen| seen.holds_place()).collect();
-        let mut room = free_memory(&all);
-        for next in all.iter().filter(|seen| seen.started.is_none()) {
-            if next.is_asleep && next.id != ticket.entry.id {
-                continue;
-            }
-            let mut wait = is_full(&limits, &taken, &next.kind);
-            if wait.is_none()
-                && let Some(need) = next.memory
-            {
-                // On a smaller computer the whole number might never be free.
-                let need = need.min(os::computer_memory("MemTotal").unwrap_or(need) / 2);
-                if need > room {
-                    let (need, room) = (need >> 30, room >> 30);
-                    wait = Some(format!(
-                        "needs {need} GB of memory, and {room} GB is free for it"
-                    ));
-                }
-                // Also when it waits: smaller ones behind it would keep taking what comes free.
-                room = room.saturating_sub(need);
-            }
-            if next.id == ticket.entry.id {
-                if let Some(why) = wait {
-                    return Ok(Answer::Wait(why));
-                }
+        match settings.plan(&self.look()?).remove(&ticket.entry.id) {
+            Some(Some(why)) => Ok(Answer::Wait(why)),
+            Some(None) => {
                 ticket.entry.started = Some(now());
                 ticket.write()?;
-                return Ok(Answer::Start);
+                Ok(Answer::Start)
             }
-            // An older one that can start goes first; one that can't doesn't hold up the rest.
-            if wait.is_none() {
-                taken.push(next);
-            }
+            None => Err(io::Error::other("this command's file is gone")),
         }
-        Err(io::Error::other("this command's file is gone"))
     }
 
     pub fn without_group(&self, ticket: &mut Ticket) {
@@ -318,6 +381,7 @@ impl Line {
         let Entry {
             kind,
             folder,
+            project,
             thread,
             command,
             asked,
@@ -330,7 +394,7 @@ impl Line {
         let why = why.unwrap_or(if code == 0 { "ok" } else { "failed" });
         let command = command.replace(char::is_control, " ");
         let entry = format!(
-            "{ended}\t{kind}\t{waited}\t{took}\t{code}\t{why}\t{folder}\t{thread}\t{command}"
+            "{ended}\t{kind}\t{project}\t{waited}\t{took}\t{code}\t{why}\t{folder}\t{thread}\t{command}"
         );
         // Only a record: losing a line must not change the command's result.
         let _ = self.remember(&entry);
@@ -378,12 +442,19 @@ impl Line {
 
     pub fn print(&self) -> io::Result<()> {
         let gate = self.enter()?;
-        let limits = self.read_limits();
+        let settings = self.read_settings();
         let all = self.look()?;
         drop(gate);
         let taken: Vec<_> = all.iter().filter(|seen| seen.holds_place()).collect();
-        for (name, count) in &limits {
-            println!("{name}: {} of {count} in use", in_use(&taken, name));
+        for project in &settings.off {
+            println!("off for {}", project.as_deref().unwrap_or("every project"));
+        }
+        for ((project, kind), count) in &settings.limits {
+            let of = project
+                .as_ref()
+                .map_or(String::new(), |name| format!(" for {name}"));
+            let used = in_use(&taken, project.as_ref(), kind).len();
+            println!("{kind}{of}: {used} of {count} in use");
         }
         for seen in &all {
             let state = match (seen.started, seen.idle) {
@@ -414,7 +485,7 @@ impl Line {
             println!("\nNothing runs or waits.");
         }
         let history = fs::read_to_string(&self.history).unwrap_or_default();
-        println!("\nEnded last (when, kind, seconds waited, seconds run, code, how, folder):");
+        println!("\nEnded last (when, kind, project, seconds waited, seconds run, code, how):");
         for line in history.lines().rev().take(5) {
             let words: Vec<_> = line.split('\t').collect();
             let when = words[0].parse().map_or_else(|_| "?".into(), ago);
@@ -423,53 +494,194 @@ impl Line {
         Ok(())
     }
 
-    /// `KIND N` per line. Without a file, a total this computer should bear.
-    fn read_limits(&self) -> Limits {
+    /// `KIND N [PROJECT]` or `off [PROJECT]` per line. Without a total, one this computer should bear.
+    fn read_settings(&self) -> Settings {
         let text = fs::read_to_string(&self.limits).unwrap_or_default();
-        let mut limits = Limits::from([(TOTAL.to_owned(), default_total())]);
-        for line in text.lines().filter(|line| !line.trim().is_empty()) {
-            let mut words = line.split_whitespace();
-            match (words.next(), words.next().map(str::parse)) {
-                (Some(kind), Some(Ok(count))) => _ = limits.insert(kind.to_owned(), count),
-                _ => crate::say(&format!("can't read `{line}` in {}", self.limits.display())),
+        let mut settings = Settings::default();
+        settings
+            .limits
+            .insert((None, TOTAL.to_owned()), default_total());
+        for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+            let project = |name: &str| Some(name.trim().to_owned()).filter(|name| !name.is_empty());
+            let (count, name) = rest.split_once(' ').unwrap_or((rest, ""));
+            if word == OFF {
+                settings.off.insert(project(rest));
+            } else if let Ok(count) = count.parse() {
+                settings
+                    .limits
+                    .insert((project(name), word.to_owned()), count);
+            } else {
+                crate::say(&format!("can't read `{line}` in {}", self.limits.display()));
             }
         }
-        limits
+        settings
     }
 
-    pub fn print_limits(&self) -> io::Result<()> {
-        for (name, count) in self.read_limits() {
-            println!("{name}: {count}");
-        }
-        println!("({})", self.limits.display());
-        Ok(())
-    }
-
-    pub fn set_limit(&self, kind: &str, count: &str) -> io::Result<()> {
-        let is_off = count == "none" && kind != TOTAL;
-        if !is_off && count.parse::<u32>().is_err() {
-            return Err(io::Error::other(
-                "a limit is a whole number, or `none` for a kind",
-            ));
-        }
+    fn change_settings(&self, change: impl FnOnce(&mut Settings)) -> io::Result<()> {
         let gate = self.enter()?;
-        let text = fs::read_to_string(&self.limits).unwrap_or_default();
-        let mut lines: Vec<_> = text
-            .lines()
-            .filter(|line| line.split_whitespace().next() != Some(kind))
-            .map(str::to_owned)
-            .collect();
-        if !is_off {
-            lines.push(format!("{kind} {count}"));
+        let mut settings = self.read_settings();
+        change(&mut settings);
+        let mut text = String::new();
+        let mut add = |start: String, project: &Option<String>| {
+            let line = format!("{start} {}", project.as_deref().unwrap_or(""));
+            let _ = writeln!(text, "{}", line.trim_end());
+        };
+        for project in &settings.off {
+            add(OFF.to_owned(), project);
+        }
+        for ((project, kind), count) in &settings.limits {
+            add(format!("{kind} {count}"), project);
         }
         if let Some(folder) = self.limits.parent() {
             fs::create_dir_all(folder)?;
         }
         let new = self.limits.with_extension("new");
-        fs::write(&new, lines.join("\n") + "\n")?;
+        fs::write(&new, text)?;
         fs::rename(new, &self.limits)?;
         drop(gate);
-        self.print_limits()
+        self.print_settings()
+    }
+
+    pub fn print_settings(&self) -> io::Result<()> {
+        let settings = self.read_settings();
+        for project in &settings.off {
+            println!("off for {}", project.as_deref().unwrap_or("every project"));
+        }
+        for ((project, kind), count) in &settings.limits {
+            let of = project
+                .as_ref()
+                .map_or(String::new(), |name| format!(" for {name}"));
+            println!("{kind}{of}: {count}");
+        }
+        println!("({})", self.limits.display());
+        Ok(())
+    }
+
+    pub fn set_off(&self, project: Option<String>, off: bool) -> io::Result<()> {
+        self.change_settings(|settings| {
+            if off {
+                settings.off.insert(project);
+            } else {
+                settings.off.remove(&project);
+            }
+        })
+    }
+
+    pub fn set_limit(&self, project: Option<String>, kind: &str, count: &str) -> io::Result<()> {
+        let count = match count.parse::<u32>() {
+            Ok(count) => Some(count as usize),
+            Err(_) if count == "none" => None,
+            Err(_) => return Err(io::Error::other("a limit is a whole number, or `none`")),
+        };
+        self.change_settings(|settings| {
+            let key = (project, kind.to_owned());
+            // Without a number of its own, the total of the computer goes back to the usual one.
+            let count = count.or_else(|| (key == (None, TOTAL.to_owned())).then(default_total));
+            match count {
+                Some(count) => _ = settings.limits.insert(key, count),
+                None => _ = settings.limits.remove(&key),
+            }
+        })
+    }
+
+    /// Everything a page needs, as one JSON object.
+    pub fn print_json(&self) -> io::Result<()> {
+        let gate = self.enter()?;
+        let settings = self.read_settings();
+        let all = self.look()?;
+        drop(gate);
+        let mut plan = settings.plan(&all);
+        let list = |items: Vec<String>| format!("[{}]", items.join(","));
+        let limits = settings.limits.iter().map(|((project, kind), count)| {
+            json(&[
+                ("kind", text(kind)),
+                ("project", maybe(project.as_deref(), text)),
+                ("count", count.to_string()),
+            ])
+        });
+        let commands = all.iter().map(|seen| {
+            let used = seen
+                .started
+                .map(|_| os::group_memory(&seen.id).unwrap_or_else(|| os::memory_below(seen.pid)));
+            json(&[
+                ("id", text(&seen.id)),
+                ("kind", text(&seen.kind)),
+                ("project", text(&seen.project)),
+                ("folder", text(&seen.folder)),
+                (
+                    "thread",
+                    maybe(Some(&seen.thread).filter(|id| !id.is_empty()), |id| {
+                        text(id)
+                    }),
+                ),
+                ("command", text(&seen.command)),
+                ("asked", seen.asked.to_string()),
+                ("started", maybe(seen.started, |time| time.to_string())),
+                ("idle", maybe(seen.idle, |time| time.to_string())),
+                ("paused", seen.is_asleep.to_string()),
+                ("asks", maybe(seen.memory, |bytes| bytes.to_string())),
+                ("used", maybe(used, |bytes| bytes.to_string())),
+                (
+                    "why",
+                    maybe(plan.remove(&seen.id).flatten(), |why| text(&why)),
+                ),
+            ])
+        });
+        let commands: Vec<_> = commands.collect();
+        let history = fs::read_to_string(&self.history).unwrap_or_default();
+        let ended = history.lines().rev().take(50).filter_map(|line| {
+            let [
+                ended,
+                kind,
+                project,
+                waited,
+                took,
+                code,
+                why,
+                folder,
+                thread,
+                command,
+            ] = line.split('\t').collect::<Vec<_>>()[..]
+            else {
+                return None;
+            };
+            Some(json(&[
+                ("ended", ended.to_owned()),
+                ("kind", text(kind)),
+                ("project", text(project)),
+                ("waited", waited.to_owned()),
+                ("took", took.to_owned()),
+                ("code", code.to_owned()),
+                ("why", text(why)),
+                ("folder", text(folder)),
+                (
+                    "thread",
+                    maybe(Some(thread).filter(|id| !id.is_empty()), text),
+                ),
+                ("command", text(command)),
+            ]))
+        });
+        let memory = |name| os::computer_memory(name).unwrap_or(0).to_string();
+        let off = settings.off.iter().flatten().map(|project| text(project));
+        println!(
+            "{}",
+            json(&[
+                ("off", settings.off.contains(&None).to_string()),
+                ("offProjects", list(off.collect())),
+                ("limits", list(limits.collect())),
+                (
+                    "memory",
+                    json(&[
+                        ("total", memory("MemTotal")),
+                        ("available", memory("MemAvailable"))
+                    ]),
+                ),
+                ("commands", list(commands)),
+                ("ended", list(ended.collect())),
+            ])
+        );
+        Ok(())
     }
 }
 
@@ -507,11 +719,28 @@ impl Ticket {
     }
 }
 
-fn in_use(taken: &[&Entry], name: &str) -> usize {
-    taken
+fn in_use<'a>(taken: &[&'a Entry], project: Option<&String>, kind: &str) -> Vec<&'a Entry> {
+    let counts = |seen: &&&Entry| {
+        (kind == TOTAL || seen.kind == kind) && project.is_none_or(|name| seen.project == *name)
+    };
+    taken.iter().filter(counts).copied().collect()
+}
+
+fn json(fields: &[(&str, String)]) -> String {
+    let fields: Vec<_> = fields
         .iter()
-        .filter(|seen| name == TOTAL || seen.kind == name)
-        .count()
+        .map(|(name, value)| format!("\"{name}\":{value}"))
+        .collect();
+    format!("{{{}}}", fields.join(","))
+}
+
+fn text(value: &str) -> String {
+    let value = value.replace(char::is_control, " ").replace('\\', "\\\\");
+    format!("\"{}\"", value.replace('"', "\\\""))
+}
+
+fn maybe<T>(value: Option<T>, show: impl FnOnce(T) -> String) -> String {
+    value.map_or_else(|| "null".to_owned(), show)
 }
 
 /// Free now, less what running commands may still ask for and what the rest of the computer keeps.
@@ -531,43 +760,6 @@ fn free_memory(all: &[Entry]) -> u64 {
         })
         .sum();
     free.saturating_sub(promised + os::computer_memory("MemTotal").unwrap_or(0) / 15)
-}
-
-/// Why no other command of this kind may start now, if so.
-fn is_full(limits: &Limits, taken: &[&Entry], kind: &str) -> Option<String> {
-    let full = |name: &&str| {
-        limits
-            .get(*name)
-            .is_some_and(|count| in_use(taken, name) >= *count)
-    };
-    let name = [kind, TOTAL].into_iter().find(full)?;
-    let count = limits[name];
-    if count == 0 {
-        return Some(format!(
-            "someone set the `{name}` limit to 0, so nothing new starts"
-        ));
-    }
-    let what = if name == TOTAL {
-        "heavy commands"
-    } else {
-        name
-    };
-    let who: Vec<_> = taken
-        .iter()
-        .filter(|seen| name == TOTAL || seen.kind == name)
-        .map(|seen| {
-            format!(
-                "{} {}",
-                seen.project,
-                seen.started.map_or("next in line".into(), ago)
-            )
-        })
-        .collect();
-    Some(format!(
-        "{} of {count} {what} running ({})",
-        who.len(),
-        who.join(", ")
-    ))
 }
 
 fn default_total() -> usize {

@@ -164,6 +164,31 @@ fn ending_turn_ends_everything_the_command_started() {
 }
 
 #[test]
+fn a_project_can_be_turned_off_or_held_to_less() {
+    let home = Home::new("project", "total 2\ntotal 1 mine\n");
+    let start = |project: &str, script: &str| {
+        let folder = home.0.join(project);
+        fs::create_dir_all(folder.join(".git")).unwrap();
+        let mut command = home.command(TURN, &["x", "--", "sh", "-c", script]);
+        command.current_dir(folder).spawn().unwrap()
+    };
+    let mut first = start("mine", "sleep 60");
+    home.wait_for("running");
+    let mut second = start("mine", "exit 5");
+    home.wait_for("waiting");
+    assert_eq!(start("other", "exit 6").wait().unwrap().code(), Some(6));
+    assert!(second.try_wait().unwrap().is_none());
+    assert!(home.turn(&["off", "--project", "mine"]).status.success());
+    assert_eq!(second.wait().unwrap().code(), Some(5));
+    assert!(
+        home.turn(&["stop", &first.id().to_string()])
+            .status
+            .success()
+    );
+    first.wait().unwrap();
+}
+
+#[test]
 fn stop_ends_only_the_named_command_and_a_limit_counts_at_once() {
     let home = Home::new("stop", "total 1\n");
     let mut first = home.start("x", "trap '' TERM; sleep 60 & sleep 60");

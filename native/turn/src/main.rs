@@ -23,11 +23,15 @@ const HELP: &str = "\
 turn KIND [--memory GB] -- COMMAND...
                      run COMMAND when this computer has room for another KIND. With --memory it
                      waits until that much is free, and may use no more
-turn list            what runs, what waits and what ended last
+turn list [--json]   what runs, what waits and what ended last
 turn stop ID         end one command, or take it out of the line
 turn limit           show how many may run at once on this computer
 turn limit KIND N    at most N of this kind; `none` for no limit of its own
 turn limit total N   at most N heavy commands of any kind
+turn off             commands run straight away, as if this program weren't here; `turn on` again
+
+`limit`, `off` and `on` take --project NAME for one project only: the name of its main folder.
+A project's own limit counts besides those of the computer.
 
 KIND is any word: the project's script picks it. N may be 0 to hold new ones back.
 A change counts from the next command that starts.
@@ -61,11 +65,18 @@ fn main() {
         exit(run(words[0], memory, &args[at + 1..]));
     }
     let line = Line::open().unwrap_or_else(|error| fail(&format!("can't open the line: {error}")));
-    let result = match words[..] {
+    let (words, project) = match words[..] {
+        [ref rest @ .., "--project", name] if is_project(name) => (rest, Some(name.to_owned())),
+        ref all => (all, None),
+    };
+    let result = match *words {
         ["list"] => line.print(),
+        ["list", "--json"] => line.print_json(),
+        ["off"] => line.set_off(project, true),
+        ["on"] => line.set_off(project, false),
         ["stop", id] => line.stop(id),
-        ["limit"] => line.print_limits(),
-        ["limit", kind, count] if is_kind(kind) => line.set_limit(kind, count),
+        ["limit"] => line.print_settings(),
+        ["limit", kind, count] if is_kind(kind) => line.set_limit(project, kind, count),
         ["help" | "--help" | "-h"] => {
             println!("{HELP}");
             Ok(())
@@ -80,8 +91,13 @@ fn main() {
     }
 }
 
+fn is_project(name: &str) -> bool {
+    !name.trim().is_empty() && name.trim() == name && !name.contains(char::is_control)
+}
+
 fn is_kind(word: &str) -> bool {
     !word.is_empty()
+        && !["off", "on"].contains(&word)
         && !word.starts_with('-')
         && word
             .bytes()
@@ -141,6 +157,7 @@ fn wait_and_run(
     loop {
         match line.try_start(&mut ticket)? {
             Answer::Start => return Ok(run_in_place(line, ticket, memory, command)),
+            Answer::Off => run_directly(command),
             Answer::Stopped => {
                 say("taken out of the line by `turn stop`; the command did not run.");
                 line.finish(ticket, 143, Some("taken out of the line"));
