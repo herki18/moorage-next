@@ -5089,14 +5089,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     });
   };
 
+  const working = props.activeWorkStartedAt !== null || props.runlessWorkActive === true;
   const captureDisclosurePosition = (anchorKey: string, pauseLiveFollow = false) => {
     const list = listRef.current;
-    const working = props.activeWorkStartedAt !== null || props.runlessWorkActive === true;
     if (list && (pauseLiveFollow || !(working && list.getState().isFollowingEnd))) {
       list.cancelScroll();
       list.anchorVisibleContent({ key: anchorKey });
     }
-    if (list && !reduceMotion) {
+    if (list && !working && !reduceMotion) {
       const state = list.getState();
       const anchorIndex = state.indexByKey(anchorKey);
       if (anchorIndex !== undefined) {
@@ -5135,7 +5135,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const preserveDisclosurePosition = useStableCallback(captureDisclosurePosition);
 
   const handleItemSizeChanged = (info: { readonly itemKey: string; readonly size: number }) => {
-    if (disclosureMotionRef.current && !disclosureMotionRef.current.playing) {
+    // A stream can resize rows every frame. Let an idle toggle finish if work starts mid-hold.
+    if (!working && disclosureMotionRef.current && !disclosureMotionRef.current.playing) {
       settleDisclosureAfterLayout();
     }
     const reflowAnchor = reflowAnchorRef.current;
