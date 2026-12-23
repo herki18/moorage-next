@@ -1077,24 +1077,6 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
-    id: "server-update-drain-after",
-    title: msg("If work never stops, finish work and update after"),
-    to: "/settings/maintenance",
-    targetId: "updates",
-    scope: "environment-defaults",
-    searchTerms: [
-      msg("automatic server update drain wait delay hold new turns finish running work"),
-    ],
-  },
-  {
-    id: "server-update-drain-limit",
-    title: msg("Time limit while draining"),
-    to: "/settings/maintenance",
-    targetId: "updates",
-    scope: "environment-defaults",
-    searchTerms: [msg("server update drain timeout deadline force restart install anyway minutes")],
-  },
-  {
     id: "continue-threads-after-server-update",
     title: msg("Continue threads after restarts"),
     to: "/settings/maintenance",

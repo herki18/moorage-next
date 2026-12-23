@@ -25,9 +25,8 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as UpdateDrainHold from "../moorage/UpdateDrainHold.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as UpdateDrainGate from "./UpdateDrainGate.ts";
-import * as UpdateDrainHeldStore from "./UpdateDrainHeldStore.ts";
 import {
   restartContinuationBlocked,
   restartContinuationRun,
@@ -186,8 +185,7 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
-  const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
-  const drainHeldStore = yield* UpdateDrainHeldStore.UpdateDrainHeldStore;
+  const drainHold = yield* UpdateDrainHold.UpdateDrainHold;
   type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState["providerSessions"][number];
   /** Shared sessions stop on their first recovered thread; later threads still decide wakes from pre-recovery liveness. */
   const sessionsLiveAtStart = (
@@ -267,10 +265,7 @@ export const make = Effect.gen(function* () {
       trigger: "startup" | "shutdown",
       continueAfterRestart: boolean,
       stoppedThisPass: ReadonlyMap<string, RecoverySession> = new Map(),
-      drainHeldRunIds: ReadonlySet<
-        OrchestrationV2ThreadProjection["runs"][number]["id"]
-      > = new Set(),
-      drainActive = false,
+      heldByDrain = false,
     ) {
       const now = yield* DateTime.now;
       const projection = yield* rewindUnacceptedRuns(stored);
@@ -453,42 +448,28 @@ export const make = Effect.gen(function* () {
           )
           .map((message) => message.id),
       );
-      const capturedDrainHeldRunIds: Array<OrchestrationV2ThreadProjection["runs"][number]["id"]> =
-        [];
-      const effectiveDrainHeldRunIds = new Set(drainHeldRunIds);
-      if (drainActive) {
-        // Treat every unstarted or unheld queued run at shutdown while draining/installing as
-        // drain-held so messages arriving during preflight or DB backup auto-start on boot.
-        for (const run of unstartedRuns) {
-          if (
-            !bufferedMessageIds.has(run.userMessageId) &&
-            run.usageLimitContinuationOfRunId === undefined
-          ) {
-            effectiveDrainHeldRunIds.add(run.id);
-          }
-        }
-        for (const run of queuedRuns) {
-          if (run.queueHeld !== true && !bufferedMessageIds.has(run.userMessageId)) {
-            effectiveDrainHeldRunIds.add(run.id);
-          }
-        }
-      }
-      for (const run of unstartedRuns) {
-        if (effectiveDrainHeldRunIds.has(run.id)) capturedDrainHeldRunIds.push(run.id);
-      }
-      for (const run of queuedRuns) {
-        if (effectiveDrainHeldRunIds.has(run.id) && run.queueHeld !== true) {
-          capturedDrainHeldRunIds.push(run.id);
-        }
-      }
-      // A saved user message the provider never accepted stays available through the held queue,
-      // unless it was held specifically for a server update drain.
-      const drainHeldUnstartedRuns = unstartedRuns.filter((run) =>
-        effectiveDrainHeldRunIds.has(run.id),
+      // What a drain held was never the user's to release, so it starts by itself after the update.
+      const drainHeldUnstartedRuns = heldByDrain
+        ? unstartedRuns.filter(
+            (run) =>
+              !bufferedMessageIds.has(run.userMessageId) &&
+              run.usageLimitContinuationOfRunId === undefined,
+          )
+        : [];
+      const drainHeldRunIds = new Set(
+        [
+          ...drainHeldUnstartedRuns,
+          ...(heldByDrain
+            ? queuedRuns.filter(
+                (run) => run.queueHeld !== true && !bufferedMessageIds.has(run.userMessageId),
+              )
+            : []),
+        ].map((run) => run.id),
       );
+      // Other saved user messages the provider never accepted stay available in the held queue.
       const unattendedRuns = continueAfterRestart
         ? unstartedRuns.filter((run) => {
-            if (effectiveDrainHeldRunIds.has(run.id)) return false;
+            if (drainHeldRunIds.has(run.id)) return false;
             if (retryableMessageIds.has(run.userMessageId)) {
               // Only the first send, before even a speculative start that recovery rewound.
               return (
@@ -516,7 +497,7 @@ export const make = Effect.gen(function* () {
       const blockedDrainHeldRuns: Array<OrchestrationV2ThreadProjection["runs"][number]> = [];
       const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
       for (const run of autoStartCandidates) {
-        const isDrainHeld = effectiveDrainHeldRunIds.has(run.id);
+        const isDrainHeld = drainHeldRunIds.has(run.id);
         if (
           restartContinuationBlocked(projection, run, now, false) ||
           (yield* restartStopRequested(projections.getThreadRecords, projection.thread, run).pipe(
@@ -590,7 +571,7 @@ export const make = Effect.gen(function* () {
         (run) =>
           retryableMessageIds.has(run.userMessageId) &&
           !resentRuns.includes(run) &&
-          !effectiveDrainHeldRunIds.has(run.id),
+          !drainHeldRunIds.has(run.id),
       );
       const heldUnstartedRuns = [...retryableRuns, ...blockedDrainHeldRuns];
       const blockedDrainHeldRunIds = new Set(blockedDrainHeldRuns.map((run) => run.id));
@@ -681,7 +662,7 @@ export const make = Effect.gen(function* () {
           continue;
         }
         if (
-          effectiveDrainHeldRunIds.has(run.id) &&
+          drainHeldRunIds.has(run.id) &&
           run.queueHeld !== true &&
           !blockedDrainHeldRunIds.has(run.id)
         ) {
@@ -1261,7 +1242,6 @@ export const make = Effect.gen(function* () {
         retiredEffects,
         cancelledEffectIds,
         resends,
-        capturedDrainHeldRunIds,
       };
     },
   );
@@ -1293,8 +1273,7 @@ export const make = Effect.gen(function* () {
       }
     }
     const continueAfterRestart = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
-    const drainActive = trigger === "shutdown" && (yield* drainGate.isDraining);
-    const drainHeldRunIds = yield* drainHeldStore.read;
+    const heldByDrain = yield* drainHold.isHeld;
     const threadIds = yield* projections
       .getRecoveryThreadIds("runtime")
       .pipe(
@@ -1307,8 +1286,6 @@ export const make = Effect.gen(function* () {
     let closedRequests = 0;
     let retiredEffects = 0;
     const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
-    const capturedDrainHeldRunIds: Array<OrchestrationV2ThreadProjection["runs"][number]["id"]> =
-      [];
     const stoppedThisPass = new Map<string, RecoverySession>();
     const grouped = trigger === "shutdown" && threadIds.length > 1;
     const groupSize = grouped ? 32 : 1;
@@ -1336,8 +1313,7 @@ export const make = Effect.gen(function* () {
             trigger,
             enabled,
             stoppedThisPass,
-            drainHeldRunIds,
-            drainActive,
+            heldByDrain,
           );
           for (const session of projection.providerSessions) {
             if (session.status !== "stopped" && session.status !== "error") {
@@ -1346,7 +1322,6 @@ export const make = Effect.gen(function* () {
           }
           cancelledEffectIds.push(...result.cancelledEffectIds);
           resends.push(...result.resends);
-          capturedDrainHeldRunIds.push(...result.capturedDrainHeldRunIds);
           terminalizedRuns += result.terminalizedRuns;
           stoppedSessions += result.stoppedSessions;
           closedRequests += result.closedRequests;
@@ -1377,12 +1352,6 @@ export const make = Effect.gen(function* () {
             (cause) => new ProviderRuntimeRecoveryError({ operation: "reconcile", cause }),
           ),
         );
-    }
-    if (drainActive) {
-      yield* drainHeldStore.write(capturedDrainHeldRunIds);
-    }
-    if (trigger === "startup" && drainHeldRunIds.size > 0) {
-      yield* drainHeldStore.clear;
     }
     return {
       terminalizedRuns,

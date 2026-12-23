@@ -86,9 +86,13 @@ backend.
   watches do not block an update because their watches survive restarts.
 - Entering a drain closes turn admission atomically and waits for any in-flight turn-start commit
   before reading active work, so no new turn can slip past the idle check. Incoming steers queue
-  behind the running turn instead of extending or restarting it; child work spawned on behalf of an
-  already running parent is still admitted so waiting parents can finish before the deadline.
-- Shutdown recovery captures drain-held runs while the admission gate is closed so startup recovery
-  distinguishes them (and starts them automatically on the new version, after any cut-turn
-  continuation finishes or is skipped) from interrupted user work that stays held for manual
-  release. A crash skips that capture, so those messages come back held.
+  behind the running turn instead of extending or restarting it. Only a child of a running turn and
+  a message sent with Send now still start; one SQL rule in `UpdateDrainGate` decides that for the
+  outbox, the turn start and the status, so they cannot disagree.
+- Every update request goes through `ServerUpdateDrain`, including the ones that name a version, so
+  a message sent while any update installs is held rather than cut. Calling `ServerSelfUpdate`
+  directly would bring that loss back.
+- The next server starts what the drain held because of a row in `moorage.sqlite`, written when the
+  drain or install begins. Shutdown is too late to write it: the launcher kills a server that closes
+  slowly. A rolled-back update restores that database, so the old version finds the row too. The row
+  expires, because a message must not start by itself days after someone sent it.

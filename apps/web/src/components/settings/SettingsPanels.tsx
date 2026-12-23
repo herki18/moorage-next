@@ -134,8 +134,8 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { AutomaticUpdatesRow } from "~/moorage/updates/AutomaticUpdatesRow";
-import { ServerUpdateDrainCard } from "./ServerUpdateDrainCard";
-import { ServerUpdateDrainSettingsRows } from "./ServerUpdateDrainSettingsRows";
+import { ServerUpdateCard } from "~/moorage/updates/ServerUpdateCard";
+import { UpdateDrainRows } from "~/moorage/updates/UpdateDrainRows";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
@@ -2671,22 +2671,12 @@ export function MaintenanceSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="updates" title={gt`Updates`}>
-        {environmentId !== null ? <ServerUpdateDrainCard environmentId={environmentId} /> : null}
+        {environmentId === null ? null : <ServerUpdateCard environmentId={environmentId} />}
         <AutomaticUpdatesRow
           enabled={settings.automaticServerUpdates}
           onChange={(automaticServerUpdates) => updateSettings({ automaticServerUpdates })}
         />
-        <ServerUpdateDrainSettingsRows
-          automaticUpdatesEnabled={settings.automaticServerUpdates}
-          drainAfterMinutes={settings.automaticUpdateDrainAfterMinutes}
-          drainLimitMinutes={settings.updateDrainLimitMinutes}
-          onChangeDrainAfterMinutes={(automaticUpdateDrainAfterMinutes) =>
-            updateSettings({ automaticUpdateDrainAfterMinutes })
-          }
-          onChangeDrainLimitMinutes={(updateDrainLimitMinutes) =>
-            updateSettings({ updateDrainLimitMinutes })
-          }
-        />
+        <UpdateDrainRows settings={settings} onChange={updateSettings} />
         <SettingsRow
           serverScoped
           settingKeys={["enableProviderUpdateChecks"]}

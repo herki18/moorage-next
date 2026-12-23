@@ -406,7 +406,7 @@ const layerTest = Layer.mergeAll(
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
   ProjectionStore.layer,
-  EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
+  EffectOutbox.layer,
   ThreadCommandExecutor.layer,
 ).pipe(
   Layer.provide(layerGitWorkflowTest),
@@ -504,7 +504,7 @@ const layerBaseRuntime = Layer.mergeAll(
   RuntimeLayer.layer,
   RuntimeLayer.layerEventSink,
   RuntimeLayer.layerEventInfrastructure,
-  EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
+  EffectOutbox.layer,
   ProjectionStore.layer,
   ThreadCommandExecutor.layer,
 );
@@ -6496,7 +6496,7 @@ const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
   ProjectionStore.layer,
-  EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
+  EffectOutbox.layer,
   ThreadCommandExecutor.layer,
 ).pipe(
   Layer.provide(layerGitWorkflowTest),

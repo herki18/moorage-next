@@ -258,7 +258,7 @@ import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents, useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
-import { ServerUpdateDrainBanner } from "./ServerUpdateDrainBanner";
+import { HeldMessageBanner } from "../../moorage/HeldMessageBanner";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
@@ -2091,7 +2091,7 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
-                    <ServerUpdateDrainBanner
+                    <HeldMessageBanner
                       environmentId={props.environmentId}
                       threadId={props.selectedThread.id}
                     />

@@ -194,7 +194,7 @@ import {
   TimelineEntry,
   type TimelineRow,
 } from "./Timeline.tsx";
-import { ServerUpdateDrainBanner } from "./ServerUpdateDrainBanner.tsx";
+import { HeldMessageBanner } from "../../moorage/HeldMessageBanner.tsx";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
 import {
   syncWorktreeSetupDetails,
@@ -1251,7 +1251,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           <MissingWorkspaceCard thread={shell} workspace={missingWorkspace} />
         ) : null}
         {shell ? <ThreadHandoffCard thread={shell} /> : null}
-        <ServerUpdateDrainBanner environmentId={environmentId} threadId={threadId} />
+        <HeldMessageBanner environmentId={environmentId} threadId={threadId} />
         {shell ? (
           <UsageLimitRecoveryCard
             key={shell.latestRun?.runId}

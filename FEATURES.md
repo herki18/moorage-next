@@ -90,10 +90,11 @@ and desktop app.
   included. (moorage#7027, [#5](https://github.com/herki18/moorage-next/pull/5),
   [#8](https://github.com/herki18/moorage-next/pull/8),
   [#10](https://github.com/herki18/moorage-next/pull/10))
-- Settings shows what running turns or background tasks are holding a downloaded server update
-  (ignoring pull request watches), lets you drain running work with a time limit so waiting
-  messages start by themselves on the new version, and can drain automatically after an update has
-  waited long enough. (Feature 10202)
+- When agents are working, an update no longer has to cut them off. Settings shows what holds a
+  downloaded update, and "Finish work, then update" lets running turns finish within a time limit
+  while new messages wait and start by themselves on the new version. Each waiting thread says so and
+  has "Send now". The server can also do this by itself after an update has waited. On web, desktop
+  and both phone apps. (Feature 10202)
 - In the browser, Moorage Next and its dev version have icons you can tell apart. (moorage#7036,
   [#15](https://github.com/herki18/moorage-next/pull/15))
 - A dev version can run as its own service beside the installed one, filled with examples to try

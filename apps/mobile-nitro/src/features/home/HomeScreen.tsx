@@ -1,3 +1,5 @@
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { serverUpdateLine } from "@t3tools/client-runtime/moorage-server-update";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -128,7 +130,8 @@ import {
 } from "../../state/olderSettledShelf.ts";
 import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
-import { waitingServerUpdateAtom } from "../../state/server.ts";
+import { useMinuteMs } from "../../moorage/useServerUpdateActions.ts";
+import { serverUpdateNoticeAtom } from "../../state/server.ts";
 import {
   environmentOperateScopesAtom,
   threadShellSyncAtom,
@@ -687,7 +690,12 @@ function ChatsContent() {
   const operateScopes = useAtomValueWhileVisible(environmentOperateScopesAtom, focused);
   const preferences = useAtomValueWhileVisible(preferencesAtom, focused);
   const connectionStatus = useConnectionStatus();
-  const waitingUpdate = useAtomValueWhileVisible(waitingServerUpdateAtom, focused);
+  const updateNotice = useAtomValueWhileVisible(serverUpdateNoticeAtom, focused);
+  const minuteMs = useMinuteMs();
+  const updateLine =
+    updateNotice === null
+      ? null
+      : serverUpdateLine(updateNotice.summary, toServerClock(updateNotice.environmentId, minuteMs));
   const changeQuery = useCallback((text: string) => {
     setActiveThreadSearch(text);
     setQuery(text);
@@ -1688,14 +1696,6 @@ function ChatsContent() {
   const showSearchRecents = searchOpen && query === "" && searchHistory.length > 0;
   const openEnvironments = () =>
     openAppLink({ kind: "settings", screen: { name: "Environments" } });
-  const openWaitingUpdate = () =>
-    openAppLink({
-      kind: "settings",
-      screen:
-        waitingUpdate !== null && waitingUpdate.waitingEnvironmentCount === 1
-          ? { name: "Environment", environmentId: waitingUpdate.environmentId }
-          : { name: "Environments" },
-    });
   const headerStatus =
     connectionStatus !== null
       ? {
@@ -1704,17 +1704,18 @@ function ChatsContent() {
           syncing: connectionStatus.syncing,
           onPress: openEnvironments,
         }
-      : waitingUpdate !== null
+      : updateNotice !== null && updateLine !== null
         ? {
-            label:
-              waitingUpdate.runningCount > 0
-                ? m(msg`Update waiting · ${{ count: waitingUpdate.runningCount }} running`)
-                : m(msg("Update waiting")),
+            label: updateLine,
             progress: false,
             syncing: false,
             symbol: "arrow.up.circle",
             accent: true,
-            onPress: openWaitingUpdate,
+            onPress: () =>
+              openAppLink({
+                kind: "settings",
+                screen: { name: "Environment", environmentId: updateNotice.environmentId },
+              }),
           }
         : null;
   const openAddEnvironment = () =>

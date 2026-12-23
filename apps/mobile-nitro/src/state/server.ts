@@ -1,12 +1,10 @@
+import { createServerUpdateNoticeAtom } from "@t3tools/client-runtime/moorage-server-update";
 import { useAtomValue } from "@effect/atom-react";
 import {
   createOutdatedServerDescriptionCommand,
   createOutdatedServerUpdateCommand,
 } from "@t3tools/client-runtime/state/outdatedServerUpdate";
-import {
-  createServerEnvironmentAtoms,
-  createWaitingServerUpdateAtom,
-} from "@t3tools/client-runtime/state/server";
+import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import {
   createEnvironmentSessionAtoms,
   sessionDeniesScope,
@@ -36,7 +34,7 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
   omitRefreshedProviders: true,
 });
 
-export const waitingServerUpdateAtom = createWaitingServerUpdateAtom({
+export const serverUpdateNoticeAtom = createServerUpdateNoticeAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   updateSummaryValueAtom: serverEnvironment.updateSummaryValueAtom,
 });

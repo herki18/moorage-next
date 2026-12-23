@@ -1,7 +1,5 @@
-import {
-  createServerEnvironmentAtoms,
-  createWaitingServerUpdateAtom,
-} from "@t3tools/client-runtime/state/server";
+import { createServerUpdateNoticeAtom } from "@t3tools/client-runtime/moorage-server-update";
+import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import {
   createOutdatedServerDescriptionCommand,
   createOutdatedServerUpdateCommand,
@@ -22,7 +20,7 @@ export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
 });
-export const waitingServerUpdateAtom = createWaitingServerUpdateAtom({
+export const serverUpdateNoticeAtom = createServerUpdateNoticeAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   updateSummaryValueAtom: serverEnvironment.updateSummaryValueAtom,
 });

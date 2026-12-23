@@ -32,7 +32,6 @@ import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
-import * as ServerUpdateDrain from "../moorage/ServerUpdateDrain.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
@@ -309,7 +308,7 @@ const layerPeersAndHandoff = Layer.mergeAll(
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
-  Layer.provide(Layer.merge(layerPeersAndHandoff, ServerUpdateDrain.layerTest())),
+  Layer.provide(layerPeersAndHandoff),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

@@ -1851,6 +1851,8 @@ export const ServerUpdateBlockerTurn = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   driver: Schema.String,
   model: Schema.String,
+  /** The thread whose agent started this one, so clients can list it under its parent. */
+  parentThreadId: Schema.NullOr(ThreadId),
   startedAt: Schema.String,
 });
 export type ServerUpdateBlockerTurn = typeof ServerUpdateBlockerTurn.Type;
@@ -1859,6 +1861,8 @@ export const ServerUpdateBlockerTask = Schema.Struct({
   taskId: Schema.String,
   kind: Schema.String,
   label: Schema.optionalKey(Schema.String),
+  /** Interrupting this turn stops the task. */
+  runId: Schema.NullOr(RunId),
   threadId: ThreadId,
   threadTitle: Schema.String,
   projectId: ProjectId,
@@ -1911,13 +1915,11 @@ export const ServerUpdateDrainFinishedItem = Schema.Struct({
 export type ServerUpdateDrainFinishedItem = typeof ServerUpdateDrainFinishedItem.Type;
 
 export const ServerUpdateDrainState = Schema.Struct({
-  targetVersion: TrimmedNonEmptyString,
   startedAt: Schema.String,
   deadlineAt: Schema.String,
   limitMinutes: Schema.Int,
   automatic: Schema.Boolean,
   initialTotalCount: NonNegativeInt,
-  waiting: Schema.Array(ServerUpdateDrainWaitingItem),
   finished: Schema.Array(ServerUpdateDrainFinishedItem),
 });
 export type ServerUpdateDrainState = typeof ServerUpdateDrainState.Type;
@@ -1931,9 +1933,18 @@ export const ServerUpdateSummary = Schema.Struct({
   phase: ServerUpdatePhase,
   availableVersion: Schema.NullOr(TrimmedNonEmptyString),
   runningCount: NonNegativeInt,
+  /** When a running drain installs anyway. */
+  deadlineAt: Schema.NullOr(Schema.String),
   waitingThreadIds: Schema.Array(ThreadId),
 });
 export type ServerUpdateSummary = typeof ServerUpdateSummary.Type;
+
+/** A release this server could not download, that refused it, or that did not start. */
+export const ServerUpdateFailure = Schema.Struct({
+  version: TrimmedNonEmptyString,
+  reason: Schema.String,
+});
+export type ServerUpdateFailure = typeof ServerUpdateFailure.Type;
 
 export const ServerUpdateStatus = Schema.Struct({
   currentVersion: Schema.String,
@@ -1942,31 +1953,22 @@ export const ServerUpdateStatus = Schema.Struct({
   availableVersion: Schema.NullOr(TrimmedNonEmptyString),
   downloadedAt: Schema.NullOr(Schema.String),
   waitingSince: Schema.NullOr(Schema.String),
-  lastFailureReason: Schema.NullOr(Schema.String),
+  lastFailure: Schema.NullOr(ServerUpdateFailure),
   runningTurns: Schema.Array(ServerUpdateBlockerTurn),
   backgroundTasks: Schema.Array(ServerUpdateBlockerTask),
   nonBlockingWatches: Schema.Array(ServerUpdateNonBlockingWatch),
+  waiting: Schema.Array(ServerUpdateDrainWaitingItem),
   drain: Schema.NullOr(ServerUpdateDrainState),
 });
 export type ServerUpdateStatus = typeof ServerUpdateStatus.Type;
 
-export const ServerUpdateStartDrainInput = Schema.Struct({
-  targetVersion: Schema.optionalKey(TrimmedNonEmptyString),
-  limitMinutes: Schema.optionalKey(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(480)),
-  ),
-});
-export type ServerUpdateStartDrainInput = typeof ServerUpdateStartDrainInput.Type;
-
-export const ServerUpdateInstallNowInput = Schema.Struct({
-  targetVersion: Schema.optionalKey(TrimmedNonEmptyString),
-});
-export type ServerUpdateInstallNowInput = typeof ServerUpdateInstallNowInput.Type;
+export const ServerUpdateSendNowInput = Schema.Struct({ threadId: ThreadId });
+export type ServerUpdateSendNowInput = typeof ServerUpdateSendNowInput.Type;
 
 export class ServerUpdateDrainError extends Schema.TaggedError<ServerUpdateDrainError>()(
   "ServerUpdateDrainError",
   {
-    operation: Schema.Literals(["status", "start", "cancel", "install"]),
+    operation: Schema.Literals(["status", "start", "cancel", "send", "install"]),
     reason: TrimmedNonEmptyString,
     cause: Schema.optional(Schema.Defect()),
   },

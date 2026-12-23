@@ -33,7 +33,7 @@ import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as UpdateDrainGate from "./UpdateDrainGate.ts";
-import * as UpdateDrainHeldStore from "./UpdateDrainHeldStore.ts";
+import * as UpdateDrainHold from "../moorage/UpdateDrainHold.ts";
 import {
   makeProviderSession,
   makeProviderThread,
@@ -48,9 +48,7 @@ import {
 import { makePersistenceLayers } from "../../testkit/PersistenceLayers.ts";
 
 const { layerDatabase, layerEffectOutbox, layerAll: layerTest } = makePersistenceLayers();
-const layerIsolatedOutbox = Layer.fresh(
-  EffectOutbox.layer.pipe(Layer.provideMerge(layerDatabase), Layer.provide(UpdateDrainGate.layer)),
-);
+const layerIsolatedOutbox = Layer.fresh(EffectOutbox.layer.pipe(Layer.provideMerge(layerDatabase)));
 
 function makeWorkerLayer(
   workerId: string,
@@ -1192,8 +1190,7 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
           Effect.provide(
             Layer.mergeAll(
               ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
-              UpdateDrainGate.layer,
-              UpdateDrainHeldStore.layerMemory(),
+              UpdateDrainHold.layerMemory,
             ),
           ),
         );

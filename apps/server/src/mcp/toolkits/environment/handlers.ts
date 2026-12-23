@@ -16,7 +16,6 @@ import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as Project from "../../../project/ProjectService.ts";
-import * as ServerUpdateDrain from "../../../moorage/ServerUpdateDrain.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -374,41 +373,6 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       return yield* scope.thread === undefined
         ? update
         : executor.withLock(scope.thread.threadId, update);
-    }),
-  ),
-  t3_server_update_status: McpToolAccess.reads(() =>
-    Effect.gen(function* () {
-      yield* access;
-      const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
-      return yield* drain.getStatus.pipe(
-        Effect.mapError(
-          (error) =>
-            new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
-        ),
-      );
-    }),
-  ),
-  t3_server_update: McpToolAccess.writesEnvironment((input, check) =>
-    Effect.gen(function* () {
-      yield* check;
-      yield* access;
-      const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
-      const mapFailure = (error: { readonly message: string }) =>
-        new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
-      if (input.action === "drain") {
-        return yield* drain
-          .startDrain({
-            ...(input.targetVersion === undefined ? {} : { targetVersion: input.targetVersion }),
-            ...(input.limitMinutes === undefined ? {} : { limitMinutes: input.limitMinutes }),
-          })
-          .pipe(Effect.mapError(mapFailure));
-      }
-      if (input.action === "cancel") {
-        return yield* drain.cancelDrain.pipe(Effect.mapError(mapFailure));
-      }
-      return yield* drain
-        .installNow(input.targetVersion === undefined ? {} : { targetVersion: input.targetVersion })
-        .pipe(Effect.mapError(mapFailure));
     }),
   ),
 });

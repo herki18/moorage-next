@@ -30,6 +30,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 
 import { forkParked } from "../serverActivation.ts";
 import * as UpdateDrainGate from "./UpdateDrainGate.ts";
@@ -417,7 +418,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
-    const isDraining = drainGate.isDraining;
+    /** The runs sent with Send now, or undefined while no drain holds turns. */
+    const drainExceptions = Effect.gen(function* () {
+      return (yield* drainGate.isDraining) ? yield* drainGate.sentNow : undefined;
+    });
     const available = {
       control: yield* Queue.dropping<void>(64),
       turns: yield* Queue.dropping<void>(64),
@@ -447,12 +451,20 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       });
     };
     // Retry backoff must block later effects so turns cannot race a pending rollback.
+    const mayStartDuringDrain = (row: Statement.Fragment, sentNow: ReadonlySet<RunId>) => sql`(
+      ${row}.effect_type = 'provider-turn.start'
+      AND ${UpdateDrainGate.mayStartDuringDrainSql(
+        sql,
+        sql`json_extract(${row}.payload_json, '$.runId')`,
+        sentNow,
+      )}
+    )`;
     const claimableCandidatePredicate = (
       availableBefore?: string,
       excludeRestartContinuations = false,
       lane?: EffectLane,
       delegateFilter?: ClaimOptions["delegateFilter"],
-      draining = false,
+      drainExceptions?: ReadonlySet<RunId>,
     ) =>
       sql`
         ${
@@ -462,10 +474,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         }
         AND candidate.status = 'pending'
         AND ${
-          draining
+          drainExceptions
             ? sql`(
                 candidate.effect_type NOT IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}
-                OR ${UpdateDrainGate.isAdmittedChildTurnStartEffectSql(sql, "candidate")}
+                OR ${mayStartDuringDrain(sql`candidate`, drainExceptions)}
               )`
             : sql`1 = 1`
         }
@@ -528,10 +540,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                     : sql`1 = 1`
                 }
                 AND ${
-                  draining
+                  drainExceptions
                     ? sql`(
                         active.effect_type NOT IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}
-                        OR ${UpdateDrainGate.isAdmittedChildTurnStartEffectSql(sql, "active")}
+                        OR ${mayStartDuringDrain(sql`active`, drainExceptions)}
                         OR candidate.effect_type IN ${sql.in(UpdateDrainGate.DRAIN_ORDER_SENSITIVE_EFFECT_TYPES)}
                         OR candidate.effect_type IN ${sql.in(UpdateDrainGate.DRAIN_HELD_EFFECT_TYPES)}
                       )`
@@ -832,10 +844,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         function* ({ workerId, lane, excludeRestartContinuations = false, delegateFilter }) {
           const now = yield* DateTime.now;
           const nowIso = DateTime.formatIso(now);
-          const draining = yield* isDraining;
+          const exceptions = yield* drainExceptions;
           const eligible = sql`
             FROM orchestration_v2_effect_outbox AS candidate
-            WHERE ${claimableCandidatePredicate(nowIso, excludeRestartContinuations, lane, delegateFilter, draining)}
+            WHERE ${claimableCandidatePredicate(nowIso, excludeRestartContinuations, lane, delegateFilter, exceptions)}
               AND ${excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
           `;
           const first = sql`ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id LIMIT 1`;
@@ -910,11 +922,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       ),
       nextClaimableAt: Effect.fnUntraced(
         function* ({ lane, delegateFilter }: ClaimOptions = {}) {
-          const draining = yield* isDraining;
+          const exceptions = yield* drainExceptions;
           const rows = yield* sql<{ readonly available_at: string | null }>`
             SELECT candidate.available_at AS available_at
             FROM orchestration_v2_effect_outbox AS candidate
-            WHERE ${claimableCandidatePredicate(undefined, false, lane, delegateFilter, draining)}
+            WHERE ${claimableCandidatePredicate(undefined, false, lane, delegateFilter, exceptions)}
             ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id
             LIMIT 1
           `.pipe(NodeSqliteClient.readOnly, Effect.withTracerEnabled(false));

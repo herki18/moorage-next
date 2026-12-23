@@ -101,17 +101,6 @@ export {
   type ServerConfigSubscriptionOptions,
 } from "./environmentServers.ts";
 export * as EnvironmentServers from "./environmentServers.ts";
-export {
-  AUTOMATIC_UPDATE_DRAIN_WAIT_OPTIONS,
-  UPDATE_DRAIN_LIMIT_OPTIONS,
-  createWaitingServerUpdateAtom,
-  formatCompactUpdateDuration,
-  hasWaitingOrDrainingUpdate,
-  isThreadWaitingForUpdateDrain,
-  summarizeUpdateDrainProgress,
-  type UpdateDrainProgressSummary,
-  type WaitingServerUpdateSummary,
-} from "./serverUpdateDrain.ts";
 
 function mapLifecycleResult<A, E>(
   result: AsyncResult.AsyncResult<EnvironmentServerLifecycleState, E>,
@@ -1970,6 +1959,10 @@ export function createServerEnvironmentAtoms<R, E>(
     cancelUpdateDrain: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:cancel-update-drain",
       tag: WS_METHODS.serverCancelUpdateDrain,
+    }),
+    sendDuringUpdateDrain: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:send-during-update-drain",
+      tag: WS_METHODS.serverSendDuringUpdateDrain,
     }),
     installUpdateNow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:install-update-now",

@@ -56,7 +56,8 @@ import {
   isExactServiceVersion,
 } from "./serviceProtocol.ts";
 
-const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
+/** The downloaded release refused this server, so downloading it again would not help. */
+export const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
 
 export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
@@ -381,7 +382,7 @@ export const layer = Layer.effect(ServerSelfUpdate, make()).pipe(
 
 // The update outlives client sockets; progress offers to a closed queue are ignored.
 export const updateProgressStream = (
-  selfUpdate: ServerSelfUpdate["Service"],
+  selfUpdate: Pick<ServerSelfUpdate["Service"], "update">,
   input: ServerSelfUpdateInput,
 ) =>
   Stream.callback<ServerSelfUpdateProgressEvent, ServerSelfUpdateError>((queue) => {

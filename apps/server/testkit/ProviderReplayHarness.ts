@@ -43,6 +43,7 @@ import {
   layerThreadWorktreeRestore,
   ThreadWorktreeRestore,
 } from "../src/workspace/restoreMissingWorktree.ts";
+import * as EffectOutbox from "../src/orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../src/orchestration-v2/EffectWorker.ts";
 import type * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
@@ -53,7 +54,7 @@ import type * as ProviderSessionManager from "../src/orchestration-v2/ProviderSe
 import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "../src/orchestration-v2/runtimeLayer.ts";
 import * as UpdateDrainGate from "../src/orchestration-v2/UpdateDrainGate.ts";
-import * as UpdateDrainHeldStore from "../src/orchestration-v2/UpdateDrainHeldStore.ts";
+import * as UpdateDrainHold from "../src/moorage/UpdateDrainHold.ts";
 import * as RuntimePolicy from "../src/orchestration-v2/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../src/orchestration-v2/ThreadCommandExecutor.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
@@ -414,6 +415,7 @@ export function layerWithRegistry<Error>(
   const layerReplayRuntime = Layer.mergeAll(
     RuntimeLayer.layerCore,
     RuntimeLayer.layerEventSink,
+    EffectOutbox.layer,
     // The same memoized instances the orchestrator and run execution service use.
     PreviewAgentActivity.layer,
     ThreadCommandExecutor.layer,
@@ -421,7 +423,7 @@ export function layerWithRegistry<Error>(
   ).pipe(
     Layer.provideMerge(layerLeaves),
     Layer.provideMerge(UpdateDrainGate.layer),
-    Layer.provideMerge(UpdateDrainHeldStore.layer),
+    Layer.provideMerge(UpdateDrainHold.layer),
     Layer.provide(
       CheckpointStore.layer.pipe(
         Layer.provide(VcsDriverRegistry.layer),

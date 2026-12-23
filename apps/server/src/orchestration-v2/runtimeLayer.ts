@@ -69,7 +69,7 @@ import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as UpdateDrainGate from "./UpdateDrainGate.ts";
-import * as UpdateDrainHeldStore from "./UpdateDrainHeldStore.ts";
+import * as UpdateDrainHold from "../moorage/UpdateDrainHold.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
@@ -380,7 +380,7 @@ const layerProviderRuntimeRecoveryProvided = ProviderRuntimeRecoveryService.laye
       layerStores,
       layerEventSink,
       IdAllocator.layer,
-      UpdateDrainGate.layer,
+      UpdateDrainHold.layer,
     ),
   ),
 );
@@ -415,7 +415,6 @@ const layerMcpSignInProvided = McpSignIn.layer.pipe(
 export const layerCore = Layer.mergeAll(
   DelegateLaunches.layer,
   BackgroundCompactionService.layer,
-  EffectOutbox.layer,
   layerOrchestratorProvided,
   layerMcpAppRequestsProvided,
   layerMcpSignInProvided,
@@ -423,7 +422,7 @@ export const layerCore = Layer.mergeAll(
   layerEffectWorkerProvided,
   layerProviderSessionManagerProvided,
   layerProviderAuthServiceProvided,
-  layerProviderRuntimeRecoveryProvided.pipe(Layer.provide(UpdateDrainHeldStore.layer)),
+  layerProviderRuntimeRecoveryProvided,
   layerProjectionMaintenanceProvided,
   layerLegacyV1ThreadImporterProvided,
   layerProviderContinuationWorkerProvided,
@@ -472,5 +471,5 @@ export const layerProduction = Layer.mergeAll(
   Layer.provide(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),
   Layer.provideMerge(UpdateDrainGate.layer),
-  Layer.provideMerge(UpdateDrainHeldStore.layer),
+  Layer.provideMerge(UpdateDrainHold.layer),
 );

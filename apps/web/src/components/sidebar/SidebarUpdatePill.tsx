@@ -1,10 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
-import { hasWaitingOrDrainingUpdate } from "@t3tools/client-runtime/state/server";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
 import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
-import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { ArrowUpCircleIcon, TriangleAlertIcon } from "lucide-react";
 import { getMessages, msg, T, useGT, useMessages } from "gt-react";
@@ -16,11 +14,12 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
+import {
+  SidebarServerUpdate,
+  useServerUpdateNotice,
+} from "../../moorage/updates/SidebarServerUpdate";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
-import { environmentIdsKey } from "../../state/environmentAtomList";
-import { useEnvironments } from "../../state/environments";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
-import { environmentUpdateSummariesAtom } from "../../state/server";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   canCheckForUpdate,
@@ -57,7 +56,7 @@ import {
   shouldShowDesktopUpdateCheckIcon,
 } from "./DesktopUpdateStatusIcon";
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
-import { SidebarUpdateCapsule, SidebarWaitingUpdateCapsule } from "./SidebarUpdateCapsule";
+import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
 import {
@@ -289,32 +288,7 @@ function SidebarUpdateControl() {
   const state = useDesktopUpdateState();
   const gt = useGT();
   const messages = useMessages();
-  const navigate = useNavigate();
-  const { environments } = useEnvironments();
-  const connectedEnvironmentIds = environments
-    .filter((environment) => environment.connection.phase === "connected")
-    .map((environment) => environment.environmentId);
-  const updateSummaries = useAtomValue(
-    environmentUpdateSummariesAtom(environmentIdsKey(connectedEnvironmentIds)),
-  );
-  let waitingTarget: {
-    readonly environmentId: (typeof connectedEnvironmentIds)[number];
-    readonly runningCount: number;
-    readonly draining: boolean;
-  } | null = null;
-  for (let index = 0; index < connectedEnvironmentIds.length; index += 1) {
-    const summary = updateSummaries[index] ?? null;
-    if (summary !== null && hasWaitingOrDrainingUpdate(summary)) {
-      const candidate = {
-        environmentId: connectedEnvironmentIds[index]!,
-        runningCount: summary.runningCount,
-        draining: summary.phase === "draining",
-      };
-      if (waitingTarget === null || (!waitingTarget.draining && candidate.draining)) {
-        waitingTarget = candidate;
-      }
-    }
-  }
+  const serverUpdate = useServerUpdateNotice();
   // The desktop updates this machine, whose policy the primary environment reports.
   const updatesDenial = managedUpdatesDenial(usePrimaryManagedPolicy(), messages);
   const [isActionPending, setIsActionPending] = useState(false);
@@ -735,25 +709,6 @@ function SidebarUpdateControl() {
         </SidebarMenuItem>
       );
     }
-  } else if (waitingTarget !== null) {
-    const targetEnvironmentId = waitingTarget.environmentId;
-    control = (
-      <SidebarMenuItem
-        data-sidebar-update=""
-        className="@container/sidebar-update ms-auto flex min-w-8 flex-1"
-      >
-        <SidebarWaitingUpdateCapsule
-          runningCount={waitingTarget.runningCount}
-          onOpen={() => {
-            void navigate({
-              to: "/settings/maintenance",
-              hash: "updates",
-              search: { machine: targetEnvironmentId },
-            });
-          }}
-        />
-      </SidebarMenuItem>
-    );
   }
 
   return (
@@ -761,7 +716,12 @@ function SidebarUpdateControl() {
       {manualVersion && state && !run ? (
         <ManualUpdateNotice version={manualVersion} channel={state.channel} />
       ) : null}
-      {control}
+      {serverUpdate !== null &&
+      (!control || (serverUpdate.summary.phase === "draining" && !run)) ? (
+        <SidebarServerUpdate notice={serverUpdate} />
+      ) : (
+        control
+      )}
       {confirmDialog}
     </>
   );

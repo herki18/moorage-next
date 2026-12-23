@@ -64,6 +64,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverStartUpdateDrain]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCancelUpdateDrain]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.serverSendDuringUpdateDrain]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverInstallUpdateNow]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.serverSetTelemetryTier]: AuthSettingsWriteScope,

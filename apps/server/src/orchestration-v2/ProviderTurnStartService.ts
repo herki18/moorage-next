@@ -43,6 +43,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import type * as SqlClient from "effect/sql/SqlClient";
 import * as Semaphore from "effect/Semaphore";
 import * as Struct from "effect/Struct";
 import * as EffectAcpErrors from "effect-acp/errors";
@@ -493,6 +494,7 @@ export const layer: Layer.Layer<
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | TaskFolders.TaskFolders
   | ThreadWorktreeRestore
+  | SqlClient.SqlClient
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
@@ -522,47 +524,6 @@ export const layer: Layer.Layer<
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
-
-    const isAdmittedDuringDrain = Effect.fn("ProviderTurnStartService.isAdmittedDuringDrain")(
-      function* (
-        thread: {
-          readonly lineage: {
-            readonly relationshipToParent: "fork" | "subagent" | null;
-            readonly parentThreadId: ThreadId | null;
-          };
-        },
-        userMessage:
-          | {
-              readonly createdBy: string;
-              readonly scheduledTaskId?: unknown;
-              readonly senderThreadId?: ThreadId | undefined;
-            }
-          | undefined,
-      ) {
-        if (
-          userMessage === undefined ||
-          userMessage.createdBy !== "agent" ||
-          userMessage.scheduledTaskId !== undefined ||
-          thread.lineage.relationshipToParent !== "subagent"
-        ) {
-          return false;
-        }
-        const parentThreadId = thread.lineage.parentThreadId ?? userMessage.senderThreadId;
-        if (parentThreadId == null) return false;
-        return yield* projectionStore
-          .getThreadRecords(parentThreadId, ["runs"], {
-            runStatuses: ["preparing", "running"],
-          })
-          .pipe(
-            Effect.map((parent) =>
-              parent.runs.some(
-                (candidate) => candidate.status === "preparing" || candidate.status === "running",
-              ),
-            ),
-            Effect.orElseSucceed(() => false),
-          );
-      },
-    );
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1069,11 +1030,7 @@ export const layer: Layer.Layer<
       if (projection.thread.deletedAt != null || run.status !== "starting") {
         return;
       }
-      const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
-      if (
-        (yield* drainGate.isDraining) &&
-        !(yield* isAdmittedDuringDrain(projection.thread, message))
-      ) {
+      if (yield* drainGate.holds(runId)) {
         return yield* new ProviderTurnStartHeldForUpdateDrainError({ runId });
       }
       const resolvePolicy = runtimePolicy
@@ -1096,6 +1053,7 @@ export const layer: Layer.Layer<
       const providerThread = projection.providerThreads.find(
         (candidate) => candidate.id === run.providerThreadId,
       );
+      const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
       const checkpointScope = projection.checkpointScopes.find(
         (candidate) => candidate.id === rootNode?.checkpointScopeId,
       );
@@ -3386,11 +3344,7 @@ export const layer: Layer.Layer<
         expectedStatus: "starting",
         events,
       });
-      const allowDuringDrain =
-        (yield* drainGate.isDraining) && (yield* isAdmittedDuringDrain(projection.thread, message));
-      const runningWriteOption = yield* drainGate.withTurnAdmission(writeRunningTransition, {
-        allowDuringDrain,
-      });
+      const runningWriteOption = yield* drainGate.withTurnAdmission(run.id, writeRunningTransition);
       if (Option.isNone(runningWriteOption)) {
         return yield* new ProviderTurnStartHeldForUpdateDrainError({ runId: run.id });
       }
