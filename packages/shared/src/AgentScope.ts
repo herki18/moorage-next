@@ -33,6 +33,15 @@ export interface AgentMemoryKill {
   readonly agentExited?: boolean | undefined;
 }
 
+/**
+ * A program that was refused more memory and carries on, as Windows does it: nothing was ended, but
+ * what it was doing may have failed. Once for each program.
+ */
+export type AgentMemoryRefusal = Pick<
+  AgentMemoryKill,
+  "unit" | "agent" | "threadId" | "program" | "reached" | "limitBytes"
+> & { readonly pid: number };
+
 export interface AgentMemoryFigures {
   /** Memory that can't be dropped: without the file cache, where the system tells them apart. */
   readonly usedBytes: number;
@@ -89,6 +98,8 @@ export interface AgentScopeShape {
   /** Whether the thread's own agent was killed for memory; a command it outlived does not count. */
   readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
   readonly memoryKills?: Stream.Stream<AgentMemoryKill>;
+  /** Windows only. */
+  readonly memoryRefusals?: Stream.Stream<AgentMemoryRefusal>;
   readonly memory?: AgentMemoryControl;
   /**
    * Reaps processes left after the owning agent exits, including setsid

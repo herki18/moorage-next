@@ -17,6 +17,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import { applyAgentWorkers } from "../moorage/agentWorkers.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
@@ -254,6 +255,40 @@ const launchCodex = (
       return command;
     }),
   );
+
+it.effect("finds the owner's variables on Windows however they are spelled", () =>
+  Effect.gen(function* () {
+    const host: NodeJS.ProcessEnv = {};
+    applyAgentWorkers(host, 6);
+    const scope = yield* make.pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(HostProcess.Environment, host),
+    );
+    const env: NodeJS.ProcessEnv = { Dotnet_Processor_Count: "3", rust_test_threads: "6" };
+    yield* scope.wrap({ command: "agent", args: [], name: "claude", env });
+    expect(env).toEqual({
+      Dotnet_Processor_Count: "3",
+      rust_test_threads: "6",
+      MOORAGE_AGENT_WORKERS: "6",
+    });
+
+    applyAgentWorkers(host, 2);
+    yield* scope.wrap({ command: "agent", args: [], name: "claude", env });
+    expect(env).toEqual({
+      Dotnet_Processor_Count: "3",
+      RUST_TEST_THREADS: "2",
+      MOORAGE_AGENT_WORKERS: "2",
+    });
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(ProcessRunner.layer, ProviderProcesses.layer).pipe(
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-agent-scope-" })),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
+);
 
 describe("AgentScope service", () => {
   it.effect("labels a thread from its newest scope until its next session clears it", () =>
