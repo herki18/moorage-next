@@ -9309,7 +9309,7 @@
   "7649181bd2173f19": "Automatisch",
   "cc84de5aae856d4e": "Keine Grenze",
   "af3ed49b5321fe2d": ["Höchstens ", ["workers"]],
-  "ea199ffb1dfc22f4": "Wie viele Worker ein Testlauf oder Build eines Agenten starten darf. Ohne Grenze startet jeder einen pro Prozessor-Thread, was den Computer überlastet, wenn mehrere Agenten gleichzeitig testen. Automatisch nutzt ein Viertel der Threads. Gilt für Agenten, die nach einer Änderung starten; Terminals, die du öffnest, sind nicht begrenzt.",
+  "7d12f6d1624ddcf3": "Wie viele Worker ein .NET-Build oder -Testlauf oder ein Rust-Testlauf eines Agenten starten darf. Ohne Grenze startet jeder einen pro Prozessor-Thread, was den Computer überlastet, wenn mehrere Agenten gleichzeitig testen. Automatisch nutzt ein Viertel der Threads. Gilt für Agenten, die nach einer Änderung starten; Terminals, die du öffnest, sind nicht begrenzt.",
   "d97aa9b23a539dbd": "Worker für Tests und Builds von Agenten auf Standard zurücksetzen",
   "bb2844d15475a93e": "Worker für Tests und Builds von Agenten",
   "a0027242afc82925": "Agenten senden kein Feedback an das T3-Team.",

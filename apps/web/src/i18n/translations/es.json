@@ -9068,7 +9068,7 @@
   "7649181bd2173f19": "Automático",
   "cc84de5aae856d4e": "Sin límite",
   "af3ed49b5321fe2d": ["Como máximo ", ["workers"]],
-  "ea199ffb1dfc22f4": "Cuántos procesos de trabajo puede iniciar una prueba o compilación de un agente. Sin límite, cada una inicia uno por hilo del procesador, lo que sobrecarga el equipo cuando varios agentes prueban a la vez. Automático usa una cuarta parte de los hilos. Se aplica a los agentes que se inicien tras el cambio; los terminales que abras no tienen límite.",
+  "7d12f6d1624ddcf3": "Cuántos procesos de trabajo puede iniciar una compilación o prueba de .NET, o una prueba de Rust, de un agente. Sin límite, cada una inicia uno por hilo del procesador, lo que sobrecarga el equipo cuando varios agentes prueban a la vez. Automático usa una cuarta parte de los hilos. Se aplica a los agentes que se inicien tras el cambio; los terminales que abras no tienen límite.",
   "d97aa9b23a539dbd": "Restablecer los procesos de trabajo para pruebas y compilaciones de agentes",
   "bb2844d15475a93e": "Procesos de trabajo para pruebas y compilaciones de agentes",
   "a0027242afc82925": "Los agentes no envían comentarios al equipo de T3.",

@@ -9709,7 +9709,7 @@
   "7649181bd2173f19": "Automatyczne",
   "cc84de5aae856d4e": "Bez limitu",
   "af3ed49b5321fe2d": ["Najwyżej ", ["workers"]],
-  "ea199ffb1dfc22f4": "Ile procesów roboczych może uruchomić jeden test lub kompilacja agenta. Bez limitu każdy uruchamia jeden na wątek procesora, co przeciąża komputer, gdy kilku agentów testuje jednocześnie. Automatycznie używa jednej czwartej wątków. Dotyczy agentów uruchomionych po zmianie; terminale, które otwierasz, nie są ograniczone.",
+  "7d12f6d1624ddcf3": "Ile procesów roboczych może uruchomić kompilacja lub test .NET albo test Rust agenta. Bez limitu każdy uruchamia jeden na wątek procesora, co przeciąża komputer, gdy kilku agentów testuje jednocześnie. Automatycznie używa jednej czwartej wątków. Dotyczy agentów uruchomionych po zmianie; terminale, które otwierasz, nie są ograniczone.",
   "d97aa9b23a539dbd": "Przywróć domyślną liczbę procesów roboczych dla testów i kompilacji agentów",
   "bb2844d15475a93e": "Procesy robocze dla testów i kompilacji agentów",
   "a0027242afc82925": "Agenci nie wysyłają zespołowi T3 żadnych informacji zwrotnych.",

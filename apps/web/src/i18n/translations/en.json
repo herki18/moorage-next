@@ -8537,7 +8537,7 @@
   "7649181bd2173f19": "Automatic",
   "cc84de5aae856d4e": "No limit",
   "af3ed49b5321fe2d": ["At most ", ["workers"]],
-  "ea199ffb1dfc22f4": "How many workers one test run or build of an agent may start. Without a limit each starts one per processor thread, which overloads the computer when several agents test at once. Automatic uses a quarter of the threads. Applies to agents started after a change; terminals you open are not limited.",
+  "7d12f6d1624ddcf3": "How many workers a .NET build or test run, or a Rust test run, of an agent may start. Without a limit each starts one per processor thread, which overloads the computer when several agents test at once. Automatic uses a quarter of the threads. Applies to agents started after a change; terminals you open are not limited.",
   "d97aa9b23a539dbd": "Reset workers for agents' tests and builds to default",
   "bb2844d15475a93e": "Workers for agents' tests and builds",
   "a0027242afc82925": "Agents send no feedback to the T3 team.",

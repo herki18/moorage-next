@@ -41,7 +41,7 @@ export function AgentWorkersRow() {
   return (
     <SettingsRow
       {...setting("agent-workers")}
-      description={gt`How many workers one test run or build of an agent may start. Without a limit each starts one per processor thread, which overloads the computer when several agents test at once. Automatic uses a quarter of the threads. Applies to agents started after a change; terminals you open are not limited.`}
+      description={gt`How many workers a .NET build or test run, or a Rust test run, of an agent may start. Without a limit each starts one per processor thread, which overloads the computer when several agents test at once. Automatic uses a quarter of the threads. Applies to agents started after a change; terminals you open are not limited.`}
       serverScoped
       settingKeys={["agentWorkers"]}
       resetAction={

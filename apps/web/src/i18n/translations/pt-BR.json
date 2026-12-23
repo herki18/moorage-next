@@ -9029,7 +9029,7 @@
   "7649181bd2173f19": "Automático",
   "cc84de5aae856d4e": "Sem limite",
   "af3ed49b5321fe2d": ["No máximo ", ["workers"]],
-  "ea199ffb1dfc22f4": "Quantos workers um teste ou build de um agente pode iniciar. Sem limite, cada um inicia um por thread do processador, o que sobrecarrega o computador quando vários agentes testam ao mesmo tempo. Automático usa um quarto das threads. Vale para agentes iniciados depois de uma alteração; os terminais que você abre não são limitados.",
+  "7d12f6d1624ddcf3": "Quantos workers um build ou teste .NET, ou um teste Rust, de um agente pode iniciar. Sem limite, cada um inicia um por thread do processador, o que sobrecarrega o computador quando vários agentes testam ao mesmo tempo. Automático usa um quarto das threads. Vale para agentes iniciados depois de uma alteração; os terminais que você abre não são limitados.",
   "d97aa9b23a539dbd": "Restaurar o padrão de workers para testes e builds dos agentes",
   "bb2844d15475a93e": "Workers para testes e builds dos agentes",
   "a0027242afc82925": "Os agentes não enviam feedback para a equipe do T3.",

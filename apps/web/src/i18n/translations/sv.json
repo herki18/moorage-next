@@ -8809,7 +8809,7 @@
   "7649181bd2173f19": "Automatisk",
   "cc84de5aae856d4e": "Ingen gräns",
   "af3ed49b5321fe2d": ["Högst ", ["workers"]],
-  "ea199ffb1dfc22f4": "Hur många arbetsprocesser en agents testkörning eller bygge får starta. Utan gräns startar var och en en per processortråd, vilket överbelastar datorn när flera agenter testar samtidigt. Automatiskt använder en fjärdedel av trådarna. Gäller agenter som startas efter en ändring; terminaler du öppnar begränsas inte.",
+  "7d12f6d1624ddcf3": "Hur många arbetsprocesser ett .NET-bygge eller -test, eller ett Rust-test, från en agent får starta. Utan gräns startar var och en en per processortråd, vilket överbelastar datorn när flera agenter testar samtidigt. Automatiskt använder en fjärdedel av trådarna. Gäller agenter som startas efter en ändring; terminaler du öppnar begränsas inte.",
   "d97aa9b23a539dbd": "Återställ arbetsprocesser för agenters tester och byggen till standard",
   "bb2844d15475a93e": "Arbetsprocesser för agenters tester och byggen",
   "a0027242afc82925": "Agenter skickar ingen återkoppling till T3-teamet.",

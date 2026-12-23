@@ -70,30 +70,15 @@ At a limit, Linux ends the process that uses the most memory, normally the comma
 
 ## Keep tests from using the whole processor
 
-Test and build programs usually start one worker for every processor thread, so a few agents testing at once can overload the computer. Moorage Next has agents start fewer: a quarter of the threads for Vitest, .NET and Rust. Change the number for a computer, or switch the limit off, under **Settings > Maintenance > Workers for agents' tests and builds**. It applies to agents started after the change; for Cursor and OpenCode, which run one program for all their threads, when that program next starts. Terminals you open are not limited.
+Test and build programs usually start one worker for every processor thread, so a few agents testing at once can overload the computer. Moorage Next has the .NET builds and tests and the Rust tests of agents use a quarter of the threads. Change the number for a computer, or switch the limit off, under **Settings > Maintenance > Workers for agents' tests and builds**. It applies to agents started after the change; for Cursor and OpenCode, which run one program for all their threads, when that program next starts. Terminals you open are not limited.
 
-A command can still ask for its own number, except with Vitest, where `--maxWorkers` is ignored: put `VITEST_MAX_WORKERS=2` in front of the command instead.
+A command that asks for its own number gets it. The one exception is a `RUST_TEST_THREADS` entry in a project's Cargo configuration: put `force = true` on it if its tests must run one by one.
 
-These limits need systemd user sessions.
+Other test programs have no setting that leaves a project's own choice alone. Let the project follow the number instead, for example in a Vitest configuration:
 
-When the host is in trouble, the sidebar (or a pill at the bottom of the thread
-list on mobile) says so: **Low on memory** (this can happen before
-memory runs out), **Almost out of disk space** (where T3 Code keeps its data and
-worktrees), **Machine overloaded** (work waiting for a CPU), or **Disk I/O waits**
-(some tasks are waiting for disk reads or writes).
-A machine that is merely busy shows nothing. With several machines in trouble,
-one notice covers them all. On Linux the warning names the agents using the most
-memory or CPU, and you can force stop one there to free the machine for the
-rest. Their threads also show a warning icon in the thread list.
-
-You can hide the notice until the problem clears, for an hour, or until tomorrow
-(on mobile, swipe the pill away to hide it until the problem clears). Hiding
-lasts only on that device, and a different problem always shows. A notice hidden
-until the problem clears also shows again if the problem comes back later, or if
-no device was connected to that machine for a while. The thread warning icons
-stay. A machine running an older T3
-Code can't tell when a problem clears, so there only the timed choices are
-offered and a swipe hides the pill for an hour.
+```ts
+maxWorkers: Number(process.env.MOORAGE_AGENT_WORKERS) || undefined,
+```
 
 ## Troubleshooting
 

@@ -7,16 +7,12 @@ import * as NodeOS from "node:os";
 import * as Settings from "../serverSettings.ts";
 
 /**
- * Test and build programs start one worker per processor thread unless one of these says otherwise,
- * and many agents test at once. A number in the command itself wins, except over Vitest's variable.
+ * Test and build programs start one worker per processor thread unless told otherwise, and many
+ * agents test at once. Only variables that leave a project's own choice alone belong here: those of
+ * Vitest, nextest and Cargo's jobs also raise a number the project set, which breaks tests that must
+ * run one by one. Such projects can read the first one in their own configuration.
  */
-const VARIABLES = [
-  "VITEST_MAX_WORKERS",
-  "DOTNET_PROCESSOR_COUNT",
-  "RUST_TEST_THREADS",
-  "NEXTEST_TEST_THREADS",
-  "CARGO_BUILD_JOBS",
-] as const;
+const VARIABLES = ["MOORAGE_AGENT_WORKERS", "DOTNET_PROCESSOR_COUNT", "RUST_TEST_THREADS"] as const;
 
 const applied = new Set<string>();
 /** Every number set so far, to tell an old one of ours in a copy from one the owner chose. */
