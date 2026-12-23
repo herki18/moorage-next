@@ -9,6 +9,7 @@ import {
   mergePathValues,
   readEnvironmentFromLoginShell,
   readPathFromLaunchctl,
+  readUserLoginShell,
   resolveWindowsEnvironment,
   setWindowsPath,
   WindowsPathRegistry,
@@ -27,6 +28,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
+import { prependBuildServiceBinToPath } from "./moorage/buildServiceRuntime.ts";
 
 // A single-executable server resolves packages on disk only through `require`.
 const requireForKoffi = NodeModule.createRequire(import.meta.url);
@@ -60,6 +62,11 @@ export const PosixShellProbeExecFile = Context.Reference<PosixShellProbeExecFile
   {
     defaultValue: () => NodeChildProcess.execFileSync,
   },
+);
+
+export const PosixAccountShell = Context.Reference<() => string | undefined>(
+  "t3/os-jank/PosixAccountShell",
+  { defaultValue: () => readUserLoginShell },
 );
 
 function readSlowLoginShellEnvironment(
@@ -173,6 +180,16 @@ function hydratePosixHome(
   }
 }
 
+function hydratePosixShell(env: NodeJS.ProcessEnv, resolveShell: () => string | undefined): void {
+  if ((env.SHELL?.trim() ?? "").length > 0) return;
+
+  const shell = resolveShell();
+  // Service accounts use nologin/false as a login guard; terminals then fall back to bash.
+  if (shell && !/(?:^|\/)(?:nologin|false)$/.test(shell)) {
+    env.SHELL = shell;
+  }
+}
+
 export const fixPath = Effect.fn("fixPath")(function* (options?: {
   readonly shellEnvironmentPrepared?: boolean | undefined;
 }): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
@@ -208,6 +225,14 @@ export const fixPath = Effect.fn("fixPath")(function* (options?: {
     Effect.catchDefect((defect) =>
       Effect.sync(() => {
         logPathHydrationWarning("Failed to hydrate HOME from the user account.", defect);
+      }),
+    ),
+  );
+  const readAccountShell = yield* PosixAccountShell;
+  yield* Effect.sync(() => hydratePosixShell(env, readAccountShell)).pipe(
+    Effect.catchDefect((defect) =>
+      Effect.sync(() => {
+        logPathHydrationWarning("Failed to hydrate SHELL from the user account.", defect);
       }),
     ),
   );
@@ -275,6 +300,11 @@ export const refreshPathFromLoginShell = Effect.fn("refreshPathFromLoginShell")(
   const shellEnvironment = extractEnvironmentValues(output.value, LOGIN_SHELL_ENV_NAMES);
   if (shellEnvironment.PATH) {
     applyLoginShellEnvironment(env, platform, shellEnvironment);
+    if (platform === "linux" && env.T3CODE_HOME?.trim()) {
+      yield* Effect.promise(() =>
+        prependBuildServiceBinToPath(env, env.T3CODE_HOME!.trim(), { platform }),
+      );
+    }
   } else {
     yield* Effect.logWarning(`Login shell ${shell} printed no PATH; PATH is unchanged.`);
   }

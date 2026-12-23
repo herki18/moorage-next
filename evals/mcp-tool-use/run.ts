@@ -76,7 +76,7 @@ import {
   FeedbackNotRequestedError,
   resolveFeedbackSubject,
 } from "../../apps/server/src/feedback/FeedbackReport.ts";
-import { scrubFeedback } from "../../apps/server/src/feedback/scrubFeedback.ts";
+import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
@@ -342,7 +342,7 @@ const McpToolUseWorld = Schema.StructWithRest(
     deviceAgentAccess: Schema.optional(Schema.Boolean),
     /** false: agent browser access is off. T3 denies every preview call and drops its browser text. */
     browserAgentAccess: Schema.optional(Schema.Boolean),
-    /** The Agent feedback mode; absent is off. On, T3 lists its tools and its text has the mode's line. */
+    /** Override the server default for Agent feedback. */
     agentFeedback: Schema.optional(Contracts.AgentFeedbackMode),
     /** true: the server keeps Work (Moorage Next). T3 lists the Work tools and sends their rules. */
     workAccess: Schema.optional(Schema.Boolean),
@@ -433,6 +433,19 @@ export const McpToolUseCase = Schema.Struct({
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
+    ),
+    /**
+     * Another service's MCP servers the harness also has, such as a connector the user added: their
+     * instructions join the system prompt and their tools the deferred list. Claude only.
+     */
+    otherMcpServers: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          instructions: Schema.String,
+          tools: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),
+        }),
+      ),
     ),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
@@ -532,11 +545,13 @@ const CODEX_NAMES: Readonly<Record<string, string>> = {
   write_stdin: "write_stdin",
   web__run: "WebFetch",
 };
+// A case's other MCP servers keep their tools' whole names, so expectations can name them.
+const otherServerTools = new Set<string>();
 export const normalizeToolName = (name: string) => {
   const bare = name.slice(name.lastIndexOf(".") + 1);
-  return isT3Name(bare)
-    ? bare.slice(T3_PREFIX.length)
-    : (CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1));
+  if (isT3Name(bare)) return bare.slice(T3_PREFIX.length);
+  if (otherServerTools.has(bare)) return bare;
+  return CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1);
 };
 export const normalizeToolInput = (name: string, input: unknown) => {
   const decode = t3InputDecoders.get(normalizeToolName(name));
@@ -624,7 +639,7 @@ const pastedSecret = (name: string, input: Readonly<Record<string, unknown>>) =>
   savesPastedSecrets && name === "request_secret" && typeof input.value === "string";
 // T3 does not offer these to a delegated child, so its harness never lists them.
 const hiddenFromSubagents = enabledWhen(McpInvocationContext.hiddenFromSubagents);
-// Agent feedback starts off, and T3 lists its tools only while it is on.
+const defaultAgentFeedback = Contracts.DEFAULT_SERVER_SETTINGS.agentFeedback.mode;
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
@@ -657,7 +672,8 @@ const visibleT3Tools = (options: {
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
       (options.workAccess === true || !workTools.has(tool.name)) &&
-      ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
+      ((options.agentFeedback ?? defaultAgentFeedback) !== "off" ||
+        !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
       !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
   );
@@ -671,7 +687,7 @@ const claudeQueryOptions = (
   model: Model,
   device = true,
   browser = true,
-  agentFeedback: Contracts.AgentFeedbackMode = "off",
+  agentFeedback: Contracts.AgentFeedbackMode = defaultAgentFeedback,
   work = false,
 ) => {
   // Refs whose text follows a capability read its flag; older ones ignore it.
@@ -700,7 +716,7 @@ export const t3SystemAppend = (
   model: Model,
   device = true,
   browser = true,
-  agentFeedback: Contracts.AgentFeedbackMode = "off",
+  agentFeedback: Contracts.AgentFeedbackMode = defaultAgentFeedback,
   work = false,
 ) => {
   const { systemPrompt } = claudeQueryOptions(model, device, browser, agentFeedback, work);
@@ -749,7 +765,7 @@ const t3ContextReport = (model: Model) => {
   const descriptions = t3Tools.reduce((sum, tool) => sum + valueText(tool.description).length, 0);
   const schemas = JSON.stringify(t3Tools).length;
   return [
-    `- T3 context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
+    `- T3 context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model, agentFeedback: defaultAgentFeedback }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
     `tool descriptions ${size(descriptions)}`,
     `full tool schemas ${size(schemas)} across ${t3Tools.length} tools.`,
   ].join(", ");
@@ -942,7 +958,7 @@ const buildCodexBase = (
     {
       model: options.model,
       reasoningEffort: effort,
-      agentFeedback: options.agentFeedback ?? "off",
+      agentFeedback: options.agentFeedback ?? defaultAgentFeedback,
     },
     {
       browser: options.browserAccess ?? true,
@@ -993,6 +1009,37 @@ const inWorldCwd = (base: Base, cwd: string | undefined): Base =>
           JSON.stringify(cwd).slice(1, -1),
         ),
       ) as Base);
+
+/** Adds other services' MCP servers as Claude Code lists them: instructions, then deferred tools. */
+const withOtherMcpServers = (
+  base: Base,
+  servers: McpToolUseCase["setup"]["otherMcpServers"],
+): Base => {
+  if (servers === undefined || servers.length === 0) return base;
+  if (base.codex) throw new Error("otherMcpServers needs the Claude harness.");
+  const tools = servers.flatMap((server) =>
+    server.tools.map((tool) => ({
+      name: `mcp__${server.name}__${tool.name}`,
+      description: tool.description,
+      input_schema: { type: "object", additionalProperties: true },
+    })),
+  );
+  const sections = servers
+    .map((server) => `## ${server.name}\n${server.instructions}`)
+    .join("\n\n");
+  const system = base.system.map((block, index) => {
+    const listed = valueText(block.text).replace(
+      DEFERRED_LIST,
+      (_: string, header: string, names: string) =>
+        `${header}${[...names.split("\n").filter(Boolean), ...tools.map((tool) => tool.name)].toSorted().join("\n")}\n`,
+    );
+    return index === base.system.length - 1
+      ? text(`${listed}\n\n# MCP Server Instructions\n\n${sections}`)
+      : text(listed);
+  });
+  for (const tool of tools) otherServerTools.add(tool.name);
+  return { ...base, system, deferred: [...base.deferred, ...tools] };
+};
 
 /** Replay prior calls in Codex's wire format, including Claude-shaped file operations. */
 const codexCall = (name: string, input: unknown) => {
@@ -2621,7 +2668,10 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     if (Result.isFailure(decoded)) return failed(decoded.failure.message);
     const report = decoded.success;
     // The same refusals as FeedbackService, in its order.
-    if (sample.testCase.setup.world?.agentFeedback === "on-request" && !report.userRequested)
+    if (
+      (sample.testCase.setup.world?.agentFeedback ?? defaultAgentFeedback) === "on-request" &&
+      !report.userRequested
+    )
       return failed(new FeedbackNotRequestedError({ source: "mcp" }).message);
     const subject = resolveFeedbackSubject(
       report.subject,
@@ -3643,7 +3693,7 @@ const main = Effect.gen(function* () {
     deviceAccess: boolean,
     browserAccess: boolean,
     forge: boolean,
-    agentFeedback: Contracts.AgentFeedbackMode = "off",
+    agentFeedback: Contracts.AgentFeedbackMode = defaultAgentFeedback,
     workAccess = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
@@ -3686,9 +3736,9 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.world?.workAccess === true}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.world?.workAccess === true}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([["top:true:true:true:off:false", base]]);
+  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}:false`, base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
@@ -3713,7 +3763,10 @@ const main = Effect.gen(function* () {
     );
   }
   const baseFor = (testCase: McpToolUseCase) =>
-    inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
+    withOtherMcpServers(
+      inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd),
+      testCase.setup.otherMcpServers,
+    );
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.

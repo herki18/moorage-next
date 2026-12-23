@@ -1,0 +1,29 @@
+{
+  "name": "@t3tools/build-service-client",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./src/Client.ts",
+      "import": "./src/Client.ts"
+    },
+    "./control-key": {
+      "types": "./src/ControlKey.ts",
+      "import": "./src/ControlKey.ts"
+    },
+    "./paths": {
+      "types": "./src/RuntimePaths.ts",
+      "import": "./src/RuntimePaths.ts"
+    },
+    "./protocol": {
+      "types": "./src/Protocol.ts",
+      "import": "./src/Protocol.ts"
+    }
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}

@@ -82,7 +82,7 @@ function WorkspaceRoot() {
       <HomeRouteScreen />
     ) : tab === "work" && !layout.usesSplitView ? (
       <WorkScreen />
-    ) : tab === "usage" || tab === "workflows" ? (
+    ) : tab === "usage" || tab === "workflows" || tab === "builds" ? (
       <WorkspacePageFrame width={workspacePageWidth ?? null}>
         <WorkspaceExtraTab tab={tab} />
       </WorkspacePageFrame>

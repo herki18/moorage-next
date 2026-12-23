@@ -8,10 +8,12 @@ import {
   UNAVAILABLE_CONTEXT_CHIP_PRESENTATION,
 } from "./composerChipPresentation";
 import type { MessageResolver } from "../i18n/messages";
+import { workMentionWithTitle } from "@t3tools/client-runtime/moorage-work-mentions";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import type {
   SelectableMarkdownModel,
   SelectableMarkdownSkill,
+  SelectableMarkdownWorkItem,
 } from "../native/SelectableMarkdownText.types";
 import {
   formatComposerContextHref,
@@ -29,8 +31,9 @@ export function enrichedContextLinkPresentation(
   const reference = parseComposerContextHref(href);
   if (!reference) return undefined;
   const record = records?.find((candidate) => candidate.contextId === reference.contextId);
+  // A saved key is named by the message's text, not by a context record.
   const presentation =
-    records && !record
+    records && !record && reference.kind !== "secret"
       ? UNAVAILABLE_CONTEXT_CHIP_PRESENTATION
       : contextChipPresentation(reference.kind, record);
   const size = composerChipSizeSuffix(record, resolve, locale);
@@ -188,11 +191,54 @@ export function enrichedModelDetails(model: SelectableMarkdownModel) {
   return `${model.providerLabel}\n${model.source}`;
 }
 
+export function enrichedWorkLinkRegex(workItems?: ReadonlyArray<SelectableMarkdownWorkItem>) {
+  if (!workItems?.length) return null;
+  const alternatives = workItems
+    .map((item) => item.source)
+    .sort((a, b) => b.length - a.length)
+    .map((source) => source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}_#/.-])(?:${alternatives.join("|")})(?![\\p{L}\\p{N}_]|\\.[\\p{L}\\p{N}])`,
+    "u",
+  );
+}
+
+const CODE_OR_LINK =
+  /(`{3,}|~{3,})[\s\S]*?(?:\1|$)|`[^`\n]*`|\[([^[\]\n]+)\]\(((?:[\w-]*#\d+)?)\)/g;
+
+/**
+ * A link without an address that starts with a pill's item, as `[Bug 233, its title]()`, as its
+ * plain text: the pill shows where the name is recognized, and the agent's words stay after it.
+ */
+export function markdownWithWorkLinksAsText(
+  markdown: string,
+  workItems?: ReadonlyArray<SelectableMarkdownWorkItem>,
+) {
+  if (!workItems?.length) return markdown;
+  return markdown.replace(CODE_OR_LINK, (whole, _fence, label?: string) => {
+    if (label === undefined) return whole;
+    const name = workMentionWithTitle(label)?.written ?? label.trim();
+    return workItems.some((item) => item.source === name) ? label.trim() : whole;
+  });
+}
+
+export function enrichedWorkReference(
+  url: string,
+  workItems?: ReadonlyArray<SelectableMarkdownWorkItem>,
+) {
+  return workItems?.find((item) => item.source === url);
+}
+
 export function enrichedTextLinkRegex(
   skills?: ReadonlyArray<SelectableMarkdownSkill>,
   models?: ReadonlyArray<SelectableMarkdownModel>,
+  workItems?: ReadonlyArray<SelectableMarkdownWorkItem>,
 ) {
-  const patterns = [enrichedSkillLinkRegex(skills), enrichedModelLinkRegex(models)]
+  const patterns = [
+    enrichedSkillLinkRegex(skills),
+    enrichedModelLinkRegex(models),
+    enrichedWorkLinkRegex(workItems),
+  ]
     .filter((pattern) => pattern !== null)
     .map((pattern) => `(?:${pattern.source})`);
   return patterns.length ? new RegExp(patterns.join("|"), "u") : null;

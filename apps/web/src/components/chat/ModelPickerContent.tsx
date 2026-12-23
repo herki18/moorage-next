@@ -30,6 +30,11 @@ import {
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
+import {
+  ModelRowUsage,
+  PickerUsageBlock,
+  usePickerAccountUsage,
+} from "../../moorage/modelPicker/PickerAccountUsage";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
@@ -686,6 +691,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     return disabled;
   })();
+  const accountUsage = usePickerAccountUsage(props.environmentId, instanceEntries);
   const sidebarInstanceEntries = (() => {
     const enabledEntries = instanceEntries.filter(isProviderInstancePickerVisible);
     if (!isLocked) {
@@ -978,6 +984,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         ref={pickerContentRef}
         className={cn(
           "relative flex w-screen max-w-90 flex-row overflow-hidden",
+          // Room for the sidebar's account names, which it shows from the same breakpoint. Kept
+          // while searching hides the sidebar, so typing never narrows the popup.
+          sidebarInstanceEntries.length > 0 && "lg:max-w-150",
           props.docked ? "max-sm:h-56 max-sm:w-full max-sm:max-w-none" : "max-h-86.5",
         )}
         // Docked, the popup sets the height; a minimum here would overflow short windows.
@@ -1000,6 +1009,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             instanceEntries={sidebarInstanceEntries}
             badgeTextByInstanceId={badgeTextByInstanceId}
             showFavorites
+            activeInstanceId={props.activeInstanceId}
+            accountUsage={accountUsage}
             {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
             {...(lockedDisabledInstanceIds
@@ -1155,6 +1166,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onMouseDown={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
             />
+            {selectedInstanceId !== "favorites" && !isSearching ? (
+              <PickerUsageBlock
+                usage={accountUsage.byInstance.get(selectedInstanceId)}
+                now={accountUsage.now}
+              />
+            ) : null}
 
             <ModelPickerList
               listRef={modelListRef}
@@ -1256,6 +1273,13 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}
+                    usage={
+                      <ModelRowUsage
+                        usage={accountUsage.byInstance.get(model.instanceId)}
+                        model={model.slug}
+                        now={accountUsage.now}
+                      />
+                    }
                   />
                 );
               }}

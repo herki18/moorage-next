@@ -1,8 +1,31 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ComposerContextId, EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { ENRICHED_INLINE_FILE_LINK_REGEX, threadChipTargets } from "./enrichedLinkPresentation";
+import {
+  ENRICHED_INLINE_FILE_LINK_REGEX,
+  markdownWithWorkLinksAsText,
+  threadChipTargets,
+} from "./enrichedLinkPresentation";
 
 describe("Enriched link presentation", () => {
+  it("unlinks a link that starts with a known Work Item, so its name shows as the pill", () => {
+    const bug = {
+      source: "Bug 7",
+      label: "Bug 7",
+      icon: "bug",
+      color: "#f00",
+      open: () => {},
+    } as const;
+    expect(
+      markdownWithWorkLinksAsText(
+        '[Bug 7]() [Bug 7, "Pill breaks the sentence"]() [Bug 7 and more]() ' +
+          "[Bug 7](https://x.dev) [Bug 8]() `[Bug 7]()`",
+        [bug],
+      ),
+    ).toBe(
+      'Bug 7 Bug 7, "Pill breaks the sentence" Bug 7 and more [Bug 7](https://x.dev) [Bug 8]() `[Bug 7]()`',
+    );
+  });
+
   it("recognizes file-shaped code without turning commands or URLs into links", () => {
     for (const path of [
       "src/app.tsx",

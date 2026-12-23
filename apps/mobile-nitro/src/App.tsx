@@ -16,6 +16,7 @@ import commentFillIcon from "./ui/icons/pierre/comment-fill.svg";
 import commentIcon from "./ui/icons/pierre/comment.svg";
 import gearFillIcon from "./ui/icons/pierre/gear-fill.svg";
 import gearIcon from "./ui/icons/pierre/gear.svg";
+import hammerIcon from "./ui/icons/pierre-android/hammer.svg";
 import pierrePullRequestFillIcon from "./ui/icons/pierre/pull-request-fill.svg";
 import pierrePullRequestIcon from "./ui/icons/pierre/pull-request.svg";
 import squircleDotFillIcon from "./ui/icons/pierre/squircle-dot-fill.svg";
@@ -26,6 +27,7 @@ import { HomeScreen } from "./features/home/HomeScreen.tsx";
 import { IssuesScreen } from "./features/issues/IssuesScreen.tsx";
 import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKeyboardCommandProvider.tsx";
 import { ForgeListScreen } from "./features/forge/forgeList.tsx";
+import { BuildsScreen } from "./features/settings/BuildsScreen.tsx";
 import { SettingsTab } from "./features/settings/SettingsTab.tsx";
 import { installIncomingShareRuntime } from "./features/sharing/incomingShareRuntime.ts";
 import { installAgentThreadRowLayout } from "./features/home/agentThreadRowLayout.ts";
@@ -54,12 +56,16 @@ import {
 } from "./navigation/rootNavigation.ts";
 import { SplitEmptyDetail } from "./navigation/SplitEmptyDetail.tsx";
 import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
-import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
-import { beginNewChat } from "./state/newChat.ts";
+import type { BuildsRoutes, RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
+import { buildsTabStatusAtom } from "./state/builds.ts";
+import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
+import { installIdleThreadPages } from "./state/threads.ts";
 import { appAtomRegistry } from "./state/registry.ts";
 import { workspaceConnections } from "./state/threadList.ts";
-import { startThreadOutbox } from "./state/threadOutbox.ts";
+import { installMovedThreadDrafts } from "./state/threadRun.ts";
+import { onAppStateChange } from "./platform/deviceSignals.ts";
+import { flushComposerDrafts } from "./state/composerDrafts.ts";
 import { useAppearanceTypography } from "./ui/fonts.ts";
 import { buildAndroidChromeConfigJson, useTheme } from "./ui/theme.ts";
 import { installComposeTab, setAlertButtonTitles, setAndroidNavigationStyle } from "./ui/uikit.ts";
@@ -67,14 +73,18 @@ import { installComposeTab, setAlertButtonTitles, setAndroidNavigationStyle } fr
 const Tabs = createBottomTabNavigator<TabRoutes>();
 const RootStack = createStackNavigator<RootRoutes>();
 const UsageStack = createStackNavigator<UsageRoutes>();
+const BuildsStack = createStackNavigator<BuildsRoutes>();
 // Tab roots sit in native split navigators (collapsing to a single stack on phones and expanding
 // to sidebar + detail columns on iPad, iPhone Duo, foldables, and tablets).
 const TabStack = createSheetSplitNavigator<TabStackRoutes>();
 
 /** Selector-scoped visible tab list so unrelated preference changes never re-render TabsScreen. */
-const visibleTabsKeyAtom = Atom.map(preferencesAtom, (prefs) =>
-  visibleNavigationTabs(prefs.navigationTabOrder, prefs.hiddenNavigationTabs).join(","),
-).pipe(Atom.keepAlive);
+// Builds' install state stays out: it is unknown until summaries load and flips on reconnects, and
+// a key change remounts every tab stack and reads as a user edit that lands on Settings.
+const visibleTabsKeyAtom = Atom.make((get) => {
+  const prefs = get(preferencesAtom);
+  return visibleNavigationTabs(prefs.navigationTabOrder, prefs.hiddenNavigationTabs).join(",");
+}).pipe(Atom.keepAlive);
 
 function ChatsTab() {
   const m = useMessages();
@@ -151,24 +161,48 @@ function UsageTab() {
   );
 }
 
+function BuildsTab() {
+  const m = useMessages();
+  return (
+    <BuildsStack.Navigator initialRouteName="Builds">
+      <BuildsStack.Screen
+        name="Builds"
+        component={BuildsScreen}
+        options={{ title: m(msg({ context: "navigation tab, build queue" })`Builds`) }}
+      />
+    </BuildsStack.Navigator>
+  );
+}
+
 const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
   threads: "Chats",
   pullRequests: "PullRequests",
   issues: "IssuesTab",
   usage: "UsageTab",
+  builds: "BuildsTab",
 };
 
 export function App() {
   // Restore unsent threads once navigation mounts.
   useEffect(() => {
     installAppLinks();
-    void startThreadOutbox();
+    void restoreUnsentNewChats();
+    // iOS can suspend the app before a debounced draft save runs.
+    const stopDraftFlush = onAppStateChange((state) => {
+      if (state === "active") void restoreUnsentNewChats();
+      else void flushComposerDrafts();
+    });
     const stopShortcuts = installAppShortcuts();
     const stopIntents = installAppIntents();
     const stopShares = installIncomingShareRuntime();
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
     const stopAgentRowLayout = installAgentThreadRowLayout();
+    const stopMovedThreadDrafts = installMovedThreadDrafts();
+    const stopIdleThreadPages = installIdleThreadPages();
     return () => {
+      stopMovedThreadDrafts();
+      stopIdleThreadPages();
+      stopDraftFlush();
       stopAgentRowLayout();
       stopShortcuts();
       stopIntents();
@@ -229,6 +263,7 @@ function NativeChromeSync() {
 function TabsScreen() {
   const m = useMessages();
   const visibleTabsKey = useAtomValue(visibleTabsKeyAtom);
+  const buildsShowMark = useAtomValue(buildsTabStatusAtom, (status) => status.showMark);
   const visibleTabs = (
     visibleTabsKey ? visibleTabsKey.split(",") : []
   ) as ReadonlyArray<NavigationTab>;
@@ -344,6 +379,28 @@ function TabsScreen() {
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
                       android: barChartFillIcon,
+                    }),
+                  }}
+                />
+              );
+            case "builds":
+              return (
+                <Tabs.Screen
+                  key="BuildsTab"
+                  name="BuildsTab"
+                  component={BuildsTab}
+                  options={{
+                    title: m(NAVIGATION_TAB_LABELS.builds),
+                    ...(buildsShowMark
+                      ? { tabBarBadge: Platform.OS === "android" ? "" : "•" }
+                      : {}),
+                    tabBarIcon: Platform.select({
+                      ios: { sfSymbol: "hammer" },
+                      android: hammerIcon,
+                    }),
+                    tabBarSelectedIcon: Platform.select({
+                      ios: undefined,
+                      android: hammerIcon,
                     }),
                   }}
                 />
