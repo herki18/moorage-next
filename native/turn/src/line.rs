@@ -114,6 +114,8 @@ impl Settings {
         let mut plan = BTreeMap::new();
         let mut taken: Vec<&Entry> = all.iter().filter(|seen| seen.holds_place()).collect();
         let mut room = free_memory(all);
+        // Free as well, but older ones wait for it.
+        let mut kept = 0;
         for next in all.iter().filter(|seen| seen.started.is_none()) {
             if self.is_off(&next.project) {
                 continue;
@@ -129,10 +131,17 @@ impl Settings {
                 // On a smaller computer the whole number might never be free.
                 let need = need.min(os::computer_memory("MemTotal").unwrap_or(need) / 2);
                 if need > room {
-                    let (need, room) = (need >> 30, room >> 30);
-                    wait = Some(format!(
-                        "needs {need} GB of memory, and {room} GB is free for it"
-                    ));
+                    let gb = |bytes: u64| bytes >> 30;
+                    wait = Some(if need <= room + kept {
+                        format!(
+                            "{} GB is free, but kept for an older one in line",
+                            gb(room + kept)
+                        )
+                    } else {
+                        let free = gb(room + kept);
+                        format!("needs {} GB of memory, and {free} GB is free", gb(need))
+                    });
+                    kept += need.min(room);
                 }
                 // Also when it waits: smaller ones behind it would keep taking what comes free.
                 room = room.saturating_sub(need);
