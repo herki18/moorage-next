@@ -169,6 +169,15 @@ fork's file.
   is a `system` notification marked `memoryKill`, which `NotificationMailbox.ts` and the
   `unread-steers` query in `ProjectionStore.ts` treat like a launch notice. The build stand-in knows these units by name and does not
   hold a queued build to them (`is_agent_cgroup` in `native/build-shim/src/main.rs`).
+- The same limits on Windows (`process/windowsJob.ts`, `agentMemory/windowsMemoryKills.ts`): a job for
+  all agents of the server and in it one for each agent, all ended by Windows with the server's
+  handles. An agent must join the shared job before it starts anything: Node then puts itself in a
+  job of its own and can't join any more, or, as the first one, would take every other agent into a
+  job that ends with it. So the thread that starts it does that (`windowsLaunches.ts`,
+  `spawn.raw.cjs`), and `hold`, which can come late on a busy server, only confirms it. If a merge
+  drops that, every agent keeps its own limit and `windowsJob.test.ts` fails, but only on Windows.
+  Windows reports a refusal once in a process's life, so each refused process is remembered until it
+  exits.
 - Artifacts, the server's side. Ours alone: `apps/server/src/moorage/`,
   `packages/contracts/src/moorageArtifacts.ts` and
   `packages/client-runtime/src/state/moorageArtifacts.ts`. T3 Code's files hold a few lines each:
