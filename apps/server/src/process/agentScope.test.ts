@@ -606,8 +606,9 @@ describe("AgentScope service", () => {
     withFakeSystemd(
       ({ completed }) =>
         Effect.sync(() =>
-          // The state check and the stop. The scope probe and slice limits can finish later.
-          expect(completed.length, "systemd calls awaited before startup").toBe(2),
+          // The state check and the stop, for this version's slice and the former one. The scope
+          // probe and slice limits can finish later.
+          expect(completed.length, "systemd calls awaited before startup").toBe(4),
         ),
       { leftovers: true, slow: true },
     ),
