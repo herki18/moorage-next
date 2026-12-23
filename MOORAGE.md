@@ -140,7 +140,9 @@ fork's file.
   `packages/contracts/src/moorageStorage.ts`, `packages/client-runtime/src/state/moorageStorage.ts`,
   a `StoragePart.tsx` per app). `packages/shared/src/agentFolder.ts` gives upstream's settings for
   worktrees and clones their defaults from the one `agentFolder` setting; the "No project" folder
-  stays in the data folder, because it is a project whose threads know its path. Whether a checkout
+  stays in the data folder, because it is a project whose threads know its path. Nothing is removed
+  or cleared in this release: `CanRemove` in `Storage.ts` is the only switch, and the apps follow what
+  the server says about each folder. What an earlier version began is still settled at the start. Whether a checkout
   may go is decided by the checks of upstream's `storageCleanup.ts`, which it hands out as `checks`:
   add none beside them, and keep the functions there when merging. `remove` repeats the whole look
   under the workspace lease and compares it with the `proof` of what the owner agreed to. Everything

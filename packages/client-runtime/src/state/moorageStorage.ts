@@ -118,9 +118,9 @@ export const STORAGE_FILTERS = [
 export type StorageFilter = (typeof STORAGE_FILTERS)[number]["value"];
 
 /** Worktrees nobody works in, with nothing in them that is only there. */
-const isDone = ({ kind, canRemove, isInUse, measured, threadState }: StorageEntry) =>
+const isDone = ({ kind, isInUse, isProject, measured, threadState }: StorageEntry) =>
   kind === "worktree" &&
-  canRemove &&
+  !isProject &&
   !isInUse &&
   threadState !== "open" &&
   measured?.uncommitted === 0 &&
@@ -253,9 +253,6 @@ export function storageMarks(
   return marks;
 }
 
-export const canRemoveBuilds = ({ kind, measured, now }: StorageEntry) =>
-  (kind === "clone" || kind === "worktree") && (measured?.builds ?? 0) > 0 && now !== "removing";
-
 export const describeStorageDisk = (disk: StorageDisk, resolve: M) =>
   resolve(
     msg`${{ free: formatBuildBytes(disk.free) }} free of ${{ total: formatBuildBytes(disk.total) }}`,
@@ -315,6 +312,8 @@ export function describeTemporaryProblem(
 function describeRefusal({ reason, count, names }: StorageRefusal, resolve: M): string {
   const some = (names ?? []).join(", ");
   switch (reason) {
+    case "switched-off":
+      return resolve(msg("Removing is switched off in this version."));
     case "gone":
       return resolve(msg("It isn't there any more."));
     case "program":
@@ -573,7 +572,7 @@ export const STORAGE_COPY = {
   "needs-update": msg("Moorage Next on this computer needs an update to show its folders."),
   nothing: msg("Nothing here."),
   searching: msg("Looking for folders…"),
-  viewer: msg("You can look, but not remove anything on this computer."),
+  viewer: msg("You can look, but not change anything on this computer."),
   notRemoved: msg("Could not remove it"),
   notSaved: msg("Could not change the folder"),
 } as const;

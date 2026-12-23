@@ -12,6 +12,7 @@ import {
   StorageError,
   type StorageOverview,
   type StoragePageUpdate,
+  type StorageRefusal,
   type StorageRemoveInput,
   type StorageSetFolderInput,
   StorageUnfinished,
@@ -103,6 +104,14 @@ const MeasuredFile = Schema.fromJsonString(Schema.Record(Schema.String, Measured
 const decodeMeasured = Schema.decodeEffect(MeasuredFile);
 const encodeMeasured = Schema.encodeEffect(MeasuredFile);
 
+/**
+ * Whether anything goes: on the page, by a call, or by itself. Off for this release, and the only
+ * place for it: the page is told with each folder. What an earlier version began still ends well.
+ */
+export const CanRemove = Context.Reference<boolean>("t3/moorage/storage/CanRemove", {
+  defaultValue: () => false,
+});
+
 interface Page {
   readonly overview: StorageOverview;
   readonly entries: ReadonlyMap<string, StorageEntry>;
@@ -137,7 +146,7 @@ function withoutFolders({ overview, entries }: Page): Page {
     entries: new Map(
       [...entries].map(([id, { path: _path, thread: _thread, branch: _branch, ...entry }]) => [
         id,
-        { ...entry, canRemove: false },
+        { ...entry, canRemove: false, canRemoveBuilds: false },
       ]),
     ),
   };
@@ -167,6 +176,26 @@ async function isStillDisk(device: number) {
   const read = (folder: string) => NodeFSP.readFile(`${folder}/queue/rotational`, "utf8");
   return (await read(place).catch(() => read(`${place}/..`))).trim() === "0";
 }
+const NOTHING_ASKED: StorageAnswer = {
+  refusals: [],
+  loses: {
+    uncommitted: [],
+    uncommittedCount: 0,
+    ignored: [],
+    ignoredCount: 0,
+    commits: [],
+    commitsCount: 0,
+    tags: [],
+    tagsCount: 0,
+    gitFiles: [],
+    builds: [],
+    files: 0,
+  },
+  keptCommits: 0,
+  hasOpenThread: false,
+  mayLend: false,
+  proof: "",
+};
 const totalOf = (builds: Inspected["builds"]) => builds.reduce((sum, { bytes }) => sum + bytes, 0);
 const seconds = (ms: number) => Math.max(0, Math.floor(ms / 1000));
 
@@ -185,8 +214,9 @@ export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const isInMemory = yield* AgentFolder.IsInMemory;
   const diskClock = yield* AgentFolder.DiskClock;
+  const isOn = yield* CanRemove;
   // It relies on seeing which programs use a folder, and was only tried here.
-  const clearsItself = platform === "linux";
+  const clearsItself = isOn && platform === "linux";
   const layerScope = yield* Effect.scope;
   const context = yield* Effect.context<
     | AgentFolder.AgentFolder
@@ -370,7 +400,7 @@ export const make = Effect.gen(function* () {
               },
         couldNotMeasure: size === undefined && failing.has(one.path),
         stays:
-          one.kind !== "temporary" || size === undefined
+          !isOn || one.kind !== "temporary" || size === undefined
             ? null
             : size.repositoryCount > 0
               ? "repository"
@@ -381,11 +411,14 @@ export const make = Effect.gen(function* () {
         isProject: one.isProject,
         worktrees: one.worktrees,
         canRemove:
-          one.kind === "temporary" ||
-          one.kind === "worktree" ||
-          (one.kind === "clone" && one.worktrees === 0)
-            ? !one.isProject && !(size === undefined && failing.has(one.path))
-            : false,
+          isOn &&
+          !one.isProject &&
+          !(size === undefined && failing.has(one.path)) &&
+          (one.kind === "temporary" ||
+            one.kind === "worktree" ||
+            (one.kind === "clone" && one.worktrees === 0)),
+        canRemoveBuilds:
+          isOn && (one.kind === "clone" || one.kind === "worktree") && (size?.builds ?? 0) > 0,
         now: working.get(id) ?? null,
       };
     });
@@ -619,8 +652,10 @@ export const make = Effect.gen(function* () {
     });
     return { one, seen };
   });
+  const switchedOff: StorageRefusal = { reason: "switched-off" };
   const ask: Storage["Service"]["ask"] = Effect.fn("Storage.ask")(
     function* (input) {
+      if (!isOn) return { ...NOTHING_ASKED, refusals: [switchedOff] };
       return (yield* look(input)).seen.answer;
     },
     mapFailure,
@@ -697,6 +732,7 @@ export const make = Effect.gen(function* () {
   const removing = yield* Semaphore.make(1);
   const remove: Storage["Service"]["remove"] = Effect.fn("Storage.remove")(
     function* (input) {
+      if (!isOn) return yield* new StorageError({ reason: "refused", refusals: [switchedOff] });
       if (working.get(input.id) === "removing")
         return yield* new StorageError({ reason: "refused" });
       const one = found.get(input.id);

@@ -3,7 +3,6 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatBuildBytes } from "@t3tools/client-runtime/state/builds";
 import {
   askAboutStorage,
-  canRemoveBuilds,
   describeStorageDisk,
   describeStorageEntry,
   describeStorageProgress,
@@ -307,7 +306,7 @@ function EntryRow(props: {
         </p>
         {onAsk === null ? null : (
           <div className="flex gap-2">
-            {canRemoveBuilds(entry) ? (
+            {entry.canRemoveBuilds ? (
               <Button
                 size="xs"
                 variant="outline"

@@ -69,6 +69,8 @@ export const StorageEntry = Schema.Struct({
   isProject: Schema.Boolean,
   worktrees: NonNegativeInt,
   canRemove: Schema.Boolean,
+  /** The same for only the builds in it. */
+  canRemoveBuilds: Schema.Boolean,
   /** What happens to it at this moment. */
   now: Schema.NullOr(Schema.Literals(["measuring", "removing"])),
 });
@@ -140,6 +142,7 @@ export type StorageRemovePart = typeof StorageRemovePart.Type;
 /** Why something stays. */
 export const StorageRefusal = Schema.Struct({
   reason: Schema.Literals([
+    "switched-off",
     "gone",
     "not-known",
     "program",

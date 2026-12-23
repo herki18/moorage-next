@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { formatBuildBytes } from "@t3tools/client-runtime/state/builds";
 import {
   askAboutStorage,
-  canRemoveBuilds,
   describeStorageDisk,
   describeStorageEntry,
   describeStorageProgress,
@@ -278,7 +277,7 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
                   .join(" · "),
               ]}
             />
-            {canChange && canRemoveBuilds(entry) ? (
+            {canChange && entry.canRemoveBuilds ? (
               <ActionRow
                 icon="hammer"
                 title={m(msg("Remove builds…"))}

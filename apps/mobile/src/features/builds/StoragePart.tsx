@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { formatBuildBytes } from "@t3tools/client-runtime/state/builds";
 import {
   askAboutStorage,
-  canRemoveBuilds,
   describeStorageDisk,
   describeStorageEntry,
   describeStorageProgress,
@@ -203,9 +202,9 @@ function EntryRow(props: {
           </Text>
         ))}
       </View>
-      {onAsk === null || !(canRemoveBuilds(entry) || entry.canRemove) ? null : (
+      {onAsk === null || !(entry.canRemoveBuilds || entry.canRemove) ? null : (
         <View className="flex-row flex-wrap justify-end gap-2 pt-1">
-          {canRemoveBuilds(entry) ? (
+          {entry.canRemoveBuilds ? (
             <Button
               size="compact"
               label={gt`Remove builds…`}

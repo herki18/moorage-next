@@ -102,7 +102,7 @@ const threadIn = (id: ThreadId, folder: string) => ({
   startsLoginShells: false,
 });
 
-const fixture = Effect.gen(function* () {
+const fixtureWith = Effect.fnUntraced(function* (canRemove: Layer.Layer<never>) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const git = yield* GitVcsDriver.GitVcsDriver;
@@ -167,6 +167,7 @@ const fixture = Effect.gen(function* () {
   let daysLater = 0;
   const activated = yield* Deferred.make<void>();
   const fakes = Layer.mergeAll(
+    canRemove,
     Layer.succeed(ServerConfig.ServerConfig, place),
     Layer.succeed(HostProcess.HomeDirectory, `${root}/home`),
     Layer.succeed(HostProcess.Environment, {
@@ -338,6 +339,8 @@ const fixture = Effect.gen(function* () {
   };
 });
 
+const fixture = fixtureWith(Layer.succeed(Storage.CanRemove, true));
+
 const layerTest = GitVcsDriver.layer.pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "mst-config-" })),
   Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
@@ -410,6 +413,35 @@ describe("Storage", () => {
         WS_METHODS.moorageStorageSetFolder,
       ])
         expect(RPC_REQUIRED_SCOPES[method]).toBe(AuthSettingsWriteScope);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("removes and clears nothing while that is switched off", () =>
+    Effect.gen(function* () {
+      const t = yield* fixtureWith(Layer.empty);
+      const worktree = yield* t.addWorktree("one");
+      yield* t.addBuilds(worktree);
+      yield* t.finish(8, "done");
+      const temporary = yield* t.temporaryOf("done");
+      yield* t.fs.writeFileString(`${temporary}/file`, "x");
+      const { overview } = yield* t.storage
+        .page({ showsFolders: true })
+        .pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+      expect(overview?.temporary.clearsItself).toBe(false);
+      const entries = yield* t.list();
+      expect(entries.filter((one) => one.canRemove || one.canRemoveBuilds)).toEqual([]);
+      const { id, measured } = entries.find(({ path }) => path === worktree)!;
+      expect(measured?.builds).toBeGreaterThan(0);
+      for (const part of ["all", "builds"] as const) {
+        const { refusals, proof } = yield* t.storage.ask({ id, part });
+        expect(refusals).toEqual([{ reason: "switched-off" }]);
+        const outcome = yield* Effect.flip(t.storage.remove({ id, part, proof }));
+        expect(outcome).toMatchObject({ reason: "refused", refusals });
+      }
+      t.setDaysLater(9);
+      yield* t.storage.clearTemporaryFiles;
+      expect(yield* t.fs.exists(`${temporary}/file`)).toBe(true);
+      expect(yield* t.fs.exists(`${worktree}/target/debug/big`)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
