@@ -360,14 +360,27 @@ export function describeTurnUse(
 export const endedProgram = ({ program, agentEnded }: AgentMemoryEnd) =>
   agentEnded === true ? "" : (program ?? "");
 
-export function describeAgentMemoryEnd(end: AgentMemoryEnd, resolve: M): string {
+/** Windows ends nothing for memory: it refuses, and the program then ends by itself. */
+export function describeAgentMemoryEnd(
+  end: AgentMemoryEnd,
+  resolve: M,
+  os: ExecutionEnvironmentPlatformOs,
+): string {
   const { count, limit } = end;
-  const what =
+  const isWindows = os === "windows";
+  const what = resolve(
     end.agentEnded === true
-      ? resolve(msg("The system ended the agent itself."))
+      ? isWindows
+        ? msg("The agent got no more memory from Windows and ended.")
+        : msg("The system ended the agent itself.")
       : count === 1
-        ? resolve(msg("The system ended a program it had started."))
-        : resolve(msg`The system ended ${{ count }} programs it had started.`);
+        ? isWindows
+          ? msg("A program it had started got no more memory from Windows and ended.")
+          : msg("The system ended a program it had started.")
+        : isWindows
+          ? msg`${{ count }} programs it had started got no more memory from Windows and ended.`
+          : msg`The system ended ${{ count }} programs it had started.`,
+  );
   const size = limit === null ? null : formatBuildBytes(limit);
   const why = {
     agent:
@@ -416,9 +429,15 @@ export function describeTurnsState(
             ? resolve(
                 msg("The turn program isn't available there. It comes with Moorage Next on Linux."),
               )
-            : resolve(
-                msg`Taking turns doesn't work on ${{ system }} yet. The limit on workers for agents' tests and builds does work there: you find it under Limits.`,
-              ),
+            : os === "windows"
+              ? resolve(
+                  msg(
+                    "Taking turns doesn't work on Windows yet. The limits on workers and on memory for agents do work there: you find them under Limits.",
+                  ),
+                )
+              : resolve(
+                  msg`Taking turns doesn't work on ${{ system }} yet. The limit on workers for agents' tests and builds does work there: you find it under Limits.`,
+                ),
       };
   }
 }

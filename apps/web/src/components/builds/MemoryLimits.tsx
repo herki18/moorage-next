@@ -210,19 +210,7 @@ export function MemoryLimits(props: {
       ))}
       <div className="space-y-1 py-2.5 text-xs text-muted-foreground">
         {notes.refused === null ? null : <p className="text-warning-foreground">{notes.refused}</p>}
-        {page.agents === null ? (
-          <p>{notes.unsupported}</p>
-        ) : (
-          <p>
-            <T>
-              When agents reach a limit, the system ends the largest program among them, and the
-              agent usually goes on. Ended shows what it was. Terminals you opened count for all
-              agents together. Heavy commands wait until they fit their limit instead, and none that
-              runs is ended for it.
-            </T>
-          </p>
-        )}
-        {notes.reserved === null ? null : <p>{notes.reserved}</p>}
+        <p>{notes.limits}</p>
         {notes.swap === null ? null : <p className="tabular-nums">{notes.swap}</p>}
       </div>
     </MemorySection>

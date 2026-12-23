@@ -32,6 +32,7 @@ import {
 } from "@t3tools/client-runtime/state/moorage-turns";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
 import type { TurnCommand, TurnProject, TurnsPage } from "@t3tools/contracts/moorageTurns";
 import { T, Var, msg, useGT, useMessages } from "gt-react-native";
 import { use, useEffect, useState, type ReactNode } from "react";
@@ -595,7 +596,12 @@ function LimitsPart({ environmentId, page, onError }: PartProps) {
   );
 }
 
-function EndedPart({ environmentId, page }: Pick<PartProps, "environmentId" | "page">) {
+function EndedPart(
+  props: Pick<PartProps, "environmentId" | "page"> & {
+    readonly os: ExecutionEnvironmentPlatformOs;
+  },
+) {
+  const { environmentId, page, os } = props;
   const gt = useGT();
   const m = useMessages();
   const [showsAll, setShowsAll] = useState(false);
@@ -622,7 +628,7 @@ function EndedPart({ environmentId, page }: Pick<PartProps, "environmentId" | "p
               }}
               unknownThread={gt`Unknown thread`}
               facts={ago(item.at)}
-              note={describeAgentMemoryEnd(item.end, m)}
+              note={describeAgentMemoryEnd(item.end, m, os)}
             />
           ) : (
             <CommandRow
@@ -696,7 +702,7 @@ function ComputerBody(props: {
       <OlderBuildQueue environmentId={environmentId} onError={onError} />
     ) : null;
   if (view.state === "ok" && part === "ended" && view.page.memoryEnds.length > 0) {
-    return <EndedPart environmentId={environmentId} page={view.page} />;
+    return <EndedPart environmentId={environmentId} page={view.page} os={view.os} />;
   }
   if (view.state !== "ok" || view.page.status !== "ok") {
     const state = view.state === "ok" ? "not-installed" : view.state;
@@ -720,7 +726,7 @@ function ComputerBody(props: {
   if (part === "limits") {
     return <LimitsPart environmentId={environmentId} page={page} onError={onError} />;
   }
-  if (part === "ended") return <EndedPart environmentId={environmentId} page={page} />;
+  if (part === "ended") return <EndedPart environmentId={environmentId} page={page} os={view.os} />;
   return (
     <>
       <NowPart environmentId={environmentId} page={page} onError={onError} />

@@ -31,6 +31,7 @@ import { agentsMemoryInUse } from "@t3tools/client-runtime/state/moorage-memory"
 import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
 import type { TurnCommand, TurnProject, TurnsPage } from "@t3tools/contracts/moorageTurns";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { Link } from "@tanstack/react-router";
@@ -693,8 +694,12 @@ function LimitsPart(props: { readonly environmentId: EnvironmentId; readonly pag
   );
 }
 
-function EndedPart(props: { readonly environmentId: EnvironmentId; readonly page: TurnsPage }) {
-  const { environmentId, page } = props;
+function EndedPart(props: {
+  readonly environmentId: EnvironmentId;
+  readonly page: TurnsPage;
+  readonly os: ExecutionEnvironmentPlatformOs;
+}) {
+  const { environmentId, page, os } = props;
   const m = useMessages();
   const [showsAll, setShowsAll] = useState(false);
   const all = endedOnComputer(page);
@@ -716,7 +721,7 @@ function EndedPart(props: { readonly environmentId: EnvironmentId; readonly page
             unknownThread={<T>Unknown thread</T>}
             dot="bg-destructive"
             facts={[ago(item.at)]}
-            note={describeAgentMemoryEnd(item.end, m)}
+            note={describeAgentMemoryEnd(item.end, m, os)}
           />
         ) : (
           <CommandRow
@@ -837,7 +842,7 @@ function BuildsBody(props: {
   }
   const { page } = view;
   if (page.status !== "ok" && part === "ended" && page.memoryEnds.length > 0) {
-    return <EndedPart environmentId={environmentId} page={page} />;
+    return <EndedPart environmentId={environmentId} page={page} os={view.os} />;
   }
   if (page.status !== "ok") {
     return (
@@ -855,7 +860,7 @@ function BuildsBody(props: {
     );
   }
   if (part === "limits") return <LimitsPart environmentId={environmentId} page={page} />;
-  if (part === "ended") return <EndedPart environmentId={environmentId} page={page} />;
+  if (part === "ended") return <EndedPart environmentId={environmentId} page={page} os={view.os} />;
   return (
     <>
       <NowPart environmentId={environmentId} page={page} />

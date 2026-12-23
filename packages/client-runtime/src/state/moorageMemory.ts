@@ -190,22 +190,23 @@ export function memoryLimitRows(
   return rows;
 }
 
-/** What is worth a line under the limits: a refused change, and memory moved out to disk. */
+/** Under the limits: what they do on that system, a refused change, and memory moved out to disk. */
 export function memoryNotes({ agents, swap }: AgentMemoryPage, resolve: M) {
   const fromAgents = agents?.together.swap ?? null;
-  const isReserved = agents?.isReserved === true;
   const used = swap === null ? "" : formatBuildBytes(swap.used);
   const total = swap === null ? "" : formatBuildBytes(swap.total);
   return {
-    unsupported:
-      agents === null ? resolve(msg("This computer can't hold agents to a memory limit.")) : null,
-    reserved: isReserved
-      ? resolve(
-          msg(
-            "Windows counts the memory programs have reserved, also what they don't use yet. So these figures can be higher than the memory in use.",
-          ),
-        )
-      : null,
+    limits: resolve(
+      agents === null
+        ? msg("This computer can't hold agents to a memory limit.")
+        : agents.isReserved
+          ? msg(
+              "When agents reach a limit, Windows gives them no more memory, and most programs then end by themselves. Ended shows what it was. What programs have reserved counts, also what they don't use yet, so these figures can be higher than the memory in use. Terminals you opened don't count.",
+            )
+          : msg(
+              "When agents reach a limit, the system ends the largest program among them, and the agent usually goes on. Ended shows what it was. Terminals you opened count for all agents together. Heavy commands wait until they fit their limit instead, and none that runs is ended for it.",
+            ),
+    ),
     refused:
       agents?.isRefused === true
         ? resolve(

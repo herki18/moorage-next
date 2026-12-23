@@ -127,13 +127,7 @@ export function MemoryLimits(props: {
   return (
     <SettingsSection
       title={gt`Memory`}
-      footer={[
-        notes.refused,
-        notes.unsupported ??
-          gt`When agents reach a limit, the system ends the largest program among them, and the agent usually goes on. Ended shows what it was. Terminals you opened count for all agents together. Heavy commands wait until they fit their limit instead, and none that runs is ended for it.`,
-        notes.reserved,
-        notes.swap,
-      ]
+      footer={[notes.refused, notes.limits, notes.swap]
         .filter((line) => line !== null)
         .join("\n\n")}
     >
