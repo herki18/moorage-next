@@ -598,6 +598,8 @@ impl Line {
             let Some(mut entry) = self.read(id) else {
                 continue;
             };
+            // One of a `turn` from before an update doesn't know this yet.
+            entry.needs = entry.needs.or(entry.asks);
             let Some(is_live) = self.lives(&entry) else {
                 self.forget(&entry.id);
                 continue;
