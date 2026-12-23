@@ -63,6 +63,7 @@ import {
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { MemoryLimits } from "./MemoryLimits";
 import { OlderBuildQueue } from "./OlderBuildQueue";
+import { StoragePart } from "./StoragePart";
 
 const ENDED_SHOWN = 10;
 /** Ended on purpose, which is no reason for alarm. */
@@ -71,8 +72,8 @@ const endDot = (how: string) => {
   if (how === "ok") return "bg-success";
   return DELIBERATE_ENDS.includes(how) ? "bg-foreground/25" : "bg-destructive";
 };
-const PARTS = ["now", "limits", "ended"] as const;
-type Part = (typeof PARTS)[number];
+const PARTS = ["now", "limits", "ended", "storage"] as const;
+type Part = Exclude<(typeof PARTS)[number], "storage">;
 
 function Section(props: {
   readonly title?: ReactNode;
@@ -725,7 +726,7 @@ function EndedPart(props: { readonly environmentId: EnvironmentId; readonly page
             unknownThread={<T>Not from a thread</T>}
             dot={endDot(item.command.how)}
             facts={[ago(item.at)]}
-            details={describeTurnUse(item.command, m).join(" · ")}
+            details={describeTurnUse(item.command, now, m).join(" · ")}
             note={
               item.command.how === "ok" && !item.command.outOfMemory
                 ? null
@@ -868,7 +869,7 @@ export function BuildsPage() {
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   const [selectedId, setSelectedId] = useState<EnvironmentId | null>(null);
-  const [part, setPart] = useState<Part>("now");
+  const [part, setPart] = useState<(typeof PARTS)[number]>("now");
 
   const computers = [...presentations].map(([id, presentation]) => ({
     id,
@@ -948,13 +949,20 @@ export function BuildsPage() {
                   <Toggle value="ended">
                     <T>Ended</T>
                   </Toggle>
+                  <Toggle value="storage">
+                    <T>Storage</T>
+                  </Toggle>
                 </ToggleGroup>
-                <BuildsBody
-                  key={shown.id}
-                  environmentId={shown.id}
-                  label={shown.label}
-                  part={part}
-                />
+                {part === "storage" ? (
+                  <StoragePart key={shown.id} environmentId={shown.id} />
+                ) : (
+                  <BuildsBody
+                    key={shown.id}
+                    environmentId={shown.id}
+                    label={shown.label}
+                    part={part}
+                  />
+                )}
               </>
             )}
           </WorkspacePageContainer>

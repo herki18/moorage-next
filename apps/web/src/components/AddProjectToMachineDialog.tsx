@@ -8,6 +8,7 @@ import {
   getCloneDirectoryPath,
   projectSubdirectory,
 } from "@t3tools/client-runtime/operations/projects";
+import { clonesSetting } from "@t3tools/shared/agentFolder";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
@@ -133,7 +134,11 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
 
   const targetEnvironment = environments.find((env) => env.environmentId === target?.environmentId);
   const defaultPath = getCloneDestinationPath(
-    getAddProjectInitialQuery(targetEnvironment?.serverConfig?.settings.addProjectBaseDirectory),
+    getAddProjectInitialQuery(
+      targetEnvironment?.serverConfig
+        ? clonesSetting(targetEnvironment.serverConfig.settings)
+        : null,
+    ),
     getCloneDirectoryPath(
       sourceUrl,
       targetEnvironment?.serverConfig?.settings.ghqCloneLayout === true,

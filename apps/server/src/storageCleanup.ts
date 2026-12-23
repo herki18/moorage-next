@@ -4,6 +4,7 @@ import {
   CheckpointScopeId,
   trimAsciiWhitespace,
   type ProjectId,
+  type ProviderSessionId,
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { GitCommandError } from "@t3tools/contracts/git";
@@ -23,6 +24,7 @@ import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 import { usageLimitNoticeResetAt } from "@t3tools/shared/orchestrationV2ThreadError";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { unquoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
@@ -43,6 +45,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import type * as PlatformError from "effect/PlatformError";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -71,6 +74,7 @@ import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
 import {
   isLinkedWorktree,
+  type RemoveFolder,
   removeLinkedWorktree,
   WORKTREE_REMOVE_TIMEOUT_MS,
 } from "./vcs/worktreeRemoval.ts";
@@ -192,7 +196,7 @@ export function storageCleanupThreadIdle(
   return thread.worktreePath !== null && threadIdle(thread, now, settings);
 }
 
-function threadIdle(
+export function threadIdle(
   thread: OrchestrationV2ThreadShell,
   now: number,
   settings: LimitRecoverySettings,
@@ -253,7 +257,7 @@ function heldForLimitRecovery(
 }
 
 /** PR metadata refreshes must not reset the inactivity clock. */
-function storageCleanupActivityAt(thread: OrchestrationV2ThreadShell): number {
+export function storageCleanupActivityAt(thread: OrchestrationV2ThreadShell): number {
   return Math.max(
     ...[
       thread.createdAt,
@@ -294,7 +298,7 @@ function worktreeOwner<T extends Pick<OrchestrationV2ThreadShell, "id" | "lineag
   return owner;
 }
 
-function worktreeSettlementChain(
+export function worktreeSettlementChain(
   thread: OrchestrationV2ThreadShell,
   byId: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>,
   now: number,
@@ -348,6 +352,51 @@ export function storageCleanupPullRequestMerged(
   );
 }
 
+type Gitlink = { readonly repository: string; readonly file: string };
+type StorageCheckError =
+  | GitCommandError
+  | PlatformError.PlatformError
+  | ServerSettingsError
+  | SqlError.SqlError
+  | Schema.SchemaError
+  | ProjectionStore.ProjectionStoreV2Error;
+
+/**
+ * What decides whether a checkout may go, for removals the owner asks for on the Builds page
+ * (moorage/storage). A reason is never null where the check could not be made.
+ */
+export interface StorageChecks {
+  readonly containsProjectRoot: (
+    folders: ReadonlyArray<string>,
+    projects: ReadonlyArray<{ readonly workspaceRoot: string }>,
+  ) => Effect.Effect<boolean, StorageCheckError>;
+  /** False when nothing is half done and no commit would be lost with the checkout. */
+  readonly branchChanged: (
+    cwd: string,
+    branch: undefined,
+  ) => Effect.Effect<boolean | "detached" | "unborn", StorageCheckError>;
+  /** Changes to files that Git was told not to report. Finds submodules on the way. */
+  readonly hiddenTrackedChange: (
+    cwd: string,
+    gitlinks: Gitlink[],
+  ) => Effect.Effect<string | null, StorageCheckError>;
+  readonly submoduleRemoval: (
+    cwd: string,
+    rules: WorktreeCleanupRules,
+    gitlinks: Gitlink[],
+  ) => Effect.Effect<{ readonly force: boolean; readonly reason: string | null }>;
+  readonly occupant: (
+    folder: string,
+  ) => Effect.Effect<"agent" | "terminal" | null, StorageCheckError>;
+  readonly isThreadBusy: (threadId: ThreadId) => Effect.Effect<boolean, StorageCheckError>;
+  readonly removeWorktree: (input: {
+    readonly worktreePath: string;
+    readonly force: boolean;
+    readonly removeFolder: RemoveFolder;
+    readonly entry: StorageCleanupReportEntry;
+  }) => Effect.Effect<void, StorageCheckError>;
+}
+
 export class StorageCleanup extends Context.Service<
   StorageCleanup,
   {
@@ -355,6 +404,7 @@ export class StorageCleanup extends Context.Service<
     readonly latestReport: Effect.Effect<StorageCleanupReport | null>;
     readonly reports: Stream.Stream<StorageCleanupReport | null>;
     readonly drain: Effect.Effect<void>;
+    readonly checks: StorageChecks;
   }
 >()("t3/storageCleanup") {}
 
@@ -376,6 +426,9 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const context = yield* Effect.context<
+    ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+  >();
   const orphanSizes = new Map<string, number | null>();
 
   const platform = yield* HostProcess.Platform;
@@ -1017,8 +1070,6 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  type Gitlink = { readonly repository: string; readonly file: string };
-
   // Git status and non-forced worktree removal both skip assume-unchanged and skip-worktree files.
   const hiddenTrackedChange = Effect.fn("StorageCleanup.hiddenTrackedChange")(function* (
     cwd: string,
@@ -1485,6 +1536,128 @@ const make = Effect.gen(function* () {
       );
   });
 
+  /** Who uses a checkout. Real paths are remembered, so each sweep or question takes a new one. */
+  const makeOccupancy = () => {
+    // Threads may store one checkout through different symlinked spellings; compare real paths.
+    // Keys are only compared, never opened, so they take pathKey's Windows case folding.
+    const canonicalPaths = new Map<string, string>();
+    const canonical = Effect.fnUntraced(function* (target: string) {
+      if (isWslSharePath(target)) return pathKey(target);
+      const resolved = path.resolve(target);
+      const cached = canonicalPaths.get(resolved);
+      if (cached !== undefined) return cached;
+      const realPath = yield* fs.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved));
+      const key = pathKey(realPath);
+      canonicalPaths.set(resolved, key);
+      return key;
+    });
+    // A cwd in a deleted folder cannot be resolved, so stored spellings are compared too.
+    const occupies = Effect.fnUntraced(function* (
+      worktreePaths: ReadonlyArray<string>,
+      target: string,
+    ) {
+      const targetKey = pathKey(target);
+      const canonicalKey = yield* canonical(target);
+      for (const worktree of worktreePaths) {
+        const worktreeKey = pathKey(worktree);
+        if (
+          targetKey === worktreeKey ||
+          canonicalKey === worktreeKey ||
+          insideKey(worktreeKey, targetKey) ||
+          insideKey(worktreeKey, canonicalKey)
+        )
+          return true;
+      }
+      return false;
+    });
+    const hasTerminal = Effect.fnUntraced(function* (worktreePaths: ReadonlyArray<string>) {
+      for (const terminal of yield* terminals.listMetadata) {
+        if (terminal.status !== "starting" && terminal.status !== "running") continue;
+        if (
+          (terminal.worktreePath !== null &&
+            (yield* occupies(worktreePaths, terminal.worktreePath))) ||
+          (yield* occupies(worktreePaths, terminal.cwd))
+        )
+          return true;
+      }
+      return false;
+    });
+    return { canonical, occupies, hasTerminal };
+  };
+  const readActiveSessions = Effect.fn("StorageCleanup.readActiveSessions")(function* () {
+    const sessionRows = yield* sql<{ payload_json: string }>`
+      SELECT payload_json FROM orchestration_v2_projection_provider_sessions
+      WHERE rowid IN (
+        SELECT rowid FROM orchestration_v2_projection_provider_sessions
+          INDEXED BY orchestration_v2_projection_provider_sessions_instance_status_idx
+        WHERE status <> 'stopped'
+      )
+    `.pipe(NodeSqliteClient.readOnly);
+    return yield* Effect.forEach(sessionRows, (row) => decodeCleanupSession(row.payload_json));
+  });
+  const isThreadBusy = Effect.fn("StorageCleanup.isThreadBusy")(function* (threadId: ThreadId) {
+    const shell = yield* projections.getThreadShell(threadId);
+    if (
+      shell !== null &&
+      (pendingSettleScripts.has(threadId) ||
+        !threadIdle(shell, yield* Clock.currentTimeMillis, yield* settingsService.getSettings))
+    )
+      return true;
+    // An agent that waits for the next message still expects its folders.
+    const opened = yield* sql<{ id: ProviderSessionId }>`
+      SELECT DISTINCT provider_session_id AS "id"
+      FROM orchestration_v2_projection_provider_threads
+      WHERE thread_id = ${threadId} AND provider_session_id IS NOT NULL
+    `.pipe(NodeSqliteClient.readOnly);
+    for (const { id } of opened) if (yield* providerSessions.isLive(id)) return true;
+    return false;
+  });
+  /** Who uses a folder at this moment: for the owner's own removals, which follow no rule. */
+  const occupant = Effect.fn("StorageCleanup.occupant")(function* (folder: string) {
+    const { canonical, hasTerminal, occupies } = makeOccupancy();
+    const folders = [folder, yield* canonical(folder)];
+    if (yield* hasTerminal(folders)) return "terminal" as const;
+    for (const binding of yield* projections.getThreadWorktreePaths({ includeArchived: true })) {
+      if (!(yield* occupies(folders, binding.worktreePath))) continue;
+      if (yield* isThreadBusy(binding.threadId)) return "agent" as const;
+    }
+    for (const session of yield* readActiveSessions()) {
+      if ((yield* occupies(folders, session.cwd)) && (yield* providerSessions.isLive(session.id)))
+        return "agent" as const;
+    }
+    return null;
+  });
+  const checks: StorageChecks = {
+    containsProjectRoot,
+    branchChanged,
+    hiddenTrackedChange,
+    submoduleRemoval,
+    occupant,
+    isThreadBusy,
+    removeWorktree: Effect.fn("StorageCleanup.removeWorktree")(function* ({
+      worktreePath,
+      force,
+      removeFolder,
+      entry,
+    }) {
+      const repository = yield* worktreeRepository(worktreePath);
+      const adminDir = yield* worktreeAdminDir(worktreePath);
+      yield* removeLinkedWorktree({
+        operation: "StorageCleanup.cleanupGit",
+        cwd: repository,
+        worktreePath,
+        force,
+        removeFolder,
+        execute: git.execute,
+        run: cleanupGit,
+      }).pipe(
+        Effect.tapError(() => noteLeftover(adminDir, entry)),
+        Effect.provideContext(context),
+      );
+      yield* gitManager.invalidateStatus(repository);
+    }),
+  };
+
   const cleanWorktrees = Effect.fn("StorageCleanup.cleanWorktrees")(function* (
     serverSettings: ServerSettings,
     now: number,
@@ -1656,19 +1829,7 @@ const make = Effect.gen(function* () {
         Effect.succeed({ keep: cleanupFailureReason(error), force: false, bytes: null }),
       ),
     );
-    // Threads may store one checkout through different symlinked spellings; compare real paths.
-    // Keys are only compared, never opened, so they take pathKey's Windows case folding.
-    const canonicalPaths = new Map<string, string>();
-    const canonical = Effect.fnUntraced(function* (target: string) {
-      if (isWslSharePath(target)) return pathKey(target);
-      const resolved = path.resolve(target);
-      const cached = canonicalPaths.get(resolved);
-      if (cached !== undefined) return cached;
-      const realPath = yield* fs.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved));
-      const key = pathKey(realPath);
-      canonicalPaths.set(resolved, key);
-      return key;
-    });
+    const { canonical, occupies, hasTerminal } = makeOccupancy();
     const deletedRows = yield* sql<{ payload_json: string; workspaceRoot: string }>`
           SELECT t.payload_json, p.workspace_root AS "workspaceRoot"
           FROM orchestration_v2_projection_threads t
@@ -1732,48 +1893,6 @@ const make = Effect.gen(function* () {
       }
       defaultBranches.set(defaultBranchKey, branch);
       return branch;
-    });
-    // A cwd in a deleted folder cannot be resolved, so stored spellings are compared too.
-    const occupies = Effect.fnUntraced(function* (
-      worktreePaths: ReadonlyArray<string>,
-      target: string,
-    ) {
-      const targetKey = pathKey(target);
-      const canonicalKey = yield* canonical(target);
-      for (const worktree of worktreePaths) {
-        const worktreeKey = pathKey(worktree);
-        if (
-          targetKey === worktreeKey ||
-          canonicalKey === worktreeKey ||
-          insideKey(worktreeKey, targetKey) ||
-          insideKey(worktreeKey, canonicalKey)
-        )
-          return true;
-      }
-      return false;
-    });
-    const hasTerminal = Effect.fnUntraced(function* (worktreePaths: ReadonlyArray<string>) {
-      for (const terminal of yield* terminals.listMetadata) {
-        if (terminal.status !== "starting" && terminal.status !== "running") continue;
-        if (
-          (terminal.worktreePath !== null &&
-            (yield* occupies(worktreePaths, terminal.worktreePath))) ||
-          (yield* occupies(worktreePaths, terminal.cwd))
-        )
-          return true;
-      }
-      return false;
-    });
-    const readActiveSessions = Effect.fn("StorageCleanup.readActiveSessions")(function* () {
-      const sessionRows = yield* sql<{ payload_json: string }>`
-        SELECT payload_json FROM orchestration_v2_projection_provider_sessions
-        WHERE rowid IN (
-          SELECT rowid FROM orchestration_v2_projection_provider_sessions
-            INDEXED BY orchestration_v2_projection_provider_sessions_instance_status_idx
-          WHERE status <> 'stopped'
-        )
-      `.pipe(NodeSqliteClient.readOnly);
-      return yield* Effect.forEach(sessionRows, (row) => decodeCleanupSession(row.payload_json));
     });
     let sweepSessions: Effect.Success<ReturnType<typeof readActiveSessions>> | undefined;
     const liveThreads = snapshot.threads.filter((thread) => thread.worktreePath !== null);
@@ -3133,6 +3252,7 @@ const make = Effect.gen(function* () {
     latestReport: SubscriptionRef.get(reportRef),
     reports: SubscriptionRef.changes(reportRef),
     drain: worker.drain,
+    checks,
   });
 });
 

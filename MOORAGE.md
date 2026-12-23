@@ -136,6 +136,21 @@ fork's file.
 - Worker limits (`apps/server/src/moorage/agentWorkers.ts`, the `agentWorkers` setting): variables
   that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
   adapter and `terminal/Manager.ts`, which keeps them out of the owner's terminals.
+- Storage on the Builds page (`apps/server/src/moorage/storage/`,
+  `packages/contracts/src/moorageStorage.ts`, `packages/client-runtime/src/state/moorageStorage.ts`,
+  a `StoragePart.tsx` per app). `packages/shared/src/agentFolder.ts` gives upstream's settings for
+  worktrees and clones their defaults from the one `agentFolder` setting; the "No project" folder
+  stays in the data folder, because it is a project whose threads know its path. Whether a checkout
+  may go is decided by the checks of upstream's `storageCleanup.ts`, which it hands out as `checks`:
+  add none beside them, and keep the functions there when merging. `remove` repeats the whole look
+  under the workspace lease and compares it with the `proof` of what the owner agreed to. Everything
+  goes through `removeLookedAt`, also what the server clears by itself: the process that deletes
+  renames the folder, looks at every name in it with the code of the question, and gives the name back
+  when there is a repository or anything differs. Nothing measured earlier decides what may go. A thread's
+  folder for temporary files has 8 characters of a hash as its name, since Chromium doesn't start
+  with a path of 64. Folders made here hold the server's mark. Clearing them by itself needs that mark,
+  because a copied database knows the same threads, and asks the files as well as the database. Agents get their variables through the runtime policy's `environment`; what
+  several threads share gets them in `agentVariables.ts`, through `agentWorkers.ts`.
 - The Builds page (`apps/server/src/moorage/turns/`, `packages/contracts/src/moorageTurns.ts`,
   `packages/client-runtime/src/state/moorageTurns.ts`; `BuildsPage.tsx` on web,
   `BuildsRouteScreen.tsx` and `BuildsScreen.tsx` on the phones). The server watches `turn`'s files and

@@ -13,6 +13,7 @@ import {
   HOST_PRESSURE_KINDS,
   hostPressureRanking,
 } from "@t3tools/contracts/resourceTelemetry";
+import { worktreesSetting } from "@t3tools/shared/agentFolder";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
@@ -893,7 +894,7 @@ const make = Effect.fn("makeHostResources")(function* () {
   const t3DiskDirs = serverSettings.getSettings.pipe(
     Effect.map(
       (settings) =>
-        resolveWorktreesDirectory(settings.worktreesDirectory, config.worktreesDir, path, home) ??
+        resolveWorktreesDirectory(worktreesSetting(settings), config.worktreesDir, path, home) ??
         config.worktreesDir,
     ),
     Effect.orElseSucceed(() => config.worktreesDir),

@@ -4,6 +4,7 @@ import {
   createBuildsSummariesAtom,
 } from "@t3tools/client-runtime/state/builds";
 import { createAgentMemoryEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-memory";
+import { createStorageEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-storage";
 import { createTurnsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-turns";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -20,6 +21,11 @@ export const memoryEnvironment = createAgentMemoryEnvironmentAtoms(
 );
 
 export const turnsEnvironment = createTurnsEnvironmentAtoms(
+  connectionAtomRuntime,
+  environmentPresentations.presentationsAtom,
+);
+
+export const storageEnvironment = createStorageEnvironmentAtoms(
   connectionAtomRuntime,
   environmentPresentations.presentationsAtom,
 );

@@ -9,6 +9,7 @@
       "value": { "oneAgentBytes": 8589934592, "allAgentsBytes": null },
       "locked": true
     },
+    "agentFolder": { "value": "/srv/agents", "locked": true },
     "agentWorkers": { "value": 4, "locked": true },
     "autoResumeLimitedThreads": { "value": false, "locked": true },
     "autoUpdateProviders": { "value": false, "locked": true },
@@ -85,6 +86,8 @@
     "reviewGuideInstructions": { "value": "", "locked": true },
     "reviewGuideModelSelection": { "value": null, "locked": true },
     "reviewGuidesEnabled": { "value": false, "locked": true },
+    "rustBuilds": { "value": "computer", "locked": true },
+    "rustIncremental": { "value": false, "locked": true },
     "secretProviders": { "value": {}, "locked": true },
     "sidebarAutoSettleAfterDays": { "value": 7, "locked": true },
     "sidebarAutoSettleKeepPullRequests": { "value": false, "locked": true },
@@ -129,6 +132,7 @@
       },
       "locked": true
     },
+    "temporaryFilesAfterDays": { "value": 14, "locked": true },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",

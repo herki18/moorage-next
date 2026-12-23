@@ -243,6 +243,7 @@ export const make = Effect.gen(function* () {
       reviewFileGroups: true,
       issueTrackerAccounts: true,
       moorageArtifacts: true,
+      moorageStorage: true,
       moorageTurns: true,
       moorageMemory: true,
       ...((yield* keepsProducts) ? { moorageProducts: true, moorageWork: true } : {}),

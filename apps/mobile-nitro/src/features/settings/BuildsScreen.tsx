@@ -52,6 +52,7 @@ import { showAlert } from "../../ui/uikit.ts";
 import { ActionRow, ChoiceRow, Note, SettingsPage, TextBlock, ToggleRow } from "./controls.tsx";
 import { MemoryLimits } from "./MemoryLimits.tsx";
 import { OlderBuildQueue } from "./OlderBuildQueue.tsx";
+import { StoragePart } from "./StoragePart.tsx";
 
 const ENDED_SHOWN = 10;
 const NO_THREAD = ThreadId.make("_");
@@ -59,8 +60,10 @@ const PARTS = [
   { value: "now", label: msg({ context: "what runs and waits at this moment" })`Now` },
   { value: "limits", label: msg("Limits") },
   { value: "ended", label: msg("Ended") },
+  { value: "storage", label: msg("Storage") },
 ] as const;
-type Part = (typeof PARTS)[number]["value"];
+type AnyPart = (typeof PARTS)[number]["value"];
+type Part = Exclude<AnyPart, "storage">;
 
 function TextButton(props: {
   readonly title: string;
@@ -634,7 +637,7 @@ function EndedPart({ environmentId, page }: PartProps) {
               environmentId={environmentId}
               command={item.command}
               unknownThread={m(msg("Not from a thread"))}
-              facts={[ago(item.at), ...describeTurnUse(item.command, m)].join(" · ")}
+              facts={[ago(item.at), ...describeTurnUse(item.command, now, m)].join(" · ")}
               note={describeTurnEnd(item.command, m)}
             />
           ),
@@ -748,7 +751,7 @@ export function BuildsScreen() {
   const m = useMessages();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const [selectedId, setSelectedId] = useState<EnvironmentId | null>(null);
-  const [part, setPart] = useState<Part>("now");
+  const [part, setPart] = useState<AnyPart>("now");
   const computers = [...presentations].map(([id, presentation]) => ({
     id,
     label: presentation.entry.target.label,
@@ -784,7 +787,11 @@ export function BuildsScreen() {
         selected={part}
         onSelect={setPart}
       />
-      <ComputerBody key={shown.id} environmentId={shown.id} label={shown.label} part={part} />
+      {part === "storage" ? (
+        <StoragePart key={shown.id} environmentId={shown.id} />
+      ) : (
+        <ComputerBody key={shown.id} environmentId={shown.id} label={shown.label} part={part} />
+      )}
     </SettingsPage>
   );
 }

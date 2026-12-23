@@ -904,7 +904,12 @@ const codexTurnPermissions = Effect.fnUntraced(function* (
     runtimePolicy.sandboxPolicy === undefined
       ? runtimeModeDefaults.sandboxPolicy
       : yield* decodeTurnSandboxPolicy(runtimePolicy.sandboxPolicy);
-  const extraRoots = runtimePolicy.workspace?.extraRoots ?? [];
+  const { TEMP, TMPDIR } = ProviderAdapter.runtimePolicyEnvironment(runtimePolicy);
+  // Codex by itself only allows the folder for temporary files that it was started with.
+  const extraRoots = [
+    ...(runtimePolicy.workspace?.extraRoots ?? []),
+    ...[TMPDIR, TEMP].filter((folder) => folder !== undefined),
+  ];
   const sandboxPolicy =
     baseSandboxPolicy?.type === "workspaceWrite" && extraRoots.length > 0
       ? {
