@@ -442,6 +442,7 @@ it.effect(
           runningCount: 1,
           deadlineAt: midStatus.drain?.deadlineAt,
           waitingThreadIds: [ThreadId.make("thread-b")],
+          sendNowThreadIds: [ThreadId.make("thread-b")],
         });
 
         // Cancelling the drain makes the held turn immediately claimable.
@@ -1402,6 +1403,9 @@ it.effect("a restart under way goes on, and Send now leaves a thread that cannot
         "run-queued": "sent",
         "run-behind": "blocked",
       });
+      const summary = Option.getOrThrow(yield* drain.subscribeSummary.pipe(Stream.runHead));
+      expect(summary.waitingThreadIds).toEqual(["thread-held", "thread-blocked"]);
+      expect(summary.sendNowThreadIds).toEqual(["thread-held"]);
       // The turn ends before its thread takes up the message: the update still waits for it.
       yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-busy'`;
       yield* emitWorkEvent("thread-busy", "run-busy");

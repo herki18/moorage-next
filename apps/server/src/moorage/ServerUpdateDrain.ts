@@ -191,6 +191,12 @@ const isBlockingWorkEmpty = ({ runningTurns, backgroundTasks, waiting }: WorkSna
   backgroundTasks.length === 0 &&
   !waiting.some((item) => item.sending === "sent");
 
+const threadIdsOf = (items: ReadonlyArray<ServerUpdateDrainWaitingItem>): ReadonlyArray<ThreadId> =>
+  Array.from(new Set(items.map((item) => item.threadId)));
+
+const sameThreadIds = (left: ReadonlyArray<ThreadId>, right: ReadonlyArray<ThreadId>): boolean =>
+  left.length === right.length && left.every((id, index) => id === right[index]);
+
 const summarizeStatus = (status: ServerUpdateStatus): ServerUpdateSummary => ({
   currentVersion: status.currentVersion,
   managed: status.managed,
@@ -198,9 +204,11 @@ const summarizeStatus = (status: ServerUpdateStatus): ServerUpdateSummary => ({
   availableVersion: status.availableVersion,
   runningCount: status.runningTurns.length + status.backgroundTasks.length,
   deadlineAt: status.drain?.deadlineAt ?? null,
-  waitingThreadIds: Array.from(
-    new Set(status.waiting.filter((item) => item.sending !== "sent").map((item) => item.threadId)),
-  ),
+  waitingThreadIds: threadIdsOf(status.waiting.filter((item) => item.sending !== "sent")),
+  sendNowThreadIds:
+    status.phase === "draining"
+      ? threadIdsOf(status.waiting.filter((item) => item.sending === "held"))
+      : [],
 });
 
 const summariesEqual = (left: ServerUpdateSummary, right: ServerUpdateSummary): boolean =>
@@ -210,8 +218,8 @@ const summariesEqual = (left: ServerUpdateSummary, right: ServerUpdateSummary): 
   left.availableVersion === right.availableVersion &&
   left.runningCount === right.runningCount &&
   left.deadlineAt === right.deadlineAt &&
-  left.waitingThreadIds.length === right.waitingThreadIds.length &&
-  left.waitingThreadIds.every((id, index) => id === right.waitingThreadIds[index]);
+  sameThreadIds(left.waitingThreadIds, right.waitingThreadIds) &&
+  sameThreadIds(left.sendNowThreadIds, right.sendNowThreadIds);
 
 export class ServerUpdateDrain extends Context.Service<
   ServerUpdateDrain,
@@ -483,7 +491,7 @@ const make = Effect.gen(function* () {
         kind,
         // A message its thread cannot take up must neither hold up the update nor offer Send now.
         sending:
-          row.status === "queued" && row.threadCanStart !== 1
+          row.threadCanStart !== 1
             ? "blocked"
             : row.status === "queued" && sentNow.has(RunId.make(row.runId))
               ? "sent"
@@ -959,12 +967,9 @@ const make = Effect.gen(function* () {
               reason: "No server update is available to install.",
             });
           }
-          // A newer release came up after the download: fetch that one and try again.
-          if (!holdsTurns(current) && !input.idleOnly && available.downloadedAt === null)
-            return null;
           if (
             holdsTurns(current) ||
-            available.downloadedAt === null ||
+            (input.idleOnly && available.downloadedAt === null) ||
             (input.automatic &&
               (!latestSettings.automaticServerUpdates ||
                 isAutomaticRetrySuppressed(
@@ -976,6 +981,8 @@ const make = Effect.gen(function* () {
             const snapshot = yield* readWorkSnapshot(holdsTurns(current));
             return { status: buildStatus(current, snapshot), installFiber: null };
           }
+          // A newer release came up after the download: fetch that one and try again.
+          if (available.downloadedAt === null) return null;
           const snapshot = yield* beginGateAndReadSnapshot(false);
           if (isBlockingWorkEmpty(snapshot)) {
             return yield* startInstallLocked({

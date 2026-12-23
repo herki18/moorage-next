@@ -59,9 +59,11 @@ export function HeldMessageBanner(props: {
         </Text>
       )}
       <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
+        {notice.canSendNow
+          ? button("Send now", canSend && busy === null, () => sendNow(threadId))
+          : null}
         {notice.draining ? (
           <>
-            {button("Send now", canSend && busy === null, () => sendNow(threadId))}
             {button("Install now", canUpdate && busy === null, () => act("install"))}
             {button("Cancel update", canUpdate && busy === null, () => act("cancel"))}
           </>

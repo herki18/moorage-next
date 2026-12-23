@@ -40,14 +40,16 @@ export function HeldMessageBanner({
         )}
       </View>
       <View className="flex-row flex-wrap gap-2">
+        {notice.canSendNow ? (
+          <Button
+            size="compact"
+            label="Send now"
+            disabled={!canSend || busy !== null}
+            onPress={() => sendNow(threadId)}
+          />
+        ) : null}
         {notice.draining ? (
           <>
-            <Button
-              size="compact"
-              label="Send now"
-              disabled={!canSend || busy !== null}
-              onPress={() => sendNow(threadId)}
-            />
             <Button
               size="compact"
               label="Install now"

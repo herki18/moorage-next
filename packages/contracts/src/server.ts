@@ -1941,6 +1941,8 @@ export const ServerUpdateSummary = Schema.Struct({
   /** When a running drain installs anyway. */
   deadlineAt: Schema.NullOr(Schema.String),
   waitingThreadIds: Schema.Array(ThreadId),
+  /** Those of them whose message Send now can start. */
+  sendNowThreadIds: Schema.Array(ThreadId),
 });
 export type ServerUpdateSummary = typeof ServerUpdateSummary.Type;
 

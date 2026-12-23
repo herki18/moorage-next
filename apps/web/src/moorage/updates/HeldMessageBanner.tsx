@@ -15,10 +15,12 @@ function HeldMessageActions({
   environmentId,
   threadId,
   draining,
+  canSendNow,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly draining: boolean;
+  readonly canSendNow: boolean;
 }) {
   const navigate = useNavigate();
   const { act, busy, canSend, canUpdate, sendNow } = useServerUpdateActions(environmentId);
@@ -55,15 +57,17 @@ function HeldMessageActions({
           >
             Install now
           </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!canSend || busy !== null}
-            onClick={() => sendNow(threadId)}
-          >
-            Send now
-          </Button>
         </>
+      ) : null}
+      {canSendNow ? (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!canSend || busy !== null}
+          onClick={() => sendNow(threadId)}
+        >
+          Send now
+        </Button>
       ) : null}
     </>
   );
@@ -91,6 +95,7 @@ export function useHeldMessageBanner(
         environmentId={environmentId}
         threadId={threadId}
         draining={notice.draining}
+        canSendNow={notice.canSendNow}
       />
     ),
   };

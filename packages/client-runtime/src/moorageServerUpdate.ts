@@ -290,6 +290,7 @@ export function heldMessageNotice(
   readonly title: string;
   readonly detail: string;
   readonly draining: boolean;
+  readonly canSendNow: boolean;
 } | null {
   if (summary === null || threadId === null || !summary.waitingThreadIds.includes(threadId)) {
     return null;
@@ -299,6 +300,7 @@ export function heldMessageNotice(
       title: "Starts after the update",
       detail: "The server is installing it now.",
       draining: false,
+      canSendNow: false,
     };
   }
   if (summary.phase !== "draining" || summary.deadlineAt === null) return null;
@@ -309,6 +311,7 @@ export function heldMessageNotice(
         ? "The server updates in a moment."
         : `The server first finishes ${counted(summary.runningCount, "running task", "running tasks")}.`,
     draining: true,
+    canSendNow: summary.sendNowThreadIds.includes(threadId),
   };
 }
 
