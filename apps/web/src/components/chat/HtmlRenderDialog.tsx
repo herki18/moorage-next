@@ -12,6 +12,7 @@ import {
   MonitorIcon,
   MonitorOffIcon,
   PlusIcon,
+  ScanIcon,
   XIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -63,6 +64,7 @@ function useDocumentFullscreen() {
 
 function ToolbarButton(props: {
   readonly label: string;
+  readonly variant: "media-action" | "ghost";
   readonly onClick: () => void;
   readonly disabled?: boolean;
   readonly children: ReactNode;
@@ -73,7 +75,7 @@ function ToolbarButton(props: {
         <Button
           aria-label={props.label}
           size="icon-sm"
-          variant="overlay"
+          variant={props.variant}
           disabled={props.disabled}
           onClick={props.onClick}
         />
@@ -101,6 +103,9 @@ export function HtmlRenderDialog(props: {
   const screen = useDocumentFullscreen();
   // Kept apart from `filled`, so leaving full screen returns to the size it was entered from.
   const wide = filled || screen.active;
+  // The card's toolbar lies on the dark backdrop. A wide page brings the app's own background, which
+  // the desktop app's window buttons are colored for.
+  const variant = wide ? "ghost" : "media-action";
   const previewRef = useRef<HTMLIFrameElement>(null);
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const [room, setRoom] = useState<number>();
@@ -133,6 +138,7 @@ export function HtmlRenderDialog(props: {
     setFit(false);
     setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next)));
   };
+  const fitLabel = gt({ context: "button, shrinks a page until all of it shows" })`Fit`;
   const stepBack = () => {
     if (screen.active) screen.exit();
     else if (filled) setFilled(false);
@@ -165,10 +171,15 @@ export function HtmlRenderDialog(props: {
           className={cn(
             "relative",
             wide
-              ? "size-full bg-black pt-(--media-dialog-titlebar-height) [--page-room:calc(100dvh-var(--media-dialog-titlebar-height)-2.5rem)]"
+              ? "size-full bg-background text-foreground [--page-room:calc(100dvh-var(--chrome-top)-2.5rem)]"
               : "w-[min(92vw,1176px)] [--page-room:min(86vh,calc(100vh-160px))]",
+            // Full screen has no window buttons to keep clear of.
+            screen.active
+              ? "[--chrome-top:0px]"
+              : "[--chrome-top:var(--media-dialog-titlebar-height)]",
           )}
         >
+          {wide ? <div className="h-(--chrome-top) [-webkit-app-region:drag]" /> : null}
           <div
             ref={measureRoom}
             aria-hidden
@@ -176,14 +187,15 @@ export function HtmlRenderDialog(props: {
           />
           <div
             className={cn(
-              "flex h-10 min-w-0 items-center gap-1 text-xs text-white/80",
-              wide ? "px-2" : "pb-1",
+              "flex h-10 min-w-0 items-center gap-1 text-xs",
+              wide ? "border-b px-2" : "pb-1 text-white/80",
             )}
           >
             <span className="me-auto truncate pe-2" dir={textDirection(title)}>
               {title}
             </span>
             <ToolbarButton
+              variant={variant}
               label={gt`Zoom out`}
               disabled={scale <= MIN_ZOOM}
               onClick={() => zoomTo(Math.ceil(scale * 4) / 4 - 0.25)}
@@ -193,12 +205,13 @@ export function HtmlRenderDialog(props: {
             <Button
               aria-label={gt`Reset zoom`}
               size="sm"
-              variant="overlay"
+              variant={variant}
               onClick={() => zoomTo(1)}
             >
               {Math.round(scale * 100)}%
             </Button>
             <ToolbarButton
+              variant={variant}
               label={gt`Zoom in`}
               disabled={scale >= MAX_ZOOM}
               onClick={() => zoomTo(Math.floor(scale * 4) / 4 + 0.25)}
@@ -208,19 +221,23 @@ export function HtmlRenderDialog(props: {
             <SharedTooltipTrigger
               render={
                 <Button
+                  aria-label={fitLabel}
                   aria-pressed={fit}
                   size="sm"
-                  variant="overlay"
+                  variant={wide && fit ? "outline" : variant}
                   onClick={() => setFit(!fit)}
                 />
               }
               label={gt`Show the whole page without scrolling`}
               side="bottom"
             >
-              {gt({ context: "button, shrinks a page until all of it shows" })`Fit`}
+              {/* Longer in other languages, where a phone has no room for the word. */}
+              <ScanIcon className="sm:hidden" />
+              <span className="max-sm:hidden">{fitLabel}</span>
             </SharedTooltipTrigger>
             {screen.active ? null : (
               <ToolbarButton
+                variant={variant}
                 label={filled ? gt`Back to smaller view` : gt`Fill window`}
                 onClick={() => setFilled(!filled)}
               >
@@ -229,13 +246,14 @@ export function HtmlRenderDialog(props: {
             )}
             {screen.supported ? (
               <ToolbarButton
+                variant={variant}
                 label={screen.active ? gt`Exit full screen` : gt`Full screen`}
                 onClick={screen.active ? screen.exit : screen.enter}
               >
                 {screen.active ? <MonitorOffIcon /> : <MonitorIcon />}
               </ToolbarButton>
             ) : null}
-            <ToolbarButton label={gt`Close`} onClick={props.onClose}>
+            <ToolbarButton variant={variant} label={gt`Close`} onClick={props.onClose}>
               <XIcon />
             </ToolbarButton>
           </div>
