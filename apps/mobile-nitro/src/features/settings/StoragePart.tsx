@@ -7,6 +7,7 @@ import {
   describeStorageEntry,
   describeStorageSize,
   describeTemporaryDays,
+  describeStorageAsides,
   describeTemporaryProblem,
   filterStorage,
   STORAGE_COPY,
@@ -227,6 +228,9 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
           />
         ))}
       </GroupedSection>
+      {describeStorageAsides(overview, m).map((line) => (
+        <Note key={line}>{line}</Note>
+      ))}
       {canChange ? (
         <>
           <GroupedSection>

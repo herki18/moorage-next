@@ -31,6 +31,7 @@ import {
   RUST_FOLDER_VARIABLES,
   temporaryVariables,
 } from "./agentVariables.ts";
+import { layerSettled } from "./lookThrough.ts";
 import { MARK } from "./measureWorker.ts";
 
 /** Chromium ends at its start when the folder for temporary files has 64 characters (measured). */
@@ -354,4 +355,7 @@ export const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(AgentFolder, make);
+export const layer = Layer.effect(AgentFolder, make).pipe(
+  // Everything that looks at folders of threads is built after this.
+  Layer.provide(layerSettled),
+);

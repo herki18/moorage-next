@@ -21,6 +21,7 @@ import {
 } from "../../worktreesDirectory.ts";
 import * as AgentFolder from "./AgentFolder.ts";
 import { RUST_FOLDER_VARIABLES } from "./agentVariables.ts";
+import { isAside, readRemovals } from "./removalNotes.ts";
 import type { StorageThread } from "./storageThreads.ts";
 
 const LOOKED_AT_IN_A_FOLDER = 2_000;
@@ -105,7 +106,8 @@ export const findFolders = Effect.fn("storage.findFolders")(function* (input: {
   const { settings, threads } = input;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { baseDir, worktreesDir } = yield* ServerConfig.ServerConfig;
+  const { baseDir, stateDir, worktreesDir } = yield* ServerConfig.ServerConfig;
+  const removals = readRemovals(stateDir);
   const home = yield* HostProcess.HomeDirectory;
   const environment = yield* HostProcess.Environment;
   const agentFolder = yield* AgentFolder.AgentFolder;
@@ -116,6 +118,7 @@ export const findFolders = Effect.fn("storage.findFolders")(function* (input: {
     function* (target: string) {
       if (isWslSharePath(target) || isNetworkPath(target)) return null;
       const real = yield* fileSystem.realPath(target);
+      if (isAside(removals, real)) return null;
       const info = yield* fileSystem.stat(real);
       return info.type === "Directory" ? { path: real, device: Number(info.dev) } : null;
     },
@@ -129,7 +132,8 @@ export const findFolders = Effect.fn("storage.findFolders")(function* (input: {
     return entries
       .filter(({ type }) => type === "Directory")
       .slice(0, LOOKED_AT_IN_A_FOLDER)
-      .map(({ name }) => path.join(parent, name));
+      .map(({ name }) => path.join(parent, name))
+      .filter((folder) => !isAside(removals, folder));
   });
   const isInside = (parent: string, target: string) => {
     const relative = path.relative(parent, target);

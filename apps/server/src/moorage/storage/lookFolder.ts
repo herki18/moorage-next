@@ -31,6 +31,7 @@ import {
 } from "./gitWork.ts";
 import { type Agreed, confirmBuilds, type FoundBuild, inspect } from "./lookThrough.ts";
 import { programsUsing } from "./openFiles.ts";
+import { isHeldBy, type Removal } from "./removalNotes.ts";
 
 const NAMES_SHOWN = 12;
 /** Every file counts here: the owner is told, and decides. */
@@ -61,6 +62,8 @@ export const lookAt = Effect.fn("storage.lookAt")(function* (input: {
   readonly isThreadBusy: boolean;
   /** Other clones, which can take their contents from this one. */
   readonly clones: ReadonlyArray<string>;
+  /** The removal this is for, which locks the worktree itself. */
+  readonly removal?: Removal;
 }) {
   const { found, part } = input;
   const target = found.path;
@@ -162,8 +165,27 @@ export const lookAt = Effect.fn("storage.lookAt")(function* (input: {
   });
 
   /** The gate. Whoever removes passes it once more, with what is agreed to here. */
-  const lookThrough = Effect.fnUntraced(function* (known: ReadonlyArray<string>) {
-    const inside = yield* inspect(target, known);
+  const lookThrough = Effect.fnUntraced(function* (own: ReadonlyArray<string>) {
+    const first = yield* inspect(target, own);
+    // Of test repositories in the code nothing would be lost.
+    const isAllNamed = first.repositories.length === first.repositoryCount;
+    const fixtures =
+      found.kind === "temporary" || !isAllNamed
+        ? []
+        : yield* Effect.filter(first.repositories, (name) =>
+            fileSystem.readDirectory(path.join(target, name)).pipe(
+              Effect.flatMap((names) =>
+                checks.isTrackedBareFixture(path.join(target, name), names),
+              ),
+              Effect.orElseSucceed(() => false),
+            ),
+          );
+    const known = [...own, ...fixtures];
+    const inside = {
+      ...first,
+      repositories: first.repositories.filter((name) => !fixtures.includes(name)),
+      repositoryCount: first.repositoryCount - fixtures.length,
+    };
     const named = found.kind === "temporary" ? [] : yield* confirmBuilds(target, inside.builds);
     agreed = { known, seen: inside, builds: named };
     if (part === "builds") return { inside, named };
@@ -171,8 +193,12 @@ export const lookAt = Effect.fn("storage.lookAt")(function* (input: {
     // One that Git has files of is no build, whoever made it.
     for (const one of inside.builds) if (!named.includes(one)) seen.push(one.digest);
     if (inside.repositoryCount > 0)
-      refuse("repository-inside", { count: inside.repositoryCount, names: inside.repositories });
-    if (inside.readOnly.length > 0) refuse("read-only", { names: inside.readOnly });
+      refuse("repository-inside", {
+        count: inside.repositoryCount,
+        names: inside.repositories.slice(0, NAMES_SHOWN),
+      });
+    if (inside.readOnly.length > 0)
+      refuse("read-only", { names: inside.readOnly.slice(0, NAMES_SHOWN) });
     if (!inside.isWhole) refuse("unclear");
     return { inside, named };
   });
@@ -233,7 +259,8 @@ export const lookAt = Effect.fn("storage.lookAt")(function* (input: {
   const pushed = yield* readPushed(target);
 
   if (place.kind === "worktree") {
-    if (yield* fileSystem.exists(path.join(place.admin, "locked"))) refuse("locked");
+    const isOwn = input.removal !== undefined && isHeldBy(place.admin, input.removal.id);
+    if (!isOwn && (yield* fileSystem.exists(path.join(place.admin, "locked")))) refuse("locked");
     if (changed === false) keptCommits = yield* count(["HEAD", ...pushed.not]);
     const forgotten = yield* readForgotten(target);
     if (forgotten === null) refuse("unclear");

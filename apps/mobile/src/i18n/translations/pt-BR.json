@@ -8186,5 +8186,7 @@
   "9fa217b672645df0": "Você pode ver, mas não remover nada neste computador.",
   "b4709955c8bf99ff": "Não foi possível remover",
   "abe638fb11489f3b": "Não foi possível mudar a pasta",
-  "8e78be557ca71160": ["Remover os builds de ", ["name"]]
+  "8e78be557ca71160": ["Remover os builds de ", ["name"]],
+  "d529ae831bba9c64": ["Não foi possível excluir parte de uma pasta que você removeu. O resto está aqui: ", ["now"], ". O Moorage Next tenta de novo sempre que inicia."],
+  "f0a76474820ea255": ["Outra coisa ocupou o lugar de ", ["folder"], " durante a remoção. Nada nela foi excluído, e agora ela está aqui: ", ["now"], ". Ela recupera o nome quando o Moorage Next inicia e o lugar está livre."]
 }

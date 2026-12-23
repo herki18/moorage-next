@@ -7982,5 +7982,7 @@
   "9fa217b672645df0": "Du kan titta, men inte ta bort något på den här datorn.",
   "b4709955c8bf99ff": "Det gick inte att ta bort",
   "abe638fb11489f3b": "Det gick inte att ändra mappen",
-  "8e78be557ca71160": ["Ta bort byggena i ", ["name"]]
+  "8e78be557ca71160": ["Ta bort byggena i ", ["name"]],
+  "d529ae831bba9c64": ["En del av en mapp som du tog bort kunde inte raderas. Resten finns här: ", ["now"], ". Moorage Next försöker igen vid varje start."],
+  "f0a76474820ea255": ["Något annat tog platsen för ", ["folder"], " medan mappen togs bort. Inget i den raderades, och den finns nu här: ", ["now"], ". Den får tillbaka sitt namn när Moorage Next startar och platsen är ledig."]
 }

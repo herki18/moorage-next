@@ -13513,5 +13513,7 @@
   "4f80ccdc5ef47bdf": "Dieser Ordner liegt in einem Git-Repository. Wähle einen außerhalb.",
   "3e6a4b8f9ed01190": "Dieser Ordner liegt im Arbeitsspeicher. Wähle einen auf einem Datenträger.",
   "a1ae173eaeb53e12": "Dieser Ordner kann nicht angelegt oder beschrieben werden. Wähle einen anderen.",
-  "00ee97461cee7e8d": "Deine Organisation hat diesen Ordner festgelegt."
+  "00ee97461cee7e8d": "Deine Organisation hat diesen Ordner festgelegt.",
+  "d529ae831bba9c64": ["Ein Teil eines Ordners, den du entfernt hast, konnte nicht gelöscht werden. Der Rest ist hier: ", ["now"], ". Moorage Next versucht es bei jedem Start erneut."],
+  "f0a76474820ea255": ["Etwas anderes hat den Platz von ", ["folder"], " eingenommen, während der Ordner entfernt wurde. Es wurde nichts darin gelöscht, und er ist jetzt hier: ", ["now"], ". Er bekommt seinen Namen zurück, wenn Moorage Next startet und der Platz frei ist."]
 }

@@ -53,6 +53,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "./config.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import { isHeld } from "./moorage/storage/removalNotes.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import { scratchFolderRoot } from "./project/ManagedProjectFolders.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -380,6 +381,11 @@ export interface StorageChecks {
     cwd: string,
     gitlinks: Gitlink[],
   ) => Effect.Effect<string | null, StorageCheckError>;
+  /** A bare repository that is part of the code, as for tests, with nothing in it Git doesn't have. */
+  readonly isTrackedBareFixture: (
+    folder: string,
+    names: ReadonlyArray<string>,
+  ) => Effect.Effect<boolean>;
   readonly submoduleRemoval: (
     cwd: string,
     rules: WorktreeCleanupRules,
@@ -392,8 +398,10 @@ export interface StorageChecks {
   readonly removeWorktree: (input: {
     readonly worktreePath: string;
     readonly force: boolean;
+    /** Has a note of its own for what is left when it ends halfway. */
     readonly removeFolder: RemoveFolder;
-    readonly entry: StorageCleanupReportEntry;
+    /** The reason with which the caller locked it. */
+    readonly ownLock: string;
   }) => Effect.Effect<void, StorageCheckError>;
 }
 
@@ -481,6 +489,44 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 
+  // A bare-repository layout committed by the checkout (a test fixture) is its tracked content.
+  // Asked from the parent: Git run inside the folder would open it as the repository.
+  const isTrackedBareFixture = Effect.fn("storageCleanup.isTrackedBareFixture")(
+    function* (directory: string, names: ReadonlyArray<string>) {
+      if (names.some((name) => name.toLowerCase() === ".git")) return false;
+      const markers = names.filter((name) =>
+        ["head", "objects", "refs"].includes(name.toLowerCase()),
+      );
+      const folder = path.basename(directory);
+      const result = yield* git.execute({
+        operation: "StorageCleanup.trackedBareFixture",
+        cwd: path.dirname(directory),
+        args: [
+          "--literal-pathspecs",
+          "ls-files",
+          "-z",
+          "--",
+          ...markers.map((marker) => `${folder}/${marker}`),
+        ],
+        maxOutputBytes: 64 * 1024,
+      });
+      const tracked = result.stdout.split("\0").filter(Boolean);
+      // Without exclude rules this lists ignored files too: a local ref or object Git status hides.
+      const untracked = yield* git.execute({
+        operation: "StorageCleanup.trackedBareFixture",
+        cwd: path.dirname(directory),
+        args: ["--literal-pathspecs", "ls-files", "-z", "--others", "--", folder],
+        maxOutputBytes: 1024,
+      });
+      if (untracked.stdout.length > 0) return false;
+      return markers.every((marker) =>
+        tracked.some(
+          (file) => file === `${folder}/${marker}` || file.startsWith(`${folder}/${marker}/`),
+        ),
+      );
+    },
+    Effect.orElseSucceed(() => false),
+  );
   const measureWorktree = Effect.fn("storageCleanup.measureWorktree")(
     function* (
       worktreePath: string,
@@ -555,45 +601,6 @@ const make = Effect.gen(function* () {
         },
         Effect.orElseSucceed(() => false),
       );
-      // A bare-repository layout committed by the checkout (a test fixture) is its tracked content.
-      // Asked from the parent: Git run inside the folder would open it as the repository.
-      const isTrackedBareFixture = Effect.fn("storageCleanup.isTrackedBareFixture")(
-        function* (directory: string, names: ReadonlyArray<string>) {
-          if (inspectRepositories !== true) return false;
-          if (names.some((name) => name.toLowerCase() === ".git")) return false;
-          const markers = names.filter((name) =>
-            ["head", "objects", "refs"].includes(name.toLowerCase()),
-          );
-          const folder = path.basename(directory);
-          const result = yield* git.execute({
-            operation: "StorageCleanup.trackedBareFixture",
-            cwd: path.dirname(directory),
-            args: [
-              "--literal-pathspecs",
-              "ls-files",
-              "-z",
-              "--",
-              ...markers.map((marker) => `${folder}/${marker}`),
-            ],
-            maxOutputBytes: 64 * 1024,
-          });
-          const tracked = result.stdout.split("\0").filter(Boolean);
-          // Without exclude rules this lists ignored files too: a local ref or object Git status hides.
-          const untracked = yield* git.execute({
-            operation: "StorageCleanup.trackedBareFixture",
-            cwd: path.dirname(directory),
-            args: ["--literal-pathspecs", "ls-files", "-z", "--others", "--", folder],
-            maxOutputBytes: 1024,
-          });
-          if (untracked.stdout.length > 0) return false;
-          return markers.every((marker) =>
-            tracked.some(
-              (file) => file === `${folder}/${marker}` || file.startsWith(`${folder}/${marker}/`),
-            ),
-          );
-        },
-        Effect.orElseSucceed(() => false),
-      );
       const pending = [root];
       let entries = 1;
       let directories = 1;
@@ -659,7 +666,7 @@ const make = Effect.gen(function* () {
             );
             if (
               isNestedRepository(result.target, names) &&
-              !(yield* isTrackedBareFixture(result.target, names))
+              !(inspectRepositories === true && (yield* isTrackedBareFixture(result.target, names)))
             ) {
               yield* Effect.annotateCurrentSpan({
                 "storage_cleanup.keep_cause": "nested_repository",
@@ -1473,6 +1480,8 @@ const make = Effect.gen(function* () {
   const noteLeftover = Effect.fn("StorageCleanup.noteLeftover")(
     function* (adminDir: string, entry: StorageCleanupReportEntry) {
       if (entry.path === null || path.basename(path.dirname(adminDir)) !== "worktrees") return;
+      // It has another name for now, and may get its own back.
+      if (isHeld(adminDir)) return;
       // A removal Git refused keeps its checkout, and the next sweep looks at it again.
       if (yield* fs.exists(entry.path).pipe(Effect.orElseSucceed(() => true))) return;
       if (!(yield* fs.exists(adminDir).pipe(Effect.orElseSucceed(() => true)))) return;
@@ -1484,6 +1493,7 @@ const make = Effect.gen(function* () {
     ),
   );
   const removeLeftover = Effect.fn("StorageCleanup.removeLeftover")(function* (adminDir: string) {
+    if (isHeld(adminDir)) return false;
     // Pruning by hand frees the name, and a worktree recreated since may have taken it.
     const gitFile = yield* fs.readFileString(path.join(adminDir, "gitdir")).pipe(
       Effect.map((gitdir) => path.resolve(adminDir, gitdir.trim())),
@@ -1631,6 +1641,7 @@ const make = Effect.gen(function* () {
     containsProjectRoot,
     branchChanged,
     hiddenTrackedChange,
+    isTrackedBareFixture,
     submoduleRemoval,
     occupant,
     isThreadBusy,
@@ -1638,22 +1649,20 @@ const make = Effect.gen(function* () {
       worktreePath,
       force,
       removeFolder,
-      entry,
+      ownLock,
     }) {
       const repository = yield* worktreeRepository(worktreePath);
-      const adminDir = yield* worktreeAdminDir(worktreePath);
       yield* removeLinkedWorktree({
         operation: "StorageCleanup.cleanupGit",
         cwd: repository,
         worktreePath,
         force,
         removeFolder,
+        ownLock,
         execute: git.execute,
-        run: cleanupGit,
-      }).pipe(
-        Effect.tapError(() => noteLeftover(adminDir, entry)),
-        Effect.provideContext(context),
-      );
+        // Whoever locked it forgets it. Git would also delete what has its name by now.
+        run: () => Effect.void,
+      }).pipe(Effect.provideContext(context));
       yield* gitManager.invalidateStatus(repository);
     }),
   };

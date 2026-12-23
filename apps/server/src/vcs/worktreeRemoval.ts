@@ -126,8 +126,12 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   readonly allowUntracked?: boolean;
   readonly execute: GitVcsDriver.GitVcsDriver["Service"]["execute"];
   readonly run: (args: ReadonlyArray<string>, cwd: string) => Effect.Effect<A, E, R>;
-  /** Removes the folder in place of the worker here. Its failure is the cause of the refusal. */
+  /**
+   * Removes the folder in place of the worker here. Its failure is the cause of the refusal. Only
+   * for whoever locked the worktree, and says so with the reason.
+   */
   readonly removeFolder?: RemoveFolder;
+  readonly ownLock?: string;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -268,7 +272,11 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
         : Effect.fail(refuse(`cannot inspect the lock of '${worktreePath}'`, error)),
     ),
   );
-  if (locked) {
+  const isOwn =
+    input.ownLock !== undefined &&
+    (yield* fileSystem.readFileString(lockFile).pipe(Effect.orElseSucceed(() => ""))) ===
+      input.ownLock;
+  if (locked && !isOwn) {
     const reason = (yield* fileSystem.readFileString(lockFile).pipe(Effect.option)).pipe(
       Option.map((text) => text.trim()),
       Option.getOrElse(() => ""),

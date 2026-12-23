@@ -7,6 +7,7 @@ import {
   describeStorageEntry,
   describeStorageSize,
   describeTemporaryDays,
+  describeStorageAsides,
   describeTemporaryProblem,
   filterStorage,
   STORAGE_COPY,
@@ -292,6 +293,11 @@ export function StoragePart(props: {
           </View>
         ))}
       </SettingsSection>
+      {describeStorageAsides(overview, m).map((line) => (
+        <Text key={line} className="px-2 text-sm text-warning-foreground">
+          {line}
+        </Text>
+      ))}
       {canChange ? (
         <>
           <SettingsSection>

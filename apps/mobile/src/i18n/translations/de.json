@@ -8382,5 +8382,7 @@
   "9fa217b672645df0": "Du kannst hier nachsehen, aber auf diesem Computer nichts entfernen.",
   "b4709955c8bf99ff": "Konnte nicht entfernt werden",
   "abe638fb11489f3b": "Der Ordner konnte nicht geändert werden",
-  "8e78be557ca71160": ["Builds in ", ["name"], " entfernen"]
+  "8e78be557ca71160": ["Builds in ", ["name"], " entfernen"],
+  "d529ae831bba9c64": ["Ein Teil eines Ordners, den du entfernt hast, konnte nicht gelöscht werden. Der Rest ist hier: ", ["now"], ". Moorage Next versucht es bei jedem Start erneut."],
+  "f0a76474820ea255": ["Etwas anderes hat den Platz von ", ["folder"], " eingenommen, während der Ordner entfernt wurde. Es wurde nichts darin gelöscht, und er ist jetzt hier: ", ["now"], ". Er bekommt seinen Namen zurück, wenn Moorage Next startet und der Platz frei ist."]
 }

@@ -8222,5 +8222,7 @@
   "9fa217b672645df0": "Puedes mirar, pero no quitar nada en este ordenador.",
   "b4709955c8bf99ff": "No se pudo quitar",
   "abe638fb11489f3b": "No se pudo cambiar la carpeta",
-  "8e78be557ca71160": ["Quitar las compilaciones de ", ["name"]]
+  "8e78be557ca71160": ["Quitar las compilaciones de ", ["name"]],
+  "d529ae831bba9c64": ["No se pudo eliminar una parte de una carpeta que quitaste. El resto está aquí: ", ["now"], ". Moorage Next lo intenta de nuevo cada vez que se inicia."],
+  "f0a76474820ea255": ["Otra cosa ocupó el lugar de ", ["folder"], " mientras se quitaba. No se eliminó nada de su contenido y ahora está aquí: ", ["now"], ". Recupera su nombre cuando Moorage Next se inicia y el lugar está libre."]
 }

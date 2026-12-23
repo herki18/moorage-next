@@ -14048,5 +14048,7 @@
   "4f80ccdc5ef47bdf": "Ten folder jest wewnątrz repozytorium Git. Wybierz inny, poza nim.",
   "3e6a4b8f9ed01190": "Ten folder jest w pamięci. Wybierz taki na dysku.",
   "a1ae173eaeb53e12": "Tego folderu nie można utworzyć ani w nim zapisywać. Wybierz inny.",
-  "00ee97461cee7e8d": "Ten folder ustawiła Twoja organizacja."
+  "00ee97461cee7e8d": "Ten folder ustawiła Twoja organizacja.",
+  "d529ae831bba9c64": ["Nie udało się usunąć części folderu, który usunięto. Reszta jest tutaj: ", ["now"], ". Moorage Next próbuje ponownie przy każdym uruchomieniu."],
+  "f0a76474820ea255": ["Coś innego zajęło miejsce ", ["folder"], " podczas usuwania. Nic w nim nie skasowano i jest teraz tutaj: ", ["now"], ". Odzyska nazwę, gdy Moorage Next się uruchomi, a miejsce będzie wolne."]
 }

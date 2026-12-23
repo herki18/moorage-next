@@ -13259,5 +13259,7 @@
   "4f80ccdc5ef47bdf": "Esta carpeta está dentro de un repositorio de Git. Elige una fuera.",
   "3e6a4b8f9ed01190": "Esta carpeta está en la memoria. Elige una en un disco.",
   "a1ae173eaeb53e12": "No se puede crear esta carpeta o escribir en ella. Elige otra.",
-  "00ee97461cee7e8d": "Tu organización fijó esta carpeta."
+  "00ee97461cee7e8d": "Tu organización fijó esta carpeta.",
+  "d529ae831bba9c64": ["No se pudo eliminar una parte de una carpeta que quitaste. El resto está aquí: ", ["now"], ". Moorage Next lo intenta de nuevo cada vez que se inicia."],
+  "f0a76474820ea255": ["Otra cosa ocupó el lugar de ", ["folder"], " mientras se quitaba. No se eliminó nada de su contenido y ahora está aquí: ", ["now"], ". Recupera su nombre cuando Moorage Next se inicia y el lugar está libre."]
 }

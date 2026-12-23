@@ -52,7 +52,7 @@ import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../../workspace/workspaceLease.ts";
 import * as AgentFolder from "./AgentFolder.ts";
 import { RUST_FOLDER_VARIABLES } from "./agentVariables.ts";
-import { type FoundFolder, findFolders } from "./findFolders.ts";
+import { type FoundFolder, findFolders, readGitPlace } from "./findFolders.ts";
 import { countLocalWork, readPushed } from "./gitWork.ts";
 import { lookAt } from "./lookFolder.ts";
 import {
@@ -63,8 +63,10 @@ import {
   inspectAll,
   mapFailure,
   removeLookedAt,
+  withRemoval,
 } from "./lookThrough.ts";
 import { programsUsing } from "./openFiles.ts";
+import { readAsides, reasonOf, type Removal } from "./removalNotes.ts";
 import { readStorageThreads, type StorageThread } from "./storageThreads.ts";
 
 const DAY_MS = 86_400_000;
@@ -119,6 +121,7 @@ function withoutFolders({ overview, entries }: Page): Page {
     overview: {
       ...plain,
       rust: null,
+      aside: [],
       disks: overview.disks.map(({ path: _path, ...disk }) => disk),
     },
     entries: new Map(
@@ -297,6 +300,7 @@ export const make = Effect.gen(function* () {
       temporary: { problem: place.problem, clearsItself },
       rust: hasRustFolder ? { projects: rustProjects } : null,
       isSearching: !hasSearched,
+      aside: readAsides(stateDir),
     };
     const temporary = new Set(yield* agentFolder.temporaryFolders);
     const entries = [...found].map(([id, one]): StorageEntry => {
@@ -536,7 +540,10 @@ export const make = Effect.gen(function* () {
   const isThreadBusy = (threads: ReadonlyArray<StorageThread>) =>
     Effect.findFirst(threads, ({ id }) => checks.isThreadBusy(id)).pipe(Effect.map(Option.isSome));
 
-  const look = Effect.fn("Storage.look")(function* ({ id, part }: StorageAskInput) {
+  const look = Effect.fn("Storage.look")(function* (
+    { id, part }: StorageAskInput,
+    removal?: Removal,
+  ) {
     const one = found.get(id);
     if (one === undefined) {
       return yield* new StorageError({ reason: "refused", refusals: [{ reason: "gone" }] });
@@ -548,6 +555,7 @@ export const make = Effect.gen(function* () {
       clones: [...found.values()]
         .filter(({ kind, path: other }) => kind === "clone" && other !== one.path)
         .map(({ path: other }) => other),
+      ...(removal === undefined ? {} : { removal }),
     });
     return { one, seen };
   });
@@ -560,8 +568,8 @@ export const make = Effect.gen(function* () {
   );
 
   /** Everything is looked at again here, and must be what the owner agreed to. */
-  const lookAgain = Effect.fnUntraced(function* (input: StorageRemoveInput) {
-    const { seen } = yield* look(input);
+  const lookAgain = Effect.fnUntraced(function* (input: StorageRemoveInput, removal?: Removal) {
+    const { seen } = yield* look(input, removal);
     const { refusals, proof } = seen.answer;
     if (refusals.length > 0) return yield* new StorageError({ reason: "refused", refusals });
     if (proof !== input.proof || seen.agreed === null)
@@ -578,7 +586,11 @@ export const make = Effect.gen(function* () {
       return yield* agentFolder.withThreadFolder(
         name,
         Effect.gen(function* () {
-          yield* removeLookedAt(one.path, (yield* lookAgain(input)).agreed);
+          yield* withRemoval(one.path, null, (removal) =>
+            Effect.flatMap(lookAgain(input, removal), ({ agreed }) =>
+              removeLookedAt(removal, agreed, { looksAtVariables: true }),
+            ),
+          );
           // Agents that start expect this one to be there.
           if (name === AgentFolder.SHARED_NAME)
             yield* fileSystem.makeDirectory(one.path, { mode: 0o700 });
@@ -588,32 +600,36 @@ export const make = Effect.gen(function* () {
     yield* withWorkspaceLease(
       one.path,
       Effect.gen(function* () {
-        const { agreed, needsForce } = yield* lookAgain(input);
+        const inUse = { looksAtVariables: false };
         if (input.part === "builds") {
-          yield* Effect.forEach(
+          const { agreed } = yield* lookAgain(input);
+          return yield* Effect.forEach(
             agreed.builds,
-            ({ folder }) => removeLookedAt(path.join(one.path, folder), null),
+            ({ folder }) =>
+              withRemoval(path.join(one.path, folder), null, (removal) =>
+                removeLookedAt(removal, null, inUse),
+              ),
             { discard: true },
           );
-          return;
         }
-        if (one.kind === "clone") return yield* removeLookedAt(one.path, agreed);
-        yield* checks.removeWorktree({
-          worktreePath: one.path,
-          force: needsForce,
-          removeFolder: (folder) => removeLookedAt(folder, agreed).pipe(Effect.as(undefined)),
-          entry: {
-            kind: "worktree",
-            outcome: "removed",
-            reason: "Removed on the Builds page",
-            path: one.path,
-            projectPath: null,
-            threadId: one.threads[0]?.id ?? null,
-            threadTitle: one.threads[0]?.title ?? null,
-            bytes: null,
-            files: null,
-          },
-        });
+        const place = yield* readGitPlace(one.path);
+        const admin = place?.kind === "worktree" ? place.admin : null;
+        yield* withRemoval(one.path, admin, (removal) =>
+          Effect.gen(function* () {
+            const { agreed, needsForce } = yield* lookAgain(input, removal);
+            if (admin === null) return yield* removeLookedAt(removal, agreed, inUse);
+            yield* checks.removeWorktree({
+              worktreePath: one.path,
+              force: needsForce,
+              ownLock: reasonOf(removal.id),
+              removeFolder: () =>
+                removeLookedAt(removal, agreed, inUse).pipe(
+                  Effect.provideContext(context),
+                  Effect.as(undefined),
+                ),
+            });
+          }),
+        );
       }),
     );
   });
@@ -767,7 +783,13 @@ export const make = Effect.gen(function* () {
             if (time === null || !(inside.newest <= time - days * DAY_MS)) return false;
             const programs = yield* programsUsing([folder], { looksAtVariables: true });
             if (programs === null || programs.get(folder)!.size > 0) return false;
-            yield* removeLookedAt(folder, { known: [], seen: inside, builds: [] });
+            yield* withRemoval(folder, null, (removal) =>
+              removeLookedAt(
+                removal,
+                { known: [], seen: inside, builds: [] },
+                { looksAtVariables: true },
+              ),
+            );
             return true;
           }),
         )

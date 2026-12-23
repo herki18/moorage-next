@@ -8,6 +8,7 @@ import {
   describeStorageEntry,
   describeStorageSize,
   describeTemporaryDays,
+  describeStorageAsides,
   describeTemporaryProblem,
   filterStorage,
   STORAGE_COPY,
@@ -397,6 +398,11 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
   return (
     <>
       <DisksSection overview={overview} />
+      {describeStorageAsides(overview, m).map((line) => (
+        <p key={line} className="text-xs break-words text-warning-foreground">
+          {line}
+        </p>
+      ))}
       {canChange ? (
         <div className="space-y-2">
           <Button

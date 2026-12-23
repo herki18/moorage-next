@@ -7727,5 +7727,7 @@
   "9fa217b672645df0": "You can look, but not remove anything on this computer.",
   "b4709955c8bf99ff": "Could not remove it",
   "abe638fb11489f3b": "Could not change the folder",
-  "8e78be557ca71160": ["Remove the builds in ", ["name"]]
+  "8e78be557ca71160": ["Remove the builds in ", ["name"]],
+  "d529ae831bba9c64": ["Part of a folder you removed could not be deleted. The rest is here: ", ["now"], ". Moorage Next tries again each time it starts."],
+  "f0a76474820ea255": ["Something else took the place of ", ["folder"], " while it was being removed. Nothing in it was deleted, and it is here now: ", ["now"], ". It gets its name back when Moorage Next starts and the place is free."]
 }

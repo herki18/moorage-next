@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { removeWorktreeContents } from "../../vcs/worktreeContentsWorker.ts";
+import { leftToDelete, noteWorker, type Removal, renameKept } from "./removalNotes.ts";
 
 // Electron's `node:fs` shows `.asar` files as folders on a disk of their own.
 const fs =
@@ -37,7 +38,7 @@ const OTHER_REPOSITORIES: ReadonlyArray<string> = [
   ".fslckout",
   "_fossil_",
 ];
-const NAMES_KEPT = 20;
+const NAMES_KEPT = 200;
 
 /** Names in it are relative to the folder, whose own is empty. */
 export interface MeasureInput {
@@ -322,7 +323,11 @@ export function runMeasureWorker(input: string): void {
 }
 
 export interface RemoveInput {
-  readonly folder: string;
+  /** `move` gives it another name, `delete` decides and deletes, `finish` deletes what is left. */
+  readonly step: "move" | "delete" | "finish";
+  readonly stateDir: string;
+  readonly removal: Removal;
+  readonly server: number;
   readonly known: ReadonlyArray<string>;
   /** What was agreed to. Null for a build, which only has to be one still. */
   readonly agreed: {
@@ -334,7 +339,8 @@ export interface RemoveInput {
 }
 
 /** Why a folder stays, or null when it may go. */
-function findObstacle({ agreed }: RemoveInput, seen: MeasuredFolder) {
+function findObstacle({ agreed, known, platform }: RemoveInput, folder: string) {
+  const seen = measureFolder({ folder, skip: [], known }, platform);
   if (seen.repositoryCount > 0)
     return { reason: "repository-inside", names: seen.repositories, count: seen.repositoryCount };
   if (!seen.isWhole) return { reason: "unclear" };
@@ -343,36 +349,61 @@ function findObstacle({ agreed }: RemoveInput, seen: MeasuredFolder) {
   const isSame =
     seen.digest === agreed.digest &&
     seen.builds.length === Object.keys(agreed.builds).length &&
-    seen.builds.every(({ folder, digest }) =>
-      agreed.builds[folder] === null ? true : agreed.builds[folder] === digest,
+    seen.builds.every(({ folder: build, digest }) =>
+      agreed.builds[build] === null ? true : agreed.builds[build] === digest,
     );
   return isSame ? null : { reason: "changed" };
 }
 
+/** One without its server must not begin anything: the next one may already have cleared up. */
+function requireServer({ server }: RemoveInput) {
+  if (process.ppid !== server) throw new Error("the server that asked for this is gone");
+  process.kill(server, 0);
+}
+
+function removeStep(input: RemoveInput): ReturnType<typeof findObstacle> {
+  const { step, removal, agreed } = input;
+  const { folder, aside, deleting } = removal;
+  if (step === "finish") {
+    for (const left of leftToDelete(removal))
+      fs.rmSync(left, { recursive: true, force: true, maxRetries: 3 });
+    if (leftToDelete(removal).length > 0) throw new Error(`'${deleting}' could not be deleted`);
+    return null;
+  }
+  if (step === "move") {
+    const isStill =
+      fs.lstatSync(folder).isDirectory() &&
+      fs.realpathSync.native(folder) === folder &&
+      (agreed !== null || isBuildFolder(folder, fs.readdirSync(folder)));
+    const obstacle = isStill ? findObstacle(input, folder) : { reason: "changed" };
+    if (obstacle !== null) return obstacle;
+    requireServer(input);
+    renameKept(folder, aside);
+    return null;
+  }
+  const obstacle = findObstacle(input, aside);
+  if (obstacle !== null) return obstacle;
+  requireServer(input);
+  renameKept(aside, deleting);
+  try {
+    removeWorktreeContents(deleting);
+  } catch (cause) {
+    // It puts everything back where it can, and then nothing was deleted.
+    const left = leftToDelete(removal);
+    requireServer(input);
+    if (left.length === 1 && left[0] === deleting) renameKept(deleting, aside);
+    throw cause;
+  }
+  return null;
+}
+
 /**
- * The one gate every removal passes. The folder gets another name first, so that nothing new gets
- * into it, is looked through as it was for the question, and goes, or gets its name back.
+ * The one gate every removal passes, and looks through twice: in its place, where nothing has to be
+ * undone, and under another name, where nothing new gets into it.
  */
 export function runRemoveWorker(text: string): void {
   const input = JSON.parse(text) as RemoveInput;
-  const { folder, known, agreed, platform } = input;
-  const answer = (obstacle: ReturnType<typeof findObstacle>) =>
-    fs.writeSync(1, `${JSON.stringify(obstacle)}\n`);
-  const isStill =
-    fs.lstatSync(folder).isDirectory() &&
-    fs.realpathSync.native(folder) === folder &&
-    (agreed !== null || isBuildFolder(folder, fs.readdirSync(folder)));
-  if (!isStill) return void answer({ reason: "changed" });
-  const aside = `${folder}.removing-${NodeCrypto.randomBytes(3).toString("hex")}`;
-  fs.renameSync(folder, aside);
-  let obstacle: ReturnType<typeof findObstacle>;
-  try {
-    obstacle = findObstacle(input, measureFolder({ folder: aside, skip: [], known }, platform));
-    if (obstacle === null) removeWorktreeContents(aside);
-  } catch (cause) {
-    if (fs.existsSync(aside)) fs.renameSync(aside, folder);
-    throw cause;
-  }
-  if (obstacle !== null) fs.renameSync(aside, folder);
-  answer(obstacle);
+  requireServer(input);
+  noteWorker(input.stateDir, input.removal.id);
+  fs.writeSync(1, `${JSON.stringify(removeStep(input))}\n`);
 }

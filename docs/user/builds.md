@@ -70,12 +70,14 @@ Keep the path short: with more than about 49 characters, some programs, such as 
 
 Commits on a branch stay in the clone the worktree belongs to, also when they weren't pushed, and so do stashes. Everything is looked at once more right before removing. If any file changed since you were asked, nothing is removed; only changes to builds don't count.
 
+While a folder is removed it has another name for a moment, with `.removing-` or `.deleting-` at the end. If Moorage Next or the computer stops just then, the next start gives it its name back, or finishes deleting it if that had begun. If something else has its place by then, nothing is overwritten, and the page says where the folder is.
+
 Some things stay, with the reason:
 
 - what an agent, a terminal or another program is using. Programs of other users of the computer, and of containers, can't be seen.
 - a project of Moorage Next, and a clone that other worktrees or clones are known to need, even if their disk isn't connected.
 - commits that are nowhere else: on no branch of a worktree, or, in a clone, never pushed to another computer. A copy in another folder of the same computer doesn't count.
-- anything with another repository inside, however deep, also in builds and ignored folders, and whether it is Git's or that of another program such as Mercurial. That includes a mirror without files, and packages that were installed as a clone.
+- anything with another repository inside, however deep, also in builds and ignored folders, and whether it is Git's or that of another program such as Mercurial. That includes a mirror without files, and packages that build tools downloaded as a clone. Repositories for tests that are part of your code don't count.
 - anything with a write-protected folder inside, folders with several repositories, and folders Moorage Next doesn't know.
 
 **Remove builds…** keeps the code. It covers what Cargo and other tools mark as made again, build folders of .NET, and the `Library` folder of Unity, and only where Git ignores them and has no file of them. Builds with a repository inside stay. `node_modules` isn't part of it.

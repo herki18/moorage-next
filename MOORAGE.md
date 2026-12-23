@@ -144,9 +144,12 @@ fork's file.
   may go is decided by the checks of upstream's `storageCleanup.ts`, which it hands out as `checks`:
   add none beside them, and keep the functions there when merging. `remove` repeats the whole look
   under the workspace lease and compares it with the `proof` of what the owner agreed to. Everything
-  goes through `removeLookedAt`, also what the server clears by itself: the process that deletes
-  renames the folder, looks at every name in it with the code of the question, and gives the name back
-  when there is a repository or anything differs. Nothing measured earlier decides what may go. A thread's
+  goes through `withRemoval` and `removeLookedAt`, also what the server clears by itself. The
+  folder's name is the state, since a server and its worker can each end at any time: with
+  `.removing-` nothing is decided and it gets its name back, with `.deleting-` it is finished. Notes
+  in `moorage-removals` tell the next start, which settles them in `AgentFolder.layer` before
+  anything else looks for a folder. Git's record is locked meanwhile, and only whoever holds that
+  lock (`isHeld`) may clear it. Nothing measured earlier decides what may go. A thread's
   folder for temporary files has 8 characters of a hash as its name, since Chromium doesn't start
   with a path of 64. Folders made here hold the server's mark. Clearing them by itself needs that mark,
   because a copied database knows the same threads, and asks the files as well as the database. Agents get their variables through the runtime policy's `environment`; what

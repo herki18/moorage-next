@@ -245,6 +245,16 @@ export const describeStorageDisk = (disk: StorageDisk, resolve: M) =>
     msg`${{ free: formatBuildBytes(disk.free) }} free of ${{ total: formatBuildBytes(disk.total) }}`,
   );
 
+/** Where folders are that a removal left with another name. */
+export const describeStorageAsides = ({ aside }: StorageOverview, resolve: M) =>
+  aside.map(({ folder, now, isPartlyDeleted }) =>
+    resolve(
+      isPartlyDeleted
+        ? msg`Part of a folder you removed could not be deleted. The rest is here: ${{ now }}. Moorage Next tries again each time it starts.`
+        : msg`Something else took the place of ${{ folder }} while it was being removed. Nothing in it was deleted, and it is here now: ${{ now }}. It gets its name back when Moorage Next starts and the place is free.`,
+    ),
+  );
+
 /** Null when temporary files go where they should. */
 export function describeTemporaryProblem(
   { temporary: { problem } }: StorageOverview,

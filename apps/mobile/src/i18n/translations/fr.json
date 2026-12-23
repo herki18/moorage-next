@@ -8242,5 +8242,7 @@
   "9fa217b672645df0": "Vous pouvez regarder, mais rien supprimer sur cet ordinateur.",
   "b4709955c8bf99ff": "Impossible de le supprimer",
   "abe638fb11489f3b": "Impossible de changer le dossier",
-  "8e78be557ca71160": ["Supprimer les builds de ", ["name"]]
+  "8e78be557ca71160": ["Supprimer les builds de ", ["name"]],
+  "d529ae831bba9c64": ["Une partie d'un dossier que vous avez supprimé n'a pas pu être effacée. Le reste est ici : ", ["now"], ". Moorage Next réessaie à chaque démarrage."],
+  "f0a76474820ea255": ["Autre chose a pris la place de ", ["folder"], " pendant sa suppression. Rien n'y a été effacé, et il est maintenant ici : ", ["now"], ". Il retrouve son nom quand Moorage Next démarre et que la place est libre."]
 }

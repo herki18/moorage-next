@@ -12722,5 +12722,7 @@
   "4f80ccdc5ef47bdf": "This folder is inside a Git repository. Choose one outside.",
   "3e6a4b8f9ed01190": "This folder is kept in memory. Choose one on a disk.",
   "a1ae173eaeb53e12": "This folder can't be made or written to. Choose another one.",
-  "00ee97461cee7e8d": "Your organization set this folder."
+  "00ee97461cee7e8d": "Your organization set this folder.",
+  "d529ae831bba9c64": ["Part of a folder you removed could not be deleted. The rest is here: ", ["now"], ". Moorage Next tries again each time it starts."],
+  "f0a76474820ea255": ["Something else took the place of ", ["folder"], " while it was being removed. Nothing in it was deleted, and it is here now: ", ["now"], ". It gets its name back when Moorage Next starts and the place is free."]
 }

@@ -13318,5 +13318,7 @@
   "4f80ccdc5ef47bdf": "Ce dossier est dans un dépôt Git. Choisissez-en un en dehors.",
   "3e6a4b8f9ed01190": "Ce dossier est en mémoire. Choisissez-en un sur un disque.",
   "a1ae173eaeb53e12": "Impossible de créer ce dossier ou d'y écrire. Choisissez-en un autre.",
-  "00ee97461cee7e8d": "Votre organisation a fixé ce dossier."
+  "00ee97461cee7e8d": "Votre organisation a fixé ce dossier.",
+  "d529ae831bba9c64": ["Une partie d'un dossier que vous avez supprimé n'a pas pu être effacée. Le reste est ici : ", ["now"], ". Moorage Next réessaie à chaque démarrage."],
+  "f0a76474820ea255": ["Autre chose a pris la place de ", ["folder"], " pendant sa suppression. Rien n'y a été effacé, et il est maintenant ici : ", ["now"], ". Il retrouve son nom quand Moorage Next démarre et que la place est libre."]
 }

@@ -48,6 +48,15 @@ import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { withTurnStartLease } from "../../workspace/workspaceLease.ts";
 import * as AgentFolder from "./AgentFolder.ts";
 import { agentFolderVariables } from "./agentVariables.ts";
+import { layerSettled } from "./lookThrough.ts";
+import {
+  beginRemoval,
+  endRemoval,
+  giveNameBack,
+  holdWorktree,
+  readAsides,
+  renameKept,
+} from "./removalNotes.ts";
 import * as Storage from "./Storage.ts";
 import { makeStorageRpcHandlers } from "./storageRpc.ts";
 
@@ -720,6 +729,62 @@ describe("Storage", () => {
       yield* t.storage.clearTemporaryFiles;
       expect(yield* left).toEqual(["unmarked", "another", "running", "protected"]);
       expect(yield* t.fs.exists(`${locked}/file`)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("leaves no folder with another name when a removal is cut off", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      const { stateDir } = t.place;
+      const begin = Effect.fnUntraced(function* (name: string) {
+        const folder = yield* t.addWorktree(name);
+        const admin = (yield* t.run(folder, "rev-parse", "--absolute-git-dir")).stdout.trim();
+        const removal = beginRemoval(stateDir, folder, admin);
+        expect(holdWorktree(removal)).toBe(true);
+        renameKept(folder, removal.aside);
+        endRemoval(removal);
+        return { folder, admin, removal };
+      });
+      const listed = Effect.map(t.run(t.repo, "worktree", "list", "--porcelain"), (list) =>
+        list.stdout.split("\n\n"),
+      );
+
+      // One that leaves no room for an ending gets a shorter one for that time.
+      const undecided = yield* begin("n".repeat(240));
+      const taken = yield* begin("taken");
+      const decided = yield* begin("decided");
+      yield* t.fs.makeDirectory(taken.folder);
+      yield* t.fs.writeFileString(`${taken.folder}/somebody`, "else");
+      renameKept(decided.removal.aside, decided.removal.deleting);
+      yield* t.run(t.repo, "worktree", "prune", "--expire", "now");
+
+      expect(giveNameBack(stateDir, undecided.folder)).toBeNull();
+      expect(yield* t.fs.exists(`${undecided.folder}/code.txt`)).toBe(true);
+      expect(giveNameBack(stateDir, taken.folder)).toMatchObject({ aside: taken.removal.aside });
+      expect(yield* t.fs.readFileString(`${taken.folder}/somebody`)).toBe("else");
+      expect(readAsides(stateDir)).toContainEqual({
+        folder: taken.folder,
+        now: taken.removal.aside,
+        isPartlyDeleted: false,
+      });
+      expect(giveNameBack(stateDir, decided.folder)).toBeNull();
+      expect(yield* t.fs.exists(decided.admin)).toBe(false);
+
+      yield* t.fs.remove(taken.folder, { recursive: true });
+      yield* Layer.build(layerSettled).pipe(
+        Effect.provideService(ServerConfig.ServerConfig, {
+          ...(yield* ServerConfig.ServerConfig),
+          stateDir,
+        }),
+      );
+      expect(yield* t.fs.exists(`${taken.folder}/code.txt`)).toBe(true);
+      const trees = yield* listed;
+      for (const { folder } of [undecided, taken]) {
+        const own = trees.find((tree) => tree.startsWith(`worktree ${folder}\n`));
+        expect(own).toContain("branch ");
+        expect(own).not.toMatch(/locked|prunable/);
+      }
+      expect(trees.some((tree) => tree.includes(decided.folder))).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

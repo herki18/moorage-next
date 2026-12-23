@@ -1,14 +1,30 @@
 import { StorageError, StorageRefusal } from "@t3tools/contracts/moorageStorage";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../../config.ts";
 import { spawnWorker } from "../../vcs/worktreeRemoval.ts";
 import { lines, readGit } from "./gitWork.ts";
 import type { MeasureInput, RemoveInput } from "./measureWorker.ts";
+import { programsUsing } from "./openFiles.ts";
+import {
+  beginRemoval,
+  clearNotes,
+  endRemoval,
+  holdWorktree,
+  isHeldBy,
+  isOfAnother,
+  readRemovals,
+  type Removal,
+  resumeRemoval,
+  settleRemoval,
+} from "./removalNotes.ts";
 
 export const Inspected = Schema.Struct({
   bytes: Schema.Number,
@@ -131,17 +147,19 @@ export interface Agreed {
   readonly builds: ReadonlyArray<FoundBuild>;
 }
 
-/**
- * The only way anything goes. Whoever removes looks at everything once more, with the same code
- * as the question, and leaves the folder as it was when there is a repository in it or when it
- * isn't what was agreed to. `null` stands for a folder with builds.
- */
-export const removeLookedAt = Effect.fn("storage.removeLookedAt")(function* (
-  folder: string,
+const refused = (...refusals: ReadonlyArray<StorageRefusal>) =>
+  new StorageError({ reason: "refused", refusals });
+
+const runStep = Effect.fn("storage.runStep")(function* (
+  step: RemoveInput["step"],
+  removal: Removal,
   agreed: Agreed | null,
 ) {
   const input: RemoveInput = {
-    folder,
+    step,
+    stateDir: (yield* ServerConfig.ServerConfig).stateDir,
+    removal,
+    server: process.pid,
     known: agreed?.known ?? [],
     agreed:
       agreed === null
@@ -170,5 +188,117 @@ export const removeLookedAt = Effect.fn("storage.removeLookedAt")(function* (
   if (obstacle === null) return;
   return yield* obstacle.reason === "changed"
     ? new StorageError({ reason: "changed" })
-    : new StorageError({ reason: "refused", refusals: [obstacle] });
+    : refused(obstacle);
 });
+
+/** What a removal left in between ends here, whether it is told by this server or an earlier one. */
+const settle = (stateDir: string, removal: Removal) =>
+  Effect.try({ try: () => settleRemoval(stateDir, removal), catch: failed }).pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not settle a removal, it is tried again at the next start", {
+        cause,
+      }).pipe(Effect.as("later" as const)),
+    ),
+  );
+const finishDeleting = Effect.fn("storage.finishDeleting")(function* (
+  stateDir: string,
+  removal: Removal,
+) {
+  yield* runStep("finish", removal, null).pipe(
+    Effect.catch((cause) => Effect.logWarning("Could not delete the rest of a folder", { cause })),
+  );
+  return yield* settle(stateDir, removal);
+});
+
+/**
+ * Around everything that removes a folder. It is written down before anything happens to it, and
+ * however `use` ends, the folder has its name afterwards or is gone.
+ */
+export const withRemoval = Effect.fn("storage.withRemoval")(function* <A, E, R>(
+  folder: string,
+  /** Where Git keeps what it knows, for a linked worktree. */
+  admin: string | null,
+  use: (removal: Removal) => Effect.Effect<A, E, R>,
+) {
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  return yield* Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const removal = yield* Effect.try({
+        try: () => beginRemoval(stateDir, folder, admin),
+        catch: failed,
+      });
+      const exit = yield* restore(
+        Effect.gen(function* () {
+          const isHeld = yield* Effect.try({ try: () => holdWorktree(removal), catch: failed });
+          if (!isHeld) return yield* refused({ reason: "locked" });
+          return yield* use(removal);
+        }),
+      ).pipe(Effect.exit);
+      let settled = yield* settle(stateDir, removal);
+      // While the server stops there is no time for this. The next one does it.
+      if (settled === "deleting" && !Exit.hasInterrupts(exit))
+        settled = yield* finishDeleting(stateDir, removal);
+      endRemoval(removal);
+      if (Exit.isSuccess(exit) && settled !== "done")
+        return yield* failed("not all of it could be deleted");
+      return yield* exit;
+    }),
+  );
+});
+
+/**
+ * The only way anything goes. Whoever removes looks at everything once more, with the same code as
+ * the question: in its place, and again once nobody can reach it by its name. `null` stands for a
+ * folder with builds.
+ */
+export const removeLookedAt = Effect.fn("storage.removeLookedAt")(function* (
+  removal: Removal,
+  agreed: Agreed | null,
+  options: { readonly looksAtVariables: boolean },
+) {
+  yield* runStep("move", removal, agreed);
+  // By now a program can have started in it, which shows with the new name, or knows the old one.
+  const programs = yield* programsUsing([removal.folder, removal.aside], options);
+  if (programs === null) return yield* refused({ reason: "unclear" });
+  const names = [...new Set([...programs.values()].flatMap((one) => [...one]))].toSorted();
+  if (names.length > 0)
+    return yield* refused({ reason: "program", count: names.length, names: names.slice(0, 5) });
+  if (removal.admin !== null && !isHeldBy(removal.admin, removal.id))
+    return yield* new StorageError({ reason: "changed" });
+  yield* runStep("delete", removal, agreed);
+});
+
+/**
+ * Before anything else looks for a folder, those an earlier server was removing get their names
+ * back. Deleting what was decided can take long, and goes on beside everything else.
+ */
+export const layerSettled = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const waiting: Removal[] = [];
+    const settleOne = Effect.fnUntraced(function* (removal: Removal) {
+      const settled = yield* settle(stateDir, removal);
+      if (settled === "deleting") {
+        resumeRemoval(removal);
+        yield* finishDeleting(stateDir, removal).pipe(
+          Effect.ensuring(Effect.sync(() => endRemoval(removal))),
+          Effect.forkScoped,
+        );
+      } else if (settled === "later" && isOfAnother(removal)) waiting.push(removal);
+      else if (settled !== "done")
+        yield* Effect.logWarning("A folder could not get its name back", {
+          folder: removal.folder,
+          now: removal.aside,
+        });
+    });
+    yield* Effect.forEach(readRemovals(stateDir), settleOne, { discard: true });
+    yield* Effect.try({ try: () => clearNotes(stateDir), catch: failed }).pipe(Effect.ignore);
+    // One that still stops ends its own. This is for when it can't.
+    yield* Effect.gen(function* () {
+      while (waiting.length > 0) {
+        yield* Effect.sleep("5 seconds");
+        yield* Effect.forEach(waiting.splice(0), settleOne, { discard: true });
+      }
+    }).pipe(Effect.forkScoped);
+  }),
+);

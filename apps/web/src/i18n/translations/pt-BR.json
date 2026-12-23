@@ -13219,5 +13219,7 @@
   "4f80ccdc5ef47bdf": "Esta pasta está dentro de um repositório Git. Escolha uma fora dele.",
   "3e6a4b8f9ed01190": "Esta pasta fica na memória. Escolha uma em um disco.",
   "a1ae173eaeb53e12": "Não é possível criar esta pasta ou gravar nela. Escolha outra.",
-  "00ee97461cee7e8d": "Sua organização definiu esta pasta."
+  "00ee97461cee7e8d": "Sua organização definiu esta pasta.",
+  "d529ae831bba9c64": ["Não foi possível excluir parte de uma pasta que você removeu. O resto está aqui: ", ["now"], ". O Moorage Next tenta de novo sempre que inicia."],
+  "f0a76474820ea255": ["Outra coisa ocupou o lugar de ", ["folder"], " durante a remoção. Nada nela foi excluído, e agora ela está aqui: ", ["now"], ". Ela recupera o nome quando o Moorage Next inicia e o lugar está livre."]
 }

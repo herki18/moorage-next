@@ -108,6 +108,17 @@ export const StorageOverview = Schema.Struct({
   rust: Schema.NullOr(Schema.Struct({ projects: Schema.Array(StorageRustProject) })),
   /** Still looking for folders, so the list isn't whole. */
   isSearching: Schema.Boolean,
+  /**
+   * Folders whose removal was cut off, and that have another name since: something else has theirs
+   * by now, or not all could be deleted. Empty for people who may only look.
+   */
+  aside: Schema.Array(
+    Schema.Struct({
+      folder: Schema.String,
+      now: Schema.String,
+      isPartlyDeleted: Schema.Boolean,
+    }),
+  ),
 });
 export type StorageOverview = typeof StorageOverview.Type;
 
