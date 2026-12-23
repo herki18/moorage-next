@@ -3,7 +3,7 @@
 use std::ffi::{OsString, c_int, c_ulong, c_void};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use std::{env, fs, io, ptr, thread};
@@ -18,6 +18,7 @@ const SIGCHLD: c_int = 17;
 const PR_SET_PDEATHSIG: c_int = 1;
 const PR_SET_CHILD_SUBREAPER: c_int = 36;
 const F_SETFD: c_int = 2;
+const WNOHANG: c_int = 1;
 const POLLIN: i16 = 1;
 const SIG_IGN: usize = 1;
 const SA_SIGINFO: c_int = 4;
@@ -156,29 +157,61 @@ pub fn exit_code(status: ExitStatus) -> i32 {
 
 // ---- The guard: stands between `turn` and the command, inside the command's group.
 
+/// Only ever the `cgroup.kill` of the group made for this command. -1 without one.
 static KILL_FILE: AtomicI32 = AtomicI32::new(-1);
 static COMMAND: AtomicI32 = AtomicI32::new(0);
 
-/// `turn` is gone, however that happened: end everything here at once, this program included.
+/// `turn` is gone, however that happened: end everything at once. With a group of its own that
+/// includes this program; without one, the command ends and `end_leftovers` sees to the rest.
 extern "C" fn end_all(_: c_int) {
+    let (file, command) = (KILL_FILE.load(SeqCst), COMMAND.load(SeqCst));
     // SAFETY: write and kill may be called from a signal handler.
     unsafe {
-        write(KILL_FILE.load(SeqCst), c"1".as_ptr().cast(), 1);
-        kill(COMMAND.load(SeqCst), SIGKILL);
+        if file >= 0 {
+            write(file, c"1".as_ptr().cast(), 1);
+        }
+        if command > 0 {
+            kill(command, SIGKILL);
+        }
     }
+}
+
+/// Whether `path` is a group this program makes for one command. Everything that ends a whole group
+/// asks this first: any other group is somebody else's, such as the agent's that called `turn`.
+fn is_own_kind(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or("");
+    let id = name
+        .strip_prefix("turn-")
+        .and_then(|name| name.strip_suffix(".scope"));
+    id.and_then(|id| id.split_once('-'))
+        .is_some_and(|(time, pid)| {
+            let is_number =
+                |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+            time.len() == 20 && is_number(time) && is_number(pid)
+        })
+}
+
+/// `expected`, if this program really runs in it.
+pub fn confirm_group(expected: &str) -> Option<String> {
+    own_group().filter(|own| own == expected && is_own_kind(own))
 }
 
 /// Starts the command in the process group `turn` was in, so that a terminal treats it as usual.
 /// The guard leaves that group: whoever kills the group must not take the guard along.
-pub fn guard(command: &mut Command, fd: RawFd, group: c_int, turn: u32) -> io::Result<Child> {
-    if let Some(file) = own_group().and_then(|path| {
-        fs::OpenOptions::new()
-            .write(true)
-            .open(format!("{CGROUPS}{path}/cgroup.kill"))
-            .ok()
-    }) {
-        KILL_FILE.store(file.as_raw_fd(), SeqCst);
-        std::mem::forget(file);
+/// `own` comes from `confirm_group`.
+pub fn guard(
+    command: &mut Command,
+    fd: RawFd,
+    group: c_int,
+    turn: u32,
+    own: Option<&str>,
+) -> io::Result<Child> {
+    if let Some(path) = own {
+        let file = format!("{CGROUPS}{path}/cgroup.kill");
+        if let Ok(file) = fs::OpenOptions::new().write(true).open(file) {
+            KILL_FILE.store(file.as_raw_fd(), SeqCst);
+            std::mem::forget(file);
+        }
     }
     handle(SIGUSR2, end_all as *const () as usize, 0);
     // SAFETY: these only change this process, and may be called between fork and exec.
@@ -192,7 +225,7 @@ pub fn guard(command: &mut Command, fd: RawFd, group: c_int, turn: u32) -> io::R
             Ok(())
         });
         if getppid() != turn as c_int {
-            end_all(0);
+            return Err(io::Error::other("its `turn` is gone"));
         }
     }
     let child = command.spawn()?;
@@ -217,6 +250,46 @@ pub fn wait(child: &Child) -> ExitStatus {
     }
 }
 
+/// Ends what the command left running. The guard does this itself: `turn` may be killed together
+/// with the command, and then nobody else would. Without a group of its own it only knows what the
+/// command left to it as a parent.
+pub fn end_leftovers(patience: Duration, own: Option<&str>) {
+    let me = std::process::id().to_string();
+    let left = || -> Vec<u32> {
+        let all = match own {
+            Some(path) => read(path, "cgroup.procs"),
+            None => fs::read_to_string(format!("/proc/{me}/task/{me}/children")).ok(),
+        };
+        let all = all.unwrap_or_default();
+        let others = all.split_whitespace().filter(|pid| *pid != me);
+        others.filter_map(|pid| pid.parse().ok()).collect()
+    };
+    let start = Instant::now();
+    let mut asked = Vec::new();
+    loop {
+        // Takes note of the end of those that are this program's children by now.
+        // SAFETY: a null status is allowed.
+        while unsafe { waitpid(-1, ptr::null_mut(), WNOHANG) } > 0 {}
+        let left = left();
+        if left.is_empty() || start.elapsed() > patience + Duration::from_secs(3) {
+            return;
+        }
+        let is_late = start.elapsed() > patience;
+        if is_late {
+            end_all(0);
+        }
+        for pid in left {
+            if is_late {
+                send(pid, SIGKILL);
+            } else if !asked.contains(&pid) {
+                send(pid, SIGTERM);
+                asked.push(pid);
+            }
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 // ---- Groups
 
 fn read(path: &str, file: &str) -> Option<String> {
@@ -230,7 +303,7 @@ fn number(text: &str, name: &str) -> Option<u64> {
     line.trim().parse().ok()
 }
 
-pub fn own_group() -> Option<String> {
+fn own_group() -> Option<String> {
     let mine = fs::read_to_string("/proc/self/cgroup").ok()?;
     Some(mine.trim().strip_prefix("0::")?.to_owned())
 }
@@ -310,6 +383,9 @@ pub fn is_group_empty(path: &str) -> bool {
 }
 
 pub fn signal_group(path: &str, signal: c_int) {
+    if !is_own_kind(path) {
+        return;
+    }
     if signal == SIGKILL {
         let _ = fs::write(format!("{CGROUPS}{path}/cgroup.kill"), "1");
         return;
@@ -322,21 +398,34 @@ pub fn signal_group(path: &str, signal: c_int) {
 }
 
 /// Ends what is left in a group. False when something can't be ended.
-pub fn end_group(path: &str, patience: Duration) -> bool {
-    let start = Instant::now();
-    if !patience.is_zero() && !is_group_empty(path) {
-        signal_group(path, SIGTERM);
+pub fn end_group(path: &str) -> bool {
+    if !is_own_kind(path) {
+        return true;
     }
+    let start = Instant::now();
     while !is_group_empty(path) {
-        if start.elapsed() >= patience {
-            signal_group(path, SIGKILL);
-        }
-        if start.elapsed() >= patience + Duration::from_secs(3) {
+        signal_group(path, SIGKILL);
+        if start.elapsed() >= Duration::from_secs(3) {
             return false;
         }
-        thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(5));
     }
     true
+}
+
+/// systemd can miss that a group is empty again when its programs were killed while it was made. It
+/// may not even have made it yet, so this asks without looking.
+pub fn forget_group(path: &str) {
+    let unit = path.rsplit('/').next().unwrap_or("");
+    if is_own_kind(path) {
+        // Not waited for: others want to look at the line meanwhile.
+        let _ = Command::new("systemctl")
+            .args(["--user", "--no-block", "stop", unit])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
 }
 
 fn state(pid: &str) -> Option<char> {
@@ -358,4 +447,33 @@ pub fn computer_memory(name: &str) -> Option<u64> {
         .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))?;
     let kilobytes: u64 = line.split_whitespace().next()?.parse().ok()?;
     Some(kilobytes << 10)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_group_made_for_one_command_may_be_ended() {
+        let agents = "/user.slice/app.slice/app-t3code-agents.slice";
+        assert!(is_own_kind(&format!(
+            "{agents}/turn-01798038094846113169-1755026.scope"
+        )));
+        for other in [
+            format!("{agents}/t3code-claude-a65dba0b.scope"),
+            format!("{agents}/turn-01798038094846113169-1755026.scope/inner"),
+            format!("{agents}/turn-.scope"),
+            format!("{agents}/turn-bench.scope"),
+            format!("{agents}/app-t3code-turn.slice"),
+            agents.to_owned(),
+            "/".to_owned(),
+            String::new(),
+        ] {
+            assert!(!is_own_kind(&other), "{other}");
+            assert!(confirm_group(&other).is_none());
+        }
+        // This test runs in somebody else's group.
+        let mine = own_group().unwrap_or_default();
+        assert!(confirm_group(&mine).is_none());
+    }
 }

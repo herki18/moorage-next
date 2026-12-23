@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::thread::sleep;
@@ -244,6 +245,59 @@ fn a_project_is_its_main_folder_and_can_have_less() {
     );
     first.wait().unwrap();
     assert_eq!(second.wait().unwrap().code(), Some(5));
+}
+
+/// Without systemd, or when it refuses, a command runs in its caller's group. Ending that group once
+/// ended the agent that had called `turn`. The whole test runs in a group made for it, so that a
+/// relapse can't reach whoever runs the tests.
+#[test]
+fn without_a_group_of_its_own_it_never_touches_the_one_it_runs_in() {
+    let home = Home::new("foreign", r#"{"total":9}"#);
+    let refusing = home.0.join("bin");
+    fs::create_dir(&refusing).unwrap();
+    let fake = refusing.join("systemd-run");
+    fs::write(&fake, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+    // The number tells these from anyone else's.
+    let nap = format!("sleep 48.{}", std::process::id());
+    let script = format!(
+        r#"sleep 47 & bystander=$!
+        for how in none refused; do
+            run() {{
+                if [ $how = none ]; then env -u XDG_RUNTIME_DIR "$@"; else PATH={}:$PATH "$@"; fi
+            }}
+            run {TURN} x -- sh -c '{nap} & exit 3'; echo "$how ended $?"
+            for signal in TERM KILL; do
+                run {TURN} x -- sh -c '{nap} & {nap}' & sleep 0.7
+                kill -$signal $(pgrep -P $! turn || echo $!); wait $!; sleep 1.5
+                echo "$how $signal left $(pgrep -cxf '{nap}')"
+            done
+        done
+        kill -0 $bystander && echo bystander lives; kill $bystander"#,
+        refusing.display()
+    );
+    let unit = format!("--unit=turntest-{}.scope", std::process::id());
+    let caged = [
+        "--user",
+        "--scope",
+        "-q",
+        "--collect",
+        "--slice=turntest.slice",
+        &unit,
+    ];
+    let is_there = Command::new("systemd-run")
+        .args(["--user", "--scope", "-q", "--collect", "true"])
+        .status();
+    if !is_there.is_ok_and(|status| status.success()) {
+        eprintln!("skipped: no systemd to make a safe place for this test");
+        return;
+    }
+    let mut command = home.command("systemd-run", &caged);
+    let output = command.args(["sh", "-c", &script]).output().unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    let expected = ["none", "refused"]
+        .map(|how| format!("{how} ended 3\n{how} TERM left 0\n{how} KILL left 0\n"));
+    assert_eq!(said, expected.concat() + "bystander lives\n", "{output:?}");
 }
 
 #[test]

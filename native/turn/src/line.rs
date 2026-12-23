@@ -455,7 +455,10 @@ impl Line {
             } else if entry.started.is_some() {
                 // Its place is free once nothing of it runs any more.
                 let group = entry.group.as_deref();
-                if group.is_none_or(|group| os::end_group(group, Duration::ZERO)) {
+                if group.is_none_or(os::end_group) {
+                    if let Some(group) = group {
+                        os::forget_group(group);
+                    }
                     self.forget(&entry.id);
                 } else {
                     all.push(entry);

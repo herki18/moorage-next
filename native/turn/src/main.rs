@@ -23,6 +23,8 @@ const POLL: Duration = Duration::from_millis(300);
 const REMIND: Duration = Duration::from_secs(600);
 /// Claude ends everything 0.4 s after it has asked.
 const ASKED_FROM_OUTSIDE: Duration = Duration::from_millis(200);
+/// For what a command leaves running when it ends by itself.
+const LEFTOVERS: Duration = Duration::from_secs(1);
 const ASKED_BY_OWNER: Duration = Duration::from_secs(2);
 
 /// Programs the first three would leave running are shared with other projects. The last one keeps
@@ -202,7 +204,7 @@ enum Report {
     },
 }
 
-/// Runs in the command's own group, around the command.
+/// Runs around the command, in the group made for it if there is one.
 fn guard(args: &[OsString]) -> i32 {
     let number = |at: usize| {
         args.get(at)
@@ -216,10 +218,13 @@ fn guard(args: &[OsString]) -> i32 {
         let text = serde_json::to_string(report).unwrap_or_default();
         let _ = writeln!(pipe, "{text}");
     };
-    let command = &args[3..];
+    let expected = args.get(3).and_then(|arg| arg.to_str()).unwrap_or("");
+    let own = os::confirm_group(expected);
+    let own = own.as_deref();
+    let command = &args[4..];
     let mut process = Command::new(&command[0]);
     process.args(&command[1..]);
-    let child = match os::guard(&mut process, fd, group, turn as u32) {
+    let child = match os::guard(&mut process, fd, group, turn as u32, own) {
         Ok(child) => child,
         Err(error) => {
             let code = cannot_start(command, &error);
@@ -229,15 +234,14 @@ fn guard(args: &[OsString]) -> i32 {
     };
     tell(&Report::Started { pid: child.id() });
     let code = os::exit_code(os::wait(&child));
-    let totals = os::own_group()
-        .filter(|path| path.contains("/turn-"))
-        .and_then(|path| os::group_totals(&path));
+    let totals = own.and_then(os::group_totals);
     tell(&Report::Ended {
         code,
         peak: totals.map(|(peak, ..)| peak),
         processor: totals.map(|(_, processor, _)| processor),
         out_of_memory: totals.is_some_and(|(.., kills)| kills > 0),
     });
+    os::end_leftovers(LEFTOVERS, own);
     code
 }
 
@@ -257,25 +261,23 @@ fn run_in_place(line: &Line, mut ticket: Ticket, command: &[OsString]) -> io::Re
         used: Used::default(),
     };
     let mut outcome = watch.run(front.unwrap_or_default(), command)?;
-    if outcome.is_none() && group.is_some() && watch.how.is_none() {
+    // Only when systemd itself said no. A command that was killed while starting must not run.
+    if matches!(outcome, Outcome::Refused) {
         say(
-            "running without a group of its own, so without a memory limit: systemd can't be reached.",
+            "running without a group of its own, so without a memory limit: systemd can't make one.",
         );
         watch.line.set_group(watch.ticket, None)?;
         outcome = watch.run(Vec::new(), command)?;
     }
     let (how, seen) = (watch.how, watch.used);
     if let Some(group) = &group {
-        // How long what is left gets to end by itself.
-        let patience = if how.is_some() {
-            Duration::ZERO
-        } else {
-            Duration::from_secs(1)
-        };
-        os::end_group(group, patience);
+        os::end_group(group);
+        if matches!(outcome, Outcome::Killed) {
+            os::forget_group(group);
+        }
     }
     let (code, how, used) = match outcome {
-        Some(Report::Ended {
+        Outcome::Reported(Report::Ended {
             code,
             peak,
             processor,
@@ -301,7 +303,7 @@ fn run_in_place(line: &Line, mut ticket: Ticket, command: &[OsString]) -> io::Re
             };
             (code, how.unwrap_or(own), Used { peak, processor })
         }
-        Some(Report::Failed { code }) => (code, "not-started", Used::default()),
+        Outcome::Reported(Report::Failed { code }) => (code, "not-started", Used::default()),
         _ => (
             if how.is_some() { 143 } else { 137 },
             how.unwrap_or("killed"),
@@ -310,6 +312,14 @@ fn run_in_place(line: &Line, mut ticket: Ticket, command: &[OsString]) -> io::Re
     };
     line.finish(ticket, code, how, &used);
     Ok(code)
+}
+
+enum Outcome {
+    Reported(Report),
+    /// Killed together with its guard, or before it could start.
+    Killed,
+    /// systemd made no group, and nothing was started.
+    Refused,
 }
 
 /// Stays with a command from its start to its end.
@@ -327,9 +337,9 @@ struct Watch<'a> {
 }
 
 impl Watch<'_> {
-    /// None when the command never started, or was killed together with its guard.
-    fn run(&mut self, front: Vec<OsString>, command: &[OsString]) -> io::Result<Option<Report>> {
+    fn run(&mut self, front: Vec<OsString>, command: &[OsString]) -> io::Result<Outcome> {
         let (reader, writer) = io::pipe()?;
+        let has_front = !front.is_empty();
         let mut words = front;
         words.push(env::current_exe()?.into());
         words.push(GUARD.into());
@@ -340,6 +350,7 @@ impl Watch<'_> {
         ] {
             words.push(number.to_string().into());
         }
+        words.push(self.ticket.entry.group.clone().unwrap_or_default().into());
         words.extend(command.iter().cloned());
         let mut process = Command::new(&words[0]);
         process.args(&words[1..]).env(HELD, &self.ticket.entry.id);
@@ -349,12 +360,15 @@ impl Watch<'_> {
             }
         }
         os::hand_over(&mut process, writer.as_raw_fd());
-        let Ok(mut child) = process.spawn() else {
-            return Ok(None);
+        let mut child = match process.spawn() {
+            Ok(child) => child,
+            Err(_) if has_front => return Ok(Outcome::Refused),
+            Err(error) => return Err(error),
         };
         drop(writer);
         let mut reader = BufReader::new(reader);
         let mut pid = None;
+        let mut was_started = false;
         let mut outcome = None;
         let mut text = String::new();
         loop {
@@ -366,7 +380,10 @@ impl Watch<'_> {
                 // Two short lines may have come at once.
                 loop {
                     match serde_json::from_str(&text) {
-                        Ok(Report::Started { pid: own }) => pid = Some(own),
+                        Ok(Report::Started { pid: own }) => {
+                            pid = Some(own);
+                            was_started = true;
+                        }
                         Ok(end) => {
                             outcome = Some(end);
                             pid = None;
@@ -382,8 +399,16 @@ impl Watch<'_> {
             }
             self.look(pid);
         }
-        let _ = child.wait();
-        Ok(outcome)
+        let status = child.wait()?;
+        // What arrived in the last moment counts too. The command is gone, and its number with it.
+        self.look(None);
+        Ok(match outcome {
+            Some(report) => Outcome::Reported(report),
+            None if has_front && !was_started && self.how.is_none() && status.code().is_some() => {
+                Outcome::Refused
+            }
+            None => Outcome::Killed,
+        })
     }
 
     fn look(&mut self, pid: Option<u32>) {
