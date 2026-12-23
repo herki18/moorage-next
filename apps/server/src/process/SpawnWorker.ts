@@ -11,6 +11,7 @@ import { supportsEnvChdir } from "@t3tools/shared/envTrampoline";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { rawAsset } from "../rawAsset.ts";
+import { takeWindowsLaunch, type WindowsLaunch } from "./windowsLaunches.ts";
 
 // Windows runs CreateProcess synchronously on the calling thread, and antivirus or a busy disk can
 // hold it for seconds; Linux's spawn waits for chdir and the PATH search, which a hung mount
@@ -25,6 +26,8 @@ type ToWorker =
       readonly command: string;
       readonly args: ReadonlyArray<string>;
       readonly options: NodeChildProcess.SpawnOptions;
+      /** Handles of the Windows jobs it joins before it can start anything itself. */
+      readonly jobs?: ReadonlyArray<bigint>;
     }
   | { readonly type: "write"; readonly id: number; readonly fd: number; readonly data: Uint8Array }
   | { readonly type: "end"; readonly id: number; readonly fd: number }
@@ -91,6 +94,7 @@ class WorkerChild
   spawned = false;
   exited = false;
   killsTree = false;
+  launch: WindowsLaunch | undefined;
   readonly #writes = new Map<number, Array<(error?: Error | null) => void>>();
   readonly #finals = new Map<number, (error?: Error | null) => void>();
   readonly #paused = new Set<number>();
@@ -228,7 +232,10 @@ class SpawnWorker {
     this.pool = pool;
     this.worker = new NodeWorkerThreads.Worker(workerSource, {
       eval: true,
-      workerData: { lock: pool.platform === "win32" ? windowsSpawnLock : undefined },
+      workerData: {
+        lock: pool.platform === "win32" ? windowsSpawnLock : undefined,
+        requireFrom: import.meta.url,
+      },
     });
     this.threadId = this.worker.threadId;
     this.worker.on("message", (message: FromWorker) => this.onMessage(message));
@@ -261,6 +268,11 @@ class SpawnWorker {
         child.once("exit", () => signal.removeEventListener("abort", abort));
       }
     }
+    if (this.pool.platform === "win32") {
+      // oxlint-disable-next-line effecttsgo/global-date -- Node calls this outside any Effect.
+      child.launch = takeWindowsLaunch(command, args, Date.now());
+    }
+    const jobs = child.launch?.jobs() ?? [];
     this.children.set(id, child);
     this.launching++;
     this.syncRef();
@@ -271,6 +283,7 @@ class SpawnWorker {
       args: [...args],
       // A worker's process.env is a copy from when it started; children get the server's current one.
       options: { ...rest, stdio, env: rest.env ?? { ...process.env } },
+      ...(jobs.length === 0 ? {} : { jobs }),
     });
     return child;
   }
@@ -297,6 +310,7 @@ class SpawnWorker {
         if (!child.spawned) {
           this.launching--;
           child.exited = true;
+          child.launch?.failed();
           this.release(child);
         }
         child.emit("error", toError(message.error));
@@ -342,6 +356,7 @@ class SpawnWorker {
       }
       if (!child.spawned) {
         child.exited = true;
+        child.launch?.failed();
         child.emit("error", error);
         continue;
       }

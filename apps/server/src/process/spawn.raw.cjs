@@ -1,6 +1,35 @@
 const { parentPort, threadId, workerData } = require("node:worker_threads");
 const { spawn } = require("node:child_process");
-const { lock } = workerData;
+const { createRequire } = require("node:module");
+const { lock, requireFrom } = workerData;
+const KERNEL32 = "t3-spawn-kernel32";
+const PROCESS_TERMINATE_AND_SET_QUOTA = 0x0101;
+let ffi;
+const loadFfi = () => {
+  if (ffi !== undefined) return ffi;
+  try {
+    ffi = createRequire(requireFrom)("ffi-rs");
+    ffi.open({ library: KERNEL32, path: "kernel32.dll" });
+  } catch {
+    // The server still puts the process in its jobs once it hears of it.
+    ffi = null;
+  }
+  return ffi;
+};
+const joinJobs = (pid, jobs) => {
+  if (!ffi || pid === undefined) return;
+  const { DataType, load } = ffi;
+  const call = (funcName, retType, paramsType, paramsValue) =>
+    load({ library: KERNEL32, funcName, retType, paramsType, paramsValue });
+  const { BigInt: Handle, I32, U32 } = DataType;
+  try {
+    const rights = PROCESS_TERMINATE_AND_SET_QUOTA;
+    const target = call("OpenProcess", Handle, [U32, I32, U32], [rights, 0, pid]);
+    if (target === 0n) return;
+    for (const job of jobs) call("AssignProcessToJobObject", I32, [Handle, Handle], [job, target]);
+    call("CloseHandle", I32, [Handle], [target]);
+  } catch {}
+};
 const locked = (launch) => {
   if (lock === undefined) return launch();
   // Wait on the owner compareExchange saw: an unlock after it changes the value, so no wakeup is lost.
@@ -26,12 +55,14 @@ parentPort.on("message", (request) => {
   const { id } = request;
   if (request.type === "spawn") {
     let child;
+    if (request.jobs) loadFfi();
     try {
       child = locked(() => spawn(request.command, request.args, request.options));
     } catch (error) {
       post({ type: "error", id, error: serialize(error) });
       return;
     }
+    if (request.jobs) joinJobs(child.pid, request.jobs);
     children.set(id, child);
     child.on("spawn", () => post({ type: "spawn", id, pid: child.pid }));
     child.on("error", (error) => post({ type: "error", id, error: serialize(error) }));
