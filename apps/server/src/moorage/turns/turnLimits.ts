@@ -1,17 +1,17 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a synchronous digest of a small file.
 import * as NodeCrypto from "node:crypto";
 
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
-  isManagedSettingPath,
-  type ProjectId,
   type ProjectTurnLimits,
-  repositoryGroupingKeyOf,
-  type ServerSettings as ServerSettingsData,
   type TurnLimits,
   type TurnsPage,
   type TurnsSetLimitInput,
   TurnsControlError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageTurns";
+import type { ServerSettings as ServerSettingsData } from "@t3tools/contracts/settings";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";

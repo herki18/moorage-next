@@ -1,8 +1,5 @@
-import type {
-  MoorageWorkThreadHow,
-  MoorageWorkThreadTie,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { MoorageWorkThreadHow, MoorageWorkThreadTie } from "@t3tools/contracts/moorageWork";
 import { useNavigate } from "@tanstack/react-router";
 
 export const HOW_LABEL: Record<MoorageWorkThreadHow, string> = {

@@ -1,4 +1,4 @@
-import { MOORAGE_ARTIFACT_MAX_UPLOAD_BYTES } from "@t3tools/contracts";
+import { MOORAGE_ARTIFACT_MAX_UPLOAD_BYTES } from "@t3tools/contracts/moorageArtifacts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

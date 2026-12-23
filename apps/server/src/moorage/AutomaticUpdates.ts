@@ -6,9 +6,9 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
-import { ServerSelfUpdateError } from "@t3tools/contracts";
+import { ServerSelfUpdateError } from "@t3tools/contracts/server";
 import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 
 import packageJson from "../../package.json" with { type: "json" };

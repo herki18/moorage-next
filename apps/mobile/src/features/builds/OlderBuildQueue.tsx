@@ -17,14 +17,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  ThreadId,
-  type BuildItem,
-  type BuildQueueMode,
-  type BuildsMemoryInfo,
-  type BuildsPageSnapshot,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  BuildItem,
+  BuildQueueMode,
+  BuildsMemoryInfo,
+  BuildsPageSnapshot,
+} from "@t3tools/contracts/builds";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, Var, msg, part, plural, useGT, useMessages, type Msg } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";

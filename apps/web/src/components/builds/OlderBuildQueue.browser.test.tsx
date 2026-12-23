@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
-import { EnvironmentId, type BuildsPageSnapshot } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BuildsPageSnapshot } from "@t3tools/contracts/builds";
 import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";

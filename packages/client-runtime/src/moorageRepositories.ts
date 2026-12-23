@@ -1,4 +1,5 @@
-import type { RepositoryIdentity, SourceControlProviderKind } from "@t3tools/contracts";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
+import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { parseGitRemoteRepository } from "@t3tools/shared/git";
 
 import { sourceControlClients } from "./sourceControlClients.ts";

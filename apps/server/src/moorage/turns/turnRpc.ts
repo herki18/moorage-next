@@ -1,11 +1,10 @@
-import {
-  type AuthEnvironmentScope,
-  AuthSettingsWriteScope,
-  type TurnsSetLimitInput,
-  type TurnsSetOffInput,
-  type TurnsStopInput,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { type AuthEnvironmentScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type {
+  TurnsSetLimitInput,
+  TurnsSetOffInput,
+  TurnsStopInput,
+} from "@t3tools/contracts/moorageTurns";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 
 import * as Turns from "./Turns.ts";

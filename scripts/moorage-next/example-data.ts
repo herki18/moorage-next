@@ -12,17 +12,16 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";
 
 import {
-  type ChatAttachment,
-  ChatAttachmentId,
   CommandId,
   EnvironmentId,
   MessageId,
-  type MoorageNoteNode,
-  ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
-  ProviderInstanceId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { type ChatAttachment, ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import type { MoorageNoteNode } from "@t3tools/contracts/moorageArtifacts";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 
 import type { MOORAGE_CONVERSATIONS } from "../../apps/server/scripts/dev-replay/moorageConversations.ts";

@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { HTML_RENDER_FULLSCREEN_PARAM } from "@t3tools/shared/htmlRender";
 import { Code2Icon, DownloadIcon, ExternalLinkIcon, EyeIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";

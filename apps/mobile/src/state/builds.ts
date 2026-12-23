@@ -4,7 +4,8 @@ import {
   createBuildsSummariesAtom,
 } from "@t3tools/client-runtime/state/builds";
 import { createTurnsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-turns";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { mobilePreferencesAtom } from "./preferences";

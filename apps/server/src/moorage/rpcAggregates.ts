@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 
 /** The label Moorage Next's own calls have in traces and metrics. */
 export const MOORAGE_RPC_AGGREGATES = {

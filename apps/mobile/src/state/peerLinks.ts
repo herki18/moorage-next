@@ -7,9 +7,11 @@ import {
 } from "@t3tools/client-runtime/link-request";
 import { linkedEnvironmentsToOffer } from "@t3tools/client-runtime/linked-thread";
 import { createPeerLinkEnvironmentAtoms } from "@t3tools/client-runtime/state/peerLinks";
-import { AuthAccessReadScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthAccessReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { AppState } from "react-native";
 import { useContext, useEffect, useEffectEvent, useMemo } from "react";
 

@@ -6,14 +6,10 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  AuthOrchestrationReadScope,
-  AuthSettingsWriteScope,
-  ProjectId,
-  type TurnsPage,
-  type TurnsPageUpdate,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { TurnsPage, TurnsPageUpdate } from "@t3tools/contracts/moorageTurns";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { AgentScope, type AgentMemoryKill } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";

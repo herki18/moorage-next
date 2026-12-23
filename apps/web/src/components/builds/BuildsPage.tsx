@@ -28,14 +28,8 @@ import {
 } from "@t3tools/client-runtime/state/moorage-turns";
 import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  TurnCommand,
-  TurnProject,
-  TurnsPage,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TurnCommand, TurnProject, TurnsPage } from "@t3tools/contracts/moorageTurns";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { Link } from "@tanstack/react-router";
 import { T, Var, useGT, useMessages } from "gt-react";

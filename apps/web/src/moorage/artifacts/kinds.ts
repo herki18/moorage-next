@@ -1,11 +1,11 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   MoorageArtifactKind,
   MoorageArtifactSummary,
   MoorageNoteNode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageArtifacts";
 import {
   AppWindowIcon,
   CameraIcon,

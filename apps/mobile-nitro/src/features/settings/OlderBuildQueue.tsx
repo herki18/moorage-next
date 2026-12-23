@@ -15,14 +15,9 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  ThreadId,
-  type BuildItem,
-  type BuildQueueMode,
-  type BuildsMemoryInfo,
-  type EnvironmentId,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BuildItem, BuildQueueMode, BuildsMemoryInfo } from "@t3tools/contracts/builds";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, part, plural, type Msg } from "gt-i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { List, ListDataSource, type ListRenderers, Text, View } from "nitro-ui-renderer";
