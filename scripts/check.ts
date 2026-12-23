@@ -1,24 +1,19 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Standalone launcher that is replaced by, or waits for, one process.
-// `vp run check [paths]`: format, lint, type errors and the Effect rules. Takes its turn in the
-// build queue where one is installed.
+// `vp run check [paths]`: format, lint, type errors and the Effect rules. Waits for
+// its turn where `turn` is installed.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
 
-import { queuedTypeCheck } from "./check-changed-command.ts";
+import { typeCheckInTurn } from "./check-changed-command.ts";
 
-const args = ["vp", "check", ...process.argv.slice(2)];
-const hasPaths = args.slice(2).some((arg) => !arg.startsWith("-"));
-const direct = [
-  process.execPath,
-  [
-    NodeURL.fileURLToPath(
-      new URL("dist/effect-tsgo.cjs", import.meta.resolve("@effect/tsgo/package.json")),
-    ),
-    ...args,
-  ],
-] as const;
-const [command, commandArgs] =
-  queuedTypeCheck(["effect-tsgo", args], hasPaths ? "some files" : "everything")?.command ?? direct;
+const effectTsgo = NodeURL.fileURLToPath(
+  new URL("dist/effect-tsgo.cjs", import.meta.resolve("@effect/tsgo/package.json")),
+);
+const args = process.argv.slice(2);
+const [command, commandArgs] = typeCheckInTurn(
+  [process.execPath, [effectTsgo, "vp", "check", ...args]],
+  args.some((arg) => !arg.startsWith("-")) ? "some files" : "everything",
+).command;
 
 const child = NodeChildProcess.spawn(command, commandArgs, { stdio: "inherit" });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {

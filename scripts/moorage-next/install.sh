@@ -475,6 +475,9 @@ install_builds() {
   fi
   install_file_if_changed "$runtime/t3" "$builds_runtime/t3" 0755 "$builds_staging" || true
   install_file_if_changed "$source_shim" "$builds_runtime/t3-build-shim" 0755 "$builds_staging" || true
+  if [[ -f "$runtime/turn" ]]; then
+    install_file_if_changed "$runtime/turn" "$builds_bin/turn" 0755 "$builds_staging" || true
+  fi
   printf '%s\n' "$version" | write_file_if_changed "$builds_runtime/.install-complete" 0644 || true
 
   # Always rewrite shims and owner CLI so re-running repairs broken or missing entries.
