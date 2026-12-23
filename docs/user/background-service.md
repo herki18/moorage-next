@@ -89,6 +89,18 @@ stay. A machine running an older T3
 Code can't tell when a problem clears, so there only the timed choices are
 offered and a swipe hides the pill for an hour.
 
+## Keep tests from using the whole processor
+
+Test and build programs usually start one worker for every processor thread, so a few agents testing at once can overload the computer. Moorage Next has the .NET builds and tests and the Rust tests of agents use a quarter of the threads. Change the number for a computer, or switch the limit off, under **Settings > Maintenance > Workers for agents' tests and builds**. It applies to agents started after the change; for Cursor and OpenCode, which run one program for all their threads, when that program next starts. Terminals you open are not limited.
+
+A command that asks for its own number gets it. The one exception is a `RUST_TEST_THREADS` entry in a project's Cargo configuration: put `force = true` on it if its tests must run one by one.
+
+Other test programs have no setting that leaves a project's own choice alone. Let the project follow the number instead, for example in a Vitest configuration:
+
+```ts
+maxWorkers: Number(process.env.MOORAGE_AGENT_WORKERS) || undefined,
+```
+
 ## Troubleshooting
 
 Run `t3 service status` on the host to see the log path and health checks:

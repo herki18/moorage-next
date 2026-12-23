@@ -1095,6 +1095,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("caffeinate sleep prevent stay awake power laptop lid inhibit")],
   },
   {
+    id: "agent-workers",
+    title: msg("Workers for agents' tests and builds"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+    searchTerms: [msg("cpu processor load threads parallel vitest dotnet cargo limit slow")],
+  },
+  {
     id: "background-activity",
     title: msg("Background activity"),
     to: "/settings/maintenance",
