@@ -182,8 +182,11 @@ fork's file.
   handles. An agent must join the shared job before it starts anything: Node then puts itself in a
   job of its own and can't join any more, or, as the first one, would take every other agent into a
   job that ends with it. So the thread that starts it does that (`windowsLaunches.ts`,
-  `spawn.raw.cjs`), and `hold`, which can come late on a busy server, only confirms it. If a merge
-  drops that, every agent keeps its own limit and `windowsJob.test.ts` fails, but only on Windows.
+  `spawn.raw.cjs`), and `hold`, which can come late on a busy server, only confirms it. `wrap`
+  returns a variable that names the agent's unit, and each provider adds it to the environment of
+  that one start (`launchEnvironment`), never to one that others share: the wrong job would end the
+  wrong agent. If a merge drops it for a provider, its agents can miss the shared limit, and the
+  server logs that they joined their jobs only after their start.
   Windows reports a refusal once in a process's life, so each refused process is remembered until it
   exits.
 - Artifacts, the server's side. Ours alone: `apps/server/src/moorage/`,

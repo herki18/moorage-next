@@ -32,8 +32,12 @@ import * as WindowsMemoryKills from "../moorage/agentMemory/windowsMemoryKills.t
 import { currentAgentWorkers, withCurrentAgentWorkers } from "../moorage/agentWorkers.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { openWindowsJobs, type WindowsJobs } from "./windowsJob.ts";
-import { expectWindowsLaunch, type WindowsLaunch } from "./windowsLaunches.ts";
+import { openWindowsJobs, openWindowsProgram, type WindowsJobs } from "./windowsJob.ts";
+import {
+  offerWindowsLaunch,
+  windowsLaunchEnvironment,
+  withdrawWindowsLaunch,
+} from "./windowsLaunches.ts";
 
 // Owns every agent slice and competes with the server's unit or scope under app.slice.
 const AGENTS_PARENT_SLICE = "app-t3code.slice";
@@ -175,7 +179,10 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
   });
   yield* Effect.addFinalizer(() => Effect.sync(() => opened?.jobs?.close()));
 
-  const memoryKills = yield* WindowsMemoryKills.make(() => opened?.jobs?.events() ?? []);
+  const memoryKills = yield* WindowsMemoryKills.make({
+    events: () => opened?.jobs?.events() ?? [],
+    open: openWindowsProgram,
+  });
   /** Agents by unit, from their launch until they stop. */
   const launched = new Map<
     string,
@@ -201,22 +208,15 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
       }
       const owner = threadId === undefined || shared === true ? undefined : threadId;
       launched.set(unit, { agent: name, threadId: owner });
-      const launch: WindowsLaunch = {
-        command,
-        args,
-        jobs: () => {
-          const jobs = opened?.jobs?.prepare(unit) ?? [];
-          if (jobs.length > 0) memoryKills.started(unit, name, owner);
-          return jobs;
-        },
-        failed: () => {
-          opened?.jobs?.stop(unit);
-          memoryKills.forget(unit);
-        },
-      };
-      yield* openJobs;
-      expectWindowsLaunch(launch, yield* Clock.currentTimeMillis);
-      return { command, args, unit };
+      const jobs = yield* openJobs;
+      if (jobs === undefined) return { command, args, unit };
+      // Also for what else the server starts for this agent, until it stops.
+      offerWindowsLaunch(unit, () => {
+        const launch = jobs.prepare(unit);
+        if (launch !== undefined) memoryKills.started(unit, name, owner);
+        return launch ?? { jobs: [], settled: () => {} };
+      });
+      return { command, args, unit, env: windowsLaunchEnvironment(unit) };
     }),
     hold: Effect.fn("agentScope.hold")(function* (unit, pid) {
       const jobs = yield* openJobs;
@@ -224,13 +224,20 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
       if (jobs === undefined || agent === undefined) return;
       // Before the job reports anything about it.
       memoryKills.started(unit, agent.agent, agent.threadId);
-      if (jobs.hold(unit, pid, yield* Clock.currentTimeMillis)) return;
-      yield* Effect.logWarning("Could not put an agent's process in all its jobs", { unit, pid });
+      memoryKills.held(unit, pid);
+      const held = jobs.hold(unit, pid, yield* Clock.currentTimeMillis);
+      if (held === "not-in-all") {
+        yield* Effect.logWarning("Could not put an agent's process in all its jobs", { unit, pid });
+      } else if (held === "late") {
+        // Its provider doesn't pass on what the launch adds to the environment.
+        yield* Effect.logInfo("An agent's process joined its jobs only after its start", { unit });
+      }
     }),
     windowsJobPids: (unit) => opened?.jobs?.pids(unit) ?? [],
     stop: Effect.fn("AgentScope.stop")(function* (unit, options) {
       // Before any stopDelay: a program the agent does not outlive for long took it along.
       yield* memoryKills.ended(unit);
+      withdrawWindowsLaunch(unit);
       if (options?.stopDelay !== undefined) yield* Effect.sleep(options.stopDelay);
       launched.delete(unit);
       opened?.jobs?.stop(unit);
@@ -238,7 +245,6 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
     oomKilled: memoryKills.agentEnded,
     clear: (threadId) => Effect.sync(() => memoryKills.forgetThread(threadId)),
     memoryKills: memoryKills.kills,
-    memoryRefusals: memoryKills.refusals,
     memory: {
       applyLimits: (next) =>
         Effect.sync(() => {

@@ -33,15 +33,6 @@ export interface AgentMemoryKill {
   readonly agentExited?: boolean | undefined;
 }
 
-/**
- * A program that was refused more memory and carries on, as Windows does it: nothing was ended, but
- * what it was doing may have failed. Once for each program.
- */
-export type AgentMemoryRefusal = Pick<
-  AgentMemoryKill,
-  "unit" | "agent" | "threadId" | "program" | "reached" | "limitBytes"
-> & { readonly pid: number };
-
 export interface AgentMemoryFigures {
   /** Memory that can't be dropped: without the file cache, where the system tells them apart. */
   readonly usedBytes: number;
@@ -98,8 +89,6 @@ export interface AgentScopeShape {
   /** Whether the thread's own agent was killed for memory; a command it outlived does not count. */
   readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
   readonly memoryKills?: Stream.Stream<AgentMemoryKill>;
-  /** Windows only. */
-  readonly memoryRefusals?: Stream.Stream<AgentMemoryRefusal>;
   readonly memory?: AgentMemoryControl;
   /**
    * Reaps processes left after the owning agent exits, including setsid
@@ -213,6 +202,29 @@ export interface AgentScopeCommand {
   readonly unit?: string | undefined;
   /** The POSIX shell that runs the launch script; hosts without /bin/sh resolve another. */
   readonly shell?: string | undefined;
+  /**
+   * Windows only: what this one start needs beside its environment, to join its job at once. Every
+   * start takes it from its own launch, never from an environment that others use too.
+   */
+  readonly env?: Readonly<Record<string, string>> | undefined;
+}
+
+/** The environment options of a start, with what its launch needs. */
+export function launchEnvironment(
+  launch: Pick<AgentScopeCommand, "env">,
+  options: {
+    readonly env?: NodeJS.ProcessEnv | undefined;
+    readonly extendEnv?: boolean | undefined;
+  },
+) {
+  const { env, extendEnv } = options;
+  if (launch.env === undefined) {
+    return {
+      ...(env === undefined ? {} : { env }),
+      ...(extendEnv === undefined ? {} : { extendEnv }),
+    };
+  }
+  return { env: { ...env, ...launch.env }, extendEnv: extendEnv ?? env === undefined };
 }
 
 export const AgentScope = Context.Reference<AgentScopeShape>("@t3tools/shared/AgentScope", {

@@ -1,9 +1,10 @@
 import * as NodeModule from "node:module";
 
+import { KERNEL32, type WindowsLaunch } from "./windowsLaunches.ts";
+
 // A single-executable server resolves packages on disk only through `require`.
 const requireForFfi = NodeModule.createRequire(import.meta.url);
 
-const KERNEL32 = "t3-kernel32";
 const NTDLL = "t3-ntdll";
 // AssignProcessToJobObject needs the first two rights; reading times, name and exit code the third.
 const PROCESS_TERMINATE = 0x0001;
@@ -110,7 +111,7 @@ const programName = (process: bigint) => {
   return path.slice(path.lastIndexOf("\\") + 1).replace(/\.exe$/i, "") || undefined;
 };
 
-/** A program that was refused memory, open so that its exit code can be read once it is gone. */
+/** Kept open, so that its exit code can be read once it is gone and Windows can't reuse its pid. */
 export interface WindowsProgram {
   readonly name: string | undefined;
   /** Undefined while it runs. */
@@ -118,7 +119,7 @@ export interface WindowsProgram {
   readonly close: () => void;
 }
 
-const openProgram = (pid: number): WindowsProgram | undefined => {
+export const openWindowsProgram = (pid: number): WindowsProgram | undefined => {
   const process = openProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION);
   if (process === undefined) return undefined;
   return {
@@ -317,13 +318,13 @@ export type WindowsJobEvent =
  * and no child inherits them: however it ends, Windows closes them and ends everything in the jobs.
  */
 export interface WindowsJobs {
-  /** The jobs for a process that is about to start, outermost first; `hold` confirms it. */
-  readonly prepare: (unit: string) => ReadonlyArray<bigint>;
+  /** The jobs for a process that is about to start; `hold` confirms it. */
+  readonly prepare: (unit: string) => WindowsLaunch | undefined;
   /**
-   * Puts a running process and what it has started so far in the unit's job. False when it is not
-   * in all its jobs.
+   * Puts a running process and what it has started so far in the unit's job, and says whether it was
+   * there from its start.
    */
-  readonly hold: (unit: string, pid: number, now: number) => boolean;
+  readonly hold: (unit: string, pid: number, now: number) => "early" | "late" | "not-in-all";
   readonly stop: (unit: string) => void;
   readonly pids: (unit: string) => ReadonlyArray<number>;
   /** Counts at once for running agents too. False when Windows refused some of it. */
@@ -337,10 +338,19 @@ export interface WindowsJobs {
   readonly close: () => void;
 }
 
+interface Unit {
+  readonly job: bigint;
+  readonly key: number;
+  isHeld: boolean;
+  /** Starts that may still join. Windows could give a closed job's handle to the next one. */
+  launching: number;
+  isStopped: boolean;
+}
+
 /** Undefined where this computer has no such jobs. */
 export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | undefined {
   let limits = initial;
-  const units = new Map<string, { readonly job: bigint; readonly key: number; isHeld: boolean }>();
+  const units = new Map<string, Unit>();
   const unitByKey = new Map<number, string>();
   /** A refusal by the limit for all agents names only the process. */
   const unitByPid = new Map<number, string>();
@@ -378,13 +388,22 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     return undefined;
   }
 
-  const forget = (unit: string) => {
-    const held = units.get(unit);
-    if (held === undefined) return undefined;
+  /** Ends what is in it, and with the last handle also what joined since. */
+  const end = (opened: Unit) => {
+    opened.isStopped = true;
+    call("TerminateJobObject", [opened.job, 1]);
+    if (opened.launching === 0) close(opened.job);
+  };
+
+  const stop = (unit: string) => {
+    const opened = units.get(unit);
+    if (opened === undefined) return;
     units.delete(unit);
-    unitByKey.delete(held.key);
+    unitByKey.delete(opened.key);
     for (const [pid, owner] of unitByPid) if (owner === unit) unitByPid.delete(pid);
-    return held.job;
+    try {
+      end(opened);
+    } catch {}
   };
 
   const openUnit = (unit: string) => {
@@ -393,7 +412,7 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     const key = ++lastKey;
     const job = createJob(limits.one, port, key);
     if (job === undefined) return undefined;
-    const opened = { job, key, isHeld: false };
+    const opened: Unit = { job, key, isHeld: false, launching: 0, isStopped: false };
     units.set(unit, opened);
     unitByKey.set(key, unit);
     return opened;
@@ -423,42 +442,49 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     prepare: (unit) => {
       try {
         const opened = isClosed ? undefined : openUnit(unit);
-        return opened === undefined ? [] : [all, opened.job];
+        if (opened === undefined) return undefined;
+        opened.launching += 1;
+        return {
+          jobs: [all, opened.job],
+          settled: (isStarted) => {
+            opened.launching -= 1;
+            if (opened.launching > 0) return;
+            if (opened.isStopped) close(opened.job);
+            else if (!isStarted && !opened.isHeld) stop(unit);
+          },
+        };
       } catch {
-        return [];
+        return undefined;
       }
     },
     hold: (unit, pid, now) => {
-      if (isClosed) return false;
+      if (isClosed) return "not-in-all";
       try {
         const target = openProcess(pid, JOIN_RIGHTS);
-        if (target === undefined) return false;
+        if (target === undefined) return "not-in-all";
         try {
           const opened = openUnit(unit);
           const created = creationTime(target);
-          if (opened === undefined || created === undefined) return false;
-          // `all` first: that is what makes the agent's job a part of it.
-          const isShared =
-            isInJob(target, all) ||
-            (now - unixMillis(created) < STARTED_NOTHING_MS && join(all, target));
-          if (!join(opened.job, target)) return false;
+          if (opened === undefined || created === undefined) return "not-in-all";
+          // It joined as it started, so what it started since did too.
+          const isThere = isInJob(target, opened.job);
+          if (!isThere) {
+            // `all` first: that is what makes the agent's job a part of it.
+            if (now - unixMillis(created) < STARTED_NOTHING_MS) join(all, target);
+            if (!join(opened.job, target)) return "not-in-all";
+          }
           opened.isHeld = true;
-          return joinDescendants(opened.job, pid, created) && isShared;
+          const isComplete = isThere || joinDescendants(opened.job, pid, created);
+          if (!isComplete || !isInJob(target, all)) return "not-in-all";
+          return isThere ? "early" : "late";
         } finally {
           close(target);
         }
       } catch {
-        return false;
+        return "not-in-all";
       }
     },
-    stop: (unit) => {
-      const job = forget(unit);
-      if (job === undefined) return;
-      try {
-        call("TerminateJobObject", [job, 1]);
-        close(job);
-      } catch {}
-    },
+    stop,
     pids: (unit) => {
       const held = units.get(unit);
       return held === undefined ? [] : jobPids(held.job);
@@ -503,7 +529,7 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
                   pid,
                   reached: unit === undefined ? "all-agents" : "agent",
                   limitBytes: readMemory(job).limitBytes,
-                  program: openProgram(pid),
+                  program: openWindowsProgram(pid),
                 },
               ];
             }
@@ -515,8 +541,7 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     close: () => {
       if (isClosed) return;
       isClosed = true;
-      for (const { job } of units.values()) close(job);
-      units.clear();
+      for (const unit of units.keys()) stop(unit);
       close(all);
       close(port);
     },
