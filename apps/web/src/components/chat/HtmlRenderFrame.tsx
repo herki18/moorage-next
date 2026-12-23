@@ -26,14 +26,14 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const MIN_URL_LIFE_MS = 5 * 60_000;
 
-function fullscreenSrc(url: string) {
+export function fullscreenSrc(url: string) {
   const src = new URL(url, window.location.href);
   src.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
   return src.href;
 }
 
-/** The full-screen page. One that a dropped connection left unfinished loads again afterwards. */
-function ExpandedHtmlRender(
+/** The page opened large. One that a dropped connection left unfinished loads again afterwards. */
+export function ExpandedHtmlRender(
   props: Omit<ComponentProps<typeof HtmlRenderDialog>, "onComplete"> & {
     readonly environmentId: EnvironmentId;
     readonly resource: AssetResource;
@@ -125,7 +125,7 @@ export function HtmlRenderFrame(props: {
             <SharedTooltipTrigger
               render={
                 <Button
-                  aria-label={gt`Open full screen`}
+                  aria-label={gt`Expand page`}
                   size="icon-xs"
                   variant="glass"
                   onClick={async () => {
@@ -144,11 +144,7 @@ export function HtmlRenderFrame(props: {
                   }}
                 />
               }
-              label={
-                <>
-                  <T>Open full screen</T>
-                </>
-              }
+              label={gt`Expand page`}
               side="left"
             >
               <Maximize2Icon className="size-3.5" />
