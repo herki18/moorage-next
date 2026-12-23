@@ -75,6 +75,7 @@ export * from "./homeWidget.ts";
 export * from "./milestones.ts";
 export * from "./moorageArtifacts.ts";
 export * from "./moorageProducts.ts";
+export * from "./moorageMemory.ts";
 export * from "./moorageTurns.ts";
 export * from "./moorageWork.ts";
 export * from "./workflow.ts";

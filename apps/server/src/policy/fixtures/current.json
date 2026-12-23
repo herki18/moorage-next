@@ -5,6 +5,10 @@
   "settings": {
     "addProjectBaseDirectory": { "value": "", "locked": true },
     "agentFeedback": { "value": { "mode": "off" }, "locked": true },
+    "agentMemory": {
+      "value": { "oneAgentBytes": 8589934592, "allAgentsBytes": null },
+      "locked": true
+    },
     "agentWorkers": { "value": 4, "locked": true },
     "autoResumeLimitedThreads": { "value": false, "locked": true },
     "autoUpdateProviders": { "value": false, "locked": true },

@@ -37,6 +37,7 @@ import {
   ThreadEnvMode,
   WorktreeSubmodules,
 } from "./environment.ts";
+import { AgentMemorySetting, AgentMemorySettingPatch } from "./moorageMemory.ts";
 import { ProjectTurnLimits, TurnLimits } from "./moorageTurns.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
@@ -1582,6 +1583,8 @@ export const ServerSettings = Schema.Struct({
    * doesn't know them, dropped them: only then is the file of `turn` taken over whole.
    */
   turnLimits: Schema.NullOr(TurnLimits).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  /** Moorage Next: apps/server/src/moorage/agentMemory. */
+  agentMemory: AgentMemorySetting.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** New T3 Connect device keys wait for approval from someone already trusted here. */
   requireConnectDeviceApproval: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -2405,6 +2408,7 @@ export const ServerSettingsPatch = Schema.Struct({
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   agentWorkers: Schema.optionalKey(Schema.NullOr(AgentWorkers)),
   turnLimits: Schema.optionalKey(Schema.NullOr(TurnLimits)),
+  agentMemory: Schema.optionalKey(AgentMemorySettingPatch),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
