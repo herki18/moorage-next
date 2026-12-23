@@ -2,6 +2,8 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import { buildServiceBinDir } from "./buildServiceRuntime.ts";
+
 /** Its own folder: the older build queue's goes away with that queue. */
 export const turnBinDir = (baseDir: string): string =>
   NodePath.join(baseDir, "runtime", "turn", "bin");
@@ -32,6 +34,15 @@ export async function placeTurn(
     await NodeFSP.rename(staged, target);
   } else if (placed === undefined) {
     return false;
+  }
+  // Login shells, which Codex uses, build their PATH anew from the shell files. Those name the
+  // folder of the older build queue.
+  const link = NodePath.join(buildServiceBinDir(baseDir), "turn");
+  if ((await NodeFSP.readlink(link).catch(() => undefined)) !== target) {
+    const staged = `${link}.${process.pid}`;
+    await NodeFSP.symlink(target, staged)
+      .then(() => NodeFSP.rename(staged, link))
+      .catch(() => undefined);
   }
   const others = (env.PATH ?? "").split(NodePath.delimiter).filter((dir) => dir !== binDir);
   env.PATH = [binDir, ...others].join(NodePath.delimiter);
