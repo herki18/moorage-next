@@ -61,6 +61,8 @@ pub struct Entry {
     lock: u64,
     /// When its caller was found gone while it waited.
     cut_off: Option<u64>,
+    /// A `Reason`, for others to show. Kept as it is: a newer `turn` may know more of them.
+    why: Option<serde_json::Value>,
     #[serde(skip)]
     is_paused: bool,
 }
@@ -220,6 +222,14 @@ impl Entry {
 
     fn program(&self) -> &str {
         self.command.split(' ').next().unwrap_or_default()
+    }
+
+    /// Whether that changes what its file should say.
+    pub fn set_why(&mut self, why: &Reason) -> bool {
+        let why = serde_json::to_value(why).ok();
+        let is_new = self.why != why;
+        self.why = why;
+        is_new
     }
 
     pub fn name(&self) -> &str {
@@ -662,6 +672,7 @@ impl Line {
             Some(Some(why)) => Ok(Answer::Wait(why)),
             Some(None) => {
                 ticket.entry.started = Some(now());
+                ticket.entry.why = None;
                 self.write(&ticket.entry)?;
                 Ok(Answer::Start)
             }

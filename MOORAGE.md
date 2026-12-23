@@ -125,6 +125,32 @@ fork's file.
   any project or computer. Facts about one computer, or one project's heavy work on it, go in that
   computer's `notes.md`, which `guide` prints. The prompt only says that the guide exists, and only
   if the installed stand-in has one when the server starts: update the queue before the server.
+- `turn` (`native/turn`): heavy commands wait until the computer has room, without a service. Its rules
+  are at the top of `line.rs` and `os.rs`. `build-release.sh` puts it in the Linux archive, and the
+  server places it in `<data>/runtime/turn/bin` at its own start
+  (`apps/server/src/moorage/turnRuntime.ts`, called in `serverStartup.ts`), because the launcher that
+  installs an update may be too old to know it. Its files are the interface: `ID.json`,
+  `history.jsonl`, `settings.json` and `off` are read by servers of other versions, so fields are
+  only added. A `turn` under test must run in a systemd scope of its own and with a private
+  `TURN_HOME`: an early one ended the agent that ran its tests.
+- Worker limits (`apps/server/src/moorage/agentWorkers.ts`, the `agentWorkers` setting): variables
+  that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
+  adapter and `terminal/Manager.ts`, which keeps them out of the owner's terminals.
+- The Builds page (`apps/server/src/moorage/turns/`, `packages/contracts/src/moorageTurns.ts`,
+  `packages/client-runtime/src/state/moorageTurns.ts`; `BuildsPage.tsx` on web,
+  `BuildsRouteScreen.tsx` and `BuildsScreen.tsx` on the phones). The server watches `turn`'s files and
+  starts no program to look; it reads nothing while nobody has the page or the button's count open.
+  The `turnLimits` setting and each project's `turnLimits` override are the authority, and the server
+  writes them to `~/.config/turn/settings.json`. That file is one per computer and names its owner in
+  `writtenBy`; only an installed server or desktop app, or one with a `TURN_HOME`, may own it, so a dev server or a
+  test never takes it from the installed one. Its `seal` shows an edit by hand, which becomes the
+  setting. `turnLimits` is null until limits were set once: a version that doesn't know the setting
+  drops it, and coming back from one must take the file over instead of clearing it. Raise the
+  file's `version` when adding a field to it: a server leaves a higher one alone, and would drop a
+  field it doesn't know. Clones count as one project by
+  `repositoryGroupingKeyOf`: `canonicalKey` alone gives a fork's clones T3 Code's address or the
+  fork's, depending on `gh repo set-default`. The older queue's `builds.*` calls stay for older apps,
+  and its content is in the `OlderBuildQueue.tsx` files, which go when that queue goes.
 - Memory limits for agents on Linux (`apps/server/src/moorage/agentMemory/`, called from
   `process/agentScope.ts`; `server.ts` has one line for the notices). T3 Code throttles all agents
   with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with

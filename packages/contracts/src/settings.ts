@@ -37,6 +37,7 @@ import {
   ThreadEnvMode,
   WorktreeSubmodules,
 } from "./environment.ts";
+import { ProjectTurnLimits, TurnLimits } from "./moorageTurns.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
   CustomModelSetting,
@@ -1387,7 +1388,9 @@ export const ProjectSettingsOverrides = Schema.Struct({
   // Sparse: merged per name over the environment's value, not a replacement.
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
-} satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
+  // Moorage Next: counts besides the environment's `turnLimits`, so it is no replacement for them.
+  turnLimits: ForwardCompatibleOptional(ProjectTurnLimits),
+} satisfies Record<ProjectScopedServerSettingKey | "providerInstances" | "turnLimits", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
 // Whole-entry writers must round-trip unknown keys; keep the type closed to catch misspellings.
@@ -1573,6 +1576,12 @@ export const ServerSettings = Schema.Struct({
   keepAwakeWhileAgentsWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Moorage Next: workers each test or build of an agent may start. Null follows the computer, 0 is no limit. */
   agentWorkers: Schema.NullOr(AgentWorkers).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  /**
+   * Moorage Next: how many heavy commands take a place on this computer at once
+   * (apps/server/src/moorage/turns). Null until they were set once, or after an older version, which
+   * doesn't know them, dropped them: only then is the file of `turn` taken over whole.
+   */
+  turnLimits: Schema.NullOr(TurnLimits).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   /** New T3 Connect device keys wait for approval from someone already trusted here. */
   requireConnectDeviceApproval: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -2395,6 +2404,7 @@ export const ServerSettingsPatch = Schema.Struct({
   automaticServerUpdates: Schema.optionalKey(Schema.Boolean),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   agentWorkers: Schema.optionalKey(Schema.NullOr(AgentWorkers)),
+  turnLimits: Schema.optionalKey(Schema.NullOr(TurnLimits)),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),

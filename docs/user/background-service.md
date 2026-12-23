@@ -66,7 +66,7 @@ Each agent, together with everything it starts, has a memory limit, and so do al
 | 32 GB             | 8.6 GB    | 19.2 GB             |
 | 64 GB             | 17.3 GB   | 38.4 GB             |
 
-At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open and the OpenCode service count towards the limit for all agents, and terminals have no limit of their own. Builds in the [build queue](./builds.md) have their own limit instead.
+At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open and the OpenCode service count towards the limit for all agents, and terminals have no limit of their own. Commands started with [`turn --memory`](./builds.md) and builds in the older build queue have their own limit instead.
 
 These limits need systemd user sessions.
 
@@ -91,7 +91,7 @@ offered and a swipe hides the pill for an hour.
 
 ## Keep tests from using the whole processor
 
-Test and build programs usually start one worker for every processor thread, so a few agents testing at once can overload the computer. Moorage Next has the .NET builds and tests and the Rust tests of agents use a quarter of the threads. Change the number for a computer, or switch the limit off, under **Settings > Maintenance > Workers for agents' tests and builds**. It applies to agents started after the change; for Cursor and OpenCode, which run one program for all their threads, when that program next starts. Terminals you open are not limited.
+Test and build programs usually start one worker for every processor thread, so a few agents testing at once can overload the computer. Moorage Next has the .NET builds and tests and the Rust tests of agents use a quarter of the threads. Change the number for a computer, or switch the limit off, under **Settings > Maintenance > Workers for agents' tests and builds** or on the [Builds page](./builds.md#limits). It applies to agents started after the change; for Cursor and OpenCode, which run one program for all their threads, when that program next starts. Terminals you open are not limited.
 
 A command that asks for its own number gets it. The one exception is a `RUST_TEST_THREADS` entry in a project's Cargo configuration: put `force = true` on it if its tests must run one by one.
 

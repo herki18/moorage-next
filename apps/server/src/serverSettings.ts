@@ -177,6 +177,8 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  /** Others are not told which folders outside the app's projects have limits. */
+  readonly canWriteSettings?: boolean;
 }
 
 export function redactServerSettingsForClient(
@@ -196,6 +198,10 @@ export function redactServerSettingsForClient(
       );
   return redactMcpServerSecrets({
     ...shaped,
+    turnLimits:
+      shaped.turnLimits === null || client.canWriteSettings === true
+        ? shaped.turnLimits
+        : { ...shaped.turnLimits, folders: [] },
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.
