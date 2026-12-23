@@ -2,6 +2,8 @@ import { CommandId, ProjectId, type ThreadId } from "@t3tools/contracts/baseSche
 import { GitCommandError, type GitManagerServiceError } from "@t3tools/contracts/git";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import { VcsProcessSpawnError } from "@t3tools/contracts/vcs";
+import { projectsSetting } from "@t3tools/shared/agentFolder";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { foldLatinDiacritics, newProjectFolderName } from "@t3tools/shared/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -21,7 +23,9 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailableError>()(
@@ -62,6 +66,16 @@ export class ScratchProjectError extends Schema.TaggedError<ScratchProjectError>
     return "Failed to create the project for threads without a project.";
   }
 }
+
+/** Where projects started here go: in the one folder for what agents make, once the owner chose it. */
+export const resolveProjectsRoot = (
+  settings: { readonly agentFolder: string },
+  defaultRoot: string,
+  path: Path.Path,
+  home: string,
+) =>
+  resolveWorktreesDirectory(projectsSetting(settings.agentFolder), defaultRoot, path, home) ??
+  defaultRoot;
 
 /** Where No project threads keep their folders, whether or not this T3 home allows them. */
 export const scratchFolderRoot = (baseDir: string, path: Path.Path) =>
@@ -118,6 +132,7 @@ export class ManagedProjectFolders extends Context.Service<
       readonly threadId: ThreadId;
       readonly text: string;
     }) => Effect.Effect<Option.Option<string>, ScratchFolderError>;
+    /** Where projects started here go until the owner chose a folder: see `resolveProjectsRoot`. */
     readonly namedProjectsRoot: string;
     /** Removes failed/cancelled creations' folders only while no project owns them. */
     readonly createNamedProject: (input: {
@@ -239,6 +254,8 @@ const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const projects = yield* ProjectService.ProjectService;
   const random = yield* SecureRandom.SecureRandom;
+  // Some runtimes, such as the CLI's, have no settings.
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
 
   // Non-recursive mkdir atomically claims a name; racers move on after AlreadyExists.
   const claimFreeFolder = Effect.fnUntraced(function* <E>(
@@ -410,31 +427,30 @@ const make = Effect.gen(function* () {
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
     name: string,
   ) {
+    const root = Option.isNone(settings)
+      ? namedProjectsRoot
+      : resolveProjectsRoot(
+          yield* settings.value.getSettings.pipe(Effect.orElseSucceed(() => ({ agentFolder: "" }))),
+          namedProjectsRoot,
+          path,
+          yield* HostProcess.HomeDirectory,
+        );
     yield* fileSystem
-      .makeDirectory(namedProjectsRoot, { recursive: true })
-      .pipe(
-        Effect.mapError(
-          (cause) => new NamedProjectFolderError({ folder: namedProjectsRoot, cause }),
-        ),
-      );
+      .makeDirectory(root, { recursive: true })
+      .pipe(Effect.mapError((cause) => new NamedProjectFolderError({ folder: root, cause })));
     const folderName = newProjectFolderName(name);
     const claimed = yield* claimFreeFolder(
       (attempt) =>
         Effect.succeed(
           attempt > MAX_NAMED_FOLDER_ATTEMPTS
             ? Option.none()
-            : Option.some(
-                path.join(
-                  namedProjectsRoot,
-                  attempt === 1 ? folderName : `${folderName}-${attempt}`,
-                ),
-              ),
+            : Option.some(path.join(root, attempt === 1 ? folderName : `${folderName}-${attempt}`)),
         ),
       (folder, cause) => new NamedProjectFolderError({ folder, cause }),
     );
     if (Option.isSome(claimed)) return claimed.value;
     return yield* new NamedProjectFolderError({
-      folder: path.join(namedProjectsRoot, folderName),
+      folder: path.join(root, folderName),
       cause: `Every folder name for "${folderName}" is taken.`,
     });
   });

@@ -53,6 +53,7 @@ import {
   isExplicitRelativeProjectPath,
   isWindowsPlatform,
 } from "@t3tools/client-runtime/state/projects";
+import { clonesSetting } from "@t3tools/shared/agentFolder";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   AuthOrchestrationOperateScope,
@@ -491,7 +492,7 @@ function useEnvironmentOptions(
         label: connection.environmentLabel,
         platform: platformFromOs(config?.environment.platform.os ?? null),
         machine: resolveEnvironmentMachineKind(config ?? null),
-        baseDirectory: config?.settings.addProjectBaseDirectory ?? null,
+        baseDirectory: config ? clonesSetting(config.settings) : null,
         newProjectsRoot: config?.newProjectsRoot ?? null,
         connectionState: runtime?.connectionState ?? "available",
         connectionError: runtime?.connectionError ?? null,

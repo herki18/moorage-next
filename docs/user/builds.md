@@ -9,7 +9,8 @@ Type checks, builds and large test runs of several agents can fill a computer's 
 
 - **Now**: The computer's memory, with the share of heavy commands and of agents. What runs, with the memory it uses, and what waits, with its place in line and the reason. A command that has done nothing for a minute, or was paused, stands out: others may take its place until it goes on. **Not in line** lists commands of agents that use at least 2 GB without having taken a turn. Some agents don't tell which thread a command belongs to; it then says **Unknown thread**.
 - **Limits**: How many heavy commands may run at once, for the computer and for each project, and how much memory agents and heavy commands use and may use.
-- **Ended**: How long a command waited and ran, how much memory and processor time it used, and how it ended. It also lists programs of agents that the system ended because memory ran out, with the thread, the program and the limit it reached, for two weeks.
+- **Ended**: When a command started, how long it waited and ran, how much memory and processor time it used, and how it ended. It also lists programs of agents that the system ended because memory ran out, with the thread, the program and the limit it reached, for two weeks.
+- **Storage**: What agents left on the disks, where new things go, and [removing what is no longer needed](#storage).
 
 People allowed to change a computer's settings can stop a command, take it out of the line, and change limits. Everyone else sees the project, the kind of command, the program's name and the numbers, but not the whole command or whose thread it is, and can't change anything.
 
@@ -45,6 +46,55 @@ turn typecheck --memory 4 -- npx tsc --noEmit
 - Waiting counts towards an agent's time limit. If its command is cut off while waiting, the same command from the same folder gets its place back for ten minutes.
 
 `turn list` shows the line in a terminal, `turn stop` with the number from that list ends a command, and `TURN_OFF=1` in front of a command skips the wait once. Agents learn the rest from `turn help`. Notes for agents about one computer go in `~/.config/turn/notes.md`, which `turn help` prints too; don't put secrets there.
+
+## Storage
+
+**Storage** on the Builds page lists the clones, worktrees and temporary files of a computer, with the largest first: how much room each takes, its project and thread, when it was last used, and what speaks against removing it. Clones and worktrees of your projects are listed wherever they are, also those Moorage Next didn't make.
+
+Sizes are measured only while the page is open, one folder at a time and after everything else the computer does. They are kept for a day, or until a thread worked there again, so the page says how old each one is. Files that several folders share, as package managers do, count in each of them; the page then says how much is shared, because that part stays when one of them goes. **Up to** means that the disk can share more without telling.
+
+### One folder for what agents make
+
+Set **Folder for what agents make** to have new clones, worktrees and temporary files together, on a disk with room. Without it, they go to the data folder of Moorage Next, and new clones to the folder you pick. A place you chose for worktrees or clones in Settings still counts. Nothing that exists is moved.
+
+Keep the path short: with more than about 49 characters, some programs, such as Chrome, can't use it for temporary files. The page says so, and agents keep the computer's usual folder for them until you choose a shorter one. The folder can't be a whole disk, in memory, or inside a Git repository.
+
+### Removing something
+
+**Finished and committed** shows the worktrees nobody works in where every file is committed and nothing in Git is half done. One with an ignored file such as `.env`, with commits on no branch or with changes Git was told not to show isn't among them; **All** says why. **Remove…** looks at everything in the folder, and then says what would be lost:
+
+- files that were never committed, and those Git was told to ignore, such as `.env`
+- older versions of commits that are only kept here, for example from before you amended one. Those whose change is also in another commit that stays don't count.
+- of a clone, tags that aren't on its server, and what somebody added to Git's own folder, such as hooks
+- builds, with their size
+
+Commits on a branch stay in the clone the worktree belongs to, also when they weren't pushed, and so do stashes. Everything is looked at once more right before removing. If any file changed since you were asked, nothing is removed; only changes to builds don't count.
+
+Some things stay, with the reason:
+
+- what an agent, a terminal or another program is using. Programs of other users of the computer, and of containers, can't be seen.
+- a project of Moorage Next, and a clone that other worktrees or clones are known to need, even if their disk isn't connected.
+- commits that are nowhere else: on no branch of a worktree, or, in a clone, never pushed to another computer. A copy in another folder of the same computer doesn't count.
+- anything with another repository inside, however deep, also in builds and ignored folders, and whether it is Git's or that of another program such as Mercurial. That includes a mirror without files, and packages that were installed as a clone.
+- anything with a write-protected folder inside, folders with several repositories, and folders Moorage Next doesn't know.
+
+**Remove builds…** keeps the code. It covers what Cargo and other tools mark as made again, build folders of .NET, and the `Library` folder of Unity, and only where Git ignores them and has no file of them. Builds with a repository inside stay. `node_modules` isn't part of it.
+
+### Temporary files
+
+Each thread's agent, and everything it starts, gets a folder of its own for temporary files, on disk instead of in memory. If a folder called `tmp` is already there, that one is left alone, and `moorage-tmp` is used.
+
+On Linux, files of a thread that was settled, archived or deleted are cleared seven days later; you can change that, or switch it off. They stay as long as the thread is open, a program uses the folder, or anything in it changed within that time. Folders with a repository, a worktree or a write-protected folder inside are never cleared by themselves, and neither are those another server made. The page says why. On Windows and macOS nothing is cleared by itself; you can remove it on the page.
+
+Terminals you open keep the computer's usual folder. So do programs that always write to `/tmp`. Cursor doesn't say which thread its commands belong to, so its files go to a folder shared by several agents, as do those Codex makes for itself. That one isn't cleared by itself either. Programs installed as Snap or Flatpak may not be able to open files in these folders.
+
+### Rust builds
+
+Some computers send all Rust builds to one folder, with `CARGO_TARGET_DIR`. Agents don't follow that: each worktree keeps its own `target`, so projects don't wait for each other, and removing a worktree removes its builds. The first build in each worktree takes longer and needs its own room. Switch **Rust builds in their worktree** off, for the computer or for one project, to do as the computer says. The switch shows only on computers that name such a folder.
+
+Codex starts login shells, which can set that folder again. Its builds then stay in the worktree only for projects with a `Cargo.toml` at the top and no target folder of their own in Cargo's configuration.
+
+**Faster repeated Rust builds** is on as usual. Off, Rust keeps no extra files for it, which are often half of a build's size. It counts for agents that start after that.
 
 ## The older build queue
 

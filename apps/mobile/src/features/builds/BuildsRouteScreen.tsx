@@ -58,6 +58,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import { MemoryLimits } from "./MemoryLimits";
 import { OlderBuildQueue } from "./OlderBuildQueue";
+import { StoragePart } from "./StoragePart";
 
 const MAX_CONTENT_WIDTH = 960;
 const ENDED_SHOWN = 10;
@@ -65,8 +66,10 @@ const PARTS = [
   { value: "now", label: msg({ context: "what runs and waits at this moment" })`Now` },
   { value: "limits", label: msg("Limits") },
   { value: "ended", label: msg("Ended") },
+  { value: "storage", label: msg("Storage") },
 ] as const;
-type Part = (typeof PARTS)[number]["value"];
+type AnyPart = (typeof PARTS)[number]["value"];
+type Part = Exclude<AnyPart, "storage">;
 
 interface Notice {
   readonly message: string;
@@ -627,7 +630,7 @@ function EndedPart({ environmentId, page }: Pick<PartProps, "environmentId" | "p
               environmentId={environmentId}
               command={item.command}
               unknownThread={gt`Not from a thread`}
-              facts={[ago(item.at), ...describeTurnUse(item.command, m)].join(" · ")}
+              facts={[ago(item.at), ...describeTurnUse(item.command, now, m)].join(" · ")}
               note={describeTurnEnd(item.command, m)}
             />
           ),
@@ -736,7 +739,7 @@ export function BuildsRouteScreen(props?: {
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<EnvironmentId | null>(null);
-  const [part, setPart] = useState<Part>("now");
+  const [part, setPart] = useState<AnyPart>("now");
   const [errorNotice, setErrorNotice] = useState<Notice | null>(null);
 
   const environments = [...presentations].map(([environmentId, presentation]) => ({
@@ -793,13 +796,21 @@ export function BuildsRouteScreen(props?: {
                     selected={part}
                     onSelect={setPart}
                   />
-                  <ComputerBody
-                    key={resolved.environmentId}
-                    environmentId={resolved.environmentId}
-                    label={resolved.label}
-                    part={part}
-                    onError={setErrorNotice}
-                  />
+                  {part === "storage" ? (
+                    <StoragePart
+                      key={resolved.environmentId}
+                      environmentId={resolved.environmentId}
+                      onError={setErrorNotice}
+                    />
+                  ) : (
+                    <ComputerBody
+                      key={resolved.environmentId}
+                      environmentId={resolved.environmentId}
+                      label={resolved.label}
+                      part={part}
+                      onError={setErrorNotice}
+                    />
+                  )}
                 </View>
               )}
             </View>

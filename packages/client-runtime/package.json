@@ -12,6 +12,7 @@
     "./state/moorage-artifacts": "./src/state/moorageArtifacts.ts",
     "./state/moorage-memory": "./src/state/moorageMemory.ts",
     "./state/moorage-products": "./src/state/moorageProducts.ts",
+    "./state/moorage-storage": "./src/state/moorageStorage.ts",
     "./state/moorage-turns": "./src/state/moorageTurns.ts",
     "./state/moorage-work": "./src/state/moorageWork.ts",
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",

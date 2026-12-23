@@ -314,14 +314,30 @@ export function describeTurnEnd({ how, code, outOfMemory }: EndedTurn, resolve: 
   }
 }
 
-/** How long it waited and ran, and what it used of what it asked for. */
-export function describeTurnUse(command: EndedTurn, resolve: M): ReadonlyArray<string> {
-  const { waited, took, asks, peak, processor } = command;
+const dayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+/** The time alone for one of today. */
+function formatTurnTime(seconds: number, nowSeconds: number): string {
+  const [day, today] = [seconds, nowSeconds].map((at) => dayFormat.format(at * 1000));
+  const time = timeFormat.format(seconds * 1000);
+  return day === today ? time : `${day}, ${time}`;
+}
+
+/** When it started, how long it waited and ran, and what it used of what it asked for. */
+export function describeTurnUse(
+  command: EndedTurn,
+  nowSeconds: number,
+  resolve: M,
+): ReadonlyArray<string> {
+  const { ended, waited, took, asks, peak, processor } = command;
   if (command.how === "removed") {
     return [resolve(msg`waited ${{ duration: formatTurnSeconds(waited) }}`)];
   }
   const ran = formatTurnSeconds(took);
   return [
+    ...(command.how === "not-started"
+      ? []
+      : [resolve(msg`started ${{ time: formatTurnTime(ended - took, nowSeconds) }}`)]),
     waited === 0
       ? resolve(msg`no wait, ran ${{ ran }}`)
       : resolve(msg`waited ${{ waited: formatTurnSeconds(waited) }}, ran ${{ ran }}`),
