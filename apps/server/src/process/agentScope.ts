@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- unit names and RAM size come from the host.
 import * as NodeCrypto from "node:crypto";
 
+import type { AgentMemorySetting } from "@t3tools/contracts";
 import {
   type AgentControlGroups,
   type AgentProcess,
@@ -18,15 +19,22 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import * as AgentMemoryKills from "../moorage/agentMemory/agentMemoryKills.ts";
-import { memoryLimitProperties } from "../moorage/agentMemory/agentMemoryLimits.ts";
+import {
+  agentMemoryLimits,
+  memoryLimitProperties,
+} from "../moorage/agentMemory/agentMemoryLimits.ts";
 import * as LinuxAgentMemory from "../moorage/agentMemory/linuxAgentMemory.ts";
+import * as WindowsMemoryKills from "../moorage/agentMemory/windowsMemoryKills.ts";
 import { currentAgentWorkers, withCurrentAgentWorkers } from "../moorage/agentWorkers.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { type WindowsKillJob, windowsKillJob } from "./windowsJob.ts";
+import { openWindowsJobs, type WindowsJobs } from "./windowsJob.ts";
+import { expectWindowsLaunch, type WindowsLaunch } from "./windowsLaunches.ts";
 
 // Owns every agent slice and competes with the server's unit or scope under app.slice.
 const AGENTS_PARENT_SLICE = "app-t3code.slice";
@@ -128,48 +136,138 @@ const MAX_TRACKED_THREADS = 500;
 const unitName = (name: string, suffix: string) =>
   `t3code-${name}-${NodeCrypto.randomUUID().slice(0, 8)}.${suffix}`;
 
+/** Windows ignores case in the names of variables. Of two spellings Node passes on the first. */
+const byUpperCaseName = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    Object.entries(env)
+      .toSorted(([a], [b]) => (a < b ? 1 : -1))
+      .map(([name, value]) => [name.toUpperCase(), value]),
+  );
+
+function setCurrentWindowsWorkers(hostEnvironment: NodeJS.ProcessEnv, env: NodeJS.ProcessEnv) {
+  const changes = currentAgentWorkers(byUpperCaseName(hostEnvironment), byUpperCaseName(env));
+  for (const [variable, value] of changes) {
+    for (const name of Object.keys(env)) if (name.toUpperCase() === variable) delete env[name];
+    if (value !== undefined) env[variable] = value;
+  }
+}
+
 // A job is created only once the agent runs, so a unit that is never held costs nothing.
-function makeWindows(hostEnvironment: NodeJS.ProcessEnv): AgentScopeShape {
-  const jobs = new Map<string, WindowsKillJob>();
+const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
+  hostEnvironment: NodeJS.ProcessEnv,
+): Effect.fn.Return<AgentScopeShape, never, Scope.Scope> {
+  const totalMemoryBytes = yield* HostProcess.TotalMemoryBytes;
+  let setting: AgentMemorySetting | undefined;
+  const currentLimits = () => {
+    const { one, all } = agentMemoryLimits(totalMemoryBytes(), setting, "win32");
+    return { one: one.max, all: all.max };
+  };
+  let opened: { readonly jobs: WindowsJobs | undefined } | undefined;
+  const openJobs = Effect.suspend(() => {
+    if (opened !== undefined) return Effect.succeed(opened.jobs);
+    const limits = currentLimits();
+    const jobs = openWindowsJobs(limits);
+    opened = { jobs };
+    return (
+      jobs === undefined
+        ? Effect.logWarning("Agents run without memory limits: Windows offers no jobs")
+        : Effect.logInfo("Agents are held in Windows jobs", limits)
+    ).pipe(Effect.as(jobs));
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(() => opened?.jobs?.close()));
+
+  const memoryKills = yield* WindowsMemoryKills.make(() => opened?.jobs?.events() ?? []);
+  /** Agents by unit, from their launch until they stop. */
+  const launched = new Map<
+    string,
+    { readonly agent: string; readonly threadId: string | undefined }
+  >();
+
   return {
     ...AgentScope.defaultValue(),
-    wrap: ({ command, args, name, env, survivesRestart }) =>
-      Effect.sync(() => {
-        // There is no launch script here; providers start the agent with this very object.
-        if (env !== undefined && env !== hostEnvironment && survivesRestart !== true) {
-          for (const [variable, value] of currentAgentWorkers(hostEnvironment, env)) {
-            if (value === undefined) delete env[variable];
-            else env[variable] = value;
-          }
-        }
-        return { command, args, unit: unitName(name, "job") };
+    wrap: Effect.fn("AgentScope.wrap")(function* ({
+      command,
+      args,
+      name,
+      threadId,
+      env,
+      survivesRestart,
+      shared,
+    }) {
+      const unit = unitName(name, "job");
+      if (survivesRestart === true) return { command, args, unit };
+      // There is no launch script here; providers start the agent with this very object.
+      if (env !== undefined && env !== hostEnvironment) {
+        setCurrentWindowsWorkers(hostEnvironment, env);
+      }
+      const owner = threadId === undefined || shared === true ? undefined : threadId;
+      launched.set(unit, { agent: name, threadId: owner });
+      const launch: WindowsLaunch = {
+        command,
+        args,
+        jobs: () => {
+          const jobs = opened?.jobs?.prepare(unit) ?? [];
+          if (jobs.length > 0) memoryKills.started(unit, name, owner);
+          return jobs;
+        },
+        failed: () => {
+          opened?.jobs?.stop(unit);
+          memoryKills.forget(unit);
+        },
+      };
+      yield* openJobs;
+      expectWindowsLaunch(launch, yield* Clock.currentTimeMillis);
+      return { command, args, unit };
+    }),
+    hold: Effect.fn("agentScope.hold")(function* (unit, pid) {
+      const jobs = yield* openJobs;
+      const agent = launched.get(unit);
+      if (jobs === undefined || agent === undefined) return;
+      // Before the job reports anything about it.
+      memoryKills.started(unit, agent.agent, agent.threadId);
+      if (jobs.hold(unit, pid, yield* Clock.currentTimeMillis)) return;
+      yield* Effect.logWarning("Could not put an agent's process in all its jobs", { unit, pid });
+    }),
+    windowsJobPids: (unit) => opened?.jobs?.pids(unit) ?? [],
+    stop: Effect.fn("AgentScope.stop")(function* (unit, options) {
+      // Before any stopDelay: a program the agent does not outlive for long took it along.
+      yield* memoryKills.ended(unit);
+      if (options?.stopDelay !== undefined) yield* Effect.sleep(options.stopDelay);
+      launched.delete(unit);
+      opened?.jobs?.stop(unit);
+    }),
+    oomKilled: memoryKills.agentEnded,
+    clear: (threadId) => Effect.sync(() => memoryKills.forgetThread(threadId)),
+    memoryKills: memoryKills.kills,
+    memoryRefusals: memoryKills.refusals,
+    memory: {
+      applyLimits: (next) =>
+        Effect.sync(() => {
+          setting = next;
+          return opened?.jobs?.setLimits(currentLimits()) ?? true;
+        }),
+      use: Effect.gen(function* () {
+        const jobs = yield* openJobs;
+        if (jobs === undefined) return undefined;
+        const { all, units } = jobs.memory();
+        return {
+          all: { ...all, swapBytes: undefined },
+          agents: units.flatMap(({ unit, ...memory }) => {
+            const agent = launched.get(unit);
+            if (agent === undefined) return [];
+            const { threadId } = agent;
+            return [{ ...memory, swapBytes: undefined, unit, agent: agent.agent, threadId }];
+          }),
+        };
       }),
-    hold: (unit, pid) =>
-      Effect.sync(() => {
-        const existing = jobs.get(unit);
-        if (existing) {
-          existing.add(pid);
-          return;
-        }
-        const job = windowsKillJob(pid);
-        if (job !== undefined) jobs.set(unit, job);
-      }),
-    windowsJobPids: (unit) => jobs.get(unit)?.pids() ?? [],
-    stop: (unit, options) => {
-      const stopJob = Effect.sync(() => {
-        const job = jobs.get(unit);
-        jobs.delete(unit);
-        job?.stop();
-      });
-      return options?.stopDelay === undefined ? stopJob : Effect.delay(stopJob, options.stopDelay);
     },
   };
-}
+});
 
 export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const hostEnvironment = yield* HostProcess.Environment;
-  if (platform === "win32") return makeWindows(hostEnvironment);
+  if (platform === "win32") return yield* makeWindows(hostEnvironment);
   if (platform === "darwin") {
     const clock = yield* Clock.Clock;
     const roots = new Map<number, AgentProcess>();
