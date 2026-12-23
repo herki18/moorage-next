@@ -28,14 +28,8 @@ import {
   type TurnPlaces,
 } from "@t3tools/client-runtime/state/moorage-turns";
 import { runAtomCommand, type AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  ThreadId,
-  type TurnCommand,
-  type TurnProject,
-  type TurnsPage,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TurnCommand, TurnProject, TurnsPage } from "@t3tools/contracts/moorageTurns";
 import { msg } from "gt-i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { Text, View } from "nitro-ui-renderer";

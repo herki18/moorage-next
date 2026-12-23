@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { EnvironmentId, MoorageArtifact, MoorageArtifactVersion } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageArtifact, MoorageArtifactVersion } from "@t3tools/contracts/moorageArtifacts";
 import { ColumnsIcon, MessageSquareIcon, XIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 

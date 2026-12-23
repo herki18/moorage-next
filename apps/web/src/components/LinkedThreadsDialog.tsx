@@ -1,9 +1,10 @@
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationReadScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react";
 import { ListIcon, MessageSquareIcon } from "lucide-react";
 

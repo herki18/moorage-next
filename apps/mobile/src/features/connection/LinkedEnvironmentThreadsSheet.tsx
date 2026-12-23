@@ -1,10 +1,8 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  AuthOrchestrationReadScope,
-  EnvironmentId,
-  type PeerLinkThreadSummary,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PeerLinkThreadSummary } from "@t3tools/contracts/peerLink";
 import * as DateTime from "effect/DateTime";
 import { useGT } from "gt-react-native";
 import { Platform, View } from "react-native";

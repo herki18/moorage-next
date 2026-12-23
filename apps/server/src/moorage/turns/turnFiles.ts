@@ -1,4 +1,5 @@
-import { NonNegativeInt, TurnWhy } from "@t3tools/contracts";
+import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
+import { TurnWhy } from "@t3tools/contracts/moorageTurns";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

@@ -4,7 +4,7 @@
  * examples put on its server (scripts/moorage-next/example-work.ts). The pages read the server's
  * own items, turned into these shapes by moorageWork.ts.
  */
-import type { MoorageWorkItem, MoorageWorkThreadTie } from "@t3tools/contracts";
+import type { MoorageWorkItem, MoorageWorkThreadTie } from "@t3tools/contracts/moorageWork";
 
 import {
   MOORAGE_NEXT_GOALS,

@@ -1,21 +1,21 @@
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
 import {
-  EnvironmentAuthorizationError,
-  WS_METHODS,
   type AgentMemoryEnd,
   type EndedTurn,
-  type EnvironmentId,
-  type ExecutionEnvironmentPlatformOs,
-  type ProjectId,
   TurnsControlError,
   type TurnCommand,
   type TurnProject,
   type TurnsCounts,
   type TurnsPage,
   type TurnWhy,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageTurns";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, type M } from "gt-i18n";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";

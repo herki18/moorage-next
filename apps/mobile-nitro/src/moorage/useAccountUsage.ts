@@ -1,5 +1,5 @@
 import { minuteTick } from "@t3tools/client-runtime/clock";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useSyncExternalStore } from "react";
 
 import { useThreadPicks } from "../features/modelPicker/ModelPicker.tsx";

@@ -15,8 +15,8 @@ import {
   MoorageWorkUnavailableError,
   type MoorageWorkUntieInput,
   type MoorageWorkUpdateInput,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageWork";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";

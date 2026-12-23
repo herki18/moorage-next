@@ -7,7 +7,7 @@ import type {
   MoorageWorkRead,
   MoorageWorkSummary,
   MoorageWorkThreadTie,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageWork";
 
 import type {
   Goal,

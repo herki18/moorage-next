@@ -30,7 +30,7 @@ import {
   type BuildsStopInput,
   type BuildsSubscribeLogInput,
   type BuildsSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/builds";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

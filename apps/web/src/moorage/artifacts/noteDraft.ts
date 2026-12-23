@@ -1,10 +1,10 @@
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type MoorageArtifact,
   MoorageArtifactChangedError,
   type MoorageNoteNode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageArtifacts";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { useEffect, useState, useSyncExternalStore } from "react";

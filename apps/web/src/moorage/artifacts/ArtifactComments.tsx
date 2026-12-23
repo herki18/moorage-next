@@ -1,12 +1,12 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   MOORAGE_ARTIFACT_COMMENT_MAX_LENGTH,
   type MoorageArtifact,
   type MoorageArtifactComment,
   type MoorageArtifactSpot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageArtifacts";
 import { CheckIcon, MapPinIcon, Undo2Icon, XIcon } from "lucide-react";
 import { useState, type MouseEvent } from "react";
 

@@ -371,6 +371,8 @@ export function PullRequestsScreen() {
       serving.length,
     ],
   );
+  // The notices name the projects that refused the search, so an empty list is not "No results".
+  const searchFailed = query !== "" && connectedIds.size > 0 && (listing?.errors.length ?? 0) > 0;
   const notices = useMemo(
     () =>
       pullRequestListNotices(
@@ -395,7 +397,9 @@ export function PullRequestsScreen() {
       ...(entries.length === 0
         ? emptyMessage === null
           ? FORGE_LIST_SKELETON_ROWS
-          : [{ type: "message" as const, key: "message", data: emptyMessage }]
+          : searchFailed
+            ? []
+            : [{ type: "message" as const, key: "message", data: emptyMessage }]
         : entries.map((entry) => ({
             type: "pullRequest" as const,
             key: `${entry.environmentId}:${pullRequestListKey(entry)}`,
@@ -441,6 +445,7 @@ export function PullRequestsScreen() {
     listing,
     notices,
     rows,
+    searchFailed,
     selectedPrKey,
   ]);
 

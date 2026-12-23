@@ -29,14 +29,8 @@ import {
   type TurnPlaces,
 } from "@t3tools/client-runtime/state/moorage-turns";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  TurnCommand,
-  TurnProject,
-  TurnsPage,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TurnCommand, TurnProject, TurnsPage } from "@t3tools/contracts/moorageTurns";
 import { T, Var, msg, useGT, useMessages } from "gt-react-native";
 import { use, useEffect, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";

@@ -1,15 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import { wholeWorkRow } from "@t3tools/client-runtime/moorage-work";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
-  EnvironmentId,
   MoorageWorkCreateInput,
   MoorageWorkItem,
   MoorageWorkThreadHow,
   MoorageWorkUpdateInput,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageWork";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { ProductEntry } from "../products/data";
 import type { WorkRowView } from "../products/model";

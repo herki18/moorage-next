@@ -1,4 +1,4 @@
-import type { ProviderInteractionMode } from "@t3tools/contracts";
+import type { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 import { MOORAGE_VISUALS_RULE } from "./moorageVisualsInstructions.ts";
 import { MOORAGE_WORK_INSTRUCTIONS } from "./moorageWorkInstructions.ts";

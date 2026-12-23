@@ -1,9 +1,9 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   MOORAGE_SNAP_FIXED_MAX_LENGTH,
   type MoorageSnapFixed,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageArtifacts";
 import { CheckIcon, RotateCcwIcon } from "lucide-react";
 import { useId, useState } from "react";
 
