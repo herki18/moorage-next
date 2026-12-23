@@ -3,6 +3,7 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   mostUrgentServerUpdate,
   serverUpdateLine,
+  type ServerUpdateNotice,
 } from "@t3tools/client-runtime/moorage-server-update";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleArrowUpIcon } from "lucide-react";
@@ -20,9 +21,6 @@ const updateSummariesAtom = environmentAtomList(
 
 /** An update that waits, finishes work or installs, in words, with the way to its details. */
 export function SidebarServerUpdate() {
-  const navigate = useNavigate();
-  const { isMobile, setOpenMobile } = useSidebar();
-  const nowMs = useMinuteMs();
   const connected = useEnvironments()
     .environments.filter((environment) => environment.connection.phase === "connected")
     .map((environment) => environment.environmentId);
@@ -33,8 +31,17 @@ export function SidebarServerUpdate() {
       summary: summaries[index] ?? null,
     })),
   );
-  if (notice === null) return null;
-  const { environmentId, summary } = notice;
+  return notice === null ? null : <ServerUpdateLine notice={notice} />;
+}
+
+function ServerUpdateLine({
+  notice: { environmentId, summary },
+}: {
+  readonly notice: ServerUpdateNotice;
+}) {
+  const navigate = useNavigate();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const nowMs = useMinuteMs();
   return (
     <button
       type="button"

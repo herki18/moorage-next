@@ -189,7 +189,7 @@ const EMPTY_WORK_SNAPSHOT: WorkSnapshot = {
 const isBlockingWorkEmpty = ({ runningTurns, backgroundTasks, waiting }: WorkSnapshot): boolean =>
   runningTurns.length === 0 &&
   backgroundTasks.length === 0 &&
-  !waiting.some((item) => item.sentNow);
+  !waiting.some((item) => item.sending === "sent");
 
 const summarizeStatus = (status: ServerUpdateStatus): ServerUpdateSummary => ({
   currentVersion: status.currentVersion,
@@ -199,7 +199,7 @@ const summarizeStatus = (status: ServerUpdateStatus): ServerUpdateSummary => ({
   runningCount: status.runningTurns.length + status.backgroundTasks.length,
   deadlineAt: status.drain?.deadlineAt ?? null,
   waitingThreadIds: Array.from(
-    new Set(status.waiting.filter((item) => !item.sentNow).map((item) => item.threadId)),
+    new Set(status.waiting.filter((item) => item.sending !== "sent").map((item) => item.threadId)),
   ),
 });
 
@@ -308,11 +308,19 @@ const make = Effect.gen(function* () {
             THEN json_extract(msg.payload_json, '$.createdBy') END AS messageCreatedBy,
           CASE WHEN json_valid(msg.payload_json)
             THEN json_extract(msg.payload_json, '$.scheduledTaskId') END AS messageScheduledTaskId,
-          thread.archived_at IS NULL AND NOT EXISTS (
-            SELECT 1
-            FROM orchestration_v2_projection_runs AS blocker
-            WHERE blocker.thread_id = run.thread_id AND blocker.status = 'waiting'
-          ) AS threadCanStart,
+          thread.archived_at IS NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM orchestration_v2_projection_runs AS blocker
+              WHERE blocker.thread_id = run.thread_id AND blocker.status = 'waiting'
+            )
+            AND NOT EXISTS (
+              SELECT 1
+              FROM orchestration_v2_effect_outbox AS held_resume
+              WHERE held_resume.thread_id = run.thread_id
+                AND held_resume.status IN ('pending', 'running')
+                AND held_resume.effect_type = 'provider-runtime.continue'
+            ) AS threadCanStart,
           CASE WHEN json_valid(thread.payload_json)
               AND json_extract(thread.payload_json, '$.lineage.relationshipToParent') = 'subagent'
             THEN json_extract(thread.payload_json, '$.lineage.parentThreadId') END AS parentThreadId,
@@ -473,9 +481,13 @@ const make = Effect.gen(function* () {
         projectId: ProjectId.make(row.projectId),
         projectTitle: row.projectTitle,
         kind,
-        // Behind its thread's current turn. One that cannot start must not hold up the update.
-        sentNow:
-          row.status === "queued" && row.threadCanStart === 1 && sentNow.has(RunId.make(row.runId)),
+        // A message its thread cannot take up must neither hold up the update nor offer Send now.
+        sending:
+          row.status === "queued" && row.threadCanStart !== 1
+            ? "blocked"
+            : row.status === "queued" && sentNow.has(RunId.make(row.runId))
+              ? "sent"
+              : "held",
         queuedAt: row.requestedAt,
       });
     }
@@ -800,7 +812,7 @@ const make = Effect.gen(function* () {
           yield* interruptOtherFiber(fiber);
           return;
         }
-        yield* Ref.set(stateRef, { ...current, lastFailure: null, installWatchdogFiber: fiber });
+        yield* Ref.set(stateRef, { ...current, installWatchdogFiber: fiber });
       }),
     );
   });
@@ -922,77 +934,90 @@ const make = Effect.gen(function* () {
     if (input.automatic && !(yield* readSettings).automaticServerUpdates) {
       return buildStatus(initialInternal, yield* readWorkSnapshot(holdsTurns(initialInternal)));
     }
-    if (!input.idleOnly) {
-      yield* stageAvailable.pipe(
-        Effect.mapError((cause) =>
-          cause._tag === "ServerUpdateDrainError"
-            ? cause
-            : new ServerUpdateDrainError({ operation: "start", reason: cause.reason, cause }),
-        ),
+    const stage = input.idleOnly
+      ? Effect.void
+      : stageAvailable.pipe(
+          Effect.mapError((cause) =>
+            cause._tag === "ServerUpdateDrainError"
+              ? cause
+              : new ServerUpdateDrainError({ operation: "start", reason: cause.reason, cause }),
+          ),
+        );
+    const attempt = Effect.gen(function* () {
+      yield* stage;
+      // Read after the download, which can take long enough for either to change.
+      const latestSettings = yield* readSettings;
+      const limitMinutes = latestSettings.updateDrainLimitMinutes;
+      return yield* withStateLock(
+        Effect.gen(function* () {
+          const current = yield* Ref.get(stateRef);
+          const now = yield* DateTime.now;
+          const { available } = current;
+          if (available === null) {
+            return yield* new ServerUpdateDrainError({
+              operation: "start",
+              reason: "No server update is available to install.",
+            });
+          }
+          // A newer release came up after the download: fetch that one and try again.
+          if (!holdsTurns(current) && !input.idleOnly && available.downloadedAt === null)
+            return null;
+          if (
+            holdsTurns(current) ||
+            available.downloadedAt === null ||
+            (input.automatic &&
+              (!latestSettings.automaticServerUpdates ||
+                isAutomaticRetrySuppressed(
+                  current,
+                  available.version,
+                  DateTime.toEpochMillis(now),
+                )))
+          ) {
+            const snapshot = yield* readWorkSnapshot(holdsTurns(current));
+            return { status: buildStatus(current, snapshot), installFiber: null };
+          }
+          const snapshot = yield* beginGateAndReadSnapshot(false);
+          if (isBlockingWorkEmpty(snapshot)) {
+            return yield* startInstallLocked({
+              current,
+              targetVersion: available.version,
+              snapshot,
+              reason: "The update could not be installed.",
+            });
+          }
+          if (input.idleOnly) {
+            yield* reopenGate;
+            return { status: buildStatus(current, snapshot), installFiber: null };
+          }
+          yield* interruptOtherFiber(current.autoDrainFiber);
+          const startedAt = DateTime.formatIso(now);
+          const deadline = DateTime.add(now, { minutes: limitMinutes });
+          yield* drainHold.holdUntil(deadline);
+          const deadlineAt = DateTime.formatIso(deadline);
+          const deadlineFiber = yield* forkDeadlineTimer(deadlineAt);
+          const next: DrainInternalState = {
+            ...current,
+            autoDrainFiber: null,
+            drain: {
+              startedAt,
+              deadlineAt,
+              limitMinutes,
+              automatic: input.automatic,
+              runningTurns: snapshot.runningTurns,
+              initialTotalCount: snapshot.runningTurns.length + snapshot.backgroundTasks.length,
+              finished: [],
+              deadlineFiber,
+            },
+          };
+          yield* Ref.set(stateRef, next);
+          const status = buildStatus(next, snapshot);
+          yield* publishStatus(status);
+          return { status, installFiber: null };
+        }),
       );
-    }
-
-    // Read after the download, which can take long enough for either to change.
-    const limitMinutes = (yield* readSettings).updateDrainLimitMinutes;
-    const outcome = yield* withStateLock(
-      Effect.gen(function* () {
-        const current = yield* Ref.get(stateRef);
-        const now = yield* DateTime.now;
-        const { available } = current;
-        if (available === null) {
-          return yield* new ServerUpdateDrainError({
-            operation: "start",
-            reason: "No server update is available to install.",
-          });
-        }
-        if (
-          holdsTurns(current) ||
-          available.downloadedAt === null ||
-          (input.automatic &&
-            isAutomaticRetrySuppressed(current, available.version, DateTime.toEpochMillis(now)))
-        ) {
-          const snapshot = yield* readWorkSnapshot(holdsTurns(current));
-          return { status: buildStatus(current, snapshot), installFiber: null };
-        }
-        const snapshot = yield* beginGateAndReadSnapshot(false);
-        if (isBlockingWorkEmpty(snapshot)) {
-          return yield* startInstallLocked({
-            current,
-            targetVersion: available.version,
-            snapshot,
-            reason: "The update could not be installed.",
-          });
-        }
-        if (input.idleOnly) {
-          yield* reopenGate;
-          return { status: buildStatus(current, snapshot), installFiber: null };
-        }
-        yield* interruptOtherFiber(current.autoDrainFiber);
-        const startedAt = DateTime.formatIso(now);
-        const deadline = DateTime.add(now, { minutes: limitMinutes });
-        yield* drainHold.holdUntil(deadline);
-        const deadlineAt = DateTime.formatIso(deadline);
-        const deadlineFiber = yield* forkDeadlineTimer(deadlineAt);
-        const next: DrainInternalState = {
-          ...current,
-          autoDrainFiber: null,
-          drain: {
-            startedAt,
-            deadlineAt,
-            limitMinutes,
-            automatic: input.automatic,
-            runningTurns: snapshot.runningTurns,
-            initialTotalCount: snapshot.runningTurns.length + snapshot.backgroundTasks.length,
-            finished: [],
-            deadlineFiber,
-          },
-        };
-        yield* Ref.set(stateRef, next);
-        const status = buildStatus(next, snapshot);
-        yield* publishStatus(status);
-        return { status, installFiber: null };
-      }),
-    );
+    });
+    let outcome = yield* attempt;
+    while (outcome === null) outcome = yield* attempt;
 
     if (outcome.installFiber !== null) {
       yield* Fiber.join(outcome.installFiber).pipe(
@@ -1075,7 +1100,10 @@ const make = Effect.gen(function* () {
     targetVersion: string,
   ) {
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    if (isAutomaticRetrySuppressed(yield* Ref.get(stateRef), targetVersion, nowMs)) return;
+    if (isAutomaticRetrySuppressed(yield* Ref.get(stateRef), targetVersion, nowMs)) {
+      yield* scheduleAutoDrainTimer();
+      return;
+    }
     yield* ensureStaged(targetVersion);
     const installed = yield* startDrainInternal({
       automatic: true,
@@ -1393,7 +1421,9 @@ const make = Effect.gen(function* () {
           }
           const held = yield* readWorkSnapshot(true);
           yield* drainGate.sendNow(
-            held.waiting.filter((item) => item.threadId === threadId).map((item) => item.runId),
+            held.waiting
+              .filter((item) => item.threadId === threadId && item.sending === "held")
+              .map((item) => item.runId),
           );
           yield* outbox.notifyAvailable(["turns"], 64);
           const snapshot = yield* readWorkSnapshot(true);
@@ -1427,23 +1457,28 @@ const make = Effect.gen(function* () {
   });
 
   const installNow = Effect.fn("ServerUpdateDrain.installNow")(function* () {
-    // Download while turns still start; only the install itself has to hold them.
-    yield* stageAvailable;
-    const started = yield* withStateLock(
-      Effect.gen(function* () {
-        const current = yield* Ref.get(stateRef);
-        if (current.available === null || current.installingVersion !== null) {
-          return yield* new ServerUpdateDrainError({
-            operation: "install",
-            reason:
-              current.available === null
-                ? "No server update is available to install."
-                : "A server update is already installing.",
-          });
-        }
-        return yield* beginInstallLocked(current, current.available.version);
-      }),
-    );
+    const attempt = Effect.gen(function* () {
+      // Download while turns still start; only the install itself has to hold them.
+      yield* stageAvailable;
+      return yield* withStateLock(
+        Effect.gen(function* () {
+          const current = yield* Ref.get(stateRef);
+          if (current.available === null || current.installingVersion !== null) {
+            return yield* new ServerUpdateDrainError({
+              operation: "install",
+              reason:
+                current.available === null
+                  ? "No server update is available to install."
+                  : "A server update is already installing.",
+            });
+          }
+          if (current.available.downloadedAt === null) return null;
+          return yield* beginInstallLocked(current, current.available.version);
+        }),
+      );
+    });
+    let started = yield* attempt;
+    while (started === null) started = yield* attempt;
     return yield* Fiber.join(started.installFiber);
   });
 

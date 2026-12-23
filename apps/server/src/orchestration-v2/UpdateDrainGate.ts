@@ -12,7 +12,6 @@ import type * as Statement from "effect/sql/Statement";
 
 export const DRAIN_HELD_EFFECT_TYPES = [
   "provider-turn.start",
-  "provider-turn.restart",
   "provider-turn.steer",
   "provider-runtime.continue",
 ] as const;
@@ -24,9 +23,9 @@ export const DRAIN_ORDER_SENSITIVE_EFFECT_TYPES = [
 ] as const;
 
 /**
- * The one rule for which runs may start during a drain: those someone sent with Send now, and
- * those an agent started for a parent that is still running, since the parent waits for them.
- * Children delegated from a linked machine stay held: their parent does not hold up this drain.
+ * The one rule for which runs may start during a drain: sent with Send now, a child its running
+ * parent waits for (not one from a linked machine), or a turn whose restart was asked for before the
+ * drain, since nothing asks for one during it.
  */
 export const mayStartDuringDrainSql = (
   sql: SqlClient.SqlClient,
@@ -34,6 +33,16 @@ export const mayStartDuringDrainSql = (
   sentNow: ReadonlySet<RunId>,
 ): Statement.Fragment => sql`(
   ${sentNow.size === 0 ? sql`1 = 0` : sql`${runId} IN ${sql.in([...sentNow])}`}
+  OR EXISTS (
+    SELECT 1
+    FROM orchestration_v2_projection_runs AS restarted_run
+    JOIN orchestration_v2_effect_outbox AS restart
+      ON restart.thread_id = restarted_run.thread_id
+        AND restart.status IN ('pending', 'running')
+    WHERE restarted_run.run_id = ${runId}
+      AND restart.effect_type = 'provider-turn.restart'
+      AND json_extract(restart.payload_json, '$.runId') = ${runId}
+  )
   OR EXISTS (
     SELECT 1
     FROM orchestration_v2_projection_runs AS child_run

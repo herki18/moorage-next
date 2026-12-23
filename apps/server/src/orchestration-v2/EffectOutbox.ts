@@ -452,7 +452,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
     };
     // Retry backoff must block later effects so turns cannot race a pending rollback.
     const mayStartDuringDrain = (row: Statement.Fragment, sentNow: ReadonlySet<RunId>) => sql`(
-      ${row}.effect_type IN ('provider-turn.start', 'provider-turn.restart')
+      ${row}.effect_type = 'provider-turn.start'
       AND ${UpdateDrainGate.mayStartDuringDrainSql(
         sql,
         sql`json_extract(${row}.payload_json, '$.runId')`,

@@ -1332,88 +1332,87 @@ it.effect("Send now starts one thread's message while the drain goes on and wait
   }),
 );
 
-it.effect(
-  "Send now covers a restarted turn and a queued message, but only one that can start",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness();
-      yield* Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
-        yield* seedHeldMessage();
-        for (const threadId of ["thread-restart", "thread-blocked"]) {
-          yield* seedProjectAndThread({
-            projectId: "project-1",
-            projectTitle: "Moorage",
-            threadId,
-            threadTitle: threadId,
-          });
-        }
-        yield* insertRun({
-          runId: "run-queued",
-          threadId: "thread-busy",
-          ordinal: 2,
-          status: "queued",
+it.effect("a restart under way goes on, and Send now leaves a thread that cannot start alone", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness();
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      yield* seedHeldMessage();
+      for (const threadId of ["thread-restart", "thread-blocked"]) {
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId,
+          threadTitle: threadId,
         });
-        yield* insertRun({
-          runId: "run-restart",
-          threadId: "thread-restart",
-          ordinal: 1,
-          status: "starting",
-        });
-        yield* insertRun({
-          runId: "run-paused",
-          threadId: "thread-blocked",
-          ordinal: 1,
-          status: "waiting",
-        });
-        yield* insertRun({
-          runId: "run-behind",
-          threadId: "thread-blocked",
-          ordinal: 2,
-          status: "queued",
-        });
-        yield* outbox.enqueue([
-          {
-            id: "effect:restart",
-            commandId: CommandId.make("cmd:restart"),
-            threadId: ThreadId.make("thread-restart"),
-            request: {
-              type: "provider-turn.restart",
-              runId: RunId.make("run-restart"),
-              providerSessionId: ProviderSessionId.make("session"),
-              providerThreadId: ProviderThreadId.make("provider-thread"),
-              providerTurnId: ProviderTurnId.make("turn"),
-              interruptedAttemptId: RunAttemptId.make("attempt"),
-            },
+      }
+      yield* insertRun({
+        runId: "run-queued",
+        threadId: "thread-busy",
+        ordinal: 2,
+        status: "queued",
+      });
+      yield* insertRun({
+        runId: "run-restart",
+        threadId: "thread-restart",
+        ordinal: 1,
+        status: "starting",
+      });
+      yield* insertRun({
+        runId: "run-paused",
+        threadId: "thread-blocked",
+        ordinal: 1,
+        status: "waiting",
+      });
+      yield* insertRun({
+        runId: "run-behind",
+        threadId: "thread-blocked",
+        ordinal: 2,
+        status: "queued",
+      });
+      yield* outbox.enqueue([
+        {
+          id: "effect:restart",
+          commandId: CommandId.make("cmd:restart"),
+          threadId: ThreadId.make("thread-restart"),
+          request: {
+            type: "provider-turn.restart",
+            runId: RunId.make("run-restart"),
+            providerSessionId: ProviderSessionId.make("session"),
+            providerThreadId: ProviderThreadId.make("provider-thread"),
+            providerTurnId: ProviderTurnId.make("turn"),
+            interruptedAttemptId: RunAttemptId.make("attempt"),
           },
-        ]);
-        yield* TestClock.adjust("1 minute");
-        yield* Queue.take(harness.stagedQueue);
-        yield* drain.startDrain;
+        },
+      ]);
+      yield* TestClock.adjust("1 minute");
+      yield* Queue.take(harness.stagedQueue);
+      const begun = yield* drain.startDrain;
+      expect(begun.runningTurns.map((turn) => turn.runId)).toContain("run-restart");
+      const restarted = yield* outbox.claimNext({ workerId: "w", lane: "turns" });
+      expect(Option.getOrThrow(restarted).id).toBe("effect:restart");
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-restart'`;
 
-        yield* drain.sendNow(ThreadId.make("thread-restart"));
-        const restarted = yield* outbox.claimNext({ workerId: "w", lane: "turns" });
-        expect(Option.getOrThrow(restarted).id).toBe("effect:restart");
-        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-restart'`;
-
-        yield* drain.sendNow(ThreadId.make("thread-blocked"));
-        const status = yield* drain.sendNow(ThreadId.make("thread-busy"));
-        expect(status.waiting.filter((item) => item.sentNow).map((item) => item.runId)).toEqual([
-          "run-queued",
-        ]);
-        // The turn ends before its thread takes up the message: the update still waits for it.
-        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-busy'`;
-        yield* emitWorkEvent("thread-busy", "run-busy");
-        yield* TestClock.adjust("200 millis");
-        expect((yield* drain.getStatus).phase).toBe("draining");
-        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-queued'`;
-        yield* emitWorkEvent("thread-busy", "run-queued");
-        yield* TestClock.adjust("200 millis");
-        expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
-      }).pipe(Effect.provide(harness.layer));
-    }),
+      yield* drain.sendNow(ThreadId.make("thread-blocked"));
+      const status = yield* drain.sendNow(ThreadId.make("thread-busy"));
+      expect(Object.fromEntries(status.waiting.map((item) => [item.runId, item.sending]))).toEqual({
+        "run-held": "held",
+        "run-queued": "sent",
+        "run-behind": "blocked",
+      });
+      // The turn ends before its thread takes up the message: the update still waits for it.
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-busy'`;
+      yield* emitWorkEvent("thread-busy", "run-busy");
+      yield* TestClock.adjust("200 millis");
+      expect((yield* drain.getStatus).phase).toBe("draining");
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-queued'`;
+      yield* emitWorkEvent("thread-busy", "run-queued");
+      yield* TestClock.adjust("200 millis");
+      expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
+    }).pipe(Effect.provide(harness.layer));
+  }),
 );
 
 it.effect("a release that arrives during a drain is installed, with automatic updates off", () =>
@@ -1522,8 +1521,21 @@ it.effect("a release that was undone here is tried again only by a person", () =
       yield* Ref.set(harness.failStagingRef, null);
       yield* TestClock.adjust("1 day");
       expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
+
+      // Nor may one the launcher took and then gave up on.
+      const waitsAgain = yield* drain.subscribeStatus.pipe(
+        Stream.dropUntil((status) => status.phase === "installing"),
+        Stream.filter((status) => status.phase === "waiting"),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
       yield* drain.installNow;
       expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
+      yield* TestClock.adjust("3 minutes");
+      yield* Fiber.join(waitsAgain);
+      yield* TestClock.adjust("1 day");
+      expect(yield* Queue.size(harness.fullUpdateCalls)).toBe(0);
     }).pipe(Effect.provide(harness.layer));
   }),
 );

@@ -134,14 +134,15 @@ function runningRows(status: ServerUpdateStatus, nowMs: number): ReadonlyArray<S
 function waitingRows(status: ServerUpdateStatus): ReadonlyArray<ServerUpdateRow> {
   const offered = new Set<ThreadId>();
   return status.waiting.map((item) => {
-    const canSendNow = status.phase === "draining" && !item.sentNow && !offered.has(item.threadId);
+    const canSendNow =
+      status.phase === "draining" && item.sending === "held" && !offered.has(item.threadId);
     if (canSendNow) offered.add(item.threadId);
     return {
       key: item.runId,
       title: item.threadTitle || "Untitled thread",
       detail: joined([
         WAITING_KIND[item.kind],
-        item.sentNow ? "starts when the running turn ends" : null,
+        item.sending === "sent" ? "starts when the running turn ends" : null,
         item.projectTitle,
       ]),
       nested: false,
