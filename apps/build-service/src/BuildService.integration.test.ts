@@ -654,6 +654,144 @@ fn main() {
   );
 
   it.live(
+    "runs any command and added programs in the queue without waiting for itself, until they are removed",
+    () => {
+      const paths = makeIsolatedServicePaths("any-command");
+      const install = NodePath.join(suiteRoot, "any-install");
+      const tools = NodePath.join(suiteRoot, "any-tools");
+      const pathWithInstall = [NodePath.join(install, "bin"), tools, baseEnv.PATH].join(":");
+      return withService(paths, { maxConcurrent: 1 }, (socketPath) =>
+        Effect.gen(function* () {
+          NodeFS.mkdirSync(NodePath.join(install, "bin"), { recursive: true });
+          NodeFS.mkdirSync(tools);
+          NodeFS.copyFileSync(shimBinary, NodePath.join(install, "t3-build-shim"));
+          NodeFS.writeFileSync(
+            NodePath.join(tools, "heavytool"),
+            '#!/bin/sh\necho "tool $1 inside=$MOORAGE_BUILD_INSIDE"\nexit 7\n',
+            { mode: 0o755 },
+          );
+          const env = {
+            ...baseEnv,
+            PATH: pathWithInstall,
+            MOORAGE_BUILD_ROOT: paths.stateDir,
+            MOORAGE_BUILD_SOCKET: socketPath,
+          };
+          const run = (command: string, args: ReadonlyArray<string>) =>
+            Effect.promise(() => spawnCommand(command, [...args], { cwd: tools, env }).result);
+          const cli = (...args: ReadonlyArray<string>) =>
+            run(NodePath.join(install, "t3-build-shim"), args);
+
+          expect((yield* cli("link")).code).toBe(0);
+          // With one place and a locked folder, a nested command that queued again would never start.
+          const nested = yield* run("t3-build-service", [
+            ..."run --lock --name nested -- sh -c".split(" "),
+            "t3-build-service run --lock -- echo inner; echo problem >&2; exit 3",
+          ]);
+          expect(nested).toMatchObject({ code: 3, stdout: "inner\n", stderr: "problem\n" });
+
+          expect((yield* cli("add", "bash")).code).toBe(2);
+          expect((yield* cli("add", "heavytool", "--heavy", "build")).code).toBe(0);
+          expect(yield* run("heavytool", ["build"])).toMatchObject({
+            code: 7,
+            stdout: "tool build inside=1\n",
+          });
+          expect((yield* run("heavytool", ["serve"])).stdout).toBe("tool serve inside=\n");
+          expect((yield* cli("remove", "heavytool")).code).toBe(0);
+          expect((yield* run("heavytool", ["build"])).stdout).toBe("tool build inside=\n");
+
+          expect(
+            (yield* readBuildServiceSnapshot(socketPath)).builds.map((b) => b.command),
+          ).toEqual([
+            "nested: sh -c t3-build-service run --lock -- echo inner; echo problem >&2; exit 3",
+            "heavytool build",
+          ]);
+        }),
+      );
+    },
+  );
+
+  it.live("a queued command gets the same input, output and arguments as a direct one", () => {
+    const paths = makeIsolatedServicePaths("same-as-direct");
+    const env: Record<string, string> = {
+      ...baseEnv,
+      CLI: shimBinary,
+      MOORAGE_BUILD_ROOT: paths.stateDir,
+      MOORAGE_BUILD_SOCKET: paths.socketPath,
+      T3CODE_THREAD_ID: "agent",
+    };
+    const folder = NodePath.join(suiteRoot, "same-as-direct-files");
+    NodeFS.mkdirSync(folder);
+    return withService(paths, {}, (socketPath) =>
+      Effect.gen(function* () {
+        const shell = (script: string) =>
+          Effect.promise(() => spawnCommand("bash", ["-c", script], { cwd: folder, env }).result);
+
+        // Piped input, with its end; what a command leaves is still there for the next one.
+        expect((yield* shell('echo hello | "$CLI" run -- wc -c')).stdout.trim()).toBe("6");
+        expect(
+          (yield* shell(
+            'printf "1\\n2\\n3\\n" > list; while read -r n; do "$CLI" run -- echo "got $n"; done < list',
+          )).stdout,
+        ).toBe("got 1\ngot 2\ngot 3\n");
+
+        // Far more output than fits in any buffer, to a reader that starts late.
+        const large = yield* shell(
+          'set -o pipefail; "$CLI" run -- head -c 30000000 /dev/zero | (sleep 1; wc -c)',
+        );
+        expect(large).toMatchObject({ code: 0, stdout: "30000000\n" });
+
+        // A reader that leaves ends the command, as in any pipe.
+        const cut = yield* shell('"$CLI" run -- yes | head -1; echo "${PIPESTATUS[0]}"');
+        expect(cut.stdout).toBe("y\n141\n");
+
+        // Commands may open their own output again, which only works with a real pipe.
+        const reopened = yield* shell(
+          `"$CLI" run -- bash -c 'echo out > /dev/stdout; echo hi | tee /dev/stderr; [ -p /dev/stdout ] && echo pipe'`,
+        );
+        expect(reopened).toMatchObject({ code: 0, stdout: "out\nhi\npipe\n", stderr: "hi\n" });
+
+        const odd = yield* shell(
+          'f=$(printf "odd\\377"); echo found > "$f"; "$CLI" run -- cat "$f"',
+        );
+        expect(odd).toMatchObject({ code: 0, stdout: "found\n" });
+        expect(odd.stderr).toContain("running it directly");
+
+        // systemd-run replaces ${name} and $$ in a command unless told not to.
+        const literal = ["a ${x} $x $$ %h %% ${PATH}", "$x", "$$"];
+        const tools = NodePath.join(folder, "bin");
+        NodeFS.mkdirSync(tools);
+        for (const name of ["cargo", "dotnet", "heavytool"]) {
+          NodeFS.writeFileSync(
+            NodePath.join(tools, name),
+            '#!/bin/sh\nfor arg; do printf "<%s>" "$arg"; done\n',
+            { mode: 0o755 },
+          );
+        }
+        NodeFS.symlinkSync(shimBinary, NodePath.join(folder, "heavytool"));
+        NodeFS.writeFileSync(NodePath.join(paths.stateDir, "programs.conf"), "heavytool\n");
+        const PATH = [binDir, folder, tools, "/usr/bin", "/bin"].join(":");
+        for (const [program, ...args] of [
+          [shimBinary, "run", "--", NodePath.join(tools, "heavytool"), "build"],
+          ["heavytool", "build"],
+          ["cargo", "build"],
+          ["dotnet", "build"],
+        ] as const) {
+          const result = yield* Effect.promise(
+            () =>
+              spawnCommand(program, [...args, ...literal], { cwd: folder, env: { ...env, PATH } })
+                .result,
+          );
+          expect(result.stdout).toBe(`<build>${literal.map((arg) => `<${arg}>`).join("")}`);
+        }
+
+        const { builds } = yield* readBuildServiceSnapshot(socketPath);
+        expect(builds.filter((b) => b.state === "building" || b.state === "waiting")).toEqual([]);
+        expect(NodeFS.readdirSync(paths.socketDir)).toEqual(["service.sock"]);
+      }),
+    );
+  });
+
+  it.live(
     "rejoins a cut-off command both while building and while waiting, unless the code changed (Req 5)",
     () => {
       const paths = makeIsolatedServicePaths("rejoin-flow");
@@ -1057,7 +1195,7 @@ fn main() {
       );
 
       it.live(
-        "stops running builds with exit 75 and releases waiting callers to build directly when closing (Req 3)",
+        "a restart stops running builds with exit 75 and keeps waiting and new commands in the queue (Req 3)",
         () =>
           Effect.gen(function* () {
             const paths = makeIsolatedServicePaths("systemd-shutdown");
@@ -1126,9 +1264,7 @@ fn main() {
                 }),
               );
 
-              const [resRun, resWait] = yield* Effect.promise(() =>
-                Promise.all([cmdRun.result, cmdWait.result]),
-              );
+              const resRun = yield* Effect.promise(() => cmdRun.result);
               expect(resRun.code).toBe(75);
               expect(resRun.stderr).toContain(
                 "[builds] the build service closed; run the command again.",
@@ -1137,19 +1273,28 @@ fn main() {
               const helperPid = Number(NodeFS.readFileSync(helperPidFile, "utf8").trim());
               expect(isPidAlive(helperPid)).toBe(false);
 
-              expect(resWait.code).toBe(0);
-              expect(resWait.stderr).toContain(
-                "[builds] the build service is closing; building directly.",
+              // While no service is there, neither the waiting command nor a new one goes around it.
+              const cmdNew = spawnCommand("cargo", ["build"], {
+                cwd: projWait,
+                env: { ...baseEnv, MOORAGE_BUILD_SOCKET: paths.socketPath },
+              });
+              yield* Effect.promise(() => cmdNew.waitForStderr("waiting for it."));
+              const [resWait, resNew] = yield* withService(paths, { maxConcurrent: 1, slice }, () =>
+                Effect.promise(() => Promise.all([cmdWait.result, cmdNew.result])),
               );
+              expect([resWait.code, resNew.code]).toEqual([0, 0]);
+              expect(resWait.stderr).toContain("this command keeps its place.");
+              expect(resWait.stderr + resNew.stderr).not.toContain("directly");
 
-              // History records only build 1 as stopped (exit 75); build 2 was never started by the service.
               const historyLines = NodeFS.readFileSync(paths.historyPath, "utf8")
                 .trim()
                 .split("\n")
                 .map((line) => JSON.parse(line) as { id: number; state: string; exitCode: number });
-              expect(historyLines).toHaveLength(2);
-              expect(historyLines[0]).toMatchObject({ id: 1, state: "stopped", exitCode: 75 });
-              expect(historyLines[1]).toMatchObject({ id: 2, state: "stopped", exitCode: 75 });
+              expect(historyLines.map((line) => [line.id, line.state, line.exitCode])).toEqual([
+                [1, "stopped", 75],
+                [2, "passed", 0],
+                [3, "passed", 0],
+              ]);
             } finally {
               yield* Effect.promise(() => gate.close());
             }
@@ -1333,8 +1478,8 @@ fn main() {
                   BuildEstimateStore.DEFAULT_ESTIMATE_BYTES,
                 );
                 expect(historyLines[0]?.peakMemoryBytes).toBeGreaterThan(20 * 1024 * 1024);
-                // A first run below the 4 GB first guess can't tell a full build from a no-change one.
-                expect(NodeFS.existsSync(paths.estimatesPath)).toBe(false);
+                // It compiled, so even a first run below the 4 GB guess is worth learning from.
+                expect(NodeFS.existsSync(paths.estimatesPath)).toBe(true);
               } finally {
                 yield* Effect.promise(() => gate.close());
               }

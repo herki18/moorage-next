@@ -1,7 +1,8 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Unix domain socket transport requires node:net and node:fs for socket permissions.
+// oxlint-disable effecttsgo/node-builtin-import -- Unix domain socket transport requires node:net, node:path and node:fs for socket permissions.
 // oxlint-disable effecttsgo/global-timers -- Per-connection initial frame deadline and watch coalescing run on raw net.Socket event handlers.
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
+import * as NodePath from "node:path";
 
 import {
   constantTimeEqual,
@@ -19,7 +20,9 @@ import {
   QueueControlRequestJson,
   UNAUTHORIZED_CONTROL_ERROR,
   encodeFrame,
+  makeMultiFrameReader,
   makeSingleFrameReader,
+  type BuildServiceSnapshot,
   type FrameKind,
 } from "@t3tools/build-service-client/protocol";
 import * as Clock from "effect/Clock";
@@ -49,8 +52,12 @@ const REQUEST_FRAME_KINDS = new Set<number>([
 ]);
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
-const MAX_CALLER_BUFFER_BYTES = 4 * 1024 * 1024;
+const MAX_WATCHER_BUFFER_BYTES = 4 * 1024 * 1024;
+// A caller this far behind slows its build down.
+const MAX_CALLER_LAG_BYTES = 256 * 1024;
 const DEFAULT_SHUTDOWN_DRAIN_MS = 2_000;
+// A finished build's caller may still be reading its last output, but waiting ones give up after 60 s.
+const UNREAD_OUTPUT_DRAIN_MS = 10_000;
 const WATCH_COALESCE_MS = 250;
 
 export class SocketServerListenError extends Schema.TaggedError<SocketServerListenError>()(
@@ -73,97 +80,55 @@ const encodeSnapshot = Schema.encodeEffect(BuildServiceSnapshotJson);
 
 interface CallerWriter {
   readonly caller: BuildQueue.BuildCaller;
+  readonly markOutputClosed: (stream: "o" | "e") => void;
   readonly isClosed: () => boolean;
   readonly isEnding: () => boolean;
 }
 
 const makeCallerWriter = (id: string, socket: NodeNet.Socket): CallerWriter => {
-  const pending: Array<Buffer> = [];
-  let pendingBytes = 0;
-  let draining = false;
   let ending = false;
-  let closed = false;
+  const closedOutputs = new Set<"o" | "e">();
+  const isClosed = () => socket.destroyed;
 
-  const markClosed = () => {
-    closed = true;
-    pending.length = 0;
-    pendingBytes = 0;
+  const sendFrame = (kind: FrameKind, payload: Uint8Array | string) => {
+    if (!socket.destroyed && !socket.writableEnded) socket.write(encodeFrame(kind, payload));
   };
-
-  socket.once("close", markClosed);
-  socket.once("error", markClosed);
-
-  const flush = () => {
-    if (closed || socket.destroyed) return;
-    while (pending.length > 0) {
-      const next = pending.shift()!;
-      pendingBytes -= next.length;
-      const ok = socket.write(next);
-      if (!ok) {
-        draining = true;
-        socket.once("drain", () => {
-          draining = false;
-          flush();
-        });
-        return;
-      }
-    }
-    if (ending && !socket.writableEnded) {
-      socket.end();
-    }
-  };
-
-  const enqueueFrame = (kind: FrameKind, payload: Uint8Array | string, endAfter: boolean) => {
-    if (closed || socket.destroyed || socket.writableEnded) return;
-    const framed = encodeFrame(kind, payload);
-    if (endAfter) {
-      ending = true;
-    }
-    if (draining || pending.length > 0) {
-      if (pendingBytes + framed.length > MAX_CALLER_BUFFER_BYTES) {
-        markClosed();
-        socket.destroy();
-        return;
-      }
-      pending.push(framed);
-      pendingBytes += framed.length;
-      return;
-    }
-    if (socket.writableLength + framed.length > MAX_CALLER_BUFFER_BYTES) {
-      markClosed();
-      socket.destroy();
-      return;
-    }
-    const ok = socket.write(framed);
-    if (!ok) {
-      draining = true;
-      socket.once("drain", () => {
-        draining = false;
-        flush();
-      });
-    } else if (ending) {
-      socket.end();
-    }
+  const sendLastFrame = (kind: FrameKind, payload: string) => {
+    if (socket.destroyed || socket.writableEnded) return;
+    ending = true;
+    socket.end(encodeFrame(kind, payload));
   };
 
   return {
     caller: {
       id,
-      sendAck: (buildId) => {
-        enqueueFrame(FRAME_KIND.ACK, String(buildId), false);
-      },
-      sendOutput: (stream, data) => {
-        enqueueFrame(stream === "o" ? FRAME_KIND.STDOUT : FRAME_KIND.STDERR, data, false);
-      },
-      sendExit: (exitCode) => {
-        enqueueFrame(FRAME_KIND.EXIT, String(exitCode), true);
-      },
-      sendBypass: (reason) => {
-        enqueueFrame(FRAME_KIND.BYPASS, reason, true);
-      },
-      isClosed: () => closed || socket.destroyed,
+      sendAck: (buildId) => sendFrame(FRAME_KIND.ACK, String(buildId)),
+      sendOutput: (stream, data) =>
+        sendFrame(stream === "o" ? FRAME_KIND.STDOUT : FRAME_KIND.STDERR, data),
+      sendExit: (exitCode) => sendLastFrame(FRAME_KIND.EXIT, String(exitCode)),
+      sendBypass: (reason) => sendLastFrame(FRAME_KIND.BYPASS, reason),
+      sendRetry: (askedAt) => sendLastFrame(FRAME_KIND.RETRY, String(askedAt)),
+      isClosed,
+      behindBytes: () => (socket.writableLength > MAX_CALLER_LAG_BYTES ? socket.writableLength : 0),
+      caughtUp: Effect.callback<void>((resume) => {
+        if (socket.destroyed || !socket.writableNeedDrain) return resume(Effect.void);
+        const stopListening = () => {
+          socket.off("drain", done);
+          socket.off("close", done);
+        };
+        const done = () => {
+          stopListening();
+          resume(Effect.void);
+        };
+        socket.once("drain", done);
+        socket.once("close", done);
+        return Effect.sync(stopListening);
+      }),
+      disconnect: () => socket.destroy(),
+      isOutputClosed: (stream) => closedOutputs.has(stream),
     },
-    isClosed: () => closed || socket.destroyed,
+    markOutputClosed: (stream) => closedOutputs.add(stream),
+    isClosed,
     isEnding: () => ending || socket.writableEnded,
   };
 };
@@ -225,6 +190,9 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
     }
   });
 
+  // Stand-ins that find no service look at the age of this file to tell a restart from no service.
+  const restartingPath = NodePath.join(paths.socketDir, "restarting");
+
   const handlerFibers = yield* FiberSet.make<void, never>();
   const runHandler = yield* FiberSet.runtime(handlerFibers)<never>();
 
@@ -255,7 +223,7 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
 
   const writeSnapshotToWatcher = (socket: NodeNet.Socket, framed: Buffer) => {
     if (socket.destroyed || socket.writableEnded) return;
-    if (socket.writableLength + framed.length > MAX_CALLER_BUFFER_BYTES) {
+    if (socket.writableLength + framed.length > MAX_WATCHER_BUFFER_BYTES) {
       watchSockets.delete(socket);
       socket.destroy();
       return;
@@ -394,8 +362,12 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
           sendProtocolErrorAndClose(socket, err.message);
         });
 
+        let onLaterData: ((chunk: Buffer) => void) | undefined;
         socket.on("data", (chunk: Buffer) => {
-          if (handled) return;
+          if (handled) {
+            onLaterData?.(chunk);
+            return;
+          }
           if (!accepting) {
             handled = true;
             clearRequestTimeout();
@@ -469,9 +441,40 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
 
           if (result.frame.kind === FRAME_KIND.CONTROL_REQUEST) {
             const rawText = Buffer.from(result.frame.payload).toString("utf8");
+            const replyWithSnapshot = <E>(action: Effect.Effect<BuildServiceSnapshot, E>) =>
+              action.pipe(
+                Effect.flatMap((snapshot) =>
+                  encodeSnapshot(snapshot).pipe(
+                    Effect.tap((json) =>
+                      Effect.sync(() => {
+                        if (!socket.destroyed && !socket.writableEnded) {
+                          socket.end(encodeFrame(FRAME_KIND.CONTROL_REPLY, json));
+                        }
+                      }),
+                    ),
+                    Effect.catch(() =>
+                      Effect.sync(() => {
+                        sendProtocolErrorAndClose(
+                          socket,
+                          "Failed to encode build service snapshot.",
+                        );
+                      }),
+                    ),
+                  ),
+                ),
+              );
             runHandler(
               decodeControlRequest(rawText).pipe(
                 Effect.flatMap((request) => {
+                  if (
+                    request.action === "stop" &&
+                    request.key === undefined &&
+                    request.requester !== undefined
+                  ) {
+                    return replyWithSnapshot(
+                      queue.stopBuild(request.buildId, { requester: request.requester }),
+                    );
+                  }
                   // Key check only prevents agents' ordinary build commands from mutating state.
                   if (request.key === undefined || !constantTimeEqual(request.key, controlKey)) {
                     return Effect.sync(() => {
@@ -485,34 +488,16 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
                           mode: request.mode,
                           reason: request.reason,
                         });
-                  return actionEffect.pipe(
-                    Effect.flatMap((snapshot) =>
-                      encodeSnapshot(snapshot).pipe(
-                        Effect.tap((json) =>
-                          Effect.sync(() => {
-                            if (!socket.destroyed && !socket.writableEnded) {
-                              socket.end(encodeFrame(FRAME_KIND.CONTROL_REPLY, json));
-                            }
-                          }),
-                        ),
-                        Effect.catch(() =>
-                          Effect.sync(() => {
-                            sendProtocolErrorAndClose(
-                              socket,
-                              "Failed to encode build service snapshot.",
-                            );
-                          }),
-                        ),
-                      ),
-                    ),
-                  );
+                  return replyWithSnapshot(actionEffect);
                 }),
                 Effect.catch((error) =>
                   Effect.sync(() => {
                     const message =
                       error._tag === "BuildQueueClosingError"
                         ? "Build service is closing."
-                        : "Malformed control request payload.";
+                        : error._tag === "BuildNotYoursError"
+                          ? error.message
+                          : "Malformed control request payload.";
                     sendProtocolErrorAndClose(socket, message);
                   }),
                 ),
@@ -534,15 +519,40 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
             }
           });
 
+          const laterFrames = makeMultiFrameReader({
+            allowedKinds: new Set([FRAME_KIND.OUTPUT_CLOSED]),
+            maxBytes: 1,
+          });
+          onLaterData = (data) => {
+            for (const event of laterFrames.push(data)) {
+              if (event._tag === "error") continue;
+              writer.markOutputClosed(event.frame.payload[0] === 0x65 ? "e" : "o");
+              if (submittedBuildId !== undefined) {
+                runHandler(queue.syncClosedOutput(submittedBuildId));
+              }
+            }
+          };
+
           runHandler(
             decodeRunRequest(rawText).pipe(
+              Effect.tap((request) =>
+                Effect.sync(() => {
+                  // A killed caller leaves this behind.
+                  const inputSocket = request.launch?.input?.socket;
+                  if (inputSocket === undefined) return;
+                  if (NodePath.dirname(inputSocket) !== paths.socketDir) return;
+                  const remove = () => NodeFS.rm(inputSocket, { force: true }, () => {});
+                  if (socket.destroyed) remove();
+                  else socket.once("close", remove);
+                }),
+              ),
               Effect.flatMap((request) => queue.submit(request, writer.caller)),
               Effect.flatMap((outcome) => {
                 if (outcome._tag === "bypassed") return Effect.void;
                 submittedBuildId = outcome.buildId;
                 return writer.isClosed()
                   ? queue.detachCaller(outcome.buildId, writer.caller)
-                  : Effect.void;
+                  : queue.syncClosedOutput(outcome.buildId);
               }),
               Effect.catch((error) =>
                 Effect.sync(() => {
@@ -586,6 +596,7 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
           );
           return;
         }
+        NodeFS.rmSync(restartingPath, { force: true });
         resume(Effect.succeed(srv));
       });
     }),
@@ -600,6 +611,11 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
 
         // Stop accepting first so no new submit can start while stopping builds.
         yield* Effect.sync(() => {
+          try {
+            NodeFS.writeFileSync(restartingPath, "", { mode: 0o600 });
+          } catch {
+            // Commands then run directly until the service is back.
+          }
           srv.close(() => {
             resolveServerClosed();
           });
@@ -639,9 +655,12 @@ export const startSocketServer = Effect.fn("SocketServer.start")(function* (
           }
         });
 
+        const hasUnreadOutput = [...callerWriters].some(
+          ([socket, writer]) => writer.isEnding() && !socket.destroyed && socket.writableLength > 0,
+        );
         yield* Effect.timeoutOption(
           Effect.promise(() => serverClosed),
-          Duration.millis(DEFAULT_SHUTDOWN_DRAIN_MS),
+          Duration.millis(hasUnreadOutput ? UNREAD_OUTPUT_DRAIN_MS : DEFAULT_SHUTDOWN_DRAIN_MS),
         );
 
         yield* Effect.sync(() => {

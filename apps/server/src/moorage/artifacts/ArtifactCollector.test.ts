@@ -24,13 +24,13 @@ import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import {
   makeDynamicToolItem,
-  makePersistenceLayers,
   makeRun,
   makeThread,
   runEvent,
   threadCreatedEvent,
   turnItemUpdatedEvent,
 } from "../../../testkit/PersistenceFixtures.ts";
+import { makePersistenceLayers } from "../../../testkit/PersistenceLayers.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ArtifactCollector from "./ArtifactCollector.ts";

@@ -25,6 +25,7 @@ import {
   assertStagedPathWithinStageDir,
   createStagePatchedDependencies,
   createStageWorkspaceConfig,
+  pruneCursorSdkBuilds,
   pruneOnnxBindings,
   resolveFffNativeDependencies,
   STAGE_INSTALL_ARGS,
@@ -208,6 +209,7 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
   );
 
   yield* pruneOnnxBindings(input.stageDir, input.platform, input.arch);
+  yield* pruneCursorSdkBuilds(input.stageDir);
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");
   const foreignPrebuilds = (yield* fs
@@ -605,6 +607,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
   readonly buildShim: Option.Option<string>;
+  readonly turn: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -644,6 +647,9 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   if (Option.isSome(input.buildShim)) {
     yield* requireInput(input.buildShim.value, "Build native/build-shim or omit --build-shim.");
   }
+  if (Option.isSome(input.turn)) {
+    yield* requireInput(input.turn.value, "Build native/turn or omit --turn.");
+  }
 
   const stem = cliArchiveStem(input.version, input.platform, input.arch);
   const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-archive-" });
@@ -665,6 +671,10 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     if (input.platform !== "win") {
       yield* fs.chmod(shimTarget, 0o755);
     }
+  }
+  if (Option.isSome(input.turn)) {
+    yield* fs.copyFile(input.turn.value, path.join(contentDir, "turn"));
+    yield* fs.chmod(path.join(contentDir, "turn"), 0o755);
   }
   yield* stageRuntimeExternals({
     repoRoot,
@@ -752,6 +762,10 @@ const command = Command.make(
       Flag.withDescription(
         "Directory laid out like dist/resource-monitor (defaults to apps/server/dist/resource-monitor).",
       ),
+      Flag.optional,
+    ),
+    turn: Flag.String("turn").pipe(
+      Flag.withDescription("Path to the compiled turn binary to include in the archive (Linux)."),
       Flag.optional,
     ),
     buildShim: Flag.String("build-shim").pipe(

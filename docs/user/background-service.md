@@ -22,7 +22,7 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 
 ## Local network access
 
-With T3 Connect on, your signed-in desktop and mobile apps connect directly over your LAN or Tailscale when they can reach the host there, and through T3 Connect otherwise. There is nothing to turn on. Direct connections use plain HTTP, so on a network you don't trust, add `T3CODE_HOST=127.0.0.1` to `service.env` to keep every connection inside T3 Connect. Hosted `app.t3.codes` always uses T3 Connect.
+With T3 Connect on, your signed-in desktop and mobile apps connect directly over your LAN or Tailscale when they can reach the host there, and through T3 Connect otherwise. There is nothing to turn on. A Linux virtual machine opens only Tailscale by itself, because its other network can belong to a hosting provider. If it is on your own LAN, run `t3 up --lan`. Direct connections use plain HTTP, so on a network you don't trust, add `T3CODE_HOST=127.0.0.1` to `service.env` to keep every connection inside T3 Connect. Hosted `app.t3.codes` always uses T3 Connect.
 
 To pair devices over your LAN or tailnet without T3 Connect, run `t3 up --lan` (sets `T3CODE_LAN=true` in `service.env`), or `t3 up --no-lan` to stop. `T3CODE_HOST` overrides `T3CODE_LAN`.
 
@@ -58,15 +58,15 @@ It previews system changes, asks for confirmation and `sudo`, and optionally pro
 
 ### Memory limits for agents
 
-Each agent, together with everything it starts, has a memory limit, and so do all agents together. The limits follow the computer's memory, with nothing to set up:
+Each agent, together with everything it starts, has a memory limit, and so do all agents of one server together. A second copy of the app on the same computer has limits of its own, for its own agents. The limits follow the computer's memory, with nothing to set up:
 
 | Computer's memory | One agent | All agents together |
 | ----------------- | --------- | ------------------- |
-| 16 GB             | 6.0 GB    | 7.2 GB              |
-| 32 GB             | 8.6 GB    | 14.4 GB             |
-| 64 GB             | 17.3 GB   | 28.8 GB             |
+| 16 GB             | 6.0 GB    | 9.6 GB              |
+| 32 GB             | 8.6 GB    | 19.2 GB             |
+| 64 GB             | 17.3 GB   | 38.4 GB             |
 
-At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open count towards the limit for all agents, but have none of their own. Builds in the [build queue](./builds.md) have their own limit instead.
+At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open and the OpenCode service count towards the limit for all agents, and terminals have no limit of their own. Builds in the [build queue](./builds.md) have their own limit instead.
 
 These limits need systemd user sessions.
 
@@ -89,6 +89,18 @@ stay. A machine running an older T3
 Code can't tell when a problem clears, so there only the timed choices are
 offered and a swipe hides the pill for an hour.
 
+## Keep tests from using the whole processor
+
+Test and build programs usually start one worker for every processor thread, so a few agents testing at once can overload the computer. Moorage Next has the .NET builds and tests and the Rust tests of agents use a quarter of the threads. Change the number for a computer, or switch the limit off, under **Settings > Maintenance > Workers for agents' tests and builds**. It applies to agents started after the change; for Cursor and OpenCode, which run one program for all their threads, when that program next starts. Terminals you open are not limited.
+
+A command that asks for its own number gets it. The one exception is a `RUST_TEST_THREADS` entry in a project's Cargo configuration: put `force = true` on it if its tests must run one by one.
+
+Other test programs have no setting that leaves a project's own choice alone. Let the project follow the number instead, for example in a Vitest configuration:
+
+```ts
+maxWorkers: Number(process.env.MOORAGE_AGENT_WORKERS) || undefined,
+```
+
 ## Troubleshooting
 
 Run `t3 service status` on the host to see the log path and health checks:
@@ -105,7 +117,17 @@ For T3 Connect issues, see [T3 Connect troubleshooting](./t3-connect-troubleshoo
 
 ## Reclaim database space
 
-T3 Code automatically prunes old internal history while keeping conversations. Older databases that still hold freed space show a **Reclaim** button in **Settings → Maintenance** when at least 1 GiB is reclaimable (pauses the server/agents during repair).
+T3 Code automatically prunes old internal history while keeping conversations. To keep large databases small, turn on **Settings → Labs → Delete old tool calls** on each machine. Once its database passes 1 GiB, T3 Code then permanently deletes tool calls, their output and reasoning that nobody has needed for a while:
+
+- **Subagents:** after 2 days without activity. The parent thread keeps the prompt and the answer.
+- **Other threads:** after 30 days without activity.
+- **Compacted threads:** 2 days after a compaction, long tool input and output from before it goes. The calls stay with the start and end of a long input, and commands keep the last 2,000 characters of their output.
+
+Messages, answers, plans, failed steps, checkpoints, rendered pages, side chats and anything a live fork still shows stay. Turning it off stops the deletion but does not bring anything back. The provider's own session files are separate and are not changed.
+
+With or without it, very long tool input and output is shortened when it is saved.
+
+Older databases that still hold freed space show a **Reclaim** button in **Settings → Maintenance** when at least 1 GiB is reclaimable (pauses the server/agents during repair).
 
 For manually started servers (or CLI use), stop any hand-started server or desktop app and run:
 
