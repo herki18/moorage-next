@@ -189,7 +189,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
                 stdin: { stream: "pipe", endOnDone: false },
                 stdout: "pipe",
                 stderr: "pipe",
-                env,
+                env: { ...env, ...wrapped.env },
                 killSignal: "SIGTERM",
                 forceKillAfter: WORKER_EXIT_TIMEOUT,
               }),

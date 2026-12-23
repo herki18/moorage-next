@@ -1,15 +1,13 @@
 const { parentPort, threadId, workerData } = require("node:worker_threads");
 const { spawn } = require("node:child_process");
 const { createRequire } = require("node:module");
-const { lock, requireFrom } = workerData;
-const KERNEL32 = "t3-spawn-kernel32";
+const { lock, requireFrom, kernel32 } = workerData;
 const PROCESS_TERMINATE_AND_SET_QUOTA = 0x0101;
 let ffi;
 const loadFfi = () => {
   if (ffi !== undefined) return ffi;
   try {
     ffi = createRequire(requireFrom)("ffi-rs");
-    ffi.open({ library: KERNEL32, path: "kernel32.dll" });
   } catch {
     // The server still puts the process in its jobs once it hears of it.
     ffi = null;
@@ -20,7 +18,7 @@ const joinJobs = (pid, jobs) => {
   if (!ffi || pid === undefined) return;
   const { DataType, load } = ffi;
   const call = (funcName, retType, paramsType, paramsValue) =>
-    load({ library: KERNEL32, funcName, retType, paramsType, paramsValue });
+    load({ library: kernel32, funcName, retType, paramsType, paramsValue });
   const { BigInt: Handle, I32, U32 } = DataType;
   try {
     const rights = PROCESS_TERMINATE_AND_SET_QUOTA;
