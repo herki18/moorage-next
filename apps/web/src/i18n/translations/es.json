@@ -13263,5 +13263,6 @@
   "d529ae831bba9c64": ["No se pudo eliminar una parte de una carpeta que quitaste. El resto está aquí: ", ["now"], ". Moorage Next lo intenta de nuevo cada vez que se inicia."],
   "b5515493e59e3d02": ["Otra cosa ocupó el lugar de ", ["folder"], " mientras se quitaba. No se eliminó nada de su contenido y ahora está aquí: ", ["now"], ". Recupera su nombre en cuanto ese lugar quede libre."],
   "09ca158ede472769": [["count"], " de ", ["total"], " medidas, así que pueden aparecer más"],
-  "ce6fc0b0556788f0": [["count"], " de ", ["total"], " medidas"]
+  "ce6fc0b0556788f0": [["count"], " de ", ["total"], " medidas"],
+  "423cfc5776411b5c": ["No se puede leer una nota sobre una carpeta que se estaba quitando: ", ["file"], ". Si falta una carpeta, busca junto a su lugar una que termine en .removing-. Elimina la nota cuando todo esté bien."]
 }

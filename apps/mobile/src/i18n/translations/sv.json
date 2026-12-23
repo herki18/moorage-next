@@ -7986,5 +7986,6 @@
   "d529ae831bba9c64": ["En del av en mapp som du tog bort kunde inte raderas. Resten finns här: ", ["now"], ". Moorage Next försöker igen vid varje start."],
   "09ca158ede472769": [["count"], " av ", ["total"], " uppmätta, så fler kan tillkomma"],
   "ce6fc0b0556788f0": [["count"], " av ", ["total"], " uppmätta"],
-  "b5515493e59e3d02": ["Något annat tog platsen för ", ["folder"], " medan mappen togs bort. Inget i den raderades, och den finns nu här: ", ["now"], ". Den får tillbaka sitt namn så snart platsen är ledig."]
+  "b5515493e59e3d02": ["Något annat tog platsen för ", ["folder"], " medan mappen togs bort. Inget i den raderades, och den finns nu här: ", ["now"], ". Den får tillbaka sitt namn så snart platsen är ledig."],
+  "423cfc5776411b5c": ["En anteckning om en mapp som höll på att tas bort kan inte läsas: ", ["file"], ". Om en mapp saknas, leta bredvid dess plats efter en med .removing- i slutet av namnet. Ta bort anteckningen när allt är i ordning."]
 }

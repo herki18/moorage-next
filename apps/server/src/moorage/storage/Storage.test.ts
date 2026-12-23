@@ -48,13 +48,14 @@ import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { withTurnStartLease } from "../../workspace/workspaceLease.ts";
 import * as AgentFolder from "./AgentFolder.ts";
 import { agentFolderVariables } from "./agentVariables.ts";
-import { layerSettled } from "./lookThrough.ts";
+import { inspect, layerSettled } from "./lookThrough.ts";
 import {
   beginRemoval,
   endRemoval,
   giveNameBack,
   holdWorktree,
   readAsides,
+  readDamagedNotes,
   renameKept,
 } from "./removalNotes.ts";
 import * as Storage from "./Storage.ts";
@@ -785,6 +786,103 @@ describe("Storage", () => {
         expect(own).not.toMatch(/locked|prunable/);
       }
       expect(trees.some((tree) => tree.includes(decided.folder))).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("forgets what Git knows only of a worktree it deleted itself", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      const { stateDir } = t.place;
+      const begin = Effect.fnUntraced(function* (name: string) {
+        const folder = yield* t.addWorktree(name);
+        const admin = (yield* t.run(folder, "rev-parse", "--absolute-git-dir")).stdout.trim();
+        const removal = beginRemoval(stateDir, folder, admin);
+        holdWorktree(removal);
+        endRemoval(removal);
+        return { folder, admin, removal };
+      });
+      const isLocked = ({ admin }: { readonly admin: string }) => t.fs.exists(`${admin}/locked`);
+
+      const saved = yield* begin("saved");
+      renameKept(saved.folder, saved.removal.aside);
+      yield* t.fs.rename(saved.removal.aside, `${saved.folder}-by-hand`);
+      const twoLines = yield* begin("two-lines");
+      const gitFile = `${twoLines.folder}/.git`;
+      yield* t.fs.writeFileString(gitFile, `${yield* t.fs.readFileString(gitFile)}\n`);
+      for (const one of [saved, twoLines]) {
+        giveNameBack(stateDir, one.folder);
+        expect(yield* t.fs.exists(`${one.admin}/HEAD`)).toBe(true);
+        expect(yield* isLocked(one)).toBe(false);
+      }
+      yield* t.run(`${saved.folder}-by-hand`, "status");
+
+      // Its repository isn't there, so the lock can't be taken off yet.
+      const away = yield* begin("away");
+      renameKept(away.folder, away.removal.aside);
+      yield* t.fs.rename(t.repo, `${t.repo}-away`);
+      giveNameBack(stateDir, away.folder);
+      expect(yield* t.fs.exists(`${away.folder}/code.txt`)).toBe(true);
+      yield* t.fs.rename(`${t.repo}-away`, t.repo);
+      giveNameBack(stateDir, away.folder);
+      expect(yield* isLocked(away)).toBe(false);
+      yield* t.run(away.folder, "status");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("starts with notes it can't trust, and touches nothing they name", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      const { stateDir } = t.place;
+      const precious = `${t.root}/mine/precious`;
+      yield* t.fs.makeDirectory(precious, { recursive: true });
+      const worktree = yield* t.addWorktree("edited");
+      const removal = beginRemoval(stateDir, worktree, null);
+      endRemoval(removal);
+      const notes = `${stateDir}/moorage-removals`;
+      const texts = ["", "null", "{}", "[]", "7", '{"id":"000006","folder":"/x/y"}'];
+      for (const [index, text] of texts.entries())
+        yield* t.fs.writeFileString(`${notes}/00000${index + 1}.json`, text);
+      const other = { ...removal, id: "00000a", folder: `${t.root}/mine/../mine/x` };
+      yield* t.fs.writeFileString(`${notes}/00000a.json`, JSON.stringify(other));
+      const edited = { ...removal, aside: precious, deleting: precious };
+      yield* t.fs.writeFileString(`${notes}/${removal.id}.json`, JSON.stringify(edited));
+
+      yield* Layer.build(layerSettled).pipe(
+        Effect.provideService(ServerConfig.ServerConfig, {
+          ...(yield* ServerConfig.ServerConfig),
+          stateDir,
+        }),
+      );
+      expect(yield* t.fs.exists(precious)).toBe(true);
+      expect(yield* t.fs.exists(`${worktree}/code.txt`)).toBe(true);
+      expect(yield* t.fs.readDirectory(notes)).toHaveLength(texts.length + 1);
+      expect(readDamagedNotes(stateDir)).toHaveLength(texts.length + 1);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("notices what was only written into Git since the question", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      const clone = yield* t.makeClone("old");
+      yield* t.run(clone, "remote", "set-url", "origin", "https://example.test/project.git");
+      yield* t.fs.writeFileString(`${clone}/code.txt`, "stashed");
+      const worktree = yield* t.addWorktree("one");
+      yield* t.run(worktree, "checkout", "--detach");
+      for (const [folder, ...command] of [
+        [clone, "commit", "--allow-empty", "-m", "since"],
+        [clone, "tag", "-a", "since", "-m", "since"],
+        [clone, "stash"],
+        [clone, "worktree", "add", "-b", "since", `${t.root}/since`],
+        [worktree, "commit", "--allow-empty", "-m", "on no branch"],
+      ] as const) {
+        const admin = (yield* t.run(folder, "rev-parse", "--absolute-git-dir")).stdout.trim();
+        const look = Effect.map(inspect(folder, [""], admin), ({ digest }) => digest);
+        const agreed = yield* look;
+        yield* t.run(folder, "status");
+        expect(yield* look).toBe(agreed);
+        yield* t.run(folder, ...command);
+        expect(yield* look, command.join(" ")).not.toBe(agreed);
+      }
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

@@ -68,7 +68,7 @@ import {
   withRemoval,
 } from "./lookThrough.ts";
 import { programsUsing } from "./openFiles.ts";
-import { readAsides, reasonOf, type Removal } from "./removalNotes.ts";
+import { readAsides, readDamagedNotes, reasonOf, type Removal } from "./removalNotes.ts";
 import { readStorageThreads, type StorageThread } from "./storageThreads.ts";
 
 const DAY_MS = 86_400_000;
@@ -131,6 +131,7 @@ function withoutFolders({ overview, entries }: Page): Page {
       ...plain,
       rust: null,
       aside: [],
+      damagedNotes: [],
       disks: overview.disks.map(({ path: _path, ...disk }) => disk),
     },
     entries: new Map(
@@ -330,6 +331,7 @@ export const make = Effect.gen(function* () {
       rust: hasRustFolder ? { projects: rustProjects } : null,
       isSearching: !hasSearched,
       aside: readAsides(stateDir),
+      damagedNotes: readDamagedNotes(stateDir),
     };
     const temporary = new Set(yield* agentFolder.temporaryFolders);
     const entries = [...found].map(([id, one]): StorageEntry => {

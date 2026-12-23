@@ -149,7 +149,9 @@ fork's file.
   `.removing-` nothing is decided and it gets its name back, with `.deleting-` it is finished. Notes
   in `moorage-removals` tell the next start, which settles them in `AgentFolder.layer` before
   anything else looks for a folder. Git's record is locked meanwhile, and only whoever holds that
-  lock (`isHeld`) may clear it. Nothing measured earlier decides what may go. A thread's
+  lock (`isHeld`) may clear it: it becomes `moorage-removed-` in the repository once the folder is
+  `.deleting-`, and one whose folder is missing for any other reason is left alone. Of a note only the
+  folder counts, and only in the shape written here. Nothing measured earlier decides what may go. A thread's
   folder for temporary files has 8 characters of a hash as its name, since Chromium doesn't start
   with a path of 64. Folders made here hold the server's mark. Clearing them by itself needs that mark,
   because a copied database knows the same threads, and asks the files as well as the database. Agents get their variables through the runtime policy's `environment`; what

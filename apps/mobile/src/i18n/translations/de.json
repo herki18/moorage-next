@@ -8386,5 +8386,6 @@
   "d529ae831bba9c64": ["Ein Teil eines Ordners, den du entfernt hast, konnte nicht gelöscht werden. Der Rest ist hier: ", ["now"], ". Moorage Next versucht es bei jedem Start erneut."],
   "09ca158ede472769": [["count"], " von ", ["total"], " gemessen, es können also noch mehr dazukommen"],
   "ce6fc0b0556788f0": [["count"], " von ", ["total"], " gemessen"],
-  "b5515493e59e3d02": ["Etwas anderes hat den Platz von ", ["folder"], " eingenommen, während der Ordner entfernt wurde. Es wurde nichts darin gelöscht, und er ist jetzt hier: ", ["now"], ". Er bekommt seinen Namen zurück, sobald der Platz frei ist."]
+  "b5515493e59e3d02": ["Etwas anderes hat den Platz von ", ["folder"], " eingenommen, während der Ordner entfernt wurde. Es wurde nichts darin gelöscht, und er ist jetzt hier: ", ["now"], ". Er bekommt seinen Namen zurück, sobald der Platz frei ist."],
+  "423cfc5776411b5c": ["Eine Notiz über einen Ordner, der entfernt wurde, ist nicht lesbar: ", ["file"], ". Wenn ein Ordner fehlt, such neben seinem Platz nach einem mit .removing- am Ende. Lösch die Notiz, wenn alles in Ordnung ist."]
 }

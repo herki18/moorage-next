@@ -8845,5 +8845,6 @@
   "d529ae831bba9c64": ["Nie udało się usunąć części folderu, który usunięto. Reszta jest tutaj: ", ["now"], ". Moorage Next próbuje ponownie przy każdym uruchomieniu."],
   "09ca158ede472769": ["Zmierzono ", ["count"], " z ", ["total"], ", więc może pojawić się więcej"],
   "ce6fc0b0556788f0": ["Zmierzono ", ["count"], " z ", ["total"]],
-  "b5515493e59e3d02": ["Coś innego zajęło miejsce ", ["folder"], " podczas usuwania. Nic w nim nie skasowano i jest teraz tutaj: ", ["now"], ". Odzyska nazwę, gdy tylko to miejsce będzie wolne."]
+  "b5515493e59e3d02": ["Coś innego zajęło miejsce ", ["folder"], " podczas usuwania. Nic w nim nie skasowano i jest teraz tutaj: ", ["now"], ". Odzyska nazwę, gdy tylko to miejsce będzie wolne."],
+  "423cfc5776411b5c": ["Nie można odczytać notatki o folderze, który był usuwany: ", ["file"], ". Jeśli brakuje folderu, poszukaj obok jego miejsca takiego z .removing- na końcu nazwy. Usuń notatkę, gdy wszystko będzie w porządku."]
 }

@@ -119,6 +119,8 @@ export const StorageOverview = Schema.Struct({
       isPartlyDeleted: Schema.Boolean,
     }),
   ),
+  /** Files that should say so, and can't be read. Empty for people who may only look, too. */
+  damagedNotes: Schema.Array(Schema.String),
 });
 export type StorageOverview = typeof StorageOverview.Type;
 

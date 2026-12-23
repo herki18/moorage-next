@@ -6,7 +6,14 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { removeWorktreeContents } from "../../vcs/worktreeContentsWorker.ts";
-import { leftToDelete, noteWorker, type Removal, renameKept } from "./removalNotes.ts";
+import {
+  leftToDelete,
+  noteWorker,
+  putRecordAside,
+  putRecordBack,
+  type Removal,
+  renameKept,
+} from "./removalNotes.ts";
 
 // Electron's `node:fs` shows `.asar` files as folders on a disk of their own.
 const fs =
@@ -25,8 +32,14 @@ export const MARK = ".moorage-temporary";
 /** What Git itself puts into a repository, and what says nothing once the clone is gone. */
 export const GITS_OWN =
   /^(?:HEAD|ORIG_HEAD|FETCH_HEAD|AUTO_MERGE|COMMIT_EDITMSG|TAG_EDITMSG|SQUASH_MSG|config|description|index|packed-refs|shallow|gc\.(?:log|pid)|objects|refs|logs|branches|modules|worktrees|rr-cache|info|hooks|gitk\.cache|fsmonitor--daemon.*)$/;
-/** Of these, what only a person changes. */
-const SET_BY_HAND = /^(?:config|description|info|hooks)$/;
+/**
+ * What changes without anything being lost with it: an index is written again by whoever looks, and
+ * contents say nothing without a branch, a tag, a stash or a log that leads to them.
+ */
+const GITS_QUIET =
+  /^(?:objects|index|ORIG_HEAD|FETCH_HEAD|AUTO_MERGE|COMMIT_EDITMSG|TAG_EDITMSG|SQUASH_MSG|branches|rr-cache|shallow|gc\.(?:log|pid)|gitk\.cache|fsmonitor--daemon.*)$/;
+/** A worktree's own place in its repository has these for the repository. */
+const LEADS_BACK = /^(?:gitdir|commondir|locked.*)$/;
 /** Where Mercurial, Subversion, Jujutsu, Pijul, Darcs, Bazaar and Fossil keep theirs. */
 const OTHER_REPOSITORIES: ReadonlyArray<string> = [
   ".hg",
@@ -47,6 +60,8 @@ export interface MeasureInput {
   readonly skip: ReadonlyArray<string>;
   /** Folders with a repository that was looked at by itself: the checkout and its submodules. */
   readonly known: ReadonlyArray<string>;
+  /** Where Git keeps what it knows of a linked worktree, which goes with it. */
+  readonly admin?: string | null;
 }
 
 interface Build {
@@ -137,11 +152,24 @@ interface Around {
   readonly gits: "none" | "top" | "inside" | "unknown";
 }
 
+/** A commit on no branch, or a rebase, only shows there. */
+function addRecord(digest: NodeCrypto.Hash, admin: string, inside = "") {
+  for (const name of fs.readdirSync(NodePath.join(admin, inside)).sort()) {
+    // Any name can be one of a branch.
+    const isName = /^(?:refs|logs)/.test(inside);
+    if (!isName && (GITS_QUIET.test(name) || LEADS_BACK.test(name))) continue;
+    const child = NodePath.join(inside, name);
+    const entry = fs.lstatSync(NodePath.join(admin, child));
+    if (entry.isDirectory()) addRecord(digest, admin, child);
+    else digest.update(JSON.stringify([child, entry.size, entry.mtimeMs, entry.ctimeMs]));
+  }
+}
+
 /**
  * Looks at every name in a folder, whatever Git or a build says about it. Sizes are as the disk
  * counts them. Links are not followed, and neither are other disks.
  */
-function measureFolder({ folder: root, skip, known }: MeasureInput, platform: string) {
+function measureFolder({ folder: root, skip, known, admin }: MeasureInput, platform: string) {
   const skipped = new Set(skip);
   const expected = new Set(known);
   const own = fs.lstatSync(root);
@@ -222,9 +250,7 @@ function measureFolder({ folder: root, skip, known }: MeasureInput, platform: st
         continue;
       }
       const isFolder = entry.isDirectory();
-      // Git writes to its own files also when nobody works there.
-      const isGits = around.gits === "top" && GITS_OWN.test(name) && !SET_BY_HAND.test(name);
-      const into = isGits ? null : to;
+      const into = around.gits === "top" && GITS_QUIET.test(name) ? null : to;
       newest = Math.max(newest, entry.mtimeMs, entry.ctimeMs);
       // The time of a folder changes with its contents, which are looked at themselves.
       into?.update(JSON.stringify([child, isFolder || [entry.size, entry.mtimeMs, entry.ctimeMs]]));
@@ -250,7 +276,7 @@ function measureFolder({ folder: root, skip, known }: MeasureInput, platform: st
         gits:
           around.gits === "unknown" || (isUnknown && (isDotGit || isBare))
             ? "unknown"
-            : isDotGit
+            : isDotGit || (around.gits !== "none" && expected.has(child))
               ? "top"
               : around.gits === "none"
                 ? "none"
@@ -266,6 +292,7 @@ function measureFolder({ folder: root, skip, known }: MeasureInput, platform: st
       });
   };
   visit("", own, { build: null, digest, within: [], isInOther: false, gits: "none" });
+  if (admin) addRecord(digest, admin);
   let shared = 0;
   for (const { missing, bytes: size } of several.values()) if (missing > 0) shared += size;
   let isUpTo = platform === "darwin";
@@ -339,8 +366,9 @@ export interface RemoveInput {
 }
 
 /** Why a folder stays, or null when it may go. */
-function findObstacle({ agreed, known, platform }: RemoveInput, folder: string) {
-  const seen = measureFolder({ folder, skip: [], known }, platform);
+function findObstacle({ agreed, known, platform, removal }: RemoveInput, folder: string) {
+  const { admin } = removal;
+  const seen = measureFolder({ folder, skip: [], known, admin }, platform);
   if (seen.repositoryCount > 0)
     return { reason: "repository-inside", names: seen.repositories, count: seen.repositoryCount };
   if (!seen.isWhole) return { reason: "unclear" };
@@ -385,13 +413,17 @@ function removeStep(input: RemoveInput): ReturnType<typeof findObstacle> {
   if (obstacle !== null) return obstacle;
   requireServer(input);
   renameKept(aside, deleting);
+  putRecordAside(removal);
   try {
     removeWorktreeContents(deleting);
   } catch (cause) {
     // It puts everything back where it can, and then nothing was deleted.
     const left = leftToDelete(removal);
     requireServer(input);
-    if (left.length === 1 && left[0] === deleting) renameKept(deleting, aside);
+    if (left.length === 1 && left[0] === deleting) {
+      putRecordBack(removal);
+      renameKept(deleting, aside);
+    }
     throw cause;
   }
   return null;

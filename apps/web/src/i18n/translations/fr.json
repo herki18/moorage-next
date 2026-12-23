@@ -13322,5 +13322,6 @@
   "d529ae831bba9c64": ["Une partie d'un dossier que vous avez supprimé n'a pas pu être effacée. Le reste est ici : ", ["now"], ". Moorage Next réessaie à chaque démarrage."],
   "b5515493e59e3d02": ["Autre chose a pris la place de ", ["folder"], " pendant sa suppression. Rien n'y a été effacé, et il est maintenant ici : ", ["now"], ". Il retrouve son nom dès que cette place est libre."],
   "09ca158ede472769": [["count"], " sur ", ["total"], " mesurés, il peut donc y en avoir d'autres"],
-  "ce6fc0b0556788f0": [["count"], " sur ", ["total"], " mesurés"]
+  "ce6fc0b0556788f0": [["count"], " sur ", ["total"], " mesurés"],
+  "423cfc5776411b5c": ["Une note sur un dossier en cours de suppression est illisible : ", ["file"], ". S'il manque un dossier, cherchez à côté de sa place un dossier dont le nom finit par .removing-. Supprimez la note une fois que tout va bien."]
 }

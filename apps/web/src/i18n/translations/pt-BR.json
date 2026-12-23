@@ -13223,5 +13223,6 @@
   "d529ae831bba9c64": ["Não foi possível excluir parte de uma pasta que você removeu. O resto está aqui: ", ["now"], ". O Moorage Next tenta de novo sempre que inicia."],
   "b5515493e59e3d02": ["Outra coisa ocupou o lugar de ", ["folder"], " durante a remoção. Nada nela foi excluído, e agora ela está aqui: ", ["now"], ". Ela recupera o nome assim que esse lugar ficar livre."],
   "09ca158ede472769": [["count"], " de ", ["total"], " medidas, então podem aparecer mais"],
-  "ce6fc0b0556788f0": [["count"], " de ", ["total"], " medidas"]
+  "ce6fc0b0556788f0": [["count"], " de ", ["total"], " medidas"],
+  "423cfc5776411b5c": ["Não é possível ler uma nota sobre uma pasta que estava sendo removida: ", ["file"], ". Se faltar uma pasta, procure ao lado do lugar dela uma com .removing- no fim do nome. Exclua a nota quando estiver tudo certo."]
 }

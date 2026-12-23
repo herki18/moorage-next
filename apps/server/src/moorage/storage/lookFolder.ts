@@ -165,8 +165,11 @@ export const lookAt = Effect.fn("storage.lookAt")(function* (input: {
   });
 
   /** The gate. Whoever removes passes it once more, with what is agreed to here. */
-  const lookThrough = Effect.fnUntraced(function* (own: ReadonlyArray<string>) {
-    const first = yield* inspect(target, own);
+  const lookThrough = Effect.fnUntraced(function* (
+    own: ReadonlyArray<string>,
+    admin: string | null = null,
+  ) {
+    const first = yield* inspect(target, own, admin);
     // Of test repositories in the code nothing would be lost.
     const isAllNamed = first.repositories.length === first.repositoryCount;
     const fixtures =
@@ -335,7 +338,7 @@ export const lookAt = Effect.fn("storage.lookAt")(function* (input: {
   }
   needsForce = submodules.force || uncommitted.length > 0;
 
-  const { named } = yield* lookThrough(known);
+  const { named } = yield* lookThrough(known, place.kind === "worktree" ? place.admin : null);
   const again = new Set(named.map(({ folder }) => `${folder.replaceAll(path.sep, "/")}/`));
   ignored = others
     .filter((name) => !again.has(name))

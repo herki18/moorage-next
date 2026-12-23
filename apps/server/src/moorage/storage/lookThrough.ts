@@ -102,8 +102,9 @@ export const inspectAll = (folders: ReadonlyArray<MeasureInput>, isUrgent: boole
 export const inspect = Effect.fn("storage.inspect")(function* (
   folder: string,
   known: MeasureInput["known"],
+  admin: string | null = null,
 ) {
-  const seen = yield* inspectAll([{ folder, skip: [], known }], true).pipe(Stream.runHead);
+  const seen = yield* inspectAll([{ folder, skip: [], known, admin }], true).pipe(Stream.runHead);
   if (Option.isNone(seen) || seen.value.measured === null)
     return yield* failed(Option.getOrUndefined(seen)?.problem ?? "ended without an answer");
   return seen.value.measured;
@@ -306,7 +307,13 @@ export const layerSettled = Layer.effectDiscard(
   Effect.gen(function* () {
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const scope = yield* Effect.scope;
-    const waiting = yield* settleRemovals(scope);
+    const waiting = yield* settleRemovals(scope).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not look for removals that were cut off", { cause }).pipe(
+          Effect.as([]),
+        ),
+      ),
+    );
     yield* Effect.try({ try: () => clearNotes(stateDir), catch: failed }).pipe(Effect.ignore);
     if (waiting.length === 0) return;
     // One that still stops ends its own. This is for when it can't.
