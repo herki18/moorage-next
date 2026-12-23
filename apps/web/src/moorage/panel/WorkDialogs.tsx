@@ -153,6 +153,7 @@ function WordsDialog({
   placeholder,
   confirm,
   required = false,
+  destructive = false,
   change,
 }: RowDialogProps & {
   readonly title: string;
@@ -160,6 +161,7 @@ function WordsDialog({
   readonly placeholder: string;
   readonly confirm: string;
   readonly required?: boolean;
+  readonly destructive?: boolean;
   readonly change: (words: string) => Promise<Kept>;
 }) {
   const [words, setWords] = useState("");
@@ -204,7 +206,7 @@ function WordsDialog({
           </Button>
           <Button
             size="sm"
-            variant="destructive"
+            variant={destructive ? "destructive" : "default"}
             disabled={sending || (required && words.trim() === "")}
             onClick={() => void send()}
           >
@@ -225,6 +227,7 @@ export function RejectDialog(props: RowDialogProps) {
       label="Why not (optional)"
       placeholder="Not needed any more."
       confirm="Reject"
+      destructive
       change={(words) => decide(props.row, "reject", words)}
     />
   );
