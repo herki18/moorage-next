@@ -23,15 +23,17 @@ export const DEFAULT_AGENT_MEMORY: AgentMemorySetting = {
  * one agent gets 45% of that. The 6 GB floors keep small computers usable, where a single agent
  * with a test run already needs most of it.
  */
-function defaults(totalBytes: number) {
-  const all = Math.max(totalBytes * 0.6, Math.min(6 * GiB, totalBytes * 0.75));
-  const one = Math.max(all * 0.45, Math.min(6 * GiB, all * 0.85));
+function defaults(totalBytes: number, platform: NodeJS.Platform) {
+  // Windows counts what programs reserve, which is far more than they use.
+  const [ofAll, ofOne] = platform === "win32" ? [0.7, 0.5] : [0.6, 0.45];
+  const all = Math.max(totalBytes * ofAll, Math.min(6 * GiB, totalBytes * 0.75));
+  const one = Math.max(all * ofOne, Math.min(6 * GiB, all * 0.85));
   return { one: wholeMiB(one), all: wholeMiB(all) };
 }
 
 /** What the owner can choose from: an agent must be able to start, and the computer to go on. */
-export function agentMemoryRange(totalBytes: number) {
-  const usual = defaults(totalBytes);
+export function agentMemoryRange(totalBytes: number, platform: NodeJS.Platform = "linux") {
+  const usual = defaults(totalBytes, platform);
   const most = Math.max(usual.all, wholeMiB(totalBytes - Math.max(GiB, totalBytes / 10)));
   const least = (usualBytes: number) => Math.min(usualBytes, 2 * GiB);
   return {
@@ -44,8 +46,9 @@ export function agentMemoryRange(totalBytes: number) {
 export function agentMemoryLimits(
   totalBytes: number,
   setting: AgentMemorySetting = DEFAULT_AGENT_MEMORY,
+  platform: NodeJS.Platform = "linux",
 ): AgentMemoryLimits {
-  const { one, all } = agentMemoryRange(totalBytes);
+  const { one, all } = agentMemoryRange(totalBytes, platform);
   // One from another computer, or from before this one lost memory, may not fit here.
   const allMax = wholeMiB(between(setting.allAgentsBytes ?? all.default, all.least, all.most));
   const oneMax = wholeMiB(between(setting.oneAgentBytes ?? one.default, one.least, allMax));
