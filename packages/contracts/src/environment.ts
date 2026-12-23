@@ -290,6 +290,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   moorageWork: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: shows and changes what takes turns on its computer, at `moorage.turns.*`. */
   moorageTurns: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: tells what agents use and changes their memory limits, at `moorage.memory.*`. */
+  moorageMemory: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: a dev version, whose example Projects show made-up Work. */
   moorageExampleWork: Schema.optionalKey(Schema.Boolean),
   /** Max count-windowed stream chunks a single WebSocket Ack releases when `?ackWindow=<n>` is set. */

@@ -7,11 +7,11 @@ Type checks, builds and large test runs of several agents can fill a computer's 
 
 ## What the page shows
 
-- **Now**: What runs, with the memory it uses, and what waits, with its place in line and the reason. A command that has done nothing for a minute, or was paused, stands out: others may take its place until it goes on. **Not in line** lists commands of agents that use at least 2 GB without having taken a turn. Some agents don't tell which thread a command belongs to; it then says **Unknown thread**.
-- **Limits**: How many heavy commands may run at once, for the computer and for each project, and what agents may use.
-- **Ended**: How long a command waited and ran, how much memory and processor time it used, and how it ended. It also lists programs of agents that the system ended because memory ran out, since Moorage Next last started there.
+- **Now**: The computer's memory, with the share of heavy commands and of agents. What runs, with the memory it uses, and what waits, with its place in line and the reason. A command that has done nothing for a minute, or was paused, stands out: others may take its place until it goes on. **Not in line** lists commands of agents that use at least 2 GB without having taken a turn. Some agents don't tell which thread a command belongs to; it then says **Unknown thread**.
+- **Limits**: How many heavy commands may run at once, for the computer and for each project, and how much memory agents and heavy commands use and may use.
+- **Ended**: How long a command waited and ran, how much memory and processor time it used, and how it ended. It also lists programs of agents that the system ended because memory ran out, with the thread, the program and the limit it reached, for two weeks.
 
-People allowed to change a computer's settings can stop a command, take it out of the line, and change limits. Everyone else sees the project, the kind of command, the program's name and the numbers, but not the whole command or its thread.
+People allowed to change a computer's settings can stop a command, take it out of the line, and change limits. Everyone else sees the project, the kind of command, the program's name and the numbers, but not the whole command or whose thread it is, and can't change anything.
 
 ## Limits
 
@@ -19,7 +19,9 @@ People allowed to change a computer's settings can stop a command, take it out o
 - **Projects**: Every project can have limits of its own, which count besides those of the computer, or be switched off, so that its commands run straight away. Clones and worktrees of one repository are one project, and a submodule shares the switch and limits of the project around it.
 - **Off for a computer**: Switch **Take turns** off, or run `turn off` in a terminal; it is the same switch. New commands then start at once. What waits already stays in line, and a memory limit a command asked for still holds. `turn on` switches it on again.
 - **All computers**: Switches every connected computer and names those it couldn't reach. One that was offline isn't changed when it comes back: the page shows which are on and which are off.
-- **Agents**: How many [workers](./background-service.md#keep-tests-from-using-the-whole-processor) their tests and builds start, and their [memory limits](./background-service.md#memory-limits-for-agents), which follow the computer.
+- **Agents**: How many [workers](./background-service.md#keep-tests-from-using-the-whole-processor) their tests and builds start.
+- **Memory**: The most one agent, all agents together, and all heavy commands together may use, beside what they use now. Pick another size, or **Default** to go back; it counts at once, also for agents that run. If agents already use more than the new limit, the page asks first, because the system may end their largest programs. See [memory limits for agents](./background-service.md#memory-limits-for-agents).
+- **Memory of heavy commands**: Without a limit, commands wait only until the computer has room. With one, a new command that says how much memory it needs also waits until it fits under the limit together with those that run. Commands that turned out to use little don't count here either. Nothing that runs is ended for it, and a command that needs more than the limit runs when no other large one does.
 
 The limits are kept in `~/.config/turn/settings.json` as well, where `turn` reads them. You can edit that file: what you change there shows on the page and is kept. If it can't be read, `turn` goes by its usual limits, and the page says so and leaves the file alone.
 

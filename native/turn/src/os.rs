@@ -429,9 +429,10 @@ pub fn group_totals(path: &str) -> Option<(u64, u64, u64)> {
     ))
 }
 
-/// What a group holds that can't be dropped, in bytes.
+/// What a group holds that can't be dropped, in bytes. Files in /tmp or /dev/shm are memory, too.
 pub fn group_memory(path: &str) -> Option<u64> {
-    number(&read(path, "memory.stat")?, "anon")
+    let stat = read(path, "memory.stat")?;
+    Some(number(&stat, "anon")? + number(&stat, "shmem").unwrap_or(0))
 }
 
 /// Processor time used so far, in milliseconds, and whether something waits for the disk just now.

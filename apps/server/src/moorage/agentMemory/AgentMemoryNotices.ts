@@ -1,5 +1,6 @@
 import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
 import { type AgentMemoryKill, AgentScope } from "@t3tools/shared/AgentScope";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,12 +9,24 @@ import * as Stream from "effect/Stream";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../../serverActivation.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+
+const OPENCODE_SERVICE = "opencode-service";
 
 /** Providers that run several threads in one process, by the name their scope carries. */
 const SHARED_PROCESS_DRIVERS: Readonly<Record<string, string>> = {
   codex: "codex",
   "cursor-sdk": "cursor",
   opencode: "opencode",
+  [OPENCODE_SERVICE]: "opencode",
+};
+
+/** Whether an instance of OpenCode uses a service that others started, not a server of its own. */
+const usesService = (instance: ProviderInstanceConfig | undefined) => {
+  const config = instance?.config;
+  const url =
+    typeof config === "object" && config !== null && "serverUrl" in config && config.serverUrl;
+  return typeof url === "string" && url.trim() !== "";
 };
 
 const gigabytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
@@ -46,6 +59,7 @@ const make = Effect.gen(function* () {
   if (scope.memoryKills === undefined) return;
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const settings = yield* ServerSettings.ServerSettingsService;
 
   const readThread = (threadId: ThreadId) =>
     projections.getThreadRecords(threadId, ["runs", "providerThreads", "providerSessions"], {
@@ -62,6 +76,8 @@ const make = Effect.gen(function* () {
     if (kill.threadId !== undefined) return [yield* readThread(ThreadId.make(kill.threadId))];
     const driver = SHARED_PROCESS_DRIVERS[kill.agent];
     if (driver === undefined) return [];
+    const { providerInstances } = yield* settings.getSettings;
+    const isOnService = kill.agent === OPENCODE_SERVICE;
     const live = yield* projections.listActiveThreads(undefined, true);
     const threads = yield* Effect.forEach(live, ({ id }) => readThread(id));
     return threads.filter((thread) => {
@@ -70,7 +86,11 @@ const make = Effect.gen(function* () {
       return (
         !isProviderNativeSubagentThread(thread.thread) &&
         thread.providerSessions.some(
-          (row) => row.id === session?.providerSessionId && row.driver === driver,
+          (row) =>
+            row.id === session?.providerSessionId &&
+            row.driver === driver &&
+            (driver !== "opencode" ||
+              usesService(providerInstances[row.providerInstanceId]) === isOnService),
         )
       );
     });
@@ -114,21 +134,29 @@ const make = Effect.gen(function* () {
   });
 
   yield* forkParked(
-    Stream.runForEach(scope.memoryKills, (kill) =>
-      Effect.gen(function* () {
-        yield* Effect.logWarning("A command an agent started was killed for memory", kill);
-        const threads = yield* threadsOf(kill);
-        yield* Effect.forEach(threads, (thread) => tell(kill, thread, threads.length > 1), {
-          discard: true,
-        });
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Could not tell a thread that its command was killed for memory", {
-            unit: kill.unit,
-            cause,
-          }),
-        ),
+    // An agent that is gone can't be told, and a message would start it again.
+    Stream.runForEach(
+      Stream.filter(
+        scope.memoryKills,
+        (kill) => kill.agentEnded !== true && kill.agentExited !== true,
       ),
+      (kill) =>
+        Effect.gen(function* () {
+          yield* Effect.logWarning("A command an agent started was killed for memory", kill);
+          const threads = yield* threadsOf(kill);
+          // Also with one thread at work: another may have started it, and be done.
+          const mayBeOthers = kill.threadId === undefined;
+          yield* Effect.forEach(threads, (thread) => tell(kill, thread, mayBeOthers), {
+            discard: true,
+          });
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not tell a thread that its command was killed for memory", {
+              unit: kill.unit,
+              cause,
+            }),
+          ),
+        ),
     ),
   );
 });

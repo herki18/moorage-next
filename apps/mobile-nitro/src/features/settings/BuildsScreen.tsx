@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
 import { formatBuildBytes } from "@t3tools/client-runtime/state/builds";
+import { agentsMemoryInUse } from "@t3tools/client-runtime/state/moorage-memory";
 import {
   AGENT_WORKER_CHOICES,
   describeAgentMemoryEnd,
@@ -16,6 +17,7 @@ import {
   describeTurnStall,
   describeTurnUse,
   describeTurnWait,
+  endedProgram,
   endedOnComputer,
   firstTurnLimit,
   formatTurnSeconds,
@@ -36,7 +38,7 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
-import { turnsEnvironment } from "../../state/builds.ts";
+import { memoryEnvironment, turnsEnvironment } from "../../state/builds.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
@@ -48,6 +50,7 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
 import { ActionRow, ChoiceRow, Note, SettingsPage, TextBlock, ToggleRow } from "./controls.tsx";
+import { MemoryLimits } from "./MemoryLimits.tsx";
 import { OlderBuildQueue } from "./OlderBuildQueue.tsx";
 
 const ENDED_SHOWN = 10;
@@ -314,8 +317,9 @@ function NowPart({ environmentId, page }: PartProps) {
       />
     ) : null;
 
-  const memory = turnsMemory(page);
-  const inUse = formatBuildBytes(memory.heavy + memory.other);
+  const agentsUse = agentsMemoryInUse(useAtomValue(memoryEnvironment.view(environmentId)));
+  const memory = turnsMemory(page, agentsUse);
+  const inUse = formatBuildBytes(memory.heavy + (memory.agents ?? 0) + memory.other);
   const total = formatBuildBytes(memory.total);
   const heavy = formatBuildBytes(memory.heavy);
   const other = formatBuildBytes(memory.other);
@@ -341,7 +345,13 @@ function NowPart({ environmentId, page }: PartProps) {
       <GroupedSection title={m(msg("Memory"))}>
         <TextBlock
           title={m(msg`${{ used: inUse }} of ${{ total }} in use`)}
-          lines={[m(msg`Heavy commands ${{ heavy }}, everything else ${{ other }}`)]}
+          lines={[
+            memory.agents === null
+              ? m(msg`Heavy commands ${{ heavy }}, everything else ${{ other }}`)
+              : m(
+                  msg`Heavy commands ${{ heavy }}, agents without those ${{ agents: formatBuildBytes(memory.agents) }}, everything else ${{ other }}`,
+                ),
+          ]}
         />
       </GroupedSection>
       <GroupedSection title={m(msg`Running (${{ count: running.length }})`)}>
@@ -415,6 +425,7 @@ function AgentsSection({ environmentId, page }: PartProps) {
     ?.serverConfig?.settings;
   const canChange = useAtomValue(turnsEnvironment.setLimit.permissionAtom(environmentId));
   const [isChoosing, setIsChoosing] = useState(false);
+  const isOlder = useAtomValue(memoryEnvironment.view(environmentId)).state === "needs-update";
   if (settings === undefined) return null;
   const { agentWorkers } = settings;
   const label = (value: number | null) => describeAgentWorkers(value, automaticWorkers, m);
@@ -422,7 +433,7 @@ function AgentsSection({ environmentId, page }: PartProps) {
     ? AGENT_WORKER_CHOICES
     : [...AGENT_WORKER_CHOICES, agentWorkers];
   const memoryText =
-    memory === null
+    memory === null || !isOlder
       ? null
       : m(
           msg`One agent and what it starts may use ${{ one: formatBuildBytes(memory.one) }} of memory, all agents together ${{ all: formatBuildBytes(memory.all) }}. This follows the memory of the computer. A command that asked for memory of its own doesn't count.`,
@@ -569,6 +580,7 @@ function LimitsPart({ environmentId, page }: PartProps) {
         ))}
       </GroupedSection>
       <AgentsSection environmentId={environmentId} page={page} />
+      <MemoryLimits environmentId={environmentId} turns={page} />
       {page.projects.length === 0 ? null : (
         <GroupedSection
           title={m(msg("Projects"))}
@@ -609,7 +621,7 @@ function EndedPart({ environmentId, page }: PartProps) {
               environmentId={environmentId}
               command={{
                 project: item.end.agent,
-                program: "",
+                program: endedProgram(item.end),
                 ...(item.end.thread === undefined ? {} : { thread: item.end.thread }),
               }}
               unknownThread={m(msg("Unknown thread"))}
@@ -712,7 +724,10 @@ function ComputerBody(props: {
         </GroupedSection>
         {part === "limits" ? <EveryComputer /> : null}
         {part === "limits" && view.state === "ok" ? (
-          <AgentsSection environmentId={environmentId} page={view.page} />
+          <>
+            <AgentsSection environmentId={environmentId} page={view.page} />
+            <MemoryLimits environmentId={environmentId} turns={view.page} />
+          </>
         ) : null}
         {olderQueue}
       </>

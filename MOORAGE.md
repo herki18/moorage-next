@@ -147,13 +147,21 @@ fork's file.
   setting. `turnLimits` is null until limits were set once: a version that doesn't know the setting
   drops it, and coming back from one must take the file over instead of clearing it. Raise the
   file's `version` when adding a field to it: a server leaves a higher one alone, and would drop a
-  field it doesn't know. Clones count as one project by
+  field it doesn't know. Only a file that has the new field needs the higher version: `memory`, the
+  limit for all commands together, makes it 2, so without that limit an older server still keeps it.
+  Such a server drops `memory` from the setting; where it is absent, not null, the file has it. Clones count as one project by
   `repositoryGroupingKeyOf`: `canonicalKey` alone gives a fork's clones T3 Code's address or the
   fork's, depending on `gh repo set-default`. The older queue's `builds.*` calls stay for older apps,
   and its content is in the `OlderBuildQueue.tsx` files, which go when that queue goes.
-- Memory limits for agents on Linux (`apps/server/src/moorage/agentMemory/`, called from
-  `process/agentScope.ts`; `server.ts` has one line for the notices). T3 Code throttles all agents
-  with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with
+- Memory limits for agents (`apps/server/src/moorage/agentMemory/`, called from
+  `process/agentScope.ts`; `server.ts` has a line for the notices and one for the page's part, whose
+  clients are the `MemoryLimits.tsx` files). `agentMemoryLimits.ts` is the only place that knows
+  defaults and range; the `agentMemory` setting changes them, and the server asks before a limit that
+  would end something, because a phone may show old numbers. A changed limit must also reach an agent
+  whose scope is still being made with the old one: `linuxAgentMemory.ts` follows those. Terminals and
+  OpenCode's service outlive the server, so until the setting is known, and while its file can't be
+  read, nothing that has a limit may get another: the defaults could end them. On Linux,
+  T3 Code throttles all agents with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with
   `OOMPolicy=continue`, so only the command ends. If a merge brings T3 Code's version back, every
   test about an agent's end can still pass while one runaway command takes its agent along. With
   `continue`, systemd no longer records that an agent died of memory: `agentMemoryKills.ts` works it

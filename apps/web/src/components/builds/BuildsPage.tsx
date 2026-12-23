@@ -15,6 +15,7 @@ import {
   describeTurnStall,
   describeTurnUse,
   describeTurnWait,
+  endedProgram,
   endedOnComputer,
   firstTurnLimit,
   formatTurnSeconds,
@@ -26,6 +27,7 @@ import {
   turnsMemory,
   type TurnPlaces,
 } from "@t3tools/client-runtime/state/moorage-turns";
+import { agentsMemoryInUse } from "@t3tools/client-runtime/state/moorage-memory";
 import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -37,7 +39,7 @@ import { ChevronDownIcon, ChevronRightIcon, MinusIcon, PlusIcon, XIcon } from "l
 import { useEffect, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
-import { turnsEnvironment } from "../../state/builds";
+import { memoryEnvironment, turnsEnvironment } from "../../state/builds";
 import { useQuietThreadShell } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
@@ -59,6 +61,7 @@ import {
   WorkspaceBreadcrumbSeparator,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
+import { MemoryLimits } from "./MemoryLimits";
 import { OlderBuildQueue } from "./OlderBuildQueue";
 
 const ENDED_SHOWN = 10;
@@ -182,8 +185,10 @@ function PlaceRow(props: {
   );
 }
 
-function MemorySection({ page }: { readonly page: TurnsPage }) {
-  const { heavy, other, total } = turnsMemory(page);
+function MemorySection(props: { readonly environmentId: EnvironmentId; readonly page: TurnsPage }) {
+  const agentsUse = agentsMemoryInUse(useAtomValue(memoryEnvironment.view(props.environmentId)));
+  const { heavy, agents, other, total } = turnsMemory(props.page, agentsUse);
+  const inUse = formatBuildBytes(heavy + (agents ?? 0) + other);
   const share = (bytes: number) => `${((bytes / total) * 100).toFixed(1)}%`;
   return (
     <section className="space-y-2">
@@ -193,13 +198,13 @@ function MemorySection({ page }: { readonly page: TurnsPage }) {
         </h2>
         <span className="text-xs tabular-nums text-muted-foreground">
           <T>
-            <Var>{formatBuildBytes(heavy + other)}</Var> of <Var>{formatBuildBytes(total)}</Var> in
-            use
+            <Var>{inUse}</Var> of <Var>{formatBuildBytes(total)}</Var> in use
           </T>
         </span>
       </div>
       <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-foreground/8">
         <span className="h-full bg-info" style={{ width: share(heavy) }} />
+        <span className="h-full bg-success" style={{ width: share(agents ?? 0) }} />
         <span className="h-full bg-foreground/25" style={{ width: share(other) }} />
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-muted-foreground">
@@ -209,6 +214,14 @@ function MemorySection({ page }: { readonly page: TurnsPage }) {
             Heavy commands <Var>{formatBuildBytes(heavy)}</Var>
           </T>
         </span>
+        {agents === null ? null : (
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="size-2 rounded-full bg-success" />
+            <T>
+              Agents without those <Var>{formatBuildBytes(agents)}</Var>
+            </T>
+          </span>
+        )}
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden className="size-2 rounded-full bg-foreground/25" />
           <T>
@@ -285,7 +298,8 @@ function CommandRow(props: {
       <p className="col-span-2 col-start-2 text-xs break-words text-muted-foreground">
         {thread === undefined ? null : (
           <>
-            <bdi>{project}</bdi> ·{" "}
+            <bdi>{project}</bdi>
+            {kind === undefined && (command ?? program) === "" ? null : " · "}
           </>
         )}
         {kind === undefined ? null : `${kind} · `}
@@ -371,7 +385,7 @@ function NowPart(props: { readonly environmentId: EnvironmentId; readonly page: 
           ) : null}
         </div>
       ) : null}
-      <MemorySection page={page} />
+      <MemorySection environmentId={environmentId} page={page} />
       <Section
         title={
           <T>
@@ -532,6 +546,7 @@ function AgentsSection(props: { readonly environmentId: EnvironmentId; readonly 
     ?.serverConfig?.settings;
   const canChange = useAtomValue(turnsEnvironment.setLimit.permissionAtom(environmentId));
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings);
+  const isOlder = useAtomValue(memoryEnvironment.view(environmentId)).state === "needs-update";
   if (settings === undefined) return null;
   const { agentWorkers } = settings;
   const label = (value: string) =>
@@ -576,7 +591,7 @@ function AgentsSection(props: { readonly environmentId: EnvironmentId; readonly 
           </Select>
         </div>
       </div>
-      {memory === null ? null : (
+      {memory === null || !isOlder ? null : (
         <div className="py-2.5">
           <span className="block text-sm text-foreground">
             <T>Memory for agents</T>
@@ -658,6 +673,7 @@ function LimitsPart(props: { readonly environmentId: EnvironmentId; readonly pag
         ))}
       </Section>
       <AgentsSection environmentId={environmentId} page={page} />
+      <MemoryLimits environmentId={environmentId} turns={page} />
       {page.projects.length === 0 ? null : (
         <Section title={<T>Projects</T>}>
           {page.projects.map((project) => (
@@ -693,7 +709,7 @@ function EndedPart(props: { readonly environmentId: EnvironmentId; readonly page
             environmentId={environmentId}
             command={{
               project: item.end.agent,
-              program: "",
+              program: endedProgram(item.end),
               ...(item.end.thread === undefined ? {} : { thread: item.end.thread }),
             }}
             unknownThread={<T>Unknown thread</T>}
@@ -830,6 +846,7 @@ function BuildsBody(props: {
           <>
             <EveryComputer />
             <AgentsSection environmentId={environmentId} page={page} />
+            <MemoryLimits environmentId={environmentId} turns={page} />
           </>
         ) : null}
         {olderQueue}

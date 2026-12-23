@@ -2,12 +2,18 @@ import {
   createBuildsEnvironmentAtoms,
   createBuildsSummariesAtom,
 } from "@t3tools/client-runtime/state/builds";
+import { createAgentMemoryEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-memory";
 import { createTurnsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-turns";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentPresentations } from "./presentation";
 
 export const buildsEnvironment = createBuildsEnvironmentAtoms(connectionAtomRuntime);
+
+export const memoryEnvironment = createAgentMemoryEnvironmentAtoms(
+  connectionAtomRuntime,
+  environmentPresentations.presentationsAtom,
+);
 
 export const turnsEnvironment = createTurnsEnvironmentAtoms(
   connectionAtomRuntime,

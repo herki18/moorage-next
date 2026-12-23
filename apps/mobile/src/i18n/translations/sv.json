@@ -7820,5 +7820,51 @@
   "d4ee613f94561da7": "Arbete",
   "0b8750209d216fb3": "Sök arbetsobjekt",
   "5131461ed637c084": [["limit"], " ", ["used"], " % använt"],
-  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"]
+  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"],
+  "75bb06e243487f21": ["Tunga kommandon ", ["heavy"], ", agenter utan dessa ", ["agents"], ", allt annat ", ["other"]],
+  "769dfcb55e8d9276": [["organization"], " bestämmer den här gränsen."],
+  "2465547e4d873137": ["standard ", ["size"]],
+  "8ba3d2d0cd60016d": ["Standard (", ["size"], ")"],
+  "078ecfadfc619e58": "En agent och det den startar",
+  "492f710c794d0e72": ["Upp till ", ["size"]],
+  "523156639d44c2d5": ["Den största använder ", ["used"], " av ", ["most"]],
+  "2fcfdcc32f6ad08d": "Alla agenter tillsammans",
+  "77f3be6696c4abd3": "Byggen och andra tunga kommandon tillsammans",
+  "90e7d3238ddea0b2": [["used"], " används, så mycket som är ledigt"],
+  "205d4057afe7428e": ["behöver ", ["needs"], " minne, ", ["used"], " av ", ["allowed"], " för tunga kommandon används eller är reserverat"],
+  "b9cfefd349bb80f7": "Systemet avslutade själva agenten.",
+  "ca5dbd6e2167ff5f": "Den här datorn kan inte begränsa agenternas minne.",
+  "2c0c6d0986a0a0aa": "Windows räknar minne som program har reserverat, även det de inte använder än. Därför kan siffrorna vara högre än minnet som används.",
+  "88ae17a0be9ef384": "Systemet nekade den senaste ändringen tills vidare. Siffrorna visar gränserna som fortfarande gäller. Ett nytt försök görs när nästa agent startar.",
+  "893be6e10e44ec14": ["Flyttat till disk för att ge plats (swap): ", ["used"], " av ", ["total"], "."],
+  "afe63750c80a6738": ["Flyttat till disk för att ge plats (swap): ", ["used"], " av ", ["total"], ", varav ", ["agents"], " av agenter."],
+  "13acce08c19a222b": "mindre än 0,1 GB",
+  "37b3e3c4a9b6f2c8": [["used"], " av ", ["total"]],
+  "e11e1d88ab4c65d6": [["size"], " på disk"],
+  "72b8fccc16139d8a": "Gå tillbaka till standard?",
+  "6fc5263354bda64f": ["Sätta gränsen till ", ["size"], "?"],
+  "740c34cad436e0d0": ["Agenter har reserverat upp till ", ["used"], " nu, vilket är mer. Deras program får då inget mer minne och kan misslyckas."],
+  "ab45812453f254f5": ["Alla agenter tillsammans använder ", ["used"], " nu, vilket är mer. Systemet kan avsluta deras största program direkt, och det de höll på med går förlorat."],
+  "c3e190ce47f57c80": [
+    [
+      "agents",
+      "plural",
+      {
+        "one": ["En agent använder ", ["used"], " nu, vilket är mer. Systemet kan avsluta dess största program direkt, och det de höll på med går förlorat."],
+        "other": [["agents"], " agenter använder mer nu, upp till ", ["used"], ". Systemet kan avsluta deras största program direkt, och det de höll på med går förlorat."]
+      }
+    ]
+  ],
+  "b4218f2a48e3f971": "Sätt den ändå",
+  "f5742ba00a47567f": "Det kan den här datorn inte göra.",
+  "e063ec37b9751fb8": "Gränsen passar inte längre den här datorn. Välj en annan.",
+  "3f7a50868b9a4752": "Din organisation bestämmer den här gränsen.",
+  "84af4bab4bad226b": "Den är sparad, men systemet nekade den tills vidare. Sidan visar vad som fortfarande gäller.",
+  "c4d6336d31c44bbd": "Gränsen kan inte ändras här just nu. Orsaken står under den.",
+  "06afcc9a1e3ed757": ["Agenter utan dessa ", { "i": 1, "v": "v" }],
+  "3c60ad52b9e04978": "För ingen enskild tråd",
+  "6a038ab251263131": "Moorage Next på den datorn behöver uppdateras för att visa vad agenter använder där och ändra de här gränserna.",
+  "a424e284063a511b": "För ingen enskild tråd",
+  "e04b7005e6651ca1": "Moorage Next på den datorn behöver uppdateras för att visa vad agenter använder där och ändra de här gränserna.",
+  "f39a79515ab75389": "När agenter når en gräns avslutar systemet det största av deras program, och agenten fortsätter oftast. ”Avslutat” visar vad det var. Terminaler du har öppnat räknas in i alla agenter tillsammans. Tunga kommandon väntar i stället tills de ryms inom sin gräns, och inget som körs avslutas för den."
 }

@@ -58,7 +58,7 @@ It previews system changes, asks for confirmation and `sudo`, and optionally pro
 
 ### Memory limits for agents
 
-Each agent, together with everything it starts, has a memory limit, and so do all agents of one server together. A second copy of the app on the same computer has limits of its own, for its own agents. The limits follow the computer's memory, with nothing to set up:
+Each agent, together with everything it starts, has a memory limit, and so do all agents of one server together. A second copy of the app on the same computer has limits of its own, for its own agents. The limits follow the computer's memory, with nothing to set up. On Linux they are:
 
 | Computer's memory | One agent | All agents together |
 | ----------------- | --------- | ------------------- |
@@ -66,7 +66,9 @@ Each agent, together with everything it starts, has a memory limit, and so do al
 | 32 GB             | 8.6 GB    | 19.2 GB             |
 | 64 GB             | 17.3 GB   | 38.4 GB             |
 
-At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open and the OpenCode service count towards the limit for all agents, and terminals have no limit of their own. Commands started with [`turn --memory`](./builds.md) and builds in the older build queue have their own limit instead.
+To change a limit or go back to these, open [**Builds → Limits**](./builds.md#limits) on any device. A change counts at once, also for agents that run.
+
+At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, the agent is told too, and **Builds → Ended** lists it for two weeks. Terminals you open and the OpenCode service count towards the limit for all agents, and terminals have no limit of their own. Commands started with [`turn --memory`](./builds.md) and builds in the older build queue have their own limit instead.
 
 These limits need systemd user sessions.
 

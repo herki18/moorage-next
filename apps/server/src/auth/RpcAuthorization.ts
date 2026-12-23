@@ -51,6 +51,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.moorageArtifactsList]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsSubscribe]: AuthOrchestrationReadScope,
+  // Whose agents they are is only sent to people who may change their limits.
+  [WS_METHODS.moorageMemoryPage]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageProductsList]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageProductsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageTurnsCounts]: AuthOrchestrationReadScope,

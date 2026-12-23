@@ -8024,5 +8024,51 @@
   "d4ee613f94561da7": "Trabalho",
   "0b8750209d216fb3": "Pesquisar itens de trabalho",
   "5131461ed637c084": [["limit"], " ", ["used"], "% usado"],
-  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], "%"]
+  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], "%"],
+  "75bb06e243487f21": ["Comandos pesados ", ["heavy"], ", agentes sem esses ", ["agents"], ", todo o resto ", ["other"]],
+  "769dfcb55e8d9276": [["organization"], " define este limite."],
+  "2465547e4d873137": ["padrão ", ["size"]],
+  "8ba3d2d0cd60016d": ["Padrão (", ["size"], ")"],
+  "078ecfadfc619e58": "Um agente e o que ele inicia",
+  "492f710c794d0e72": ["Até ", ["size"]],
+  "523156639d44c2d5": ["O maior usa ", ["used"], " de ", ["most"]],
+  "2fcfdcc32f6ad08d": "Todos os agentes juntos",
+  "77f3be6696c4abd3": "Builds e outros comandos pesados juntos",
+  "90e7d3238ddea0b2": [["used"], " em uso, tanto quanto houver livre"],
+  "205d4057afe7428e": ["precisa de ", ["needs"], " de memória; ", ["used"], " dos ", ["allowed"], " para comandos pesados estão em uso ou reservados"],
+  "b9cfefd349bb80f7": "O sistema encerrou o próprio agente.",
+  "ca5dbd6e2167ff5f": "Este computador não consegue limitar a memória dos agentes.",
+  "2c0c6d0986a0a0aa": "O Windows conta a memória que os programas reservaram, inclusive a que ainda não usam. Por isso estes números podem ser maiores que a memória em uso.",
+  "88ae17a0be9ef384": "O sistema recusou a última mudança por enquanto. Os números mostram os limites que ainda valem. Uma nova tentativa será feita quando o próximo agente iniciar.",
+  "893be6e10e44ec14": ["Movido para o disco para abrir espaço (swap): ", ["used"], " de ", ["total"], "."],
+  "afe63750c80a6738": ["Movido para o disco para abrir espaço (swap): ", ["used"], " de ", ["total"], ", sendo ", ["agents"], " de agentes."],
+  "13acce08c19a222b": "menos de 0,1 GB",
+  "37b3e3c4a9b6f2c8": [["used"], " de ", ["total"]],
+  "e11e1d88ab4c65d6": [["size"], " no disco"],
+  "72b8fccc16139d8a": "Voltar ao padrão?",
+  "6fc5263354bda64f": ["Definir o limite em ", ["size"], "?"],
+  "740c34cad436e0d0": ["Os agentes têm até ", ["used"], " reservados agora, o que é mais. Os programas deles não receberão mais memória e podem falhar."],
+  "ab45812453f254f5": ["Todos os agentes juntos usam ", ["used"], " agora, o que é mais. O sistema pode encerrar na hora os maiores programas deles, e o que estavam fazendo se perde."],
+  "c3e190ce47f57c80": [
+    [
+      "agents",
+      "plural",
+      {
+        "one": ["Um agente usa ", ["used"], " agora, o que é mais. O sistema pode encerrar na hora os maiores programas dele, e o que estavam fazendo se perde."],
+        "other": [["agents"], " agentes usam mais agora, até ", ["used"], ". O sistema pode encerrar na hora os maiores programas deles, e o que estavam fazendo se perde."]
+      }
+    ]
+  ],
+  "b4218f2a48e3f971": "Definir mesmo assim",
+  "f5742ba00a47567f": "Este computador não consegue fazer isso.",
+  "e063ec37b9751fb8": "Esse limite não serve mais para este computador. Escolha outro.",
+  "3f7a50868b9a4752": "Sua organização define este limite.",
+  "84af4bab4bad226b": "Foi salvo, mas o sistema recusou por enquanto. A página mostra o que ainda vale.",
+  "c4d6336d31c44bbd": "Este limite não pode ser mudado aqui no momento. O motivo aparece abaixo dele.",
+  "06afcc9a1e3ed757": ["Agentes sem esses ", { "i": 1, "v": "v" }],
+  "3c60ad52b9e04978": "De nenhuma conversa específica",
+  "6a038ab251263131": "O Moorage Next naquele computador precisa de uma atualização para mostrar o que os agentes usam lá e mudar estes limites.",
+  "a424e284063a511b": "De nenhuma conversa específica",
+  "e04b7005e6651ca1": "O Moorage Next naquele computador precisa de uma atualização para mostrar o que os agentes usam lá e mudar estes limites.",
+  "f39a79515ab75389": "Quando os agentes atingem um limite, o sistema encerra o maior dos programas deles, e o agente geralmente continua. “Terminou” mostra o que era. Os terminais que você abriu contam em todos os agentes juntos. Já os comandos pesados esperam até caber no limite deles, e nenhum em execução é encerrado por isso."
 }

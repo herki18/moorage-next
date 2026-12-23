@@ -8220,5 +8220,51 @@
   "d4ee613f94561da7": "Arbeit",
   "0b8750209d216fb3": "Arbeitselemente suchen",
   "5131461ed637c084": [["limit"], " ", ["used"], " % genutzt"],
-  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"]
+  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"],
+  "75bb06e243487f21": ["Schwere Befehle ", ["heavy"], ", Agenten ohne diese ", ["agents"], ", alles andere ", ["other"]],
+  "769dfcb55e8d9276": [["organization"], " legt dieses Limit fest."],
+  "2465547e4d873137": ["Standard ", ["size"]],
+  "8ba3d2d0cd60016d": ["Standard (", ["size"], ")"],
+  "078ecfadfc619e58": "Ein Agent und was er startet",
+  "492f710c794d0e72": ["Bis zu ", ["size"]],
+  "523156639d44c2d5": ["Der größte nutzt ", ["used"], " von ", ["most"]],
+  "2fcfdcc32f6ad08d": "Alle Agenten zusammen",
+  "77f3be6696c4abd3": "Builds und andere schwere Befehle zusammen",
+  "90e7d3238ddea0b2": [["used"], " belegt, so viel wie frei ist"],
+  "205d4057afe7428e": ["braucht ", ["needs"], " Speicher, ", ["used"], " der ", ["allowed"], " für schwere Befehle sind belegt oder vorgemerkt"],
+  "b9cfefd349bb80f7": "Das System hat den Agenten selbst beendet.",
+  "ca5dbd6e2167ff5f": "Dieser Computer kann den Speicher von Agenten nicht begrenzen.",
+  "2c0c6d0986a0a0aa": "Windows zählt den Speicher, den Programme reserviert haben, auch was sie noch nicht nutzen. Diese Zahlen können deshalb höher sein als der belegte Speicher.",
+  "88ae17a0be9ef384": "Das System hat die letzte Änderung vorerst abgelehnt. Die Zahlen zeigen die Limits, die noch gelten. Beim Start des nächsten Agenten wird es erneut versucht.",
+  "893be6e10e44ec14": ["Auf die Festplatte ausgelagert, um Platz zu schaffen (Swap): ", ["used"], " von ", ["total"], "."],
+  "afe63750c80a6738": ["Auf die Festplatte ausgelagert, um Platz zu schaffen (Swap): ", ["used"], " von ", ["total"], ", davon ", ["agents"], " von Agenten."],
+  "13acce08c19a222b": "weniger als 0,1 GB",
+  "37b3e3c4a9b6f2c8": [["used"], " von ", ["total"]],
+  "e11e1d88ab4c65d6": [["size"], " auf der Festplatte"],
+  "72b8fccc16139d8a": "Zurück zum Standard?",
+  "6fc5263354bda64f": ["Limit auf ", ["size"], " setzen?"],
+  "740c34cad436e0d0": ["Agenten haben gerade bis zu ", ["used"], " reserviert, also mehr. Ihre Programme bekommen dann keinen weiteren Speicher und können fehlschlagen."],
+  "ab45812453f254f5": ["Alle Agenten zusammen nutzen gerade ", ["used"], ", also mehr. Das System kann ihre größten Programme sofort beenden, und deren Arbeit geht verloren."],
+  "c3e190ce47f57c80": [
+    [
+      "agents",
+      "plural",
+      {
+        "one": ["Ein Agent nutzt gerade ", ["used"], ", also mehr. Das System kann seine größten Programme sofort beenden, und deren Arbeit geht verloren."],
+        "other": [["agents"], " Agenten nutzen gerade mehr, bis zu ", ["used"], ". Das System kann ihre größten Programme sofort beenden, und deren Arbeit geht verloren."]
+      }
+    ]
+  ],
+  "b4218f2a48e3f971": "Trotzdem setzen",
+  "f5742ba00a47567f": "Das kann dieser Computer nicht.",
+  "e063ec37b9751fb8": "Dieses Limit passt nicht mehr zu diesem Computer. Wähle ein anderes.",
+  "3f7a50868b9a4752": "Deine Organisation legt dieses Limit fest.",
+  "84af4bab4bad226b": "Es ist gespeichert, aber das System hat es vorerst abgelehnt. Die Seite zeigt, was noch gilt.",
+  "c4d6336d31c44bbd": "Dieses Limit kann hier gerade nicht geändert werden. Der Grund steht darunter.",
+  "06afcc9a1e3ed757": ["Agenten ohne diese ", { "i": 1, "v": "v" }],
+  "3c60ad52b9e04978": "Für keinen einzelnen Thread",
+  "6a038ab251263131": "Moorage Next auf jenem Computer braucht ein Update, um zu zeigen, was Agenten dort nutzen, und um diese Limits zu ändern.",
+  "a424e284063a511b": "Für keinen einzelnen Thread",
+  "e04b7005e6651ca1": "Moorage Next auf jenem Computer braucht ein Update, um zu zeigen, was Agenten dort nutzen, und um diese Limits zu ändern.",
+  "f39a79515ab75389": "Wenn Agenten ein Limit erreichen, beendet das System das größte ihrer Programme, und der Agent macht meist weiter. Unter „Beendet“ steht, was es war. Von dir geöffnete Terminals zählen bei allen Agenten zusammen mit. Schwere Befehle warten stattdessen, bis sie in ihr Limit passen, und keiner, der läuft, wird dafür beendet."
 }
