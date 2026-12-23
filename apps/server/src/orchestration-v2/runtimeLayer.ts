@@ -470,6 +470,8 @@ export const layerProduction = Layer.mergeAll(
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),
-  Layer.provideMerge(UpdateDrainGate.layer),
-  Layer.provideMerge(UpdateDrainHold.layer),
+  // The update drain works on the very outbox and gate the turns above use.
+  Layer.provideMerge(
+    Layer.mergeAll(EffectOutbox.layer, UpdateDrainGate.layer, UpdateDrainHold.layer),
+  ),
 );

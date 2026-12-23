@@ -1898,6 +1898,8 @@ export const ServerUpdateDrainWaitingItem = Schema.Struct({
   projectId: ProjectId,
   projectTitle: Schema.String,
   kind: ServerUpdateDrainWaitingKind,
+  /** Send now was used: it starts, and the update waits for it, once its thread's turn ends. */
+  sentNow: Schema.Boolean,
   queuedAt: Schema.String,
 });
 export type ServerUpdateDrainWaitingItem = typeof ServerUpdateDrainWaitingItem.Type;

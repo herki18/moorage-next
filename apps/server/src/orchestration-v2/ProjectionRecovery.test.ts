@@ -1780,38 +1780,45 @@ it.effect.each([
       const waiting = ThreadId.make("held-waiting");
       const queued = ThreadId.make("held-queued");
       const archived = ThreadId.make("held-archived");
-      for (const threadId of [waiting, queued, archived]) yield* startThread(threadId);
+      const snoozed = ThreadId.make("held-snoozed");
+      for (const threadId of [waiting, queued, archived, snoozed]) yield* startThread(threadId);
 
       // A message queued behind a turn that ended just before the restart.
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("queue"),
-        threadId: queued,
-        messageId: MessageId.make("queued-message"),
-        text: "after this",
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: "user",
-        creationSource: "web",
-      });
-      const runs = Effect.map(projections.getThreadProjection(queued), ({ runs }) => runs);
-      const ended = (yield* runs)[0]!;
-      yield* projections.apply({
-        id: EventId.make("ended"),
-        type: "run.updated",
-        threadId: queued,
-        runId: ended.id,
-        occurredAt: now,
-        payload: { ...ended, status: "completed", startedAt: now, completedAt: now },
-      });
-      const { thread } = yield* projections.getThreadProjection(archived);
-      yield* projections.apply({
-        id: EventId.make("archived"),
-        type: "thread.metadata-updated",
-        threadId: archived,
-        occurredAt: now,
-        payload: { ...thread, archivedAt: now, updatedAt: now },
-      });
+      for (const threadId of [queued, snoozed]) {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`queue:${threadId}`),
+          threadId,
+          messageId: MessageId.make(`queued-message:${threadId}`),
+          text: "after this",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const ended = (yield* projections.getThreadProjection(threadId)).runs[0]!;
+        yield* projections.apply({
+          id: EventId.make(`ended:${threadId}`),
+          type: "run.updated",
+          threadId,
+          runId: ended.id,
+          occurredAt: now,
+          payload: { ...ended, status: "completed", startedAt: now, completedAt: now },
+        });
+      }
+      for (const [threadId, change] of [
+        [archived, { archivedAt: now }],
+        [snoozed, { snoozedUntil: DateTime.add(now, { days: 7 }) }],
+      ] as const) {
+        const { thread } = yield* projections.getThreadProjection(threadId);
+        yield* projections.apply({
+          id: EventId.make(`changed:${threadId}`),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...thread, ...change, updatedAt: now },
+        });
+      }
 
       yield* hold.holdUntil(now);
       if (shutdown) yield* recovery.reconcile("shutdown");
@@ -1827,7 +1834,7 @@ it.effect.each([
       }
       assert.deepEqual([...claimed].sort(), starts ? [queued, waiting].sort() : []);
       // What does not start stays in its thread's queue for the user; none of it is cancelled.
-      for (const threadId of starts ? [archived] : [waiting, queued, archived]) {
+      for (const threadId of starts ? [archived, snoozed] : [waiting, queued, archived, snoozed]) {
         const run = (yield* projections.getThreadProjection(threadId)).runs.at(-1);
         assert.deepEqual([run?.status, run?.queueHeld], ["queued", true], threadId);
       }

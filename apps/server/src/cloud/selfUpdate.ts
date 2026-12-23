@@ -77,6 +77,8 @@ export class ServerSelfUpdate extends Context.Service<
       ) => Effect.Effect<void, ServerSelfUpdateError>,
       onHandoffAccepted?: () => Effect.Effect<void>,
     ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
+    /** For a handoff the launcher took but never finished: updates may be asked for again. */
+    readonly releaseHandoff: Effect.Effect<void>;
     readonly commitDesktopUpdate: (
       requestId: string,
       onHandoffAccepted?: () => Effect.Effect<void>,
@@ -163,7 +165,6 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
   const httpClient = yield* HttpClient.HttpClient;
-  const scope = yield* Effect.scope;
   const mirror = managedUpdateMirror(policy.document);
   const releaseBaseUrl =
     mirror?.feedUrl ??
@@ -309,11 +310,6 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         targetVersion,
         runtimePath: paths.entryPath,
       });
-      // If the launcher accepted the handoff but failed to stop this process, release the lock.
-      yield* Effect.sleep("3 minutes").pipe(
-        Effect.andThen(Ref.set(installing, false)),
-        Effect.forkIn(scope),
-      );
       return { targetVersion, method: "boot-service" as const, updateId };
     }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
   });
@@ -368,6 +364,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   return ServerSelfUpdate.of({
     update,
+    releaseHandoff: Ref.set(installing, false),
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
         return desktopAppUpdate.commit(requestId, onHandoffAccepted);

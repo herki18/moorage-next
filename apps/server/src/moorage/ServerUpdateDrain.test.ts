@@ -5,6 +5,10 @@ import {
   EventId,
   MessageId,
   ProviderInstanceId,
+  ProviderSessionId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunAttemptId,
   RunId,
   ServerSelfUpdateError,
   type ServerSelfUpdateInput,
@@ -46,6 +50,7 @@ interface HarnessOptions {
   readonly managed?: boolean;
   readonly failInstall?: boolean;
   readonly onInstallStart?: () => Effect.Effect<void>;
+  readonly onStage?: (version: string) => Effect.Effect<void>;
 }
 
 const makeHarness = (options: HarnessOptions = {}) =>
@@ -64,6 +69,7 @@ const makeHarness = (options: HarnessOptions = {}) =>
         update: Effect.fn(function* (input) {
           if (input.stageOnly) {
             yield* Queue.offer(stagedQueue, input.targetVersion);
+            if (options.onStage) yield* options.onStage(input.targetVersion);
             const failure = yield* Ref.get(failStagingRef);
             if (failure !== null) return yield* failure;
             return { targetVersion: input.targetVersion, method: "boot-service" as const };
@@ -78,6 +84,7 @@ const makeHarness = (options: HarnessOptions = {}) =>
           yield* Queue.offer(fullUpdateCalls, input.targetVersion);
           return { targetVersion: input.targetVersion, method: "boot-service" as const };
         }),
+        releaseHandoff: Effect.void,
         commitDesktopUpdate: () => Effect.never,
       }),
     );
@@ -644,6 +651,9 @@ it.effect(
           },
         ]);
 
+        // The worker took it just before the drain; the gate will send it back.
+        yield* outbox.claimNext({ workerId: "w1", lane: "turns" });
+
         yield* TestClock.adjust("1 minute");
         expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
 
@@ -1105,7 +1115,7 @@ it.effect(
           statePath,
           JSON.stringify({
             ...pendingState,
-            update: { ...pendingState.update, status: "failed", reason: "backup failed" },
+            update: { ...pendingState.update, status: "failed", reason: "db-backup-failed" },
           }),
         );
         const reopenedOnFailure = yield* drain.subscribeStatus.pipe(
@@ -1119,7 +1129,9 @@ it.effect(
         expect(yield* drainGate.isDraining).toBe(false);
         const afterLauncherFail = yield* drain.getStatus;
         expect(afterLauncherFail.phase).toBe("waiting");
-        expect(afterLauncherFail.lastFailure?.reason).toBe("backup failed");
+        expect(afterLauncherFail.lastFailure?.reason).toBe(
+          "the database could not be copied first, so nothing was changed.",
+        );
 
         // If pending never clears (hung launcher), the 30-minute ceiling reopens the gate anyway.
         yield* fs.writeFileString(statePath, JSON.stringify(pendingState));
@@ -1320,6 +1332,90 @@ it.effect("Send now starts one thread's message while the drain goes on and wait
   }),
 );
 
+it.effect(
+  "Send now covers a restarted turn and a queued message, but only one that can start",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        yield* seedHeldMessage();
+        for (const threadId of ["thread-restart", "thread-blocked"]) {
+          yield* seedProjectAndThread({
+            projectId: "project-1",
+            projectTitle: "Moorage",
+            threadId,
+            threadTitle: threadId,
+          });
+        }
+        yield* insertRun({
+          runId: "run-queued",
+          threadId: "thread-busy",
+          ordinal: 2,
+          status: "queued",
+        });
+        yield* insertRun({
+          runId: "run-restart",
+          threadId: "thread-restart",
+          ordinal: 1,
+          status: "starting",
+        });
+        yield* insertRun({
+          runId: "run-paused",
+          threadId: "thread-blocked",
+          ordinal: 1,
+          status: "waiting",
+        });
+        yield* insertRun({
+          runId: "run-behind",
+          threadId: "thread-blocked",
+          ordinal: 2,
+          status: "queued",
+        });
+        yield* outbox.enqueue([
+          {
+            id: "effect:restart",
+            commandId: CommandId.make("cmd:restart"),
+            threadId: ThreadId.make("thread-restart"),
+            request: {
+              type: "provider-turn.restart",
+              runId: RunId.make("run-restart"),
+              providerSessionId: ProviderSessionId.make("session"),
+              providerThreadId: ProviderThreadId.make("provider-thread"),
+              providerTurnId: ProviderTurnId.make("turn"),
+              interruptedAttemptId: RunAttemptId.make("attempt"),
+            },
+          },
+        ]);
+        yield* TestClock.adjust("1 minute");
+        yield* Queue.take(harness.stagedQueue);
+        yield* drain.startDrain;
+
+        yield* drain.sendNow(ThreadId.make("thread-restart"));
+        const restarted = yield* outbox.claimNext({ workerId: "w", lane: "turns" });
+        expect(Option.getOrThrow(restarted).id).toBe("effect:restart");
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-restart'`;
+
+        yield* drain.sendNow(ThreadId.make("thread-blocked"));
+        const status = yield* drain.sendNow(ThreadId.make("thread-busy"));
+        expect(status.waiting.filter((item) => item.sentNow).map((item) => item.runId)).toEqual([
+          "run-queued",
+        ]);
+        // The turn ends before its thread takes up the message: the update still waits for it.
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-busy'`;
+        yield* emitWorkEvent("thread-busy", "run-busy");
+        yield* TestClock.adjust("200 millis");
+        expect((yield* drain.getStatus).phase).toBe("draining");
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-queued'`;
+        yield* emitWorkEvent("thread-busy", "run-queued");
+        yield* TestClock.adjust("200 millis");
+        expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
 it.effect("a release that arrives during a drain is installed, with automatic updates off", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness({
@@ -1353,6 +1449,7 @@ it.effect("a release that refuses this server says why and is not downloaded aga
     const harness = yield* makeHarness();
     yield* Effect.gen(function* () {
       const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+      const settings = yield* Settings.ServerSettingsService;
       const reason = "This database is newer than the release supports.";
       yield* Ref.set(
         harness.failStagingRef,
@@ -1373,10 +1470,99 @@ it.effect("a release that refuses this server says why and is not downloaded aga
         reason,
       });
       expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+      yield* settings.updateSettings({ keepAwakeWhileAgentsWork: false });
       yield* TestClock.adjust("5 hours");
       expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
       yield* TestClock.adjust("2 hours");
       expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("a release that was undone here is tried again only by a person", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness();
+    yield* Effect.gen(function* () {
+      const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const statePath = path.join(config.baseDir, "runtime", SERVICE_STATE_FILE);
+      yield* fs.makeDirectory(path.dirname(statePath), { recursive: true });
+      yield* fs.writeFileString(
+        statePath,
+        JSON.stringify({
+          protocol: 4,
+          activeVersion: "0.1.0",
+          update: {
+            id: "update-1",
+            fromVersion: "0.1.0",
+            targetVersion: "999.0.0",
+            dbPath: "/tmp/statev2.sqlite",
+            status: "rolled-back",
+            reason: "candidate-exited:1",
+          },
+        }),
+      );
+      const failed = yield* drain.subscribeStatus.pipe(
+        Stream.filter((status) => status.lastFailure !== null),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("1 minute");
+      expect(Option.getOrThrow(yield* Fiber.join(failed)).lastFailure?.reason).toBe(
+        "the new version did not start, so the update was undone.",
+      );
+
+      // A try by hand that only fails to download must not hand the version back to the server.
+      yield* Ref.set(harness.failStagingRef, new ServerSelfUpdateError({ reason: "Offline." }));
+      expect(Exit.isFailure(yield* Effect.exit(drain.installNow))).toBe(true);
+      expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+      yield* Ref.set(harness.failStagingRef, null);
+      yield* TestClock.adjust("1 day");
+      expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
+      yield* drain.installNow;
+      expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("a release that comes up while an older one downloads is the one installed", () =>
+  Effect.gen(function* () {
+    const downloading = yield* Deferred.make<void>();
+    const finishDownload = yield* Deferred.make<void>();
+    const harness = yield* makeHarness({
+      settings: { automaticServerUpdates: false },
+      onStage: (version) =>
+        version === "999.0.0"
+          ? Deferred.succeed(downloading, undefined).pipe(
+              Effect.andThen(Deferred.await(finishDownload)),
+            )
+          : Effect.void,
+    });
+    yield* Effect.gen(function* () {
+      const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+      const offered = (version: string) =>
+        drain.subscribeStatus.pipe(
+          Stream.filter((status) => status.availableVersion === version),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+      const first = yield* offered("999.0.0");
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.join(first);
+      const installing = yield* drain.startDrain.pipe(Effect.forkChild);
+      yield* Deferred.await(downloading);
+      yield* Ref.set(harness.releaseVersionRef, "999.0.1");
+      const second = yield* offered("999.0.1");
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("10 minutes");
+      yield* Fiber.join(second);
+      yield* Deferred.succeed(finishDownload, undefined);
+      yield* Fiber.join(installing);
+      expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.1");
     }).pipe(Effect.provide(harness.layer));
   }),
 );

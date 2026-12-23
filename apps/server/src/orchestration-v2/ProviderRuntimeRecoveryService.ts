@@ -461,7 +461,11 @@ export const make = Effect.gen(function* () {
           ...drainHeldUnstartedRuns,
           ...(heldByDrain
             ? queuedRuns.filter(
-                (run) => run.queueHeld !== true && !bufferedMessageIds.has(run.userMessageId),
+                (run) =>
+                  run.queueHeld !== true &&
+                  !bufferedMessageIds.has(run.userMessageId) &&
+                  (trigger === "shutdown" ||
+                    !restartContinuationBlocked(projection, run, now, false)),
               )
             : []),
         ].map((run) => run.id),

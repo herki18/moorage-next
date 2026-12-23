@@ -14,10 +14,6 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
-import {
-  SidebarServerUpdate,
-  useServerUpdateNotice,
-} from "../../moorage/updates/SidebarServerUpdate";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -288,7 +284,6 @@ function SidebarUpdateControl() {
   const state = useDesktopUpdateState();
   const gt = useGT();
   const messages = useMessages();
-  const serverUpdate = useServerUpdateNotice();
   // The desktop updates this machine, whose policy the primary environment reports.
   const updatesDenial = managedUpdatesDenial(usePrimaryManagedPolicy(), messages);
   const [isActionPending, setIsActionPending] = useState(false);
@@ -716,12 +711,7 @@ function SidebarUpdateControl() {
       {manualVersion && state && !run ? (
         <ManualUpdateNotice version={manualVersion} channel={state.channel} />
       ) : null}
-      {serverUpdate !== null &&
-      (!control || (serverUpdate.summary.phase === "draining" && !run)) ? (
-        <SidebarServerUpdate notice={serverUpdate} />
-      ) : (
-        control
-      )}
+      {control}
       {confirmDialog}
     </>
   );

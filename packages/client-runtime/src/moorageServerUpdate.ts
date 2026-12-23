@@ -132,18 +132,22 @@ function runningRows(status: ServerUpdateStatus, nowMs: number): ReadonlyArray<S
 }
 
 function waitingRows(status: ServerUpdateStatus): ReadonlyArray<ServerUpdateRow> {
-  const seen = new Set<ThreadId>();
+  const offered = new Set<ThreadId>();
   return status.waiting.map((item) => {
-    const first = !seen.has(item.threadId);
-    seen.add(item.threadId);
+    const canSendNow = status.phase === "draining" && !item.sentNow && !offered.has(item.threadId);
+    if (canSendNow) offered.add(item.threadId);
     return {
       key: item.runId,
       title: item.threadTitle || "Untitled thread",
-      detail: joined([WAITING_KIND[item.kind], item.projectTitle]),
+      detail: joined([
+        WAITING_KIND[item.kind],
+        item.sentNow ? "starts when the running turn ends" : null,
+        item.projectTitle,
+      ]),
       nested: false,
       threadId: item.threadId,
       stopRunId: null,
-      canSendNow: first && status.phase === "draining",
+      canSendNow,
     };
   });
 }
@@ -159,7 +163,11 @@ export function describeServerUpdate(
   const running = runningRows(status, nowMs);
   const plain = { nested: false, stopRunId: null, canSendNow: false } as const;
   const sections = [
-    { title: "Still running", rows: running, more: null },
+    {
+      title: phase === "waiting" ? "Holds up the update" : "Still running",
+      rows: running,
+      more: null,
+    },
     { title: "Starts after the update", rows: waitingRows(status), more: null },
     {
       title: "Finished",
@@ -287,18 +295,18 @@ export function heldMessageNotice(
   }
   if (summary.phase === "installing") {
     return {
-      title: "Your message starts after the update",
+      title: "Starts after the update",
       detail: "The server is installing it now.",
       draining: false,
     };
   }
   if (summary.phase !== "draining" || summary.deadlineAt === null) return null;
   return {
-    title: "Your message starts after the update",
+    title: `Starts after the update, in ${timeLeft(summary.deadlineAt, nowMs)} at most`,
     detail:
       summary.runningCount === 0
         ? "The server updates in a moment."
-        : `The server first finishes ${counted(summary.runningCount, "running task", "running tasks")}, ${timeLeft(summary.deadlineAt, nowMs)} at the most.`,
+        : `The server first finishes ${counted(summary.runningCount, "running task", "running tasks")}.`,
     draining: true,
   };
 }
