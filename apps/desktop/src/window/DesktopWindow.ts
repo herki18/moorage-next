@@ -102,6 +102,19 @@ function syncMacosWindowButtons(window: Electron.BrowserWindow): void {
   });
 }
 
+/**
+ * F11 and the system's own button take the window out of full screen without telling its page. A
+ * page that went full screen as a whole follows the window; a video keeps playing over the app.
+ */
+export function exitDocumentFullscreen(window: Electron.BrowserWindow): void {
+  if (window.isDestroyed()) return;
+  void window.webContents
+    .executeJavaScript(
+      "if (document.fullscreenElement === document.documentElement) void document.exitFullscreen();",
+    )
+    .catch(() => undefined);
+}
+
 const TITLEBAR_COLOR = "#01000000"; // #00000000 does not work correctly on Linux
 const TITLEBAR_LIGHT_SYMBOL_COLOR = "#1f2937";
 const TITLEBAR_DARK_SYMBOL_COLOR = "#f8fafc";
@@ -977,6 +990,7 @@ export const make = Effect.gen(function* () {
       // timers and resize observers, which would freeze every pop-out it draws.
       holdBackgroundThrottlingOff(window.webContents, "thread-popouts", true);
       popout.webContents.setZoomLevel(window.webContents.getZoomLevel());
+      popout.on("leave-full-screen", () => exitDocumentFullscreen(popout));
       if (environment.platform === "darwin") {
         syncMacosWindowButtons(popout);
         // The page that draws the pop-out runs in this window, so it hears the pop-out's state here.

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { isElectron } from "~/env";
 
+import { useOwnerWindow } from "./ownerWindow";
 import { isMacPlatform, isWindowsPlatform } from "./utils";
 
 const WCO_CLASS_NAME = "wco";
@@ -61,20 +62,19 @@ export function syncDocumentWindowControlsOverlayClass(): () => void {
   return onWindowControlsOverlayGeometryChange(update);
 }
 
-function subscribeTitlebarArea(listener: () => void): () => void {
-  const overlay = getWindowControlsOverlay();
-  overlay?.addEventListener("geometrychange", listener);
-  return () => overlay?.removeEventListener("geometrychange", listener);
-}
-
-function getNativeTitlebarHeight(): number {
+function getNativeTitlebarHeight(view: Window): number {
   if (isElectron && isMacPlatform(navigator.platform)) return MACOS_TITLEBAR_HEIGHT;
-  const overlay = getWindowControlsOverlay();
+  const overlay = getWindowControlsOverlay(view);
   return overlay?.visible ? overlay.getTitlebarAreaRect().bottom : 0;
 }
 
 export function useNativeTitlebarHeight(): number {
-  return useSyncExternalStore(subscribeTitlebarArea, getNativeTitlebarHeight, () => 0);
+  const view = useOwnerWindow();
+  return useSyncExternalStore(
+    (onChange) => onWindowControlsOverlayGeometryChange(onChange, view),
+    () => getNativeTitlebarHeight(view),
+    () => 0,
+  );
 }
 
 function getElectronPlatformClassNames(

@@ -674,7 +674,10 @@ const htmlFullscreenState = (window: Electron.BrowserWindow) => {
   const state = { owned: false, leaving: false };
   window.on("leave-full-screen", () => {
     // Leaving OS fullscreen any other way, such as F11, hands the window back to the user.
-    if (!state.leaving) state.owned = false;
+    if (!state.leaving) {
+      state.owned = false;
+      DesktopWindow.exitDocumentFullscreen(window);
+    }
     state.leaving = false;
   });
   htmlFullscreenStates.set(window, state);
