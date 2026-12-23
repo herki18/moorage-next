@@ -22,6 +22,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useAddLinkedEnvironment } from "../../hooks/useAddLinkedEnvironment";
 import { useClientSettings } from "../../hooks/useSettings";
 import { accessConfig } from "../auth/ConnectAgentSurface";
+import { retryClerkLoad } from "../clerk/clerkLoadFailure";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
@@ -621,7 +622,7 @@ function Reconnect({ environment }: { readonly environment: EnvironmentPresentat
   const gt = useGT();
   const m = useMessages();
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
-  const { phase } = environment.connection;
+  const { phase, signInMissing } = environment.connection;
   if (!environment.entry.enabled || phase === "connected" || phase === "unsupported") return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -630,9 +631,9 @@ function Reconnect({ environment }: { readonly environment: EnvironmentPresentat
         size="xs"
         variant="outline"
         disabled={phase === "connecting"}
-        onClick={() => void retryNow(environment.environmentId)}
+        onClick={signInMissing ? retryClerkLoad : () => void retryNow(environment.environmentId)}
       >
-        {gt`Reconnect`}
+        {signInMissing ? gt`Reload` : gt`Reconnect`}
       </Button>
     </div>
   );
