@@ -1,35 +1,31 @@
-//! What Linux knows about a command: its processes, their work and memory, and how to end them.
+//! What Linux offers: signals, a memory group per command, and what a group used.
 
-use std::collections::HashMap;
 use std::ffi::{OsString, c_int, c_ulong, c_void};
-use std::fs;
-use std::io;
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::ptr;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
-use std::thread;
+use std::process::{Child, Command, ExitStatus};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant};
+use std::{env, fs, io, ptr, thread};
 
-/// Shorter than callers usually wait before they force this program to end.
-const ASK_FIRST: Duration = Duration::from_secs(2);
-const GIVE_UP: Duration = Duration::from_secs(10);
-
-const SIGHUP: c_int = 1;
+pub const SIGHUP: c_int = 1;
 const SIGINT: c_int = 2;
 const SIGQUIT: c_int = 3;
-const SIGKILL: c_int = 9;
-const SIGTERM: c_int = 15;
+pub const SIGKILL: c_int = 9;
+const SIGUSR2: c_int = 12;
+pub const SIGTERM: c_int = 15;
 const SIGCHLD: c_int = 17;
-/// The memory groups of all commands with a limit of their own are in here.
-const SLICE: &str = "turn.slice";
 const PR_SET_PDEATHSIG: c_int = 1;
 const PR_SET_CHILD_SUBREAPER: c_int = 36;
-
+const F_SETFD: c_int = 2;
+const POLLIN: i16 = 1;
 const SIG_IGN: usize = 1;
 const SA_SIGINFO: c_int = 4;
 const SA_RESTART: c_int = 0x1000_0000;
+
+/// Beside the agents' groups, with their low share of the processor but outside their memory limit.
+const SLICE: &str = "app-t3code-turn.slice";
+const CGROUPS: &str = "/sys/fs/cgroup";
 
 /// `struct sigaction` and the start of `siginfo_t`, as 64-bit Linux lays them out.
 #[repr(C)]
@@ -47,18 +43,40 @@ struct SigInfo {
     code: c_int,
 }
 
+#[repr(C)]
+struct PollFd {
+    fd: RawFd,
+    events: i16,
+    found: i16,
+}
+
 unsafe extern "C" {
     fn kill(pid: c_int, signal: c_int) -> c_int;
     fn sigaction(signal: c_int, new: *const SigAction, old: *mut SigAction) -> c_int;
     fn prctl(option: c_int, value: c_ulong, ...) -> c_int;
     fn waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int;
+    fn setpgid(pid: c_int, group: c_int) -> c_int;
+    fn getpgrp() -> c_int;
+    fn getppid() -> c_int;
     fn getuid() -> u32;
+    fn fcntl(fd: c_int, command: c_int, ...) -> c_int;
+    fn poll(fds: *mut PollFd, count: c_ulong, milliseconds: c_int) -> c_int;
+    fn write(fd: c_int, bytes: *const c_void, count: usize) -> isize;
+}
+
+fn handle(signal: c_int, handler: usize, flags: c_int) {
+    let new = SigAction {
+        handler,
+        mask: [0; 16],
+        flags,
+        restorer: 0,
+    };
+    // SAFETY: the struct lives through the call; the handlers only touch atomics and `write`.
+    unsafe { sigaction(signal, &new, ptr::null_mut()) };
 }
 
 /// One bit per signal, so that a second one doesn't hide the first.
 static CAUGHT: AtomicU32 = AtomicU32::new(0);
-/// Programs that were below this one before it started anything: a shell may turn into this program.
-static NOT_OURS: OnceLock<Vec<i32>> = OnceLock::new();
 
 extern "C" fn catch(signal: c_int, info: *const SigInfo, _: *const c_void) {
     // SAFETY: the system hands a valid siginfo to a handler set with SA_SIGINFO.
@@ -68,40 +86,8 @@ extern "C" fn catch(signal: c_int, info: *const SigInfo, _: *const c_void) {
     }
 }
 
-/// The signals other programs sent to this one since the last call.
-pub fn caught() -> Vec<c_int> {
-    let bits = CAUGHT.swap(0, SeqCst);
-    (1..32).filter(|signal| bits & (1 << signal) != 0).collect()
-}
-
-/// A caller may have this ignored, and then no result of a command could be read.
-pub fn notice_children() {
-    let new = SigAction {
-        handler: 0,
-        mask: [0; 16],
-        flags: 0,
-        restorer: 0,
-    };
-    // SAFETY: sets the default again, with a struct that lives through the call.
-    unsafe { sigaction(SIGCHLD, &new, ptr::null_mut()) };
-}
-
-/// Call from the main thread: the command is asked to end when the thread that started it does.
-pub fn spawn(command: &mut Command) -> io::Result<Child> {
-    let new = SigAction {
-        handler: catch as *const () as usize,
-        mask: [0; 16],
-        flags: SA_SIGINFO | SA_RESTART,
-        restorer: 0,
-    };
-    let me = std::process::id();
-    let before = fs::read_to_string(format!("/proc/self/task/{me}/children")).unwrap_or_default();
-    let _ = NOT_OURS.set(
-        before
-            .split_whitespace()
-            .filter_map(|pid| pid.parse().ok())
-            .collect(),
-    );
+/// From here on signals sent to this program are collected for `caught`.
+pub fn catch_signals() {
     for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
         let mut old = SigAction {
             handler: 0,
@@ -109,45 +95,57 @@ pub fn spawn(command: &mut Command) -> io::Result<Child> {
             flags: 0,
             restorer: 0,
         };
-        // SAFETY: both structs live through the calls, and `catch` only stores a number.
-        unsafe {
-            // One that was ignored, as under nohup, stays so for the command as well.
-            if sigaction(signal, ptr::null(), &mut old) == 0 && old.handler != SIG_IGN {
-                sigaction(signal, &new, ptr::null_mut());
-            }
+        // SAFETY: only reads the present handler into the struct.
+        let known = unsafe { sigaction(signal, ptr::null(), &mut old) } == 0;
+        // One that was ignored, as under nohup, stays so for the command as well.
+        if known && old.handler != SIG_IGN {
+            handle(signal, catch as *const () as usize, SA_SIGINFO | SA_RESTART);
         }
     }
-    // SAFETY: prctl only changes this process, and may be called between fork and exec.
+}
+
+pub fn caught() -> Vec<c_int> {
+    let bits = CAUGHT.swap(0, SeqCst);
+    (1..32).filter(|signal| bits & (1 << signal) != 0).collect()
+}
+
+/// A caller may have this ignored, and then no result of a command could be read.
+pub fn notice_children() {
+    handle(SIGCHLD, 0, 0);
+}
+
+pub fn send(pid: u32, signal: c_int) {
+    // SAFETY: only sends a signal.
+    unsafe { kill(pid as c_int, signal) };
+}
+
+pub fn process_group() -> c_int {
+    // SAFETY: can't fail.
+    unsafe { getpgrp() }
+}
+
+/// Lets `fd` survive into the program that `command` starts, which is told to end this way when the
+/// thread that started it does.
+pub fn hand_over(command: &mut Command, fd: RawFd) {
+    // SAFETY: both calls may be made between fork and exec.
     unsafe {
-        // Everything the command leaves behind stays below this program, where `end_rest` finds it.
-        prctl(PR_SET_CHILD_SUBREAPER, 1);
-        command.pre_exec(|| {
-            prctl(PR_SET_PDEATHSIG, SIGTERM as c_ulong);
+        command.pre_exec(move || {
+            fcntl(fd, F_SETFD, 0);
+            prctl(PR_SET_PDEATHSIG, SIGUSR2 as c_ulong);
             Ok(())
         });
     }
-    command.spawn()
 }
 
-/// Waits for the command, and meanwhile takes note of the end of others that were left to this
-/// program: a script may wait for one of those to be gone.
-pub fn wait(child: &Child) -> ExitStatus {
-    loop {
-        let mut status = 0;
-        // SAFETY: waitpid only writes the status.
-        let pid = unsafe { waitpid(-1, &mut status, 0) };
-        if pid == child.id() as c_int {
-            return ExitStatus::from_raw(status);
-        }
-        if pid < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-            return ExitStatus::from_raw(1 << 8);
-        }
-    }
-}
-
-pub fn send(child: u32, signal: c_int) {
-    // SAFETY: only sends a signal, to a child that is still being waited for.
-    unsafe { kill(child as c_int, signal) };
+/// Whether something can be read, or the other end is gone, within `time`.
+pub fn is_readable(fd: &impl AsRawFd, time: Duration) -> bool {
+    let mut one = PollFd {
+        fd: fd.as_raw_fd(),
+        events: POLLIN,
+        found: 0,
+    };
+    // SAFETY: one valid entry.
+    unsafe { poll(&mut one, 1, time.as_millis() as c_int) > 0 }
 }
 
 pub fn exit_code(status: ExitStatus) -> i32 {
@@ -156,219 +154,208 @@ pub fn exit_code(status: ExitStatus) -> i32 {
         .unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
 }
 
-/// The command in front of the real one that gives it a memory group of its own, outside the one the
-/// agents share: what they use must not end it, nor the other way round. Empty where systemd can't be
-/// asked, as in a sandbox.
-pub fn own_memory(id: &str, bytes: u64) -> Vec<OsString> {
-    let limit = format!("MemoryMax={bytes}");
-    let unit = format!("--unit={}", group_name(id));
-    let slice = format!("--slice={SLICE}");
-    let prefix = [
+// ---- The guard: stands between `turn` and the command, inside the command's group.
+
+static KILL_FILE: AtomicI32 = AtomicI32::new(-1);
+static COMMAND: AtomicI32 = AtomicI32::new(0);
+
+/// `turn` is gone, however that happened: end everything here at once, this program included.
+extern "C" fn end_all(_: c_int) {
+    // SAFETY: write and kill may be called from a signal handler.
+    unsafe {
+        write(KILL_FILE.load(SeqCst), c"1".as_ptr().cast(), 1);
+        kill(COMMAND.load(SeqCst), SIGKILL);
+    }
+}
+
+/// Starts the command in the process group `turn` was in, so that a terminal treats it as usual.
+/// The guard leaves that group: whoever kills the group must not take the guard along.
+pub fn guard(command: &mut Command, fd: RawFd, group: c_int, turn: u32) -> io::Result<Child> {
+    if let Some(file) = own_group().and_then(|path| {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(format!("{CGROUPS}{path}/cgroup.kill"))
+            .ok()
+    }) {
+        KILL_FILE.store(file.as_raw_fd(), SeqCst);
+        std::mem::forget(file);
+    }
+    handle(SIGUSR2, end_all as *const () as usize, 0);
+    // SAFETY: these only change this process, and may be called between fork and exec.
+    unsafe {
+        fcntl(fd, F_SETFD, 1);
+        setpgid(0, 0);
+        prctl(PR_SET_CHILD_SUBREAPER, 1);
+        command.pre_exec(move || {
+            setpgid(0, group);
+            prctl(PR_SET_PDEATHSIG, SIGKILL as c_ulong);
+            Ok(())
+        });
+        if getppid() != turn as c_int {
+            end_all(0);
+        }
+    }
+    let child = command.spawn()?;
+    COMMAND.store(child.id() as i32, SeqCst);
+    Ok(child)
+}
+
+/// Waits for the command, and meanwhile takes note of the end of others that were left to this
+/// program: a script may wait for one of those to be gone.
+pub fn wait(child: &Child) -> ExitStatus {
+    loop {
+        let mut status = 0;
+        // SAFETY: only writes the status.
+        let pid = unsafe { waitpid(-1, &mut status, 0) };
+        if pid == child.id() as c_int {
+            COMMAND.store(0, SeqCst);
+            return ExitStatus::from_raw(status);
+        }
+        if pid < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+            return ExitStatus::from_raw(1 << 8);
+        }
+    }
+}
+
+// ---- Groups
+
+fn read(path: &str, file: &str) -> Option<String> {
+    fs::read_to_string(format!("{CGROUPS}{path}/{file}")).ok()
+}
+
+fn number(text: &str, name: &str) -> Option<u64> {
+    let line = text
+        .lines()
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))?;
+    line.trim().parse().ok()
+}
+
+pub fn own_group() -> Option<String> {
+    let mine = fs::read_to_string("/proc/self/cgroup").ok()?;
+    Some(mine.trim().strip_prefix("0::")?.to_owned())
+}
+
+/// The group a command will get, and the program in front of it that makes it. One that names its
+/// memory leaves the agents' groups: what they use must not end it. The others stay beside their
+/// agent, under the limit all agents share. None where systemd isn't there, as in a container.
+pub fn new_group(id: &str, memory: Option<u64>) -> Option<(String, Vec<OsString>)> {
+    env::var_os("XDG_RUNTIME_DIR")?;
+    // SAFETY: can't fail.
+    let user = unsafe { getuid() };
+    let manager = format!("/user.slice/user-{user}.slice/user@{user}.service");
+    let unit = format!("turn-{id}.scope");
+    let beside = own_group()
+        .filter(|mine| memory.is_none() && mine.starts_with(&format!("{manager}/")))
+        .and_then(|mine| Some(mine.rsplit_once('/')?.0.to_owned()))
+        .filter(|parent| parent.ends_with(".slice"));
+    let slice = beside
+        .as_deref()
+        .map_or(SLICE, |parent| parent.rsplit('/').next().unwrap_or(SLICE));
+    let mut front: Vec<OsString> = [
         "systemd-run",
         "--user",
         "--scope",
         "--quiet",
-        &slice,
-        &unit,
-        "--expand-environment=no",
-        "-p",
-        &limit,
-        "-p",
-        "MemorySwapMax=0",
-        "--",
-    ];
-    let works = Command::new(prefix[0])
-        .args(prefix.iter().skip(1).filter(|part| **part != unit))
-        .arg("true")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success());
-    if !works {
-        crate::say("running without a memory limit, because systemd can't be reached here.");
-        return Vec::new();
+        "--collect",
+        "--no-ask-password",
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .collect();
+    front.push(format!("--slice={slice}").into());
+    front.push(format!("--unit={unit}").into());
+    front.push("--expand-environment=no".into());
+    // The kernel ends the largest program; the rest of the command can still say what happened.
+    let mut limits = vec!["OOMPolicy=continue".to_owned()];
+    if let Some(bytes) = memory {
+        limits.extend([format!("MemoryMax={bytes}"), "MemorySwapMax=0".to_owned()]);
     }
-    prefix.iter().map(OsString::from).collect()
+    front.extend(
+        limits
+            .iter()
+            .map(|limit| format!("--property={limit}").into()),
+    );
+    front.push("--".into());
+    let parent = beside.unwrap_or_else(|| format!("{manager}/app.slice/app-t3code.slice/{SLICE}"));
+    Some((format!("{parent}/{unit}"), front))
 }
 
-struct Process {
-    parent: i32,
-    state: char,
-    ticks: u64,
-    pages: u64,
+/// Peak memory in bytes, processor time in milliseconds, and how many programs ran out of memory.
+pub fn group_totals(path: &str) -> Option<(u64, u64, u64)> {
+    let peak = read(path, "memory.peak")?.trim().parse().ok()?;
+    let time = number(&read(path, "cpu.stat")?, "usage_usec")? / 1000;
+    Some((
+        peak,
+        time,
+        number(&read(path, "memory.events")?, "oom_kill")?,
+    ))
 }
 
-fn processes() -> HashMap<i32, Process> {
-    let mut all = HashMap::new();
-    for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
-        let Some(pid) = entry
-            .file_name()
-            .to_str()
-            .and_then(|name| name.parse().ok())
-        else {
-            continue;
-        };
-        let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
-            continue;
-        };
-        // The name in brackets may hold anything, also spaces and brackets.
-        let Some((_, rest)) = stat.rsplit_once(')') else {
-            continue;
-        };
-        let fields: Vec<&str> = rest.split_whitespace().collect();
-        let number = |at: usize| {
-            fields
-                .get(at)
-                .and_then(|field| field.parse().ok())
-                .unwrap_or(0)
-        };
-        all.insert(
-            pid,
-            Process {
-                parent: number(1) as i32,
-                state: fields
-                    .first()
-                    .and_then(|field| field.chars().next())
-                    .unwrap_or('?'),
-                ticks: (11..=14).map(number).sum(),
-                pages: number(21),
-            },
-        );
-    }
-    all
+/// What a group holds that can't be dropped, in bytes.
+pub fn group_memory(path: &str) -> Option<u64> {
+    number(&read(path, "memory.stat")?, "anon")
 }
 
-fn below(root: i32, all: &HashMap<i32, Process>) -> Vec<i32> {
-    let mut children: HashMap<i32, Vec<i32>> = HashMap::new();
-    for (pid, process) in all {
-        children.entry(process.parent).or_default().push(*pid);
+/// Processor time used so far, in milliseconds, and whether something waits for the disk just now.
+pub fn group_work(path: &str) -> Option<(u64, bool)> {
+    let time = number(&read(path, "cpu.stat")?, "usage_usec")? / 1000;
+    let waits = read(path, "cgroup.procs")?
+        .lines()
+        .any(|pid| state(pid) == Some('D'));
+    Some((time, waits))
+}
+
+pub fn is_group_empty(path: &str) -> bool {
+    read(path, "cgroup.events").is_none_or(|events| number(&events, "populated") == Some(0))
+}
+
+pub fn signal_group(path: &str, signal: c_int) {
+    if signal == SIGKILL {
+        let _ = fs::write(format!("{CGROUPS}{path}/cgroup.kill"), "1");
+        return;
     }
-    let mut found = Vec::new();
-    let mut left = vec![root];
-    while let Some(pid) = left.pop() {
-        for child in children.get(&pid).into_iter().flatten() {
-            if NOT_OURS.get().is_some_and(|others| others.contains(child)) {
-                continue;
-            }
-            found.push(*child);
-            left.push(*child);
+    for pid in read(path, "cgroup.procs").unwrap_or_default().lines() {
+        if let Ok(pid) = pid.parse() {
+            send(pid, signal);
         }
     }
-    found
 }
 
-/// What everything started by `root` uses now, in bytes.
-pub fn memory_below(root: u32) -> u64 {
-    let all = processes();
-    let pages: u64 = below(root as i32, &all)
-        .iter()
-        .map(|pid| all[pid].pages)
-        .sum();
-    pages * 4096
-}
-
-/// Processor ticks used so far by everything this program started, and whether any of it is working
-/// or waiting for the disk right now.
-pub fn work_so_far() -> (u64, bool) {
-    let all = processes();
-    let mine = below(std::process::id() as i32, &all);
-    (
-        mine.iter().map(|pid| all[pid].ticks).sum(),
-        mine.iter().any(|pid| matches!(all[pid].state, 'R' | 'D')),
-    )
-}
-
-/// Ends everything still below this program: asks first, and forces what is left after a while.
-pub fn end_rest() {
+/// Ends what is left in a group. False when something can't be ended.
+pub fn end_group(path: &str, patience: Duration) -> bool {
     let start = Instant::now();
-    let mut asked = false;
-    loop {
-        let all = processes();
-        let mut left = below(std::process::id() as i32, &all);
-        left.retain(|pid| all[pid].state != 'Z');
-        if left.is_empty() || start.elapsed() > GIVE_UP {
-            return;
-        }
-        let is_late = start.elapsed() > ASK_FIRST;
-        for pid in left {
-            if !asked || is_late {
-                // SAFETY: only signals processes below this one, just listed.
-                unsafe { kill(pid, if is_late { SIGKILL } else { SIGTERM }) };
-            }
-        }
-        asked = true;
-        thread::sleep(Duration::from_millis(100));
+    if !patience.is_zero() && !is_group_empty(path) {
+        signal_group(path, SIGTERM);
     }
-}
-
-/// Whether the memory group this program made had to end something. systemd keeps a failed group,
-/// and what failed, until it is told to forget it.
-pub fn ran_out_of_memory(id: &str) -> bool {
-    let unit = group_name(id);
-    let ask = |args: &[&str]| {
-        let output = Command::new("systemctl")
-            .arg("--user")
-            .args(args)
-            .arg(&unit)
-            .output();
-        output.map_or_else(
-            |_| String::new(),
-            |output| String::from_utf8_lossy(&output.stdout).into_owned(),
-        )
-    };
-    for _ in 0..10 {
-        let state = ask(&["show", "-p", "Result", "-p", "ActiveState"]);
-        if state.contains("Result=oom-kill") {
-            ask(&["reset-failed"]);
-            return true;
+    while !is_group_empty(path) {
+        if start.elapsed() >= patience {
+            signal_group(path, SIGKILL);
         }
-        if state.contains("ActiveState=inactive") {
+        if start.elapsed() >= patience + Duration::from_secs(3) {
             return false;
         }
-        // The command has ended, but systemd may not have looked yet.
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(Duration::from_millis(10));
     }
-    ask(&["reset-failed"]);
-    false
+    true
 }
 
-fn group_name(id: &str) -> String {
-    format!("turn-{id}.scope")
+fn state(pid: &str) -> Option<char> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The name in brackets may hold anything, also spaces and brackets.
+    stat.rsplit_once(") ")?.1.chars().next()
 }
 
-fn group_folder(id: &str) -> String {
-    // SAFETY: getuid can't fail.
-    let user = unsafe { getuid() };
-    format!(
-        "/sys/fs/cgroup/user.slice/user-{user}.slice/user@{user}.service/{SLICE}/{}",
-        group_name(id)
-    )
-}
-
-/// Ends what is left of a command whose `turn` was killed.
-pub fn end_group(id: &str) {
-    let _ = fs::write(group_folder(id) + "/cgroup.kill", "1");
-}
-
-/// What a memory group holds that can't be dropped, in bytes.
-pub fn group_memory(id: &str) -> Option<u64> {
-    let stat = fs::read_to_string(group_folder(id) + "/memory.stat").ok()?;
-    stat.lines()
-        .find_map(|line| line.strip_prefix("anon "))?
-        .parse()
-        .ok()
+/// Stopped, as Ctrl-Z does.
+pub fn is_paused(pid: u32) -> bool {
+    matches!(state(&pid.to_string()), Some('T' | 't'))
 }
 
 /// `MemTotal` or `MemAvailable`, in bytes.
 pub fn computer_memory(name: &str) -> Option<u64> {
     let text = fs::read_to_string("/proc/meminfo").ok()?;
-    let line = text.lines().find_map(|line| line.strip_prefix(name))?;
-    let kilobytes: u64 = line
-        .trim_start_matches(':')
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()?;
+    let line = text
+        .lines()
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))?;
+    let kilobytes: u64 = line.split_whitespace().next()?.parse().ok()?;
     Some(kilobytes << 10)
 }

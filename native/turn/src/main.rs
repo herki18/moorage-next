@@ -1,54 +1,77 @@
 //! `turn KIND -- COMMAND`: runs a heavy command once this computer has room for it.
-//! No service: every command in line holds a lock on its own file, which the system frees however it
-//! ends, and whoever looks next works out from those files who may start.
+//! No service: `line` explains how commands find out whose turn it is, `os` how one is held to its
+//! memory and ended as a whole.
 
 mod line;
 mod os;
 
-use line::{Answer, Line, Ticket};
-use std::env;
+use line::{Answer, Line, Reason, Ticket, Used};
+use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
-use std::io::{self, Write};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::io::{self, BufRead, BufReader, Write};
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::process::CommandExt;
 use std::process::{Command, exit};
-use std::sync::mpsc;
-use std::thread;
+use std::sync::Once;
 use std::time::{Duration, Instant};
+use std::{env, thread};
 
 const HELD: &str = "TURN_HELD";
+const GUARD: &str = "__guard";
 const POLL: Duration = Duration::from_millis(300);
-const REMIND: Duration = Duration::from_secs(30);
+/// Agents' programs show nothing for a long wait otherwise, and one of them gives up after 30 min.
+const REMIND: Duration = Duration::from_secs(600);
+/// Claude ends everything 0.4 s after it has asked.
+const ASKED_FROM_OUTSIDE: Duration = Duration::from_millis(200);
+const ASKED_BY_OWNER: Duration = Duration::from_secs(2);
+
+/// Programs these would leave running are shared with other projects, or keep the place taken.
+const NO_HELPERS: [(&str, &str); 3] = [
+    ("MSBUILDDISABLENODEREUSE", "1"),
+    ("UseSharedCompilation", "false"),
+    ("DOTNET_CLI_USE_MSBUILD_SERVER", "0"),
+];
 
 const HELP: &str = "\
 turn KIND [--memory GB] -- COMMAND...
                      run COMMAND when this computer has room for another KIND. With --memory it
-                     waits until that much is free, and may use no more
-turn list [--json]   what runs, what waits and what ended last
+                     also waits until that much is free, and may use no more
+turn list [--json]   what runs and what waits, and why
 turn stop ID         end one command, or take it out of the line
-turn limit           show how many may run at once on this computer
-turn limit KIND N    at most N of this kind; `none` for no limit of its own
-turn limit total N   at most N heavy commands of any kind
-turn off             commands run straight away, as if this program weren't here; `turn on` again
+turn off             new commands stop waiting; `turn on` again. TURN_OFF=1 does it for one command
 
-`limit`, `off` and `on` take --project NAME for one project only: the name of its main folder.
-A project's own limit counts besides those of the computer.
-
-KIND is any word: the project's script picks it. N may be 0 to hold new ones back.
-A change counts from the next command that starts.
-A command that does nothing for a minute lends its place to others until it goes on.";
+KIND is any word: the project's script picks it. Best put `turn` into the project's own scripts.
+Waiting counts towards a time limit: run a long one in the background with the longest limit you
+have, and don't start it a second time. A waiting command that is cut off keeps its place for ten
+minutes for the same command from the same folder.
+When a command ends, everything it started ends too. One that does nothing for a minute lends its
+place to others until it goes on. `systemd-run` inside a command escapes its memory limit.";
 
 /// For the person or agent who waits. Nobody may be reading any more, which must not end the command.
 pub fn say(message: &str) {
     let _ = writeln!(io::stderr(), "turn: {message}");
 }
 
+pub fn say_once(message: &str) {
+    static SAID: Once = Once::new();
+    SAID.call_once(|| say(message));
+}
+
+fn fail(message: &str) -> ! {
+    say(message);
+    exit(2);
+}
+
 fn main() {
     os::notice_children();
     let args: Vec<OsString> = env::args_os().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == GUARD) {
+        exit(guard(&args[1..]));
+    }
     let words: Vec<&str> = args.iter().map_while(|arg| arg.to_str()).collect();
     let split = args.iter().position(|arg| arg == "--");
     if let Some(at) = split.filter(|at| (1..=3).contains(at) && args.len() > at + 1) {
-        if words.len() < at {
+        if words.len() < at || !is_kind(words[0]) {
             fail("a KIND is made of letters, digits and dashes, like `typecheck`");
         }
         let memory = match words[1..at] {
@@ -59,26 +82,17 @@ fn main() {
             },
             _ => fail("before the `--` comes a KIND, and maybe --memory GB"),
         };
-        if !is_kind(words[0]) {
-            fail("a KIND is made of letters, digits and dashes, like `typecheck`");
-        }
         exit(run(words[0], memory, &args[at + 1..]));
     }
     let line = Line::open().unwrap_or_else(|error| fail(&format!("can't open the line: {error}")));
-    let (words, project) = match words[..] {
-        [ref rest @ .., "--project", name] if is_project(name) => (rest, Some(name.to_owned())),
-        ref all => (all, None),
-    };
-    let result = match *words {
+    let result = match words[..] {
         ["list"] => line.print(),
         ["list", "--json"] => line.print_json(),
-        ["off"] => line.set_off(project, true),
-        ["on"] => line.set_off(project, false),
         ["stop", id] => line.stop(id),
-        ["limit"] => line.print_settings(),
-        ["limit", kind, count] if is_kind(kind) => line.set_limit(project, kind, count),
+        ["off"] => line.set_off(true),
+        ["on"] => line.set_off(false),
         ["help" | "--help" | "-h"] => {
-            println!("{HELP}");
+            println!("{HELP}\n\n{}", line.notes());
             Ok(())
         }
         _ => {
@@ -91,45 +105,35 @@ fn main() {
     }
 }
 
-fn is_project(name: &str) -> bool {
-    !name.trim().is_empty() && name.trim() == name && !name.contains(char::is_control)
-}
-
 fn is_kind(word: &str) -> bool {
     !word.is_empty()
-        && !["off", "on"].contains(&word)
         && !word.starts_with('-')
         && word
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-fn fail(message: &str) -> ! {
-    say(message);
-    exit(2);
-}
-
 fn run(kind: &str, memory: Option<u64>, command: &[OsString]) -> i32 {
-    let line = match Line::open() {
-        // Already inside a command that has a place: a second one could wait for the first for ever.
-        Ok(line) if env::var(HELD).is_ok_and(|id| line.is_live(&id)) => run_directly(command),
-        Ok(line) => line,
-        Err(error) => {
-            say(&format!(
-                "running straight away, because the line can't be used here: {error}"
-            ));
-            run_directly(command)
+    let run = || -> io::Result<i32> {
+        let line = Line::open()?;
+        let is_inside = env::var(HELD).is_ok_and(|id| line.is_live(&id));
+        if is_inside && memory.is_none() {
+            // It has the place and the group of the command around it.
+            run_directly(command);
         }
+        let is_off = line.is_off() || env::var_os("TURN_OFF").is_some_and(|value| value == "1");
+        // A person at a terminal doesn't wait. What they start counts for the others.
+        let is_person =
+            env::var_os("T3CODE_THREAD_ID").is_none() && io::IsTerminal::is_terminal(&io::stderr());
+        let ticket = line.join(kind, memory, command, is_inside, is_off || is_person)?;
+        wait_and_run(&line, ticket, command)
     };
-    match wait_and_run(&line, kind, memory, command) {
-        Ok(code) => code,
-        Err(error) => {
-            say(&format!(
-                "running straight away, because the line failed: {error}"
-            ));
-            run_directly(command)
-        }
-    }
+    run().unwrap_or_else(|error| {
+        say(&format!(
+            "running straight away, because the line can't be used here: {error}"
+        ));
+        run_directly(command)
+    })
 }
 
 fn run_directly(command: &[OsString]) -> ! {
@@ -146,77 +150,298 @@ fn cannot_start(command: &[OsString], error: &io::Error) -> i32 {
     }
 }
 
-fn wait_and_run(
-    line: &Line,
-    kind: &str,
-    memory: Option<u64>,
-    command: &[OsString],
-) -> io::Result<i32> {
-    let mut ticket = line.join(kind, memory, command)?;
-    let mut told: Option<Instant> = None;
+fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> io::Result<i32> {
+    let mut told: Option<(Instant, Reason)> = None;
     loop {
         match line.try_start(&mut ticket)? {
-            Answer::Start => return Ok(run_in_place(line, ticket, memory, command)),
-            Answer::Off => run_directly(command),
+            Answer::Start => return run_in_place(line, ticket, command),
             Answer::Stopped => {
                 say("taken out of the line by `turn stop`; the command did not run.");
-                line.finish(ticket, 143, Some("taken out of the line"));
+                line.finish(ticket, 143, "removed", &Used::default());
                 return Ok(143);
             }
-            Answer::Wait(why) => {
-                if told.is_none_or(|at| at.elapsed() >= REMIND) {
-                    told = Some(Instant::now());
+            Answer::Wait(why) => match &told {
+                None => {
                     say(&format!(
-                        "waiting: {why}. Leave this running, it starts by itself."
+                        "waiting for its turn: {why}. It starts by itself, so leave it running and \
+                         don't start it again. Waiting counts towards a time limit."
                     ));
+                    told = Some((Instant::now(), why));
                 }
-            }
+                // The numbers in a reason change all the time.
+                Some((at, old))
+                    if std::mem::discriminant(old) != std::mem::discriminant(&why)
+                        || at.elapsed() > REMIND =>
+                {
+                    say(&format!("still waiting: {why}."));
+                    told = Some((Instant::now(), why));
+                }
+                _ => {}
+            },
         }
         thread::sleep(POLL);
     }
 }
 
-fn run_in_place(line: &Line, mut ticket: Ticket, memory: Option<u64>, command: &[OsString]) -> i32 {
-    let mut full = memory.map_or_else(Vec::new, |bytes| os::own_memory(ticket.id(), bytes));
-    let has_group = !full.is_empty();
-    if !has_group {
-        line.without_group(&mut ticket);
-    }
-    full.extend(command.iter().cloned());
-    let mut process = Command::new(&full[0]);
-    process.args(&full[1..]).env(HELD, ticket.id());
-    let child = match os::spawn(&mut process) {
+/// What the guard tells `turn`, one line each.
+#[derive(Serialize, Deserialize)]
+enum Report {
+    Started {
+        pid: u32,
+    },
+    Failed {
+        code: i32,
+    },
+    Ended {
+        code: i32,
+        peak: Option<u64>,
+        processor: Option<u64>,
+        out_of_memory: bool,
+    },
+}
+
+/// Runs in the command's own group, around the command.
+fn guard(args: &[OsString]) -> i32 {
+    let number = |at: usize| {
+        args.get(at)
+            .and_then(|arg| arg.to_str()?.parse::<i32>().ok())
+            .unwrap_or(-1)
+    };
+    let (fd, group, turn): (RawFd, i32, i32) = (number(0), number(1), number(2));
+    // SAFETY: `turn` handed this descriptor over for this program alone.
+    let mut pipe = unsafe { std::fs::File::from_raw_fd(fd) };
+    let mut tell = |report: &Report| {
+        let text = serde_json::to_string(report).unwrap_or_default();
+        let _ = writeln!(pipe, "{text}");
+    };
+    let command = &args[3..];
+    let mut process = Command::new(&command[0]);
+    process.args(&command[1..]);
+    let child = match os::guard(&mut process, fd, group, turn as u32) {
         Ok(child) => child,
         Err(error) => {
             let code = cannot_start(command, &error);
-            line.finish(ticket, code, Some("could not start"));
+            tell(&Report::Failed { code });
             return code;
         }
     };
-    let (end, ended) = mpsc::channel();
-    let (status, asked) = thread::scope(|scope| {
-        let watcher = scope.spawn(|| line.look_after(&mut ticket, child.id(), ended));
-        let status = os::wait(&child);
-        drop(end);
-        (status, watcher.join().unwrap_or(None))
-    });
-    let code = os::exit_code(status);
-    let asked = asked.or_else(|| (!os::caught().is_empty()).then_some("ended from outside"));
-    // It didn't end by itself, so what it started ends too. Otherwise it may leave something running.
-    if asked.is_some() || status.signal().is_some() {
-        os::end_rest();
-    }
-    let out_of_memory = has_group && code != 0 && os::ran_out_of_memory(ticket.id());
-    if out_of_memory {
-        let limit = memory.unwrap_or(0) >> 30;
-        say(&format!(
-            "this command was ended because memory ran out. It may use {limit} GB."
-        ));
-    }
-    line.finish(
-        ticket,
+    tell(&Report::Started { pid: child.id() });
+    let code = os::exit_code(os::wait(&child));
+    let totals = os::own_group()
+        .filter(|path| path.contains("/turn-"))
+        .and_then(|path| os::group_totals(&path));
+    tell(&Report::Ended {
         code,
-        asked.or(out_of_memory.then_some("ran out of memory")),
-    );
+        peak: totals.map(|(peak, ..)| peak),
+        processor: totals.map(|(_, processor, _)| processor),
+        out_of_memory: totals.is_some_and(|(.., kills)| kills > 0),
+    });
     code
+}
+
+fn run_in_place(line: &Line, mut ticket: Ticket, command: &[OsString]) -> io::Result<i32> {
+    os::catch_signals();
+    let (group, front) = os::new_group(&ticket.entry.id, ticket.entry.asks).unzip();
+    // Known before it exists: should this program be killed now, the next one still finds it.
+    line.set_group(&mut ticket, group.clone())?;
+    let mut watch = Watch {
+        line,
+        ticket: &mut ticket,
+        how: None,
+        end_at: None,
+        work: 0,
+        quiet_since: line::now(),
+        looked: Instant::now(),
+        used: Used::default(),
+    };
+    let mut outcome = watch.run(front.unwrap_or_default(), command)?;
+    if outcome.is_none() && group.is_some() && watch.how.is_none() {
+        say(
+            "running without a group of its own, so without a memory limit: systemd can't be reached.",
+        );
+        watch.line.set_group(watch.ticket, None)?;
+        outcome = watch.run(Vec::new(), command)?;
+    }
+    let (how, seen) = (watch.how, watch.used);
+    if let Some(group) = &group {
+        // How long what is left gets to end by itself.
+        let patience = if how.is_some() {
+            Duration::ZERO
+        } else {
+            Duration::from_secs(1)
+        };
+        os::end_group(group, patience);
+    }
+    let (code, how, used) = match outcome {
+        Some(Report::Ended {
+            code,
+            peak,
+            processor,
+            out_of_memory,
+        }) => {
+            let ran_out = out_of_memory && code != 0;
+            if ran_out {
+                let asked = ticket
+                    .entry
+                    .asks
+                    .map(|bytes| format!(" It may use {}.", line::gigabytes(bytes)));
+                say(&format!(
+                    "a program in this command was ended because memory ran out.{}",
+                    asked.unwrap_or_default()
+                ));
+            }
+            let own = if ran_out {
+                "out-of-memory"
+            } else if code == 0 {
+                "ok"
+            } else {
+                "failed"
+            };
+            (code, how.unwrap_or(own), Used { peak, processor })
+        }
+        Some(Report::Failed { code }) => (code, "not-started", Used::default()),
+        _ => (
+            if how.is_some() { 143 } else { 137 },
+            how.unwrap_or("killed"),
+            seen,
+        ),
+    };
+    line.finish(ticket, code, how, &used);
+    Ok(code)
+}
+
+/// Stays with a command from its start to its end.
+struct Watch<'a> {
+    line: &'a Line,
+    ticket: &'a mut Ticket,
+    /// Set when it was ended from outside.
+    how: Option<&'static str>,
+    end_at: Option<Instant>,
+    work: u64,
+    quiet_since: u64,
+    looked: Instant,
+    /// Read along the way, for a command that ends together with its guard.
+    used: Used,
+}
+
+impl Watch<'_> {
+    /// None when the command never started, or was killed together with its guard.
+    fn run(&mut self, front: Vec<OsString>, command: &[OsString]) -> io::Result<Option<Report>> {
+        let (reader, writer) = io::pipe()?;
+        let mut words = front;
+        words.push(env::current_exe()?.into());
+        words.push(GUARD.into());
+        for number in [
+            writer.as_raw_fd(),
+            os::process_group(),
+            std::process::id() as i32,
+        ] {
+            words.push(number.to_string().into());
+        }
+        words.extend(command.iter().cloned());
+        let mut process = Command::new(&words[0]);
+        process.args(&words[1..]).env(HELD, &self.ticket.entry.id);
+        for (name, value) in NO_HELPERS {
+            if env::var_os(name).is_none() {
+                process.env(name, value);
+            }
+        }
+        os::hand_over(&mut process, writer.as_raw_fd());
+        let Ok(mut child) = process.spawn() else {
+            return Ok(None);
+        };
+        drop(writer);
+        let mut reader = BufReader::new(reader);
+        let mut pid = None;
+        let mut outcome = None;
+        let mut text = String::new();
+        loop {
+            if os::is_readable(reader.get_ref(), Duration::from_millis(50)) {
+                text.clear();
+                if reader.read_line(&mut text)? == 0 {
+                    break;
+                }
+                // Two short lines may have come at once.
+                loop {
+                    match serde_json::from_str(&text) {
+                        Ok(Report::Started { pid: own }) => pid = Some(own),
+                        Ok(end) => {
+                            outcome = Some(end);
+                            pid = None;
+                        }
+                        Err(_) => {}
+                    }
+                    if !reader.buffer().contains(&b'\n') {
+                        break;
+                    }
+                    text.clear();
+                    reader.read_line(&mut text)?;
+                }
+            }
+            self.look(pid);
+        }
+        let _ = child.wait();
+        Ok(outcome)
+    }
+
+    fn look(&mut self, pid: Option<u32>) {
+        let group = self.ticket.entry.group.clone();
+        for signal in os::caught() {
+            if let Some(pid) = pid {
+                os::send(pid, signal);
+            }
+            if matches!(signal, os::SIGTERM | os::SIGHUP) && self.how.is_none() {
+                self.how = Some("ended-from-outside");
+                self.end_at = Some(Instant::now() + ASKED_FROM_OUTSIDE);
+            }
+        }
+        if self.how.is_none() && self.line.is_stopped(self.ticket) {
+            say("ended by `turn stop`.");
+            self.how = Some("stopped");
+            self.end_at = Some(Instant::now() + ASKED_BY_OWNER);
+            match (&group, pid) {
+                (Some(group), _) => os::signal_group(group, os::SIGTERM),
+                (None, Some(pid)) => os::send(pid, os::SIGTERM),
+                _ => {}
+            }
+        }
+        if self.end_at.is_some_and(|at| Instant::now() > at) {
+            self.measure(&group);
+            match (&group, pid) {
+                (Some(group), _) => os::signal_group(group, os::SIGKILL),
+                (None, Some(pid)) => os::send(pid, os::SIGKILL),
+                _ => {}
+            }
+        }
+        if self.looked.elapsed() < Duration::from_secs(1) {
+            return;
+        }
+        self.looked = Instant::now();
+        self.measure(&group);
+        let Some((work, waits)) = group.as_deref().and_then(os::group_work) else {
+            return;
+        };
+        // Less than 1% of a processor is only housekeeping.
+        if waits || work.saturating_sub(self.work) > 10 {
+            self.quiet_since = line::now();
+        }
+        self.work = work;
+        let lend_after = env::var("TURN_IDLE_SECONDS")
+            .ok()
+            .and_then(|value| value.parse().ok());
+        let is_idle = line::now().saturating_sub(self.quiet_since) >= lend_after.unwrap_or(60);
+        if is_idle != self.ticket.entry.idle.is_some() {
+            self.ticket.entry.idle = is_idle.then_some(self.quiet_since);
+            let _ = self.line.write(&self.ticket.entry);
+        }
+    }
+
+    fn measure(&mut self, group: &Option<String>) {
+        if let Some((peak, processor, _)) = group.as_deref().and_then(os::group_totals) {
+            self.used = Used {
+                peak: Some(peak),
+                processor: Some(processor),
+            };
+        }
+    }
 }

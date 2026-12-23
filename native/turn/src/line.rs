@@ -1,153 +1,253 @@
-//! The line: one locked file per command, read and changed only while holding `gate`.
+//! The line. Every command has two files: `ID.lock`, locked for as long as its `turn` lives, and
+//! `ID.json`, which says what it is and is only ever replaced as a whole. Whoever wants to start
+//! reads them all while holding `gate`, and works out whose turn it is.
 
 use crate::os;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::env;
 use std::ffi::{OsStr, OsString};
-use std::fmt::Write as _;
-use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{self, Read, Seek, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::process::Command;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{env, fs, thread};
 
-const TOTAL: &str = "total";
-const OFF: &str = "off";
-/// A command whose `turn` hasn't looked for this long is paused, and others may pass it.
-const ASLEEP: Duration = Duration::from_secs(15);
-const LOOK_AFTER: Duration = Duration::from_secs(1);
-/// Less work than this in one look is only housekeeping (ticks of 10 ms).
-const HOUSEKEEPING_TICKS: u64 = 1;
+const VERSION: u32 = 1;
+/// How long the place of a caller that was cut off while waiting is kept for it.
+const KEEP_PLACE: u64 = 600;
+/// Whoever holds the gate needs milliseconds. After this long it is stuck, and gets a new gate.
+const STUCK: Duration = Duration::from_secs(5);
 const HISTORY_BYTES: u64 = 512 * 1024;
 
-pub struct Line {
-    commands: PathBuf,
-    gate: PathBuf,
-    history: PathBuf,
-    limits: PathBuf,
-}
-
-/// A command in line, as its file describes it.
-#[derive(Default)]
-struct Entry {
-    id: String,
-    pid: u32,
-    kind: String,
-    folder: String,
-    project: String,
-    thread: String,
-    command: String,
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Entry {
+    version: u32,
+    pub id: String,
+    pub pid: u32,
+    pub kind: String,
+    /// The main folder of the project: worktrees and submodules belong to it.
+    pub project: String,
+    pub folder: String,
+    pub thread: Option<String>,
+    pub command: String,
+    /// The same command from the same caller has the same number.
+    same: u64,
+    /// The line is sorted by this. It outlives an ID when a place was kept.
+    place: String,
     asked: u64,
     started: Option<u64>,
     /// Since when it does nothing, once it has lent its place to others.
-    idle: Option<u64>,
-    /// What it may use, in a memory group of its own.
-    memory: Option<u64>,
-    is_asleep: bool,
+    pub idle: Option<u64>,
+    /// The memory it asked for, in bytes.
+    pub asks: Option<u64>,
+    pub group: Option<String>,
+    /// Runs within another command, and shares its place.
+    is_inside: bool,
+    /// When its caller was found gone while it waited.
+    cut_off: Option<u64>,
+    #[serde(skip)]
+    is_paused: bool,
 }
 
-/// This program's own place in line, for as long as its file stays locked.
+/// The place in line of this program, for as long as `lock` is held.
 pub struct Ticket {
-    file: File,
-    entry: Entry,
+    pub entry: Entry,
+    _lock: File,
+}
+
+#[derive(Serialize, PartialEq, Clone, Debug)]
+#[serde(tag = "code", rename_all = "kebab-case")]
+pub enum Reason {
+    KindFull {
+        used: usize,
+        allowed: usize,
+        running: Vec<String>,
+    },
+    TotalFull {
+        used: usize,
+        allowed: usize,
+        running: Vec<String>,
+    },
+    ProjectFull {
+        used: usize,
+        allowed: usize,
+    },
+    Held,
+    NeedsMemory {
+        needs: u64,
+        free: u64,
+    },
+    BehindOlder {
+        free: u64,
+    },
 }
 
 pub enum Answer {
     Start,
-    /// Turned off for this project or computer: run it as if this program weren't here.
-    Off,
-    Wait(String),
+    Wait(Reason),
     Stopped,
 }
 
-/// What the owner set for this computer. A project of `None` stands for all of them.
-#[derive(Default)]
+/// Written by Moorage Next. Unknown fields are ignored and missing ones have a default.
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
 struct Settings {
-    limits: BTreeMap<(Option<String>, String), usize>,
-    off: BTreeSet<Option<String>>,
+    total: Option<usize>,
+    kinds: BTreeMap<String, usize>,
+    projects: Vec<Project>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Project {
+    folders: Vec<String>,
+    off: bool,
+    total: Option<usize>,
+    kinds: BTreeMap<String, usize>,
+}
+
+#[derive(Default)]
+pub struct Used {
+    pub peak: Option<u64>,
+    pub processor: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Ended<'a> {
+    version: u32,
+    id: &'a str,
+    kind: &'a str,
+    project: &'a str,
+    thread: Option<&'a str>,
+    program: &'a str,
+    ended: u64,
+    waited: u64,
+    took: u64,
+    asks: Option<u64>,
+    peak: Option<u64>,
+    /// In milliseconds.
+    processor: Option<u64>,
+    code: i32,
+    how: &'a str,
+}
+
+pub struct Line {
+    state: PathBuf,
+    config: PathBuf,
+}
+
+impl Entry {
+    fn holds_place(&self) -> bool {
+        self.started.is_some() && !self.is_inside && self.idle.is_none() && !self.is_paused
+    }
+
+    fn waits(&self) -> bool {
+        self.started.is_none() && self.cut_off.is_none()
+    }
+
+    pub fn name(&self) -> &str {
+        Path::new(&self.project)
+            .file_name()
+            .and_then(OsStr::to_str)
+            .unwrap_or(&self.project)
+    }
 }
 
 impl Settings {
-    fn is_off(&self, project: &str) -> bool {
-        self.off.contains(&None) || self.off.contains(&Some(project.to_owned()))
+    fn project(&self, folder: &str) -> Option<&Project> {
+        self.projects
+            .iter()
+            .find(|project| project.folders.iter().any(|own| own == folder))
+    }
+
+    fn total(&self) -> usize {
+        self.total.unwrap_or_else(|| {
+            let cores = thread::available_parallelism().map_or(4, usize::from);
+            let gigabytes = os::computer_memory("MemTotal").unwrap_or(16 << 30) >> 30;
+            (cores / 4).min(gigabytes as usize / 14).max(1)
+        })
     }
 
     /// Why no other command like this one may start now, if so.
-    fn full(&self, taken: &[&Entry], next: &Entry) -> Option<String> {
-        for project in [None, Some(&next.project)] {
-            for kind in [next.kind.as_str(), TOTAL] {
-                let key = (project.cloned(), kind.to_owned());
-                let Some(count) = self.limits.get(&key) else {
-                    continue;
-                };
-                let who = in_use(taken, project, kind);
-                if who.len() < *count {
-                    continue;
-                }
-                let of = project.map_or(String::new(), |name| format!(" for {name}"));
-                if *count == 0 {
-                    return Some(format!(
-                        "the limit for `{kind}`{of} is 0, so nothing new starts"
-                    ));
-                }
-                let what = if kind == TOTAL {
-                    "heavy commands"
-                } else {
-                    kind
-                };
-                // Without times: a page would get a new text every second.
-                let who: Vec<_> = who.iter().map(|seen| seen.project.as_str()).collect();
-                return Some(format!(
-                    "{} of {count} {what}{of} running ({})",
-                    who.len(),
-                    who.join(", ")
-                ));
+    fn full(&self, taken: &[&Entry], next: &Entry) -> Option<Reason> {
+        let running = |found: &[&&Entry]| found.iter().map(|one| one.name().to_owned()).collect();
+        let same: Vec<_> = taken.iter().filter(|one| one.kind == next.kind).collect();
+        let all: Vec<_> = taken.iter().collect();
+        for (found, allowed, is_kind) in [
+            (&same, self.kinds.get(&next.kind).copied(), true),
+            (&all, Some(self.total()), false),
+        ] {
+            let Some(allowed) = allowed.filter(|allowed| found.len() >= *allowed) else {
+                continue;
+            };
+            let (used, running) = (found.len(), running(found));
+            return Some(match (allowed, is_kind) {
+                (0, _) => Reason::Held,
+                (_, true) => Reason::KindFull {
+                    used,
+                    allowed,
+                    running,
+                },
+                (_, false) => Reason::TotalFull {
+                    used,
+                    allowed,
+                    running,
+                },
+            });
+        }
+        let own = self.project(&next.project)?;
+        let mine = |one: &&&Entry| own.folders.contains(&one.project);
+        for (found, allowed) in [
+            (&same, own.kinds.get(&next.kind).copied()),
+            (&all, own.total),
+        ] {
+            let used = found.iter().filter(|one| mine(one)).count();
+            match allowed.filter(|allowed| used >= *allowed) {
+                Some(0) => return Some(Reason::Held),
+                Some(allowed) => return Some(Reason::ProjectFull { used, allowed }),
+                None => {}
             }
         }
         None
     }
 
     /// Goes through the line in order, and says for each waiting command why it can't start yet.
-    fn plan(&self, all: &[Entry]) -> BTreeMap<String, Option<String>> {
+    fn plan(&self, all: &[Entry]) -> BTreeMap<String, Option<Reason>> {
         let mut plan = BTreeMap::new();
-        let mut taken: Vec<&Entry> = all.iter().filter(|seen| seen.holds_place()).collect();
+        let mut taken: Vec<&Entry> = all.iter().filter(|one| one.holds_place()).collect();
         let mut room = free_memory(all);
         // Free as well, but older ones wait for it.
         let mut kept = 0;
-        for next in all.iter().filter(|seen| seen.started.is_none()) {
-            if self.is_off(&next.project) {
-                continue;
-            }
-            if next.is_asleep {
-                plan.insert(next.id.clone(), Some("its caller is paused".to_owned()));
-                continue;
-            }
-            let mut wait = self.full(&taken, next);
+        for next in all.iter().filter(|one| one.waits() && !one.is_paused) {
+            let mut wait = if next.is_inside {
+                None
+            } else {
+                self.full(&taken, next)
+            };
             if wait.is_none()
-                && let Some(need) = next.memory
+                && let Some(needs) = next.asks
             {
                 // On a smaller computer the whole number might never be free.
-                let need = need.min(os::computer_memory("MemTotal").unwrap_or(need) / 2);
-                if need > room {
-                    let gb = |bytes: u64| bytes >> 30;
-                    wait = Some(if need <= room + kept {
-                        format!(
-                            "{} GB is free, but kept for an older one in line",
-                            gb(room + kept)
-                        )
+                let needs = needs.min(os::computer_memory("MemTotal").unwrap_or(needs) / 2);
+                let free = room + kept;
+                if needs > room {
+                    wait = Some(if needs <= free {
+                        Reason::BehindOlder { free }
                     } else {
-                        let free = gb(room + kept);
-                        format!("needs {} GB of memory, and {free} GB is free", gb(need))
+                        Reason::NeedsMemory { needs, free }
                     });
-                    kept += need.min(room);
+                    kept += needs.min(room);
                 }
                 // Also when it waits: smaller ones behind it would keep taking what comes free.
-                room = room.saturating_sub(need);
+                room = room.saturating_sub(needs);
             }
             // An older one that can start goes first; one that can't doesn't hold up the rest.
-            if wait.is_none() {
+            if wait.is_none() && !next.is_inside {
                 taken.push(next);
             }
             plan.insert(next.id.clone(), wait);
@@ -156,277 +256,312 @@ impl Settings {
     }
 }
 
-impl Entry {
-    fn holds_place(&self) -> bool {
-        self.started.is_some() && self.idle.is_none() && !self.is_asleep
-    }
+/// Free now, less what running commands may still ask for and what the rest of the computer keeps.
+fn free_memory(all: &[Entry]) -> u64 {
+    let Some(free) = os::computer_memory("MemAvailable") else {
+        return u64::MAX;
+    };
+    // One that does nothing may never go on, and then nobody would get its share.
+    let active = |one: &&Entry| one.started.is_some() && one.idle.is_none() && !one.is_paused;
+    let promised: u64 = all
+        .iter()
+        .filter(active)
+        .filter_map(|one| Some((one.asks?, one.group.as_deref().and_then(os::group_memory))))
+        .map(|(asks, used)| asks.saturating_sub(used.unwrap_or(0)))
+        .sum();
+    free.saturating_sub(promised + os::computer_memory("MemTotal").unwrap_or(0) / 15)
 }
 
 impl Line {
     pub fn open() -> io::Result<Self> {
-        let (state, limits) = match env::var_os("TURN_HOME") {
-            Some(home) => (PathBuf::from(&home), PathBuf::from(&home).join("limits")),
+        let home = |name: &str| {
+            env::var_os(name)
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        };
+        let line = match home("TURN_HOME") {
+            Some(own) => Self {
+                state: own.clone(),
+                config: own,
+            },
             None => {
-                let home = PathBuf::from(
-                    env::var_os("HOME").ok_or_else(|| io::Error::other("HOME is not set"))?,
-                );
-                (
-                    home.join(".local/state/turn"),
-                    home.join(".config/turn/limits"),
-                )
+                let home = home("HOME").ok_or_else(|| io::Error::other("HOME is not set"))?;
+                Self {
+                    state: home.join(".local/state/turn"),
+                    config: home.join(".config/turn"),
+                }
             }
         };
-        let commands = state.join("commands");
         // Commands may name secrets.
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(&commands)?;
-        let line = Self {
-            commands,
-            gate: state.join("gate"),
-            history: state.join("history.tsv"),
-            limits,
-        };
+            .create(line.state.join("commands"))?;
         // A folder this program may not write to is found out here.
-        line.open_gate()?;
+        private()
+            .write(true)
+            .create(true)
+            .open(line.state.join("gate"))?;
         Ok(line)
     }
 
-    fn open_gate(&self) -> io::Result<File> {
-        private().write(true).create(true).open(&self.gate)
+    fn file(&self, id: &str, end: &str) -> PathBuf {
+        self.state.join("commands").join(format!("{id}.{end}"))
     }
 
+    /// Alone with the files until the result is dropped.
     fn enter(&self) -> io::Result<File> {
-        let gate = self.open_gate()?;
-        gate.lock()?;
-        Ok(gate)
-    }
-
-    /// For a command that has started: something stuck in the gate must not keep it from ending.
-    fn enter_soon(&self) -> Option<File> {
-        let gate = self.open_gate().ok()?;
-        for _ in 0..100 {
-            if gate.try_lock().is_ok() {
-                return Some(gate);
+        let path = self.state.join("gate");
+        loop {
+            let gate = private().write(true).create(true).open(&path)?;
+            let start = Instant::now();
+            while gate.try_lock().is_err() {
+                if start.elapsed() > STUCK {
+                    // A frozen program holds it. The files are each replaced as a whole, so the
+                    // worst it can do on waking is to start one command too many.
+                    if is_same_file(&gate, &path) {
+                        let _ = fs::remove_file(&path);
+                    }
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5));
             }
-            thread::sleep(Duration::from_millis(50));
+            if start.elapsed() <= STUCK && is_same_file(&gate, &path) {
+                return Ok(gate);
+            }
         }
-        None
     }
 
     pub fn is_live(&self, id: &str) -> bool {
         !id.contains('/')
-            && File::open(self.commands.join(id)).is_ok_and(|file| file.try_lock_shared().is_err())
+            && File::open(self.file(id, "lock")).is_ok_and(|lock| lock.try_lock().is_err())
     }
 
+    pub fn notes(&self) -> String {
+        fs::read_to_string(self.config.join("notes.md")).unwrap_or_default()
+    }
+
+    fn settings(&self) -> Settings {
+        let Ok(text) = fs::read(self.config.join("settings.json")) else {
+            return Settings::default();
+        };
+        serde_json::from_slice(&text).unwrap_or_else(|error| {
+            crate::say_once(&format!(
+                "using the usual limits, settings.json can't be read: {error}"
+            ));
+            Settings::default()
+        })
+    }
+
+    /// A file of its own, read without the gate: it has to work when everything else is stuck.
+    pub fn is_off(&self) -> bool {
+        self.config.join("off").exists()
+    }
+
+    pub fn set_off(&self, off: bool) -> io::Result<()> {
+        let file = self.config.join("off");
+        if off {
+            fs::create_dir_all(&self.config)?;
+            return File::create(file).map(drop);
+        }
+        match fs::remove_file(file) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// `goes_now`: takes a place, but doesn't wait for one.
     pub fn join(
         &self,
         kind: &str,
-        memory: Option<u64>,
+        asks: Option<u64>,
         command: &[OsString],
+        is_inside: bool,
+        goes_now: bool,
     ) -> io::Result<Ticket> {
-        let _gate = self.enter()?;
-        let id = format!("{:020}-{}", now_nanos(), std::process::id());
-        let path = self.commands.join(&id);
-        let file = private()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(path)?;
-        file.try_lock()?;
-        let words: Vec<_> = command.iter().map(|word| shown(word)).collect();
         let (folder, project) = project();
-        let entry = Entry {
-            id,
+        let thread = env::var("T3CODE_THREAD_ID")
+            .ok()
+            .filter(|id| !id.is_empty());
+        let mut hasher = DefaultHasher::new();
+        (kind, command, &folder, &thread, asks).hash(&mut hasher);
+        let words: Vec<_> = command.iter().map(|word| shown(word)).collect();
+        let id = format!("{:020}-{}", now_nanos(), std::process::id());
+        let mut entry = Entry {
+            version: VERSION,
             pid: std::process::id(),
             kind: kind.to_owned(),
-            folder,
             project,
-            thread: env::var("T3CODE_THREAD_ID").unwrap_or_default(),
+            folder,
+            thread,
             command: words.join(" ").chars().take(300).collect(),
+            same: hasher.finish(),
+            place: id.clone(),
             asked: now(),
-            memory,
+            asks,
+            is_inside,
+            id,
             ..Entry::default()
         };
-        let ticket = Ticket { file, entry };
-        ticket.write()?;
+        let _gate = self.enter()?;
+        let all = self.look()?;
+        if let Some(old) = all
+            .iter()
+            .find(|old| old.cut_off.is_some() && old.same == entry.same)
+        {
+            entry.place = old.place.clone();
+            entry.asked = old.asked;
+            self.forget(&old.id);
+        }
+        let is_off = goes_now
+            || self
+                .settings()
+                .project(&entry.project)
+                .is_some_and(|own| own.off);
+        entry.started = is_off.then(now);
+        let lock = private()
+            .write(true)
+            .create_new(true)
+            .open(self.file(&entry.id, "lock"))?;
+        lock.try_lock()?;
+        let ticket = Ticket { entry, _lock: lock };
+        self.write(&ticket.entry)?;
         Ok(ticket)
     }
 
-    /// Everything in line, oldest first. Files nobody holds any more are cleared away.
+    pub fn write(&self, entry: &Entry) -> io::Result<()> {
+        let new = self.file(&entry.id, "new");
+        fs::write(&new, serde_json::to_vec(entry)?)?;
+        fs::rename(new, self.file(&entry.id, "json"))
+    }
+
+    /// Everything in line, in order. What nobody holds any more is cleared away.
     fn look(&self) -> io::Result<Vec<Entry>> {
         let mut all = Vec::new();
-        for entry in fs::read_dir(&self.commands)? {
-            let path = entry?.path();
-            let Some(id) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            if id.ends_with(".stop") {
+        for file in fs::read_dir(self.state.join("commands"))? {
+            let path = file?.path();
+            if path.extension() != Some(OsStr::new("json")) {
                 continue;
             }
-            let Ok(mut file) = OpenOptions::new().read(true).write(true).open(&path) else {
+            let Some(mut entry) = fs::read(&path)
+                .ok()
+                .and_then(|text| serde_json::from_slice::<Entry>(&text).ok())
+            else {
                 continue;
             };
-            let mut text = String::new();
-            file.read_to_string(&mut text)?;
-            if file.try_lock().is_ok() {
-                if text.contains("\nmemory\t") {
-                    os::end_group(id);
+            if self.is_live(&entry.id) {
+                entry.is_paused = os::is_paused(entry.pid);
+                all.push(entry);
+            } else if entry.started.is_some() {
+                // Its place is free once nothing of it runs any more.
+                let group = entry.group.as_deref();
+                if group.is_none_or(|group| os::end_group(group, Duration::ZERO)) {
+                    self.forget(&entry.id);
+                } else {
+                    all.push(entry);
                 }
-                self.forget(id);
-                continue;
+            } else {
+                let since = *entry.cut_off.get_or_insert_with(now);
+                if now().saturating_sub(since) > KEEP_PLACE || entry.is_inside {
+                    self.forget(&entry.id);
+                    continue;
+                }
+                self.write(&entry)?;
+                all.push(entry);
             }
-            let fields: BTreeMap<_, _> = text
-                .lines()
-                .filter_map(|line| line.split_once('\t'))
-                .collect();
-            let word = |name: &str| fields.get(name).unwrap_or(&"").to_string();
-            let time = |name: &str| fields.get(name).and_then(|value| value.parse().ok());
-            let looked = file.metadata()?.modified()?;
-            all.push(Entry {
-                id: id.to_owned(),
-                pid: time("pid").unwrap_or(0) as u32,
-                kind: word("kind"),
-                folder: word("folder"),
-                project: word("project"),
-                thread: word("thread"),
-                command: word("command"),
-                asked: time("asked").unwrap_or(0),
-                started: time("started"),
-                idle: time("idle"),
-                memory: time("memory"),
-                is_asleep: looked.elapsed().is_ok_and(|age| age > ASLEEP),
-            });
         }
-        all.sort_by(|a, b| a.id.cmp(&b.id));
+        all.sort_by(|a, b| a.place.cmp(&b.place));
         Ok(all)
     }
 
     fn forget(&self, id: &str) {
-        let _ = fs::remove_file(self.commands.join(id));
-        let _ = fs::remove_file(self.stop_file(id));
+        for end in ["json", "lock", "stop", "new"] {
+            let _ = fs::remove_file(self.file(id, end));
+        }
     }
 
-    fn stop_file(&self, id: &str) -> PathBuf {
-        self.commands.join(format!("{id}.stop"))
+    pub fn is_stopped(&self, ticket: &Ticket) -> bool {
+        self.file(&ticket.entry.id, "stop").exists()
     }
 
     pub fn try_start(&self, ticket: &mut Ticket) -> io::Result<Answer> {
+        if ticket.entry.started.is_some() {
+            return Ok(Answer::Start);
+        }
         let _gate = self.enter()?;
-        if self.stop_file(&ticket.entry.id).exists() {
+        if self.is_stopped(ticket) {
             return Ok(Answer::Stopped);
         }
-        let settings = self.read_settings();
-        if settings.is_off(&ticket.entry.project) {
-            self.forget(&ticket.entry.id);
-            return Ok(Answer::Off);
-        }
-        ticket.file.set_modified(SystemTime::now())?;
-        match settings.plan(&self.look()?).remove(&ticket.entry.id) {
+        match self.settings().plan(&self.look()?).remove(&ticket.entry.id) {
             Some(Some(why)) => Ok(Answer::Wait(why)),
             Some(None) => {
                 ticket.entry.started = Some(now());
-                ticket.write()?;
+                self.write(&ticket.entry)?;
                 Ok(Answer::Start)
             }
             None => Err(io::Error::other("this command's file is gone")),
         }
     }
 
-    pub fn without_group(&self, ticket: &mut Ticket) {
-        let _gate = self.enter_soon();
-        ticket.entry.memory = None;
-        let _ = ticket.write();
+    pub fn set_group(&self, ticket: &mut Ticket, group: Option<String>) -> io::Result<()> {
+        ticket.entry.group = group;
+        self.write(&ticket.entry)
     }
 
-    /// Runs beside the command until it ends. Says so when someone asked for that end.
-    pub fn look_after(
-        &self,
-        ticket: &mut Ticket,
-        child: u32,
-        ended: Receiver<()>,
-    ) -> Option<&'static str> {
-        let lend_after = env::var("TURN_IDLE_SECONDS")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(60);
-        let mut before = 0;
-        let mut quiet_since = now();
-        let mut asked = None;
-        while ended.recv_timeout(LOOK_AFTER) == Err(RecvTimeoutError::Timeout) {
-            let _ = ticket.file.set_modified(SystemTime::now());
-            if self.stop_file(&ticket.entry.id).exists() {
-                asked = Some("stopped");
-                os::end_rest();
-            }
-            for signal in os::caught() {
-                asked = asked.or(Some("ended from outside"));
-                os::send(child, signal);
-            }
-            let (work, is_busy) = os::work_so_far();
-            if is_busy || work.abs_diff(before) > HOUSEKEEPING_TICKS {
-                quiet_since = now();
-            }
-            before = work;
-            let is_idle = now().saturating_sub(quiet_since) >= lend_after;
-            if is_idle != ticket.entry.idle.is_some()
-                && let Some(_gate) = self.enter_soon()
-            {
-                ticket.entry.idle = is_idle.then_some(quiet_since);
-                let _ = ticket.write();
-            }
-        }
-        asked
-    }
-
-    pub fn finish(&self, ticket: Ticket, code: i32, why: Option<&str>) {
-        let Some(_gate) = self.enter_soon() else {
-            return;
-        };
-        self.forget(&ticket.entry.id);
-        let ended = now();
-        let started = ticket.entry.started.unwrap_or(ended);
+    pub fn finish(&self, ticket: Ticket, code: i32, how: &str, used: &Used) {
         let Entry {
+            id,
             kind,
-            folder,
             project,
             thread,
             command,
             asked,
+            started,
+            asks,
             ..
         } = &ticket.entry;
-        let (waited, took) = (
-            started.saturating_sub(*asked),
-            ended.saturating_sub(started),
-        );
-        let why = why.unwrap_or(if code == 0 { "ok" } else { "failed" });
-        let command = command.replace(char::is_control, " ");
-        let entry = format!(
-            "{ended}\t{kind}\t{project}\t{waited}\t{took}\t{code}\t{why}\t{folder}\t{thread}\t{command}"
-        );
+        let ended = now();
+        let started = started.unwrap_or(ended);
+        let entry = Ended {
+            version: VERSION,
+            id,
+            kind,
+            project,
+            thread: thread.as_deref(),
+            program: command.split(' ').next().unwrap_or(command),
+            ended,
+            waited: started.saturating_sub(*asked),
+            took: ended.saturating_sub(started),
+            asks: *asks,
+            peak: used.peak,
+            processor: used.processor,
+            code,
+            how,
+        };
+        let Ok(_gate) = self.enter() else { return };
         // Only a record: losing a line must not change the command's result.
         let _ = self.remember(&entry);
+        self.forget(id);
     }
 
-    fn remember(&self, entry: &str) -> io::Result<()> {
-        if fs::metadata(&self.history).is_ok_and(|file| file.len() > HISTORY_BYTES) {
-            let old = fs::read_to_string(&self.history)?;
+    fn remember(&self, entry: &Ended) -> io::Result<()> {
+        let path = self.state.join("history.jsonl");
+        if fs::metadata(&path).is_ok_and(|file| file.len() > HISTORY_BYTES) {
+            let old = fs::read_to_string(&path)?;
             let lines: Vec<_> = old.lines().collect();
-            fs::write(&self.history, lines[lines.len() / 2..].join("\n") + "\n")?;
+            fs::write(&path, lines[lines.len() / 2..].join("\n") + "\n")?;
         }
-        let mut file = private().append(true).create(true).open(&self.history)?;
-        writeln!(file, "{entry}")
+        let mut file = private().append(true).create(true).open(path)?;
+        writeln!(file, "{}", serde_json::to_string(entry)?)
     }
 
     pub fn stop(&self, id: &str) -> io::Result<()> {
         let gate = self.enter()?;
         let all = self.look()?;
-        let found: Vec<_> = all
-            .iter()
-            .filter(|seen| short(&seen.id) == id || seen.id == id)
-            .collect();
-        let [seen] = found[..] else {
+        drop(gate);
+        let is_meant = |one: &&Entry| one.id == id || short(&one.id) == id;
+        let found: Vec<_> = all.iter().filter(is_meant).collect();
+        let [one] = found[..] else {
             return Err(io::Error::other(format!(
                 "nothing in line has the ID {id}; see `turn list`"
             )));
@@ -435,11 +570,10 @@ impl Line {
             .write(true)
             .create(true)
             .truncate(false)
-            .open(self.stop_file(&seen.id))?;
-        drop(gate);
+            .open(self.file(&one.id, "stop"))?;
         for _ in 0..100 {
-            if !self.commands.join(&seen.id).exists() || !self.is_live(&seen.id) {
-                println!("Stopped {}: {}", seen.project, seen.command);
+            if !self.is_live(&one.id) {
+                println!("Stopped {}: {}", one.name(), one.command);
                 return Ok(());
             }
             thread::sleep(Duration::from_millis(100));
@@ -449,353 +583,206 @@ impl Line {
         ))
     }
 
-    pub fn print(&self) -> io::Result<()> {
+    /// Everything a page needs, as one JSON object.
+    pub fn print_json(&self) -> io::Result<()> {
+        let (_, all, mut plan) = self.see()?;
+        let commands: Vec<_> = all
+            .iter()
+            .map(|one| {
+                let mut shown = serde_json::to_value(one)?;
+                shown["paused"] = one.is_paused.into();
+                shown["used"] = one.group.as_deref().and_then(os::group_memory).into();
+                shown["why"] = serde_json::to_value(plan.remove(&one.id).flatten())?;
+                Ok(shown)
+            })
+            .collect::<io::Result<_>>()?;
+        println!(
+            "{}",
+            serde_json::json!({
+                "version": VERSION,
+                "off": self.is_off(),
+                "memory": {
+                    "total": os::computer_memory("MemTotal"),
+                    "available": os::computer_memory("MemAvailable"),
+                },
+                "commands": serde_json::Value::Array(commands),
+            })
+        );
+        Ok(())
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn see(&self) -> io::Result<(Settings, Vec<Entry>, BTreeMap<String, Option<Reason>>)> {
         let gate = self.enter()?;
-        let settings = self.read_settings();
+        let settings = self.settings();
         let all = self.look()?;
         drop(gate);
-        let taken: Vec<_> = all.iter().filter(|seen| seen.holds_place()).collect();
-        for project in &settings.off {
-            println!("off for {}", project.as_deref().unwrap_or("every project"));
+        let plan = settings.plan(&all);
+        Ok((settings, all, plan))
+    }
+
+    pub fn print(&self) -> io::Result<()> {
+        let (settings, all, mut plan) = self.see()?;
+        if self.is_off() {
+            println!("Off: new commands don't wait. `turn on` changes that.");
         }
-        for ((project, kind), count) in &settings.limits {
-            let of = project
-                .as_ref()
-                .map_or(String::new(), |name| format!(" for {name}"));
-            let used = in_use(&taken, project.as_ref(), kind).len();
-            println!("{kind}{of}: {used} of {count} in use");
+        let taken: Vec<_> = all.iter().filter(|one| one.holds_place()).collect();
+        println!("total: {} of {} in use", taken.len(), settings.total());
+        let kinds: BTreeSet<_> = settings
+            .kinds
+            .keys()
+            .chain(taken.iter().map(|one| &one.kind))
+            .collect();
+        for kind in kinds {
+            let used = taken.iter().filter(|one| one.kind == *kind).count();
+            match settings.kinds.get(kind) {
+                Some(allowed) => println!("{kind}: {used} of {allowed} in use"),
+                None => println!("{kind}: {used} in use"),
+            }
         }
-        for seen in &all {
-            let state = match (seen.started, seen.idle) {
-                (Some(_), Some(idle)) => format!("did nothing for {}, lent its place", ago(idle)),
-                (Some(_), None) if seen.is_asleep => "paused, lent its place".to_owned(),
-                (Some(started), None) => format!("running {}", ago(started)),
-                (None, _) => format!("waiting {}", ago(seen.asked)),
+        for one in &all {
+            let state = match (one.started, one.idle, one.cut_off) {
+                (.., Some(since)) => format!("cut off {} ago, its place is kept", ago(since)),
+                (Some(_), Some(idle), _) => {
+                    format!("did nothing for {}, lent its place", ago(idle))
+                }
+                (Some(_), ..) if one.is_paused => "paused, lent its place".to_owned(),
+                (Some(started), ..) => format!("running {}", ago(started)),
+                (None, ..) => format!("waiting {}", ago(one.asked)),
             };
-            let memory = seen.started.map_or(String::new(), |_| {
-                let bytes = os::memory_below(seen.pid);
-                format!(", {:.1} GB", bytes as f64 / f64::from(1 << 30))
-            });
+            let used = one.group.as_deref().and_then(os::group_memory);
+            let used = used.map_or(String::new(), |bytes| format!(", {}", gigabytes(bytes)));
             println!(
-                "\n{}  {} · {} · {state}{memory}\n    {}\n    {} · thread {}",
-                short(&seen.id),
-                seen.project,
-                seen.kind,
-                seen.command,
-                seen.folder,
-                if seen.thread.is_empty() {
-                    "none"
-                } else {
-                    &seen.thread
-                },
+                "\n{}  {} · {} · {state}{used}",
+                short(&one.id),
+                one.name(),
+                one.kind
             );
+            println!("    {}\n    {}", one.command, one.folder);
+            if let Some(why) = plan.remove(&one.id).flatten() {
+                println!("    {why}");
+            }
         }
         if all.is_empty() {
             println!("\nNothing runs or waits.");
         }
-        let history = fs::read_to_string(&self.history).unwrap_or_default();
-        println!("\nEnded last (when, kind, project, seconds waited, seconds run, code, how):");
-        for line in history.lines().rev().take(5) {
-            let words: Vec<_> = line.split('\t').collect();
-            let when = words[0].parse().map_or_else(|_| "?".into(), ago);
-            println!("  {when} ago  {}", words[1..words.len().min(7)].join("  "));
-        }
-        Ok(())
-    }
-
-    /// `KIND N [PROJECT]` or `off [PROJECT]` per line. Without a total, one this computer should bear.
-    fn read_settings(&self) -> Settings {
-        let text = fs::read_to_string(&self.limits).unwrap_or_default();
-        let mut settings = Settings::default();
-        settings
-            .limits
-            .insert((None, TOTAL.to_owned()), default_total());
-        for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
-            let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
-            let project = |name: &str| Some(name.trim().to_owned()).filter(|name| !name.is_empty());
-            let (count, name) = rest.split_once(' ').unwrap_or((rest, ""));
-            if word == OFF {
-                settings.off.insert(project(rest));
-            } else if let Ok(count) = count.parse() {
-                settings
-                    .limits
-                    .insert((project(name), word.to_owned()), count);
-            } else {
-                crate::say(&format!("can't read `{line}` in {}", self.limits.display()));
-            }
-        }
-        settings
-    }
-
-    fn change_settings(&self, change: impl FnOnce(&mut Settings)) -> io::Result<()> {
-        let gate = self.enter()?;
-        let mut settings = self.read_settings();
-        change(&mut settings);
-        let mut text = String::new();
-        let mut add = |start: String, project: &Option<String>| {
-            let line = format!("{start} {}", project.as_deref().unwrap_or(""));
-            let _ = writeln!(text, "{}", line.trim_end());
-        };
-        for project in &settings.off {
-            add(OFF.to_owned(), project);
-        }
-        for ((project, kind), count) in &settings.limits {
-            add(format!("{kind} {count}"), project);
-        }
-        if let Some(folder) = self.limits.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        let new = self.limits.with_extension("new");
-        fs::write(&new, text)?;
-        fs::rename(new, &self.limits)?;
-        drop(gate);
-        self.print_settings()
-    }
-
-    pub fn print_settings(&self) -> io::Result<()> {
-        let settings = self.read_settings();
-        for project in &settings.off {
-            println!("off for {}", project.as_deref().unwrap_or("every project"));
-        }
-        for ((project, kind), count) in &settings.limits {
-            let of = project
-                .as_ref()
-                .map_or(String::new(), |name| format!(" for {name}"));
-            println!("{kind}{of}: {count}");
-        }
-        println!("({})", self.limits.display());
-        Ok(())
-    }
-
-    pub fn set_off(&self, project: Option<String>, off: bool) -> io::Result<()> {
-        self.change_settings(|settings| {
-            if off {
-                settings.off.insert(project);
-            } else {
-                settings.off.remove(&project);
-            }
-        })
-    }
-
-    pub fn set_limit(&self, project: Option<String>, kind: &str, count: &str) -> io::Result<()> {
-        let count = match count.parse::<u32>() {
-            Ok(count) => Some(count as usize),
-            Err(_) if count == "none" => None,
-            Err(_) => return Err(io::Error::other("a limit is a whole number, or `none`")),
-        };
-        self.change_settings(|settings| {
-            let key = (project, kind.to_owned());
-            // Without a number of its own, the total of the computer goes back to the usual one.
-            let count = count.or_else(|| (key == (None, TOTAL.to_owned())).then(default_total));
-            match count {
-                Some(count) => _ = settings.limits.insert(key, count),
-                None => _ = settings.limits.remove(&key),
-            }
-        })
-    }
-
-    /// Everything a page needs, as one JSON object.
-    pub fn print_json(&self) -> io::Result<()> {
-        let gate = self.enter()?;
-        let settings = self.read_settings();
-        let all = self.look()?;
-        drop(gate);
-        let mut plan = settings.plan(&all);
-        let list = |items: Vec<String>| format!("[{}]", items.join(","));
-        let limits = settings.limits.iter().map(|((project, kind), count)| {
-            json(&[
-                ("kind", text(kind)),
-                ("project", maybe(project.as_deref(), text)),
-                ("count", count.to_string()),
-            ])
-        });
-        let commands = all.iter().map(|seen| {
-            let used = seen
-                .started
-                .map(|_| os::group_memory(&seen.id).unwrap_or_else(|| os::memory_below(seen.pid)));
-            json(&[
-                ("id", text(&seen.id)),
-                ("kind", text(&seen.kind)),
-                ("project", text(&seen.project)),
-                ("folder", text(&seen.folder)),
-                (
-                    "thread",
-                    maybe(Some(&seen.thread).filter(|id| !id.is_empty()), |id| {
-                        text(id)
-                    }),
-                ),
-                ("command", text(&seen.command)),
-                ("asked", seen.asked.to_string()),
-                ("started", maybe(seen.started, |time| time.to_string())),
-                ("idle", maybe(seen.idle, |time| time.to_string())),
-                ("paused", seen.is_asleep.to_string()),
-                ("asks", maybe(seen.memory, |bytes| bytes.to_string())),
-                ("used", maybe(used, |bytes| bytes.to_string())),
-                (
-                    "why",
-                    maybe(plan.remove(&seen.id).flatten(), |why| text(&why)),
-                ),
-            ])
-        });
-        let commands: Vec<_> = commands.collect();
-        let history = fs::read_to_string(&self.history).unwrap_or_default();
-        let ended = history.lines().rev().take(50).filter_map(|line| {
-            let [
-                ended,
-                kind,
-                project,
-                waited,
-                took,
-                code,
-                why,
-                folder,
-                thread,
-                command,
-            ] = line.split('\t').collect::<Vec<_>>()[..]
-            else {
-                return None;
-            };
-            Some(json(&[
-                ("ended", ended.to_owned()),
-                ("kind", text(kind)),
-                ("project", text(project)),
-                ("waited", waited.to_owned()),
-                ("took", took.to_owned()),
-                ("code", code.to_owned()),
-                ("why", text(why)),
-                ("folder", text(folder)),
-                (
-                    "thread",
-                    maybe(Some(thread).filter(|id| !id.is_empty()), text),
-                ),
-                ("command", text(command)),
-            ]))
-        });
-        let memory = |name| os::computer_memory(name).unwrap_or(0).to_string();
-        let off = settings.off.iter().flatten().map(|project| text(project));
-        println!(
-            "{}",
-            json(&[
-                ("off", settings.off.contains(&None).to_string()),
-                ("offProjects", list(off.collect())),
-                ("limits", list(limits.collect())),
-                (
-                    "memory",
-                    json(&[
-                        ("total", memory("MemTotal")),
-                        ("available", memory("MemAvailable"))
-                    ]),
-                ),
-                ("commands", list(commands)),
-                ("ended", list(ended.collect())),
-            ])
-        );
         Ok(())
     }
 }
 
-impl Ticket {
-    pub fn id(&self) -> &str {
-        &self.entry.id
-    }
-
-    fn write(&self) -> io::Result<()> {
-        let entry = &self.entry;
-        let mut text = String::new();
-        for (name, value) in [
-            ("kind", &entry.kind),
-            ("folder", &entry.folder),
-            ("project", &entry.project),
-            ("thread", &entry.thread),
-            ("command", &entry.command),
-        ] {
-            let _ = writeln!(text, "{name}\t{}", value.replace(char::is_control, " "));
-        }
-        let _ = writeln!(text, "pid\t{}\nasked\t{}", entry.pid, entry.asked);
-        for (name, number) in [
-            ("started", entry.started),
-            ("idle", entry.idle),
-            ("memory", entry.memory),
-        ] {
-            if let Some(number) = number {
-                let _ = writeln!(text, "{name}\t{number}");
+impl std::fmt::Display for Reason {
+    fn fmt(&self, out: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::KindFull {
+                used,
+                allowed,
+                running,
+            } => {
+                write!(
+                    out,
+                    "{used} of {allowed} of this kind running: {}",
+                    running.join(", ")
+                )
+            }
+            Self::TotalFull {
+                used,
+                allowed,
+                running,
+            } => {
+                write!(
+                    out,
+                    "{used} of {allowed} heavy commands running: {}",
+                    running.join(", ")
+                )
+            }
+            Self::ProjectFull { used, allowed } => {
+                write!(out, "{used} of {allowed} allowed for this project running")
+            }
+            Self::Held => write!(out, "the limit is set to 0, so nothing new starts"),
+            Self::NeedsMemory { needs, free } => {
+                write!(
+                    out,
+                    "needs {} of memory, {} is free",
+                    gigabytes(*needs),
+                    gigabytes(*free)
+                )
+            }
+            Self::BehindOlder { free } => {
+                write!(
+                    out,
+                    "{} is free, but kept for an older one in line",
+                    gigabytes(*free)
+                )
             }
         }
-        let mut file = &self.file;
-        file.rewind()?;
-        file.set_len(0)?;
-        file.write_all(text.as_bytes())
     }
 }
 
-fn in_use<'a>(taken: &[&'a Entry], project: Option<&String>, kind: &str) -> Vec<&'a Entry> {
-    let counts = |seen: &&&Entry| {
-        (kind == TOTAL || seen.kind == kind) && project.is_none_or(|name| seen.project == *name)
-    };
-    taken.iter().filter(counts).copied().collect()
-}
-
-fn json(fields: &[(&str, String)]) -> String {
-    let fields: Vec<_> = fields
-        .iter()
-        .map(|(name, value)| format!("\"{name}\":{value}"))
-        .collect();
-    format!("{{{}}}", fields.join(","))
-}
-
-fn text(value: &str) -> String {
-    let value = value.replace(char::is_control, " ").replace('\\', "\\\\");
-    format!("\"{}\"", value.replace('"', "\\\""))
-}
-
-fn maybe<T>(value: Option<T>, show: impl FnOnce(T) -> String) -> String {
-    value.map_or_else(|| "null".to_owned(), show)
-}
-
-/// Free now, less what running commands may still ask for and what the rest of the computer keeps.
-fn free_memory(all: &[Entry]) -> u64 {
-    let Some(free) = os::computer_memory("MemAvailable") else {
-        return u64::MAX;
-    };
-    let promised: u64 = all
-        .iter()
-        // An idle one may never go on, and then nobody would get its share.
-        .filter(|seen| seen.holds_place())
-        .filter_map(|seen| {
-            Some(
-                seen.memory?
-                    .saturating_sub(os::group_memory(&seen.id).unwrap_or(0)),
-            )
-        })
-        .sum();
-    free.saturating_sub(promised + os::computer_memory("MemTotal").unwrap_or(0) / 15)
-}
-
-fn default_total() -> usize {
-    let cores = thread::available_parallelism().map_or(4, usize::from);
-    let gigabytes = os::computer_memory("MemTotal").unwrap_or(16 << 30) >> 30;
-    (cores / 4).min(gigabytes as usize / 14).max(1)
-}
-
-/// Where the repository starts, and what a person calls the project. A worktree is named after the
-/// repository it was made from.
+/// The folder this is run in, up to where its repository starts, and the main folder of the project.
+/// Git knows best: about worktrees, submodules in them, and repositories without a folder.
 fn project() -> (String, String) {
     let here = env::current_dir().unwrap_or_default();
-    let folder = here
-        .ancestors()
-        .find(|folder| folder.join(".git").exists())
-        .unwrap_or(&here);
-    let link = fs::read_to_string(folder.join(".git")).unwrap_or_default();
-    let main = link
-        .trim()
-        .strip_prefix("gitdir: ")
-        .and_then(|path| path.split_once("/.git/"));
-    let named = main.map_or(folder, |(main, _)| Path::new(main));
-    let name = named.file_name().unwrap_or(named.as_os_str());
+    let mut folder = None;
+    let mut main = here.clone();
+    // A submodule may be in another one.
+    for _ in 0..5 {
+        let Some([outer, top, common]) = ask_git(&main) else {
+            break;
+        };
+        folder.get_or_insert(top);
+        if !outer.as_os_str().is_empty() {
+            main = outer;
+            continue;
+        }
+        let common = main.join(common);
+        let common = fs::canonicalize(&common).unwrap_or(common);
+        main = match common.parent() {
+            Some(parent) if common.file_name() == Some(OsStr::new(".git")) => parent.to_owned(),
+            _ => common,
+        };
+        break;
+    }
+    let folder = folder.unwrap_or(here);
     (
         folder.to_string_lossy().into_owned(),
-        name.to_string_lossy().into_owned(),
+        main.to_string_lossy().into_owned(),
     )
+}
+
+fn ask_git(folder: &Path) -> Option<[PathBuf; 3]> {
+    let mut git = Command::new("git");
+    git.arg("-C")
+        .arg(folder)
+        .args(["rev-parse", "--path-format=absolute"]);
+    git.args([
+        "--show-superproject-working-tree",
+        "--show-toplevel",
+        "--git-common-dir",
+    ]);
+    // Git hooks set these for their own repository.
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+    ] {
+        git.env_remove(name);
+    }
+    let output = git.output().ok().filter(|output| output.status.success())?;
+    let text = String::from_utf8(output.stdout).ok()?;
+    // Nothing is printed for the first when there is none.
+    let mut lines: Vec<_> = text.lines().map(PathBuf::from).collect();
+    if lines.len() == 2 {
+        lines.insert(0, PathBuf::new());
+    }
+    lines.try_into().ok()
+}
+
+fn is_same_file(open: &File, path: &Path) -> bool {
+    match (open.metadata(), fs::metadata(path)) {
+        (Ok(open), Ok(path)) => (open.ino(), open.dev()) == (path.ino(), path.dev()),
+        _ => false,
+    }
 }
 
 /// Without the folders in front of a program or script, which hide what it is.
@@ -823,8 +810,12 @@ fn now_nanos() -> u128 {
         .as_nanos()
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     (now_nanos() / 1_000_000_000) as u64
+}
+
+pub fn gigabytes(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / f64::from(1 << 30))
 }
 
 fn ago(time: u64) -> String {

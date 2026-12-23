@@ -12,11 +12,16 @@ const TURN: &str = env!("CARGO_BIN_EXE_turn");
 struct Home(PathBuf);
 
 impl Home {
-    fn new(name: &str, limits: &str) -> Self {
+    fn new(name: &str, settings: &str) -> Self {
         let folder = std::env::temp_dir().join(format!("turn-{name}-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join("limits"), limits).unwrap();
-        Self(folder)
+        let home = Self(folder);
+        home.set(settings);
+        home
+    }
+
+    fn set(&self, settings: &str) {
+        fs::write(self.0.join("settings.json"), settings).unwrap();
     }
 
     fn command(&self, program: &str, args: &[&str]) -> Command {
@@ -68,7 +73,7 @@ impl Drop for Home {
 
 #[test]
 fn a_kind_never_runs_more_than_its_limit_and_does_not_hold_up_others() {
-    let home = Home::new("kind", "total 4\ncheck 2\n");
+    let home = Home::new("kind", r#"{"total":4,"kinds":{"check":2}}"#);
     let log = home.0.join("log");
     let script = format!("echo + >>{0}; sleep 0.3; echo - >>{0}", log.display());
     let checks: Vec<_> = (0..5).map(|_| home.start("check", &script)).collect();
@@ -86,7 +91,7 @@ fn a_kind_never_runs_more_than_its_limit_and_does_not_hold_up_others() {
 
 #[test]
 fn input_output_and_result_are_the_commands_own() {
-    let home = Home::new("own", "total 1\n");
+    let home = Home::new("own", r#"{"total":1}"#);
     let mut cat = home.command(
         TURN,
         &["x", "--", "sh", "-c", "cat; echo problem >&2; exit 37"],
@@ -111,7 +116,7 @@ fn input_output_and_result_are_the_commands_own() {
 
 #[test]
 fn a_killed_caller_frees_its_place_and_takes_its_command_along() {
-    let home = Home::new("killed", "total 1\n");
+    let home = Home::new("killed", r#"{"total":1}"#);
     let mark = home.0.join("mark");
     let mut first = home.start("x", &format!("sleep 5; touch {}", mark.display()));
     home.wait_for("running");
@@ -129,7 +134,7 @@ fn a_killed_caller_frees_its_place_and_takes_its_command_along() {
 
 #[test]
 fn commands_waiting_for_a_lock_held_further_back_do_not_block_the_line() {
-    let home = Home::new("cycle", "total 2\n");
+    let home = Home::new("cycle", r#"{"total":2}"#);
     let lock = home.0.join("lock");
     let lock = lock.to_str().unwrap();
     let script = format!("sleep 1; {TURN} x -- true");
@@ -149,7 +154,7 @@ fn commands_waiting_for_a_lock_held_further_back_do_not_block_the_line() {
 
 #[test]
 fn ending_turn_ends_everything_the_command_started() {
-    let home = Home::new("rest", "total 1\n");
+    let home = Home::new("rest", r#"{"total":1}"#);
     let mark = home.0.join("mark");
     let script = format!("(trap '' TERM; sleep 7; touch {}) & wait", mark.display());
     let crashing = format!("(sleep 7; touch {}) & kill -9 $$", mark.display());
@@ -164,33 +169,86 @@ fn ending_turn_ends_everything_the_command_started() {
 }
 
 #[test]
-fn a_project_can_be_turned_off_or_held_to_less() {
-    let home = Home::new("project", "total 2\ntotal 1 mine\n");
-    let start = |project: &str, script: &str| {
-        let folder = home.0.join(project);
-        fs::create_dir_all(folder.join(".git")).unwrap();
-        let mut command = home.command(TURN, &["x", "--", "sh", "-c", script]);
-        command.current_dir(folder).spawn().unwrap()
-    };
-    let mut first = start("mine", "sleep 60");
+fn turning_it_off_lets_new_commands_go_and_keeps_the_waiting_ones_in_line() {
+    let home = Home::new("off", r#"{"total":1}"#);
+    let mut first = home.start("x", "sleep 60");
     home.wait_for("running");
-    let mut second = start("mine", "exit 5");
+    let mut second = home.start("x", "exit 5");
     home.wait_for("waiting");
-    assert_eq!(start("other", "exit 6").wait().unwrap().code(), Some(6));
+    assert!(home.turn(&["off"]).status.success());
+    assert_eq!(home.start("x", "exit 6").wait().unwrap().code(), Some(6));
     assert!(second.try_wait().unwrap().is_none());
-    assert!(home.turn(&["off", "--project", "mine"]).status.success());
-    assert_eq!(second.wait().unwrap().code(), Some(5));
     assert!(
         home.turn(&["stop", &first.id().to_string()])
             .status
             .success()
     );
     first.wait().unwrap();
+    assert_eq!(second.wait().unwrap().code(), Some(5));
+}
+
+#[test]
+fn a_project_is_its_main_folder_and_can_have_less() {
+    let home = Home::new("project", "{}");
+    let main = home.0.join("mine");
+    let tree = home.0.join("other tree");
+    fs::create_dir(&main).unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &[
+            "-c",
+            "user.name=a",
+            "-c",
+            "user.email=a@b.invalid",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-mx",
+        ],
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "other",
+            tree.to_str().unwrap(),
+        ],
+    ] {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(&main)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let main_folder = fs::canonicalize(&main).unwrap();
+    home.set(&format!(
+        r#"{{"total":4,"projects":[{{"folders":[{main_folder:?}],"total":1}}]}}"#
+    ));
+    let start = |folder: &PathBuf, script: &str| {
+        let mut command = home.command(TURN, &["x", "--", "sh", "-c", script]);
+        command.current_dir(folder).spawn().unwrap()
+    };
+    let mut first = start(&main, "sleep 60");
+    home.wait_for("running");
+    let mut second = start(&tree, "exit 5");
+    home.wait_for("allowed for this project");
+    assert_eq!(start(&home.0, "exit 6").wait().unwrap().code(), Some(6));
+    assert!(second.try_wait().unwrap().is_none());
+    assert!(
+        home.turn(&["stop", &first.id().to_string()])
+            .status
+            .success()
+    );
+    first.wait().unwrap();
+    assert_eq!(second.wait().unwrap().code(), Some(5));
 }
 
 #[test]
 fn stop_ends_only_the_named_command_and_a_limit_counts_at_once() {
-    let home = Home::new("stop", "total 1\n");
+    let home = Home::new("stop", r#"{"total":1}"#);
     let mut first = home.start("x", "trap '' TERM; sleep 60 & sleep 60");
     home.wait_for("running");
     let mut second = home.start("x", "exit 5");
@@ -203,7 +261,7 @@ fn stop_ends_only_the_named_command_and_a_limit_counts_at_once() {
     );
     assert_eq!(second.wait().unwrap().code(), Some(143));
     assert!(first.try_wait().unwrap().is_none());
-    assert!(home.turn(&["limit", "total", "2"]).status.success());
+    home.set(r#"{"total":2}"#);
     assert_eq!(third.wait().unwrap().code(), Some(6));
     assert!(
         home.turn(&["stop", &first.id().to_string()])
