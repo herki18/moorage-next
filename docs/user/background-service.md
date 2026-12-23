@@ -70,7 +70,7 @@ At a limit, Linux ends the process that uses the most memory, normally the comma
 
 ## Keep tests from using the whole processor
 
-Test and build programs usually start one worker for every processor thread, so a few agents testing at once can overload the computer. Moorage Next has agents start fewer: a quarter of the threads for Vitest, .NET and Rust. Change the number for a computer, or switch the limit off, under **Settings > Maintenance > Workers for agents' tests and builds**. It applies to agents started after the change. Terminals you open are not limited.
+Test and build programs usually start one worker for every processor thread, so a few agents testing at once can overload the computer. Moorage Next has agents start fewer: a quarter of the threads for Vitest, .NET and Rust. Change the number for a computer, or switch the limit off, under **Settings > Maintenance > Workers for agents' tests and builds**. It applies to agents started after the change; for Cursor and OpenCode, which run one program for all their threads, once Moorage Next has restarted. Terminals you open are not limited.
 
 A command can still ask for its own number, except with Vitest, where `--maxWorkers` is ignored: put `VITEST_MAX_WORKERS=2` in front of the command instead.
 

@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 
 import {
   agentWorkers,
+  agentWorkersForSharedProcess,
   applyAgentWorkers,
   isAgentWorkerVariable,
   withCurrentAgentWorkers,
@@ -40,4 +41,10 @@ it("starts an agent with the present number, whatever its provider copied earlie
     "-u",
     "VITEST_MAX_WORKERS",
   ]);
+
+  // Codex can't remove a variable for one thread, so no limit is every thread of the processor.
+  applyAgentWorkers(server, 3);
+  expect(agentWorkersForSharedProcess().VITEST_MAX_WORKERS).toBe("3");
+  applyAgentWorkers(server, undefined);
+  expect(Number(agentWorkersForSharedProcess().VITEST_MAX_WORKERS)).toBeGreaterThan(0);
 });

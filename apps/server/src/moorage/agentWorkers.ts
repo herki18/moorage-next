@@ -21,6 +21,8 @@ const VARIABLES = [
 const applied = new Set<string>();
 /** Every number set so far, to tell an old one of ours in a copy from one the owner chose. */
 const everApplied = new Set<string>();
+/** The variables of the server itself, once a number was applied to them. */
+let serverEnvironment: NodeJS.ProcessEnv = {};
 
 /** Terminals the owner opens inherit the server's variables, but not these. */
 export const isAgentWorkerVariable = (name: string): boolean => applied.has(name);
@@ -33,6 +35,7 @@ export function agentWorkers(setting: number | null, threads: number): number | 
 
 /** Changes what every agent started after this inherits. Variables the owner set stay. */
 export function applyAgentWorkers(env: NodeJS.ProcessEnv, workers: number | undefined): void {
+  serverEnvironment = env;
   for (const name of VARIABLES) {
     if (env[name] !== undefined && !applied.has(name)) continue;
     if (workers === undefined) {
@@ -80,6 +83,22 @@ export function withCurrentAgentWorkers<
     command: "/usr/bin/env",
     args: [...settings, launch.command, ...launch.args],
   };
+}
+
+/**
+ * For threads of one long-lived agent process, which can be given variables but can't lose the ones
+ * it started with. Empty until the number changed, so a provider's own variable stays in charge.
+ */
+export function agentWorkersForSharedProcess(): Readonly<Record<string, string>> {
+  if (everApplied.size === 0 || (everApplied.size === 1 && applied.size > 0)) return {};
+  const env = serverEnvironment;
+  const unlimited = String(NodeOS.availableParallelism());
+  return Object.fromEntries(
+    VARIABLES.filter((name) => applied.has(name) || env[name] === undefined).map((name) => [
+      name,
+      env[name] ?? unlimited,
+    ]),
+  );
 }
 
 export const layer = Layer.effectDiscard(
