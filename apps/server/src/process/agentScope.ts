@@ -5,6 +5,7 @@ import {
   type AgentControlGroups,
   type AgentProcess,
   AgentScope,
+  type AgentScopeCommand,
   agentScopeCommand,
   type AgentScopeShape,
   type AgentSystemdScope,
@@ -25,6 +26,7 @@ import {
   agentMemoryLimits,
   memoryLimitProperties,
 } from "../moorage/agentMemory/agentMemoryLimits.ts";
+import { currentAgentWorkers, withCurrentAgentWorkers } from "../moorage/agentWorkers.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
 import { type WindowsKillJob, windowsKillJob } from "./windowsJob.ts";
@@ -130,12 +132,21 @@ const unitName = (name: string, suffix: string) =>
   `t3code-${name}-${NodeCrypto.randomUUID().slice(0, 8)}.${suffix}`;
 
 // A job is created only once the agent runs, so a unit that is never held costs nothing.
-function makeWindows(): AgentScopeShape {
+function makeWindows(hostEnvironment: NodeJS.ProcessEnv): AgentScopeShape {
   const jobs = new Map<string, WindowsKillJob>();
   return {
     ...AgentScope.defaultValue(),
-    wrap: ({ command, args, name }) =>
-      Effect.sync(() => ({ command, args, unit: unitName(name, "job") })),
+    wrap: ({ command, args, name, env, survivesRestart }) =>
+      Effect.sync(() => {
+        // There is no launch script here; providers start the agent with this very object.
+        if (env !== undefined && env !== hostEnvironment && survivesRestart !== true) {
+          for (const [variable, value] of currentAgentWorkers(hostEnvironment, env)) {
+            if (value === undefined) delete env[variable];
+            else env[variable] = value;
+          }
+        }
+        return { command, args, unit: unitName(name, "job") };
+      }),
     hold: (unit, pid) =>
       Effect.sync(() => {
         const existing = jobs.get(unit);
@@ -160,12 +171,19 @@ function makeWindows(): AgentScopeShape {
 
 export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
-  if (platform === "win32") return makeWindows();
+  const hostEnvironment = yield* HostProcess.Environment;
+  if (platform === "win32") return makeWindows(hostEnvironment);
   if (platform === "darwin") {
     const clock = yield* Clock.Clock;
     const roots = new Map<number, AgentProcess>();
     return {
       ...AgentScope.defaultValue(),
+      wrap: ({ command, args, env, survivesRestart }) =>
+        Effect.sync((): AgentScopeCommand =>
+          survivesRestart === true
+            ? { command, args }
+            : withCurrentAgentWorkers({ command, args }, hostEnvironment, env ?? hostEnvironment),
+        ),
       processes: {
         roots,
         register(pid, agent, threadId) {
@@ -183,7 +201,6 @@ export const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const hostEnvironment = yield* HostProcess.Environment;
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
   const totalMemoryBytes = yield* HostProcess.TotalMemoryBytes;
@@ -701,15 +718,23 @@ export const make = Effect.gen(function* () {
   return {
     wrap: Effect.fn("AgentScope.wrap")(function* ({
       command,
-      args,
+      args: givenArgs,
       name,
       threadId,
       env,
       survivesRestart,
       shared,
     }) {
-      const resolved = yield* resolve(command, env ?? hostEnvironment);
-      if (resolved === null) return { command, args };
+      const found = yield* resolve(command, env ?? hostEnvironment);
+      if (found === null) return { command, args: givenArgs };
+      const { command: resolved, args } =
+        survivesRestart === true
+          ? { command: found, args: givenArgs }
+          : withCurrentAgentWorkers(
+              { command: anchor(found), args: givenArgs },
+              hostEnvironment,
+              env ?? hostEnvironment,
+            );
       const scope = yield* systemd;
       if (scope === undefined) return agentScopeCommand({ command: resolved, args, shell });
       const limits = yield* scope.applyMemoryLimits;

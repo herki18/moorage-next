@@ -19,6 +19,8 @@ const VARIABLES = [
 ] as const;
 
 const applied = new Set<string>();
+/** Every number set so far, to tell an old one of ours in a copy from one the owner chose. */
+const everApplied = new Set<string>();
 
 /** Terminals the owner opens inherit the server's variables, but not these. */
 export const isAgentWorkerVariable = (name: string): boolean => applied.has(name);
@@ -39,8 +41,45 @@ export function applyAgentWorkers(env: NodeJS.ProcessEnv, workers: number | unde
     } else {
       env[name] = String(workers);
       applied.add(name);
+      everApplied.add(String(workers));
     }
   }
+}
+
+/**
+ * What an agent that starts now must see differently from `env`, which its provider may have copied
+ * before the last change. Undefined values are to be removed.
+ */
+export function currentAgentWorkers(
+  current: NodeJS.ProcessEnv,
+  env: NodeJS.ProcessEnv,
+): ReadonlyArray<readonly [name: string, value: string | undefined]> {
+  return VARIABLES.flatMap((name) => {
+    const wanted = applied.has(name) ? current[name] : undefined;
+    const copied = env[name];
+    const isOwners = copied !== undefined && !everApplied.has(copied);
+    // One of the owner's for the whole computer was never touched.
+    if (isOwners || copied === wanted || (wanted === undefined && current[name] !== undefined))
+      return [];
+    return [[name, wanted] as const];
+  });
+}
+
+/** The same command, started with the numbers of now. Only for systems with `env`. */
+export function withCurrentAgentWorkers<
+  Launch extends { readonly command: string; readonly args: ReadonlyArray<string> },
+>(launch: Launch, current: NodeJS.ProcessEnv, env: NodeJS.ProcessEnv): Launch {
+  const changes = currentAgentWorkers(current, env);
+  if (changes.length === 0) return launch;
+  const settings = [
+    ...changes.flatMap(([name, value]) => (value === undefined ? ["-u", name] : [])),
+    ...changes.flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${value}`])),
+  ];
+  return {
+    ...launch,
+    command: "/usr/bin/env",
+    args: [...settings, launch.command, ...launch.args],
+  };
 }
 
 export const layer = Layer.effectDiscard(

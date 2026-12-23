@@ -1,6 +1,11 @@
 import { expect, it } from "@effect/vitest";
 
-import { agentWorkers, applyAgentWorkers, isAgentWorkerVariable } from "./agentWorkers.ts";
+import {
+  agentWorkers,
+  applyAgentWorkers,
+  isAgentWorkerVariable,
+  withCurrentAgentWorkers,
+} from "./agentWorkers.ts";
 
 it("limits what agents inherit, without touching a number the owner set", () => {
   const env: NodeJS.ProcessEnv = { CARGO_BUILD_JOBS: "3" };
@@ -14,4 +19,25 @@ it("limits what agents inherit, without touching a number the owner set", () => 
 
   applyAgentWorkers(env, agentWorkers(0, 24));
   expect(env).toEqual({ CARGO_BUILD_JOBS: "3" });
+});
+
+it("starts an agent with the present number, whatever its provider copied earlier", () => {
+  const server: NodeJS.ProcessEnv = {};
+  const launch = { command: "/bin/agent", args: ["run"] };
+  applyAgentWorkers(server, 6);
+  const copy = { ...server, RUST_TEST_THREADS: "9" };
+  expect(withCurrentAgentWorkers(launch, server, copy)).toBe(launch);
+
+  applyAgentWorkers(server, 2);
+  const changed = withCurrentAgentWorkers(launch, server, copy);
+  expect(changed.command).toBe("/usr/bin/env");
+  expect(changed.args).toContain("VITEST_MAX_WORKERS=2");
+  expect(changed.args.join(" ")).not.toContain("RUST_TEST_THREADS");
+  expect(changed.args.slice(-2)).toEqual(["/bin/agent", "run"]);
+
+  applyAgentWorkers(server, undefined);
+  expect(withCurrentAgentWorkers(launch, server, copy).args.slice(0, 2)).toEqual([
+    "-u",
+    "VITEST_MAX_WORKERS",
+  ]);
 });
