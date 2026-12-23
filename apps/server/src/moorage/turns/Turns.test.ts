@@ -507,6 +507,33 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("Turns", () => 
     }).pipe(Effect.scoped),
   );
 
+  it.live("limits the memory of all commands, in a file older servers then leave alone", () =>
+    Effect.gen(function* () {
+      const { layer, write, readFile } = yield* setup();
+      yield* Effect.gen(function* () {
+        const turns = yield* Turns.Turns;
+        yield* turns.setMemory(8);
+        const mine = yield* readFile;
+        expect(mine).toMatchObject({ version: 2, memory: 8 });
+        // An edit by hand counts as for the other limits.
+        yield* write({ ...mine, memory: 9 });
+        yield* seePage([AuthSettingsWriteScope], ({ memoryLimit }) => memoryLimit === 9);
+        yield* turns.setLimit({ project: null, kind: null, count: 3 });
+        expect(yield* readFile).toMatchObject({ version: 2, memory: 9, total: 3 });
+        // An older version doesn't know this limit and drops it when it saves its settings.
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ turnLimits: { total: 3, kinds: {}, folders: [] } });
+        yield* turns.setLimit({ project: null, kind: "build", count: 1 });
+        expect(yield* readFile).toMatchObject({ memory: 9, kinds: { build: 1 } });
+        yield* turns.setLimit({ project: null, kind: "build", count: null });
+        yield* turns.setMemory(null);
+        const last = yield* readFile;
+        expect(last).toMatchObject({ version: 1, total: 3 });
+        expect(last).not.toHaveProperty("memory");
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("keeps an edit that is taken back", () =>
     Effect.gen(function* () {
       const { layer, file, write, readFile } = yield* setup();
@@ -533,7 +560,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("Turns", () => 
         const turns = yield* Turns.Turns;
         yield* turns.setLimit({ project: null, kind: null, count: 3 });
         for (const [reason, limits] of [
-          ["newer", { version: 2, total: 5, something: "new" }],
+          ["newer", { version: 3, total: 5, something: "new" }],
           ["shared-limit", { version: 1, projects: [{ folders: [one, lonely], total: 1 }] }],
           [
             "clones-differ",

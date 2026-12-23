@@ -3,6 +3,7 @@ import { StackActions, useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
 import { formatBuildBytes } from "@t3tools/client-runtime/state/builds";
+import { agentsMemoryInUse } from "@t3tools/client-runtime/state/moorage-memory";
 import {
   AGENT_WORKER_CHOICES,
   describeAgentMemoryEnd,
@@ -17,6 +18,7 @@ import {
   describeTurnStall,
   describeTurnUse,
   describeTurnWait,
+  endedProgram,
   endedOnComputer,
   firstTurnLimit,
   formatTurnSeconds,
@@ -46,7 +48,7 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
-import { turnsEnvironment } from "../../state/builds";
+import { memoryEnvironment, turnsEnvironment } from "../../state/builds";
 import { useQuietThreadShell } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
@@ -54,6 +56,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
+import { MemoryLimits } from "./MemoryLimits";
 import { OlderBuildQueue } from "./OlderBuildQueue";
 
 const MAX_CONTENT_WIDTH = 960;
@@ -136,21 +139,23 @@ function PlaceRow(props: {
   );
 }
 
-function MemorySection({ page }: { readonly page: TurnsPage }) {
+function MemorySection(props: { readonly environmentId: EnvironmentId; readonly page: TurnsPage }) {
   const gt = useGT();
-  const { heavy, other, total } = turnsMemory(page);
+  const agentsUse = agentsMemoryInUse(useAtomValue(memoryEnvironment.view(props.environmentId)));
+  const { heavy, agents, other, total } = turnsMemory(props.page, agentsUse);
+  const inUse = formatBuildBytes(heavy + (agents ?? 0) + other);
   const share = (bytes: number) => `${Number(((bytes / total) * 100).toFixed(1))}%` as const;
   return (
     <SettingsSection title={gt`Memory`}>
       <View className="gap-2.5 px-4 py-3">
         <Text className="text-sm tabular-nums text-foreground-muted">
           <T>
-            <Var>{formatBuildBytes(heavy + other)}</Var> of <Var>{formatBuildBytes(total)}</Var> in
-            use
+            <Var>{inUse}</Var> of <Var>{formatBuildBytes(total)}</Var> in use
           </T>
         </Text>
         <View className="h-2 w-full flex-row overflow-hidden rounded-full bg-subtle-strong">
           <View className="h-full bg-primary" style={{ width: share(heavy) }} />
+          <View className="h-full bg-primary opacity-50" style={{ width: share(agents ?? 0) }} />
           <View className="h-full bg-foreground-muted opacity-40" style={{ width: share(other) }} />
         </View>
         <View className="flex-row flex-wrap gap-x-4 gap-y-1">
@@ -159,6 +164,13 @@ function MemorySection({ page }: { readonly page: TurnsPage }) {
               Heavy commands <Var>{formatBuildBytes(heavy)}</Var>
             </T>
           </Text>
+          {agents === null ? null : (
+            <Text className="text-xs tabular-nums text-foreground-muted">
+              <T>
+                Agents without those <Var>{formatBuildBytes(agents)}</Var>
+              </T>
+            </Text>
+          )}
           <Text className="text-xs tabular-nums text-foreground-muted">
             <T>
               Everything else <Var>{formatBuildBytes(other)}</Var>
@@ -215,8 +227,8 @@ function CommandRow(props: {
       )}
       <Text className="text-xs text-foreground-muted">
         {[...(thread === undefined ? [] : [project]), ...(kind === undefined ? [] : [kind])]
-          .map((part) => `${part} · `)
-          .join("")}
+          .concat((command ?? program) === "" ? [] : "")
+          .join(" · ")}
         <Text className="font-mono text-xs text-foreground">{command ?? program}</Text>
       </Text>
       <View className="flex-row items-center justify-between gap-3">
@@ -315,7 +327,7 @@ function NowPart({ environmentId, page, onError }: PartProps) {
           ) : null}
         </SettingsSection>
       ) : null}
-      <MemorySection page={page} />
+      <MemorySection environmentId={environmentId} page={page} />
       <SettingsSection title={gt`Running (${{ count: running.length }})`}>
         {running.length === 0 ? (
           <EmptyRow>
@@ -393,6 +405,7 @@ function AgentsSection({ environmentId, page }: Pick<PartProps, "environmentId" 
   const canChange = useAtomValue(turnsEnvironment.setLimit.permissionAtom(environmentId));
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings);
   const [isChoosing, setIsChoosing] = useState(false);
+  const isOlder = useAtomValue(memoryEnvironment.view(environmentId)).state === "needs-update";
   if (settings === undefined) return null;
   const { agentWorkers } = settings;
   const label = (value: number | null) => describeAgentWorkers(value, automaticWorkers, m);
@@ -403,7 +416,7 @@ function AgentsSection({ environmentId, page }: Pick<PartProps, "environmentId" 
     <SettingsSection
       title={gt`Agents`}
       footer={
-        memory === null
+        memory === null || !isOlder
           ? undefined
           : gt`One agent and what it starts may use ${{ one: formatBuildBytes(memory.one) }} of memory, all agents together ${{ all: formatBuildBytes(memory.all) }}. This follows the memory of the computer. A command that asked for memory of its own doesn't count.`
       }
@@ -557,6 +570,7 @@ function LimitsPart({ environmentId, page, onError }: PartProps) {
         ))}
       </SettingsSection>
       <AgentsSection environmentId={environmentId} page={page} />
+      <MemoryLimits environmentId={environmentId} turns={page} onError={onError} />
       {page.projects.length === 0 ? null : (
         <SettingsSection
           title={gt`Projects`}
@@ -600,7 +614,7 @@ function EndedPart({ environmentId, page }: Pick<PartProps, "environmentId" | "p
               environmentId={environmentId}
               command={{
                 project: item.end.agent,
-                program: "",
+                program: endedProgram(item.end),
                 ...(item.end.thread === undefined ? {} : { thread: item.end.thread }),
               }}
               unknownThread={gt`Unknown thread`}
@@ -690,7 +704,10 @@ function ComputerBody(props: {
         />
         {part === "limits" ? <EveryComputer /> : null}
         {part === "limits" && view.state === "ok" ? (
-          <AgentsSection environmentId={environmentId} page={view.page} />
+          <>
+            <AgentsSection environmentId={environmentId} page={view.page} />
+            <MemoryLimits environmentId={environmentId} turns={view.page} onError={onError} />
+          </>
         ) : null}
         {olderQueue}
       </>

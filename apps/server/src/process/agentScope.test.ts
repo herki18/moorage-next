@@ -51,12 +51,15 @@ const withFakeSystemd = <A, E>(
     leftovers = false,
     liveOwner = false,
     slow = false,
+    isSettingKnown = true,
   }: {
     readonly oomPolicy?: boolean;
     readonly leftovers?: boolean;
     readonly liveOwner?: boolean;
     /** Every systemd call takes a second on the test clock, which runs alongside `body`. */
     readonly slow?: boolean;
+    /** Somebody has said which memory limits count. */
+    readonly isSettingKnown?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -136,13 +139,21 @@ const withFakeSystemd = <A, E>(
             const target = path.replace("/sys/fs/cgroup", cgroupRoot);
             return NodeFS.existsSync(target) ? NodeFS.readFileSync(target, "utf8") : "";
           }),
-        readDirectory: (path, options) =>
-          fileSystem.readDirectory(path.replace("/sys/fs/cgroup", cgroupRoot), options),
+        readDirectory: (path) =>
+          Effect.sync(() => {
+            const target = path.replace("/sys/fs/cgroup", cgroupRoot);
+            return NodeFS.existsSync(target) ? NodeFS.readdirSync(target) : [];
+          }),
         writeFileString: (path, data, options) =>
           fileSystem.writeFileString(path.replace("/sys/fs/cgroup", cgroupRoot), data, options),
       }),
     );
     const running = acquire.pipe(
+      Effect.tap(({ memory }) =>
+        isSettingKnown && memory !== undefined
+          ? memory.applyLimits({ oneAgentBytes: null, allAgentsBytes: null })
+          : Effect.void,
+      ),
       Effect.flatMap((scope) =>
         body({
           scope,
@@ -261,6 +272,117 @@ describe("AgentScope service", () => {
 
         yield* scope.clear("a");
         expect(yield* scope.oomKilled("a")).toBe(false);
+      }),
+    ),
+  );
+
+  it.effect("leaves the limit of a slice that is still in use until the setting is known", () =>
+    withFakeSystemd(
+      ({ scope, units, calls, cgroupRoot, stateDir }) =>
+        Effect.gen(function* () {
+          const all = allAgentsSlice(stateDir);
+          units.set(all, { activeState: "active", result: "success", controlGroup: "/all" });
+          const service = "t3code-opencode-service-00000000.scope";
+          const put = (group: string, max: number) => {
+            const folder = NodePath.join(cgroupRoot, "all", group);
+            NodeFS.mkdirSync(folder, { recursive: true });
+            NodeFS.writeFileSync(NodePath.join(folder, "memory.max"), `${max}\n`);
+            NodeFS.writeFileSync(
+              NodePath.join(folder, "memory.stat"),
+              `anon ${GiB}\nfile ${3 * GiB}\nshmem ${2 * GiB}\n`,
+            );
+          };
+          put("", 12 * GiB);
+          put(service, 8 * GiB);
+          const limitsSet = () =>
+            calls.flatMap(([, verb, , unit, max]) =>
+              verb === "set-property" && max?.startsWith("MemoryMax") ? [[unit, max]] : [],
+            );
+          // Its settings can't be read, so nobody ever says what counts.
+          const launching = yield* Effect.forkChild(
+            scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" }),
+            { startImmediately: true },
+          );
+          yield* TestClock.adjust("10 seconds");
+          yield* Fiber.join(launching);
+          expect(limitsSet()).toEqual([]);
+
+          assert(scope.memory !== undefined);
+          // The service of OpenCode has a limit like an agent, and files in memory count as well.
+          expect(yield* scope.memory.use).toMatchObject({
+            all: { usedBytes: 3 * GiB, limitBytes: 12 * GiB },
+            agents: [{ agent: "opencode-service", usedBytes: 3 * GiB, limitBytes: 8 * GiB }],
+          });
+          yield* scope.memory.applyLimits({ oneAgentBytes: 8 * GiB, allAgentsBytes: 13 * GiB });
+          expect(limitsSet()).toEqual([[all, `MemoryMax=${13 * GiB}`]]);
+        }),
+      { isSettingKnown: false },
+    ),
+  );
+
+  it.effect("changes the limit of running agents, and of one whose scope is still to come", () =>
+    withFakeSystemd(({ scope, units, calls, cgroupRoot, stateDir, failingVerbs }) =>
+      Effect.gen(function* () {
+        const all = allAgentsSlice(stateDir);
+        const own = ownedAgentSlice(stateDir);
+        units.set(all, { activeState: "active", result: "success", controlGroup: "/all" });
+        const put = (group: string, max: number | "max", used = 0) => {
+          const folder = NodePath.join(cgroupRoot, "all", group);
+          NodeFS.mkdirSync(folder, { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(folder, "memory.max"), `${max}\n`);
+          NodeFS.writeFileSync(NodePath.join(folder, "memory.stat"), `anon ${used}\nfile 9\n`);
+        };
+        const launch = (threadId: string) =>
+          Effect.map(scope.wrap({ command: "agent", args: [], name: "t", threadId }), unitOf);
+        const limitsSet = () =>
+          calls
+            .filter(([, verb]) => verb === "set-property")
+            .map(([, , , unit, max]) => [unit, max]);
+        const running = yield* launch("running");
+        const starting = yield* launch("starting");
+        const before = 6 * GiB;
+        put("", 9 * GiB, 3 * GiB);
+        put(`${own}/${running}`, before, 2 * GiB);
+        put("t3code-terminal-00000000.scope", "max");
+
+        const after = 4 * GiB;
+        assert(scope.memory !== undefined);
+        const { applyLimits, use } = scope.memory;
+        const setting = { oneAgentBytes: after, allAgentsBytes: null };
+        const seen = limitsSet().length;
+        expect(yield* applyLimits(setting)).toBe(true);
+        expect(limitsSet().slice(seen)).toEqual([[running, `MemoryMax=${after}`]]);
+        put(`${own}/${running}`, after, 2 * GiB);
+
+        // systemd made its scope with what it was launched with, and refuses at first.
+        put(`${own}/${starting}`, before);
+        failingVerbs.add("set-property");
+        yield* TestClock.adjust("1 second");
+        failingVerbs.delete("set-property");
+        yield* TestClock.adjust("1 second");
+        expect(limitsSet().at(-1)).toEqual([starting, `MemoryMax=${after}`]);
+        put(`${own}/${starting}`, after);
+        yield* TestClock.adjust("1 second");
+        const settled = calls.length;
+        yield* TestClock.adjust("2 minutes");
+        expect(calls.slice(settled).filter(([, verb]) => verb === "set-property")).toEqual([]);
+
+        expect(yield* use).toMatchObject({
+          all: { usedBytes: 3 * GiB, limitBytes: 9 * GiB },
+          agents: expect.arrayContaining([
+            expect.objectContaining({
+              unit: running,
+              threadId: "running",
+              usedBytes: 2 * GiB,
+              limitBytes: after,
+            }),
+          ]),
+        });
+        failingVerbs.add("set-property");
+        expect(yield* applyLimits({ ...setting, allAgentsBytes: 8 * GiB })).toBe(false);
+        failingVerbs.delete("set-property");
+        yield* TestClock.adjust("1 second");
+        expect(limitsSet().at(-1)).toEqual([all, `MemoryMax=${8 * GiB}`]);
       }),
     ),
   );
@@ -534,41 +656,50 @@ describe("AgentScope service", () => {
           return unit;
         });
         // systemd drops an empty scope, and the kernel its counter, with nothing to say why.
-        const vanish = (unit: string) => {
+        const vanish = (unit: string, sigkill: boolean) => {
           units.delete(unit);
           NodeFS.rmSync(NodePath.join(cgroupRoot, owned, unit), { recursive: true });
-          return scope.stop(unit);
+          return Effect.forkChild(scope.stop(unit, { sigkill }), { startImmediately: true });
         };
         const alone = yield* launch("alone");
         const crashed = yield* launch("crashed");
         const busy = yield* launch("busy");
 
         count(owned, 6);
-        yield* vanish(alone);
-        yield* vanish(crashed);
+        yield* vanish(alone, true);
+        yield* vanish(crashed, false);
         expect(yield* scope.oomKilled("alone")).toBe(true);
         expect(yield* scope.oomKilled("crashed")).toBe(false);
 
         // Work it started is still in the scope.
         count(owned, 7);
         count(`${owned}/${busy}`, 1);
-        yield* scope.stop(busy);
+        yield* stopUnexplained(scope, busy);
         expect(yield* scope.oomKilled("busy")).toBe(true);
 
         // Claude's MCP commands get a moment before the scope stops.
         const held = yield* launch("held");
         count(owned, 8);
         count(`${owned}/${held}`, 1);
-        const stopping = yield* Effect.forkChild(scope.stop(held, { stopDelay: "2 seconds" }));
+        const stopping = yield* Effect.forkChild(
+          scope.stop(held, { sigkill: true, stopDelay: "2 seconds" }),
+        );
         yield* TestClock.adjust("100 millis");
         expect(yield* scope.oomKilled("held")).toBe(true);
-        yield* TestClock.adjust("2 seconds");
+        yield* TestClock.adjust("4 seconds");
         yield* Fiber.join(stopping);
+
+        // It exits by itself right after a command of it was ended.
+        const leaving = yield* launch("leaving");
+        count(owned, 9);
+        count(`${owned}/${leaving}`, 1);
+        yield* scope.stop(leaving, { sigkill: false });
+        expect(yield* scope.oomKilled("leaving")).toBe(false);
 
         // Someone's kill -9 of an agent long after it outlived a command.
         const outlived = yield* launch("outlived");
         yield* scope.hold(outlived, 100);
-        count(owned, 9);
+        count(owned, 10);
         count(`${owned}/${outlived}`, 1);
         yield* TestClock.adjust("4 seconds");
         yield* stopUnexplained(scope, outlived);
@@ -611,7 +742,7 @@ describe("AgentScope service", () => {
           // probe and slice limits can finish later.
           expect(completed.length, "systemd calls awaited before startup").toBe(4),
         ),
-      { leftovers: true, slow: true },
+      { leftovers: true, slow: true, isSettingKnown: false },
     ),
   );
 

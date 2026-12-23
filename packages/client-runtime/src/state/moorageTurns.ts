@@ -184,15 +184,19 @@ export const firstTurnLimit = (page: TurnsPage, kind: string | null) =>
 export const hasOwnTurnLimits = ({ total, kinds }: TurnProject) =>
   total !== null || Object.keys(kinds).length > 0;
 
-export function turnsMemory({ memory, commands, loose }: TurnsPage) {
+const usedBy = (commands: ReadonlyArray<{ readonly used: number | null }>) =>
+  commands.reduce((sum, { used }) => sum + (used ?? 0), 0);
+
+/** `agentsUse` is what all agents hold, or null where that isn't known. */
+export function turnsMemory({ memory, commands, loose }: TurnsPage, agentsUse: number | null) {
   const inUse = Math.max(0, memory.total - memory.available);
-  const heavy = [...commands, ...loose].reduce((sum, { used }) => sum + (used ?? 0), 0);
   // Memory that programs share is counted for each of them.
-  return {
-    heavy: Math.min(heavy, inUse),
-    other: Math.max(0, inUse - heavy),
-    total: memory.total,
-  };
+  const heavy = Math.min(usedBy([...commands, ...loose]), inUse);
+  // Those without a number of their own run among the agents, and are in their sum as well.
+  const among = usedBy([...commands.filter(({ asks }) => asks === null), ...loose]);
+  const agents =
+    agentsUse === null ? null : Math.min(Math.max(0, agentsUse - among), inUse - heavy);
+  return { heavy, agents, other: inUse - heavy - (agents ?? 0), total: memory.total };
 }
 
 export const formatTurnSeconds = (seconds: number) =>
@@ -261,6 +265,10 @@ function describeWhy(why: TurnWhy, resolve: M): string | null {
     case "needs-memory":
       return resolve(
         msg`needs ${{ needs: formatBuildBytes(needs) }} of memory, ${{ free: formatBuildBytes(free) }} is free`,
+      );
+    case "memory-full":
+      return resolve(
+        msg`needs ${{ needs: formatBuildBytes(needs) }} of memory, ${{ used: formatBuildBytes(used) }} of the ${{ allowed: formatBuildBytes(allowed) }} for heavy commands are in use or kept`,
       );
     case "behind-older":
       return resolve(
@@ -332,12 +340,18 @@ export function describeTurnUse(command: EndedTurn, resolve: M): ReadonlyArray<s
   ];
 }
 
+/** The end of the agent itself is said in words. */
+export const endedProgram = ({ program, agentEnded }: AgentMemoryEnd) =>
+  agentEnded === true ? "" : (program ?? "");
+
 export function describeAgentMemoryEnd(end: AgentMemoryEnd, resolve: M): string {
   const { count, limit } = end;
   const what =
-    count === 1
-      ? resolve(msg("The system ended a program it had started."))
-      : resolve(msg`The system ended ${{ count }} programs it had started.`);
+    end.agentEnded === true
+      ? resolve(msg("The system ended the agent itself."))
+      : count === 1
+        ? resolve(msg("The system ended a program it had started."))
+        : resolve(msg`The system ended ${{ count }} programs it had started.`);
   const size = limit === null ? null : formatBuildBytes(limit);
   const why = {
     agent:

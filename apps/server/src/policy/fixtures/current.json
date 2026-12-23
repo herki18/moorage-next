@@ -141,7 +141,7 @@
     "threadGroupsEnabled": { "value": false, "locked": true },
     "threadTitleInstructions": { "value": "", "locked": true },
     "turnLimits": {
-      "value": { "total": 4, "kinds": { "typecheck": 2 }, "folders": [] },
+      "value": { "total": 4, "kinds": { "typecheck": 2 }, "memory": null, "folders": [] },
       "locked": true
     },
     "usageHistoryRetentionDays": { "value": 92, "locked": true },

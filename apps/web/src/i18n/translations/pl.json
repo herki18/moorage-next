@@ -13885,5 +13885,52 @@
   "2d6af80a41d02a3d": "testy uruchamiane przed otwarciem pull requesta",
   "793e60ca4c9203cb": "Uruchomienia",
   "18a62fa3bf6c59f2": "Wszystkie uruchomienia",
-  "1c23859479a28d04": "Pliki"
+  "1c23859479a28d04": "Pliki",
+  "769dfcb55e8d9276": ["Ten limit ustala ", ["organization"], "."],
+  "2465547e4d873137": ["domyślnie ", ["size"]],
+  "8ba3d2d0cd60016d": ["Domyślny (", ["size"], ")"],
+  "078ecfadfc619e58": "Jeden agent i to, co uruchomi",
+  "492f710c794d0e72": ["Do ", ["size"]],
+  "523156639d44c2d5": ["Największy używa ", ["used"], " z ", ["most"]],
+  "2fcfdcc32f6ad08d": "Wszyscy agenci razem",
+  "93ba7d21e65ee9fc": [["used"], " z ", ["total"], " w użyciu"],
+  "77f3be6696c4abd3": "Buildy i inne ciężkie polecenia razem",
+  "90e7d3238ddea0b2": [["used"], " w użyciu, tyle, ile jest wolne"],
+  "205d4057afe7428e": ["potrzebuje ", ["needs"], " pamięci, ", ["used"], " z ", ["allowed"], " dla ciężkich poleceń jest w użyciu lub zarezerwowane"],
+  "b9cfefd349bb80f7": "System zakończył samego agenta.",
+  "06afcc9a1e3ed757": ["Agenci bez nich ", { "i": 1, "v": "v" }],
+  "ca5dbd6e2167ff5f": "Ten komputer nie może ograniczyć pamięci agentów.",
+  "2c0c6d0986a0a0aa": "Windows liczy pamięć zarezerwowaną przez programy, także tę, której jeszcze nie używają. Dlatego te liczby mogą być wyższe niż pamięć w użyciu.",
+  "88ae17a0be9ef384": "System na razie odrzucił ostatnią zmianę. Liczby pokazują limity, które nadal obowiązują. Kolejna próba nastąpi przy uruchomieniu następnego agenta.",
+  "893be6e10e44ec14": ["Przeniesiono na dysk, aby zrobić miejsce (swap): ", ["used"], " z ", ["total"], "."],
+  "afe63750c80a6738": ["Przeniesiono na dysk, aby zrobić miejsce (swap): ", ["used"], " z ", ["total"], ", w tym ", ["agents"], " przez agentów."],
+  "13acce08c19a222b": "mniej niż 0,1 GB",
+  "37b3e3c4a9b6f2c8": [["used"], " z ", ["total"]],
+  "e11e1d88ab4c65d6": [["size"], " na dysku"],
+  "72b8fccc16139d8a": "Wrócić do wartości domyślnej?",
+  "6fc5263354bda64f": ["Ustawić limit na ", ["size"], "?"],
+  "740c34cad436e0d0": ["Agenci mają teraz zarezerwowane do ", ["used"], ", czyli więcej. Ich programy nie dostaną wtedy więcej pamięci i mogą zawieść."],
+  "ab45812453f254f5": ["Wszyscy agenci razem używają teraz ", ["used"], ", czyli więcej. System może od razu zakończyć ich największe programy, a ich niezapisana praca przepadnie."],
+  "c3e190ce47f57c80": [
+    [
+      "agents",
+      "plural",
+      {
+        "one": ["Jeden agent używa teraz ", ["used"], ", czyli więcej. System może od razu zakończyć jego największe programy, a ich niezapisana praca przepadnie."],
+        "few": [["agents"], " agenci używają teraz więcej, do ", ["used"], ". System może od razu zakończyć ich największe programy, a ich niezapisana praca przepadnie."],
+        "many": [["agents"], " agentów używa teraz więcej, do ", ["used"], ". System może od razu zakończyć ich największe programy, a ich niezapisana praca przepadnie."],
+        "other": [["agents"], " agenta używa teraz więcej, do ", ["used"], ". System może od razu zakończyć ich największe programy, a ich niezapisana praca przepadnie."]
+      }
+    ]
+  ],
+  "b4218f2a48e3f971": "Ustaw mimo to",
+  "f5742ba00a47567f": "Ten komputer tego nie potrafi.",
+  "e063ec37b9751fb8": "Ten limit już nie pasuje do tego komputera. Wybierz inny.",
+  "3f7a50868b9a4752": "Ten limit ustala Twoja organizacja.",
+  "84af4bab4bad226b": "Zapisano, ale system na razie to odrzucił. Strona pokazuje, co nadal obowiązuje.",
+  "c4d6336d31c44bbd": "Tego limitu nie można teraz tutaj zmienić. Powód jest podany pod nim.",
+  "3c60ad52b9e04978": "Bez konkretnego wątku",
+  "6a038ab251263131": "Moorage Next na tamtym komputerze wymaga aktualizacji, aby pokazać, czego używają tam agenci, i zmieniać te limity.",
+  "be8db3c5ea4f7fbb": "Zmiana działa od razu, także dla tego, co już trwa",
+  "ed669fc2c13e5600": "Gdy agenci osiągną limit, system kończy największy z ich programów, a agent zwykle działa dalej. „Zakończono” pokazuje, co to było. Otwarte przez Ciebie terminale liczą się do wszystkich agentów razem. Ciężkie polecenia czekają zamiast tego, aż zmieszczą się w swoim limicie, i żadne trwające nie jest z tego powodu kończone."
 }

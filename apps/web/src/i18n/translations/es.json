@@ -13098,5 +13098,50 @@
   "2d6af80a41d02a3d": "las pruebas se ejecutan antes de abrir un pull request",
   "793e60ca4c9203cb": "Ejecuciones",
   "18a62fa3bf6c59f2": "Todas las ejecuciones",
-  "1c23859479a28d04": "Archivos"
+  "1c23859479a28d04": "Archivos",
+  "769dfcb55e8d9276": [["organization"], " establece este límite."],
+  "2465547e4d873137": ["predeterminado ", ["size"]],
+  "8ba3d2d0cd60016d": ["Predeterminado (", ["size"], ")"],
+  "078ecfadfc619e58": "Un agente y lo que inicia",
+  "492f710c794d0e72": ["Hasta ", ["size"]],
+  "523156639d44c2d5": ["El mayor usa ", ["used"], " de ", ["most"]],
+  "2fcfdcc32f6ad08d": "Todos los agentes juntos",
+  "93ba7d21e65ee9fc": [["used"], " de ", ["total"], " en uso"],
+  "77f3be6696c4abd3": "Compilaciones y otros comandos pesados juntos",
+  "90e7d3238ddea0b2": [["used"], " en uso, tanto como haya libre"],
+  "205d4057afe7428e": ["necesita ", ["needs"], " de memoria; ", ["used"], " de los ", ["allowed"], " para comandos pesados están en uso o reservados"],
+  "b9cfefd349bb80f7": "El sistema finalizó el propio agente.",
+  "06afcc9a1e3ed757": ["Agentes sin esos ", { "i": 1, "v": "v" }],
+  "ca5dbd6e2167ff5f": "Este equipo no puede limitar la memoria de los agentes.",
+  "2c0c6d0986a0a0aa": "Windows cuenta la memoria que los programas han reservado, también la que aún no usan. Por eso estas cifras pueden superar la memoria en uso.",
+  "88ae17a0be9ef384": "El sistema rechazó por ahora el último cambio. Las cifras muestran los límites que siguen vigentes. Se intentará de nuevo cuando se inicie el próximo agente.",
+  "893be6e10e44ec14": ["Pasado al disco para hacer sitio (swap): ", ["used"], " de ", ["total"], "."],
+  "afe63750c80a6738": ["Pasado al disco para hacer sitio (swap): ", ["used"], " de ", ["total"], ", de ellos ", ["agents"], " de agentes."],
+  "13acce08c19a222b": "menos de 0,1 GB",
+  "37b3e3c4a9b6f2c8": [["used"], " de ", ["total"]],
+  "e11e1d88ab4c65d6": [["size"], " en disco"],
+  "72b8fccc16139d8a": "¿Volver al valor predeterminado?",
+  "6fc5263354bda64f": ["¿Fijar el límite en ", ["size"], "?"],
+  "740c34cad436e0d0": ["Los agentes tienen reservados ahora hasta ", ["used"], ", que es más. Sus programas no recibirán más memoria y pueden fallar."],
+  "ab45812453f254f5": ["Todos los agentes juntos usan ahora ", ["used"], ", que es más. El sistema puede finalizar de inmediato sus programas más grandes, y lo que estaban haciendo se pierde."],
+  "c3e190ce47f57c80": [
+    [
+      "agents",
+      "plural",
+      {
+        "one": ["Un agente usa ahora ", ["used"], ", que es más. El sistema puede finalizar de inmediato sus programas más grandes, y lo que estaban haciendo se pierde."],
+        "other": [["agents"], " agentes usan ahora más, hasta ", ["used"], ". El sistema puede finalizar de inmediato sus programas más grandes, y lo que estaban haciendo se pierde."]
+      }
+    ]
+  ],
+  "b4218f2a48e3f971": "Fijarlo de todos modos",
+  "f5742ba00a47567f": "Este equipo no puede hacerlo.",
+  "e063ec37b9751fb8": "Ese límite ya no encaja en este equipo. Elige otro.",
+  "3f7a50868b9a4752": "Tu organización establece este límite.",
+  "84af4bab4bad226b": "Está guardado, pero el sistema lo rechazó por ahora. La página muestra lo que sigue vigente.",
+  "c4d6336d31c44bbd": "Este límite no se puede cambiar aquí en este momento. El motivo aparece debajo.",
+  "3c60ad52b9e04978": "De ningún hilo en particular",
+  "6a038ab251263131": "Moorage Next en ese equipo necesita una actualización para mostrar lo que usan los agentes allí y cambiar estos límites.",
+  "be8db3c5ea4f7fbb": "Un cambio vale al instante, también para lo que está en marcha",
+  "ed669fc2c13e5600": "Cuando los agentes llegan a un límite, el sistema finaliza el mayor de sus programas y el agente normalmente sigue. En «Finalizado» se ve cuál era. Los terminales que abriste cuentan en todos los agentes juntos. Los comandos pesados, en cambio, esperan hasta caber en su límite, y ninguno en marcha se finaliza por ello."
 }

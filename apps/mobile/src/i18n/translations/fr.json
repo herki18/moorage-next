@@ -8080,5 +8080,51 @@
   "d4ee613f94561da7": "Travail",
   "0b8750209d216fb3": "Rechercher des éléments de travail",
   "5131461ed637c084": [["limit"], " ", ["used"], " % utilisé"],
-  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"]
+  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"],
+  "75bb06e243487f21": ["Commandes lourdes ", ["heavy"], ", agents sans celles-ci ", ["agents"], ", tout le reste ", ["other"]],
+  "769dfcb55e8d9276": [["organization"], " fixe cette limite."],
+  "2465547e4d873137": ["par défaut ", ["size"]],
+  "8ba3d2d0cd60016d": ["Par défaut (", ["size"], ")"],
+  "078ecfadfc619e58": "Un agent et ce qu’il lance",
+  "492f710c794d0e72": ["Jusqu’à ", ["size"]],
+  "523156639d44c2d5": ["Le plus gros utilise ", ["used"], " sur ", ["most"]],
+  "2fcfdcc32f6ad08d": "Tous les agents réunis",
+  "77f3be6696c4abd3": "Builds et autres commandes lourdes réunis",
+  "90e7d3238ddea0b2": [["used"], " utilisés, autant que la mémoire libre le permet"],
+  "205d4057afe7428e": ["a besoin de ", ["needs"], " de mémoire, ", ["used"], " des ", ["allowed"], " pour les commandes lourdes sont utilisés ou réservés"],
+  "b9cfefd349bb80f7": "Le système a mis fin à l’agent lui-même.",
+  "ca5dbd6e2167ff5f": "Cet ordinateur ne peut pas limiter la mémoire des agents.",
+  "2c0c6d0986a0a0aa": "Windows compte la mémoire que les programmes ont réservée, même celle qu’ils n’utilisent pas encore. Ces chiffres peuvent donc dépasser la mémoire utilisée.",
+  "88ae17a0be9ef384": "Le système a refusé la dernière modification pour l’instant. Les chiffres montrent les limites qui s’appliquent encore. Un nouvel essai aura lieu au démarrage du prochain agent.",
+  "893be6e10e44ec14": ["Déplacé sur le disque pour faire de la place (swap) : ", ["used"], " sur ", ["total"], "."],
+  "afe63750c80a6738": ["Déplacé sur le disque pour faire de la place (swap) : ", ["used"], " sur ", ["total"], ", dont ", ["agents"], " par les agents."],
+  "13acce08c19a222b": "moins de 0,1 GB",
+  "37b3e3c4a9b6f2c8": [["used"], " sur ", ["total"]],
+  "e11e1d88ab4c65d6": [["size"], " sur le disque"],
+  "72b8fccc16139d8a": "Revenir à la valeur par défaut ?",
+  "6fc5263354bda64f": ["Fixer la limite à ", ["size"], " ?"],
+  "740c34cad436e0d0": ["Des agents ont réservé jusqu’à ", ["used"], ", soit davantage. Leurs programmes n’obtiendront plus de mémoire et risquent d’échouer."],
+  "ab45812453f254f5": ["Tous les agents réunis utilisent ", ["used"], " en ce moment, soit davantage. Le système peut mettre fin aussitôt à leurs plus gros programmes, et leur travail en cours est perdu."],
+  "c3e190ce47f57c80": [
+    [
+      "agents",
+      "plural",
+      {
+        "one": ["Un agent utilise ", ["used"], " en ce moment, soit davantage. Le système peut mettre fin aussitôt à ses plus gros programmes, et leur travail en cours est perdu."],
+        "other": [["agents"], " agents utilisent davantage en ce moment, jusqu’à ", ["used"], ". Le système peut mettre fin aussitôt à leurs plus gros programmes, et leur travail en cours est perdu."]
+      }
+    ]
+  ],
+  "b4218f2a48e3f971": "Fixer quand même",
+  "f5742ba00a47567f": "Cet ordinateur ne peut pas le faire.",
+  "e063ec37b9751fb8": "Cette limite ne convient plus à cet ordinateur. Choisissez-en une autre.",
+  "3f7a50868b9a4752": "Votre organisation fixe cette limite.",
+  "84af4bab4bad226b": "C’est enregistré, mais le système l’a refusé pour l’instant. La page montre ce qui s’applique encore.",
+  "c4d6336d31c44bbd": "Cette limite ne peut pas être modifiée ici pour le moment. La raison est indiquée en dessous.",
+  "06afcc9a1e3ed757": ["Agents sans celles-ci ", { "i": 1, "v": "v" }],
+  "3c60ad52b9e04978": "Pour aucun fil en particulier",
+  "6a038ab251263131": "Moorage Next sur cet ordinateur doit être mis à jour pour montrer ce que les agents y utilisent et modifier ces limites.",
+  "a424e284063a511b": "Pour aucun fil en particulier",
+  "e04b7005e6651ca1": "Moorage Next sur cet ordinateur doit être mis à jour pour montrer ce que les agents y utilisent et modifier ces limites.",
+  "f39a79515ab75389": "Quand les agents atteignent une limite, le système met fin au plus gros de leurs programmes, et l’agent continue en général. « Fin » montre lequel c’était. Les terminaux que vous avez ouverts comptent dans tous les agents réunis. Les commandes lourdes, elles, attendent de tenir dans leur limite, et aucune commande en cours n’est arrêtée pour cela."
 }
