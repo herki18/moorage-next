@@ -31,6 +31,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -58,7 +59,11 @@ import {
   linkStandIns,
   prependBuildServiceBinToPath,
 } from "./moorage/buildServiceRuntime.ts";
-import { setBuildQueueInstalled } from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
+import { placeTurn } from "./moorage/turnRuntime.ts";
+import {
+  setBuildQueueInstalled,
+  setTurnInstalled,
+} from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -1199,6 +1204,14 @@ const layerMakeServer = Layer.unwrap(
     );
     yield* Effect.promise(() => linkStandIns(config.baseDir));
     setBuildQueueInstalled(yield* Effect.promise(() => isBuildQueueInstalled(config.baseDir)));
+    if (hostPlatform === "linux") {
+      const releaseDir = (yield* Path.Path).dirname(yield* HostProcess.ExecutablePath);
+      setTurnInstalled(
+        yield* Effect.promise(() =>
+          placeTurn(hostEnvironment, config.baseDir, releaseDir).catch(() => false),
+        ),
+      );
+    }
 
     const layerHttpListening = Layer.effectDiscard(
       Effect.gen(function* () {

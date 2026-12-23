@@ -243,7 +243,6 @@ exit 0
         `#!/bin/sh\necho "shim-${version}:$0:$*"\n`,
         { mode: 0o755 },
       );
-      await NodeFSP.writeFile(NodePath.join(versionDir, "turn"), `turn-${version}`);
     }
     await NodeFSP.writeFile(NodePath.join(versionDir, "lib", "libatomic.so.1"), `lib-${version}`);
     await NodeFSP.writeFile(
@@ -359,9 +358,6 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           "../t3-build-shim",
         );
         expect(first.output).toContain("t3-build-service:link");
-        expect(await NodeFSP.readFile(NodePath.join(fixture.buildsBin, "turn"), "utf8")).toMatch(
-          /^turn-/,
-        );
 
         // 3. Linger check enabled and notes effect on other enabled user services.
         const loginctlCalls = await NodeFSP.readFile(fixture.loginctlLog, "utf8");

@@ -25,11 +25,13 @@ const REMIND: Duration = Duration::from_secs(600);
 const ASKED_FROM_OUTSIDE: Duration = Duration::from_millis(200);
 const ASKED_BY_OWNER: Duration = Duration::from_secs(2);
 
-/// Programs these would leave running are shared with other projects, or keep the place taken.
-const NO_HELPERS: [(&str, &str); 3] = [
+/// Programs the first three would leave running are shared with other projects. The last one keeps
+/// the stand-ins of the older build queue from sending the command there as well.
+const FOR_COMMANDS: [(&str, &str); 4] = [
     ("MSBUILDDISABLENODEREUSE", "1"),
     ("UseSharedCompilation", "false"),
     ("DOTNET_CLI_USE_MSBUILD_SERVER", "0"),
+    ("MOORAGE_BUILD_INSIDE", "1"),
 ];
 
 const HELP: &str = "\
@@ -341,7 +343,7 @@ impl Watch<'_> {
         words.extend(command.iter().cloned());
         let mut process = Command::new(&words[0]);
         process.args(&words[1..]).env(HELD, &self.ticket.entry.id);
-        for (name, value) in NO_HELPERS {
+        for (name, value) in FOR_COMMANDS {
             if env::var_os(name).is_none() {
                 process.env(name, value);
             }

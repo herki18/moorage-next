@@ -475,9 +475,6 @@ install_builds() {
   fi
   install_file_if_changed "$runtime/t3" "$builds_runtime/t3" 0755 "$builds_staging" || true
   install_file_if_changed "$source_shim" "$builds_runtime/t3-build-shim" 0755 "$builds_staging" || true
-  if [[ -f "$runtime/turn" ]]; then
-    install_file_if_changed "$runtime/turn" "$builds_bin/turn" 0755 "$builds_staging" || true
-  fi
   printf '%s\n' "$version" | write_file_if_changed "$builds_runtime/.install-complete" 0644 || true
 
   # Always rewrite shims and owner CLI so re-running repairs broken or missing entries.
@@ -539,6 +536,12 @@ install_builds() {
 }
 
 answers || restore "the server did not answer on port $port."
+
+# The server puts `turn` there when it starts. This is for the owner's own terminals.
+if [[ -x "$home/runtime/turn/bin/turn" ]]; then
+  mkdir -p "$HOME/.local/bin"
+  ln -sfn "$home/runtime/turn/bin/turn" "$HOME/.local/bin/turn"
+fi
 
 echo "Moorage Next $version is running on http://127.0.0.1:$port ($unit) and updates itself."
 
