@@ -29,6 +29,8 @@ export interface AgentMemoryKill {
   readonly program?: string | undefined;
   /** The agent itself was ended, not just a command of it. */
   readonly agentEnded?: boolean | undefined;
+  /** Only a command was ended, but its agent has exited by itself since: nobody is left to tell. */
+  readonly agentExited?: boolean | undefined;
 }
 
 export interface AgentMemoryFigures {
@@ -58,7 +60,8 @@ export interface AgentMemoryUse {
 /** On systems that can hold agents to a memory limit. */
 export interface AgentMemoryControl {
   /**
-   * Makes these limits count, also for agents that run. Until the first call the defaults do.
+   * Makes these limits count, also for agents that run. Until the first call the defaults do, but
+   * nothing that already has a limit gets another one.
    * Succeeds with false when the system refused some of it; `use` then tells what counts.
    */
   readonly applyLimits: (setting: AgentMemorySetting) => Effect.Effect<boolean>;
