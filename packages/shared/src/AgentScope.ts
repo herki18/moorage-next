@@ -1,3 +1,4 @@
+import type { AgentMemorySetting } from "@t3tools/contracts/moorageMemory";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
@@ -11,7 +12,7 @@ export interface AgentProcess {
   readonly registeredAt: number;
 }
 
-/** Processes the kernel ended for memory while the agent that started them carried on. */
+/** Processes that were ended for memory. The agent that started them carried on, unless `agentEnded`. */
 export interface AgentMemoryKill {
   readonly unit: string;
   /** What launched the scope, such as `claude` or `codex`. */
@@ -24,6 +25,45 @@ export interface AgentMemoryKill {
   /** Whose memory was full: this agent's, that of all its server's agents together, or the whole computer's. */
   readonly reached: "agent" | "all-agents" | "computer";
   readonly limitBytes: number | undefined;
+  /** What the system calls the program it ended, such as `node`, where it tells. */
+  readonly program?: string | undefined;
+  /** The agent itself was ended, not just a command of it. */
+  readonly agentEnded?: boolean | undefined;
+}
+
+export interface AgentMemoryFigures {
+  /** Memory that can't be dropped: without the file cache, where the system tells them apart. */
+  readonly usedBytes: number;
+  /** Moved out to disk. Undefined where the system doesn't tell. */
+  readonly swapBytes: number | undefined;
+  /** The limit the system holds it to now, whatever the setting says. Undefined for none. */
+  readonly limitBytes: number | undefined;
+}
+
+export interface AgentMemoryUse {
+  /** All that shares the limit for all agents, so the owner's terminals where they do. */
+  readonly all: AgentMemoryFigures;
+  /** One for each running agent process, with everything it started. */
+  readonly agents: ReadonlyArray<
+    AgentMemoryFigures & {
+      readonly unit: string;
+      /** What launched it, such as `claude` or `codex`. */
+      readonly agent: string;
+      /** Undefined for a process several threads share. */
+      readonly threadId: string | undefined;
+    }
+  >;
+}
+
+/** On systems that can hold agents to a memory limit. */
+export interface AgentMemoryControl {
+  /**
+   * Makes these limits count, also for agents that run. Until the first call the defaults do.
+   * Succeeds with false when the system refused some of it; `use` then tells what counts.
+   */
+  readonly applyLimits: (setting: AgentMemorySetting) => Effect.Effect<boolean>;
+  /** Read afresh at each call. Undefined where this computer turned out not to support limits. */
+  readonly use: Effect.Effect<AgentMemoryUse | undefined>;
 }
 
 export interface AgentScopeShape {
@@ -45,8 +85,8 @@ export interface AgentScopeShape {
   }) => Effect.Effect<AgentScopeCommand>;
   /** Whether the thread's own agent was killed for memory; a command it outlived does not count. */
   readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
-  /** Linux only. */
   readonly memoryKills?: Stream.Stream<AgentMemoryKill>;
+  readonly memory?: AgentMemoryControl;
   /**
    * Reaps processes left after the owning agent exits, including setsid
    * descendants outside its process group. `sigkill` says the agent died of a SIGKILL
