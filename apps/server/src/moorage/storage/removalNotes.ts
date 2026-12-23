@@ -163,7 +163,7 @@ export function clearNotes(stateDir: string) {
     if (codeOf(cause) !== "ENOENT") throw cause;
   }
 }
-const isActive = ({ id }: Removal) => active.has(id);
+export const isActive = ({ id }: Removal) => active.has(id);
 
 /** Those that have another name and no removal that goes on, and what is left of them. */
 export const readAsides = (stateDir: string) =>

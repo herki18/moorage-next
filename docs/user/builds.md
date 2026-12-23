@@ -51,7 +51,7 @@ turn typecheck --memory 4 -- npx tsc --noEmit
 
 **Storage** on the Builds page lists the clones, worktrees and temporary files of a computer, with the largest first: how much room each takes, its project and thread, when it was last used, and what speaks against removing it. Clones and worktrees of your projects are listed wherever they are, also those Moorage Next didn't make.
 
-Sizes are measured only while the page is open, one folder at a time and after everything else the computer does. They are kept for a day, or until a thread worked there again, so the page says how old each one is. Files that several folders share, as package managers do, count in each of them; the page then says how much is shared, because that part stays when one of them goes. **Up to** means that the disk can share more without telling.
+Opening the page starts to measure sizes, after everything else the computer does, and that goes on when you close it. With many folders the first time takes minutes; the page says how many are done, and until then the sum and **Finished and committed** are only a part. Nothing is measured before somebody opens the page. Sizes are kept for a day, or until a thread worked there again, so the page says how old each one is. Files that several folders share, as package managers do, count in each of them; the page then says how much is shared, because that part stays when one of them goes. **Up to** means that the disk can share more without telling.
 
 ### One folder for what agents make
 
@@ -70,7 +70,7 @@ Keep the path short: with more than about 49 characters, some programs, such as 
 
 Commits on a branch stay in the clone the worktree belongs to, also when they weren't pushed, and so do stashes. Everything is looked at once more right before removing. If any file changed since you were asked, nothing is removed; only changes to builds don't count.
 
-While a folder is removed it has another name for a moment, with `.removing-` or `.deleting-` at the end. If Moorage Next or the computer stops just then, the next start gives it its name back, or finishes deleting it if that had begun. If something else has its place by then, nothing is overwritten, and the page says where the folder is.
+While a folder is removed it has another name for a moment, with `.removing-` or `.deleting-` at the end. If Moorage Next or the computer stops just then, the next start gives it its name back, or finishes deleting it if that had begun. If something else has its place by then, nothing is overwritten, and the page says where the folder is. It gets its name back once that place is free and Moorage Next starts, or somebody opens the page.
 
 Some things stay, with the reason:
 

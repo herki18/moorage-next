@@ -11,6 +11,9 @@ const inside = (folder: string, target: string) =>
 
 const ignoreGone = <A>(read: Promise<A>, otherwise: A) => read.catch(() => otherwise);
 
+/** Programs of this server that only measure. They hold nothing up, and go on while others ask. */
+export const ownReaders = new Set<string>();
+
 async function readProcess(pid: string, folders: ReadonlyArray<string>, looksAtVariables: boolean) {
   const root = `/proc/${pid}`;
   const link = (name: string) => ignoreGone(NodeFSP.readlink(`${root}/${name}`), "");
@@ -51,10 +54,10 @@ export const programsUsing = Effect.fn("storage.programsUsing")(function* (
   const programs = new Map<string, Set<string>>(folders.map((folder) => [folder, new Set()]));
   const add = (folder: string, name: string) => programs.get(folder)?.add(name || "?");
   if (platform === "win32" || folders.length === 0) return programs;
-  const own = String(process.pid);
+  const own = new Set([String(process.pid), ...ownReaders]);
   if (platform === "linux") {
     const pids = yield* Effect.promise(() => ignoreGone(NodeFSP.readdir("/proc"), []));
-    const numbered = pids.filter((name) => /^\d+$/.test(name) && name !== own);
+    const numbered = pids.filter((name) => /^\d+$/.test(name) && !own.has(name));
     if (numbered.length === 0) return null;
     yield* Effect.forEach(
       numbered,
@@ -77,7 +80,7 @@ export const programsUsing = Effect.fn("storage.programsUsing")(function* (
   for (const line of listed.value.stdout.split("\n")) {
     if (line.startsWith("p")) pid = line.slice(1);
     else if (line.startsWith("c")) name = line.slice(1);
-    else if (line.startsWith("n") && pid !== own)
+    else if (line.startsWith("n") && !own.has(pid))
       for (const folder of folders) if (inside(folder, line.slice(1))) add(folder, name);
   }
   return programs;

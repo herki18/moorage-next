@@ -13320,5 +13320,7 @@
   "a1ae173eaeb53e12": "Impossible de créer ce dossier ou d'y écrire. Choisissez-en un autre.",
   "00ee97461cee7e8d": "Votre organisation a fixé ce dossier.",
   "d529ae831bba9c64": ["Une partie d'un dossier que vous avez supprimé n'a pas pu être effacée. Le reste est ici : ", ["now"], ". Moorage Next réessaie à chaque démarrage."],
-  "f0a76474820ea255": ["Autre chose a pris la place de ", ["folder"], " pendant sa suppression. Rien n'y a été effacé, et il est maintenant ici : ", ["now"], ". Il retrouve son nom quand Moorage Next démarre et que la place est libre."]
+  "b5515493e59e3d02": ["Autre chose a pris la place de ", ["folder"], " pendant sa suppression. Rien n'y a été effacé, et il est maintenant ici : ", ["now"], ". Il retrouve son nom dès que cette place est libre."],
+  "09ca158ede472769": [["count"], " sur ", ["total"], " mesurés, il peut donc y en avoir d'autres"],
+  "ce6fc0b0556788f0": [["count"], " sur ", ["total"], " mesurés"]
 }

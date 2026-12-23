@@ -5,6 +5,7 @@ import {
   canRemoveBuilds,
   describeStorageDisk,
   describeStorageEntry,
+  describeStorageProgress,
   describeStorageSize,
   describeTemporaryDays,
   describeStorageAsides,
@@ -210,6 +211,8 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
   }
   const { overview } = view;
   const entries = filterStorage(view.entries, filter);
+  const progress = describeStorageProgress(view.entries, filter, m);
+  const together = m(msg`Together ${{ size: formatBuildBytes(storageTotal(entries)) }}`);
   const shown = entries.slice(0, shownCount);
   const showsSettings = settingsChoice ?? overview.temporary.problem !== null;
   const handleAsk = async (entry: StorageEntry, part: StorageRemovePart) => {
@@ -255,9 +258,11 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
       <Note>
         {overview.isSearching
           ? m(STORAGE_COPY.searching)
-          : m(msg`Together ${{ size: formatBuildBytes(storageTotal(entries)) }}`)}
+          : [progress, together].filter((part) => part !== null).join(" · ")}
       </Note>
-      {shown.length === 0 && !overview.isSearching ? <Note>{m(STORAGE_COPY.nothing)}</Note> : null}
+      {shown.length === 0 && !overview.isSearching && progress === null ? (
+        <Note>{m(STORAGE_COPY.nothing)}</Note>
+      ) : null}
       {shown.map((entry) => {
         const { title, details } = describeStorageEntry(entry, m);
         const isBusy = askingId !== null || entry.now === "removing";

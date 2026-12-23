@@ -7729,5 +7729,7 @@
   "abe638fb11489f3b": "Could not change the folder",
   "8e78be557ca71160": ["Remove the builds in ", ["name"]],
   "d529ae831bba9c64": ["Part of a folder you removed could not be deleted. The rest is here: ", ["now"], ". Moorage Next tries again each time it starts."],
-  "f0a76474820ea255": ["Something else took the place of ", ["folder"], " while it was being removed. Nothing in it was deleted, and it is here now: ", ["now"], ". It gets its name back when Moorage Next starts and the place is free."]
+  "09ca158ede472769": [["count"], " of ", ["total"], " measured, so more may come"],
+  "ce6fc0b0556788f0": [["count"], " of ", ["total"], " measured"],
+  "b5515493e59e3d02": ["Something else took the place of ", ["folder"], " while it was being removed. Nothing in it was deleted, and it is here now: ", ["now"], ". It gets its name back once that place is free."]
 }

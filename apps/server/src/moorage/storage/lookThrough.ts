@@ -6,18 +6,20 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
 import { spawnWorker } from "../../vcs/worktreeRemoval.ts";
 import { lines, readGit } from "./gitWork.ts";
 import type { MeasureInput, RemoveInput } from "./measureWorker.ts";
-import { programsUsing } from "./openFiles.ts";
+import { ownReaders, programsUsing } from "./openFiles.ts";
 import {
   beginRemoval,
   clearNotes,
   endRemoval,
   holdWorktree,
+  isActive,
   isHeldBy,
   isOfAnother,
   readRemovals,
@@ -81,6 +83,10 @@ export const inspectAll = (folders: ReadonlyArray<MeasureInput>, isUrgent: boole
       const child = yield* spawnWorker(
         "__measure-folder",
         yield* encodeInput({ folders, platform, isUrgent }),
+      );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => ownReaders.add(String(child.pid))),
+        () => Effect.sync(() => ownReaders.delete(String(child.pid))),
       );
       yield* Stream.runDrain(child.stderr).pipe(Effect.ignore, Effect.forkScoped);
       return child.stdout.pipe(
@@ -269,36 +275,45 @@ export const removeLookedAt = Effect.fn("storage.removeLookedAt")(function* (
 });
 
 /**
- * Before anything else looks for a folder, those an earlier server was removing get their names
- * back. Deleting what was decided can take long, and goes on beside everything else.
+ * Gives folders their names back that an earlier server was removing, also those that had to wait
+ * for their disk or their place. Deleting what was decided can take long, and goes on in the scope.
+ * Returns those that another server is still at.
  */
-export const layerSettled = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const { stateDir } = yield* ServerConfig.ServerConfig;
-    const waiting: Removal[] = [];
-    const settleOne = Effect.fnUntraced(function* (removal: Removal) {
+export const settleRemovals = Effect.fn("storage.settleRemovals")(function* (scope: Scope.Scope) {
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  return yield* Effect.filter(readRemovals(stateDir), (removal) =>
+    Effect.gen(function* () {
+      if (isActive(removal)) return false;
       const settled = yield* settle(stateDir, removal);
       if (settled === "deleting") {
         resumeRemoval(removal);
         yield* finishDeleting(stateDir, removal).pipe(
           Effect.ensuring(Effect.sync(() => endRemoval(removal))),
-          Effect.forkScoped,
+          Effect.forkIn(scope),
         );
-      } else if (settled === "later" && isOfAnother(removal)) waiting.push(removal);
-      else if (settled !== "done")
-        yield* Effect.logWarning("A folder could not get its name back", {
+      } else if (settled !== "done")
+        yield* Effect.logWarning("A folder could not get its name back yet", {
           folder: removal.folder,
           now: removal.aside,
         });
-    });
-    yield* Effect.forEach(readRemovals(stateDir), settleOne, { discard: true });
+      return settled === "later" && isOfAnother(removal);
+    }),
+  );
+});
+
+/** Before anything else looks for a folder. */
+export const layerSettled = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const scope = yield* Effect.scope;
+    const waiting = yield* settleRemovals(scope);
     yield* Effect.try({ try: () => clearNotes(stateDir), catch: failed }).pipe(Effect.ignore);
+    if (waiting.length === 0) return;
     // One that still stops ends its own. This is for when it can't.
-    yield* Effect.gen(function* () {
-      while (waiting.length > 0) {
-        yield* Effect.sleep("5 seconds");
-        yield* Effect.forEach(waiting.splice(0), settleOne, { discard: true });
-      }
-    }).pipe(Effect.forkScoped);
+    yield* Effect.sleep("5 seconds").pipe(
+      Effect.andThen(settleRemovals(scope)),
+      Effect.repeat({ until: (others) => others.length === 0 }),
+      Effect.forkScoped,
+    );
   }),
 );

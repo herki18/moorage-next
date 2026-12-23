@@ -132,6 +132,22 @@ export const filterStorage = (entries: ReadonlyArray<StorageEntry>, filter: Stor
     ? entries
     : entries.filter((entry) => (filter === "done" ? isDone(entry) : entry.kind === filter));
 
+/** Null once every folder is measured. Before that, the sum and the finished ones are only a part. */
+export function describeStorageProgress(
+  entries: ReadonlyArray<StorageEntry>,
+  filter: StorageFilter,
+  resolve: M,
+): string | null {
+  const total = entries.length;
+  const count = entries.filter((one) => one.measured !== null || one.couldNotMeasure).length;
+  if (count === total) return null;
+  return resolve(
+    filter === "done"
+      ? msg`${{ count }} of ${{ total }} measured, so more may come`
+      : msg`${{ count }} of ${{ total }} measured`,
+  );
+}
+
 /** How many more are drawn each time somebody asks for more. */
 export const STORAGE_SHOWN = 30;
 
@@ -251,7 +267,7 @@ export const describeStorageAsides = ({ aside }: StorageOverview, resolve: M) =>
     resolve(
       isPartlyDeleted
         ? msg`Part of a folder you removed could not be deleted. The rest is here: ${{ now }}. Moorage Next tries again each time it starts.`
-        : msg`Something else took the place of ${{ folder }} while it was being removed. Nothing in it was deleted, and it is here now: ${{ now }}. It gets its name back when Moorage Next starts and the place is free.`,
+        : msg`Something else took the place of ${{ folder }} while it was being removed. Nothing in it was deleted, and it is here now: ${{ now }}. It gets its name back once that place is free.`,
     ),
   );
 

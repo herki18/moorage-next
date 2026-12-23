@@ -6,6 +6,7 @@ import {
   canRemoveBuilds,
   describeStorageDisk,
   describeStorageEntry,
+  describeStorageProgress,
   describeStorageSize,
   describeTemporaryDays,
   describeStorageAsides,
@@ -370,6 +371,7 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
   // A server that started again gives new IDs, and a question about an old one means nothing.
   const isStillListed = view.entries.some(({ id }) => id === asked?.entry.id);
   const entries = filterStorage(view.entries, filter);
+  const progress = describeStorageProgress(view.entries, filter, m);
   const shown = entries.slice(0, shownCount);
   const showsSettings = settingsChoice ?? overview.temporary.problem !== null;
   const report = (result: Parameters<typeof storageFailureText>[0]) => {
@@ -441,14 +443,17 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
             {overview.isSearching ? (
               m(STORAGE_COPY.searching)
             ) : (
-              <T>
-                Together <Var>{formatBuildBytes(storageTotal(entries))}</Var>
-              </T>
+              <>
+                {progress === null ? null : `${progress} · `}
+                <T>
+                  Together <Var>{formatBuildBytes(storageTotal(entries))}</Var>
+                </T>
+              </>
             )}
           </span>
         </div>
         <div className="divide-y border-t">
-          {shown.length === 0 && !overview.isSearching ? (
+          {shown.length === 0 && !overview.isSearching && progress === null ? (
             <p className="py-3 text-xs text-muted-foreground">{m(STORAGE_COPY.nothing)}</p>
           ) : null}
           {shown.map((entry) => (

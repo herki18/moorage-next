@@ -13001,5 +13001,7 @@
   "a1ae173eaeb53e12": "Den här mappen kan inte skapas eller skrivas till. Välj en annan.",
   "00ee97461cee7e8d": "Din organisation har bestämt den här mappen.",
   "d529ae831bba9c64": ["En del av en mapp som du tog bort kunde inte raderas. Resten finns här: ", ["now"], ". Moorage Next försöker igen vid varje start."],
-  "f0a76474820ea255": ["Något annat tog platsen för ", ["folder"], " medan mappen togs bort. Inget i den raderades, och den finns nu här: ", ["now"], ". Den får tillbaka sitt namn när Moorage Next startar och platsen är ledig."]
+  "b5515493e59e3d02": ["Något annat tog platsen för ", ["folder"], " medan mappen togs bort. Inget i den raderades, och den finns nu här: ", ["now"], ". Den får tillbaka sitt namn så snart platsen är ledig."],
+  "09ca158ede472769": [["count"], " av ", ["total"], " uppmätta, så fler kan tillkomma"],
+  "ce6fc0b0556788f0": [["count"], " av ", ["total"], " uppmätta"]
 }

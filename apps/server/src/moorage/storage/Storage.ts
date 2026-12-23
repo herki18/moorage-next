@@ -24,6 +24,7 @@ import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -63,6 +64,7 @@ import {
   inspectAll,
   mapFailure,
   removeLookedAt,
+  settleRemovals,
   withRemoval,
 } from "./lookThrough.ts";
 import { programsUsing } from "./openFiles.ts";
@@ -74,8 +76,15 @@ const DAY_MS = 86_400_000;
 const MEASURE_AGAIN_MS = DAY_MS;
 /** The same for one that was used since. */
 const MEASURE_USED_AGAIN_MS = 10 * 60_000;
-/** One start of the worker for each folder would take longer than measuring it. */
+/** One start of the worker for each folder would take longer than measuring a small one. */
 const MEASURED_TOGETHER = 25;
+/**
+ * Where the disk has no parts that move. On one that does, a second reader makes both slower. With
+ * node_modules that nobody had read, two took half the time of one, and other reads didn't notice.
+ */
+const MEASURED_AT_ONCE = 2;
+/** How much of a round is lost at most when the server ends. */
+const KEEP_AFTER_MS = 5_000;
 const LOOK_AGAIN = Duration.minutes(5);
 const CLEAR_INTERVAL = "1 hour";
 
@@ -148,6 +157,15 @@ function changesSince(previous: Page | null, next: Page): StoragePageUpdate {
   };
 }
 
+/** Whether a disk has no parts that move. Not known of one that several make up. */
+async function isStillDisk(device: number) {
+  // As the C library puts the two numbers into one.
+  const major = Math.floor(device / 256) % 4096;
+  const minor = (device % 256) + Math.floor(device / 2 ** 20) * 256;
+  const place = await NodeFSP.realpath(`/sys/dev/block/${major}:${minor}`);
+  const read = (folder: string) => NodeFSP.readFile(`${folder}/queue/rotational`, "utf8");
+  return (await read(place).catch(() => read(`${place}/..`))).trim() === "0";
+}
 const totalOf = (builds: Inspected["builds"]) => builds.reduce((sum, { bytes }) => sum + bytes, 0);
 const seconds = (ms: number) => Math.max(0, Math.floor(ms / 1000));
 
@@ -198,22 +216,33 @@ export const make = Effect.gen(function* () {
       ),
     ),
   );
+  let keptAt = 0;
   const keepMeasured = Effect.suspend(() => encodeMeasured(Object.fromEntries(measured))).pipe(
     Effect.flatMap((contents) => writeFileStringAtomically({ filePath: measuredFile, contents })),
     Effect.provideContext(context),
     Effect.catch((cause) => Effect.logWarning("Could not write down sizes of folders", { cause })),
   );
+  const keepSometimes = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    if (now - keptAt < KEEP_AFTER_MS) return;
+    keptAt = now;
+    yield* keepMeasured;
+  });
 
   /** When a folder could not be measured. */
   const failing = new Map<string, number>();
   let found: ReadonlyMap<string, FoundFolder> = new Map();
   let hasSearched = false;
   const working = new Map<string, "measuring" | "removing">();
+  /** Those that a worker was given and hasn't come to yet. */
+  const claimed = new Set<string>();
   const wake = yield* Queue.sliding<void>(1);
   const changed = yield* SubscriptionRef.make(0);
   const announce = SubscriptionRef.update(changed, (count) => count + 1);
 
   const search = Effect.fn("Storage.search")(function* () {
+    // Its disk can be there by now, or its place free.
+    yield* settleRemovals(layerScope);
     const current = yield* settings.getSettings;
     const threads = yield* readStorageThreads(current);
     const folders = yield* findFolders({ settings: current, threads });
@@ -394,20 +423,25 @@ export const make = Effect.gen(function* () {
    */
   const nextToMeasure = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    return [...found]
-      .filter(([id]) => !working.has(id))
-      .map(([id, one]) => ({
-        id,
-        one,
-        at: measured.get(one.path)?.at ?? failing.get(one.path) ?? 0,
-        isOpen: one.threads.some(({ state }) => state === "open"),
-      }))
-      .filter(
-        ({ one, at }) =>
-          now - at >= ((one.lastUsed ?? 0) > at ? MEASURE_USED_AGAIN_MS : MEASURE_AGAIN_MS),
-      )
-      .toSorted((left, right) => left.at - right.at || Number(left.isOpen) - Number(right.isOpen))
-      .slice(0, MEASURED_TOGETHER);
+    return (
+      [...found]
+        .filter(([id]) => !working.has(id) && !claimed.has(id))
+        .map(([id, one]) => ({
+          id,
+          one,
+          at: measured.get(one.path)?.at ?? failing.get(one.path) ?? 0,
+          isOpen: one.threads.some(({ state }) => state === "open"),
+        }))
+        .filter(
+          ({ one, at }) =>
+            now - at >= ((one.lastUsed ?? 0) > at ? MEASURE_USED_AGAIN_MS : MEASURE_AGAIN_MS),
+        )
+        .toSorted((left, right) => left.at - right.at || Number(left.isOpen) - Number(right.isOpen))
+        // Fewer towards the end, so that one worker doesn't wait for the other.
+        .filter(
+          (_, index, { length }) => index < Math.min(MEASURED_TOGETHER, Math.ceil(length / 4)),
+        )
+    );
   });
 
   const measureNext = Effect.fnUntraced(function* (
@@ -415,6 +449,7 @@ export const make = Effect.gen(function* () {
   ) {
     const next = yield* nextToMeasure;
     if (next.length === 0) return false;
+    for (const { id } of next) claimed.add(id);
     const waiting = [...next];
     const begin = Effect.suspend(() => {
       const [first] = waiting;
@@ -477,13 +512,18 @@ export const make = Effect.gen(function* () {
               });
             }
           }
+          claimed.delete(id);
           if (working.get(id) === "measuring") working.delete(id);
           yield* begin;
+          yield* keepSometimes;
         }),
       ),
       Effect.ensuring(
         Effect.sync(() => {
-          for (const { id } of next) if (working.get(id) === "measuring") working.delete(id);
+          for (const { id } of next) {
+            claimed.delete(id);
+            if (working.get(id) === "measuring") working.delete(id);
+          }
         }),
       ),
     );
@@ -493,27 +533,45 @@ export const make = Effect.gen(function* () {
     return true;
   }, Effect.provideContext(context));
 
+  const countAtOnce = Effect.gen(function* () {
+    if (platform === "darwin") return MEASURED_AT_ONCE;
+    if (platform !== "linux") return 1;
+    const devices = new Set([...found.values()].map(({ device }) => device));
+    const areStill = yield* Effect.forEach(devices, (device) =>
+      Effect.promise(() => isStillDisk(device).catch(() => false)),
+    );
+    return areStill.every(Boolean) ? MEASURED_AT_ONCE : 1;
+  });
+  const measureAll = Effect.gen(function* () {
+    const readPushedOf = makeReadPushed();
+    const atOnce = yield* countAtOnce;
+    const measureOn = Effect.repeat(measureNext(readPushedOf), { while: (isMore) => isMore });
+    yield* Effect.all(
+      Array.from({ length: atOnce }, () => measureOn),
+      { concurrency: atOnce, discard: true },
+    );
+  }).pipe(
+    Effect.catch((cause) => Effect.logWarning("Could not measure folders", { cause })),
+    Effect.ensuring(keepMeasured),
+    Effect.andThen(announce),
+  );
+  /** Once somebody looked, a round goes on without them: on many folders it takes minutes. */
+  const round = yield* FiberHandle.make();
+  const startRound = FiberHandle.run(round, measureAll, { onlyIfMissing: true });
+
   /** One reader for everyone who looks, which ends with the last of them. */
   const readPages = Effect.gen(function* () {
-    const measureAll = Effect.gen(function* () {
-      const readPushedOf = makeReadPushed();
-      while (yield* measureNext(readPushedOf)) yield* keepMeasured;
-    }).pipe(
-      Effect.catch((cause) => Effect.logWarning("Could not measure folders", { cause })),
-      Effect.ensuring(keepMeasured),
-      Effect.andThen(announce),
-    );
     yield* Effect.gen(function* () {
       for (;;) {
         yield* search().pipe(
           Effect.catchCause((cause) => Effect.logWarning("Could not look for folders", { cause })),
         );
         yield* announce;
-        // Ends when somebody removed something or chose a folder, and starts again with the rest.
+        yield* startRound;
+        // Ends when somebody removed something or chose a folder.
         yield* findRustProjects().pipe(
           Effect.catch((cause) => Effect.logWarning("Could not look for Rust", { cause })),
           Effect.andThen(announce),
-          Effect.andThen(measureAll),
           Effect.andThen(Effect.sleep(LOOK_AGAIN)),
           Effect.raceFirst(Queue.take(wake)),
         );

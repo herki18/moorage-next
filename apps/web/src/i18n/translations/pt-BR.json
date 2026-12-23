@@ -13221,5 +13221,7 @@
   "a1ae173eaeb53e12": "Não é possível criar esta pasta ou gravar nela. Escolha outra.",
   "00ee97461cee7e8d": "Sua organização definiu esta pasta.",
   "d529ae831bba9c64": ["Não foi possível excluir parte de uma pasta que você removeu. O resto está aqui: ", ["now"], ". O Moorage Next tenta de novo sempre que inicia."],
-  "f0a76474820ea255": ["Outra coisa ocupou o lugar de ", ["folder"], " durante a remoção. Nada nela foi excluído, e agora ela está aqui: ", ["now"], ". Ela recupera o nome quando o Moorage Next inicia e o lugar está livre."]
+  "b5515493e59e3d02": ["Outra coisa ocupou o lugar de ", ["folder"], " durante a remoção. Nada nela foi excluído, e agora ela está aqui: ", ["now"], ". Ela recupera o nome assim que esse lugar ficar livre."],
+  "09ca158ede472769": [["count"], " de ", ["total"], " medidas, então podem aparecer mais"],
+  "ce6fc0b0556788f0": [["count"], " de ", ["total"], " medidas"]
 }

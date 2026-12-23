@@ -5,6 +5,7 @@ import {
   canRemoveBuilds,
   describeStorageDisk,
   describeStorageEntry,
+  describeStorageProgress,
   describeStorageSize,
   describeTemporaryDays,
   describeStorageAsides,
@@ -255,6 +256,8 @@ export function StoragePart(props: {
   }
   const { overview } = view;
   const entries = filterStorage(view.entries, filter);
+  const progress = describeStorageProgress(view.entries, filter, m);
+  const together = gt`Together ${{ size: formatBuildBytes(storageTotal(entries)) }}`;
   const shown = entries.slice(0, shownCount);
   const showsSettings = settingsChoice ?? overview.temporary.problem !== null;
   const report = (result: Parameters<typeof storageFailureText>[0]) => {
@@ -322,10 +325,10 @@ export function StoragePart(props: {
         footer={
           overview.isSearching
             ? m(STORAGE_COPY.searching)
-            : gt`Together ${{ size: formatBuildBytes(storageTotal(entries)) }}`
+            : [progress, together].filter((part) => part !== null).join(" · ")
         }
       >
-        {shown.length === 0 ? (
+        {shown.length === 0 && progress === null ? (
           <Text className="px-4 py-3 text-sm text-foreground-muted">{m(STORAGE_COPY.nothing)}</Text>
         ) : null}
         {shown.map((entry) => (
