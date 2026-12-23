@@ -42,7 +42,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
-import { queuedTypeCheck, vitePlusCommand } from "./check-changed-command.ts";
+import { typeCheckInTurn, vitePlusCommand } from "./check-changed-command.ts";
 
 const GiB = 1024 ** 3;
 
@@ -104,7 +104,7 @@ export interface Step<R> {
   readonly weight?: number;
   // Vitest runs started together race to rebuild node_modules/.vitest-cache (ENOTEMPTY).
   readonly serial?: boolean;
-  // Waiting in the build queue isn't hanging, and the queue stops a hung command itself.
+  // Waiting for a turn isn't hanging.
   readonly timed?: boolean;
 }
 
@@ -465,8 +465,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
 
   // Output is piped, so keep the colors a terminal would get.
   const env = process.stdout.isTTY ? { FORCE_COLOR: "1" } : {};
-  const vp = (args: ReadonlyArray<string>, cwd = root) =>
-    spawnStep(vitePlusCommand(args, platform), cwd);
+  const vpCommand = (args: ReadonlyArray<string>) => vitePlusCommand(args, platform);
+  const vp = (args: ReadonlyArray<string>, cwd = root) => spawnStep(vpCommand(args), cwd);
   const spawnStep = (
     [command, commandArgs]: readonly [command: string, args: ReadonlyArray<string>],
     cwd: string,
@@ -680,13 +680,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     "--no-error-on-unmatched-pattern",
     ...checkPaths,
   ];
-  const queuedCheck = queuedTypeCheck(["vp", checkArgs], "everything");
-  if (queuedCheck !== undefined && checkPaths.length > 0) {
-    yield* Console.log(
-      queuedCheck.isPaused
-        ? "check:changed: the build queue is paused, so the type check waits until someone resumes it on the Builds page."
-        : "check:changed: the type check takes its turn in the build queue (t3-build-service queue status).",
-    );
+  const typeCheck = typeCheckInTurn(vpCommand(checkArgs), "everything");
+  if (typeCheck.takesTurn && checkPaths.length > 0) {
+    yield* Console.log("check:changed: the type check waits for its turn (see `turn list`).");
   }
 
   const steps: Array<Step<never>> = [
@@ -699,10 +695,10 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
           {
             // Lint rules, type errors and the Effect rules, which only this build of Oxlint has.
             name: "check",
-            run: queuedCheck === undefined ? vp(checkArgs) : spawnStep(queuedCheck.command, root),
-            timed: queuedCheck === undefined,
-            // The queue sees to its memory, so the other steps need not wait for its turn.
-            weight: queuedCheck === undefined ? concurrency : 1,
+            run: spawnStep(typeCheck.command, root),
+            timed: !typeCheck.takesTurn,
+            // `turn` sees to its memory, so the other steps need not wait for it.
+            weight: typeCheck.takesTurn ? 1 : concurrency,
           },
         ]
       : []),

@@ -537,6 +537,17 @@ install_builds() {
 
 answers || restore "the server did not answer on port $port."
 
+# The server puts `turn` there when it starts. This is for the owner's own terminals.
+turn_link="$HOME/.local/bin/turn"
+if [[ -x "$home/runtime/turn/bin/turn" ]]; then
+  if [[ -e "$turn_link" && ! -L "$turn_link" ]]; then
+    echo "install.sh: warning: $turn_link is another program and was left alone. Commands started with it don't take turns with those of Moorage Next." >&2
+  else
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "$home/runtime/turn/bin/turn" "$turn_link"
+  fi
+fi
+
 echo "Moorage Next $version is running on http://127.0.0.1:$port ($unit) and updates itself."
 
 if [[ -f "$runtime/build-shim/t3-build-shim" ]]; then

@@ -1,9 +1,13 @@
-import { setBuildQueueInstalled } from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
+import {
+  setBuildQueueInstalled,
+  setTurnInstalled,
+} from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { PosixProbeTimeoutStart } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 
 import packageJson from "../package.json" with { type: "json" };
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
@@ -16,6 +20,7 @@ import {
 import { fixPath } from "./os-jank.ts";
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
+import { placeTurn } from "./moorage/turnRuntime.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 
@@ -52,6 +57,14 @@ const layerServer = Layer.unwrap(
     );
     yield* Effect.promise(() => linkStandIns(config.baseDir));
     setBuildQueueInstalled(yield* Effect.promise(() => isBuildQueueInstalled(config.baseDir)));
+    if (hostPlatform === "linux") {
+      const releaseDir = (yield* Path.Path).dirname(yield* HostProcess.ExecutablePath);
+      setTurnInstalled(
+        yield* Effect.promise(() =>
+          placeTurn(hostEnvironment, config.baseDir, releaseDir).catch(() => false),
+        ),
+      );
+    }
 
     return layerApplication.pipe(
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),

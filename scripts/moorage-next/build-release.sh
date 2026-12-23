@@ -40,6 +40,7 @@ monitor win32-x64 x86_64-pc-windows-msvc/release/t3-resource-monitor.exe
 
 cargo build --locked --release --manifest-path native/build-shim/Cargo.toml \
   --target-dir "$work/cargo"
+cargo build --locked --release --manifest-path native/turn/Cargo.toml --target-dir "$work/cargo"
 
 # The packer embeds Windows' own node.exe and would download it unverified, so a checked one goes
 # into its cache first.
@@ -63,7 +64,8 @@ archive() {
     --resource-monitor-dir "$work/monitor-$key" --output-dir "$output" "$@"
 }
 node apps/server/scripts/cli.ts build-exe
-archive linux linux-x64 --build-shim "$work/cargo/release/t3-build-shim"
+archive linux linux-x64 --build-shim "$work/cargo/release/t3-build-shim" \
+  --turn "$work/cargo/release/turn"
 node apps/server/scripts/cli.ts build-exe --target win-x64
 archive win win32-x64
 
