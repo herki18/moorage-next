@@ -38,6 +38,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
+import * as AgentWorkers from "./moorage/agentWorkers.ts";
 import * as AutomaticUpdates from "./moorage/AutomaticUpdates.ts";
 import * as AgentMemoryNotices from "./moorage/agentMemory/AgentMemoryNotices.ts";
 import * as ServerConfig from "./config.ts";
@@ -821,6 +822,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(MoorageWorkPullRequests.start).pipe(Layer.provide(layerPullRequestService)),
   Layer.effectDiscard(MoorageWorkBranchMerges.start),
   KeepAwake.layer,
+  AgentWorkers.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {

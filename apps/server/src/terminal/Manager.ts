@@ -95,6 +95,7 @@ import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProcessRunner from "../processRunner.ts";
 import * as WindowsProcessTable from "../process/windowsProcessTable.ts";
+import { isAgentWorkerVariable } from "../moorage/agentWorkers.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
@@ -2037,7 +2038,7 @@ function shouldExcludeTerminalEnvKey(key: string): boolean {
   if (normalizedKey.startsWith("VITE_")) {
     return true;
   }
-  return TERMINAL_ENV_BLOCKLIST.has(normalizedKey);
+  return TERMINAL_ENV_BLOCKLIST.has(normalizedKey) || isAgentWorkerVariable(normalizedKey);
 }
 
 // Unset names are applied as a set (case-insensitively on Windows), so order and duplicates
