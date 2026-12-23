@@ -14,7 +14,7 @@ export const setBuildQueueInstalled = (value: boolean): void => {
 };
 
 const TURN =
-  "Heavy commands take turns on this computer. Use the project's own scripts for builds, type checks and large test runs: they wait for their turn by themselves. Put `turn KIND --memory GB --` in front of any other command that needs several GB of memory; `turn help` explains it.";
+  "Heavy commands take turns on this computer. Use the project's own scripts for builds, type checks and large test runs: they wait for their turn by themselves. Put `turn KIND --memory GB --` only in front of a command that uses more than 2 GB of memory, with the least it needs, and not in front of small test runs or scripts that do so themselves. Before the first one, read `turn help`.";
 const BUILD_QUEUE =
   "Heavy commands take turns in this computer's build queue. Before your first build, type check, large test run or other heavy command, run `t3-build-service guide` and follow it.";
 

@@ -20,6 +20,11 @@ const VERSION: u32 = 1;
 const KEEP_PLACE: u64 = 600;
 /// Whoever holds the gate needs milliseconds. After this long it is stuck, and gets a new gate.
 const STUCK: Duration = Duration::from_secs(5);
+/// Seconds after which a command's use says more than its number.
+const SETTLED: u64 = 30;
+/// Runs of the same program in the same project that show what it usually needs.
+const ENOUGH_RUNS: usize = 3;
+const SMALL: u64 = 1 << 30;
 const HISTORY_BYTES: u64 = 512 * 1024;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -42,8 +47,13 @@ pub struct Entry {
     started: Option<u64>,
     /// Since when it does nothing, once it has lent its place to others.
     pub idle: Option<u64>,
-    /// The memory it asked for, in bytes.
+    /// The memory it asked for, in bytes. It may never use more.
     pub asks: Option<u64>,
+    /// What it is expected to use: what it asked for, or less when it always used less so far.
+    needs: Option<u64>,
+    /// So little, the last times, that it doesn't count in the total and waits for no memory. The
+    /// owner's limits for its kind and project still hold.
+    is_small: bool,
     pub group: Option<String>,
     /// The command this one runs within, whose place it shares.
     inside: Option<String>,
@@ -123,6 +133,18 @@ pub struct Used {
     pub processor: Option<u64>,
 }
 
+/// The parts of an ended command that `usual` looks at.
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Run {
+    kind: String,
+    project: String,
+    program: String,
+    how: String,
+    out_of_memory: bool,
+    peak: Option<u64>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Ended<'a> {
@@ -182,6 +204,7 @@ impl Entry {
             place: id.clone(),
             asked: now(),
             asks,
+            needs: asks,
             id,
             ..Self::default()
         }
@@ -193,6 +216,10 @@ impl Entry {
 
     fn waits(&self) -> bool {
         self.started.is_none() && self.cut_off.is_none()
+    }
+
+    fn program(&self) -> &str {
+        self.command.split(' ').next().unwrap_or_default()
     }
 
     pub fn name(&self) -> &str {
@@ -222,10 +249,12 @@ impl Settings {
     fn full(&self, taken: &[&Entry], next: &Entry) -> Option<Reason> {
         let running = |found: &[&&Entry]| found.iter().map(|one| one.name().to_owned()).collect();
         let same: Vec<_> = taken.iter().filter(|one| one.kind == next.kind).collect();
-        let all: Vec<_> = taken.iter().collect();
+        // Small ones neither fill the total nor wait for it, unless it is 0 and holds everyone back.
+        let all: Vec<_> = taken.iter().filter(|one| !one.is_small).collect();
+        let total = Some(self.total()).filter(|total| *total == 0 || !next.is_small);
         for (found, allowed, is_kind) in [
             (&same, self.kinds.get(&next.kind).copied(), true),
-            (&all, Some(self.total()), false),
+            (&all, total, false),
         ] {
             let Some(allowed) = allowed.filter(|allowed| found.len() >= *allowed) else {
                 continue;
@@ -280,7 +309,7 @@ impl Settings {
                 self.full(&taken, next)
             };
             if wait.is_none()
-                && let Some(needs) = next.asks
+                && let Some(needs) = next.needs.filter(|_| !next.is_small)
             {
                 // On a smaller computer the whole number might never be free.
                 let needs = needs.min(os::computer_memory("MemTotal").unwrap_or(needs) / 2);
@@ -326,13 +355,20 @@ fn free_memory(all: &[Entry]) -> u64 {
     let active = |one: &&Entry| {
         one.started.is_some() && one.idle.is_none() && !one.is_paused && !around.contains(&one.id)
     };
-    let promised: u64 = all
-        .iter()
-        .filter(active)
-        .filter_map(|one| Some((one.asks?, one.group.as_deref().and_then(os::group_memory))))
-        .map(|(asks, used)| asks.saturating_sub(used.unwrap_or(0)))
-        .sum();
+    let promised: u64 = all.iter().filter(active).map(still_to_come).sum();
     free.saturating_sub(promised + os::computer_memory("MemTotal").unwrap_or(0) / 15)
+}
+
+/// How much more a running command may soon use. What it asked for says little: agents guess, and
+/// guess high. After half a minute it is taken to double at most.
+fn still_to_come(one: &Entry) -> u64 {
+    let Some(needs) = one.needs else { return 0 };
+    let used = one.group.as_deref().and_then(os::group_memory).unwrap_or(0);
+    let rest = needs.saturating_sub(used);
+    match one.started {
+        Some(started) if now().saturating_sub(started) > SETTLED => rest.min(used),
+        _ => rest,
+    }
 }
 
 impl Line {
@@ -491,6 +527,12 @@ impl Line {
     ) -> io::Result<Ticket> {
         let mut entry = Entry::new(kind, asks, command);
         entry.inside = inside;
+        if let Some(usual) = self.usual(&entry) {
+            // Half as much again, for a run that is a little larger than those before.
+            let needs = usual + usual / 2;
+            entry.needs = entry.asks.map(|asks| asks.min(needs.max(SMALL)));
+            entry.is_small = needs < SMALL;
+        }
         let _gate = self.enter()?;
         let all = self.look()?;
         if let Some(old) = all
@@ -631,7 +673,6 @@ impl Line {
             kind,
             project,
             thread,
-            command,
             asked,
             started,
             asks,
@@ -645,7 +686,7 @@ impl Line {
             kind,
             project,
             thread: thread.as_deref(),
-            program: command.split(' ').next().unwrap_or(command),
+            program: ticket.entry.program(),
             ended,
             waited: started.saturating_sub(*asked),
             took: ended.saturating_sub(started),
@@ -660,6 +701,26 @@ impl Line {
         // Only a record: losing a line must not change the command's result.
         let _ = self.remember(&entry);
         self.forget(id);
+    }
+
+    /// The most the last runs like this one used. None before there were enough of them, or when
+    /// memory ran out in one.
+    fn usual(&self, next: &Entry) -> Option<u64> {
+        let text = fs::read_to_string(self.state.join("history.jsonl")).ok()?;
+        let runs = text
+            .lines()
+            .rev()
+            .filter_map(|line| serde_json::from_str::<Run>(line).ok());
+        let like = runs.filter(|run| {
+            run.kind == next.kind && run.project == next.project && run.program == next.program()
+        });
+        // Those that were stopped or never began say nothing.
+        let ended = like.filter(|run| run.out_of_memory || matches!(&*run.how, "ok" | "failed"));
+        let last: Vec<_> = ended.take(10).collect();
+        if last.len() < ENOUGH_RUNS || last.iter().any(|run| run.out_of_memory) {
+            return None;
+        }
+        last.iter().map(|run| run.peak).max()?
     }
 
     fn remember(&self, entry: &Ended) -> io::Result<()> {
@@ -745,7 +806,8 @@ impl Line {
             println!("Off: new commands don't wait. `turn on` changes that.");
         }
         let taken: Vec<_> = all.iter().filter(|one| one.holds_place()).collect();
-        println!("total: {} of {} in use", taken.len(), settings.total());
+        let large = taken.iter().filter(|one| !one.is_small).count();
+        println!("total: {large} of {} in use", settings.total());
         let kinds: BTreeSet<_> = settings
             .kinds
             .keys()

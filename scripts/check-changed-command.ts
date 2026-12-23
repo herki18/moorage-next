@@ -29,9 +29,9 @@ function isProgram(file: string): boolean {
   }
 }
 
-// The whole workspace was measured at 7 to 11.6 GB. A few files use far less, more when many others
+// The whole workspace was measured at 7 to 13 GB, more the quieter the computer. A few files use far less, more when many others
 // import them.
-const TYPE_CHECK_GIGABYTES = { everything: 13, "some files": 6 };
+const TYPE_CHECK_GIGABYTES = { everything: 18, "some files": 6 };
 
 /**
  * The same command, waiting until this computer has room for another type check. Unchanged where
