@@ -13,6 +13,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -247,102 +248,120 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const systemd = yield* Effect.cached(
-    Effect.gen(function* () {
-      const runtimeDir = hostEnvironment.XDG_RUNTIME_DIR;
-      if (runtimeDir === undefined || runtimeDir.length === 0) {
-        yield* Effect.logInfo("Agent scopes are off: XDG_RUNTIME_DIR is not set");
-        return undefined;
-      }
-      const systemdRun = yield* resolve("systemd-run", hostEnvironment);
-      const systemctl = yield* resolve("systemctl", hostEnvironment);
-      if (systemdRun === null || systemctl === null) {
-        yield* Effect.logInfo("Agent scopes are off: systemd-run or systemctl not found");
-        return undefined;
-      }
-      if (!hasOtherLiveOwner) {
-        yield* stopLeftoverAgents(systemctl, ownedSlice);
-        yield* stopLeftoverAgents(systemctl, formerAgentSlice(stateDir));
-      }
-      const probe = (options: ReadonlyArray<string>) =>
-        run(systemdRun, [
-          "--user",
-          "--scope",
-          "--quiet",
-          "--collect",
-          `--slice=${AGENTS_PARENT_SLICE}`,
-          ...options,
-          "--",
-          "true",
-        ]).pipe(Effect.map((result) => result._tag === "Some" && result.value.code === 0));
-      // Scopes take OOMPolicy from systemd 253; older managers still get scopes.
-      const supportsOomPolicy = yield* probe([...SCOPE_OPTIONS, "--property=OOMPolicy=stop"]);
-      if (!supportsOomPolicy && !(yield* probe(SCOPE_OPTIONS))) {
-        yield* Effect.logInfo("Agent scopes are off: no systemd user manager");
-        return undefined;
-      }
-      const setProperties = Effect.fn("agentScope.setProperties")(function* (
-        slice: string,
-        properties: ReadonlyArray<string>,
-      ) {
-        const result = yield* run(systemctl, [
-          "--user",
-          "set-property",
-          "--runtime",
-          slice,
-          ...properties,
-        ]);
-        if (result._tag === "Some" && result.value.code === 0) return true;
-        yield* Effect.logWarning("Could not set resource limits on an agents slice", {
-          slice,
-          properties,
-          stderr: result._tag === "Some" ? result.value.stderr.trim() : undefined,
-        });
-        return false;
-      });
-      // VMs and containers can resize RAM live, so each launch re-checks the total
-      // the limits came from. A failed update is retried by the next launch.
-      let appliedTotal: number | undefined;
-      const memoryLimitsLock = yield* Semaphore.make(1);
-      const applyMemoryLimits = memoryLimitsLock.withPermits(1)(
-        Effect.gen(function* () {
-          const total = totalMemoryBytes();
-          const limits = agentMemoryLimits(total);
-          if (total === appliedTotal) return limits;
-          const applied = yield* setProperties(allSlice, memoryLimitProperties(limits.all));
-          if (!applied) return limits;
-          if (appliedTotal !== undefined) {
-            yield* Effect.logInfo("Agent memory limits follow a memory change", {
-              slice: allSlice,
-              previousTotal: appliedTotal,
-              total,
-              ...limits,
-            });
-          }
-          appliedTotal = total;
-          return limits;
-        }),
-      );
-      yield* applyMemoryLimits;
-      yield* setProperties(AGENTS_PARENT_SLICE, AGENTS_PARENT_PROPERTIES);
-      yield* Effect.logInfo("Agent scopes are on", {
-        slice: allSlice,
-        ...agentMemoryLimits(totalMemoryBytes()),
-        oomPolicy: supportsOomPolicy,
-      });
-      return {
-        systemdRun,
-        systemctl,
-        runtimeDir,
-        supportsOomPolicy,
-        applyMemoryLimits,
-      };
-    }),
-  );
+  const findSystemd = Effect.fn("agentScope.findSystemd")(function* () {
+    const runtimeDir = hostEnvironment.XDG_RUNTIME_DIR;
+    if (runtimeDir === undefined || runtimeDir.length === 0) {
+      yield* Effect.logInfo("Agent scopes are off: XDG_RUNTIME_DIR is not set");
+      return undefined;
+    }
+    const systemdRun = yield* resolve("systemd-run", hostEnvironment);
+    const systemctl = yield* resolve("systemctl", hostEnvironment);
+    if (systemdRun === null || systemctl === null) {
+      yield* Effect.logInfo("Agent scopes are off: systemd-run or systemctl not found");
+      return undefined;
+    }
+    return { systemdRun, systemctl, runtimeDir };
+  });
 
+  const setUpScopes = Effect.fn("agentScope.setUpScopes")(function* ({
+    systemdRun,
+    systemctl,
+    runtimeDir,
+  }: {
+    readonly systemdRun: string;
+    readonly systemctl: string;
+    readonly runtimeDir: string;
+  }) {
+    const probe = (options: ReadonlyArray<string>) =>
+      run(systemdRun, [
+        "--user",
+        "--scope",
+        "--quiet",
+        "--collect",
+        `--slice=${AGENTS_PARENT_SLICE}`,
+        ...options,
+        "--",
+        "true",
+      ]).pipe(Effect.map((result) => result._tag === "Some" && result.value.code === 0));
+    // Scopes take OOMPolicy from systemd 253; older managers still get scopes.
+    const supportsOomPolicy = yield* probe([...SCOPE_OPTIONS, "--property=OOMPolicy=stop"]);
+    if (!supportsOomPolicy && !(yield* probe(SCOPE_OPTIONS))) {
+      yield* Effect.logInfo("Agent scopes are off: no systemd user manager");
+      return undefined;
+    }
+    const setProperties = Effect.fn("agentScope.setProperties")(function* (
+      slice: string,
+      properties: ReadonlyArray<string>,
+    ) {
+      const result = yield* run(systemctl, [
+        "--user",
+        "set-property",
+        "--runtime",
+        slice,
+        ...properties,
+      ]);
+      if (result._tag === "Some" && result.value.code === 0) return true;
+      yield* Effect.logWarning("Could not set resource limits on an agents slice", {
+        slice,
+        properties,
+        stderr: result._tag === "Some" ? result.value.stderr.trim() : undefined,
+      });
+      return false;
+    });
+    // VMs and containers can resize RAM live, so each launch re-checks the total
+    // the limits came from. A failed update is retried by the next launch.
+    let appliedTotal: number | undefined;
+    const memoryLimitsLock = yield* Semaphore.make(1);
+    const applyMemoryLimits = memoryLimitsLock.withPermits(1)(
+      Effect.gen(function* () {
+        const total = totalMemoryBytes();
+        const limits = agentMemoryLimits(total);
+        if (total === appliedTotal) return limits;
+        const applied = yield* setProperties(allSlice, memoryLimitProperties(limits.all));
+        if (!applied) return limits;
+        if (appliedTotal !== undefined) {
+          yield* Effect.logInfo("Agent memory limits follow a memory change", {
+            slice: allSlice,
+            previousTotal: appliedTotal,
+            total,
+            ...limits,
+          });
+        }
+        appliedTotal = total;
+        return limits;
+      }),
+    );
+    yield* Effect.all(
+      [applyMemoryLimits, setProperties(AGENTS_PARENT_SLICE, AGENTS_PARENT_PROPERTIES)],
+      { concurrency: 2, discard: true },
+    );
+    yield* Effect.logInfo("Agent scopes are on", {
+      slice: allSlice,
+      ...agentMemoryLimits(totalMemoryBytes()),
+      oomPolicy: supportsOomPolicy,
+    });
+    return {
+      systemdRun,
+      systemctl,
+      runtimeDir,
+      supportsOomPolicy,
+      applyMemoryLimits,
+    };
+  });
+
+  const found = yield* findSystemd();
   // Layer acquisition is the startup barrier: recovery must not terminalize or
   // continue old runs while a previous server's providers can still execute.
-  yield* systemd;
+  if (found !== undefined && !hasOtherLiveOwner) {
+    yield* stopLeftoverAgents(found.systemctl, ownedSlice);
+    yield* stopLeftoverAgents(found.systemctl, formerAgentSlice(stateDir));
+  }
+  // Only launches and readings need the rest, so they wait for it instead of startup.
+  // The layer owns the fiber: an interrupted waiter leaves it running for the others.
+  const systemd =
+    found === undefined
+      ? Effect.undefined
+      : Fiber.join(yield* setUpScopes(found).pipe(Effect.forkIn(layerScope)));
 
   // `shared` scopes serve other threads too: tracked only for OOM diagnosis on old systemd.
   interface TrackedScope {
