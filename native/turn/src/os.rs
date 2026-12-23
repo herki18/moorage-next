@@ -3,6 +3,7 @@
 use std::ffi::{OsString, c_int, c_ulong, c_void};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant};
@@ -13,6 +14,7 @@ const SIGINT: c_int = 2;
 const SIGQUIT: c_int = 3;
 pub const SIGKILL: c_int = 9;
 const SIGUSR2: c_int = 12;
+const SIGPIPE: c_int = 13;
 pub const SIGTERM: c_int = 15;
 const SIGCHLD: c_int = 17;
 const PR_SET_PDEATHSIG: c_int = 1;
@@ -20,6 +22,7 @@ const PR_SET_CHILD_SUBREAPER: c_int = 36;
 const F_SETFD: c_int = 2;
 const WNOHANG: c_int = 1;
 const POLLIN: i16 = 1;
+const POLLERR: i16 = 8;
 const SIG_IGN: usize = 1;
 const SA_SIGINFO: c_int = 4;
 const SA_RESTART: c_int = 0x1000_0000;
@@ -76,15 +79,15 @@ fn handle(signal: c_int, handler: usize, flags: c_int) {
     unsafe { sigaction(signal, &new, ptr::null_mut()) };
 }
 
-/// One bit per signal, so that a second one doesn't hide the first.
-static CAUGHT: AtomicU32 = AtomicU32::new(0);
+/// One bit per signal, so that a second one doesn't hide the first. Those a terminal sent, which
+/// reach the command by themselves once it runs, are kept apart.
+static SENT: AtomicU32 = AtomicU32::new(0);
+static TYPED: AtomicU32 = AtomicU32::new(0);
 
 extern "C" fn catch(signal: c_int, info: *const SigInfo, _: *const c_void) {
     // SAFETY: the system hands a valid siginfo to a handler set with SA_SIGINFO.
-    // What a terminal sends (code above 0) reaches the command too, so it isn't passed on.
-    if unsafe { (*info).code } <= 0 {
-        CAUGHT.fetch_or(1 << signal, SeqCst);
-    }
+    let is_sent = unsafe { (*info).code } <= 0;
+    (if is_sent { &SENT } else { &TYPED }).fetch_or(1 << signal, SeqCst);
 }
 
 /// From here on signals sent to this program are collected for `caught`.
@@ -105,9 +108,33 @@ pub fn catch_signals() {
     }
 }
 
-pub fn caught() -> Vec<c_int> {
-    let bits = CAUGHT.swap(0, SeqCst);
-    (1..32).filter(|signal| bits & (1 << signal) != 0).collect()
+/// What was sent since the last call, and what was typed.
+pub fn caught() -> (Vec<c_int>, Vec<c_int>) {
+    let list = |bits: u32| (1..32).filter(|signal| bits & (1 << signal) != 0).collect();
+    (list(SENT.swap(0, SeqCst)), list(TYPED.swap(0, SeqCst)))
+}
+
+/// For the commands that only print: ends quietly when nobody reads on.
+pub fn end_with_reader() {
+    handle(SIGPIPE, 0, 0);
+}
+
+pub fn parent() -> c_int {
+    // SAFETY: can't fail.
+    unsafe { getppid() }
+}
+
+/// Whether the program that started this one is gone, and nobody reads what this one says.
+pub fn is_abandoned(first_parent: c_int) -> bool {
+    let mut stderr = PollFd {
+        fd: 2,
+        events: 0,
+        found: 0,
+    };
+    // SAFETY: one valid entry.
+    parent() != first_parent
+        && unsafe { poll(&mut stderr, 1, 0) } > 0
+        && stderr.found & POLLERR != 0
 }
 
 /// A caller may have this ignored, and then no result of a command could be read.
@@ -214,6 +241,20 @@ pub fn guard(
         }
     }
     handle(SIGUSR2, end_all as *const () as usize, 0);
+    // Whoever asks every program here to end means the command. It must get the time to do so.
+    let mut before = [(SIGHUP, 0), (SIGINT, 0), (SIGQUIT, 0), (SIGTERM, 0)];
+    for (signal, handler) in &mut before {
+        let mut old = SigAction {
+            handler: 0,
+            mask: [0; 16],
+            flags: 0,
+            restorer: 0,
+        };
+        // SAFETY: only reads the present handler into the struct.
+        unsafe { sigaction(*signal, ptr::null(), &mut old) };
+        *handler = old.handler;
+        handle(*signal, SIG_IGN, 0);
+    }
     // SAFETY: these only change this process, and may be called between fork and exec.
     unsafe {
         fcntl(fd, F_SETFD, 1);
@@ -222,14 +263,21 @@ pub fn guard(
         command.pre_exec(move || {
             setpgid(0, group);
             prctl(PR_SET_PDEATHSIG, SIGKILL as c_ulong);
+            for (signal, handler) in before {
+                handle(signal, handler, 0);
+            }
             Ok(())
         });
-        if getppid() != turn as c_int {
-            return Err(io::Error::other("its `turn` is gone"));
-        }
+    }
+    if parent() != turn as c_int {
+        return Err(io::Error::other("its `turn` is gone"));
     }
     let child = command.spawn()?;
     COMMAND.store(child.id() as i32, SeqCst);
+    // It may have gone before there was anything to end.
+    if parent() != turn as c_int {
+        end_all(0);
+    }
     Ok(child)
 }
 
@@ -253,7 +301,7 @@ pub fn wait(child: &Child) -> ExitStatus {
 /// Ends what the command left running. The guard does this itself: `turn` may be killed together
 /// with the command, and then nobody else would. Without a group of its own it only knows what the
 /// command left to it as a parent.
-pub fn end_leftovers(patience: Duration, own: Option<&str>) {
+pub fn end_leftovers(patience: Duration, own: Option<&str>) -> Vec<String> {
     let me = std::process::id().to_string();
     let left = || -> Vec<u32> {
         let all = match own {
@@ -266,22 +314,22 @@ pub fn end_leftovers(patience: Duration, own: Option<&str>) {
     };
     let start = Instant::now();
     let mut asked = Vec::new();
+    let mut names = Vec::new();
     loop {
         // Takes note of the end of those that are this program's children by now.
         // SAFETY: a null status is allowed.
         while unsafe { waitpid(-1, ptr::null_mut(), WNOHANG) } > 0 {}
         let left = left();
         if left.is_empty() || start.elapsed() > patience + Duration::from_secs(3) {
-            return;
+            return names;
         }
         let is_late = start.elapsed() > patience;
-        if is_late {
-            end_all(0);
-        }
         for pid in left {
             if is_late {
                 send(pid, SIGKILL);
             } else if !asked.contains(&pid) {
+                let name = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+                names.push(name.trim().to_owned());
                 send(pid, SIGTERM);
                 asked.push(pid);
             }
@@ -308,13 +356,24 @@ fn own_group() -> Option<String> {
     Some(mine.trim().strip_prefix("0::")?.to_owned())
 }
 
+/// Where this user's systemd listens. Cron jobs and some logins don't have the variable.
+pub fn runtime_folder() -> PathBuf {
+    // SAFETY: can't fail.
+    let usual = || format!("/run/user/{}", unsafe { getuid() }).into();
+    env::var_os("XDG_RUNTIME_DIR")
+        .filter(|own| !own.is_empty())
+        .map_or_else(usual, PathBuf::from)
+}
+
 /// The group a command will get, and the program in front of it that makes it. One that names its
 /// memory leaves the agents' groups: what they use must not end it. The others stay beside their
 /// agent, under the limit all agents share. None where systemd isn't there, as in a container.
 pub fn new_group(id: &str, memory: Option<u64>) -> Option<(String, Vec<OsString>)> {
-    env::var_os("XDG_RUNTIME_DIR")?;
     // SAFETY: can't fail.
     let user = unsafe { getuid() };
+    fs::exists(runtime_folder().join("systemd"))
+        .ok()
+        .filter(|is_there| *is_there)?;
     let manager = format!("/user.slice/user-{user}.slice/user@{user}.service");
     let unit = format!("turn-{id}.scope");
     let beside = own_group()

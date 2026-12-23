@@ -538,7 +538,7 @@ install_builds() {
 answers || restore "the server did not answer on port $port."
 
 # The server puts `turn` there when it starts. This is for the owner's own terminals.
-if [[ -x "$home/runtime/turn/bin/turn" ]]; then
+if [[ -x "$home/runtime/turn/bin/turn" && (! -e "$HOME/.local/bin/turn" || -L "$HOME/.local/bin/turn") ]]; then
   mkdir -p "$HOME/.local/bin"
   ln -sfn "$home/runtime/turn/bin/turn" "$HOME/.local/bin/turn"
 fi

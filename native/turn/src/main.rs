@@ -48,7 +48,8 @@ KIND is any word: the project's script picks it. Best put `turn` into the projec
 Waiting counts towards a time limit: run a long one in the background with the longest limit you
 have, and don't start it a second time. A waiting command that is cut off keeps its place for ten
 minutes for the same command from the same folder.
-When a command ends, everything it started ends too. One that does nothing for a minute lends its
+When a command ends, everything it started ends too. One that is asked to end with SIGTERM gets
+0.2 s for it. One that does nothing for a minute lends its
 place to others until it goes on. `systemd-run` inside a command escapes its memory limit.";
 
 /// For the person or agent who waits. Nobody may be reading any more, which must not end the command.
@@ -88,6 +89,7 @@ fn main() {
         };
         exit(run(words[0], memory, &args[at + 1..]));
     }
+    os::end_with_reader();
     let line = Line::open().unwrap_or_else(|error| fail(&format!("can't open the line: {error}")));
     let result = match words[..] {
         ["list"] => line.print(),
@@ -118,31 +120,30 @@ fn is_kind(word: &str) -> bool {
 }
 
 fn run(kind: &str, memory: Option<u64>, command: &[OsString]) -> i32 {
-    let run = || -> io::Result<i32> {
+    let join = || -> io::Result<(Line, Ticket)> {
         let line = Line::open()?;
-        let is_inside = env::var(HELD).is_ok_and(|id| line.is_live(&id));
-        if is_inside && memory.is_none() {
+        let inside = env::var(HELD).ok().and_then(|id| line.live(id));
+        if inside.is_some() && memory.is_none() {
             // It has the place and the group of the command around it.
-            run_directly(command);
+            let error = Command::new(&command[0]).args(&command[1..]).exec();
+            exit(cannot_start(command, &error));
         }
         let is_off = line.is_off() || env::var_os("TURN_OFF").is_some_and(|value| value == "1");
         // A person at a terminal doesn't wait. What they start counts for the others.
         let is_person =
             env::var_os("T3CODE_THREAD_ID").is_none() && io::IsTerminal::is_terminal(&io::stderr());
-        let ticket = line.join(kind, memory, command, is_inside, is_off || is_person)?;
-        wait_and_run(&line, ticket, command)
+        let ticket = line.join(kind, memory, command, inside, is_off || is_person)?;
+        Ok((line, ticket))
     };
-    run().unwrap_or_else(|error| {
-        say(&format!(
-            "running straight away, because the line can't be used here: {error}"
-        ));
-        run_directly(command)
-    })
-}
-
-fn run_directly(command: &[OsString]) -> ! {
-    let error = Command::new(&command[0]).args(&command[1..]).exec();
-    exit(cannot_start(command, &error));
+    match join() {
+        Ok((line, ticket)) => wait_and_run(&line, ticket, command),
+        Err(error) => {
+            say(&format!(
+                "not waiting for a turn, because the line can't be used here: {error}"
+            ));
+            run_in_place(None, Ticket::alone(kind, memory, command), command)
+        }
+    }
 }
 
 fn cannot_start(command: &[OsString], error: &io::Error) -> i32 {
@@ -154,36 +155,51 @@ fn cannot_start(command: &[OsString], error: &io::Error) -> i32 {
     }
 }
 
-fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> io::Result<i32> {
-    let mut told: Option<(Instant, Reason)> = None;
+fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
+    let parent = os::parent();
+    let mut told: Option<(Instant, Option<Reason>)> = None;
     loop {
-        match line.try_start(&mut ticket)? {
-            Answer::Start => return run_in_place(line, ticket, command),
-            Answer::Stopped => {
+        let why = match line.try_start(&mut ticket) {
+            Ok(Answer::Start) => return run_in_place(Some(line), ticket, command),
+            Ok(Answer::Stopped) => {
                 say("taken out of the line by `turn stop`; the command did not run.");
                 line.finish(ticket, 143, "removed", &Used::default());
-                return Ok(143);
+                return 143;
             }
-            Answer::Wait(why) => match &told {
-                None => {
-                    say(&format!(
-                        "waiting for its turn: {why}. It starts by itself, so leave it running and \
-                         don't start it again. Waiting counts towards a time limit."
-                    ));
-                    told = Some((Instant::now(), why));
-                }
-                // The numbers in a reason change all the time.
-                Some((at, old))
-                    if std::mem::discriminant(old) != std::mem::discriminant(&why)
-                        || at.elapsed() > REMIND =>
-                {
-                    say(&format!("still waiting: {why}."));
-                    told = Some((Instant::now(), why));
-                }
-                _ => {}
-            },
+            Ok(Answer::Wait(why)) => Some(why),
+            // Everyone who waits would start at once otherwise.
+            Err(error) => {
+                say_once(&format!(
+                    "still waiting, but the line can't be read: {error}"
+                ));
+                None
+            }
+        };
+        let reason = why.as_ref().map_or(String::new(), |why| format!(": {why}"));
+        match &told {
+            None => {
+                say(&format!(
+                    "waiting for its turn{reason}. It starts by itself, so leave it running and \
+                     don't start it again. Waiting counts towards a time limit."
+                ));
+                told = Some((Instant::now(), why));
+            }
+            // The numbers in a reason change all the time.
+            Some((at, old))
+                if old.as_ref().map(std::mem::discriminant)
+                    != why.as_ref().map(std::mem::discriminant)
+                    || at.elapsed() > REMIND =>
+            {
+                say(&format!("still waiting{reason}."));
+                told = Some((Instant::now(), why));
+            }
+            _ => {}
         }
         thread::sleep(POLL);
+        // Whoever wanted the result was killed. The place is kept, should they ask again.
+        if os::is_abandoned(parent) {
+            return 143;
+        }
     }
 }
 
@@ -241,33 +257,44 @@ fn guard(args: &[OsString]) -> i32 {
         processor: totals.map(|(_, processor, _)| processor),
         out_of_memory: totals.is_some_and(|(.., kills)| kills > 0),
     });
-    os::end_leftovers(LEFTOVERS, own);
+    let ended = os::end_leftovers(LEFTOVERS, own);
+    if !ended.is_empty() {
+        say(&format!(
+            "ended what this command left running, as it does with everything it started: {}",
+            ended.join(", ")
+        ));
+    }
     code
 }
 
-fn run_in_place(line: &Line, mut ticket: Ticket, command: &[OsString]) -> io::Result<i32> {
+/// `line` is None for a command that couldn't stand in line. It keeps its memory limit.
+fn run_in_place(line: Option<&Line>, mut ticket: Ticket, command: &[OsString]) -> i32 {
     os::catch_signals();
     let (group, front) = os::new_group(&ticket.entry.id, ticket.entry.asks).unzip();
-    // Known before it exists: should this program be killed now, the next one still finds it.
-    line.set_group(&mut ticket, group.clone())?;
     let mut watch = Watch {
         line,
         ticket: &mut ticket,
         how: None,
         end_at: None,
+        pending: Vec::new(),
         work: 0,
         quiet_since: line::now(),
         looked: Instant::now(),
         used: Used::default(),
     };
-    let mut outcome = watch.run(front.unwrap_or_default(), command)?;
+    // Known before it exists: should this program be killed now, the next one still finds it.
+    watch.set_group(group.clone());
+    let mut outcome = match front {
+        Some(front) => watch.run(front, command),
+        None => Outcome::Refused,
+    };
     // Only when systemd itself said no. A command that was killed while starting must not run.
     if matches!(outcome, Outcome::Refused) {
-        say(
-            "running without a group of its own, so without a memory limit: systemd can't make one.",
-        );
-        watch.line.set_group(watch.ticket, None)?;
-        outcome = watch.run(Vec::new(), command)?;
+        if watch.ticket.entry.asks.is_some() {
+            say("running without its memory limit: systemd can't make a group for it here.");
+        }
+        watch.set_group(None);
+        outcome = watch.run(Vec::new(), command);
     }
     let (how, seen) = (watch.how, watch.used);
     if let Some(group) = &group {
@@ -283,25 +310,28 @@ fn run_in_place(line: &Line, mut ticket: Ticket, command: &[OsString]) -> io::Re
             processor,
             out_of_memory,
         }) => {
-            let ran_out = out_of_memory && code != 0;
-            if ran_out {
-                let asked = ticket
-                    .entry
-                    .asks
-                    .map(|bytes| format!(" It may use {}.", line::gigabytes(bytes)));
+            if out_of_memory {
+                let asks = ticket.entry.asks;
+                let asked = asks.map(|bytes| format!(" It may use {}.", line::gigabytes(bytes)));
                 say(&format!(
                     "a program in this command was ended because memory ran out.{}",
                     asked.unwrap_or_default()
                 ));
             }
-            let own = if ran_out {
-                "out-of-memory"
-            } else if code == 0 {
-                "ok"
-            } else {
-                "failed"
+            let own = match (code, out_of_memory) {
+                (0, _) => "ok",
+                (_, true) => "out-of-memory",
+                _ => "failed",
             };
-            (code, how.unwrap_or(own), Used { peak, processor })
+            (
+                code,
+                how.unwrap_or(own),
+                Used {
+                    out_of_memory,
+                    peak,
+                    processor,
+                },
+            )
         }
         Outcome::Reported(Report::Failed { code }) => (code, "not-started", Used::default()),
         _ => (
@@ -310,8 +340,10 @@ fn run_in_place(line: &Line, mut ticket: Ticket, command: &[OsString]) -> io::Re
             seen,
         ),
     };
-    line.finish(ticket, code, how, &used);
-    Ok(code)
+    if let Some(line) = line {
+        line.finish(ticket, code, how, &used);
+    }
+    code
 }
 
 enum Outcome {
@@ -324,11 +356,13 @@ enum Outcome {
 
 /// Stays with a command from its start to its end.
 struct Watch<'a> {
-    line: &'a Line,
+    line: Option<&'a Line>,
     ticket: &'a mut Ticket,
     /// Set when it was ended from outside.
     how: Option<&'static str>,
     end_at: Option<Instant>,
+    /// Signals for a command that doesn't run yet.
+    pending: Vec<i32>,
     work: u64,
     quiet_since: u64,
     looked: Instant,
@@ -337,11 +371,29 @@ struct Watch<'a> {
 }
 
 impl Watch<'_> {
-    fn run(&mut self, front: Vec<OsString>, command: &[OsString]) -> io::Result<Outcome> {
+    fn set_group(&mut self, group: Option<String>) {
+        self.ticket.entry.group = group;
+        self.write();
+    }
+
+    fn write(&self) {
+        // Others see an old state for a while then. The command goes on.
+        let _ = self.line.map(|line| line.write(&self.ticket.entry));
+    }
+
+    fn run(&mut self, front: Vec<OsString>, command: &[OsString]) -> Outcome {
+        self.start(front, command).unwrap_or_else(|error| {
+            say(&format!("can't start the command: {error}"));
+            Outcome::Reported(Report::Failed { code: 126 })
+        })
+    }
+
+    fn start(&mut self, front: Vec<OsString>, command: &[OsString]) -> io::Result<Outcome> {
         let (reader, writer) = io::pipe()?;
         let has_front = !front.is_empty();
         let mut words = front;
-        words.push(env::current_exe()?.into());
+        // Not its path: an update may have put another `turn` there while this one waited.
+        words.push(format!("/proc/{}/exe", std::process::id()).into());
         words.push(GUARD.into());
         for number in [
             writer.as_raw_fd(),
@@ -358,6 +410,9 @@ impl Watch<'_> {
             if env::var_os(name).is_none() {
                 process.env(name, value);
             }
+        }
+        if has_front {
+            process.env("XDG_RUNTIME_DIR", os::runtime_folder());
         }
         os::hand_over(&mut process, writer.as_raw_fd());
         let mut child = match process.spawn() {
@@ -413,16 +468,24 @@ impl Watch<'_> {
 
     fn look(&mut self, pid: Option<u32>) {
         let group = self.ticket.entry.group.clone();
-        for signal in os::caught() {
-            if let Some(pid) = pid {
+        let (sent, typed) = os::caught();
+        self.pending.extend(&sent);
+        // One typed before the command ran didn't reach it.
+        self.pending.extend(typed.iter().filter(|_| pid.is_none()));
+        if let Some(pid) = pid {
+            for signal in self.pending.drain(..) {
                 os::send(pid, signal);
             }
-            if matches!(signal, os::SIGTERM | os::SIGHUP) && self.how.is_none() {
-                self.how = Some("ended-from-outside");
-                self.end_at = Some(Instant::now() + ASKED_FROM_OUTSIDE);
-            }
         }
-        if self.how.is_none() && self.line.is_stopped(self.ticket) {
+        if sent
+            .iter()
+            .any(|signal| matches!(*signal, os::SIGTERM | os::SIGHUP))
+            && self.how.is_none()
+        {
+            self.how = Some("ended-from-outside");
+            self.end_at = Some(Instant::now() + ASKED_FROM_OUTSIDE);
+        }
+        if self.how.is_none() && self.line.is_some_and(|line| line.is_stopped(self.ticket)) {
             say("ended by `turn stop`.");
             self.how = Some("stopped");
             self.end_at = Some(Instant::now() + ASKED_BY_OWNER);
@@ -459,16 +522,14 @@ impl Watch<'_> {
         let is_idle = line::now().saturating_sub(self.quiet_since) >= lend_after.unwrap_or(60);
         if is_idle != self.ticket.entry.idle.is_some() {
             self.ticket.entry.idle = is_idle.then_some(self.quiet_since);
-            let _ = self.line.write(&self.ticket.entry);
+            self.write();
         }
     }
 
     fn measure(&mut self, group: &Option<String>) {
         if let Some((peak, processor, _)) = group.as_deref().and_then(os::group_totals) {
-            self.used = Used {
-                peak: Some(peak),
-                processor: Some(processor),
-            };
+            self.used.peak = Some(peak);
+            self.used.processor = Some(processor);
         }
     }
 }

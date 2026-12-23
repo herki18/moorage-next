@@ -45,8 +45,10 @@ pub struct Entry {
     /// The memory it asked for, in bytes.
     pub asks: Option<u64>,
     pub group: Option<String>,
-    /// Runs within another command, and shares its place.
-    is_inside: bool,
+    /// The command this one runs within, whose place it shares.
+    inside: Option<String>,
+    /// Tells the lock file from one in a copy of this folder.
+    lock: u64,
     /// When its caller was found gone while it waited.
     cut_off: Option<u64>,
     #[serde(skip)]
@@ -56,7 +58,7 @@ pub struct Entry {
 /// The place in line of this program, for as long as `lock` is held.
 pub struct Ticket {
     pub entry: Entry,
-    _lock: File,
+    _lock: Option<File>,
 }
 
 #[derive(Serialize, PartialEq, Clone, Debug)]
@@ -112,6 +114,7 @@ struct Project {
 
 #[derive(Default)]
 pub struct Used {
+    pub out_of_memory: bool,
     pub peak: Option<u64>,
     pub processor: Option<u64>,
 }
@@ -132,6 +135,7 @@ struct Ended<'a> {
     peak: Option<u64>,
     /// In milliseconds.
     processor: Option<u64>,
+    out_of_memory: bool,
     code: i32,
     how: &'a str,
 }
@@ -141,9 +145,45 @@ pub struct Line {
     config: PathBuf,
 }
 
+impl Ticket {
+    /// For a command that can't stand in line.
+    pub fn alone(kind: &str, asks: Option<u64>, command: &[OsString]) -> Self {
+        Self {
+            entry: Entry::new(kind, asks, command),
+            _lock: None,
+        }
+    }
+}
+
 impl Entry {
+    fn new(kind: &str, asks: Option<u64>, command: &[OsString]) -> Self {
+        let (folder, project) = project();
+        let thread = env::var("T3CODE_THREAD_ID")
+            .ok()
+            .filter(|id| !id.is_empty());
+        let mut hasher = DefaultHasher::new();
+        (kind, command, &folder, &thread, asks).hash(&mut hasher);
+        let words: Vec<_> = command.iter().map(|word| shown(word)).collect();
+        let id = format!("{:020}-{}", now_nanos(), std::process::id());
+        Self {
+            version: VERSION,
+            pid: std::process::id(),
+            kind: kind.to_owned(),
+            project,
+            folder,
+            thread,
+            command: words.join(" ").chars().take(300).collect(),
+            same: hasher.finish(),
+            place: id.clone(),
+            asked: now(),
+            asks,
+            id,
+            ..Self::default()
+        }
+    }
+
     fn holds_place(&self) -> bool {
-        self.started.is_some() && !self.is_inside && self.idle.is_none() && !self.is_paused
+        self.started.is_some() && self.inside.is_none() && self.idle.is_none() && !self.is_paused
     }
 
     fn waits(&self) -> bool {
@@ -223,8 +263,13 @@ impl Settings {
         let mut room = free_memory(all);
         // Free as well, but older ones wait for it.
         let mut kept = 0;
-        for next in all.iter().filter(|one| one.waits() && !one.is_paused) {
-            let mut wait = if next.is_inside {
+        // Those inside others first: the ones around them hold a place and memory until they are done.
+        let (inner, outer): (Vec<_>, Vec<_>) = all
+            .iter()
+            .filter(|one| one.waits() && !one.is_paused)
+            .partition(|one| one.inside.is_some());
+        for next in inner.into_iter().chain(outer) {
+            let mut wait = if next.inside.is_some() {
                 None
             } else {
                 self.full(&taken, next)
@@ -247,7 +292,7 @@ impl Settings {
                 room = room.saturating_sub(needs);
             }
             // An older one that can start goes first; one that can't doesn't hold up the rest.
-            if wait.is_none() && !next.is_inside {
+            if wait.is_none() && next.inside.is_none() {
                 taken.push(next);
             }
             plan.insert(next.id.clone(), wait);
@@ -262,7 +307,14 @@ fn free_memory(all: &[Entry]) -> u64 {
         return u64::MAX;
     };
     // One that does nothing may never go on, and then nobody would get its share.
-    let active = |one: &&Entry| one.started.is_some() && one.idle.is_none() && !one.is_paused;
+    // Nor does one that waits for another inside it.
+    let waits_inside = |one: &Entry| {
+        all.iter()
+            .any(|inner| inner.waits() && inner.inside.as_ref() == Some(&one.id))
+    };
+    let active = |one: &&Entry| {
+        one.started.is_some() && one.idle.is_none() && !one.is_paused && !waits_inside(one)
+    };
     let promised: u64 = all
         .iter()
         .filter(active)
@@ -312,29 +364,53 @@ impl Line {
     /// Alone with the files until the result is dropped.
     fn enter(&self) -> io::Result<File> {
         let path = self.state.join("gate");
+        let start = Instant::now();
         loop {
             let gate = private().write(true).create(true).open(&path)?;
-            let start = Instant::now();
-            while gate.try_lock().is_err() {
-                if start.elapsed() > STUCK {
-                    // A frozen program holds it. The files are each replaced as a whole, so the
-                    // worst it can do on waking is to start one command too many.
-                    if is_same_file(&gate, &path) {
-                        let _ = fs::remove_file(&path);
-                    }
-                    break;
+            if gate.try_lock().is_ok() {
+                if is_same_file(&gate, &path) {
+                    return Ok(gate);
                 }
-                thread::sleep(Duration::from_millis(5));
+                continue;
             }
-            if start.elapsed() <= STUCK && is_same_file(&gate, &path) {
-                return Ok(gate);
+            if start.elapsed() > STUCK * 2 {
+                return Err(io::Error::other(format!(
+                    "something holds {}",
+                    path.display()
+                )));
             }
+            if start.elapsed() > STUCK {
+                // A frozen program holds it. The files are each replaced as a whole, so the worst
+                // it can do on waking is to start one command too many. Only one may replace it, or
+                // the second would remove the first one's new gate.
+                let turnstile = private()
+                    .write(true)
+                    .create(true)
+                    .open(path.with_extension("new"))?;
+                if turnstile.try_lock().is_ok()
+                    && gate.try_lock().is_err()
+                    && is_same_file(&gate, &path)
+                {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+            thread::sleep(Duration::from_millis(5));
         }
     }
 
-    pub fn is_live(&self, id: &str) -> bool {
-        !id.contains('/')
-            && File::open(self.file(id, "lock")).is_ok_and(|lock| lock.try_lock().is_err())
+    /// Whether the `turn` of a command still lives. None if that can't be told, or the files are a
+    /// copy: then nothing of it is this folder's business.
+    fn lives(&self, id: &str, lock: Option<u64>) -> Option<bool> {
+        let file = File::open(self.file(id, "lock")).ok()?;
+        if lock.is_some_and(|own| file.metadata().is_ok_and(|now| now.ino() != own)) {
+            return None;
+        }
+        Some(file.try_lock().is_err())
+    }
+
+    /// The ID, when a command with it runs here.
+    pub fn live(&self, id: String) -> Option<String> {
+        (!id.contains('/') && self.lives(&id, None) == Some(true)).then_some(id)
     }
 
     pub fn notes(&self) -> String {
@@ -376,33 +452,11 @@ impl Line {
         kind: &str,
         asks: Option<u64>,
         command: &[OsString],
-        is_inside: bool,
+        inside: Option<String>,
         goes_now: bool,
     ) -> io::Result<Ticket> {
-        let (folder, project) = project();
-        let thread = env::var("T3CODE_THREAD_ID")
-            .ok()
-            .filter(|id| !id.is_empty());
-        let mut hasher = DefaultHasher::new();
-        (kind, command, &folder, &thread, asks).hash(&mut hasher);
-        let words: Vec<_> = command.iter().map(|word| shown(word)).collect();
-        let id = format!("{:020}-{}", now_nanos(), std::process::id());
-        let mut entry = Entry {
-            version: VERSION,
-            pid: std::process::id(),
-            kind: kind.to_owned(),
-            project,
-            folder,
-            thread,
-            command: words.join(" ").chars().take(300).collect(),
-            same: hasher.finish(),
-            place: id.clone(),
-            asked: now(),
-            asks,
-            is_inside,
-            id,
-            ..Entry::default()
-        };
+        let mut entry = Entry::new(kind, asks, command);
+        entry.inside = inside;
         let _gate = self.enter()?;
         let all = self.look()?;
         if let Some(old) = all
@@ -424,7 +478,11 @@ impl Line {
             .create_new(true)
             .open(self.file(&entry.id, "lock"))?;
         lock.try_lock()?;
-        let ticket = Ticket { entry, _lock: lock };
+        entry.lock = lock.metadata()?.ino();
+        let ticket = Ticket {
+            entry,
+            _lock: Some(lock),
+        };
         self.write(&ticket.entry)?;
         Ok(ticket)
     }
@@ -449,7 +507,11 @@ impl Line {
             else {
                 continue;
             };
-            if self.is_live(&entry.id) {
+            let Some(is_live) = self.lives(&entry.id, Some(entry.lock)) else {
+                self.forget(&entry.id);
+                continue;
+            };
+            if is_live {
                 entry.is_paused = os::is_paused(entry.pid);
                 all.push(entry);
             } else if entry.started.is_some() {
@@ -465,7 +527,7 @@ impl Line {
                 }
             } else {
                 let since = *entry.cut_off.get_or_insert_with(now);
-                if now().saturating_sub(since) > KEEP_PLACE || entry.is_inside {
+                if now().saturating_sub(since) > KEEP_PLACE || entry.inside.is_some() {
                     self.forget(&entry.id);
                     continue;
                 }
@@ -506,11 +568,6 @@ impl Line {
         }
     }
 
-    pub fn set_group(&self, ticket: &mut Ticket, group: Option<String>) -> io::Result<()> {
-        ticket.entry.group = group;
-        self.write(&ticket.entry)
-    }
-
     pub fn finish(&self, ticket: Ticket, code: i32, how: &str, used: &Used) {
         let Entry {
             id,
@@ -538,6 +595,7 @@ impl Line {
             asks: *asks,
             peak: used.peak,
             processor: used.processor,
+            out_of_memory: used.out_of_memory,
             code,
             how,
         };
@@ -575,7 +633,7 @@ impl Line {
             .truncate(false)
             .open(self.file(&one.id, "stop"))?;
         for _ in 0..100 {
-            if !self.is_live(&one.id) {
+            if self.lives(&one.id, None) != Some(true) {
                 println!("Stopped {}: {}", one.name(), one.command);
                 return Ok(());
             }
