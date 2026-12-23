@@ -68,6 +68,12 @@ Each agent, together with everything it starts, has a memory limit, and so do al
 
 At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, and the agent is told too. Terminals you open and the OpenCode service count towards the limit for all agents, and terminals have no limit of their own. Builds in the [build queue](./builds.md) have their own limit instead.
 
+## Keep tests from using the whole processor
+
+Test and build programs usually start one worker for every processor thread, so a few agents testing at once can overload the computer. Moorage Next has agents start fewer: a quarter of the threads for Vitest, .NET and Rust. Change the number for a computer, or switch the limit off, under **Settings > Maintenance > Workers for agents' tests and builds**. It applies to agents started after the change. Terminals you open are not limited.
+
+A command can still ask for its own number, except with Vitest, where `--maxWorkers` is ignored: put `VITEST_MAX_WORKERS=2` in front of the command instead.
+
 These limits need systemd user sessions.
 
 When the host is in trouble, the sidebar (or a pill at the bottom of the thread
