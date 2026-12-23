@@ -167,6 +167,10 @@ fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
                 return 143;
             }
             Ok(Answer::Wait(why)) => Some(why),
+            Ok(Answer::Again) => {
+                thread::sleep(POLL);
+                continue;
+            }
             // Everyone who waits would start at once otherwise.
             Err(error) => {
                 say_once(&format!(
@@ -508,6 +512,8 @@ impl Watch<'_> {
         }
         self.looked = Instant::now();
         self.measure(&group);
+        // Should that fail, others don't see this command for a while. It goes on.
+        let _ = self.line.map(|line| line.keep(self.ticket));
         let Some((work, waits)) = group.as_deref().and_then(os::group_work) else {
             return;
         };

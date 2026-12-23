@@ -23,6 +23,7 @@ const F_SETFD: c_int = 2;
 const WNOHANG: c_int = 1;
 const POLLIN: i16 = 1;
 const POLLERR: i16 = 8;
+const POLLHUP: i16 = 16;
 const SIG_IGN: usize = 1;
 const SA_SIGINFO: c_int = 4;
 const SA_RESTART: c_int = 0x1000_0000;
@@ -134,7 +135,7 @@ pub fn is_abandoned(first_parent: c_int) -> bool {
     // SAFETY: one valid entry.
     parent() != first_parent
         && unsafe { poll(&mut stderr, 1, 0) } > 0
-        && stderr.found & POLLERR != 0
+        && stderr.found & (POLLERR | POLLHUP) != 0
 }
 
 /// A caller may have this ignored, and then no result of a command could be read.
@@ -323,6 +324,11 @@ pub fn end_leftovers(patience: Duration, own: Option<&str>) -> Vec<String> {
         if left.is_empty() || start.elapsed() > patience + Duration::from_secs(3) {
             return names;
         }
+        // Most are just about to end by themselves.
+        if start.elapsed() < Duration::from_millis(200) {
+            thread::sleep(Duration::from_millis(5));
+            continue;
+        }
         let is_late = start.elapsed() > patience;
         for pid in left {
             if is_late {
@@ -491,6 +497,11 @@ fn state(pid: &str) -> Option<char> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // The name in brackets may hold anything, also spaces and brackets.
     stat.rsplit_once(") ")?.1.chars().next()
+}
+
+/// Whether a process with this number is a `turn`.
+pub fn is_turn(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|name| name.trim() == "turn")
 }
 
 /// Stopped, as Ctrl-Z does.

@@ -58,7 +58,9 @@ pub struct Entry {
 /// The place in line of this program, for as long as `lock` is held.
 pub struct Ticket {
     pub entry: Entry,
-    _lock: Option<File>,
+    lock_file: Option<File>,
+    /// When its files had to be put back.
+    put_back: Option<Instant>,
 }
 
 #[derive(Serialize, PartialEq, Clone, Debug)]
@@ -89,6 +91,8 @@ pub enum Reason {
 }
 
 pub enum Answer {
+    /// Nothing can be said yet.
+    Again,
     Start,
     Wait(Reason),
     Stopped,
@@ -150,7 +154,8 @@ impl Ticket {
     pub fn alone(kind: &str, asks: Option<u64>, command: &[OsString]) -> Self {
         Self {
             entry: Entry::new(kind, asks, command),
-            _lock: None,
+            lock_file: None,
+            put_back: None,
         }
     }
 }
@@ -307,13 +312,19 @@ fn free_memory(all: &[Entry]) -> u64 {
         return u64::MAX;
     };
     // One that does nothing may never go on, and then nobody would get its share.
-    // Nor does one that waits for another inside it.
-    let waits_inside = |one: &Entry| {
-        all.iter()
-            .any(|inner| inner.waits() && inner.inside.as_ref() == Some(&one.id))
-    };
+    // Nor do those around one that waits.
+    let mut around = BTreeSet::new();
+    for one in all.iter().filter(|one| one.waits()) {
+        let mut outer = one.inside.as_ref();
+        while let Some(id) = outer.filter(|id| around.insert(*id)) {
+            outer = all
+                .iter()
+                .find(|one| one.id == *id)
+                .and_then(|one| one.inside.as_ref());
+        }
+    }
     let active = |one: &&Entry| {
-        one.started.is_some() && one.idle.is_none() && !one.is_paused && !waits_inside(one)
+        one.started.is_some() && one.idle.is_none() && !one.is_paused && !around.contains(&one.id)
     };
     let promised: u64 = all
         .iter()
@@ -344,11 +355,7 @@ impl Line {
                 }
             }
         };
-        // Commands may name secrets.
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(line.state.join("commands"))?;
+        line.make_folder()?;
         // A folder this program may not write to is found out here.
         private()
             .write(true)
@@ -365,13 +372,26 @@ impl Line {
     fn enter(&self) -> io::Result<File> {
         let path = self.state.join("gate");
         let start = Instant::now();
+        let mut since = (0, start);
         loop {
-            let gate = private().write(true).create(true).open(&path)?;
+            let gate = private()
+                .write(true)
+                .create(true)
+                .open(&path)
+                .or_else(|_| {
+                    // Somebody may have cleared the folder away.
+                    self.make_folder()?;
+                    private().write(true).create(true).open(&path)
+                })?;
             if gate.try_lock().is_ok() {
                 if is_same_file(&gate, &path) {
                     return Ok(gate);
                 }
                 continue;
+            }
+            let own = gate.metadata()?.ino();
+            if since.0 != own {
+                since = (own, Instant::now());
             }
             if start.elapsed() > STUCK * 2 {
                 return Err(io::Error::other(format!(
@@ -379,7 +399,7 @@ impl Line {
                     path.display()
                 )));
             }
-            if start.elapsed() > STUCK {
+            if since.1.elapsed() > STUCK {
                 // A frozen program holds it. The files are each replaced as a whole, so the worst
                 // it can do on waking is to start one command too many. Only one may replace it, or
                 // the second would remove the first one's new gate.
@@ -398,19 +418,33 @@ impl Line {
         }
     }
 
-    /// Whether the `turn` of a command still lives. None if that can't be told, or the files are a
-    /// copy: then nothing of it is this folder's business.
-    fn lives(&self, id: &str, lock: Option<u64>) -> Option<bool> {
-        let file = File::open(self.file(id, "lock")).ok()?;
-        if lock.is_some_and(|own| file.metadata().is_ok_and(|now| now.ino() != own)) {
-            return None;
+    fn make_folder(&self) -> io::Result<()> {
+        // Commands may name secrets.
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(self.state.join("commands"))
+    }
+
+    /// Whether the `turn` of a command still lives. None for a copy of its files, whose command is
+    /// none of this folder's business.
+    fn lives(&self, entry: &Entry) -> Option<bool> {
+        match File::open(self.file(&entry.id, "lock")) {
+            Ok(file) if file.metadata().is_ok_and(|now| now.ino() != entry.lock) => None,
+            Ok(file) => Some(file.try_lock().is_err()),
+            // Its files may just be cleared away; it will put them back.
+            Err(_) => os::is_turn(entry.pid).then_some(true),
         }
-        Some(file.try_lock().is_err())
+    }
+
+    fn read(&self, id: &str) -> Option<Entry> {
+        serde_json::from_slice(&fs::read(self.file(id, "json")).ok()?).ok()
     }
 
     /// The ID, when a command with it runs here.
     pub fn live(&self, id: String) -> Option<String> {
-        (!id.contains('/') && self.lives(&id, None) == Some(true)).then_some(id)
+        let entry = (!id.contains('/')).then(|| self.read(&id))??;
+        (self.lives(&entry) == Some(true)).then_some(id)
     }
 
     pub fn notes(&self) -> String {
@@ -473,18 +507,35 @@ impl Line {
                 .project(&entry.project)
                 .is_some_and(|own| own.off);
         entry.started = is_off.then(now);
-        let lock = private()
-            .write(true)
-            .create_new(true)
-            .open(self.file(&entry.id, "lock"))?;
-        lock.try_lock()?;
-        entry.lock = lock.metadata()?.ino();
-        let ticket = Ticket {
+        let mut ticket = Ticket {
             entry,
-            _lock: Some(lock),
+            lock_file: None,
+            put_back: None,
         };
-        self.write(&ticket.entry)?;
+        self.put(&mut ticket)?;
         Ok(ticket)
+    }
+
+    fn put(&self, ticket: &mut Ticket) -> io::Result<()> {
+        self.make_folder()?;
+        let path = self.file(&ticket.entry.id, "lock");
+        let _ = fs::remove_file(&path);
+        let lock = private().write(true).create_new(true).open(path)?;
+        lock.try_lock()?;
+        ticket.entry.lock = lock.metadata()?.ino();
+        ticket.lock_file = Some(lock);
+        self.write(&ticket.entry)
+    }
+
+    /// Puts the files of a command back if somebody cleared them away.
+    pub fn keep(&self, ticket: &mut Ticket) -> io::Result<()> {
+        let id = &ticket.entry.id;
+        if self.file(id, "json").exists() && self.file(id, "lock").exists() {
+            return Ok(());
+        }
+        let _gate = self.enter()?;
+        ticket.put_back = Some(Instant::now());
+        self.put(ticket)
     }
 
     pub fn write(&self, entry: &Entry) -> io::Result<()> {
@@ -501,13 +552,11 @@ impl Line {
             if path.extension() != Some(OsStr::new("json")) {
                 continue;
             }
-            let Some(mut entry) = fs::read(&path)
-                .ok()
-                .and_then(|text| serde_json::from_slice::<Entry>(&text).ok())
-            else {
+            let id = path.file_stem().and_then(OsStr::to_str).unwrap_or("");
+            let Some(mut entry) = self.read(id) else {
                 continue;
             };
-            let Some(is_live) = self.lives(&entry.id, Some(entry.lock)) else {
+            let Some(is_live) = self.lives(&entry) else {
                 self.forget(&entry.id);
                 continue;
             };
@@ -552,6 +601,14 @@ impl Line {
     pub fn try_start(&self, ticket: &mut Ticket) -> io::Result<Answer> {
         if ticket.entry.started.is_some() {
             return Ok(Answer::Start);
+        }
+        self.keep(ticket)?;
+        // Running commands put their files back within a second, and only then are seen again.
+        if ticket
+            .put_back
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+        {
+            return Ok(Answer::Again);
         }
         let _gate = self.enter()?;
         if self.is_stopped(ticket) {
@@ -633,7 +690,7 @@ impl Line {
             .truncate(false)
             .open(self.file(&one.id, "stop"))?;
         for _ in 0..100 {
-            if self.lives(&one.id, None) != Some(true) {
+            if self.read(&one.id).is_none() {
                 println!("Stopped {}: {}", one.name(), one.command);
                 return Ok(());
             }
