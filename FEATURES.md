@@ -169,6 +169,11 @@ and desktop app.
   next one gets. The phone app reads skills, turns them on and off, restores versions and decides on
   suggestions; adding and editing stay on the web. The Nitro phone app only picks them in a message.
   (Story 10245, [#100](https://github.com/herki18/moorage-next/pull/100))
+- "Skills you already have" lists the skills on the server, in your own folders and in each project's
+  repository, one row for each however many agents have a copy. Tick the ones to add. A folder or zip
+  with several skills can be imported at once. Where agents get a skill from here, the old copy can be
+  hidden from Claude, Codex and OpenCode; its files stay.
+  (Story 10642)
 - Skills can be added from a link to a public GitHub repository. A newer version there arrives as a
   suggestion.
   (Story 10598, [#100](https://github.com/herki18/moorage-next/pull/100))

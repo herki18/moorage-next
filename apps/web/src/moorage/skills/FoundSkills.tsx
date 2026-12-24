@@ -181,7 +181,7 @@ export function ReplaceOwnField({
 
 export const ReplaceOwnHint = () => (
   <T>
-    Where Claude, Codex and OpenCode get this skill from Moorage, they no longer see their own one
+    Where Claude, Codex and OpenCode get the skill from Moorage, they no longer see their own one
     with the same name. Everywhere else they keep it. No file is deleted or changed.
   </T>
 );
