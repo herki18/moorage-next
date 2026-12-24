@@ -313,6 +313,55 @@ fork's file.
   the phone connected to it and a Windows desktop app that also connects to it show the same list.
   While the home is away, the last list read stays on screen and changes are refused; an app never
   takes another server's list instead. Settings > Products names the home.
+- Instructions of a Product and a Project. People write them, every version stays
+  (`apps/server/src/moorage/products/InstructionStore.ts`, in the Products database), and every
+  provider's threads get them. They have nothing to do with `AGENTS.md` or `CLAUDE.md`, which each
+  agent reads by itself. `RuntimePolicy.ts` asks `moorage/instructions/ThreadInstructions.ts` once a
+  turn, by the repository of the thread's folders, and puts them on the policy as
+  `productInstructions`; `provider-core`'s `moorageInstructions.ts` turns them into text.
+  - The server remembers what each thread got (`thread_instructions` in `moorage.sqlite`). When a text
+    ends, the conversation still holds it, so the thread is told that it ended, and stays told.
+  - A removed Project's instructions stay for its repository. Its slug is what they hang on, so no
+    other Project gets that slug (`removed_slugs`), and adding the repository again gives it back. A
+    Product has nothing but its name to know it by, so its own go with it.
+  - Settings > Products edits them (`InstructionsSection.tsx`), and a thread's details show what it was
+    told (`ThreadInstructionsBlock.tsx`), both in `apps/web/src/moorage/products`. The Products list
+    leaves them out and no app keeps them on its device, since people may write there what should not
+    lie on every phone. T3 Code's files hold a line or two each: `threadDetailsItems.ts` and
+    `ThreadDetailsPanel.tsx` (the row), `settingsSearch.ts`, and the same wiring files as Products.
+  - Agents read and suggest them with `instructions_read` and `instructions_suggest`
+    (`moorage/instructions/agent/`), offered with the Work tools and named in their rules text. A
+    suggestion waits in the store; `moorage.instructions.decide` is the only way to approve one, and
+    agents have no tool for it. An approved text becomes a version in the agent's name. An agent with a
+    terminal, or with the preview browser while a person is signed in there, can still act as that
+    person; the rule keeps out what an agent was talked into, not an agent that has the person's keys.
+  - `buildRuntimeInstructions` carries the text to ACP, Cursor, OpenCode and Muse Code, which need no
+    lines of their own as long as they hand it their whole `runtimePolicy`. Codex gets entries of
+    their own, each under its 4,000 bytes, which is where the limit people see comes from. Pi gets a
+    command before a turn. Other providers' own subagents than Claude's get none.
+  - Claude Code records the system prompt with a conversation's first request and sends that record
+    until it compacts, so a new process with another prompt changes nothing. Claude therefore gets
+    the first text in its system prompt and each later one beside a message, tracked with the app
+    notes' digests. A `SessionStart` hook for `compact` hands over the newest text, as a compaction
+    builds the prompt from what the process started with. `SubagentStart` does it for its subagents.
+  - A turn that is only a slash command goes without a text that changed since the last message, on
+    Claude and the ACP agents alike; the next message brings it.
+  - A server that keeps no Products answers from a copy (below); `instructions/instructionCopy.ts` is
+    both ends of it.
+  - `isT3RuntimeBlock` in `orchestrationInstructions.ts` must know every section that
+    `buildRuntimeInstructions` writes, or a replayed prompt shows it as the person's words.
+  - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without
+    that line; each edit then costs Codex a needless `thread/resume`.
+- Copies on linked computers (`apps/server/src/moorage/copies/`). The server that keeps Products works
+  out what a thread in each repository gets and posts that finished table over its links
+  (`CopySender.ts`); the other server only looks a repository up (`ReceivedCopies.ts`) and never
+  learns Products, so two versions can't resolve them differently. It pushes because only the linking
+  side holds an address and a token. A kind of copy is a `CopySource` listed in `copies/layer.ts` and
+  a reader in `copies/kinds.ts`, whose names the capability `moorageCopies` lists: a server that does
+  not name a kind is never asked, and one whose reader fails on a text refuses it, so a changed format
+  shows as "needs a newer version" instead of failing in its threads. A receiver takes copies from one home at a time and holds them only
+  while that link is live. Digests decide what is sent, never version numbers, so a home restored
+  from a backup is still right. No tool of an agent reaches any of it.
 - Work Items, Milestones and Goals, a part of their own, kept on the server that keeps Products
   (the same rule, `products/home.ts`) and apart from it: a Work failure leaves Products and
   Artifacts on. Ours alone: `apps/server/src/moorage/work/`, `packages/contracts/src/moorageWork.ts`,
@@ -409,7 +458,7 @@ service runs `t3 serve`), `T3CODE_*` environment variables and ids.
 
 Moorage Next keeps its own data beside T3 Code's, in the same state folder (`userdata`):
 
-- `moorage-products.sqlite`, the Products and Projects, with numbered steps of its own in
+- `moorage-products.sqlite`, the Products and Projects and their instructions, with numbered steps of its own in
   `apps/server/src/moorage/products/migrations`. Only a server that keeps Products has it.
 - `moorage-work.sqlite`, the Work Items, Milestones and Goals, with numbered steps of its own in
   `apps/server/src/moorage/work/migrations`. Only a server that keeps Products has it.
@@ -431,7 +480,9 @@ Products and Projects have to be added again; nothing else is lost with them. If
 An older release that finds steps it does not know leaves the storage alone: the server runs, the
 artifact calls answer that the storage did not open, and the log says why. The next release that knows
 the steps reads the events it missed and keeps what T3 Code still holds. A file T3 Code deleted in
-between is gone.
+between is gone. Going back by hand to a release from before the copies on linked computers (step 8)
+does this on every server, linked or not: artifacts, their comments, snaps and what threads were told
+are off until the server is updated again. An update that is undone by itself puts the old file back.
 
 ## GitHub Actions
 

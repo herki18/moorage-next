@@ -15,6 +15,7 @@ import ProjectScriptsControl, { type ProjectScriptActionResult } from "../Projec
 import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadArtifactsBlock } from "../../moorage/artifacts/thread/ThreadArtifactsBlock";
+import { ThreadInstructionsBlock } from "../../moorage/products/ThreadInstructionsBlock";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
@@ -323,6 +324,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           artifacts:
             density !== "essential" && !props.draftId && visible.artifacts ? (
               <ThreadArtifactsBlock threadRef={activeThreadRef} />
+            ) : null,
+          instructions:
+            density !== "essential" && !props.draftId && visible.instructions ? (
+              <ThreadInstructionsBlock threadRef={activeThreadRef} />
             ) : null,
           servers:
             density === "full" && !props.draftId && visible.servers ? (
