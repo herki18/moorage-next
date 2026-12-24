@@ -1,13 +1,11 @@
-import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import type {
-  ProviderInstanceId,
-  ServerProvider,
-  UsageLimitSourceSnapshots,
-} from "@t3tools/contracts";
+import {
+  normalizeProviderAccentColor,
+  resolveProviderInstanceDisplayName,
+} from "@t3tools/client-runtime/state/provider-instance-display";
+import type { ServerConfig } from "@t3tools/contracts";
 import {
   type AccountUsage,
   type AccountUsageLevel,
-  accountUsageForInstance,
   accountUsageForModel,
 } from "@t3tools/shared/moorageAccountUsage";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
@@ -15,53 +13,57 @@ import { msg } from "gt-i18n";
 import { View } from "nitro-ui-renderer";
 
 import type { MessageResolver } from "../i18n/messages.ts";
+import { buildSubagentProviderLookup } from "../features/thread/SubagentMeta.tsx";
 import { useProviderColors } from "../features/usage/usageColors.ts";
 import { usageProviderKind } from "../features/usage/usageProviders.ts";
 import { useTheme } from "../ui/theme.ts";
 
-type UsageConfig =
-  | {
-      readonly providers: ReadonlyArray<ServerProvider>;
-      readonly usageLimitSources?: UsageLimitSourceSnapshots | undefined;
-    }
-  | null
-  | undefined;
+/** The initials and color that tell an account from others of its provider. */
+export type AccountBadge = {
+  readonly displayName: string;
+  readonly accentColor: string | null;
+  readonly showBadge: boolean;
+};
 
-/** The account an instance spends, narrowed to one model, or to every model's limits with null. */
-export function accountUsageFromConfig(
-  config: UsageConfig,
-  instanceId: ProviderInstanceId,
-  model: string | null,
-  now: number,
-): AccountUsage | null {
-  if (!config) return null;
-  return accountUsageForInstance({
-    instanceId,
-    model,
-    providers: config.providers,
-    sources: config.usageLimitSources ?? [],
-    now,
-  });
+export function accountBadges(
+  config: ServerConfig | null | undefined,
+): ReadonlyMap<string, AccountBadge> {
+  const badges = new Map<string, AccountBadge>();
+  for (const [instanceId, entry] of buildSubagentProviderLookup(config).byInstanceId) {
+    badges.set(instanceId, {
+      displayName: resolveProviderInstanceDisplayName(entry.provider),
+      accentColor: entry.provider.accentColor ?? null,
+      showBadge: entry.showBadge,
+    });
+  }
+  return badges;
 }
 
 /** What a row needs to draw an account's bar, kept small so list rows compare cheaply. */
 export type UsageMark = {
-  readonly left: number;
+  /** How far the bar is filled; a used-up account's is full, in the danger color. */
+  readonly fill: number;
   readonly level: AccountUsageLevel;
   readonly color: string | null;
 };
 
-export function usageMark(usage: AccountUsage | null | undefined): UsageMark | null {
+export function usageMark(
+  usage: AccountUsage | null | undefined,
+  showUsed: boolean,
+): UsageMark | null {
   if (!usage?.tightest) return null;
   return {
-    left: remainingPercent(usage.tightest),
+    fill:
+      usage.level === "out"
+        ? 100
+        : usageLimitDisplayPercent(remainingPercent(usage.tightest), showUsed),
     level: usage.level,
     color: normalizeProviderAccentColor(usage.account.accentColor) ?? null,
   };
 }
 
 export const sameUsageMark = (left: UsageMark | null, right: UsageMark | null) =>
-  left?.left === right?.left && left?.level === right?.level && left?.color === right?.color;
+  left?.fill === right?.fill && left?.level === right?.level && left?.color === right?.color;
 
 // apps/mobile's fixed bg-red-500 / bg-amber-500, as the composer's usage card draws them.
 const LEVEL_COLOR = { low: "#fe9a00", out: "#fb2c36" } as const;
@@ -75,7 +77,7 @@ function useMarkColor(mark: UsageMark | null, driver: string | null): string {
   return mark.color ?? (kind ? colors[kind] : theme.foreground);
 }
 
-/** A thin bar of what's left, pinned to the bottom of its parent. */
+/** A thin bar of what's left or used, pinned to the bottom of its parent. */
 export function UsageBar(props: {
   readonly mark: UsageMark | null;
   readonly driver: string | null;
@@ -99,8 +101,8 @@ export function UsageBar(props: {
       }}
       style={{ background: theme.subtle, cornerRadius: 1.5 }}
     >
-      <View layout={{ flex: props.mark.left }} style={{ background: color, cornerRadius: 1.5 }} />
-      <View layout={{ flex: 100 - props.mark.left }} />
+      <View layout={{ flex: props.mark.fill }} style={{ background: color, cornerRadius: 1.5 }} />
+      <View layout={{ flex: 100 - props.mark.fill }} />
     </View>
   );
 }
@@ -129,7 +131,7 @@ export function modelUsageLabel(
   m: MessageResolver,
 ): { readonly text: string; readonly level: AccountUsageLevel } | null {
   if (!usage) return null;
-  const narrowed = accountUsageForModel(usage.account, model, now);
+  const narrowed = accountUsageForModel(usage, model, now);
   const window = narrowed.tightest;
   if (!window) return null;
   const remaining = remainingPercent(window);

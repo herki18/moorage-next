@@ -23249,11 +23249,7 @@
   "5eebcac320e789ac": [["limit"], " está agotado"],
   "ae505cd813d465cc": [["limit"], " se agota primero"],
   "be79c6408fa6b4d6": "Cambiar modelo o cuenta",
-  "5131461ed637c084": [["limit"], " ", ["used"], " % usado"],
-  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"],
-  "a517ec750158549e": [["limit"], ": queda un ", ["remaining"], "%"],
   "5d6f8e85df55a6a2": ["Agotado hasta ", ["time"]],
-  "c2cc5cb9e239fbd3": "En uso",
   "8775d105ff1a92f2": "Épicas",
   "f21f0d856c6d8ad3": "Funcionalidades",
   "d2fad6e405349acf": "Historias",
@@ -24335,5 +24331,13 @@
   "c92bbabf1eecd3d7": "Solicitudes de acceso a T3 Connect",
   "af82430ae1f4707a": "Recibe una notificación cuando una máquina solicite unirse. Si descartas la notificación o rechazas la solicitud, se silenciarán las notificaciones durante 24 horas.",
   "01a419e11bbdf6df": "Añadir máquina",
-  "db97f5806fa2df30": "Nombre declarado"
+  "db97f5806fa2df30": "Nombre declarado",
+  "b54bcbbf0d844aa5": [["hours"], " h"],
+  "b1e6e1fb011d9b3b": "Semana",
+  "9868730a630f223e": "Mes",
+  "46c21d27181d947b": "En uso",
+  "9c955d760886b121": [["limit"], ": queda poco"],
+  "db6b51bd1ba5bfe1": "Restablecido",
+  "42fd85dc7900bb64": "Uso no disponible",
+  "b71c747e18d911e7": "Uso"
 }

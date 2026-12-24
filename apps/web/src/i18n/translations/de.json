@@ -23324,11 +23324,7 @@
   "5eebcac320e789ac": [["limit"], " ist aufgebraucht"],
   "ae505cd813d465cc": [["limit"], " läuft zuerst aus"],
   "be79c6408fa6b4d6": "Modell oder Konto wechseln",
-  "5131461ed637c084": [["limit"], " ", ["used"], " % genutzt"],
-  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"],
-  "a517ec750158549e": [["limit"], " ", ["remaining"], " % übrig"],
   "5d6f8e85df55a6a2": ["Aus bis ", ["time"]],
-  "c2cc5cb9e239fbd3": "In Verwendung",
   "8775d105ff1a92f2": "Epics",
   "f21f0d856c6d8ad3": "Features",
   "d2fad6e405349acf": "Storys",
@@ -24394,5 +24390,13 @@
   "c92bbabf1eecd3d7": "Beitrittsanfragen für T3 Connect",
   "af82430ae1f4707a": "Benachrichtigen, wenn eine Maschine beitreten möchte. Wenn du die Benachrichtigung schließt oder die Anfrage ablehnst, erhältst du 24 Stunden lang keine neuen Benachrichtigungen.",
   "01a419e11bbdf6df": "Maschine hinzufügen",
-  "db97f5806fa2df30": "Gemeldeter Name"
+  "db97f5806fa2df30": "Gemeldeter Name",
+  "b54bcbbf0d844aa5": [["hours"], "h"],
+  "b1e6e1fb011d9b3b": "Woche",
+  "9868730a630f223e": "Monat",
+  "46c21d27181d947b": "In Verwendung",
+  "9c955d760886b121": [["limit"], " knapp"],
+  "db6b51bd1ba5bfe1": "Zurückgesetzt",
+  "42fd85dc7900bb64": "Nutzung nicht gemeldet",
+  "b71c747e18d911e7": "Nutzung"
 }

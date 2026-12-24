@@ -91,7 +91,7 @@ import {
   findModelOption,
   isModelSelectionUnavailable,
 } from "../modelPicker/modelOptions.ts";
-import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
+import { ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
 import type { DetailRoutes } from "../../routes.ts";
 import {
   addPastedImages,
@@ -194,7 +194,7 @@ import {
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { UsageBar } from "../../moorage/accountUsage.tsx";
-import { useSelectedAccountUsageMark } from "../../moorage/useAccountUsage.ts";
+import { useSelectedAccount } from "../../moorage/useAccountUsage.ts";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 import {
@@ -499,7 +499,8 @@ function ModelChip(props: {
 }) {
   const theme = useTheme();
   const summary = useModelSummary(props.threadRef);
-  const usage = useSelectedAccountUsageMark(props.threadRef);
+  const account = useSelectedAccount(props.threadRef);
+  const badged = account.badge?.showBadge === true;
   return (
     <Pressable
       onPress={() => openModelPicker(props.threadRef)}
@@ -517,9 +518,28 @@ function ModelChip(props: {
       }}
     >
       {summary.driver === null ? null : (
-        <View layout={{ width: 16, height: 22, justifyContent: "center" }}>
-          <ProviderIcon driver={summary.driver} iconUrl={summary.iconUrl} size={16} />
-          <UsageBar mark={usage} driver={summary.driver} inset={0} bottom={0} />
+        <View layout={{ height: 22, justifyContent: "center" }}>
+          <ProviderInstanceIcon
+            driver={summary.driver}
+            iconUrl={summary.iconUrl}
+            size={16}
+            displayName={account.badge?.displayName ?? ""}
+            accentColor={account.badge?.accentColor ?? undefined}
+            showBadge={badged}
+          />
+          {/* Under the logo only, clear of the initials that overlap its right edge. */}
+          <View
+            isUserInteractionEnabled={false}
+            layout={{
+              position: "absolute",
+              left: 0,
+              bottom: 0,
+              height: 3,
+              width: badged ? 11 : 16,
+            }}
+          >
+            <UsageBar mark={account.mark} driver={summary.driver} inset={0} bottom={0} />
+          </View>
         </View>
       )}
       {props.compact ? null : (

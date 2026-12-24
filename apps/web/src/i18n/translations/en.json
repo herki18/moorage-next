@@ -22965,11 +22965,7 @@
   "5eebcac320e789ac": [["limit"], " is used up"],
   "ae505cd813d465cc": [["limit"], " runs out first"],
   "be79c6408fa6b4d6": "Change model or account",
-  "5131461ed637c084": [["limit"], " ", ["used"], "% used"],
-  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], "%"],
-  "a517ec750158549e": [["limit"], " ", ["remaining"], "% left"],
   "5d6f8e85df55a6a2": ["Out till ", ["time"]],
-  "c2cc5cb9e239fbd3": "In use",
   "8775d105ff1a92f2": "Epics",
   "f21f0d856c6d8ad3": "Features",
   "d2fad6e405349acf": "Stories",
@@ -24033,5 +24029,13 @@
   "c92bbabf1eecd3d7": "T3 Connect join requests",
   "af82430ae1f4707a": "Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
   "01a419e11bbdf6df": "Add machine",
-  "db97f5806fa2df30": "Reported name"
+  "db97f5806fa2df30": "Reported name",
+  "b54bcbbf0d844aa5": [["hours"], "h"],
+  "b1e6e1fb011d9b3b": "Week",
+  "9868730a630f223e": "Month",
+  "46c21d27181d947b": "In use",
+  "9c955d760886b121": [["limit"], " low"],
+  "db6b51bd1ba5bfe1": "Has reset",
+  "42fd85dc7900bb64": "Usage not reported",
+  "b71c747e18d911e7": "Usage"
 }

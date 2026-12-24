@@ -4,24 +4,33 @@ import type {
   ServerProviderUsageWindow,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   type AccountUsage,
-  accountUsageForInstance,
   accountUsageForModel,
+  accountUsageReader,
+  hasReset,
   usageLevel,
 } from "@t3tools/shared/moorageAccountUsage";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { CheckIcon } from "lucide-react";
+import { Fragment, useState } from "react";
 
+import { AccountSummary } from "../../components/chat/ComposerUsageLimits";
 import { providerClients } from "../../components/settings/providerDriverMeta";
 import { barColor } from "../../components/usage/UsageLimits";
+import { InlineButton } from "../../components/ui/button";
+import {
+  readUsagePagePreferences,
+  saveUsagePagePreferences,
+} from "../../components/usage/usagePagePreferences";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
-import { serverEnvironment } from "../../state/server";
+import { environmentPresentations } from "../../state/presentation";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 
 export interface PickerAccountUsage {
@@ -35,19 +44,14 @@ export function usePickerAccountUsage(
   environmentId: EnvironmentId | null,
   entries: ReadonlyArray<ProviderInstanceEntry>,
 ): PickerAccountUsage {
-  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const [now] = useState(() => Date.now());
   const byInstance = new Map<ProviderInstanceId, AccountUsage>();
-  if (config) {
-    for (const entry of entries) {
-      const usage = accountUsageForInstance({
-        instanceId: entry.instanceId,
-        model: null,
-        providers: config.providers,
-        sources: config.usageLimitSources ?? [],
-        now,
-      });
-      if (usage) byInstance.set(entry.instanceId, usage);
+  if (environmentId) {
+    const read = accountUsageReader({ presentations, environmentId, now });
+    for (const { instanceId } of entries) {
+      const usage = read(instanceId, null);
+      if (usage) byInstance.set(instanceId, usage);
     }
   }
   return { byInstance, now };
@@ -66,8 +70,10 @@ function limitColor(usage: AccountUsage): string {
 }
 
 function MiniBar({ usage, className }: { usage: AccountUsage; className?: string }) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  if (!usage.tightest) return null;
   const color = limitColor(usage);
-  const left = usage.tightest ? remainingPercent(usage.tightest) : 100;
+  const shown = usageLimitDisplayPercent(remainingPercent(usage.tightest), showUsed);
   return (
     <span
       aria-hidden
@@ -75,39 +81,95 @@ function MiniBar({ usage, className }: { usage: AccountUsage; className?: string
     >
       <span
         className="block h-full rounded-full"
-        style={{ width: `${left}%`, background: color }}
+        style={{ width: `${shown}%`, background: color }}
       />
     </span>
   );
 }
 
-function useLimitSummary(window: ServerProviderUsageWindow | undefined, short = false) {
+const providerLabel = (driver: ProviderInstanceEntry["driverKind"]) =>
+  providerClients.get(driver)?.label ?? driver;
+
+/** A percentage as the limits setting shows it: bare when it says what's left, worded when used. */
+function useShare() {
   const gt = useGT();
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  if (!window) return null;
-  const remaining = remainingPercent(window);
-  const limit = window.label;
-  if (showUsed)
-    return gt`${{ limit }} ${{ used: usageLimitDisplayPercent(remaining, true) }}% used`;
-  return short ? gt`${{ limit }} ${{ remaining }}%` : gt`${{ limit }} ${{ remaining }}% left`;
+  return (window: ServerProviderUsageWindow, worded: boolean) => {
+    const remaining = remainingPercent(window);
+    if (showUsed) return gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`;
+    return worded ? gt`${{ remaining }}% left` : `${remaining}%`;
+  };
 }
 
-function AccountStatus({ usage, now }: { usage: AccountUsage; now: number }) {
+/** "5h", "Week" or "Month" when that is enough to name a limit among the account's, else null. */
+function useShortLimitName() {
+  const gt = useGT();
+  return (usage: AccountUsage, window: ServerProviderUsageWindow): string | null => {
+    if (usage.deciding.filter(({ kind }) => kind === window.kind).length !== 1) return null;
+    // As read: a session a spent week blocks no longer carries its own length.
+    const minutes = usage.account.limits.windows.find(
+      ({ id }) => id === window.id,
+    )?.windowDurationMins;
+    switch (window.kind) {
+      case "session":
+        return minutes && minutes % 60 === 0
+          ? gt({
+              context: "short name of a usage limit lasting some hours",
+            })`${{ hours: minutes / 60 }}h`
+          : null;
+      case "weekly":
+        return gt({ context: "short name of a weekly usage limit" })`Week`;
+      case "monthly":
+        return gt({ context: "short name of a monthly usage limit" })`Month`;
+      default:
+        return null;
+    }
+  };
+}
+
+function useOutTill() {
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const tightest = usage.tightest;
-  const summary = useLimitSummary(tightest ?? usage.account.limits.windows[0]);
-  if (usage.level === "out" && tightest?.resetsAt) {
-    const time = formatUpcomingTimestamp(tightest.resetsAt, timestampFormat, now, undefined, m);
-    return <span className={LEVEL_TEXT.out}>{gt`Out till ${{ time }}`}</span>;
-  }
-  return <span className={LEVEL_TEXT[usage.level]}>{summary}</span>;
+  return (usage: AccountUsage | undefined, now: number): string | null => {
+    const resetsAt = usage?.level === "out" ? usage.tightest?.resetsAt : undefined;
+    if (!resetsAt) return null;
+    const time = formatUpcomingTimestamp(resetsAt, timestampFormat, now, undefined, m);
+    return gt`Out till ${{ time }}`;
+  };
+}
+
+/** Everything the wide row shows, as a screen reader says it and a tooltip spells it out. */
+export function useAccountTabLabel(
+  entry: ProviderInstanceEntry,
+  usage: AccountUsage | undefined,
+  inUse: boolean,
+  now: number,
+): string {
+  const gt = useGT();
+  const share = useShare();
+  const outTill = useOutTill();
+  const provider = providerLabel(entry.driverKind);
+  const deciding = usage?.deciding ?? [];
+  const live = deciding.filter((window) => !hasReset(window, now));
+  return [
+    entry.displayName,
+    provider === entry.displayName ? null : provider,
+    usage?.account.plan,
+    ...live.map((window) => `${window.label} ${share(window, true)}`),
+    deciding.length > 0 && live.length === 0
+      ? gt({ context: "a usage limit whose reset time has passed" })`Has reset`
+      : null,
+    outTill(usage, now),
+    inUse ? gt({ context: "the account the selected model runs on" })`In use` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /**
- * What a provider tab says about its account: in the narrow rail a bar and a warning dot on the
- * icon, in the wide list the name, plan and what's left.
+ * What a provider tab says about its account: a bar on the icon, with a warning dot in the narrow
+ * rail, and in the wide list the name, plan and shared limits.
  */
 export function AccountRailDetails(props: {
   readonly entry: ProviderInstanceEntry;
@@ -120,7 +182,7 @@ export function AccountRailDetails(props: {
   if (!props.wide) {
     return usage ? (
       <>
-        <MiniBar usage={usage} className="absolute inset-x-2 bottom-1" />
+        <MiniBar usage={usage} className="absolute inset-x-2 bottom-0 z-40" />
         {usage.level === "ok" ? null : (
           <span
             aria-hidden
@@ -134,44 +196,85 @@ export function AccountRailDetails(props: {
     ) : null;
   }
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span className="min-w-0 truncate text-sm leading-snug">{props.entry.displayName}</span>
-        {props.inUse ? (
-          <span className="ms-auto shrink-0 text-2xs text-primary">
-            <T context="the account the selected model runs on">In use</T>
-          </span>
-        ) : null}
+    <>
+      {usage ? <MiniBar usage={usage} className="absolute bottom-1 left-2 w-6" /> : null}
+      <span className="flex min-w-0 flex-1 flex-col text-left">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate text-sm leading-5">{props.entry.displayName}</span>
+          {usage ? <LowLimit usage={usage} /> : null}
+          {props.inUse ? (
+            <CheckIcon className="ms-auto size-3.5 shrink-0 text-primary" aria-hidden />
+          ) : null}
+        </span>
+        <span className="truncate text-xs leading-4 text-muted-foreground">
+          {usage ? <AccountShares usage={usage} now={props.now} /> : <T>Usage not reported</T>}
+        </span>
       </span>
-      {usage ? (
-        <>
-          <span className="flex min-w-0 gap-1 text-xs leading-snug">
-            {usage.account.plan ? (
-              <span className="min-w-0 shrink truncate text-muted-foreground">
-                {usage.account.plan}
-              </span>
-            ) : null}
-            <span className="shrink-0">
-              <AccountStatus usage={usage} now={props.now} />
-            </span>
-          </span>
-          <MiniBar usage={usage} className="mt-0.5 w-full" />
-        </>
-      ) : null}
+    </>
+  );
+}
+
+/** Which limit is low. Gives way before the account's name. */
+function LowLimit({ usage }: { readonly usage: AccountUsage }) {
+  const gt = useGT();
+  const shortName = useShortLimitName();
+  if (usage.level !== "low" || !usage.tightest) return null;
+  const limit = shortName(usage, usage.tightest) ?? usage.tightest.label;
+  return (
+    <span className="min-w-0 shrink-999 truncate rounded-sm bg-warning/10 px-1 text-2xs leading-4 text-warning-foreground">
+      {gt({ context: "a usage limit with little left" })`${{ limit }} low`}
     </span>
   );
 }
 
-/** Names a run of accounts from one provider in the wide list. */
-export function AccountGroupHeader({ driver }: { driver: ProviderInstanceEntry["driverKind"] }) {
-  return (
-    <div className="px-2 pt-2 pb-0.5 text-2xs font-medium text-muted-foreground">
-      {providerClients.get(driver)?.label ?? driver}
-    </div>
-  );
+/** An account's plan with what's left of its shared limits, or when it is back once used up. */
+function AccountShares({ usage, now }: { readonly usage: AccountUsage; readonly now: number }) {
+  const gt = useGT();
+  const share = useShare();
+  const outTill = useOutTill();
+  const shortName = useShortLimitName();
+  const live = usage.deciding.filter((window) => !hasReset(window, now));
+  const named = live.map((window) => ({ window, name: shortName(usage, window) }));
+  // Limits only their full names tell apart don't fit a row, so it names the deciding one.
+  const shown = named.every(({ name }) => name !== null)
+    ? named
+    : usage.tightest
+      ? [{ window: usage.tightest, name: usage.tightest.label }]
+      : [];
+  const back = outTill(usage, now);
+  const parts = [
+    ...(usage.account.plan ? [{ key: "plan", node: usage.account.plan }] : []),
+    ...(back
+      ? [{ key: "back", node: <span className={LEVEL_TEXT.out}>{back}</span> }]
+      : shown.map(({ window, name }) => ({
+          key: window.id,
+          node: (
+            <>
+              {name}{" "}
+              <span className={cn("tabular-nums", LEVEL_TEXT[usageLevel(window)])}>
+                {share(window, false)}
+              </span>
+            </>
+          ),
+        }))),
+    ...(usage.deciding.length > 0 && live.length === 0
+      ? [
+          {
+            key: "reset",
+            node: gt({ context: "a usage limit whose reset time has passed" })`Has reset`,
+          },
+        ]
+      : []),
+  ];
+  return parts.map(({ key, node }, index) => (
+    <Fragment key={key}>
+      {index > 0 ? " · " : null}
+      {node}
+    </Fragment>
+  ));
 }
 
-/** Whether the wide list groups accounts: only when some provider has more than one. */
+/** Whether the wide list sets providers apart: only when some provider has more than one. */
 export function groupsAccounts(entries: ReadonlyArray<ProviderInstanceEntry>): boolean {
   const drivers = new Set<string>();
   for (const entry of entries) {
@@ -181,22 +284,38 @@ export function groupsAccounts(entries: ReadonlyArray<ProviderInstanceEntry>): b
   return false;
 }
 
-/** The open tab's account limits, above its models: the Usage page's numbers in a narrow column. */
+/** The open tab's account and its limits, above its models, as the Usage page shows them. */
 export function PickerUsageBlock(props: {
   readonly usage: AccountUsage | undefined;
   readonly now: number;
+  readonly onRequestClose: (() => void) | undefined;
 }) {
+  const navigate = useNavigate();
   if (!props.usage) return null;
-  const { account } = props.usage;
+  const { account, limits } = props.usage;
   const color = normalizeProviderAccentColor(account.accentColor) ?? barColor(account.driver);
   return (
-    <div
-      className="mx-2 mb-1.5 grid shrink-0 grid-cols-[minmax(0,auto)_minmax(3rem,1fr)_auto_auto] items-center gap-x-2.5 gap-y-1 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
-      data-model-picker-usage
-    >
-      {account.limits.windows.map((window) => (
-        <PickerUsageRow key={window.id} window={window} color={color} now={props.now} />
-      ))}
+    <div className="mx-2 my-1.5 flex shrink-0 flex-col gap-1.5 text-xs" data-model-picker-usage>
+      <div className="flex min-w-0 items-baseline justify-between gap-2 px-2.5">
+        <span className="min-w-0 truncate font-medium">
+          <AccountSummary account={account} />
+        </span>
+        <InlineButton
+          className="shrink-0"
+          onClick={() => {
+            props.onRequestClose?.();
+            saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
+            void navigate({ to: "/usage" });
+          }}
+        >
+          <T context="link to the Usage page">Usage</T>
+        </InlineButton>
+      </div>
+      <div className="grid grid-cols-[minmax(0,auto)_minmax(3rem,1fr)_auto_auto] items-center gap-x-2.5 gap-y-1 rounded-md border border-border/70 px-2.5 py-1.5">
+        {limits.windows.map((window) => (
+          <PickerUsageRow key={window.id} window={window} color={color} now={props.now} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -211,7 +330,8 @@ function PickerUsageRow(props: {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const remaining = remainingPercent(props.window);
   const shown = usageLimitDisplayPercent(remaining, showUsed);
-  const level = usageLevel(props.window);
+  const reset = hasReset(props.window, props.now);
+  const level = reset ? "ok" : usageLevel(props.window);
   const resetsIn = formatResetsIn(props.window, props.now, m, "in");
   return (
     <>
@@ -220,7 +340,7 @@ function PickerUsageRow(props: {
         <span
           className="block h-full rounded-full"
           style={{
-            width: `${shown}%`,
+            width: reset ? 0 : `${shown}%`,
             background:
               level === "out"
                 ? "var(--destructive)"
@@ -231,7 +351,11 @@ function PickerUsageRow(props: {
         />
       </span>
       <span className={cn("text-right tabular-nums", LEVEL_TEXT[level])}>
-        {showUsed ? gt`${{ used: shown }}% used` : gt`${{ remaining }}% left`}
+        {reset
+          ? gt({ context: "a usage limit whose reset time has passed" })`Has reset`
+          : showUsed
+            ? gt`${{ used: shown }}% used`
+            : gt`${{ remaining }}% left`}
       </span>
       <span className="text-right text-muted-foreground tabular-nums">{resetsIn ?? ""}</span>
     </>
@@ -244,20 +368,18 @@ export function ModelRowUsage(props: {
   readonly model: string;
   readonly now: number;
 }) {
+  const share = useShare();
+  const shortName = useShortLimitName();
   if (!props.usage) return null;
-  const usage = accountUsageForModel(props.usage.account, props.model, props.now);
-  return usage.tightest ? <ModelRowUsageText usage={usage} window={usage.tightest} /> : null;
-}
-
-function ModelRowUsageText({
-  usage,
-  window,
-}: {
-  usage: AccountUsage;
-  window: ServerProviderUsageWindow;
-}) {
-  const summary = useLimitSummary(window, true);
+  const usage = accountUsageForModel(props.usage, props.model, props.now);
+  const window = usage.tightest;
+  if (!window) return null;
+  // Only a limit every model shares can go by its short name; a model's own needs its full one.
+  const shared = props.usage.deciding.some(({ id }) => id === window.id);
   return (
-    <span className={cn("shrink-0 text-xs tabular-nums", LEVEL_TEXT[usage.level])}>{summary}</span>
+    <span className="shrink-0 text-xs text-muted-foreground">
+      {(shared ? shortName(props.usage, window) : null) ?? window.label}{" "}
+      <span className={cn("tabular-nums", LEVEL_TEXT[usage.level])}>{share(window, false)}</span>
+    </span>
   );
 }

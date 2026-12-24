@@ -111,10 +111,11 @@ import type { AppBarSearch } from "../../components/ui/AppBar";
 import { ModelRow } from "./ThreadSettingsRows";
 import type { AccountUsage } from "@t3tools/shared/moorageAccountUsage";
 import {
-  accountUsageFromConfig,
   ModelRowUsage,
   RailAccountUsage,
   SheetAccountLimits,
+  useAccountUsageLabel,
+  useAccountUsages,
 } from "../../moorage/modelPicker/AccountUsage";
 import {
   compatibleRuntimeModeForChoices,
@@ -593,16 +594,11 @@ function ThreadSettingsSessionProvider(
   const workspaceScan =
     props.cwd && scannedInstanceId ? { instanceId: scannedInstanceId, cwd: props.cwd } : null;
 
-  const accountUsage = new Map<string, AccountUsage>();
-  for (const group of providerGroups) {
-    const usage = accountUsageFromConfig(
-      config,
-      ProviderInstanceId.make(group.providerKey),
-      null,
-      usageNow,
-    );
-    if (usage) accountUsage.set(group.providerKey, usage);
-  }
+  const accountUsage = useAccountUsages(
+    environmentId,
+    providerGroups.map((group) => group.providerKey),
+    usageNow,
+  );
 
   const value = {
     environmentId,
@@ -973,11 +969,13 @@ function ThreadSettingsOptionsItem(props: {
 function ModelRail() {
   const gt = useGT();
   const session = useThreadSettingsSession();
+  const usageLabel = useAccountUsageLabel();
   const choices = [
     {
       key: FAVORITES_SECTION_KEY,
       label: gt({ context: "section heading for favorite models" })`Favorites`,
       model: undefined,
+      usage: undefined,
     },
     ...session.providerGroups.map((group) => ({
       key: group.providerKey,
@@ -996,13 +994,22 @@ function ModelRail() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {choices.map(({ key, label, model, ...choice }) => {
+        {choices.map(({ key, label, model, usage }) => {
           const selected = session.rail === key;
           return (
             <Pressable
               key={key}
               accessibilityRole="tab"
-              accessibilityLabel={label}
+              accessibilityLabel={[
+                label,
+                usage?.account.plan,
+                usageLabel(usage, session.usageNow),
+                usage && key === session.providerInstanceId
+                  ? gt({ context: "the account the selected model runs on" })`In use`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(", ")}
               accessibilityState={{ selected }}
               className={cn(
                 "size-[46px] items-center justify-center rounded-xl active:opacity-60 android:size-[48px]",
@@ -1039,7 +1046,7 @@ function ModelRail() {
                   type="monochrome"
                 />
               )}
-              {"usage" in choice ? <RailAccountUsage usage={choice.usage} /> : null}
+              <RailAccountUsage usage={usage} />
             </Pressable>
           );
         })}

@@ -24940,11 +24940,7 @@
   "5eebcac320e789ac": [["limit"], ": wyczerpany"],
   "ae505cd813d465cc": [["limit"], " skończy się pierwszy"],
   "be79c6408fa6b4d6": "Zmień model lub konto",
-  "5131461ed637c084": [["limit"], " ", ["used"], "% w użyciu"],
-  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], "%"],
-  "a517ec750158549e": [["limit"], ": zostało ", ["remaining"], "%"],
   "5d6f8e85df55a6a2": ["Wyczerpany do ", ["time"]],
-  "c2cc5cb9e239fbd3": "W użyciu",
   "8775d105ff1a92f2": "Epiki",
   "f21f0d856c6d8ad3": "Funkcje",
   "d2fad6e405349acf": "Historie",
@@ -26044,5 +26040,13 @@
   "c92bbabf1eecd3d7": "Prośby o dołączenie do T3 Connect",
   "af82430ae1f4707a": "Wyświetl powiadomienie, gdy maszyna poprosi o dołączenie. Zamknięcie powiadomienia lub odrzucenie prośby wycisza nowe powiadomienia na 24 godziny.",
   "01a419e11bbdf6df": "Dodaj maszynę",
-  "db97f5806fa2df30": "Zgłoszona nazwa"
+  "db97f5806fa2df30": "Zgłoszona nazwa",
+  "b54bcbbf0d844aa5": [["hours"], " h"],
+  "b1e6e1fb011d9b3b": "Tydzień",
+  "9868730a630f223e": "Miesiąc",
+  "46c21d27181d947b": "W użyciu",
+  "9c955d760886b121": [["limit"], ": mało"],
+  "db6b51bd1ba5bfe1": "Odnowiony",
+  "42fd85dc7900bb64": "Brak danych o użyciu",
+  "b71c747e18d911e7": "Użycie"
 }

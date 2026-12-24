@@ -14994,5 +14994,7 @@
   "8e371011c030c973": ["+", ["percent"], " % en ", ["duration"]],
   "5131461ed637c084": [["limit"], " ", ["used"], " % usado"],
   "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"],
-  "69b9a667f6add019": ["Referencia en ", ["source"]]
+  "69b9a667f6add019": ["Referencia en ", ["source"]],
+  "db6b51bd1ba5bfe1": "Restablecido",
+  "46c21d27181d947b": "En uso"
 }

@@ -15020,5 +15020,7 @@
   "8e371011c030c973": ["+", ["percent"], " % in ", ["duration"]],
   "5131461ed637c084": [["limit"], " ", ["used"], " % genutzt"],
   "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"],
-  "69b9a667f6add019": ["Referenz in ", ["source"]]
+  "69b9a667f6add019": ["Referenz in ", ["source"]],
+  "db6b51bd1ba5bfe1": "Zurückgesetzt",
+  "46c21d27181d947b": "In Verwendung"
 }

@@ -16110,5 +16110,7 @@
   "8e371011c030c973": ["+", ["percent"], "% za ", ["duration"]],
   "5131461ed637c084": [["limit"], " ", ["used"], "% w użyciu"],
   "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], "%"],
-  "69b9a667f6add019": ["Odwołanie w ", ["source"]]
+  "69b9a667f6add019": ["Odwołanie w ", ["source"]],
+  "db6b51bd1ba5bfe1": "Odnowiony",
+  "46c21d27181d947b": "W użyciu"
 }

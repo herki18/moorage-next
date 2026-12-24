@@ -23363,11 +23363,7 @@
   "5eebcac320e789ac": [["limit"], " est épuisé"],
   "ae505cd813d465cc": [["limit"], " s’épuise en premier"],
   "be79c6408fa6b4d6": "Changer de modèle ou de compte",
-  "5131461ed637c084": [["limit"], " ", ["used"], " % utilisé"],
-  "b4f44d9be6f965b5": [["limit"], " ", ["remaining"], " %"],
-  "a517ec750158549e": [["limit"], " ", ["remaining"], " % restant"],
   "5d6f8e85df55a6a2": ["Épuisé jusqu’à ", ["time"]],
-  "c2cc5cb9e239fbd3": "Utilisé",
   "8775d105ff1a92f2": "Épopées",
   "f21f0d856c6d8ad3": "Fonctionnalités",
   "d2fad6e405349acf": "Stories",
@@ -24439,5 +24435,13 @@
   "c92bbabf1eecd3d7": "Demandes d’accès à T3 Connect",
   "af82430ae1f4707a": "Afficher une notification lorsqu’une machine demande à rejoindre T3 Connect. Fermer la notification ou refuser la demande suspend les notifications pendant 24 heures.",
   "01a419e11bbdf6df": "Ajouter une machine",
-  "db97f5806fa2df30": "Nom déclaré"
+  "db97f5806fa2df30": "Nom déclaré",
+  "b54bcbbf0d844aa5": [["hours"], " h"],
+  "b1e6e1fb011d9b3b": "Semaine",
+  "9868730a630f223e": "Mois",
+  "46c21d27181d947b": "Utilisée",
+  "9c955d760886b121": [["limit"], " : bientôt épuisé"],
+  "db6b51bd1ba5bfe1": "Réinitialisé",
+  "42fd85dc7900bb64": "Utilisation non communiquée",
+  "b71c747e18d911e7": "Utilisation"
 }
