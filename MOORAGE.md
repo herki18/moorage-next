@@ -323,7 +323,9 @@ fork's file.
   - Agents read and suggest them with `instructions_read` and `instructions_suggest`
     (`moorage/instructions/agent/`), offered with the Work tools and named in their rules text. A
     suggestion waits in the store; `moorage.instructions.decide` is the only way to approve one, and
-    agents have no tool for it. An approved text becomes a version in the agent's name.
+    agents have no tool for it. An approved text becomes a version in the agent's name. An agent with a
+    terminal, or with the preview browser while a person is signed in there, can still act as that
+    person; the rule keeps out what an agent was talked into, not an agent that has the person's keys.
   - `buildRuntimeInstructions` carries the text to ACP, Cursor, OpenCode and Muse Code, which need no
     lines of their own as long as they hand it their whole `runtimePolicy`. Codex gets entries of
     their own, each under its 4,000 bytes, which is where the limit people see comes from. Pi gets a

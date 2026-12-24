@@ -27,7 +27,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { ArtifactAge } from "../artifacts/ArtifactAge";
-import { InstructionsSuggestion } from "./InstructionsSuggestion";
+import { InstructionsSuggestions } from "./InstructionsSuggestions";
 import { InstructionsText } from "./InstructionsText";
 import { saveInstructions, useInstructions, useInstructionsVersion } from "./instructions";
 import { useMayChangeProducts } from "./store";
@@ -164,6 +164,7 @@ function Editor({
   const { kind } = owner;
   const id = `${kind}-instructions`;
   const statusId = useId();
+  const panel = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const mayChange = useMayChangeProducts();
   const found = useLocation({ select: (location) => location.hash === id });
@@ -216,19 +217,18 @@ function Editor({
   };
 
   return (
-    <div className="flex flex-col gap-2 px-3 py-3 sm:px-4">
-      {read.suggestions.map((suggestion) => (
-        <InstructionsSuggestion
-          key={suggestion.id}
-          suggestion={suggestion}
-          current={current}
-          onDecided={(now) => {
-            setAnswer(now);
-            refresh();
-          }}
-          onRefused={refresh}
-        />
-      ))}
+    <div ref={panel} tabIndex={-1} className="flex flex-col gap-2 px-3 py-3 outline-none sm:px-4">
+      <InstructionsSuggestions
+        current={current}
+        suggestions={read.suggestions}
+        onDecided={(now) => {
+          setAnswer(now);
+          refresh();
+          // The button that was pressed is gone.
+          panel.current?.focus();
+        }}
+        onRefused={refresh}
+      />
       <Textarea
         ref={field}
         id={id}

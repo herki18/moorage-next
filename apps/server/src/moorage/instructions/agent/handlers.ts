@@ -12,6 +12,7 @@ import { makeThreadPlace } from "../threadPlace.ts";
 import {
   InstructionsKeptElsewhereError,
   InstructionsNotOfThreadError,
+  InstructionsOutdatedError,
   InstructionsToolkit,
 } from "./tools.ts";
 
@@ -51,6 +52,11 @@ const make = Effect.gen(function* () {
           version,
           text,
         })),
+        ...(owners.length > 0
+          ? {}
+          : {
+              note: "This thread's repository is no Project in Moorage Next, so it has no instructions and none can be suggested. Tell the person; they can add it in Settings > Products.",
+            }),
       })),
     ),
     instructions_suggest: McpToolAccess.writesWithCapability(
@@ -59,16 +65,23 @@ const make = Effect.gen(function* () {
           const { agent, owners, store: kept } = yield* here();
           const owner = owners.find((entry) => entry.kind === kind && entry.slug === slug);
           if (owner === undefined) return yield* new InstructionsNotOfThreadError({ slug });
-          const suggestion = yield* kept.suggest(
-            {
-              owner: { kind, slug },
-              text,
-              reason,
-              base: version,
-              threadId: agent.threadId,
-            },
-            agent.actor,
-          );
+          const suggestion = yield* kept
+            .suggest(
+              {
+                owner: { kind, slug },
+                text,
+                reason,
+                base: version,
+                threadId: agent.threadId,
+              },
+              agent.actor,
+            )
+            .pipe(
+              Effect.catchTags({
+                MoorageInstructionsChangedError: ({ version: newest }) =>
+                  Effect.fail(new InstructionsOutdatedError({ version: newest })),
+              }),
+            );
           return {
             message:
               suggestion === null

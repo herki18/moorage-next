@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { cn } from "~/lib/utils";
+import { visibleText } from "./visibleText";
 
 /** Instructions word for word, to read. */
 export function InstructionsText({
@@ -19,7 +20,7 @@ export function InstructionsText({
         className,
       )}
     >
-      {text}
+      {visibleText(text)}
     </div>
   );
 }
