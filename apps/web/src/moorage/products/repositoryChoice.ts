@@ -21,7 +21,8 @@ function load(): Chosen {
 let chosen = load();
 
 export function chooseRepositories(keys: ReadonlyArray<string>, shown: boolean) {
-  chosen = { ...chosen, ...Object.fromEntries(keys.map((key) => [key, shown])) };
+  // Read again, so what another tab chose since is kept.
+  chosen = { ...load(), ...Object.fromEntries(keys.map((key) => [key, shown])) };
   globalThis.localStorage?.setItem(KEY, JSON.stringify(chosen));
   for (const listener of listeners) listener();
 }
