@@ -1,4 +1,6 @@
 {
+  "1fdaca16f61dd2a9": "Fortsätt föreslå nära abonnemangets gräns",
+  "a5f06f5dc774a8d6": "Claude slutar ge förslag när ett konto närmar sig abonnemangets gräns. Slå på för att behålla förslagen tills gränsen är nådd. Gäller bara Claude. Öppna trådar kan behöva startas om för att ta in en ändring.",
   "50b334d6f70f8d11": "Originalljud",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",

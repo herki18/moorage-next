@@ -1,4 +1,8 @@
 {
+  "a5f06f5dc774a8d6": "Claude przestaje podawać propozycje, gdy konto zbliża się do limitu planu. Włącz, aby otrzymywać je aż do osiągnięcia limitu. Dotyczy tylko Claude. Otwarte wątki mogą wymagać restartu, by uwzględnić zmianę.",
+  "eef76cac82ce46b2": "Przywróć domyślne ustawienie propozycji blisko limitu planu",
+  "1fdaca16f61dd2a9": "Proponuj także blisko limitu planu",
+  "3edc0be8f9274787": "następny prompt propozycja claude użycie limit tygodniowy zatrzymane brak",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",
   "86e2b95d33827ca8": "Ustawienia głosu",
   "fb3692e31c480e22": "Nagraj dźwięk",

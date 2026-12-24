@@ -2040,6 +2040,48 @@ function PromptSuggestionsRow() {
   );
 }
 
+function PromptSuggestionsNearLimitRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["promptSuggestionsNearLimit"]);
+  const suggestionsMixed = useScopedSettingsMixed(["promptSuggestionsEnabled"]);
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("prompt-suggestions-near-limit")}
+      settingKeys={["promptSuggestionsNearLimit"]}
+      description={gt`Claude stops suggesting when an account gets close to its plan limit. Turn this on to keep suggestions until the limit is reached. Only affects Claude. Open threads may need a restart to pick up a change.`}
+      resetAction={
+        mixed ||
+        settings.promptSuggestionsNearLimit !==
+          DEFAULT_UNIFIED_SETTINGS.promptSuggestionsNearLimit ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset keep suggesting near the plan limit to default`}
+            onClick={() =>
+              updateSettings({
+                promptSuggestionsNearLimit: DEFAULT_UNIFIED_SETTINGS.promptSuggestionsNearLimit,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["promptSuggestionsNearLimit"]}
+          checked={settings.promptSuggestionsNearLimit}
+          disabled={!suggestionsMixed && !settings.promptSuggestionsEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ promptSuggestionsNearLimit: Boolean(checked) })
+          }
+          aria-label={gt`Keep suggesting near the plan limit`}
+        />
+      }
+    />
+  );
+}
+
 /** The Providers panel can render without a settings scope, as its tests do; this row needs one. */
 export function CompactIdleThreadsRow() {
   return useOptionalSettingsScope() === null ? null : <ScopedCompactIdleThreadsRow />;
@@ -2496,6 +2538,7 @@ export function ThreadsSettingsPanel() {
           }
         />
         <PromptSuggestionsRow />
+        <PromptSuggestionsNearLimitRow />
         <AdvancedSettings
           targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
         >

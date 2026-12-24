@@ -89,6 +89,7 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 
 - Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
 - Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
+- Claude stops suggesting when the account gets close to its plan limit. To keep suggestions until the limit is reached, turn on **Settings → Threads → Keep suggesting near the plan limit**.
 - Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → Providers**).
 
 ## Edit an earlier prompt

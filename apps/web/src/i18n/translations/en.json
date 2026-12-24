@@ -1,4 +1,8 @@
 {
+  "a5f06f5dc774a8d6": "Claude stops suggesting when an account gets close to its plan limit. Turn this on to keep suggestions until the limit is reached. Only affects Claude. Open threads may need a restart to pick up a change.",
+  "eef76cac82ce46b2": "Reset keep suggesting near the plan limit to default",
+  "1fdaca16f61dd2a9": "Keep suggesting near the plan limit",
+  "3edc0be8f9274787": "next prompt suggestion claude usage weekly limit stopped missing",
   "a412efdadf33bfca": "This model accepts audio. You can turn on raw audio in Voice settings.",
   "86e2b95d33827ca8": "Voice settings",
   "fb3692e31c480e22": "Record audio",

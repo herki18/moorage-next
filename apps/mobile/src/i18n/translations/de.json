@@ -1,4 +1,6 @@
 {
+  "1fdaca16f61dd2a9": "Auch kurz vor dem Tariflimit vorschlagen",
+  "a5f06f5dc774a8d6": "Claude macht keine Vorschläge mehr, wenn ein Konto sich seinem Tariflimit nähert. Aktiviere dies, um Vorschläge bis zum Erreichen des Limits zu behalten. Betrifft nur Claude. Offene Threads übernehmen eine Änderung eventuell erst nach einem Neustart.",
   "50b334d6f70f8d11": "Originalaudio",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",

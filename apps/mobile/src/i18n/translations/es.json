@@ -1,4 +1,6 @@
 {
+  "1fdaca16f61dd2a9": "Seguir sugiriendo cerca del límite del plan",
+  "a5f06f5dc774a8d6": "Claude deja de sugerir cuando una cuenta se acerca al límite de su plan. Activa esto para mantener las sugerencias hasta alcanzar el límite. Solo afecta a Claude. Puede que haya que reiniciar los hilos abiertos para aplicar un cambio.",
   "50b334d6f70f8d11": "Audio original",
   "e5b62c3f63ffccc9": "Adjunta la grabación sin transcribirla cuando el modelo admita audio.",
   "a412efdadf33bfca": "Este modelo admite audio. Puedes activar el audio original en los ajustes de voz.",

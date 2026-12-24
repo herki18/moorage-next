@@ -1,4 +1,8 @@
 {
+  "a5f06f5dc774a8d6": "Claude macht keine Vorschläge mehr, wenn ein Konto sich seinem Tariflimit nähert. Aktiviere dies, um Vorschläge bis zum Erreichen des Limits zu behalten. Betrifft nur Claude. Offene Threads übernehmen eine Änderung eventuell erst nach einem Neustart.",
+  "eef76cac82ce46b2": "Vorschläge kurz vor dem Tariflimit auf Standard zurücksetzen",
+  "1fdaca16f61dd2a9": "Auch kurz vor dem Tariflimit vorschlagen",
+  "3edc0be8f9274787": "nächster prompt vorschlag claude nutzung wochenlimit gestoppt fehlt",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
   "86e2b95d33827ca8": "Spracheinstellungen",
   "fb3692e31c480e22": "Audio aufnehmen",

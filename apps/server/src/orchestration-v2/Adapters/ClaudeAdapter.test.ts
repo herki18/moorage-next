@@ -205,6 +205,7 @@ interface ClaudeHarnessOptions {
   readonly modelSelection?: ModelSelection;
   readonly runtimePolicy?: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>;
   readonly promptSuggestions?: Effect.Effect<boolean>;
+  readonly promptSuggestionsNearLimit?: Effect.Effect<boolean>;
   readonly backgroundCompaction?: boolean;
 }
 
@@ -299,6 +300,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     modelSelection: baseModelSelection,
     runtimePolicy: baseRuntimePolicy,
     promptSuggestions: options.promptSuggestions ?? Effect.succeed(false),
+    promptSuggestionsNearLimit: options.promptSuggestionsNearLimit ?? Effect.succeed(false),
     backgroundCompaction: Effect.succeed(options.backgroundCompaction === true),
   });
   const thread = yield* harness.ensureThread({
@@ -7223,9 +7225,11 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
   it.effect("only changes Claude prompt suggestions when the query can safely resume", () =>
     Effect.gen(function* () {
       const promptSuggestions = yield* Ref.make(true);
+      const nearLimit = yield* Ref.make(false);
       let serverListening = true;
       const h = yield* makeClaudeHarness({
         promptSuggestions: Ref.get(promptSuggestions),
+        promptSuggestionsNearLimit: Ref.get(nearLimit),
         query: { hasListeningServer: Effect.sync(() => serverListening) },
       });
       const agent = { createdBy: "agent", creationSource: "mcp" } as const;
@@ -7273,16 +7277,22 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
 
       yield* Ref.set(promptSuggestions, true);
       yield* h.startTurn("Resume suggestions.");
-      const reenabled = h.claude.latestOptions();
       assert.equal(h.claude.processCount(), 4);
-      assert.isTrue(reenabled?.promptSuggestions);
+      assert.isTrue(h.claude.latestOptions()?.promptSuggestions);
+      yield* h.finishTurn();
+
+      yield* Ref.set(nearLimit, true);
+      yield* h.startTurn("Keep suggesting near the limit.");
+      const reenabled = h.claude.latestOptions();
+      assert.equal(h.claude.processCount(), 5);
+      assert.equal(reenabled?.env?.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, "true");
       yield* h.claude.emitAndWait(wakeTaskStarted);
       yield* h.finishTurn();
 
       yield* Ref.set(promptSuggestions, false);
       yield* h.startTurn("Check again.");
       assert.strictEqual(h.claude.latestOptions(), reenabled);
-      assert.equal(h.claude.processCount(), 4);
+      assert.equal(h.claude.processCount(), 5);
       yield* h.finishTurn();
       yield* h.claude.emitAndWait(F.promptSuggestion("Check the logs"));
       assert.lengthOf(h.harness.eventsOf("prompt_suggestion.updated"), 1);
@@ -7293,7 +7303,10 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     "asks Claude for prompt suggestions only on user-driven threads (%s)",
     (lineage) =>
       Effect.gen(function* () {
-        const h = yield* makeClaudeHarness({ promptSuggestions: Effect.succeed(true) });
+        const h = yield* makeClaudeHarness({
+          promptSuggestions: Effect.succeed(true),
+          promptSuggestionsNearLimit: Effect.succeed(true),
+        });
         const parentThreadId = ThreadId.make("thread-claude-suggestion-parent");
         const offered = lineage === "root" || lineage === "mcp";
         const turn = yield* h.startTurn("Add a subtract function.", {
@@ -7320,6 +7333,10 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         });
         yield* h.finishTurn();
         assert.equal(h.claude.latestOptions()?.promptSuggestions, offered);
+        assert.equal(
+          h.claude.latestOptions()?.env?.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION,
+          offered ? "true" : undefined,
+        );
         if (!offered) return;
         yield* h.claude.emit(F.promptSuggestion("  add tests for subtract\n"));
         const suggestion = yield* h.harness.awaitEventOf("prompt_suggestion.updated");
