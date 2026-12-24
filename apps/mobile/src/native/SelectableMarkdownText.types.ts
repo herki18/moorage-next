@@ -39,6 +39,8 @@ export interface SelectableMarkdownModel {
 /** A Work Item a message names, drawn as its pill; `source` is the name as written. */
 export interface SelectableMarkdownWorkItem {
   readonly source: string;
+  /** The text a source must follow to be a name: "Bugs 1 and " for the "2" of "Bugs 1 and 2". */
+  readonly before: string;
   readonly label: string;
   readonly icon: "bug" | "book-open" | "blocks" | "layers" | "square-check";
   readonly color: string;
@@ -102,6 +104,7 @@ export interface SelectableMarkdownTextProps {
   readonly contextClipboardFragment?: string;
   readonly renderImage?: MarkdownImageRenderer;
   readonly fileEmbedLabel?: (href: string, standalone: boolean) => string | null;
+  readonly localFileLinks?: boolean;
   /** The host's `windowsDrivePaths` capability; `false` leaves inline `C:\x` as code. */
   readonly windowsDrivePaths?: boolean;
   readonly resolveImageSource?: MarkdownImageSourceResolver;

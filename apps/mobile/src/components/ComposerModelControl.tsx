@@ -1,12 +1,17 @@
-import type { ModelSelection, ProviderDriverKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useGT, useMessages } from "gt-react-native";
 import {
   buildTraitsTriggerDisplay,
   getPromptControlledTraits,
 } from "@t3tools/client-runtime/model-traits";
-import type { AccountUsage } from "@t3tools/shared/moorageAccountUsage";
 import type { ModelOption } from "../lib/modelOptions";
-import { UsageRing } from "../moorage/modelPicker/AccountUsage";
+import {
+  UsageRing,
+  useAccountUsageLabel,
+  useSelectionUsage,
+} from "../moorage/modelPicker/AccountUsage";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
 import { AppText as Text } from "./ui/AppText";
 import { ComposerInlineControl } from "./ComposerToolbar";
@@ -23,12 +28,14 @@ export function ComposerModelControl(props: {
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
   readonly onPress: () => void;
-  /** What's left on the account, ringed around the icon. */
-  readonly usage?: AccountUsage | null;
+  /** Rings the icon with what's left on the account the selection spends there. */
+  readonly environmentId?: EnvironmentId;
   readonly onLongPress?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const { usage, now } = useSelectionUsage(props.environmentId, props.selection);
+  const usageLabel = useAccountUsageLabel();
   const descriptors = resolveProviderOptionDescriptors({
     capabilities: props.modelOption?.capabilities,
     selections: props.selection?.options,
@@ -64,6 +71,7 @@ export function ComposerModelControl(props: {
         label,
         badge?.showBadge ? badge.displayName : null,
         summary,
+        usageLabel(usage, now),
       ]
         .filter(Boolean)
         .join(", ")}
@@ -71,7 +79,7 @@ export function ComposerModelControl(props: {
       disabled={props.disabled}
       emphasized
       renderIcon={(size) => (
-        <UsageRing usage={props.usage ?? null} size={size}>
+        <UsageRing usage={usage} size={size}>
           {badge?.showBadge ? (
             <ProviderInstanceIcon
               iconUrl={props.modelOption?.providerIconUrl}

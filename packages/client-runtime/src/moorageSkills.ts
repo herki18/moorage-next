@@ -1,10 +1,4 @@
-import type {
-  MoorageSkillActivationMode,
-  MoorageSkillBinding,
-  MoorageSkillBindingTarget,
-  MoorageSkillScope,
-  MoorageSkillSummary,
-} from "@t3tools/contracts";
+import type { MoorageSkillActivationMode, MoorageSkillBinding, MoorageSkillBindingTarget, MoorageSkillScope, MoorageSkillSummary } from "@t3tools/contracts/moorageSkills";
 
 export interface SkillInheritanceDecision {
   readonly mode: MoorageSkillActivationMode | null;

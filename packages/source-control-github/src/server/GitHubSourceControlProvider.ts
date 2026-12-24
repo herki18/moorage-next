@@ -1,33 +1,28 @@
+import { TrimmedNonEmptyString, trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
+import { requireSettingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
 import {
-  requireSettingsSecretLiteral,
   SourceControlFailureReason,
   SourceControlProviderKind,
-} from "@t3tools/contracts";
+  SourceControlProviderError,
+  type ChangeRequest,
+  type SourceControlProviderDiscoveryItem,
+  type SourceControlRepositoryCloneUrls,
+} from "@t3tools/contracts/sourceControl";
 import * as Cache from "effect/Cache";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
-import {
-  GraphQL,
-  GraphQLClient,
-  GraphQLClientError,
-  GraphQLGroup,
-  GraphQLResolver,
-} from "effect/graphql";
+import * as GraphQL from "effect/graphql/GraphQL";
+import * as GraphQLClient from "effect/graphql/GraphQLClient";
+import * as GraphQLClientError from "effect/graphql/GraphQLClientError";
+import * as GraphQLGroup from "effect/graphql/GraphQLGroup";
+import * as GraphQLResolver from "effect/graphql/GraphQLResolver";
 import * as Option from "effect/Option";
 import * as RequestResolver from "effect/RequestResolver";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import {
-  SourceControlProviderError,
-  TrimmedNonEmptyString,
-  trimAsciiWhitespace,
-  type ChangeRequest,
-  type SourceControlProviderDiscoveryItem,
-  type SourceControlRepositoryCloneUrls,
-} from "@t3tools/contracts";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
@@ -451,6 +446,7 @@ function fromGitHubApiError(
     case "GitHubApiRequestError":
       return failure(error.message.trim() || "GitHub request failed.", error, "unreachable");
     case "GitHubCliFailedError":
+    case "GitHubCliOutdatedError":
     case "GitHubCliTimeoutError":
     case "GitHubAppSessionError":
       return failure(error.message.trim() || "GitHub request failed.", error);
@@ -476,6 +472,7 @@ function repositoryCloneUrls(
 
 const decodeViewerLogin = decodeJsonResult(Schema.Struct({ login: TrimmedNonEmptyString }));
 
+const decodeJsonBody = decodeJsonResult(Schema.Unknown);
 const decodeRestPullRequests = decodeJsonResult(Schema.Array(Schema.Unknown));
 const decodeRestPullRequest = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -576,6 +573,11 @@ function toPullRequestRecord(node: PullRequestNode): NormalizedGitHubPullRequest
     headRefName,
     updatedAt: Option.some(DateTime.toUtc(updatedAt.value)),
   });
+}
+
+function restPullRequestRecord(entry: unknown): NormalizedGitHubPullRequestRecord | null {
+  const node = Option.getOrNull(decodePullRequestNode(restPullRequestNode(entry)));
+  return node === null ? null : toPullRequestRecord(node);
 }
 
 export function pullRequestCheckoutBranchName(input: {
@@ -749,11 +751,7 @@ export const make = Effect.gen(function* () {
         return yield* failure("GitHub returned an invalid change request list.", decoded.failure);
       }
       return decoded.success
-        .flatMap((entry) => {
-          const node = Option.getOrNull(decodePullRequestNode(restPullRequestNode(entry)));
-          const record = node === null ? null : toPullRequestRecord(node);
-          return record === null ? [] : [record];
-        })
+        .flatMap((entry) => restPullRequestRecord(entry) ?? [])
         .filter((row) => input.state === "all" || row.state === input.state)
         .slice(0, limit);
     }
@@ -1155,8 +1153,7 @@ export const make = Effect.gen(function* () {
     ),
     // `createChangeRequest` targets what `resolveRepository` picks: GH_REPO when it parses, else
     // gh's pick among the checkout's remotes, led by the one `gh repo set-default` marked
-    // (`gh-resolved`). An HTTPS remote keeps a non-default port in the context's host, and the
-    // mark is then ignored.
+    // (`gh-resolved`).
     createsChangeRequestsIn: Effect.fn("GitHubSourceControlProvider.createsChangeRequestsIn")(
       function* ({ cwd, context, repository }) {
         const host = URL.canParse(context.provider.baseUrl)
@@ -1258,7 +1255,7 @@ export const make = Effect.gen(function* () {
             : [];
         if (unchosen.length > 0) {
           return yield* failure(
-            `This checkout's remotes name several GitHub repositories (${unchosen.join(", ")}) and none is set as the default, so no pull request was opened. Choose one with \`gh repo set-default <owner>/<name>\`, then try again.`,
+            `This checkout's remotes name several GitHub repositories (${unchosen.join(", ")}) and not exactly one is set as the default, so no pull request was opened. Choose one with \`gh repo set-default <owner>/<name>\` (if several are set, run \`gh repo set-default --unset\` first), then try again.`,
           );
         }
         const body = yield* fileSystem
@@ -1268,7 +1265,7 @@ export const make = Effect.gen(function* () {
               failure("The pull request description could not be read.", cause),
             ),
           );
-        yield* asAccountOf(
+        const response = yield* asAccountOf(
           locator,
           rest(
             {
@@ -1290,6 +1287,10 @@ export const make = Effect.gen(function* () {
             repositoryUnreadable(locator),
           ),
         );
+        // The pull request is open now, so a reply that cannot be read must not fail this.
+        const decoded = decodeJsonBody(response.body);
+        const record = Result.isSuccess(decoded) ? restPullRequestRecord(decoded.success) : null;
+        return record === null ? undefined : toChangeRequest(record);
       },
       (effect, input) =>
         effect.pipe(

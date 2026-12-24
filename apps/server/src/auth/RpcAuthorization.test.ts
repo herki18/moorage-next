@@ -5,29 +5,29 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProjectId,
-  IssueTrackerKind,
-  SecretProviderId,
-  ThreadId,
-  TurnItemId,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
-  CommandId,
-  clientRpcRequiredScopes,
   mcpClientScopes,
+} from "@t3tools/contracts/auth";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+  CommandId,
   MessageId,
-  ORCHESTRATION_V2_WS_METHODS,
   RunId,
-  WS_METHODS,
-  WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { clientRpcRequiredScopes } from "@t3tools/contracts/clientRpcPermissions";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -807,6 +807,49 @@ it.effect("answering a secret request with a reference needs provider management
   }),
 );
 
+it.effect("storing a pasted secret from a reference needs provider management", () =>
+  Effect.gen(function* () {
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (
+          tag,
+        ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.secretsStorePasted> =>
+          tag !== WS_METHODS.secretsStorePasted,
+      ),
+    );
+    const handled: string[] = [];
+    const handler = group.toLayerHandler(WS_METHODS.secretsStorePasted, (input) =>
+      Effect.sync(() => {
+        handled.push("reference" in input ? "reference" : "value");
+        return { file: "/secrets/files/0" };
+      }),
+    );
+    const clientWith = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+      );
+    const threadId = ThreadId.make("thread");
+    const reference = {
+      threadId,
+      reference: {
+        provider: SecretProviderId.make("personal"),
+        reference: "op://Private/OpenAI/credential",
+      },
+    };
+
+    const operate = yield* clientWith(AuthOrchestrationOperateScope);
+    expect(
+      yield* operate[WS_METHODS.secretsStorePasted](reference).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+    yield* operate[WS_METHODS.secretsStorePasted]({ threadId, value: "typed-value" });
+    expect(handled).toEqual(["value"]);
+
+    const manage = yield* clientWith(AuthOrchestrationOperateScope, AuthProvidersManageScope);
+    yield* manage[WS_METHODS.secretsStorePasted](reference);
+    expect(handled).toEqual(["value", "reference"]);
+  }),
+);
+
 it.effect("requires task permission before attaching a prepared worktree to a thread", () =>
   Effect.gen(function* () {
     const group = WsRpcGroup.omit(
@@ -1016,4 +1059,102 @@ it.effect("requires provider management to send /logout through chat", () =>
       "manager",
     ]);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "requires settings write permission to stop builds or change the build queue mode, while allowing read-only subscribers",
+  () =>
+    Effect.gen(function* () {
+      const targetMethods = new Set<string>([
+        WS_METHODS.buildsSubscribeSummary,
+        WS_METHODS.buildsSubscribePage,
+        WS_METHODS.buildsSubscribeLog,
+        WS_METHODS.buildsStopBuild,
+        WS_METHODS.buildsSetQueueMode,
+      ]);
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RPC_REQUIRED_SCOPES,
+            | typeof WS_METHODS.buildsSubscribeSummary
+            | typeof WS_METHODS.buildsSubscribePage
+            | typeof WS_METHODS.buildsSubscribeLog
+            | typeof WS_METHODS.buildsStopBuild
+            | typeof WS_METHODS.buildsSetQueueMode
+          > => !targetMethods.has(tag),
+        ),
+      );
+      const handled: string[] = [];
+      const handlers = Layer.mergeAll(
+        group.toLayerHandler(WS_METHODS.buildsSubscribeSummary, () =>
+          Stream.make({
+            state: "not-installed" as const,
+            mode: null,
+            waitingCount: 0,
+            runningCount: 0,
+          }),
+        ),
+        group.toLayerHandler(WS_METHODS.buildsSubscribePage, () =>
+          Stream.make({
+            type: "snapshot" as const,
+            state: "not-installed" as const,
+            mode: null,
+            reason: null,
+            changedAt: null,
+            drainRemaining: 0,
+            modeSaved: true,
+            maxConcurrent: 0,
+            memory: null,
+            builds: [],
+          }),
+        ),
+        group.toLayerHandler(WS_METHODS.buildsSubscribeLog, () => Stream.empty),
+        group.toLayerHandler(WS_METHODS.buildsStopBuild, ({ buildId }) =>
+          Effect.sync(() => {
+            handled.push(`stop:${buildId}`);
+            return {};
+          }),
+        ),
+        group.toLayerHandler(WS_METHODS.buildsSetQueueMode, ({ mode }) =>
+          Effect.sync(() => {
+            handled.push(`mode:${mode}`);
+            return {};
+          }),
+        ),
+      );
+
+      const guest = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
+          ),
+        ),
+      );
+
+      yield* Stream.runDrain(guest[WS_METHODS.buildsSubscribeSummary]({}));
+      yield* Stream.runDrain(guest[WS_METHODS.buildsSubscribePage]({}));
+      yield* Stream.runDrain(guest[WS_METHODS.buildsSubscribeLog]({ buildId: 1 }));
+      expect(
+        yield* guest[WS_METHODS.buildsStopBuild]({ buildId: 1 }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(
+        yield* guest[WS_METHODS.buildsSetQueueMode]({ mode: "paused" }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(handled).toEqual([]);
+
+      const owner = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthSettingsWriteScope]),
+          ),
+        ),
+      );
+      yield* owner[WS_METHODS.buildsStopBuild]({ buildId: 7 });
+      yield* owner[WS_METHODS.buildsSetQueueMode]({ mode: "paused", reason: "releasing" });
+      expect(handled).toEqual(["stop:7", "mode:paused"]);
+    }).pipe(Effect.scoped),
 );

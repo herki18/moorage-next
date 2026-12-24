@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 
 import { nextStep } from "../panel/workItem";
-import type { MoorageWorkState } from "@t3tools/contracts";
+import type { MoorageWorkState } from "@t3tools/contracts/moorageWork";
 import type { WorkRowView } from "../products/model";
 
 /** One icon per kind of thing, the same on every Moorage page. */

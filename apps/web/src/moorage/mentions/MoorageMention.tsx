@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, MoorageWorkSummary, ScopedThreadRef } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { MoorageWorkSummary } from "@t3tools/contracts/moorageWork";
+import * as Atom from "effect/reactivity/Atom";
 import type { ReactElement, ReactNode } from "react";
 
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
@@ -33,9 +35,9 @@ type Mention =
 // the chat drops.
 const leadsNowhere = (href: string | undefined) => !href || /^[\w-]*#\d+$/.test(href);
 
-function readMention(href: string | undefined, node: unknown): Mention | null {
+function readMention(href: string | undefined, node: unknown, mark: unknown): Mention | null {
   if (leadsNowhere(href)) {
-    const label = hastPlainTextDeep(node).trim();
+    const label = (typeof mark === "string" && mark) || hastPlainTextDeep(node).trim();
     const work = workMentionInLabel(label);
     if (work) return { type: "work", work };
     return label === "" ? null : { type: "titled", title: label };
@@ -126,7 +128,8 @@ export function useMoorageMention(
   },
 ): ReactElement | null {
   const threadRef = markdown.moorageMentions ? markdown.threadRef : undefined;
-  const read = threadRef === undefined ? null : readMention(href, node);
+  const mark = (props as Record<string, unknown>)["data-moorage-work"];
+  const read = threadRef === undefined ? null : readMention(href, node, mark);
   // A written link may name an item and then its title: `[Bug 233, "Its title"]()`.
   const named = read?.type === "titled" ? workMentionWithTitle(read.title) : null;
   const ofWork = read?.type === "work" || read?.type === "address";
@@ -155,16 +158,19 @@ export function useMoorageMention(
       : mention;
   const wanted = shown?.type === "titled" ? shown.title : artifactHere(products, shown, threadRef);
   const artifact = useNamedArtifact(threadRef, wanted);
-  const marked = (props as Record<string, unknown>)["data-moorage-work"] !== undefined;
   const asText =
-    marked || read?.type === "work" || (read?.type === "titled" && !href) ? <>{children}</> : null;
+    mark !== undefined || read?.type === "work" || (read?.type === "titled" && !href) ? (
+      <>{children}</>
+    ) : null;
   if (shown === null || threadRef === undefined) return asText;
   const label = hastPlainTextDeep(node);
   const copy =
     shown.type === "work" || shown.type === "titled"
       ? label
       : `[${label || shown.href}](${shown.href})`;
-  const titled = label !== "" && workMentionInLabel(label) === null;
+  // One of a group ("Bugs 1", "2") reads as the sentence wrote it.
+  const grouped = typeof mark === "string" && mark !== "" ? label : undefined;
+  const titled = !grouped && label !== "" && workMentionInLabel(label) === null;
   if (wanted !== null)
     return artifact ? (
       <ArtifactChip artifact={artifact} threadRef={threadRef} copy={copy} />
@@ -179,6 +185,7 @@ export function useMoorageMention(
         onOpen={() => openWorkItemBeside(threadRef, row)}
         copy={copy}
         titled={titled}
+        written={grouped}
       />
     );
   const found = taskOf(items, products, shown);
@@ -196,6 +203,7 @@ export function useMoorageMention(
       onOpen={() => openWorkItemBeside(threadRef, parent)}
       copy={copy}
       titled={titled}
+      written={grouped}
     />
   );
 }
@@ -209,6 +217,7 @@ function WorkItemChip({
   onOpen,
   copy,
   titled,
+  written,
 }: {
   readonly item: {
     readonly kind: keyof typeof KIND_ICON;
@@ -220,6 +229,8 @@ function WorkItemChip({
   readonly onOpen: () => void;
   readonly copy: string;
   readonly titled: boolean;
+  /** Shown for the item's name. */
+  readonly written: string | undefined;
 }) {
   const Icon = KIND_ICON[item.kind];
   const { status } = item;
@@ -235,7 +246,7 @@ function WorkItemChip({
         >
           <Icon aria-hidden className={STATUS_LOOK[status.key].text} />
           {/* Chat text may break anywhere, so the name has to refuse it. */}
-          <span className="shrink-0 whitespace-nowrap tabular-nums">{item.name}</span>
+          <span className="shrink-0 whitespace-nowrap tabular-nums">{written ?? item.name}</span>
           {titled ? (
             <ContextChipLabel className="max-w-56 font-normal opacity-70">
               {item.title}

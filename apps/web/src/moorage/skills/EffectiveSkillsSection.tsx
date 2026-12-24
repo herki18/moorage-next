@@ -1,4 +1,5 @@
-import type { AgentToolsSkill, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { AgentToolsSkill } from "@t3tools/contracts/agentTools";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import { T, part, plural, useGT, useMessages } from "gt-react";
 import {

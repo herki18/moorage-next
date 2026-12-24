@@ -1,14 +1,6 @@
-import {
-  type EnvironmentId,
-  MOORAGE_SKILL_MAX_FILES,
-  type MoorageSkillDetail,
-  type MoorageSkillFile,
-  type MoorageSkillFileChange,
-  type MoorageSkillPublishInput,
-  type MoorageSkillPublishResult,
-  MoorageSkillRevisionConflictError,
-  type MoorageWorkActor,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { MOORAGE_SKILL_MAX_FILES, type MoorageSkillDetail, type MoorageSkillFile, type MoorageSkillFileChange, type MoorageSkillPublishInput, type MoorageSkillPublishResult, MoorageSkillRevisionConflictError } from "@t3tools/contracts/moorageSkills";
+import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import * as Schema from "effect/Schema";
 import { useEffect, useState, useSyncExternalStore } from "react";
 

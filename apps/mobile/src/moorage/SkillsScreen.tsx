@@ -6,7 +6,7 @@ import {
   skillScopeMatchesContext,
 } from "@t3tools/client-runtime/moorage-skills";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import type { MoorageSkillSummary } from "@t3tools/contracts";
+import type { MoorageSkillSummary } from "@t3tools/contracts/moorageSkills";
 import { msg, part, plural, useGT, useMessages, type Msg } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Keyboard, Platform, Pressable, ScrollView, View } from "react-native";

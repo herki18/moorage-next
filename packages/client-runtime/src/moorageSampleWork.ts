@@ -4,7 +4,7 @@
  * examples put on its server (scripts/moorage-next/example-work.ts). The pages read the server's
  * own items, turned into these shapes by moorageWork.ts.
  */
-import type { MoorageWorkItem, MoorageWorkThreadTie } from "@t3tools/contracts";
+import type { MoorageWorkItem, MoorageWorkThreadTie } from "@t3tools/contracts/moorageWork";
 
 import {
   MOORAGE_NEXT_GOALS,
@@ -120,6 +120,21 @@ const OPEN_STATES: ReadonlySet<WorkRow["state"]> = new Set(["proposed", "accepte
 
 /** Not built yet. What is merged or released is past this, and still open until a person marks it Done. */
 export const isOpenWork = (row: WorkRow) => OPEN_STATES.has(row.state);
+
+/** The Stories and Bugs under a Feature, or the Features under an Epic. */
+export const rowsUnder = (
+  parent: Pick<WorkRow, "kind" | "number">,
+  items: ReadonlyArray<WorkRow>,
+): ReadonlyArray<WorkRow> =>
+  items.filter(
+    (row) => (parent.kind === "epic" ? row.record.epic : row.record.feature) === parent.number,
+  );
+
+/** Counted as a Milestone counts: only Done is done, and rejected items are left out. */
+export function countUnder(rows: ReadonlyArray<WorkRow>) {
+  const left = rows.filter((row) => row.state !== "rejected");
+  return { done: left.filter((row) => row.state === "done").length, total: left.length };
+}
 
 function item(
   number: number,

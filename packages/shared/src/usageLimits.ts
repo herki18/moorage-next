@@ -1,22 +1,25 @@
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  UsageLimitsReport,
+  ProviderConsumeResetCreditInput,
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+  UsageLimitSourceAccount,
+  UsageLimitSourceSnapshot,
+  UsageLimitSourceSnapshots,
+} from "@t3tools/contracts/providerUsageLimits";
 import {
-  type EnvironmentId,
-  type ModelSelection,
-  type ServerSettings,
-  type ProjectId,
-  resolveProjectProviderInstanceEnabled,
-  type UsageLimitsReport,
-  type ProviderInstanceId,
-  type ProviderConsumeResetCreditInput,
   type ServerProviderSlashCommand,
-  isProviderAvailable,
-  PROVIDER_DISPLAY_NAMES,
   type ServerProvider,
-  type ServerProviderUsageLimits,
-  type ServerProviderUsageWindow,
-  type UsageLimitSourceAccount,
-  type UsageLimitSourceSnapshot,
-  type UsageLimitSourceSnapshots,
-} from "@t3tools/contracts";
+  isProviderAvailable,
+} from "@t3tools/contracts/server";
+import {
+  type ServerSettings,
+  resolveProjectProviderInstanceEnabled,
+} from "@t3tools/contracts/settings";
 
 import * as DateTime from "effect/DateTime";
 
@@ -96,12 +99,17 @@ export function exhaustedUsageWindow(
           return limits.find(({ id }) => id === "totalPercentUsed");
         return limits.filter(({ id }) => id === "apiPercentUsed" || id === "autoPercentUsed")[1];
       case "antigravity": {
+        const requiredPools =
+          windows.some(({ id }) => id.startsWith("gemini-")) &&
+          windows.some(({ id }) => id.startsWith("3p-"))
+            ? 2
+            : 1;
         const pools = new Set<string>();
         return limits.find(({ id }) => {
           const pool = /^(gemini|3p)-/.exec(id)?.[1];
           if (!pool) return true;
           pools.add(pool);
-          return pools.size === 2;
+          return pools.size === requiredPools;
         });
       }
       default:
@@ -114,7 +122,12 @@ export function exhaustedUsageWindow(
     case "cursor": {
       const api = exhausted.find((window) => window.id === "apiPercentUsed");
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");
-      return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
+      const total =
+        !windows.some(({ id }) => id === "apiPercentUsed") ||
+        !windows.some(({ id }) => id === "autoPercentUsed")
+          ? exhausted.find((window) => window.id === "totalPercentUsed")
+          : undefined;
+      return total ?? (/^(auto|default|grok|composer)/.test(model) ? auto && api : api);
     }
     case "antigravity": {
       // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
@@ -372,6 +385,10 @@ export interface LimitAccount {
   readonly key: string;
   readonly driver: ServerProvider["driver"];
   readonly displayName: string | null;
+  /** The instance `displayName` came from; merged reports can span several. Absent for hub names. */
+  readonly namedBy?:
+    | { readonly environmentId: EnvironmentId; readonly instanceId: ProviderInstanceId }
+    | undefined;
   readonly email: string | undefined;
   readonly plan: string | undefined;
   readonly accentColor: string | undefined;
@@ -417,6 +434,30 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
 }
 
 export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
+  return [...limitAccountRows(presentations).values()];
+}
+
+/** The row `collectLimitAccounts` keeps for each instance's own login. */
+export function limitAccountsByInstance(
+  presentations: LimitPresentations,
+  environmentId: EnvironmentId,
+): ReadonlyMap<ProviderInstanceId, LimitAccount> {
+  const rows = limitAccountRows(presentations);
+  const resolveKey = limitAccountKeyResolver(presentations);
+  const byInstance = new Map<ProviderInstanceId, LimitAccount>();
+  for (const provider of presentations.get(environmentId)?.serverConfig?.providers ?? []) {
+    const row = rows.get(nativeRowKey(resolveKey, environmentId, provider));
+    if (row) {
+      byInstance.set(provider.instanceId, {
+        ...row,
+        limits: withOrderedWindows(row.driver, row.limits),
+      });
+    }
+  }
+  return byInstance;
+}
+
+function limitAccountRows(presentations: LimitPresentations): ReadonlyMap<string, LimitAccount> {
   const accounts = new Map<string, LimitAccount>();
   const creditSources = new Map<string, LimitAccount>();
   const hubRedeems = new Map<string, LimitAccount>();
@@ -466,14 +507,16 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
     const hubEmail = [previous, next].some(
       (account) => account.environments.length === 0 && account.email,
     );
-    const displayName = previous.displayName ?? next.displayName;
+    const isDriverName = (name: string | null) =>
+      name?.toLowerCase() === PROVIDER_DISPLAY_NAMES[previous.driver]?.toLowerCase();
+    const { displayName, namedBy } =
+      [previous, next].find(
+        (account) => account.displayName && !isDriverName(account.displayName),
+      ) ?? (previous.displayName === null ? next : previous);
     accounts.set(key, {
       ...previous,
-      displayName:
-        hubEmail &&
-        displayName?.toLowerCase() === PROVIDER_DISPLAY_NAMES[previous.driver]?.toLowerCase()
-          ? null
-          : displayName,
+      displayName: hubEmail && isDriverName(displayName) ? null : displayName,
+      namedBy,
       plan: planSources.get(key)?.plan ?? previous.plan ?? next.plan,
       accentColor: previous.accentColor ?? next.accentColor,
       environments,
@@ -498,6 +541,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         key: `${environmentId}:${provider.instanceId}`,
         driver: provider.driver,
         displayName: provider.displayName?.trim() || null,
+        namedBy: { environmentId, instanceId: provider.instanceId },
         email: provider.auth.email,
         plan: provider.auth.label,
         accentColor: provider.accentColor,
@@ -544,7 +588,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       }
     }
   }
-  return [...accounts.values()];
+  return accounts;
 }
 
 /** Hub accounts whose read failed and that no other report shows as a row, with their names. */
@@ -778,7 +822,12 @@ function poolKey(driver: ServerProvider["driver"], window: ServerProviderUsageWi
     : `${window.kind}:${window.id}`;
 }
 
-function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, now: number) {
+/** A window as its account can spend it: a used-up weekly limit also blocks the session one. */
+export function poolMember<Account extends Pick<LimitAccount, "driver" | "limits">>(
+  account: Account,
+  reported: ServerProviderUsageWindow,
+  now: number,
+) {
   const spentWeekly =
     reported.kind === "session"
       ? account.limits.windows.find(

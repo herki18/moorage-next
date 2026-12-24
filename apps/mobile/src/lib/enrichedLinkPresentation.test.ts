@@ -1,7 +1,10 @@
+import { workMentionsIn } from "@t3tools/client-runtime/moorage-work-mentions";
 import { describe, expect, it } from "vite-plus/test";
-import type { ComposerContextId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ComposerContextId } from "@t3tools/contracts/composerContext";
 import {
   ENRICHED_INLINE_FILE_LINK_REGEX,
+  enrichedWorkLinkRegex,
   markdownWithWorkLinksAsText,
   threadChipTargets,
 } from "./enrichedLinkPresentation";
@@ -10,6 +13,7 @@ describe("Enriched link presentation", () => {
   it("unlinks a link that starts with a known Work Item, so its name shows as the pill", () => {
     const bug = {
       source: "Bug 7",
+      before: "",
       label: "Bug 7",
       icon: "bug",
       color: "#f00",
@@ -24,6 +28,20 @@ describe("Enriched link presentation", () => {
     ).toBe(
       'Bug 7 Bug 7, "Pill breaks the sentence" Bug 7 and more [Bug 7](https://x.dev) [Bug 8]() `[Bug 7]()`',
     );
+  });
+
+  it("finds each number of a group only where the group names it", () => {
+    const base = { label: "", icon: "bug", color: "#f00", open: () => {} } as const;
+    const pattern = enrichedWorkLinkRegex(
+      workMentionsIn("Bugs 31, 32 and 33").map((mention) => ({
+        ...base,
+        source: mention.written,
+        before: mention.before,
+      })),
+    );
+    const found = (text: string) => text.match(new RegExp(pattern!.source, "gu"));
+    expect(found("Bugs 31, 32 and 33 pass 32 tests")).toEqual(["Bugs 31", "32", "33"]);
+    expect(found("32 tests, and 33")).toBeNull();
   });
 
   it("recognizes file-shaped code without turning commands or URLs into links", () => {

@@ -1,5 +1,5 @@
+import { MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  MessageId,
   type MoorageArtifact,
   MoorageArtifactChangedError,
   type MoorageArtifactFile,
@@ -16,11 +16,8 @@ import {
   MoorageNoteNode,
   MOORAGE_ARTIFACTS_PAGE_LIMIT,
   MOORAGE_NOTE_MAX_LENGTH,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageArtifacts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

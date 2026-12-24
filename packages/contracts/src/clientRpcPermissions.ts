@@ -37,10 +37,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.moorageProductsAddProject]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageProductsChangeProject]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageProductsRemoveProject]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageTurnsStop]: AuthSettingsWriteScope,
+  [WS_METHODS.moorageTurnsSetOff]: AuthSettingsWriteScope,
+  [WS_METHODS.moorageTurnsSetLimit]: AuthSettingsWriteScope,
   [WS_METHODS.moorageWorkCreate]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkUpdate]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkDecide]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkMarkDone]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageWorkSendBack]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkRecordLanding]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkRecordMerged]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkAddNote]: AuthOrchestrationOperateScope,
@@ -73,6 +77,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
+  [WS_METHODS.serverSetTelemetryTier]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // The agent's commands can read the stored key, as they can read what a sent message names.
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,
@@ -157,6 +162,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.buildsStopBuild]: AuthSettingsWriteScope,
+  [WS_METHODS.buildsSetQueueMode]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

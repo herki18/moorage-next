@@ -1,11 +1,9 @@
-import {
-  type EnvironmentId,
-  MoorageWorkList,
-  MoorageWorkRead,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { MoorageWorkList, MoorageWorkRead } from "@t3tools/contracts/moorageWork";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { persistQuery } from "./queryPersistence.ts";
@@ -74,6 +72,10 @@ export function createMoorageWorkEnvironmentAtoms<R, E>(
     markDone: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:moorage-work:mark-done",
       tag: WS_METHODS.moorageWorkMarkDone,
+    }),
+    sendBack: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-work:send-back",
+      tag: WS_METHODS.moorageWorkSendBack,
     }),
     addNote: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:moorage-work:add-note",

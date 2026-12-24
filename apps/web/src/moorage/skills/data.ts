@@ -5,32 +5,11 @@ import {
   resolveSkillTargetSlugName,
 } from "@t3tools/client-runtime/moorage-skills";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type MoorageResolvedSkillSet,
-  type MoorageSkillBindingTarget,
-  type MoorageSkillCreateInput,
-  type MoorageSkillDetail,
-  MoorageSkillInvalidBundleError,
-  type MoorageSkillLifecycleInput,
-  MoorageSkillNameTakenError,
-  MoorageSkillNotFoundError,
-  type MoorageSkillProposal,
-  type MoorageSkillProposalDecisionInput,
-  type MoorageSkillPublishInput,
-  type MoorageSkillResetBindingInput,
-  MoorageSkillRetiredError,
-  MoorageSkillRevisionConflictError,
-  type MoorageSkillRevisionDetail,
-  type MoorageSkillScope,
-  MoorageSkillScopeViolationError,
-  type MoorageSkillSetBindingInput,
-  type MoorageSkillSetScopeInput,
-  type MoorageSkillSummary,
-  type MoorageWorkActor,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type MoorageResolvedSkillSet, type MoorageSkillBindingTarget, type MoorageSkillCreateInput, type MoorageSkillDetail, MoorageSkillInvalidBundleError, type MoorageSkillLifecycleInput, MoorageSkillNameTakenError, MoorageSkillNotFoundError, type MoorageSkillProposal, type MoorageSkillProposalDecisionInput, type MoorageSkillPublishInput, type MoorageSkillResetBindingInput, MoorageSkillRetiredError, MoorageSkillRevisionConflictError, type MoorageSkillRevisionDetail, type MoorageSkillScope, MoorageSkillScopeViolationError, type MoorageSkillSetBindingInput, type MoorageSkillSetScopeInput, type MoorageSkillSummary } from "@t3tools/contracts/moorageSkills";
+import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { mSource } from "gt-react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";

@@ -1,10 +1,7 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues";
-import {
-  ISSUE_CANDIDATES_QUERY_MAX_LENGTH,
-  type EnvironmentId,
-  type ProjectId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ISSUE_CANDIDATES_QUERY_MAX_LENGTH } from "@t3tools/contracts/issue";
 import { FolderGit2Icon, LayersIcon, ListFilterIcon, TagIcon, UserIcon } from "lucide-react";
 import { T, useGT, plural, part } from "gt-react";
 import { useState, type ReactNode } from "react";
@@ -82,7 +79,13 @@ export function IssueFiltersMenu(props: {
               <span className="min-w-0 max-w-32 truncate text-xs text-muted-foreground">
                 {props.hiddenProjects.size === 0
                   ? gt`All projects`
-                  : gt`${{ hidden: props.hiddenProjects.size }} hidden`}
+                  : gt`${plural(
+                      { hidden: props.hiddenProjects.size },
+                      {
+                        one: part`${{ hidden: props.hiddenProjects.size }} hidden`,
+                        other: part`${{ hidden: props.hiddenProjects.size }} hidden`,
+                      },
+                    )}`}
               </span>
             </MenuSubTrigger>
             <MenuSubPopup>
@@ -271,7 +274,9 @@ function LabelChoices(props: {
                   className="size-2.5 shrink-0 rounded-full bg-muted-foreground"
                   {...(dot ? { style: { backgroundColor: dot } } : {})}
                 />
-                <span className="min-w-0 flex-1 truncate">{label.name}</span>
+                <span className="min-w-0 flex-1 truncate" dir={textDirection(label.name)}>
+                  {label.name}
+                </span>
               </span>
             </MenuCheckboxItem>
           );

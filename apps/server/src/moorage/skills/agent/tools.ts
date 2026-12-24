@@ -1,24 +1,7 @@
-import {
-  MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH,
-  MOORAGE_SKILL_MAX_FILES,
-  McpCapabilityUnavailableError,
-  MoorageSkillActivationMode,
-  MoorageSkillFileChange,
-  MoorageSkillInvalidBundleError,
-  MoorageSkillName,
-  MoorageSkillNameTakenError,
-  MoorageSkillNotFoundError,
-  MoorageSkillProposalNotFoundError,
-  MoorageSkillRetiredError,
-  MoorageSkillRevisionConflictError,
-  MoorageSkillScope,
-  MoorageSkillScopeViolationError,
-  MoorageSkillUnavailableError,
-  OrchestratorMcpFailure,
-  PositiveInt,
-  TrimmedNonEmptyString,
-  TrimmedString,
-} from "@t3tools/contracts";
+import { PositiveInt, TrimmedNonEmptyString, TrimmedString } from "@t3tools/contracts/baseSchemas";
+import { MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH, MOORAGE_SKILL_MAX_FILES, MoorageSkillActivationMode, MoorageSkillFileChange, MoorageSkillInvalidBundleError, MoorageSkillName, MoorageSkillNameTakenError, MoorageSkillNotFoundError, MoorageSkillProposalNotFoundError, MoorageSkillRetiredError, MoorageSkillRevisionConflictError, MoorageSkillScope, MoorageSkillScopeViolationError, MoorageSkillUnavailableError } from "@t3tools/contracts/moorageSkills";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { McpCapabilityUnavailableError } from "@t3tools/contracts/previewAutomation";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";

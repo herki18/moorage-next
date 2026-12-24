@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
+import { languageSearchTerms } from "@t3tools/client-runtime/locales";
 import { msg, type Msg } from "gt-i18n";
 import { useMemo, useState } from "react";
-import { Platform } from "nitro-ui-core";
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { useMessages, type MessageResolver } from "../../i18n/messages.ts";
+import { SUPPORTED_LOCALES, useMessages, type MessageResolver } from "../../i18n/messages.ts";
 import {
   NAVIGATION_TAB_SETTINGS_LABELS,
   overflowNavigationTabs,
@@ -23,6 +23,7 @@ import {
   useSplitRole,
 } from "../../navigation/splitView.ts";
 import type { SettingsRoutes } from "../../routes.ts";
+import { buildsTabStatusAtom } from "../../state/builds.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
@@ -31,7 +32,7 @@ import { GroupedRow, GroupedSection, SidebarList } from "../../ui/Grouped.tsx";
 import { rem } from "../../ui/typography.ts";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
-import { useSafeArea } from "../../ui/safeArea.ts";
+import { useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { NOT_AVAILABLE_YET } from "./controls.tsx";
 import { useSettingsEnvironmentMenu } from "./EnvironmentPicker.tsx";
@@ -47,6 +48,7 @@ interface SettingsListRow {
   readonly title: string;
   readonly terms?: ReadonlyArray<string | Msg>;
   readonly detail?: string;
+  readonly showMark?: boolean;
   /** Greyed out and inert, like apps/mobile's server pages while no environment is connected. */
   readonly disabled?: boolean;
   /** Unset for a page that needs native work the trial does not have yet. */
@@ -84,6 +86,9 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "Environment":
     case "AddEnvironment":
       return "environments";
+    case "Access":
+    case "PairingLink":
+      return "access";
     case "Notifications":
       return "notifications";
     case "General":
@@ -104,12 +109,22 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "CloudVoice":
       return "voice";
     case "Providers":
+    case "ProviderEnvironments":
+    case "Provider":
+    case "ProviderSecret":
+    case "ProviderVariable":
+    case "ClaudeAccount":
       return "providers";
     case "ServerSettings":
       return typeof detail.params.page === "string" ? detail.params.page : null;
     case "ScheduledTasks":
     case "ScheduledTask":
       return "scheduled-tasks";
+    case "Tools":
+    case "ToolsServer":
+    case "McpServer":
+    case "McpServerVariable":
+      return "tools";
     case "HomeWidgets":
       return "home-widgets";
     case "Projects":
@@ -134,6 +149,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "overflow-issues";
     case "OverflowUsage":
       return "overflow-usage";
+    case "OverflowBuilds":
+      return "overflow-builds";
     default:
       return null;
   }
@@ -142,22 +159,25 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
 const OVERFLOW_ROUTE: Readonly<
   Record<
     NavigationTab,
-    "OverflowChats" | "OverflowPullRequests" | "OverflowIssues" | "OverflowUsage"
+    "OverflowChats" | "OverflowPullRequests" | "OverflowIssues" | "OverflowUsage" | "OverflowBuilds"
   >
 > = {
   threads: "OverflowChats",
   pullRequests: "OverflowPullRequests",
   issues: "OverflowIssues",
   usage: "OverflowUsage",
+  builds: "OverflowBuilds",
 };
 
 /** apps/mobile's settings list, in its groups. Terms mirror its settings search keywords. */
 function settingsSections(input: {
   readonly overflowTabs: ReadonlyArray<NavigationTab>;
+  readonly buildsShowMark: boolean;
   readonly environmentCount: number;
   readonly accountLabel: string;
   readonly accountLoaded: boolean;
   readonly noServerTargets: boolean;
+  readonly hasAgentFeedback: boolean;
   readonly m: MessageResolver;
 }): ReadonlyArray<SettingsListSection> {
   const m = input.m;
@@ -171,6 +191,7 @@ function settingsSections(input: {
               id: `overflow-${tab}`,
               icon: NAVIGATION_TAB_ICONS[tab],
               title: m(NAVIGATION_TAB_SETTINGS_LABELS[tab]),
+              ...(tab === "builds" && input.buildsShowMark ? { showMark: true } : {}),
               open: openPage(OVERFLOW_ROUTE[tab]),
             })),
           },
@@ -211,6 +232,22 @@ function settingsSections(input: {
           open: openPage("Environments"),
         },
         {
+          id: "access",
+          icon: "person.2",
+          title: m(msg("Sharing & access")),
+          disabled: input.environmentCount === 0,
+          terms: [
+            msg({ context: "settings search keyword" })`pair`,
+            msg({ context: "settings search keyword" })`pairing link`,
+            msg({ context: "settings search keyword" })`QR code`,
+            msg({ context: "settings search keyword" })`authorized clients`,
+            msg({ context: "settings search keyword" })`devices`,
+            msg({ context: "settings search keyword" })`revoke`,
+            msg({ context: "settings search keyword" })`permissions`,
+          ],
+          open: openPage("Access"),
+        },
+        {
           id: "notifications",
           icon: "bell.badge",
           title: m(msg("Notifications")),
@@ -233,6 +270,7 @@ function settingsSections(input: {
           terms: [
             msg({ context: "settings search keyword" })`language`,
             msg({ context: "settings search keyword" })`locale`,
+            ...languageSearchTerms(SUPPORTED_LOCALES),
             msg({ context: "settings search keyword" })`project grouping`,
             msg({ context: "settings search keyword" })`group projects`,
             msg({ context: "settings search keyword" })`organization`,
@@ -247,6 +285,8 @@ function settingsSections(input: {
           icon: "paintbrush",
           title: m(msg("Appearance")),
           terms: [
+            msg("Color scheme"),
+            msg("Themes"),
             msg({ context: "settings search keyword" })`show usage consumed`,
             msg({ context: "settings search keyword" })`usage limits`,
             msg({ context: "settings search keyword" })`usage bars`,
@@ -322,6 +362,8 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`queue`,
             msg({ context: "settings search keyword" })`steer`,
             msg({ context: "settings search keyword" })`while the agent is running`,
+            msg("Opening threads"),
+            msg("Open threads at your last message"),
             msg({ context: "settings search keyword" })`attachments`,
             msg({ context: "settings search keyword" })`resize image attachments`,
             msg({ context: "settings search keyword" })`image resizing`,
@@ -358,6 +400,7 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`dictation`,
             msg({ context: "settings search keyword" })`transcription`,
             msg({ context: "settings search keyword" })`transcription model`,
+            msg("Local model"),
             msg({ context: "settings search keyword" })`on-device`,
           ],
           open: openPage("Voice"),
@@ -380,6 +423,9 @@ function settingsSections(input: {
             "opencode",
             msg({ context: "settings search keyword" })`sign in`,
             msg({ context: "settings search keyword" })`auth`,
+            msg({ context: "settings search keyword" })`environment variables`,
+            msg({ context: "settings search keyword" })`API key`,
+            msg({ context: "settings search keyword" })`binary path`,
           ],
           open: openPage("Providers"),
         },
@@ -394,6 +440,9 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`default permissions`,
             msg({ context: "settings search keyword" })`response streaming`,
             msg({ context: "settings search keyword" })`browser access`,
+            msg({ context: "settings search keyword" })`suggest next prompt`,
+            msg({ context: "settings search keyword" })`tab complete`,
+            msg({ context: "settings search keyword" })`autocomplete`,
             msg({ context: "settings search keyword" })`auto-settle`,
           ],
           open: serverPage("threads"),
@@ -410,6 +459,22 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`webhook`,
           ],
           open: openPage("ScheduledTasks"),
+        },
+        {
+          id: "tools",
+          icon: "wrench.and.screwdriver",
+          title: m(msg("Tools")),
+          disabled: noServer,
+          terms: [
+            "mcp",
+            msg({ context: "settings search keyword" })`MCP servers`,
+            msg({ context: "settings search keyword" })`sign in`,
+            msg({ context: "settings search keyword" })`sign out`,
+            "oauth",
+            msg({ context: "settings search keyword" })`gateway`,
+            msg({ context: "settings search keyword" })`connector`,
+          ],
+          open: openPage("Tools"),
         },
         {
           id: "home-widgets",
@@ -479,6 +544,9 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`provider updates`,
             msg({ context: "settings search keyword" })`restart`,
             msg({ context: "settings search keyword" })`manage environments`,
+            ...(input.hasAgentFeedback
+              ? [msg({ context: "settings search keyword" })`agent feedback`]
+              : []),
             msg({ context: "settings search keyword" })`keep awake`,
           ],
           open: serverPage("maintenance"),
@@ -495,7 +563,7 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`linked environments`,
             msg({ context: "settings search keyword" })`fast worktree checkout`,
             msg({ context: "settings search keyword" })`background compaction`,
-            msg({ context: "settings search keyword" })`agent feedback`,
+            msg("Delete old tool calls"),
           ],
           open: openPage("Labs"),
         },
@@ -535,7 +603,7 @@ function settingsSections(input: {
 
 export function SettingsScreen() {
   const theme = useTheme();
-  const insets = useSafeArea(...(Platform.OS === "android" ? (["bottom"] as const) : []));
+  const listBottomPadding = useListBottomPadding(24);
   const navigation = useNavigation<Navigation>();
   const splitRole = useSplitRole();
   const splitExpanded = useIsSplitExpanded();
@@ -548,31 +616,43 @@ export function SettingsScreen() {
   const account = useAtomValue(cloudAccountAtom);
   const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
   const preferences = useAtomValue(preferencesAtom);
+  const buildsStatus = useAtomValue(buildsTabStatusAtom);
   const environmentMenu = useSettingsEnvironmentMenu();
   const m = useMessages();
   const [query, setQuery] = useState("");
-  const overflowTabs = overflowNavigationTabs(
-    preferences.navigationTabOrder,
-    preferences.hiddenNavigationTabs,
-  );
+  const effectiveHidden = buildsStatus.anyInstalled
+    ? preferences.hiddenNavigationTabs
+    : [...preferences.hiddenNavigationTabs, "builds" as const];
+  const overflowTabs = overflowNavigationTabs(preferences.navigationTabOrder, effectiveHidden);
   const accountLabel = !accountLoaded
     ? m(msg("Checking"))
     : account === null
       ? m(msg("Sign in"))
       : (account.email ?? m(msg("Signed in")));
   const environmentCount = catalog.entries.size;
-  const noServerTargets = environmentMenu.noServerTargets;
+  const { noServerTargets, hasAgentFeedback } = environmentMenu;
   const allSections = useMemo(
     () =>
       settingsSections({
         overflowTabs,
+        buildsShowMark: buildsStatus.showMark,
         environmentCount,
         accountLabel,
         accountLoaded,
         noServerTargets,
+        hasAgentFeedback,
         m,
       }),
-    [overflowTabs, environmentCount, accountLabel, accountLoaded, noServerTargets, m],
+    [
+      overflowTabs,
+      buildsStatus.showMark,
+      environmentCount,
+      accountLabel,
+      accountLoaded,
+      noServerTargets,
+      hasAgentFeedback,
+      m,
+    ],
   );
   const sections = useMemo(
     () => (query.trim() === "" ? allSections : filterSettingsSections(allSections, query, m)),
@@ -591,7 +671,7 @@ export function SettingsScreen() {
         // The RN app's sidebar list sits tighter: plain sections, 16 apart, 20 from the edges.
         gap={inSidebar ? rem(1) : 28}
         paddingTop={inSidebar ? rem(1) : 8}
-        paddingBottom={Platform.OS === "android" ? insets.bottom + 96 : 24}
+        paddingBottom={listBottomPadding}
         paddingHorizontal={inSidebar ? rem(1.25) : 16}
         background={inSidebar ? theme.drawer : theme.screen}
       >
@@ -634,6 +714,16 @@ export function SettingsScreen() {
                     selected={selectedRowId === row.id}
                     {...(disabled ? { tint: theme.tertiary, iconColor: theme.tertiary } : {})}
                     {...(row.detail === undefined ? {} : { detail: row.detail })}
+                    {...(row.showMark === true
+                      ? {
+                          accessory: (
+                            <View
+                              layout={{ width: 8, height: 8 }}
+                              style={{ background: theme.warningForeground, cornerRadius: 4 }}
+                            />
+                          ),
+                        }
+                      : {})}
                     chevron
                     {...(disabled ? {} : { onPress: () => open(navigation, splitRole) })}
                   />

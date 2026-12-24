@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { type FileDiffMetadata, parseDiffFromFile } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
-import type { MoorageSkillFile } from "@t3tools/contracts";
+import type { MoorageSkillFile } from "@t3tools/contracts/moorageSkills";
 import { FileCode2Icon, FileMinusIcon, FilePlusIcon, TerminalIcon } from "lucide-react";
 
 import { DiffWorkerPoolProvider } from "~/components/DiffWorkerPoolProvider";

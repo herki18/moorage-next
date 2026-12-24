@@ -109,6 +109,16 @@ import {
   AuthAccessStreamEvent,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
+import {
+  BuildLogChunk,
+  BuildsControlError,
+  BuildsLogError,
+  BuildsPageEvent,
+  BuildsSetModeInput,
+  BuildsStopInput,
+  BuildsSubscribeLogInput,
+  BuildsSummary,
+} from "./builds.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import {
   FilesystemGetMetadataInput,
@@ -431,6 +441,10 @@ import {
   ServerProcessResourceHistoryResult,
   ServerSignalProcessInput,
   ServerSignalProcessResult,
+  ServerSetTelemetryTierInput,
+  ServerReportClientErrorInput,
+  ServerTelemetryStatus,
+  TelemetryLockedError,
   ServerUpsertKeybindingInput,
   ServerUpsertKeybindingResult,
 } from "./server.ts";
@@ -541,6 +555,7 @@ import { VcsError } from "./vcs.ts";
 import { MOORAGE_ARTIFACTS_WS_METHODS, MoorageArtifactsRpcs } from "./moorageArtifacts.ts";
 import { MOORAGE_PRODUCTS_WS_METHODS, MoorageProductsRpcs } from "./moorageProducts.ts";
 import { MOORAGE_SKILLS_WS_METHODS, MoorageSkillsRpcs } from "./moorageSkills.ts";
+import { MOORAGE_TURNS_WS_METHODS, MoorageTurnsRpcs } from "./moorageTurns.ts";
 import { MOORAGE_WORK_WS_METHODS, MoorageWorkRpcs } from "./moorageWork.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
@@ -548,6 +563,7 @@ export const WS_METHODS = {
   ...MOORAGE_ARTIFACTS_WS_METHODS,
   ...MOORAGE_PRODUCTS_WS_METHODS,
   ...MOORAGE_SKILLS_WS_METHODS,
+  ...MOORAGE_TURNS_WS_METHODS,
   ...MOORAGE_WORK_WS_METHODS,
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
@@ -707,6 +723,8 @@ export const WS_METHODS = {
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
+  serverSetTelemetryTier: "server.setTelemetryTier",
+  serverReportClientError: "server.reportClientError",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
@@ -827,6 +845,11 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+  buildsSubscribeSummary: "builds.subscribeSummary",
+  buildsSubscribePage: "builds.subscribePage",
+  buildsSubscribeLog: "builds.subscribeLog",
+  buildsStopBuild: "builds.stopBuild",
+  buildsSetQueueMode: "builds.setQueueMode",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -1346,6 +1369,19 @@ const WsServerRetryResourceTelemetryRpc = Rpc.make(WS_METHODS.serverRetryResourc
 const WsServerCheckOtlpEndpointRpc = Rpc.make(WS_METHODS.serverCheckOtlpEndpoint, {
   payload: OtlpEndpointCheckInput,
   success: OtlpEndpointCheckResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerSetTelemetryTierRpc = Rpc.make(WS_METHODS.serverSetTelemetryTier, {
+  payload: ServerSetTelemetryTierInput,
+  success: ServerTelemetryStatus,
+  error: Schema.Union([TelemetryLockedError, ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+/** Answers whether the report was queued; false below Full or when throttled. */
+const WsServerReportClientErrorRpc = Rpc.make(WS_METHODS.serverReportClientError, {
+  payload: ServerReportClientErrorInput,
+  success: Schema.Boolean,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2598,6 +2634,12 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
     discoveryDeltas: Schema.optional(Schema.Boolean),
     /** Send checkedAt-only provider and usage-limit polls as `checkStampsUpdated`; older clients reject the event type. */
     checkStampDeltas: Schema.optional(Schema.Boolean),
+    /**
+     * Digest from `serverConfigSnapshotDigest` of the `ServerConfig` this client already holds.
+     * When it matches, the server replies with `snapshotUnchanged` instead of resending the
+     * snapshot; older servers ignore it and send the full snapshot.
+     */
+    knownConfigDigest: Schema.optional(TrimmedNonEmptyString),
   }),
   success: ServerConfigStreamEvent,
   error: Schema.Union([KeybindingsConfigError, ServerSettingsError, EnvironmentAuthorizationError]),
@@ -2783,6 +2825,39 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   stream: true,
 });
 
+const WsBuildsSubscribeSummaryRpc = Rpc.make(WS_METHODS.buildsSubscribeSummary, {
+  payload: Schema.Struct({}),
+  success: BuildsSummary,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsBuildsSubscribePageRpc = Rpc.make(WS_METHODS.buildsSubscribePage, {
+  payload: Schema.Struct({}),
+  success: BuildsPageEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsBuildsSubscribeLogRpc = Rpc.make(WS_METHODS.buildsSubscribeLog, {
+  payload: BuildsSubscribeLogInput,
+  success: BuildLogChunk,
+  error: Schema.Union([BuildsLogError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBuildsStopBuildRpc = Rpc.make(WS_METHODS.buildsStopBuild, {
+  payload: BuildsStopInput,
+  success: Schema.Struct({}),
+  error: Schema.Union([BuildsControlError, EnvironmentAuthorizationError]),
+});
+
+const WsBuildsSetQueueModeRpc = Rpc.make(WS_METHODS.buildsSetQueueMode, {
+  payload: BuildsSetModeInput,
+  success: Schema.Struct({}),
+  error: Schema.Union([BuildsControlError, EnvironmentAuthorizationError]),
+});
+
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
   "t3/contracts/RpcScopeAuthorization",
   { error: EnvironmentAuthorizationError },
@@ -2874,6 +2949,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
+  WsServerSetTelemetryTierRpc,
+  WsServerReportClientErrorRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
@@ -3048,6 +3125,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
   WsSubscribeResourceTelemetryRpc,
+  WsBuildsSubscribeSummaryRpc,
+  WsBuildsSubscribePageRpc,
+  WsBuildsSubscribeLogRpc,
+  WsBuildsStopBuildRpc,
+  WsBuildsSetQueueModeRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,
@@ -3074,5 +3156,6 @@ export const WsRpcGroup = RpcGroup.make(
   ...MoorageArtifactsRpcs,
   ...MoorageProductsRpcs,
   ...MoorageSkillsRpcs,
+  ...MoorageTurnsRpcs,
   ...MoorageWorkRpcs,
 ).middleware(RpcScopeAuthorization);

@@ -4,7 +4,8 @@ import {
   workflowReferencePullRequest,
   workflowReferenceThreadId,
 } from "@t3tools/client-runtime/workflows";
-import type { EnvironmentId, WorkflowRun, WorkflowRunsSnapshot } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowRun, WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 
 import { useThreadShells } from "../shared/threadShells";
 import { inScope, issueInScope, repositoryInScope, useProjectScope } from "./scope";

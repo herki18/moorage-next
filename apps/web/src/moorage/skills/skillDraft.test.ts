@@ -1,11 +1,5 @@
-import {
-  EnvironmentId,
-  MoorageSkillRevisionConflictError,
-  type MoorageSkillDetail,
-  type MoorageSkillFile,
-  type MoorageSkillPublishInput,
-  type MoorageSkillPublishResult,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { MoorageSkillRevisionConflictError, type MoorageSkillDetail, type MoorageSkillFile, type MoorageSkillPublishInput, type MoorageSkillPublishResult } from "@t3tools/contracts/moorageSkills";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildSkillZipBytes, parseSkillFrontmatter, syncFrontmatterName } from "./bundleHelpers";

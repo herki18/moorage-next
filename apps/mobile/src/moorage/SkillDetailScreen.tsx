@@ -9,14 +9,7 @@ import {
   skillHasStaleOrBrokenPin,
 } from "@t3tools/client-runtime/moorage-skills";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import type {
-  MoorageSkillActivationMode,
-  MoorageSkillBindingTarget,
-  MoorageSkillDetail,
-  MoorageSkillFile,
-  MoorageSkillProposal,
-  MoorageSkillScope,
-} from "@t3tools/contracts";
+import type { MoorageSkillActivationMode, MoorageSkillBindingTarget, MoorageSkillDetail, MoorageSkillFile, MoorageSkillProposal, MoorageSkillScope } from "@t3tools/contracts/moorageSkills";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { msg, part, plural, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useState, type ReactNode } from "react";

@@ -1,3 +1,4 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type MoorageArtifactComment,
   MoorageArtifactCommentNotFoundError,
@@ -6,9 +7,8 @@ import {
   MoorageArtifactRejectedError,
   MoorageArtifactsUnavailableError,
   type MoorageArtifactSpot,
-  ProviderInstanceId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageArtifacts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

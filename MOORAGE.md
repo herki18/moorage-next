@@ -81,8 +81,12 @@ fork's file.
   source (`vp run dev`, `node src/bin.ts`) still has T3 Code's names.
 - Automatic updates: `apps/server/src/moorage/AutomaticUpdates.ts`, its switch in
   `apps/web/src/moorage/updates/`, and the `automaticServerUpdates` setting in
-  `packages/contracts/src/settings.ts`. The launcher (`serviceLauncher.ts`) also saves and puts back
-  our own databases with T3 Code's (`apps/server/src/moorage/companionDatabases.ts`).
+  `packages/contracts/src/settings.ts` (also listed in the managed-policy baseline,
+  `apps/server/src/policy/fixtures/current.json`). The launcher (`serviceLauncher.ts`) also saves and
+  puts back our own databases with T3 Code's (`apps/server/src/moorage/companionDatabases.ts`) and
+  refreshes the Linux build service's stable runtime copy
+  (`apps/server/src/moorage/buildServiceRuntime.ts`) without interrupting active builds (the running
+  service restarts itself once idle when its executable has been replaced).
   GitHub does not list releases in version order (on 15 December 2026 it listed `.9` above `.24`),
   so `newestCliReleaseVersion` in `packages/shared/src/cliRelease.ts` takes the highest version
   rather than the first one listed, and `resolveNewestVersion` in `apps/server/src/cli/update.ts`
@@ -91,6 +95,80 @@ fork's file.
   out-of-order list. Both install scripts also take the highest version. They all read only the
   first page, so `moorage-release.yml` keeps the 50 newest nightly releases and deletes older ones
   (their tags stay).
+- Linux build service and stand-in (`apps/build-service`, `native/build-shim`): `t3 build-service`
+  runs as a lazy fast-path subcommand in `apps/server/src/binMain.ts` (avoiding a second Node
+  single-executable), and `scripts/moorage-next/build-release.sh` compiles `native/build-shim` into
+  `build-shim/t3-build-shim` in the Linux x64 archive. `scripts/smoke-cli-archive.ts` verifies both
+  on Linux when passed `--expect-build-shim`. On Linux, `server.ts` (and `refreshPathFromLoginShell`
+  in `os-jank.ts`) prepends `<data>/runtime/builds/bin` to `PATH` when that folder exists so
+  provider processes inherit the stand-ins without a static systemd drop-in. The service's slice
+  must stay directly under `app.slice`: a CPU weight only counts against siblings, so on a nested
+  slice it would do nothing against other programs. Its memory limit is set at run time and moves
+  with what other programs leave free, because a fixed share of the memory may already be in use.
+  `t3-build-service` is the stand-in too (`cli.rs`): an agent must not wait seconds for the server
+  program to start, so only `queue ...` goes on to it. The stand-in for `dotnet` is a file of its own
+  in `<data>/runtime/builds/dotnet`, with links to the real install beside it, because build scripts
+  follow the link and run or look around what they find. Snapshots name every other program `cargo`,
+  since clients released before 22 December 2026 reject a list with an unknown one.
+  Figures learned while file cache still counted are kept: they are only too high, and the next
+  full build corrects them.
+  After an update the service starts nothing new for up to 15 minutes in every 75, exits once nothing
+  runs, and waiting stand-ins connect again; a `restarting` file beside the socket tells new ones to wait up to a minute for it.
+  More than five starts in five minutes trip the unit's start limit and leave it down until
+  `systemctl --user reset-failed moorage-next-builds.service` and a `start`. `systemd-run` needs
+  `--expand-environment=no`, or it empties `${name}` in queued commands.
+  To go back to an older queue, swap its `t3` and `t3-build-shim` into `<data>/runtime/builds` by
+  rename, never by copying over them. Going back to before 22 December 2026 also needs the two things
+  that version had in `bin`: its `t3-build-service` script, and `dotnet` as a link to
+  `../t3-build-shim`.
+  Text for agents has three places. What is true everywhere goes in `guide.txt`, without the name of
+  any project or computer. Facts about one computer, or one project's heavy work on it, go in that
+  computer's `notes.md`, which `guide` prints. The prompt only says that the guide exists, and only
+  if the installed stand-in has one when the server starts: update the queue before the server.
+- `turn` (`native/turn`): heavy commands wait until the computer has room, without a service. Its rules
+  are at the top of `line.rs` and `os.rs`. `build-release.sh` puts it in the Linux archive, and the
+  server places it in `<data>/runtime/turn/bin` at its own start
+  (`apps/server/src/moorage/turnRuntime.ts`, called in `serverStartup.ts`), because the launcher that
+  installs an update may be too old to know it. Its files are the interface: `ID.json`,
+  `history.jsonl`, `settings.json` and `off` are read by servers of other versions, so fields are
+  only added. A `turn` under test must run in a systemd scope of its own and with a private
+  `TURN_HOME`: an early one ended the agent that ran its tests.
+- Worker limits (`apps/server/src/moorage/agentWorkers.ts`, the `agentWorkers` setting): variables
+  that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
+  adapter and `terminal/Manager.ts`, which keeps them out of the owner's terminals.
+- The Builds page (`apps/server/src/moorage/turns/`, `packages/contracts/src/moorageTurns.ts`,
+  `packages/client-runtime/src/state/moorageTurns.ts`; `BuildsPage.tsx` on web,
+  `BuildsRouteScreen.tsx` and `BuildsScreen.tsx` on the phones). The server watches `turn`'s files and
+  starts no program to look; it reads nothing while nobody has the page or the button's count open.
+  The `turnLimits` setting and each project's `turnLimits` override are the authority, and the server
+  writes them to `~/.config/turn/settings.json`. That file is one per computer and names its owner in
+  `writtenBy`; only an installed server or desktop app, or one with a `TURN_HOME`, may own it, so a dev server or a
+  test never takes it from the installed one. Its `seal` shows an edit by hand, which becomes the
+  setting. `turnLimits` is null until limits were set once: a version that doesn't know the setting
+  drops it, and coming back from one must take the file over instead of clearing it. Raise the
+  file's `version` when adding a field to it: a server leaves a higher one alone, and would drop a
+  field it doesn't know. Clones count as one project by
+  `repositoryGroupingKeyOf`: `canonicalKey` alone gives a fork's clones T3 Code's address or the
+  fork's, depending on `gh repo set-default`. The older queue's `builds.*` calls stay for older apps,
+  and its content is in the `OlderBuildQueue.tsx` files, which go when that queue goes.
+- Memory limits for agents on Linux (`apps/server/src/moorage/agentMemory/`, called from
+  `process/agentScope.ts`; `server.ts` has one line for the notices). T3 Code throttles all agents
+  with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with
+  `OOMPolicy=continue`, so only the command ends. If a merge brings T3 Code's version back, every
+  test about an agent's end can still pass while one runaway command takes its agent along. With
+  `continue`, systemd no longer records that an agent died of memory: `agentMemoryKills.ts` works it
+  out from the kernel's counters, and needs every adapter to call `AgentScope.stop` once its process
+  has exited. T3 Code puts every copy's agents under one `app-t3code-agents.slice`, and any copy
+  can set limits on it. Ours are in `app-t3code-agents_<hash>.slice`, one per copy: systemd reads
+  `-` as nesting, so the `_` keeps it beside the shared slice, out of reach of those limits. It has
+  the limit for all agents and holds the terminals and the OpenCode service, which outlive a
+  restart; the agents are one level down, in `…_<hash>-run.slice`, so that a starting server can
+  stop leftover agents alone. Older releases don't look there: before going back to one after a
+  crash, stop the `-run` slice by hand (`systemctl --user stop`), or two copies of a session may
+  run at once. The notice
+  is a `system` notification marked `memoryKill`, which `NotificationMailbox.ts` and the
+  `unread-steers` query in `ProjectionStore.ts` treat like a launch notice. The build stand-in knows these units by name and does not
+  hold a queued build to them (`is_agent_cgroup` in `native/build-shim/src/main.rs`).
 - Artifacts, the server's side. Ours alone: `apps/server/src/moorage/`,
   `packages/contracts/src/moorageArtifacts.ts` and
   `packages/client-runtime/src/state/moorageArtifacts.ts`. T3 Code's files hold a few lines each:
@@ -269,6 +347,10 @@ fork's file.
 - `knip.jsonc`: the script that fills the dev version.
 - `apps/server/scripts/dev-replay-agent.ts`: our example conversations, turns that stay at work or
   fail, and real calls of T3 Code's own tools.
+- Agent feedback is off by default, since its reports go to the T3 team, who can't act on
+  Moorage Next's own code: the default in `packages/contracts/src/settings.ts`, the order in
+  `apps/server/src/mcp/McpHttpServer.test.ts` and `SettingInheritance.test.ts`, and
+  `docs/user/telemetry.md`. On a conflict keep our default.
 - `README.md`, `MOORAGE.md`, `FEATURES.md`, the second copyright line in `LICENSE`, `.local/` in `.gitignore`, and
   `scripts/moorage-next/`.
 
@@ -330,7 +412,10 @@ repositories too.
 
 When the full tests pass for the newest commit on `main`, `moorage-release.yml` builds the server for
 Linux and Windows x64, starts the Windows one on a Windows machine, and publishes both with their
-checksums as a GitHub prerelease. Versions follow T3 Code's nightly numbering, for example
+checksums as a GitHub prerelease. The Linux x64 archive also includes `build-shim/t3-build-shim` and
+the `t3 build-service` subcommand, and `scripts/smoke-cli-archive.ts --expect-build-shim` verifies
+both alongside `t3 serve`.
+Versions follow T3 Code's nightly numbering, for example
 `0.1.17-nightly.20261215.3`: the version after the one in `package.json`, so a release counts as newer
 than a server built from source.
 
@@ -356,18 +441,32 @@ The Linux server is the central one; a Windows PC runs its own server and is lin
 **Settings > Environments**, so agents on Linux can start and follow work there. Each runs beside an
 official T3 Code (`t3code.service`, `~/.t3`) and shares nothing with it.
 
-| What               | Linux                                      | Windows                                    |
-| ------------------ | ------------------------------------------ | ------------------------------------------ |
-| Set up or repair   | `scripts/moorage-next/install.sh`          | `scripts/moorage-next/install-windows.ps1` |
-| Service            | `moorage-next.service` (systemd user unit) | task `moorage-next-<domain>-<user>`        |
-| Server             | `http://127.0.0.1:3790`                    | the same                                   |
-| Tailnet address    | `https://<machine>.<tailnet>.ts.net:9450`  | the same                                   |
-| Data (T3CODE_HOME) | `~/.local/share/moorage-next/home`         | `%LOCALAPPDATA%\MoorageNext\home`          |
-| Versions           | `<data>/runtime/versions`                  | the same                                   |
-| Service variables  | `<data>/service.env`                       | the same                                   |
-| Service log        | `<data>/userdata/logs/boot-service.log`    | the same                                   |
+| What               | Linux                                                           | Windows                                    |
+| ------------------ | --------------------------------------------------------------- | ------------------------------------------ |
+| Set up or repair   | `scripts/moorage-next/install.sh`                               | `scripts/moorage-next/install-windows.ps1` |
+| Remove builds      | `scripts/moorage-next/install.sh --uninstall-builds`            | —                                          |
+| Services           | `moorage-next.service`, `moorage-next-builds.service` (systemd) | task `moorage-next-<domain>-<user>`        |
+| Server             | `http://127.0.0.1:3790`                                         | the same                                   |
+| Tailnet address    | `https://<machine>.<tailnet>.ts.net:9450`                       | the same                                   |
+| Data (T3CODE_HOME) | `~/.local/share/moorage-next/home`                              | `%LOCALAPPDATA%\MoorageNext\home`          |
+| Versions           | `<data>/runtime/versions`                                       | the same                                   |
+| Build service copy | `<data>/runtime/builds` (shims in `<data>/runtime/builds/bin`)  | —                                          |
+| Service variables  | `<data>/service.env`                                            | the same                                   |
+| Service logs       | `<data>/userdata/logs/boot-service.log`, `build-service.log`    | `<data>/userdata/logs/boot-service.log`    |
 
 Both scripts install the newest release, and the server updates itself from then on (Releases).
+On Linux, `install.sh` also installs `moorage-next-builds.service` as an independent systemd user unit
+running from a stable copy under `<data>/runtime/builds` (outside `runtime/versions`, so server
+restarts, updates, and version pruning never interrupt active builds). It writes `cargo`, `dotnet`,
+and `t3-build-service` into `<data>/runtime/builds/bin` and places a marked
+`# >>> moorage-next-builds >>>` `PATH` block at the end of shell startup files (`~/.profile`,
+`~/.bashrc`, plus `~/.bash_profile`/`~/.bash_login`, and `~/.zshrc`/`~/.zprofile` when present or
+when zsh is the login shell). The server itself prepends `<data>/runtime/builds/bin` to its `PATH`
+at startup whenever that folder exists, so provider processes inherit the shims without a static
+systemd drop-in. Re-running `install.sh` repairs units, shims, and `PATH` blocks without
+duplicating them (moving the block back to the end and removing any legacy drop-in); binary updates
+refresh `<data>/runtime/builds` atomically and the running build service restarts itself once idle
+to pick up the new version.
 `service.env` sets `DO_NOT_TRACK=1`, so the fork sends no usage data to T3's servers. On Windows the
 server runs while the person is signed in, so lock the PC instead of signing out.
 

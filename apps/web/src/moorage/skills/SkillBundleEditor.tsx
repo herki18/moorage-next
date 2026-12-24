@@ -12,12 +12,8 @@ import {
   type EditorOptions,
 } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
-import {
-  type EnvironmentId,
-  type MoorageSkillFile,
-  type MoorageSkillNotice,
-  ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageSkillFile, MoorageSkillNotice } from "@t3tools/contracts/moorageSkills";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import {

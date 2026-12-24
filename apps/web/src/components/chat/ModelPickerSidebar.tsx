@@ -1,5 +1,5 @@
 import { Toolbar } from "@base-ui/react/toolbar";
-import { type ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
 import { PlusIcon, StarIcon } from "lucide-react";
@@ -8,10 +8,10 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import {
-  AccountGroupHeader,
   AccountRailDetails,
   groupsAccounts,
   type PickerAccountUsage,
+  useAccountTabLabel,
 } from "../../moorage/modelPicker/PickerAccountUsage";
 import type { MessageResolver } from "../../i18n/messages";
 import {
@@ -56,7 +56,7 @@ const PICKER_TOOLTIP_SIDE_OFFSET = 8;
 const RAIL_BUTTON_CLASS_NAME =
   "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none";
 /** A wide window lists accounts by name instead of the icon rail. */
-const WIDE_ROW_CLASS_NAME = "aspect-auto justify-start gap-2.5 px-2 py-1.5";
+const WIDE_ROW_CLASS_NAME = "aspect-auto justify-start gap-2.5 px-2 py-1";
 
 const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   entry: ProviderInstanceEntry;
@@ -80,11 +80,18 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     props.selectableUnavailableInstanceIds?.has(props.entry.instanceId) ?? false;
   const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
   const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
+  const accountUsage = props.accountUsage?.byInstance.get(props.entry.instanceId);
+  const accountLabel = useAccountTabLabel(
+    props.entry,
+    accountUsage,
+    props.inUse,
+    props.accountUsage?.now ?? 0,
+  );
   const tooltip = isUnavailable
     ? describeUnavailableInstance(props.entry, props.messageResolver)
     : isContextDisabled
       ? (props.getDisabledInstanceTooltip?.(props.entry) ?? props.entry.displayName)
-      : props.entry.displayName;
+      : accountLabel;
 
   const button = (
     <Toolbar.Button
@@ -111,7 +118,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       focusableWhenDisabled={!isDisabled}
       aria-pressed={props.selected}
       type="button"
-      aria-label={isUnavailable || isContextDisabled ? tooltip : props.entry.displayName}
+      aria-label={tooltip}
     >
       <ProviderInstanceIcon
         driverKind={props.entry.driverKind}
@@ -119,7 +126,8 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         accentColor={props.entry.accentColor}
         acpRegistryAgentId={props.entry.acpRegistryAgentId}
         acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
-        showBadge={showInstanceBadge}
+        // The wide list writes the name out.
+        showBadge={showInstanceBadge && !props.wide}
         badgeText={props.badgeText}
         className="size-6 z-30"
         iconClassName="size-5"
@@ -133,7 +141,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       />
       <AccountRailDetails
         entry={props.entry}
-        usage={props.accountUsage?.byInstance.get(props.entry.instanceId)}
+        usage={accountUsage}
         inUse={props.inUse}
         wide={props.wide}
         now={props.accountUsage?.now ?? 0}
@@ -142,15 +150,6 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   );
 
   const trigger = isDisabled ? <span className="relative block w-full">{button}</span> : button;
-  // The wide list already names the account; only a reason it can't be picked needs a tooltip.
-  if (props.wide && tooltip === props.entry.displayName) {
-    return (
-      <div className="relative w-full" data-model-picker-provider={props.entry.instanceId}>
-        {trigger}
-      </div>
-    );
-  }
-
   return (
     <div className="relative w-full" data-model-picker-provider={props.entry.instanceId}>
       <Tooltip>
@@ -216,7 +215,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
 
   return (
     <Toolbar.Root
-      className={cn("flex w-11 shrink-0 flex-col overflow-hidden bg-muted/30", wide && "w-60")}
+      className={cn("flex w-11 shrink-0 flex-col overflow-hidden bg-muted/30", wide && "w-66")}
       data-model-picker-sidebar="true"
       aria-label={m(msg("Providers"))}
       orientation="vertical"
@@ -229,7 +228,14 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
         }
       }}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+          wide
+            ? "[scrollbar-width:thin]"
+            : "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        )}
+      >
         <div ref={sidebarContentRef} className="relative flex min-h-full flex-col gap-1 p-1">
           {selectedIndicatorTop !== null ? (
             <div
@@ -274,8 +280,10 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
           ) : null}
 
           {props.instanceEntries.map((entry, index) => [
-            grouped && entry.driverKind !== props.instanceEntries[index - 1]?.driverKind ? (
-              <AccountGroupHeader key={`group:${entry.instanceId}`} driver={entry.driverKind} />
+            grouped &&
+            index > 0 &&
+            entry.driverKind !== props.instanceEntries[index - 1]?.driverKind ? (
+              <div key={`group:${entry.instanceId}`} className="h-1 shrink-0" aria-hidden />
             ) : null,
             <ModelPickerSidebarItem
               key={entry.instanceId}

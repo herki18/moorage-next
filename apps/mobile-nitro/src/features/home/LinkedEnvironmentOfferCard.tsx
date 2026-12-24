@@ -1,4 +1,4 @@
-import { AuthOrchestrationReadScope } from "@t3tools/contracts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 

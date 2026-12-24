@@ -7,23 +7,18 @@ import { T, useGT, useLocale, useMessages, plural, part } from "gt-react-native"
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import {
   modelFavoriteChanges,
   modelPreferencesMigrationPatch,
   resolveModelFavoriteSlug,
   resolveModelPreferences,
 } from "@t3tools/shared/serverSettings";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ProviderOptionDescriptor,
-  ProviderOptionSelection,
-  RuntimeMode,
-  ServerSettings,
-  ThreadId,
-} from "@t3tools/contracts";
 import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
@@ -34,7 +29,7 @@ import {
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { type NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Haptics from "expo-haptics";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   createContext,
   use,
@@ -111,10 +106,11 @@ import type { AppBarSearch } from "../../components/ui/AppBar";
 import { ModelRow } from "./ThreadSettingsRows";
 import type { AccountUsage } from "@t3tools/shared/moorageAccountUsage";
 import {
-  accountUsageFromConfig,
   ModelRowUsage,
   RailAccountUsage,
   SheetAccountLimits,
+  useAccountUsageLabel,
+  useAccountUsages,
 } from "../../moorage/modelPicker/AccountUsage";
 import {
   compatibleRuntimeModeForChoices,
@@ -593,16 +589,11 @@ function ThreadSettingsSessionProvider(
   const workspaceScan =
     props.cwd && scannedInstanceId ? { instanceId: scannedInstanceId, cwd: props.cwd } : null;
 
-  const accountUsage = new Map<string, AccountUsage>();
-  for (const group of providerGroups) {
-    const usage = accountUsageFromConfig(
-      config,
-      ProviderInstanceId.make(group.providerKey),
-      null,
-      usageNow,
-    );
-    if (usage) accountUsage.set(group.providerKey, usage);
-  }
+  const accountUsage = useAccountUsages(
+    environmentId,
+    providerGroups.map((group) => group.providerKey),
+    usageNow,
+  );
 
   const value = {
     environmentId,
@@ -973,11 +964,13 @@ function ThreadSettingsOptionsItem(props: {
 function ModelRail() {
   const gt = useGT();
   const session = useThreadSettingsSession();
+  const usageLabel = useAccountUsageLabel();
   const choices = [
     {
       key: FAVORITES_SECTION_KEY,
       label: gt({ context: "section heading for favorite models" })`Favorites`,
       model: undefined,
+      usage: undefined,
     },
     ...session.providerGroups.map((group) => ({
       key: group.providerKey,
@@ -996,13 +989,22 @@ function ModelRail() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {choices.map(({ key, label, model, ...choice }) => {
+        {choices.map(({ key, label, model, usage }) => {
           const selected = session.rail === key;
           return (
             <Pressable
               key={key}
               accessibilityRole="tab"
-              accessibilityLabel={label}
+              accessibilityLabel={[
+                label,
+                usage?.account.plan,
+                usageLabel(usage, session.usageNow),
+                usage && key === session.providerInstanceId
+                  ? gt({ context: "the account the selected model runs on" })`In use`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(", ")}
               accessibilityState={{ selected }}
               className={cn(
                 "size-[46px] items-center justify-center rounded-xl active:opacity-60 android:size-[48px]",
@@ -1039,7 +1041,7 @@ function ModelRail() {
                   type="monochrome"
                 />
               )}
-              {"usage" in choice ? <RailAccountUsage usage={choice.usage} /> : null}
+              <RailAccountUsage usage={usage} />
             </Pressable>
           );
         })}
@@ -1288,7 +1290,7 @@ function ThreadSettingsModelsScreen() {
         hideBarWithBottomSearch
         hideBottomBorder
       />
-      <ScreenContent surface="screen">
+      <ScreenContent surface="screen" avoidsKeyboard>
         <ThreadSettingsMainContent
           topInset={Math.max(searchToolbarInset ? 12 : 0, overlap)}
           bottomInset={insets.bottom}

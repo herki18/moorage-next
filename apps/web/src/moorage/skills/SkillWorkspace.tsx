@@ -1,7 +1,8 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { skillHasStaleOrBrokenPin } from "@t3tools/client-runtime/moorage-skills";
-import type { EnvironmentId, MoorageSkillDetail } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageSkillDetail } from "@t3tools/contracts/moorageSkills";
 import {
   ArrowLeftIcon,
   BookOpenIcon,

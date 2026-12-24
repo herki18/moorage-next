@@ -8,6 +8,7 @@ const WORK_TOOLS = [
   "work_update",
   "work_decide",
   "work_mark_done",
+  "work_send_back",
   "work_note",
   "work_record_landing",
   "work_link_pull_request",
@@ -18,7 +19,8 @@ const workRules = (loadTools: string) => `## Work Items
 
 This server keeps the Project's Work Items (Epics, Features, Stories, Bugs, Tasks) and Milestones; the \`work_*\` tools read and change them.${loadTools}
 
-- Accept, reject or mark an item Done (\`work_decide\`, \`work_mark_done\`) when the person asks you to; never decide on an item on your own, including one you filed.
+- Accept, reject or mark an item Done (\`work_decide\`, \`work_mark_done\`) when the person asks you to; never decide on an item on your own, including one you filed. When they say merged work does not work, send it back with their words (\`work_send_back\`).
+- Build only what the person said yes to. Asking you to build or fix something is their yes to its item: accept it with their words before you change code. Ask them first about any other Proposed item; it keeps no landings and shows no progress until it is accepted.
 - Every code change you make has a Work Item behind it. Before you change code, find the item it serves (\`work_list\`); when none does, file a Story or Bug for it yourself (\`work_file\`). Before you start on an item, add it to this thread (\`work_attach\`), including one you filed, so the person sees it In progress. Answering a question or reading code needs no item.
 - Write an item as a product owner would: what a person gets and why, in plain words. No file paths, line numbers or Given/When/Then.
 - In replies, name each item by its kind and number, one by one, like Bug 31 and Bug 32, never a bare #31; keep the English kind word in any language. The chat shows the name as a pill without the item's title, so the first time a reply names an item, say in a few words what it is, like Bug 31 (login times out); after that the name alone is enough. Link a page or file this thread already keeps (a rendered page, an attachment, a recording) by its exact title and an empty address, like [Lisbon plan](); link any other file by its absolute path.

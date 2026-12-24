@@ -1,4 +1,5 @@
-import type { ComposerContextRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import {
   composerChipSizeSuffix,
   contextChipIcon,
@@ -8,7 +9,11 @@ import {
   UNAVAILABLE_CONTEXT_CHIP_PRESENTATION,
 } from "./composerChipPresentation";
 import type { MessageResolver } from "../i18n/messages";
-import { workMentionWithTitle } from "@t3tools/client-runtime/moorage-work-mentions";
+import {
+  WORK_MENTION_AFTER,
+  WORK_MENTION_BEFORE,
+  workMentionWithTitle,
+} from "@t3tools/client-runtime/moorage-work-mentions";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import type {
   SelectableMarkdownModel,
@@ -31,8 +36,9 @@ export function enrichedContextLinkPresentation(
   const reference = parseComposerContextHref(href);
   if (!reference) return undefined;
   const record = records?.find((candidate) => candidate.contextId === reference.contextId);
+  // A saved key is named by the message's text, not by a context record.
   const presentation =
-    records && !record
+    records && !record && reference.kind !== "secret"
       ? UNAVAILABLE_CONTEXT_CHIP_PRESENTATION
       : contextChipPresentation(reference.kind, record);
   const size = composerChipSizeSuffix(record, resolve, locale);
@@ -192,12 +198,13 @@ export function enrichedModelDetails(model: SelectableMarkdownModel) {
 
 export function enrichedWorkLinkRegex(workItems?: ReadonlyArray<SelectableMarkdownWorkItem>) {
   if (!workItems?.length) return null;
-  const alternatives = workItems
-    .map((item) => item.source)
-    .sort((a, b) => b.length - a.length)
-    .map((source) => source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  // Names have no pattern characters. A group's later number counts only after the group's own
+  // text, written out because the native side takes no lookbehind of varying width.
+  const alternatives = [...workItems]
+    .sort((a, b) => b.source.length - a.source.length)
+    .map(({ source, before }) => (before ? `(?<=${before})${source}` : source));
   return new RegExp(
-    `(?<![\\p{L}\\p{N}_#/.-])(?:${alternatives.join("|")})(?![\\p{L}\\p{N}_]|\\.[\\p{L}\\p{N}])`,
+    `${WORK_MENTION_BEFORE}(?:${alternatives.join("|")})${WORK_MENTION_AFTER}`,
     "u",
   );
 }
@@ -217,7 +224,7 @@ export function markdownWithWorkLinksAsText(
   return markdown.replace(CODE_OR_LINK, (whole, _fence, label?: string) => {
     if (label === undefined) return whole;
     const name = workMentionWithTitle(label)?.written ?? label.trim();
-    return workItems.some((item) => item.source === name) ? label.trim() : whole;
+    return workItems.some((item) => !item.before && item.source === name) ? label.trim() : whole;
   });
 }
 

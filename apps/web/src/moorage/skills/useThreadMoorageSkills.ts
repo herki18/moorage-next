@@ -1,5 +1,6 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, MoorageResolvedSkillSet, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageResolvedSkillSet } from "@t3tools/contracts/moorageSkills";
 
 import { useProjects } from "~/state/entities";
 import { ALL_SCOPE, findWorkScope, productScope, type ProductEntry } from "../products/data";

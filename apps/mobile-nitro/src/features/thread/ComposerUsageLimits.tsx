@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   ServerProviderUsageWindow,
-  ThreadId,
   UsageLimitsReport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsageLimits";
 import {
   collectProviderUsageLimits,
   paceOf,
@@ -14,6 +13,7 @@ import {
   remainingPercent,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
+import { hasReset, usageLevel } from "@t3tools/shared/moorageAccountUsage";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
@@ -65,7 +65,11 @@ export function ComposerUsageLimits(props: {
       : null;
   const now = report ? Date.parse(report.createdAt) : props.openedAt;
   const close = (
-    <Pressable onPress={props.onClose} layout={{ padding: 4 }}>
+    <Pressable
+      onPress={props.onClose}
+      accessibilityTitle={m(msg("Dismiss usage limits"))}
+      layout={{ padding: 4 }}
+    >
       <Icon name="xmark" size={14} color={theme.muted} />
     </Pressable>
   );
@@ -135,6 +139,8 @@ export function AccountLimits(props: {
   readonly environmentId: EnvironmentId;
   readonly now: number;
   readonly trailing: ReactNode;
+  /** Warn at the model picker's levels, which its account marks use too. */
+  readonly pickerLevels?: boolean;
 }) {
   const { account, now } = props;
   const theme = useTheme();
@@ -180,7 +186,13 @@ export function AccountLimits(props: {
         </Text>
       ) : (
         account.limits.windows.map((window) => (
-          <WindowRow key={window.id} window={window} color={color} now={now} />
+          <WindowRow
+            key={window.id}
+            window={window}
+            color={color}
+            now={now}
+            pickerLevels={props.pickerLevels}
+          />
         ))
       )}
       {account.limits.externalUsage ? (
@@ -219,13 +231,24 @@ function WindowRow(props: {
   readonly window: ServerProviderUsageWindow;
   readonly color: string;
   readonly now: number;
+  readonly pickerLevels?: boolean | undefined;
 }) {
   const { window, now } = props;
   const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
   const theme = useTheme();
   const m = useMessages();
   const remaining = remainingPercent(window);
-  const displayed = usageLimitDisplayPercent(remaining, showUsed);
+  const reset = props.pickerLevels === true && hasReset(window, now);
+  const displayed = reset ? 0 : usageLimitDisplayPercent(remaining, showUsed);
+  const level = props.pickerLevels
+    ? reset
+      ? "ok"
+      : usageLevel(window)
+    : remaining <= 10
+      ? "out"
+      : remaining <= 30
+        ? "low"
+        : "ok";
   const timeLeft = paceRemainingPercent(window, now);
   const tick = paceTickFraction(
     timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
@@ -233,7 +256,7 @@ function WindowRow(props: {
   const pace = paceOf(window, now);
   const resetsIn = resetLabels(window, now, m)?.full;
   // apps/mobile's fixed bg-red-500 / bg-amber-500, the same in light and dark.
-  const fill = remaining <= 10 ? "#fb2c36" : remaining <= 30 ? "#fe9a00" : props.color;
+  const fill = level === "out" ? "#fb2c36" : level === "low" ? "#fe9a00" : props.color;
   return (
     <View layout={{ gap: 4 }}>
       <View layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
@@ -241,7 +264,11 @@ function WindowRow(props: {
           {window.label}
         </Text>
         <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-          {showUsed ? m(msg`${{ used: displayed }}% used`) : m(msg`${{ remaining }}% left`)}
+          {reset
+            ? m(msg({ context: "a usage limit whose reset time has passed" })`Has reset`)
+            : showUsed
+              ? m(msg`${{ used: displayed }}% used`)
+              : m(msg`${{ remaining }}% left`)}
         </Text>
       </View>
       <View layout={{ height: 12, justifyContent: "center" }}>

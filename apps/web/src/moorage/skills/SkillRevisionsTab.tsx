@@ -1,10 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type {
-  EnvironmentId,
-  MoorageSkillDetail,
-  MoorageSkillFile,
-  MoorageSkillProposal,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageSkillDetail, MoorageSkillFile, MoorageSkillProposal } from "@t3tools/contracts/moorageSkills";
 import {
   AlertTriangleIcon,
   CheckIcon,

@@ -1,11 +1,10 @@
+import { type AuthEnvironmentScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { PortSchema } from "@t3tools/contracts/baseSchemas";
 import {
-  type AuthEnvironmentScope,
-  AuthStandardClientScopes,
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
-  PortSchema,
-} from "@t3tools/contracts";
-import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
+} from "@t3tools/contracts/environment";
+import { resolveCheckoutT3Home, resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
@@ -27,8 +26,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { Command, Flag, GlobalFlag } from "effect/cli";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -65,7 +68,7 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
   "NoRunningServerError",
   {
     checkedStatePaths: Schema.Array(Schema.String),
-    inLinkedWorktree: Schema.Boolean,
+    inCheckout: Schema.Boolean,
     serveCommand: Schema.String,
     connectCommand: Schema.String,
   },
@@ -74,8 +77,8 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
     return [
       "No running T3 Code server found.",
       ...this.checkedStatePaths.map((statePath) => `  checked ${statePath}`),
-      ...(this.inLinkedWorktree
-        ? ["In a linked worktree, pass --base-dir to pair with a server outside it."]
+      ...(this.inCheckout
+        ? ["In a source checkout, pass --base-dir to pair with a server outside it."]
         : []),
       `Start one with \`${this.serveCommand}\`, or connect this machine with T3 Connect: \`${this.connectCommand}\`.`,
     ].join("\n");
@@ -273,23 +276,23 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
   explicitBaseDir: string | undefined,
 ) {
   const bases: Array<string> = [];
-  let inLinkedWorktree = false;
+  let inCheckout = false;
   const hasExplicitBaseDir = explicitBaseDir !== undefined && explicitBaseDir.trim().length > 0;
   if (hasExplicitBaseDir) {
     bases.push(yield* resolveBaseDir(explicitBaseDir));
   } else {
-    // Same precedence as dev-runner: inside a linked worktree only its own
-    // `.t3` counts. Minting opens the target database with this checkout's
-    // migrations, so falling back to the shared home could migrate the live
-    // install with unreleased schema.
-    const worktreeHome = yield* resolveWorktreeT3Home(yield* HostProcess.WorkingDirectory);
-    if (worktreeHome !== undefined) {
-      bases.push(worktreeHome);
-      inLinkedWorktree = true;
-    } else {
-      const envHome = yield* Config.String("T3CODE_HOME").pipe(Config.option);
-      bases.push(yield* resolveBaseDir(Option.getOrUndefined(envHome)));
-    }
+    // Same precedence as dev-runner: a linked worktree uses only its own `.t3`, and so does the
+    // main checkout when run from source with an inherited T3CODE_HOME, which is the live app's.
+    // Minting migrates the target database, so a fallback could put unreleased schema in the live
+    // install. An installed `t3` still finds the installed server from any main checkout.
+    const cwd = yield* HostProcess.WorkingDirectory;
+    const envHome = Option.getOrUndefined(yield* Config.String("T3CODE_HOME").pipe(Config.option));
+    const fromSource = import.meta.url.endsWith(".ts");
+    const checkoutHome =
+      (yield* resolveWorktreeT3Home(cwd)) ??
+      (fromSource && envHome?.trim() ? yield* resolveCheckoutT3Home(cwd) : undefined);
+    inCheckout = checkoutHome !== undefined;
+    bases.push(checkoutHome ?? (yield* resolveBaseDir(envHome)));
   }
 
   const checkedStatePaths: Array<string> = [];
@@ -325,7 +328,7 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
   const baseDirArgs = hasExplicitBaseDir ? ["--base-dir", explicitBaseDir] : [];
   return yield* new NoRunningServerError({
     checkedStatePaths,
-    inLinkedWorktree,
+    inCheckout,
     serveCommand: (yield* resolveHostCliCommand("serve", baseDirArgs)).command,
     connectCommand: (yield* resolveHostCliCommand("connect", baseDirArgs)).command,
   });

@@ -1,16 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- synchronous SHA-256 over length-prefixed bundle records without async Digest overhead
 import * as NodeCrypto from "node:crypto";
-import {
-  MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH,
-  MOORAGE_SKILL_MAX_BUNDLE_BYTES,
-  MOORAGE_SKILL_MAX_FILES,
-  MOORAGE_SKILL_MAX_FILE_BYTES,
-  MOORAGE_SKILL_RECOMMENDED_MAX_LINES,
-  type MoorageSkillFile,
-  type MoorageSkillFileChange,
-  MoorageSkillInvalidBundleError,
-  type MoorageSkillNotice,
-} from "@t3tools/contracts";
+import { MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH, MOORAGE_SKILL_MAX_BUNDLE_BYTES, MOORAGE_SKILL_MAX_FILES, MOORAGE_SKILL_MAX_FILE_BYTES, MOORAGE_SKILL_RECOMMENDED_MAX_LINES, type MoorageSkillFile, type MoorageSkillFileChange, MoorageSkillInvalidBundleError, type MoorageSkillNotice } from "@t3tools/contracts/moorageSkills";
 import * as Effect from "effect/Effect";
 import * as YAML from "yaml";
 

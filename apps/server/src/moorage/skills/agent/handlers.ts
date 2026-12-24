@@ -1,15 +1,7 @@
-import {
-  type EnvironmentId,
-  MoorageSkillInvalidBundleError,
-  MoorageSkillNotFoundError,
-  MoorageSkillRetiredError,
-  type MoorageSkillScope,
-  MoorageSkillUnavailableError,
-  type MoorageWorkActor,
-  PROVIDER_DISPLAY_NAMES,
-  type ProjectId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import { MoorageSkillInvalidBundleError, MoorageSkillNotFoundError, MoorageSkillRetiredError, type MoorageSkillScope, MoorageSkillUnavailableError } from "@t3tools/contracts/moorageSkills";
+import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

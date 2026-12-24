@@ -1,15 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createMoorageArtifactsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-artifacts";
+import type { EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
-  EnvironmentId,
   MoorageArtifactSummary,
   MoorageArtifactsListInput,
   MoorageArtifactsListResult,
-  RunId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageArtifacts";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 import { shallow } from "zustand/shallow";
 import { mSource } from "gt-react";

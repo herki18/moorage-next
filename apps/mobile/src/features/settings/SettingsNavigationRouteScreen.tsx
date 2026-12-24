@@ -1,7 +1,7 @@
 import { useGT, useMessages } from "gt-react-native";
 import { OPTIONAL_NAVIGATION_ENTRIES } from "@t3tools/client-runtime/navigation-entries";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,6 +21,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import {
   NAVIGATION_TAB_ICONS,
   WORKSPACE_TAB_LABELS,
+  useBuildsTabStatus,
   useNavigationTabOrder,
   useEnabledNavigationTabs,
 } from "../layout/workspace/navigation-tabs";
@@ -36,6 +37,7 @@ export function SettingsNavigationRouteScreen() {
   const { layout } = useAdaptiveWorkspaceLayout();
   const capacity = Platform.OS === "android" && layout.usesSplitView ? 5 : 4;
   const enabled = useEnabledNavigationTabs();
+  const buildsStatus = useBuildsTabStatus();
   const preferences = useAtomValue(mobilePreferencesAtom);
   const hidden = resolveHiddenNavigationTabs(
     AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
@@ -72,11 +74,13 @@ export function SettingsNavigationRouteScreen() {
                   <Text className="text-xs text-foreground-muted">
                     {hidden.includes(tab)
                       ? gt({ context: "navigation tab visibility status" })`Hidden`
-                      : !customizable
-                        ? gt`Enabled`
-                        : enabled.indexOf(tab) >= 0 && enabled.indexOf(tab) < capacity
-                          ? gt`Tab ${{ position: enabled.indexOf(tab) + 1 }}`
-                          : gt`In Settings`}
+                      : tab === "builds" && !buildsStatus.anyInstalled
+                        ? gt`Not installed`
+                        : !customizable
+                          ? gt`Enabled`
+                          : enabled.indexOf(tab) >= 0 && enabled.indexOf(tab) < capacity
+                            ? gt`Tab ${{ position: enabled.indexOf(tab) + 1 }}`
+                            : gt`In Settings`}
                   </Text>
                 </View>
                 <IconButton

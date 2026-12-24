@@ -1,4 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
+import { countUnder, rowsUnder } from "@t3tools/client-runtime/moorage-sample-work";
+
 import type { ProductEntry, ProjectEntry } from "../products/data";
 import type { WorkRowView } from "../products/model";
 
@@ -65,17 +67,7 @@ export const parentKindOf = (kind: WorkRowView["kind"]) =>
 
 /** The Stories and Bugs under a Feature, or the Features under an Epic. */
 export const itemsUnder = (parent: WorkRowView): ReadonlyArray<WorkRowView> =>
-  parent.project.items
-    .filter(
-      (row) => (parent.kind === "epic" ? row.record.epic : row.record.feature) === parent.number,
-    )
-    .map((row) => ({ ...row, project: parent.project }));
-
-/** Counted as a Milestone counts: only Done is done, and rejected items are left out. */
-function countUnder(rows: ReadonlyArray<WorkRowView>) {
-  const left = rows.filter((row) => row.state !== "rejected");
-  return { done: left.filter((row) => row.state === "done").length, total: left.length };
-}
+  rowsUnder(parent, parent.project.items).map((row) => ({ ...row, project: parent.project }));
 
 /** A Feature's progress is always worked out from the items under it. */
 export function progressUnder(rows: ReadonlyArray<WorkRowView>) {
@@ -95,7 +87,14 @@ export const listed = (parts: ReadonlyArray<string | number>) =>
     ? parts.join("")
     : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 
-export type Action = "accept" | "reject" | "work" | "start" | "open-thread" | "mark-done";
+export type Action =
+  | "accept"
+  | "reject"
+  | "work"
+  | "start"
+  | "open-thread"
+  | "mark-done"
+  | "send-back";
 
 export interface NextStep {
   /** What is happening, or what the person is asked. */
@@ -233,7 +232,16 @@ function stepOf(row: WorkRowView): NextStep {
             actions: ["start", "work"],
           };
     case "in_progress": {
-      const started = lastEvent(row, "started");
+      const latest = row.record.events?.find(
+        ({ kind }) => kind === "started" || kind === "sent-back",
+      );
+      if (latest?.kind === "sent-back")
+        return {
+          title: "It needs more work",
+          note: latest.words ?? "It was merged, and then sent back",
+          actions: ["work"],
+        };
+      const started = latest;
       const doing = row.kind === "bug" ? "fixing" : "building";
       return {
         title: started ? `${started.by} is ${doing} it` : "Somebody is working on it",
@@ -246,14 +254,14 @@ function stepOf(row: WorkRowView): NextStep {
       return {
         title: "Does it work for you?",
         note: `${row.state === "landed" ? "Merged" : "On dev"}. Check it, then mark it done`,
-        actions: ["mark-done"],
+        actions: ["mark-done", "send-back"],
       };
     case "released": {
       const released = lastEvent(row, "released");
       return {
         title: "Does it work for you?",
         note: `Released${released ? ` ${timeAgo(released.hoursAgo)}` : ""}. Mark it done when it does`,
-        actions: ["mark-done"],
+        actions: ["mark-done", "send-back"],
       };
     }
     case "done": {

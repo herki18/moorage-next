@@ -12,8 +12,10 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
@@ -25,6 +27,7 @@ import {
   assertStagedPathWithinStageDir,
   createStagePatchedDependencies,
   createStageWorkspaceConfig,
+  pruneCursorSdkBuilds,
   pruneOnnxBindings,
   resolveFffNativeDependencies,
   STAGE_INSTALL_ARGS,
@@ -208,6 +211,7 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
   );
 
   yield* pruneOnnxBindings(input.stageDir, input.platform, input.arch);
+  yield* pruneCursorSdkBuilds(input.stageDir);
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");
   const foreignPrebuilds = (yield* fs
@@ -604,6 +608,8 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly version: string;
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
+  readonly buildShim: Option.Option<string>;
+  readonly turn: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -640,6 +646,12 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     resourceMonitorDir,
     "Build the resource monitor or pass --resource-monitor-dir.",
   );
+  if (Option.isSome(input.buildShim)) {
+    yield* requireInput(input.buildShim.value, "Build native/build-shim or omit --build-shim.");
+  }
+  if (Option.isSome(input.turn)) {
+    yield* requireInput(input.turn.value, "Build native/turn or omit --turn.");
+  }
 
   const stem = cliArchiveStem(input.version, input.platform, input.arch);
   const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-archive-" });
@@ -650,6 +662,22 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
+  if (Option.isSome(input.buildShim)) {
+    const shimDir = path.join(contentDir, "build-shim");
+    const shimTarget = path.join(
+      shimDir,
+      input.platform === "win" ? "t3-build-shim.exe" : "t3-build-shim",
+    );
+    yield* fs.makeDirectory(shimDir, { recursive: true });
+    yield* fs.copyFile(input.buildShim.value, shimTarget);
+    if (input.platform !== "win") {
+      yield* fs.chmod(shimTarget, 0o755);
+    }
+  }
+  if (Option.isSome(input.turn)) {
+    yield* fs.copyFile(input.turn.value, path.join(contentDir, "turn"));
+    yield* fs.chmod(path.join(contentDir, "turn"), 0o755);
+  }
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,
@@ -736,6 +764,14 @@ const command = Command.make(
       Flag.withDescription(
         "Directory laid out like dist/resource-monitor (defaults to apps/server/dist/resource-monitor).",
       ),
+      Flag.optional,
+    ),
+    turn: Flag.String("turn").pipe(
+      Flag.withDescription("Path to the compiled turn binary to include in the archive (Linux)."),
+      Flag.optional,
+    ),
+    buildShim: Flag.String("build-shim").pipe(
+      Flag.withDescription("Path to the compiled t3-build-shim binary to include in the archive."),
       Flag.optional,
     ),
     notarySubmissionFile: Flag.String("notary-submission-file").pipe(

@@ -4,12 +4,8 @@ import {
   skillHasStaleOrBrokenPin,
   skillScopeMatchesContext,
 } from "@t3tools/client-runtime/moorage-skills";
-import type {
-  EnvironmentId,
-  MoorageResolvedSkill,
-  MoorageSkillProposal,
-  MoorageSkillSummary,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageResolvedSkill, MoorageSkillProposal, MoorageSkillSummary } from "@t3tools/contracts/moorageSkills";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,

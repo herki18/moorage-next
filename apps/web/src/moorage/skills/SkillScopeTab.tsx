@@ -1,11 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { resolveSkillInheritanceAt } from "@t3tools/client-runtime/moorage-skills";
-import type {
-  MoorageSkillActivationMode,
-  MoorageSkillBindingTarget,
-  MoorageSkillDetail,
-  MoorageSkillScope,
-} from "@t3tools/contracts";
+import type { MoorageSkillActivationMode, MoorageSkillBindingTarget, MoorageSkillDetail, MoorageSkillScope } from "@t3tools/contracts/moorageSkills";
 import {
   AlertTriangleIcon,
   ArchiveIcon,

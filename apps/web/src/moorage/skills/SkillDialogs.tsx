@@ -1,17 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { buildStarterSkillMd } from "@t3tools/client-runtime/moorage-skills";
-import {
-  MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH,
-  MOORAGE_SKILL_MAX_BUNDLE_BYTES,
-  MOORAGE_SKILL_MAX_FILES,
-  MOORAGE_SKILL_MAX_FILE_BYTES,
-  MOORAGE_SKILL_NAME_MAX_LENGTH,
-  MOORAGE_SKILL_NAME_PATTERN,
-  type MoorageSkillActivationMode,
-  type MoorageSkillFile,
-  type MoorageSkillProposal,
-  type MoorageSkillScope,
-} from "@t3tools/contracts";
+import { MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH, MOORAGE_SKILL_MAX_BUNDLE_BYTES, MOORAGE_SKILL_MAX_FILES, MOORAGE_SKILL_MAX_FILE_BYTES, MOORAGE_SKILL_NAME_MAX_LENGTH, MOORAGE_SKILL_NAME_PATTERN, type MoorageSkillActivationMode, type MoorageSkillFile, type MoorageSkillProposal, type MoorageSkillScope } from "@t3tools/contracts/moorageSkills";
 import {
   AlertTriangleIcon,
   FolderUpIcon,

@@ -1,11 +1,11 @@
 import { AttachArtifactMenuItem } from "~/moorage/artifacts/thread/AttachArtifactMenuItem";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   ChatAttachment,
   ChatFileAttachment,
-  EnvironmentId,
-  ScopedThreadRef,
   SnapShotSource,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -15,6 +15,7 @@ import {
   FileIcon,
   FolderIcon,
   ImageIcon,
+  KeyRoundIcon,
   PaperclipIcon,
   PlayIcon,
   XIcon,
@@ -851,17 +852,20 @@ export function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
   onPickArtifact,
+  onAddSecret,
 }: {
   readonly onOpenPicker: () => void;
-  /** Present when a folder can be attached; the button then opens a Files / Folder menu. */
+  /** Present when a folder can be attached; the button then opens a menu. */
   readonly onPickFolder?: (() => void) | undefined;
   /** Present when the thread has artifacts to choose from. */
   readonly onPickArtifact?: (() => void) | undefined;
+  /** Present when the environment can keep a key out of chat; the button then opens a menu. */
+  readonly onAddSecret?: (() => void) | undefined;
 }) {
   const gt = useGT();
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
-  if (onPickFolder === undefined && onPickArtifact === undefined) {
+  if (onPickFolder === undefined && onPickArtifact === undefined && onAddSecret === undefined) {
     return (
       <SharedTooltipTrigger
         render={
@@ -884,22 +888,23 @@ export function ComposerAttachButton({
       </SharedTooltipTrigger>
     );
   }
+  const label =
+    onAddSecret === undefined
+      ? onPickFolder
+        ? gt`Attach files or a folder`
+        : gt`Attach files`
+      : onPickFolder === undefined
+        ? gt`Attach files or a secret`
+        : gt`Attach`;
   return (
     <Menu>
       <SharedTooltipTrigger
         render={
           <MenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={onPickFolder ? gt`Attach files or a folder` : gt`Attach files`}
-              />
-            }
+            render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} />}
           />
         }
-        label={<>{onPickFolder ? <T>Attach files or a folder</T> : <T>Attach files</T>}</>}
+        label={label}
       >
         {icon}
       </SharedTooltipTrigger>
@@ -915,6 +920,14 @@ export function ComposerAttachButton({
           </MenuItem>
         ) : null}
         {onPickArtifact ? <AttachArtifactMenuItem onClick={onPickArtifact} /> : null}
+        {onAddSecret ? (
+          <MenuItem onClick={onAddSecret}>
+            <KeyRoundIcon />
+            <T context="attach menu item, opens a dialog to add an API key or password to the message">
+              Secret…
+            </T>
+          </MenuItem>
+        ) : null}
       </MenuPopup>
     </Menu>
   );

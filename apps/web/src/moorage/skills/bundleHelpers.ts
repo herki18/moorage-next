@@ -1,4 +1,4 @@
-import type { MoorageSkillFile, MoorageSkillScope } from "@t3tools/contracts";
+import type { MoorageSkillFile, MoorageSkillScope } from "@t3tools/contracts/moorageSkills";
 
 const SCRIPT_EXTENSIONS = /\.(?:sh|bash|zsh|py|ts|mts|js|mjs|cjs|rb|pl)$/i;
 
