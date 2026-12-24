@@ -415,7 +415,11 @@ fork's file.
   `evals/mcp-tool-use/cases/skills.ndjson`). Active skills materialize via `SkillMaterializer` into
   a read-only content-addressed cache (`<userdata>/moorage/skills/`), staged natively as a Claude
   local plugin (`moorage:<name>`), Pi `--skill` flags, or git-excluded `.agents/skills/moorage-*`
-  links in isolated worktrees, with a size-capped context index fallback. Capability: `moorageSkills`.
+  links in isolated worktrees, with a size-capped context index fallback. Capability: `moorageSkills`. A linked computer reads
+  them from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`): each skill is in it once and
+  repositories point to it, and one blob holds one version's files. The receiver checks new files with
+  `validateSkillBundle` before it takes a copy, so one bad skill refuses the copy and the last good one
+  stays.
 - A thread's Work Items show in T3 Code's Linked items, drawn by
   `apps/web/src/moorage/panel/ThreadWorkItems.tsx`. T3 Code's files hold a line or two each:
   `ChatView.tsx` (Linked items is offered when the thread holds an item), `CommandPalette.tsx`

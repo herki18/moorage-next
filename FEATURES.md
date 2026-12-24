@@ -96,6 +96,9 @@ and desktop app.
   with Restore, inline AI proposal review, folder/zip import & export, and Try in new thread; the
   phone app reads skills, changes bindings, restores revisions, reviews proposals, and starts agent
   edit threads. (Story 10244, Story 10245)
+- Threads on computers this server is linked to with full access get the same skills at the same
+  versions, also while it is away. Settings > Products says which computers have the current ones.
+  (Story 10597)
 
 ## Artifacts
 
