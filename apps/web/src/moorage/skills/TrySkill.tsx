@@ -2,6 +2,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   askToEditSkillPrompt,
   projectsSeeingSkill,
+  projectsWithSkill,
   skillScopeLabel,
 } from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillSummary } from "@t3tools/contracts/moorageSkills";
@@ -20,7 +21,6 @@ import type { ProjectEntry, WorkScope } from "../products/data";
 import { checkoutsOf, defaultCheckout } from "../products/scope";
 import { useProducts } from "../products/store";
 import { readThreadSkillsOnce, useSkillsHome } from "./data";
-import { projectsWithSkill } from "./skillPlaces";
 
 /** The Projects' checkouts to start a thread in, those the page shows first. */
 function useStartCheckouts(projects: ReadonlyArray<ProjectEntry>, activeScope: WorkScope) {
