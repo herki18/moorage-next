@@ -11,7 +11,8 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
-import { startFirstCheckout } from "../moorage/products/firstStart";
+import { startInProject } from "../moorage/products/firstStart";
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { foldersInScope, groupsInScope, readProjectScope } from "../moorage/products/scope";
 import {
   resolveScopedNewThreadProjectRef,
@@ -25,7 +26,6 @@ import {
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import {
   pickableProjectGroups,
   selectProjectGroupingSettings,
@@ -132,6 +132,9 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
 
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
+    const context = readThreadContext();
+    const viewed = context.activeThread ?? context.activeDraftThread;
+    if (startInProject(readProjectScope(), viewed, handleNewThread)) return;
     // With no current or open project, such as when every project is archived, pick one.
     void startNewThreadFromContext(readThreadContext()).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
@@ -164,7 +167,6 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           useUiStateStore.getState();
         const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
         const moorageScope = readProjectScope();
-        if (startFirstCheckout(moorageScope)) return claim(event);
         const groups = groupsInScope(moorageScope, readProjectGroups(excludedEnvironmentIds));
         const settings = getClientSettings();
         const scopeKeys = resolveSidebarProjectScopeKeys({
@@ -173,6 +175,8 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           settings: selectProjectGroupingSettings(settings),
         });
         const { activeThread, activeDraftThread } = readThreadContext();
+        if (startInProject(moorageScope, activeThread ?? activeDraftThread, handleNewThread))
+          return claim(event);
         const visibleGroups = pickableProjectGroups(groups);
         const hasEnvironmentFilter = excludedEnvironmentIds.size > 0 || moorageScope !== null;
         const scopedProjectRef = resolveScopedNewThreadProjectRef({

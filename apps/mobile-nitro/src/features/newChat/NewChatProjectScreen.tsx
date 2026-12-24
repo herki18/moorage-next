@@ -26,6 +26,7 @@ import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { useProjectsToGet } from "../../moorage/useProjectsToGet.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { type NewChatDraft, newChatDraftAtom, updateNewChat } from "../../state/newChat.ts";
 import { readNewThreadProject } from "../../state/newThreadProject.ts";
@@ -194,6 +195,20 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
     targets.flatMap((target) => (target.connected ? [target.environmentId] : [])),
   );
 
+  const projectsToGet = useProjectsToGet(query, (folder) => {
+    pendingScratchRef.current?.abort();
+    pendingScratchRef.current = null;
+    updateNewChat({
+      environmentId: folder.environmentId,
+      projectId: folder.id,
+      // The server keeps a first message while the code is cloned only for a worktree of its own.
+      workspaceMode: "worktree",
+      baseBranch: null,
+      repositories: null,
+    });
+    navigation.goBack();
+  });
+
   const addProject = () => {
     dismissKeyboard();
     navigation.push("AddProject", environmentId === null ? undefined : { environmentId });
@@ -267,7 +282,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
             })}
       />
       <ScrollPage gap={12} paddingTop={8} paddingBottom={36} paddingHorizontal={20}>
-        {context.scratchOffered && listed.length > 0 ? (
+        {context.scratchOffered && (listed.length > 0 || projectsToGet.any) ? (
           <GroupedSection key="scratch">
             <PickerRow
               leading={<Icon name="text.bubble" size={18} color={theme.iconMuted} />}
@@ -278,7 +293,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
             />
           </GroupedSection>
         ) : null}
-        {listed.length === 0 ? (
+        {listed.length === 0 && !projectsToGet.any ? (
           <View
             key="empty"
             layout={{
@@ -304,7 +319,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
               />
             ) : null}
           </View>
-        ) : visible.length === 0 ? (
+        ) : visible.length === 0 && projectsToGet.shown.length === 0 ? (
           <View key="none" layout={{ alignItems: "center", gap: 8, padding: 24, paddingTop: 32 }}>
             <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
               {m(msg("No matching projects"))}
@@ -313,7 +328,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
               {m(msg("Try a different project name or workspace path."))}
             </Text>
           </View>
-        ) : (
+        ) : visible.length === 0 ? null : (
           <GroupedSection key="projects">
             {visible.map((scope) => {
               const project = selectionTarget(scope, environmentId, connected);
@@ -345,6 +360,24 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
                 />
               );
             })}
+          </GroupedSection>
+        )}
+        {projectsToGet.shown.length === 0 ? null : (
+          <GroupedSection key="projects-to-get">
+            {projectsToGet.shown.map((project) => (
+              <PickerRow
+                key={project.slug}
+                leading={<Icon name="arrow.down.circle" size={18} color={theme.iconMuted} />}
+                title={project.name}
+                subtitle={
+                  project.slug === projectsToGet.startingSlug
+                    ? m(msg("Starting…"))
+                    : m(msg("Gets its code first"))
+                }
+                disabled={projectsToGet.startingSlug !== null}
+                onPress={() => void projectsToGet.pick(project)}
+              />
+            ))}
           </GroupedSection>
         )}
       </ScrollPage>

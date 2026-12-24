@@ -5,6 +5,7 @@ import { createEnvironmentSubscriptionAtomFamily } from "@t3tools/client-runtime
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { VcsListRefsResult } from "@t3tools/contracts/git";
+import type { ProjectCloneSnapshot } from "@t3tools/contracts/projectClone";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,6 +17,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { isQueuedThreadCreationSendable } from "../../state/thread-outbox-model";
 import type { ComposerDraft } from "../../state/use-composer-drafts";
 
 const mocks = vi.hoisted(() => ({
@@ -37,6 +39,8 @@ const mocks = vi.hoisted(() => ({
   openScratch: vi.fn(),
   prepareTriage: vi.fn(),
   repositoryChoices: vi.fn(),
+  projectClone: vi.fn(),
+  refreshBranches: vi.fn(),
   refreshRepositoryChoices: vi.fn(),
   appActive: new Set<() => void>(),
 }));
@@ -54,7 +58,20 @@ vi.mock("../../state/entities", () => ({
   useServerConfigs: () => new Map(),
 }));
 vi.mock("../../state/vcs", () => ({
-  vcsEnvironment: { status: mocks.status, listRefs: mocks.refs },
+  vcsEnvironment: {
+    status: mocks.status,
+    listRefs: mocks.refs,
+    refreshLocalStatusForPicker: {
+      label: "test:refresh-branches",
+      run: (_registry: unknown, target: unknown) =>
+        Effect.sync(() => mocks.refreshBranches(target)),
+    },
+  },
+}));
+vi.mock("../../state/projectClones", () => ({
+  useProjectClone: () => useAtomValue(mocks.projectClone()),
+  // Read late: the app keeps one atom per project, across these tests.
+  projectCloneAtom: () => Atom.make((get) => get(mocks.projectClone())),
 }));
 vi.mock("../../state/filesystem", () => ({ filesystemEnvironment: {} }));
 vi.mock("../../state/projects", () => ({
@@ -146,6 +163,8 @@ function setup() {
   vi.useFakeTimers();
   vi.clearAllMocks();
   mocks.appActive.clear();
+  const clone = Atom.make<Pick<ProjectCloneSnapshot, "phase"> | null>(null).pipe(Atom.keepAlive);
+  mocks.projectClone.mockReturnValue(clone);
   mocks.repositoryChoices.mockReturnValue({
     choices: [],
     tracksGitRepositories: false,
@@ -254,6 +273,9 @@ function setup() {
     holdStatus() {
       holdStatus = true;
     },
+    async clone(phase: ProjectCloneSnapshot["phase"] | null) {
+      await act(async () => registry.set(clone, phase === null ? null : { phase }));
+    },
     offline() {
       mocks.presentation.mockReturnValue({
         isReady: true,
@@ -307,22 +329,92 @@ it("keeps the draft on a project the screen picks as it mounts", async () => {
   });
 });
 
+const codexConfig = {
+  settings: DEFAULT_SERVER_SETTINGS,
+  providers: [
+    {
+      instanceId: "codex",
+      driver: "codex",
+      displayName: "Codex",
+      enabled: true,
+      installed: true,
+      auth: { status: "authenticated" },
+      models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
+    },
+  ],
+};
+
+it("queues a first message for a worktree while its project is still cloned", async () => {
+  using screen = setup();
+  mocks.serverConfig.mockReturnValue(codexConfig);
+  await screen.clone("running");
+  // The clone's folder is there, but holds no repository yet.
+  screen.checkout("", false);
+  mocks.refs.mockReturnValue(Atom.make(AsyncResult.success({ refs: [], isRepo: false })));
+  await screen.render(true);
+  act(() =>
+    mocks.writeSettings(screen.current.draftKey, {
+      text: "Fix the login",
+      workspaceSelection: { mode: "worktree", branch: null, worktreePath: null },
+    }),
+  );
+  const message = screen.current.buildPendingTaskMessage({
+    commandId: "command-1",
+    messageId: "message-1",
+    threadId: "thread-1",
+    createdAt: "2026-10-26T00:00:00Z",
+  });
+  expect(message?.creation).toMatchObject({ workspaceMode: "worktree", branch: null });
+  expect(isQueuedThreadCreationSendable(message!)).toBe(true);
+});
+
+it.each(["done", null] as const)(
+  "keeps the worktree and reads the branches again once the clone is %s",
+  async (end) => {
+    using screen = setup();
+    mocks.serverConfig.mockReturnValue(codexConfig);
+    screen.holdStatus();
+    await screen.clone("running");
+    const list = (isRepo: boolean, refs: VcsListRefsResult["refs"]) =>
+      AsyncResult.success({ refs, isRepo });
+    const refs = Atom.make(list(false, [])).pipe(Atom.keepAlive);
+    mocks.refs.mockReturnValue(refs);
+    await screen.render(true);
+    act(() =>
+      mocks.writeSettings(screen.current.draftKey, {
+        workspaceSelection: { mode: "worktree", branch: null, worktreePath: null },
+      }),
+    );
+    expect(mocks.refreshBranches).not.toHaveBeenCalled();
+
+    // Null: the phone slept until the server had forgotten the finished clone.
+    await screen.clone(end);
+    expect(mocks.refreshBranches).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "one",
+      input: { cwd: "/a" },
+    });
+    await screen.clone(null);
+    expect(screen.current).toMatchObject({ workspaceMode: "worktree", isGitRepoKnown: false });
+
+    act(() =>
+      mocks
+        .registry()
+        .set(
+          refs,
+          list(true, [{ name: "main", current: true, isDefault: true, worktreePath: "/a" }]),
+        ),
+    );
+    expect(screen.current).toMatchObject({
+      workspaceMode: "worktree",
+      selectedBranchName: "main",
+      isGitRepoKnown: true,
+    });
+  },
+);
+
 it.each(["new", "saved"])("blocks a %s draft after its project is removed", async (source) => {
   using screen = setup();
-  mocks.serverConfig.mockReturnValue({
-    settings: DEFAULT_SERVER_SETTINGS,
-    providers: [
-      {
-        instanceId: "codex",
-        driver: "codex",
-        displayName: "Codex",
-        enabled: true,
-        installed: true,
-        auth: { status: "authenticated" },
-        models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
-      },
-    ],
-  });
+  mocks.serverConfig.mockReturnValue(codexConfig);
   const originalProject = screen.projects[0]!;
   const project = screen.projects[1]!;
   const routeDraftId =

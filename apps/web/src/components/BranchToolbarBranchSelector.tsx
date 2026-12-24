@@ -43,6 +43,7 @@ import { readLocalApi } from "../localApi";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
 import { usePaginatedBranches } from "../state/queries";
 import { useProjectClone } from "../state/projectClones";
+import { useCloningBranch } from "../moorage/threadFolders/cloningBranch";
 import { readThreadShell, useProject, useQuietThreadShell } from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
@@ -783,11 +784,12 @@ export function BranchToolbarBranchSelector({
     [handleOpenChange, isBranchActionPending, isBranchMenuOpen, isInitialBranchesLoadPending],
   );
 
+  const cloningBranch = useCloningBranch(activeProjectRef);
   const triggerLabel = resolveBranchTriggerLabel(
     {
       activeWorktreePath,
       effectiveEnvMode,
-      resolvedActiveBranch,
+      resolvedActiveBranch: resolvedActiveBranch ?? cloningBranch,
       resolvedActiveBranchIsRemote,
       startFromOrigin,
     },

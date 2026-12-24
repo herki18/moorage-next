@@ -1,3 +1,4 @@
+import { checkoutsOf } from "@t3tools/client-runtime/moorage-project-start";
 import {
   threadTakesSaveRequest,
   withSaveAsSkillPrompt,
@@ -10,7 +11,6 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProject } from "~/state/entities";
 import { ALL_SCOPE } from "../products/data";
-import { checkoutsOf } from "../products/scope";
 import { findScope, skillsServerAtom } from "../products/store";
 
 /**

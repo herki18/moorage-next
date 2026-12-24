@@ -94,6 +94,7 @@ import { MoorageSkillsToolkit } from "../../apps/server/src/moorage/skills/agent
 import { skillsIndex } from "../../apps/server/src/moorage/skills/skillsText.ts";
 import { InstructionsToolkit } from "../../apps/server/src/moorage/instructions/agent/tools.ts";
 import { WorkToolkit } from "../../apps/server/src/moorage/work/agent/tools.ts";
+import { ProjectCheckoutToolkit } from "../../apps/server/src/moorage/products/agent/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
@@ -597,6 +598,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   HtmlToolkit,
   MessageToolkit,
   WorkToolkit,
+  ProjectCheckoutToolkit,
   MoorageSkillsToolkit,
   InstructionsToolkit,
   ArtifactCommentToolkit,
@@ -659,9 +661,9 @@ const defaultAgentFeedback = DEFAULT_SERVER_SETTINGS.agentFeedback.mode;
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
-// Moorage Next lists its Work tools only on the server that keeps Work.
+// Moorage Next lists its Work and Project checkout tools only on the server that keeps Work.
 const workTools = new Set(
-  [WorkToolkit, InstructionsToolkit].flatMap((toolkit) =>
+  [WorkToolkit, InstructionsToolkit, ProjectCheckoutToolkit].flatMap((toolkit) =>
     Object.values(toolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
   ),
 );

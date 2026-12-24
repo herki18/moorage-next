@@ -24,6 +24,8 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { clonesSetting } from "@t3tools/shared/agentFolder";
+import { projectClone, projectCloneFolder } from "../../moorage/products/firstStart";
+import { projectWithRepository } from "../../moorage/products/store";
 import {
   type NewThreadLink,
   type PromptLinkRepository,
@@ -236,6 +238,9 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     setState({ status: "opening" });
     const remoteUrl = repository.url;
     const settings = serverConfig.settings;
+    // Moorage Next: a Project's code goes where the Project's own clone would put it, with its setup.
+    const moorageProject = projectWithRepository(remoteUrl);
+    const projectFolder = moorageProject ? projectCloneFolder(moorageProject, environmentId) : null;
     const result = await startProjectClone({
       environmentId,
       input: {
@@ -243,12 +248,17 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
         title: getCloneDirectoryName(remoteUrl),
         createdAt: new Date().toISOString(),
         remoteUrl,
-        destinationPath: getCloneDestinationPath(
-          settings.ghqCloneLayout
-            ? getAddProjectInitialQuery(clonesSetting(settings))
-            : newProjectsRoot,
-          getCloneDirectoryPath(remoteUrl, settings.ghqCloneLayout === true),
-        ),
+        ...(moorageProject
+          ? projectClone(moorageProject, environmentId, { setupInCheckout: false })
+          : {}),
+        destinationPath:
+          projectFolder ??
+          getCloneDestinationPath(
+            settings.ghqCloneLayout
+              ? getAddProjectInitialQuery(clonesSetting(settings))
+              : newProjectsRoot,
+            getCloneDirectoryPath(remoteUrl, settings.ghqCloneLayout === true),
+          ),
       },
     });
     if (result._tag === "Failure") {

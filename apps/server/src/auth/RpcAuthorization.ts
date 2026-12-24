@@ -51,6 +51,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.moorageArtifactsList]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageThreadFoldersInspect]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageThreadFoldersMain]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageCopiesSent]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsGet]: AuthOrchestrationReadScope,
@@ -248,6 +250,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsCreateNew]: AuthOrchestrationOperateScope,
   [WS_METHODS.shellOpenInEditor]: AuthOrchestrationOperateScope,
   [WS_METHODS.filesystemBrowse]: AuthFilesystemReadScope,
+  [WS_METHODS.filesystemRoots]: AuthFilesystemReadScope,
   [WS_METHODS.workspaceListFolders]: AuthFilesystemReadScope,
   // The command text comes out of a file in the project folder.
   [WS_METHODS.workspaceLayoutCommands]: AuthFilesystemReadScope,

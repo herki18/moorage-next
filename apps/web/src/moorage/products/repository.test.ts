@@ -1,3 +1,4 @@
+import { isCheckoutOf } from "@t3tools/client-runtime/moorage-project-start";
 import {
   hiddenRepositories,
   repositoryChoices,
@@ -5,7 +6,7 @@ import {
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { describe, expect, it } from "vite-plus/test";
 
-import { isCheckoutOf, repositoryKey } from "./repository";
+import { repositoryKey } from "./repository";
 
 const identity = (canonicalKey: string, origin?: string): RepositoryIdentity => ({
   canonicalKey,

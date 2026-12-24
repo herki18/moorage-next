@@ -9,6 +9,8 @@ import {
   projectSubdirectory,
 } from "@t3tools/client-runtime/operations/projects";
 import { clonesSetting } from "@t3tools/shared/agentFolder";
+import { projectClone, projectCloneFolder } from "../moorage/products/firstStart";
+import { projectWithRepository } from "../moorage/products/store";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
@@ -133,17 +135,23 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
     (protocol === "ssh" ? sshUrl : protocol === "https" ? httpsUrl : null) ?? sourceUrl;
 
   const targetEnvironment = environments.find((env) => env.environmentId === target?.environmentId);
-  const defaultPath = getCloneDestinationPath(
-    getAddProjectInitialQuery(
-      targetEnvironment?.serverConfig
-        ? clonesSetting(targetEnvironment.serverConfig.settings)
-        : null,
-    ),
-    getCloneDirectoryPath(
-      sourceUrl,
-      targetEnvironment?.serverConfig?.settings.ghqCloneLayout === true,
-    ),
-  );
+  // Moorage Next: a Project's code goes where the Project's own clone would put it, with its setup.
+  const moorageProject = projectWithRepository(sourceUrl);
+  const projectFolder =
+    moorageProject && target ? projectCloneFolder(moorageProject, target.environmentId) : null;
+  const defaultPath =
+    projectFolder ??
+    getCloneDestinationPath(
+      getAddProjectInitialQuery(
+        targetEnvironment?.serverConfig
+          ? clonesSetting(targetEnvironment.serverConfig.settings)
+          : null,
+      ),
+      getCloneDirectoryPath(
+        sourceUrl,
+        targetEnvironment?.serverConfig?.settings.ghqCloneLayout === true,
+      ),
+    );
   const [pathOverride, setPathOverride] = useState<string | null>(null);
   const destinationPath = pathOverride ?? defaultPath;
 
@@ -259,6 +267,13 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
           remoteUrl,
           destinationPath: destinationPath.trim(),
           files: [...selectedFiles.keys()],
+          ...(moorageProject
+            ? {
+                clone: projectClone(moorageProject, target.environmentId, {
+                  setupInCheckout: false,
+                }),
+              }
+            : {}),
         },
         request.onReady ? { waitUntilReady: true } : undefined,
       );

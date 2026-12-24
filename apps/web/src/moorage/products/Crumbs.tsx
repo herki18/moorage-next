@@ -35,6 +35,7 @@ import { ALL_SCOPE, productScope } from "./data";
 import type { ProductEntry, ProjectEntry, WorkScope } from "./data";
 import { useCheckouts } from "./scope";
 import { useProducts } from "./store";
+import { useWrongBranchHint, WrongBranchMark } from "../threadFolders/WrongBranch";
 
 /** The Product segment while every Product is shown. */
 const ALL = "All";
@@ -78,11 +79,14 @@ export function CrumbButton({
   name,
   label = name,
   current = false,
+  mark,
 }: {
   readonly icon: ReactNode;
   readonly name: string;
   readonly label?: string;
   readonly current?: boolean;
+  /** After the name, where there is something to know about it. */
+  readonly mark?: ReactNode;
 }) {
   const tooltip = useCutTooltip(name, "bottom");
   return (
@@ -101,9 +105,22 @@ export function CrumbButton({
       <span data-cut-name className="max-w-44 min-w-0 truncate">
         {name}
       </span>
+      {mark}
       <ChevronsUpDownIcon className="size-3 shrink-0" />
     </MenuTrigger>
   );
+}
+
+/** Warns about the chosen Project's folder, or that of a Product's only Project. */
+function CodeMark({
+  product,
+  project,
+}: {
+  readonly product: ProductEntry | null;
+  readonly project: ProjectEntry | null;
+}) {
+  const shown = project ?? (product?.projects.length === 1 ? product.projects[0] : null);
+  return shown ? <WrongBranchMark project={shown} /> : null;
 }
 
 interface ScopeChoice {
@@ -119,9 +136,15 @@ interface ScopeChoice {
   readonly disabled?: boolean;
 }
 
-function NotHere({ project }: { readonly project: ProjectEntry }) {
-  return useCheckouts(project).length > 0 ? null : (
-    <MenuItemDetail className="max-md:hidden">not on this computer</MenuItemDetail>
+/** Where the Project's code is when that is not as it should be. */
+function CodeState({ project }: { readonly project: ProjectEntry }) {
+  const wrongBranch = useWrongBranchHint(project);
+  if (useCheckouts(project).length === 0)
+    return <MenuItemDetail className="max-md:hidden">not on this computer</MenuItemDetail>;
+  return wrongBranch === null ? null : (
+    <MenuItemDetail>
+      <span className="block max-w-48 truncate text-warning-foreground">{wrongBranch}</span>
+    </MenuItemDetail>
   );
 }
 
@@ -203,7 +226,7 @@ function ScopeMenu({
                 <MenuItemLabel>{choice.name}</MenuItemLabel>
                 <span className="ms-auto flex shrink-0 items-center gap-2">
                   {choice.detail ? <MenuItemDetail>{choice.detail}</MenuItemDetail> : null}
-                  {choice.project ? <NotHere project={choice.project} /> : null}
+                  {choice.project ? <CodeState project={choice.project} /> : null}
                   {choice.slug === chosen ? <CheckIcon aria-hidden className="size-4" /> : null}
                 </span>
               </MenuItem>
@@ -308,7 +331,12 @@ function ProjectCrumb({ product, scope, onPick }: CrumbProps & { readonly produc
     <>
       <ScopeMenu
         trigger={
-          <CrumbButton icon={<ScopeIcon kind="project" />} name={name} label={`Project: ${name}`} />
+          <CrumbButton
+            icon={<ScopeIcon kind="project" />}
+            name={name}
+            label={`Project: ${name}`}
+            mark={<CodeMark product={product} project={project} />}
+          />
         }
         find="Find a Project"
         chosen={project?.slug ?? productScope(product)}
@@ -344,6 +372,7 @@ function ScopeCrumb({ scope, onPick }: CrumbProps) {
           icon={<ScopeIcon kind={project ? "project" : product ? "product" : "all"} />}
           name={name}
           label={`Project: ${name}`}
+          mark={<CodeMark product={product} project={project} />}
         />
       }
       find="Find a Project"

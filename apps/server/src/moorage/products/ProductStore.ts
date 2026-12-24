@@ -1,8 +1,14 @@
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type MoorageAddProductInput,
   type MoorageAddProjectInput,
   type MoorageChangeProductInput,
   type MoorageChangeProjectInput,
+  type MoorageCheckoutInput,
+  type MoorageCheckoutRef,
+  type MoorageChooseDefaultCheckoutInput,
+  type MoorageClaimDefaultCheckoutInput,
+  type MoorageDefaultCheckout,
   type MoorageProduct,
   MoorageProductChangedError,
   MoorageProductNotFoundError,
@@ -55,6 +61,23 @@ export class ProductStore extends Context.Service<
       input: MoorageChangeProjectInput,
     ) => Effect.Effect<MoorageProject, ChangeError>;
     readonly removeProject: (input: MoorageRemoveInput) => Effect.Effect<void, ChangeError>;
+    /**
+     * The first checkout claimed on a computer stays its default; the answer is the one kept. A
+     * forgotten checkout is never claimed, nor a found one where the person chose no default.
+     */
+    readonly claimDefaultCheckout: (
+      input: MoorageClaimDefaultCheckoutInput,
+    ) => Effect.Effect<MoorageDefaultCheckout | null, ChangeError>;
+    /** The person's choice: replaces whatever default the computer had, and brings it back. */
+    readonly chooseDefaultCheckout: (
+      input: MoorageChooseDefaultCheckoutInput,
+    ) => Effect.Effect<MoorageDefaultCheckout, ChangeError>;
+    /**
+     * Stops the checkout counting as the Project's, and as its computer's default. Only this list
+     * changes: the T3 Code project, its folder and its threads stay as they are.
+     */
+    readonly forgetCheckout: (input: MoorageCheckoutInput) => Effect.Effect<void, ChangeError>;
+    readonly bringBackCheckout: (input: MoorageCheckoutInput) => Effect.Effect<void, ChangeError>;
   }
 >()("t3/moorage/products/ProductStore") {}
 
@@ -70,11 +93,40 @@ interface ProjectRow {
   readonly product_slug: string;
   readonly name: string;
   readonly repository: string;
+  readonly repository_key: string;
   readonly branch: string;
   readonly setup: string;
   readonly checks: string;
   readonly revision: number;
 }
+
+interface DefaultCheckoutRow {
+  readonly project_slug: string;
+  readonly environment_id: string;
+  /** Null where the person chose no default. */
+  readonly project_id: string | null;
+  readonly workspace_root: string | null;
+}
+
+interface ForgottenCheckoutRow {
+  readonly project_slug: string;
+  readonly environment_id: string;
+  readonly project_id: string;
+}
+
+const checkoutRefOf = (row: ForgottenCheckoutRow): MoorageCheckoutRef => ({
+  environmentId: EnvironmentId.make(row.environment_id),
+  projectId: ProjectId.make(row.project_id),
+});
+
+const defaultCheckoutOf = (row: DefaultCheckoutRow | undefined): MoorageDefaultCheckout | null =>
+  row?.project_id == null || row.workspace_root === null
+    ? null
+    : {
+        environmentId: EnvironmentId.make(row.environment_id),
+        projectId: ProjectId.make(row.project_id),
+        workspaceRoot: row.workspace_root,
+      };
 
 const AreasJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const encodeAreas = Schema.encodeSync(AreasJson);
@@ -98,7 +150,11 @@ const nameOfRepository = (label: string) =>
     .trim()
     .replace(/(^|\s)\p{Ll}/gu, (letter) => letter.toUpperCase());
 
-const projectOf = (row: ProjectRow): MoorageProject => ({
+const projectOf = (
+  row: ProjectRow,
+  defaults: ReadonlyArray<DefaultCheckoutRow> = [],
+  forgotten: ReadonlyArray<ForgottenCheckoutRow> = [],
+): MoorageProject => ({
   slug: row.slug,
   name: row.name,
   product: row.product_slug,
@@ -106,6 +162,15 @@ const projectOf = (row: ProjectRow): MoorageProject => ({
   branch: row.branch,
   setup: row.setup,
   checks: row.checks,
+  defaultCheckouts: defaults
+    .filter((entry) => entry.project_slug === row.slug)
+    .flatMap((entry) => defaultCheckoutOf(entry) ?? []),
+  noDefaultOn: defaults
+    .filter((entry) => entry.project_slug === row.slug && entry.project_id === null)
+    .map((entry) => EnvironmentId.make(entry.environment_id)),
+  forgottenCheckouts: forgotten
+    .filter((entry) => entry.project_slug === row.slug)
+    .map(checkoutRefOf),
   revision: row.revision,
 });
 
@@ -133,24 +198,31 @@ const make = Effect.gen(function* () {
     SELECT list_revision FROM products_state
   `.pipe(Effect.map(([row]) => row!.list_revision));
 
-  /** Commits, then tells the apps that the list changed. */
-  const committing = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+  /** Commits, then tells the apps that the list changed, unless `body` says it changed nothing. */
+  const committingIf = <A, E, R>(
+    body: Effect.Effect<{ readonly value: A; readonly changed: boolean }, E, R>,
+  ) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
-          const value = yield* body;
+          const result = yield* body;
+          if (!result.changed) return { value: result.value, revision: null };
           const [row] = yield* sql<{ readonly list_revision: number }>`
             UPDATE products_state SET list_revision = list_revision + 1 RETURNING list_revision
           `;
-          return { value, revision: row!.list_revision };
+          return { value: result.value, revision: row!.list_revision };
         }),
       )
       .pipe(
-        Effect.tap(({ revision }) => PubSub.publish(changed, { revision })),
+        Effect.tap(({ revision }) =>
+          revision === null ? Effect.void : PubSub.publish(changed, { revision }),
+        ),
         Effect.map(({ value }) => value),
         Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(unavailable("write")(cause))),
         Effect.uninterruptible,
       );
+  const committing = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+    committingIf(Effect.map(body, (value) => ({ value, changed: true })));
 
   const productRow = (slug: string) =>
     sql<ProductRow>`
@@ -163,11 +235,19 @@ const make = Effect.gen(function* () {
     const projects = yield* sql<ProjectRow>`
       SELECT * FROM projects WHERE product_slug = ${row.slug} ORDER BY rowid
     `;
+    const defaults = yield* sql<DefaultCheckoutRow>`
+      SELECT c.* FROM default_checkouts c JOIN projects p ON p.slug = c.project_slug
+      WHERE p.product_slug = ${row.slug} ORDER BY c.rowid
+    `;
+    const forgotten = yield* sql<ForgottenCheckoutRow>`
+      SELECT f.* FROM forgotten_checkouts f JOIN projects p ON p.slug = f.project_slug
+      WHERE p.product_slug = ${row.slug} ORDER BY f.rowid
+    `;
     return {
       slug: row.slug,
       name: row.name,
       areas: decodeAreas(row.areas_json),
-      projects: projects.map(projectOf),
+      projects: projects.map((project) => projectOf(project, defaults, forgotten)),
       revision: row.revision,
     } satisfies MoorageProduct;
   });
@@ -406,7 +486,18 @@ const make = Effect.gen(function* () {
               revision = revision + 1
             WHERE slug = ${input.slug}
           `;
-          return projectOf((yield* projectRow(input.slug))!);
+          // The folders kept for it hold the old repository, so a thread would start in that one.
+          if (repository.key !== undefined && repository.key !== row.repository_key) {
+            yield* sql`DELETE FROM default_checkouts WHERE project_slug = ${input.slug}`;
+            yield* sql`DELETE FROM forgotten_checkouts WHERE project_slug = ${input.slug}`;
+          }
+          const defaults = yield* sql<DefaultCheckoutRow>`
+            SELECT * FROM default_checkouts WHERE project_slug = ${input.slug} ORDER BY rowid
+          `;
+          const forgotten = yield* sql<ForgottenCheckoutRow>`
+            SELECT * FROM forgotten_checkouts WHERE project_slug = ${input.slug} ORDER BY rowid
+          `;
+          return projectOf((yield* projectRow(input.slug))!, defaults, forgotten);
         }),
       ),
   );
@@ -425,6 +516,136 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const forgottenRow = (project: string, checkout: MoorageCheckoutRef) =>
+    sql`
+      SELECT project_id FROM forgotten_checkouts
+      WHERE project_slug = ${project}
+        AND environment_id = ${checkout.environmentId}
+        AND project_id = ${checkout.projectId}
+    `;
+
+  const keptDefault = (project: string, environmentId: string) =>
+    sql<DefaultCheckoutRow>`
+      SELECT * FROM default_checkouts
+      WHERE project_slug = ${project} AND environment_id = ${environmentId}
+    `.pipe(Effect.map(([row]) => row));
+
+  const claimDefaultCheckout = Effect.fn("ProductStore.claimDefaultCheckout")(function* (
+    input: MoorageClaimDefaultCheckoutInput,
+  ) {
+    const { checkout } = input;
+    // Decided inside the transaction, so a claim that lost a race changes nothing and tells no one.
+    return yield* committingIf(
+      Effect.gen(function* () {
+        yield* existing("project", input.project, yield* projectRow(input.project));
+        const kept = yield* keptDefault(input.project, checkout.environmentId);
+        const unchanged = { value: defaultCheckoutOf(kept), changed: false };
+        // A stale tab or a claim sent before the forget must not make it count again.
+        if ((yield* forgottenRow(input.project, checkout)).length > 0) return unchanged;
+        // A kept default gives way only when gone; the person's choice of none, only to a new one.
+        if (
+          kept !== undefined &&
+          !(kept.project_id === null ? input.made === true : kept.project_id === input.replaces)
+        )
+          return unchanged;
+        const row = {
+          project_slug: input.project,
+          environment_id: checkout.environmentId,
+          project_id: checkout.projectId,
+          workspace_root: checkout.workspaceRoot,
+        };
+        const written = yield* kept === undefined
+          ? sql`
+              INSERT INTO default_checkouts ${sql.insert(row)}
+              ON CONFLICT (project_slug, environment_id) DO NOTHING
+              RETURNING project_id
+            `
+          : sql`
+              UPDATE default_checkouts
+              SET project_id = ${row.project_id}, workspace_root = ${row.workspace_root}
+              WHERE project_slug = ${row.project_slug}
+                AND environment_id = ${row.environment_id}
+                AND project_id IS ${kept.project_id}
+              RETURNING project_id
+            `;
+        return {
+          value: defaultCheckoutOf(yield* keptDefault(input.project, checkout.environmentId)),
+          changed: written.length > 0,
+        };
+      }),
+    );
+  });
+
+  const bringBack = (project: string, checkout: MoorageCheckoutRef) =>
+    sql`
+      DELETE FROM forgotten_checkouts
+      WHERE project_slug = ${project}
+        AND environment_id = ${checkout.environmentId}
+        AND project_id = ${checkout.projectId}
+      RETURNING project_id
+    `;
+
+  const chooseDefaultCheckout = Effect.fn("ProductStore.chooseDefaultCheckout")(
+    (input: MoorageChooseDefaultCheckoutInput) =>
+      committing(
+        Effect.gen(function* () {
+          yield* existing("project", input.project, yield* projectRow(input.project));
+          const { checkout } = input;
+          yield* bringBack(input.project, checkout);
+          yield* sql`
+            INSERT INTO default_checkouts ${sql.insert({
+              project_slug: input.project,
+              environment_id: checkout.environmentId,
+              project_id: checkout.projectId,
+              workspace_root: checkout.workspaceRoot,
+            })}
+            ON CONFLICT (project_slug, environment_id) DO UPDATE SET
+              project_id = excluded.project_id,
+              workspace_root = excluded.workspace_root
+          `;
+          return checkout;
+        }),
+      ),
+  );
+
+  const forgetCheckout = Effect.fn("ProductStore.forgetCheckout")((input: MoorageCheckoutInput) =>
+    committingIf(
+      Effect.gen(function* () {
+        yield* existing("project", input.project, yield* projectRow(input.project));
+        const { checkout } = input;
+        const forgotten = yield* sql`
+          INSERT INTO forgotten_checkouts ${sql.insert({
+            project_slug: input.project,
+            environment_id: checkout.environmentId,
+            project_id: checkout.projectId,
+          })}
+          ON CONFLICT DO NOTHING
+          RETURNING project_id
+        `;
+        // Forgetting the default is choosing none there, so no found checkout takes its place.
+        const choseNone = yield* sql`
+          UPDATE default_checkouts SET project_id = NULL, workspace_root = NULL
+          WHERE project_slug = ${input.project}
+            AND environment_id = ${checkout.environmentId}
+            AND project_id = ${checkout.projectId}
+          RETURNING environment_id
+        `;
+        return { value: undefined, changed: forgotten.length > 0 || choseNone.length > 0 };
+      }),
+    ),
+  );
+
+  const bringBackCheckout = Effect.fn("ProductStore.bringBackCheckout")(
+    (input: MoorageCheckoutInput) =>
+      committingIf(
+        Effect.gen(function* () {
+          yield* existing("project", input.project, yield* projectRow(input.project));
+          const removed = yield* bringBack(input.project, input.checkout);
+          return { value: undefined, changed: removed.length > 0 };
+        }),
+      ),
+  );
+
   return ProductStore.of({
     list,
     projectOfRepository,
@@ -435,6 +656,10 @@ const make = Effect.gen(function* () {
     addProject,
     changeProject,
     removeProject,
+    claimDefaultCheckout,
+    chooseDefaultCheckout,
+    forgetCheckout,
+    bringBackCheckout,
   });
 });
 

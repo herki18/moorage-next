@@ -37,12 +37,14 @@ import { useProjects, useServerConfigs } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { retargetSavedNewTaskDraft } from "../../state/use-composer-drafts";
+import { createNewTaskDraft, retargetSavedNewTaskDraft } from "../../state/use-composer-drafts";
 import { useRemoteConnectionStatus } from "../../state/use-remote-environment-registry";
 import type { WorkspaceState } from "../../state/workspaceModel";
 import type { MessageResolver } from "../../i18n/messages";
 import { useWorkspaceState } from "../../state/workspace";
 
+import { startInWorktree, useProjectsToGet } from "../../moorage/projectStart";
+import { ProjectsToGetCard } from "../../moorage/ProjectsToGetCard";
 import { useIncomingShare } from "../sharing/IncomingShareProvider";
 import { useNewTaskFlow } from "./new-task-flow-provider";
 import {
@@ -253,7 +255,12 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   }, []);
   useFocusEffect(useCallback(() => cancelPendingScratch, [cancelPendingScratch]));
 
-  async function selectProject(project: EnvironmentProject, signal?: AbortSignal): Promise<void> {
+  /** `cloning` is a Project's code on its way, which a first message waits for in a worktree. */
+  async function selectProject(
+    project: EnvironmentProject,
+    signal?: AbortSignal,
+    cloning = false,
+  ): Promise<void> {
     if (incomingShare?.destination && !reservedDestinationProject) {
       try {
         await releaseShareReservation(incomingShare.id, incomingShare.destination);
@@ -273,7 +280,8 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     const rootState = root?.getState();
     const threadRoute = rootState?.routes[rootState.index - 1];
     if (routeDraftId === undefined && isDraftThreadRoute(threadRoute)) {
-      setProject(project);
+      const draftKey = setProject(project);
+      if (cloning) startInWorktree(draftKey);
       root?.goBack();
       return;
     }
@@ -294,7 +302,12 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       Dialog.alert(gt`Could not change project`, gt`Saved drafts could not be loaded. Try again.`);
       return;
     }
-    const draftId = retargeted ? routeDraftId : undefined;
+    const draftId = retargeted
+      ? routeDraftId
+      : cloning
+        ? createNewTaskDraft({ environmentId: project.environmentId, projectId: project.id })
+        : undefined;
+    if (cloning && draftId !== undefined) startInWorktree(draftId);
     selectDetail({
       name: "Thread",
       params: {
@@ -303,10 +316,15 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
           projectId: String(project.id),
           draftId,
           incomingShareId: incomingShare?.id,
+          ...(cloning ? { cloning: "1" } : {}),
         },
       },
     });
   }
+
+  const projectsToGet = useProjectsToGet(searchText, (folder, signal) =>
+    selectProject(folder, signal, true),
+  );
 
   function chooseProject(project: EnvironmentProject): void {
     cancelPendingScratch();
@@ -391,12 +409,14 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
             paddingBottom: Math.max(insets.bottom, 18) + 18,
             paddingHorizontal: Platform.OS === "android" ? 16 : 20,
             paddingTop: Platform.OS === "android" ? 16 : 8,
-            ...(Platform.OS === "android" && visibleScopes.length === 0
+            ...(Platform.OS === "android" &&
+            visibleScopes.length === 0 &&
+            projectsToGet.shown.length === 0
               ? { flexGrow: 1, justifyContent: "center" as const }
               : {}),
           }}
         >
-          {scratchOption !== null && listScopes.length > 0 ? (
+          {scratchOption !== null && (listScopes.length > 0 || projectsToGet.any) ? (
             Platform.OS === "android" ? (
               <View collapsable={false} className="overflow-hidden rounded-[28px] bg-grouped-card">
                 <NavigationRow
@@ -453,7 +473,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               </View>
             )
           ) : null}
-          {listScopes.length === 0 ? (
+          {listScopes.length === 0 && !projectsToGet.any ? (
             <View
               collapsable={false}
               className={cn(
@@ -524,7 +544,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                 </>
               )}
             </View>
-          ) : visibleScopes.length === 0 ? (
+          ) : visibleScopes.length === 0 && projectsToGet.shown.length === 0 ? (
             <View className="items-center gap-2 px-6 py-8">
               <Text className="text-center text-lg font-t3-bold text-foreground">
                 <T>No matching projects</T>
@@ -533,7 +553,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                 <T>Try a different project name or workspace path.</T>
               </Text>
             </View>
-          ) : (
+          ) : visibleScopes.length === 0 ? null : (
             <View
               collapsable={false}
               className={
@@ -643,6 +663,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               })}
             </View>
           )}
+          <ProjectsToGetCard {...projectsToGet} disabled={reservedDestinationProject !== null} />
         </ScrollView>
       </ScreenContent>
     </View>

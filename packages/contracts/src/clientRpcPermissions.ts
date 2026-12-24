@@ -13,7 +13,10 @@ import {
   type AuthEnvironmentScope,
   mcpClientScopes,
 } from "./auth.ts";
+import { CommandId, ProjectId } from "./baseSchemas.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
+import { ProjectCloneStartInput } from "./projectClone.ts";
+import { requiredScopesForProjectMutation } from "./settings.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
@@ -30,6 +33,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.moorageArtifactsResolveComment]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageArtifactsShare]: AuthAccessWriteScope,
   [WS_METHODS.moorageArtifactsStopSharing]: AuthAccessWriteScope,
+  [WS_METHODS.moorageThreadFoldersStartAnyway]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageThreadFoldersPutBack]: AuthSourceControlWriteScope,
   [WS_METHODS.moorageInstructionsSave]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageInstructionsDecide]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageMemorySetLimit]: AuthSettingsWriteScope,
@@ -39,6 +44,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.moorageProductsAddProject]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageProductsChangeProject]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageProductsRemoveProject]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageProductsClaimDefaultCheckout]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageProductsChooseDefaultCheckout]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageProductsForgetCheckout]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageProductsBringBackCheckout]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageStorageAsk]: AuthSettingsWriteScope,
   [WS_METHODS.moorageStorageRemove]: AuthSettingsWriteScope,
   [WS_METHODS.moorageStorageSetFolder]: AuthSettingsWriteScope,
@@ -184,6 +193,18 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
+const decodeCloneStart = Schema.decodeUnknownSync(ProjectCloneStartInput);
+
+/** What saving any project script asks of a session, as a project update with scripts does. */
+export const PROJECT_SCRIPT_SCOPES = requiredScopesForProjectMutation({
+  type: "project.update",
+  commandId: CommandId.make("project-scripts"),
+  projectId: ProjectId.make("project-scripts"),
+  // A real script, so a rule that lets an empty list through can't drop a scope here.
+  scripts: [
+    { id: "setup", name: "Setup", command: "true", icon: "configure", runOnWorktreeCreate: true },
+  ],
+});
 
 export function clientRpcRequiredScopes(
   method: string,
@@ -209,6 +230,14 @@ export function clientRpcRequiredScopes(
   }
   if (method === WS_METHODS.guestShareCreate || method === WS_METHODS.moorageArtifactsShare) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
+  }
+  // A clone's setup is saved as its checkout's worktree script, so it asks what saving one does.
+  if (
+    method === WS_METHODS.projectCloneStart &&
+    input !== undefined &&
+    decodeCloneStart(input).setup !== undefined
+  ) {
+    return [...new Set([AuthSourceControlWriteScope, ...PROJECT_SCRIPT_SCOPES])];
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {
