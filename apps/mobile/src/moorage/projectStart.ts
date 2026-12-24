@@ -16,7 +16,7 @@ import * as Dialog from "../components/ui/Dialog";
 import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "../state/atom-registry";
 import { waitForProject } from "../state/entities";
-import { environmentProjects } from "../state/projects";
+import { environmentProjects, projectEnvironment } from "../state/projects";
 import { serverEnvironment } from "../state/server";
 import { environmentSession } from "../state/session";
 import { environmentShell } from "../state/shell";
@@ -25,7 +25,7 @@ import { updateComposerDraftSettings } from "../state/use-composer-drafts";
 import { workspaceConnections } from "../state/workspace";
 import { productsAtom, productsEnvironment, workHomeAtom } from "./products";
 
-const { projectsToGetAtom, getCode } = createProjectStartAtoms({
+const projectStart = createProjectStartAtoms({
   registry: appAtomRegistry,
   homeAtom: workHomeAtom,
   projectsAtom: Atom.map(productsAtom, ({ products }) =>
@@ -40,7 +40,11 @@ const { projectsToGetAtom, getCode } = createProjectStartAtoms({
   startProjectClone: sourceControlEnvironment.startProjectClone,
   claimDefaultCheckout: productsEnvironment.claimDefaultCheckout,
   newProjectId: () => ProjectId.make(uuidv4()),
+  readFile: projectEnvironment.readFile,
+  updateProject: projectEnvironment.update,
 });
+const { projectsToGetAtom, getCode } = projectStart;
+export const { watchFoundCheckouts } = projectStart;
 
 /** The server keeps a first message while the code is cloned only for a worktree of its own. */
 export function startInWorktree(draftKey: string) {

@@ -6,19 +6,18 @@ import {
   isForgotten,
   projectsWithoutCode as projectsWithoutCodeIn,
 } from "@t3tools/client-runtime/moorage-project-start";
+import { readT3ProjectFile } from "@t3tools/client-runtime/state/moorage-project-start";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
-import { moorageWorktreeSetup, withMoorageWorktreeSetup } from "@t3tools/contracts/moorageCheckout";
-import type { ProjectScript } from "@t3tools/contracts/project";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
+import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts/t3ProjectFile";
 import { useSyncExternalStore } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
+import { getProjectFileQueryAtom } from "~/components/files/projectFilesQueryState";
 import type { DraftThreadEnvMode } from "~/composerDraftStore";
 import { readNewThreadProjectRef } from "~/lib/newThreadProject";
-import { readT3ProjectFile } from "~/lib/t3ProjectFileDefaults";
+import { peekT3ProjectFile } from "~/lib/t3ProjectFileDefaults";
 import { newProjectId } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProjects } from "~/state/entities";
@@ -70,111 +69,54 @@ export function useFirstStart(): FirstStart | null {
 const projectOn = (environmentId: EnvironmentId, projectId: ProjectId) =>
   readProjects().find((entry) => entry.environmentId === environmentId && entry.id === projectId);
 
+const QUIET = { reportFailure: false, reportDefect: false };
+
 const settingsOf = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
 
-type AdoptedCheckout = Pick<
-  EnvironmentProject,
-  "environmentId" | "id" | "title" | "workspaceRoot" | "scripts"
->;
-
-const { maySaveSetup, staleDefault, claimDefault, projectClone, projectCloneFolder, getCode } =
-  createProjectStart({
-    folders: readProjects,
-    clonesOn: (environmentId) => appAtomRegistry.get(environmentProjectClonesAtom(environmentId)),
-    settingsOf,
-    hasScope: readEnvironmentScope,
-    newProjectId,
-    startProjectClone: (target) =>
-      runAtomCommand(appAtomRegistry, sourceControlEnvironment.startProjectClone, target, {
-        reportFailure: false,
-        reportDefect: false,
-      }),
-    claimDefaultCheckout,
-  });
-export { claimDefault, projectClone, projectCloneFolder };
-
-/**
- * The scripts of a checkout a Project adopts, with its setup for each new worktree in: the
- * repository's own t3.json setup when it has one, otherwise the Project's setup command. Null when
- * that changes nothing; the person's own setup stays.
- */
-async function worktreeScriptsOf(
-  checkout: AdoptedCheckout,
-  command: string,
-): Promise<ReadonlyArray<ProjectScript> | null> {
-  const { environmentId } = checkout;
-  const settings = settingsOf(environmentId);
-  if (!settings || !maySaveSetup(environmentId)) return null;
-  return withMoorageWorktreeSetup(
-    resolveProjectScripts(settings, checkout),
-    moorageWorktreeSetup(await readT3ProjectFile(environmentId, checkout.workspaceRoot), command),
-  );
-}
-
-/** Whether nobody chose where the folder's new threads work, on it or on its computer. */
-function choseNoWorkspace(checkout: Pick<AdoptedCheckout, "environmentId" | "id">): boolean {
-  const settings = settingsOf(checkout.environmentId);
-  return (
-    settings !== undefined &&
-    settings.defaultThreadEnvMode === null &&
-    settings.projectSettingsOverrides[checkout.id]?.defaultThreadEnvMode === undefined
-  );
-}
-
-/** Whether the folder still goes by its own name, so nobody chose what it is called in the app. */
-const hasFolderName = ({ title, workspaceRoot }: AdoptedCheckout) =>
-  title === workspaceRoot.split(/[\\/]/).findLast((part) => part !== "");
-
-/**
- * Gives a folder that becomes a Project's code what a clone of it gets: the Project's name, its
- * setup for each new worktree, and T3 Code's own Workspace setting at New worktree, which every app
- * and agent reads.
- */
-export async function adoptCheckout(project: ProjectEntry, checkout: AdoptedCheckout) {
-  const scripts = await worktreeScriptsOf(checkout, project.setup);
-  const input = {
-    ...(scripts === null ? {} : { scripts }),
-    ...(choseNoWorkspace(checkout) ? { defaultThreadEnvMode: "worktree" as const } : {}),
-    ...(hasFolderName(checkout) && checkout.title !== project.name ? { title: project.name } : {}),
-  };
-  if (Object.keys(input).length === 0) return;
-  await runAtomCommand(
-    appAtomRegistry,
-    projectEnvironment.update,
-    { environmentId: checkout.environmentId, input: { projectId: checkout.id, ...input } },
-    { reportFailure: false, reportDefect: false },
-  );
-}
-
-/** A Project's folders take its new name, except one a person named. */
-export async function renameCheckouts(project: ProjectEntry, name: string) {
-  await Promise.all(
-    checkoutsOf([project], readProjects())
-      .filter((checkout) => checkout.title === project.name || hasFolderName(checkout))
-      .map((checkout) =>
-        runAtomCommand(
-          appAtomRegistry,
-          projectEnvironment.update,
-          {
-            environmentId: checkout.environmentId,
-            input: { projectId: checkout.id, title: name },
-          },
-          { reportFailure: false, reportDefect: false },
-        ),
-      ),
-  );
-}
-
-/** Makes a checkout found on a computer the Project's there, unless it has one by now. */
-export async function adoptFound(project: ProjectEntry, checkout: EnvironmentProject) {
-  const claimed = await claimDefault(project, {
-    environmentId: checkout.environmentId,
-    projectId: checkout.id,
-    workspaceRoot: checkout.workspaceRoot,
-  });
-  if (claimed?.projectId === checkout.id) await adoptCheckout(project, checkout);
-}
+const {
+  staleDefault,
+  claimDefault,
+  projectClone,
+  projectCloneFolder,
+  getCode,
+  choseNoWorkspace,
+  adoptCheckout,
+  adoptFound,
+  adoptFoundCheckouts,
+  renameCheckouts,
+} = createProjectStart({
+  folders: readProjects,
+  clonesOn: (environmentId) => appAtomRegistry.get(environmentProjectClonesAtom(environmentId)),
+  settingsOf,
+  hasScope: readEnvironmentScope,
+  newProjectId,
+  startProjectClone: (target) =>
+    runAtomCommand(appAtomRegistry, sourceControlEnvironment.startProjectClone, target, QUIET),
+  claimDefaultCheckout,
+  projectFile: (environmentId, workspaceRoot) =>
+    readT3ProjectFile(
+      appAtomRegistry,
+      getProjectFileQueryAtom(environmentId, workspaceRoot, T3_PROJECT_FILE_NAME),
+    ),
+  updateProject: async ({ environmentId, projectId }, patch) =>
+    (
+      await runAtomCommand(
+        appAtomRegistry,
+        projectEnvironment.update,
+        { environmentId, input: { projectId, ...patch } },
+        QUIET,
+      )
+    )._tag === "Success",
+});
+export {
+  adoptCheckout,
+  adoptFoundCheckouts,
+  claimDefault,
+  projectClone,
+  projectCloneFolder,
+  renameCheckouts,
+};
 
 /** The Project a new thread goes to without asking: the scope's only one, or the one in view. */
 export function projectToStart(
@@ -252,7 +194,10 @@ export function startThreadIn(
     // The person chose no default here: the thread starts in a checkout without making it one.
     if (project.noDefaultOn?.includes(environmentId)) return openIn(checkout.id);
     // Read before it is saved, which this thread does not wait for.
-    const inWorktree = choseNoWorkspace(checkout);
+    const inWorktree = choseNoWorkspace(
+      checkout,
+      peekT3ProjectFile(environmentId, checkout.workspaceRoot),
+    );
     void adoptFound(project, checkout);
     return void open(
       scopeProjectRef(environmentId, checkout.id),

@@ -368,6 +368,9 @@ function threadOperationFailure(target: ScopedThreadRef, m: M) {
 /** What a cancelled delete answers. Interrupted, so deleting several stops there and nothing is reported. */
 const DELETE_CANCELLED = AsyncResult.failure(Cause.interrupt());
 
+/** Threads whose delete is asked about or on its way. */
+const deletingThreads = new Set<string>();
+
 export function useThreadActions() {
   const m = useMessages();
   const archiveThreadMutation = useOrchestrationCommand(threadEnvironment.archive, {
@@ -559,6 +562,21 @@ export function useThreadActions() {
   };
 
   const deleteThread = async (
+    target: ScopedThreadRef,
+    opts: Parameters<typeof deleteThreadOnce>[1] = {},
+  ) => {
+    // Looking at the folder takes a moment in which nothing shows, so people click again.
+    const key = scopedThreadKey(target);
+    if (deletingThreads.has(key)) return DELETE_CANCELLED;
+    deletingThreads.add(key);
+    try {
+      return await deleteThreadOnce(target, opts);
+    } finally {
+      deletingThreads.delete(key);
+    }
+  };
+
+  const deleteThreadOnce = async (
     target: ScopedThreadRef,
     opts: {
       deletedThreadKeys?: ReadonlySet<string>;
@@ -783,6 +801,7 @@ export function useThreadActions() {
         title: thread.title,
         folder: displayWorktreePath ?? orphanedWorktreePath,
         work: folderWork?.work ?? null,
+        mayKeep: !automaticWorktreeCleanup,
         m,
       });
       if (answer === "cancel") return DELETE_CANCELLED;

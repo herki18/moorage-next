@@ -118,7 +118,7 @@ export const MoorageThreadFoldersRpcs = [
   }),
   Rpc.make(MOORAGE_THREAD_FOLDERS_WS_METHODS.moorageThreadFoldersMain, {
     payload: MoorageMainFolderInput,
-    /** Null for a folder that is no repository. */
+    /** Null for a folder that is no repository, or a worktree of another checkout. */
     success: Schema.NullOr(MoorageMainFolder),
     error: errors,
   }),

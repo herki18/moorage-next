@@ -103,10 +103,13 @@ export async function askThreadDelete({
   title,
   folder,
   work,
+  mayKeep,
   m,
 }: {
   readonly title: string;
   readonly folder: string;
+  /** False where the computer's own clean-up takes a deleted thread's worktree, whatever is answered. */
+  readonly mayKeep: boolean;
   /** Null where the computer does not say what the folder holds. */
   readonly work: MoorageThreadFolderWork | null;
   readonly m: M;
@@ -121,12 +124,16 @@ export async function askThreadDelete({
       variant: "destructive",
       details: <FolderContents folder={folder} work={work} />,
       confirmLabel: m(msg("Delete thread and folder")),
-      alternative: {
-        label: m(msg("Delete, keep folder")),
-        onChoose: () => {
-          keepsFolder = true;
-        },
-      },
+      ...(mayKeep
+        ? {
+            alternative: {
+              label: m(msg("Delete, keep folder")),
+              onChoose: () => {
+                keepsFolder = true;
+              },
+            },
+          }
+        : {}),
     },
   ) ?? false);
   return !confirmed ? "cancel" : keepsFolder ? "thread" : "both";

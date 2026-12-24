@@ -202,7 +202,8 @@ export const readThreadFolderWork = Effect.fn("ThreadFolderWork.read")(function*
     branch: seen.branch,
     changedFiles: (changed ?? []).slice(0, NAMES_LIMIT),
     changedFileCount: changed === null ? null : changed.length,
-    halfDone: seen.halfDone,
+    // Of a folder Git cannot read, the check says "changed" for the wrong reason.
+    halfDone: seen.changed === null ? null : seen.halfDone,
     looseCommits: seen.looseCommits,
     submoduleWork: seen.hidden === null ? null : seen.hidden.inSubmodules,
     worktrees: seen.worktrees,

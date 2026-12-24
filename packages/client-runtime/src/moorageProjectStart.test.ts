@@ -1,6 +1,8 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageDefaultCheckout } from "@t3tools/contracts/moorageProducts";
 import type { ProjectCloneSnapshot, ProjectCloneStartInput } from "@t3tools/contracts/projectClone";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -32,13 +34,21 @@ const project = (defaults: ReadonlyArray<MoorageDefaultCheckout> = []): ProjectE
   revision: 1,
 });
 
-function setup(input: { clones?: ReadonlyArray<ProjectCloneSnapshot>; scopes?: boolean } = {}) {
+function setup(
+  input: {
+    clones?: ReadonlyArray<ProjectCloneSnapshot>;
+    scopes?: boolean;
+    file?: T3ProjectFile | null | undefined;
+    saves?: boolean;
+  } = {},
+) {
   const started: Array<ProjectCloneStartInput> = [];
   const claimed: Array<unknown> = [];
+  const updated: Array<unknown> = [];
   const start = createProjectStart({
     folders: () => [],
     clonesOn: () => input.clones ?? [],
-    settingsOf: () => null,
+    settingsOf: () => DEFAULT_SERVER_SETTINGS,
     hasScope: () => input.scopes ?? true,
     newProjectId: () => ProjectId.make(`clone-${started.length + 1}`),
     startProjectClone: async ({ input: clone }) => {
@@ -54,8 +64,13 @@ function setup(input: { clones?: ReadonlyArray<ProjectCloneSnapshot>; scopes?: b
       claimed.push({ slug, projectId: made.projectId, ...options });
       return made;
     },
+    projectFile: async () => ("file" in input ? input.file : null),
+    updateProject: async (_ref, patch) => {
+      updated.push(patch);
+      return input.saves ?? true;
+    },
   });
-  return { ...start, started, claimed };
+  return { ...start, started, claimed, updated };
 }
 
 describe("getCode", () => {
@@ -98,6 +113,33 @@ describe("getCode", () => {
     await getCode(project(), LINUX);
     expect(started[0]).not.toHaveProperty("setup");
   });
+});
+
+it("a folder that was there first keeps what was chosen, and is tried again until it is saved", async () => {
+  const found = {
+    environmentId: LINUX,
+    id: ProjectId.make("mine"),
+    title: "name",
+    workspaceRoot: "/home/me/name",
+    scripts: [],
+  };
+  const adopt = async (input: Parameters<typeof setup>[0], title = found.title) => {
+    const { adoptFound, claimed, updated } = setup({ scopes: false, ...input });
+    await adoptFound(project(), { ...found, title });
+    return { claimed: claimed.length, updated };
+  };
+
+  expect(await adopt({})).toEqual({
+    claimed: 1,
+    updated: [{ title: "App", defaultThreadEnvMode: "worktree" }],
+  });
+  expect(await adopt({ file: { defaultThreadEnvMode: "local" } }, "My name for it")).toEqual({
+    claimed: 1,
+    updated: [],
+  });
+  // With a default kept, no later start would look at the folder again.
+  expect(await adopt({ saves: false })).toMatchObject({ claimed: 0 });
+  expect(await adopt({ file: undefined })).toEqual({ claimed: 0, updated: [] });
 });
 
 it("offers no Project whose code is still on its way", () => {

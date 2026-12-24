@@ -324,6 +324,7 @@ it.layer(layer)("ThreadFolders", (it) => {
 
       yield* git(shared, "switch", "rescued");
       yield* git(shared, "worktree", "add", path.join(root, "elsewhere"), "main");
+      assert.isNull(yield* readMainFolder(path.join(root, "elsewhere"), "other"));
       assert.deepStrictEqual(yield* refused(), [
         "branch-elsewhere",
         yield* fileSystem.realPath(path.join(root, "elsewhere")),

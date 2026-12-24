@@ -12,6 +12,7 @@ import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { randomUUID } from "../platform/native.ts";
 import { environmentPresentations, environmentShell } from "../state/environments.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../state/preferences.ts";
+import { projectEnvironment } from "../state/projects.ts";
 import { appAtomRegistry } from "../state/registry.ts";
 import { environmentSession, serverEnvironment } from "../state/server.ts";
 import { sourceControlEnvironment } from "../state/sourceControl.ts";
@@ -52,7 +53,7 @@ appAtomRegistry.subscribe(
   { immediate: true },
 );
 
-export const { projectsToGetAtom, getCode } = createProjectStartAtoms({
+export const { projectsToGetAtom, getCode, watchFoundCheckouts } = createProjectStartAtoms({
   registry: appAtomRegistry,
   homeAtom,
   projectsAtom,
@@ -65,4 +66,6 @@ export const { projectsToGetAtom, getCode } = createProjectStartAtoms({
   startProjectClone: sourceControlEnvironment.startProjectClone,
   claimDefaultCheckout: productsEnvironment.claimDefaultCheckout,
   newProjectId: () => ProjectId.make(randomUUID()),
+  readFile: projectEnvironment.readFile,
+  updateProject: projectEnvironment.update,
 });

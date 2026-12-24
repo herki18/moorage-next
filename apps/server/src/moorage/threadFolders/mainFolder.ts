@@ -21,7 +21,17 @@ const countOf = (folder: string, range: string) =>
     Effect.orElseSucceed(() => null),
   );
 
-/** The branch a Project's own folder is on, next to the one that belongs there. */
+/** Whether Git made the folder beside another checkout, which then has the Project's branch. */
+const isLinkedWorktree = (folder: string) =>
+  readGit(folder, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]).pipe(
+    Effect.map(({ stdout }) => new Set(stdout.trim().split(/\r?\n/)).size > 1),
+    Effect.orElseSucceed(() => true),
+  );
+
+/**
+ * The branch a Project's own folder is on, next to the one that belongs there. Null for a folder
+ * with no branch of its own to go back to: no repository, or a worktree of another checkout.
+ */
 export const readMainFolder = Effect.fn("MainFolder.read")(function* (
   folder: string,
   expected: string,
@@ -31,6 +41,7 @@ export const readMainFolder = Effect.fn("MainFolder.read")(function* (
   }).pipe(Effect.orElseSucceed(() => null));
   // 1 is a HEAD on no branch; anything else is no repository, or none yet.
   if (head === null || (head.exitCode !== 0 && head.exitCode !== 1)) return null;
+  if (yield* isLinkedWorktree(folder)) return null;
   const branch = head.stdout.trim() || null;
   return {
     branch,

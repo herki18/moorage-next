@@ -5,7 +5,7 @@ import {
   AuthSourceControlWriteScope,
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
   MoorageClaimDefaultCheckoutInput,
   MoorageDefaultCheckout,
@@ -15,19 +15,38 @@ import type {
   ProjectCloneStartInput,
   ProjectCloneStartResult,
 } from "@t3tools/contracts/projectClone";
+import type { ProjectReadFileInput, ProjectReadFileResult } from "@t3tools/contracts/project";
 import type { ServerConfig } from "@t3tools/contracts/server";
+import { T3_PROJECT_FILE_NAME, type T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
+import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
+  type CheckoutPatch,
   createProjectStart,
   type ProjectStartApp,
   projectsWithoutCode,
 } from "../moorageProjectStart.ts";
 import type { ProjectEntry } from "../moorageSampleWork.ts";
-import { type AtomCommand, runAtomCommand } from "./runtime.ts";
+import { type AtomCommand, executeAtomQuery, runAtomCommand } from "./runtime.ts";
 import type { EnvironmentProject } from "./shell.ts";
+
+/** What a folder's t3.json says, or undefined when the computer did not answer. */
+export async function readT3ProjectFile(
+  registry: AtomRegistry.AtomRegistry,
+  query: Atom.Atom<AsyncResult.AsyncResult<ProjectReadFileResult, unknown>>,
+): Promise<T3ProjectFile | null | undefined> {
+  const file = await executeAtomQuery(registry, query, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  if (file._tag === "Failure") return undefined;
+  return file.value.exists === false || file.value.truncated
+    ? null
+    : parseT3ProjectFile(file.value.contents);
+}
 
 /** A computer a Project's code can be got onto now. */
 export interface CodeComputer {
@@ -49,7 +68,10 @@ type EnvironmentCommand<I, A> = AtomCommand<
   unknown
 >;
 
-/** The phone apps' new-task picker: the Projects whose code is nowhere yet, and getting it. */
+/**
+ * Projects' code in the phone apps: for the new-task picker, the Projects whose code is nowhere yet
+ * and getting it; and taking over the folders that were on a computer before the Project was.
+ */
 export function createProjectStartAtoms(app: {
   readonly registry: AtomRegistry.AtomRegistry;
   /** The server that keeps the Products. */
@@ -78,6 +100,14 @@ export function createProjectStartAtoms(app: {
     MoorageDefaultCheckout | null
   >;
   readonly newProjectId: ProjectStartApp["newProjectId"];
+  readonly readFile: (target: {
+    readonly environmentId: EnvironmentId;
+    readonly input: ProjectReadFileInput;
+  }) => Atom.Atom<AsyncResult.AsyncResult<ProjectReadFileResult, unknown>>;
+  readonly updateProject: EnvironmentCommand<
+    { readonly projectId: ProjectId } & CheckoutPatch,
+    unknown
+  >;
 }) {
   const { registry } = app;
   const quiet = { reportFailure: false, reportDefect: false };
@@ -86,7 +116,7 @@ export function createProjectStartAtoms(app: {
     scope: AuthEnvironmentScope,
   ) => session._tag === "Success" && sessionGrantsScope(session.value, scope);
 
-  const { getCode } = createProjectStart({
+  const { getCode, adoptFoundCheckouts } = createProjectStart({
     folders: () => registry.get(app.foldersAtom),
     clonesOn: (environmentId) =>
       AsyncResult.getOrElse(
@@ -117,7 +147,58 @@ export function createProjectStartAtoms(app: {
       );
       return claimed._tag === "Success" ? claimed.value : null;
     },
+    projectFile: (environmentId, cwd) =>
+      readT3ProjectFile(
+        registry,
+        app.readFile({
+          environmentId,
+          input: { cwd, relativePath: T3_PROJECT_FILE_NAME, allowMissing: true },
+        }),
+      ),
+    updateProject: async ({ environmentId, projectId }, patch) => {
+      const input = { projectId, ...patch };
+      return (
+        (await runAtomCommand(registry, app.updateProject, { environmentId, input }, quiet))
+          ._tag === "Success"
+      );
+    },
   });
+
+  /**
+   * Whether this phone may take folders over: it has to change the Products and the folder's own
+   * settings. Known for each connected computer, or nothing is done yet.
+   */
+  const mayAdoptAtom = Atom.make((get) => {
+    const home = get(app.homeAtom);
+    if (home === null || !grants(get(app.sessionStateAtom(home)), AuthOrchestrationOperateScope))
+      return false;
+    const connected = get(app.environmentsAtom).filter(
+      ({ connectionState }) => connectionState === "connected",
+    );
+    return (
+      connected.length > 0 &&
+      connected.every(
+        ({ environmentId }) =>
+          get(app.hasSnapshotAtom(environmentId)) &&
+          grants(get(app.sessionStateAtom(environmentId)), AuthOrchestrationOperateScope) &&
+          get(app.configValueAtom(environmentId)) !== null,
+      )
+    );
+  });
+
+  /** For as long as the app is open, as `watchFoundCheckouts` on the web. */
+  const watchFoundCheckouts = () => {
+    const adopt = () => {
+      if (registry.get(mayAdoptAtom)) adoptFoundCheckouts(registry.get(app.projectsAtom));
+    };
+    const stops = [mayAdoptAtom, app.projectsAtom, app.foldersAtom].map((atom) =>
+      registry.subscribe(atom as Atom.Atom<unknown>, adopt),
+    );
+    adopt();
+    return () => {
+      for (const stop of stops) stop();
+    };
+  };
 
   const projectsToGetAtom = Atom.make((get): ProjectsToGet => {
     const connected = get(app.environmentsAtom).filter(
@@ -141,5 +222,5 @@ export function createProjectStartAtoms(app: {
     return projects.length === 0 ? NOTHING : { projects, computers };
   }).pipe(Atom.withLabel("moorage-projects-to-get"));
 
-  return { projectsToGetAtom, getCode };
+  return { projectsToGetAtom, getCode, watchFoundCheckouts };
 }

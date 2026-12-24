@@ -322,8 +322,9 @@ fork's file.
   T3 Code's own Workspace setting (`defaultThreadEnvMode`), so every app, agent and schedule reads the
   same thing and nothing of ours decides it. A folder that becomes a Project's code gets New worktree
   saved on it, unless a workspace was chosen on it or for its whole computer: a clone in
-  `products/CheckoutClone.ts`, any other folder in `adoptCheckout` (`products/firstStart.ts`), which
-  `products/foundCheckouts.ts` calls for the folders that were there before the Project was. Turning
+  `products/CheckoutClone.ts`, any other folder in `adoptCheckout` (client-runtime's
+  `moorageProjectStart.ts`), which every app's `watchFoundCheckouts` calls for the folders that were
+  there before the Project was; a choice in their `t3.json` stays. Turning
   it off is choosing Current checkout there. Don't add a switch of ours beside it.
 - What a thread's worktree needs that T3 Code does not do. Ours alone:
   `apps/server/src/moorage/threadFolders/`, `packages/contracts/src/moorageThreadFolders.ts`,
@@ -341,8 +342,10 @@ fork's file.
   delivery branch and offers to put it back. Putting back only switches and moves forward: it asks
   T3 Code's `assertCheckoutIdle`, refuses anything `threadFolderWork.ts` finds unsaved, and never lets
   Git replace an ignored file (`--no-overwrite-ignore`). Nothing puts a folder back by itself.
-- A Project's folders take its name (`hasFolderName` and `renameCheckouts` in `products/firstStart.ts`)
-  unless a person gave them one.
+  Nothing is said where threads work in the folder itself, for a worktree of another checkout, or for
+  a branch the computer has never seen: those would be false alarms (`moorageMainFolder.ts`).
+- A Project's folders take its name (`hasFolderName` and `renameCheckouts` in client-runtime's
+  `moorageProjectStart.ts`) unless a person gave them one.
 - Clones (`products/UnfinishedClones.ts`, used by `ProjectCloneTracker.ts`). Git clones into a hidden
   folder beside the destination, which is then moved into place whole. So whatever is in a Project's
   folder is somebody's, and no Retry, Remove or crashed Git may empty it: never call T3 Code's

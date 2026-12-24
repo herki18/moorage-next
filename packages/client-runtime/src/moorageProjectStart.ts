@@ -2,7 +2,11 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
 import { PROJECT_SCRIPT_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
-import type { CheckoutFailure } from "@t3tools/contracts/moorageCheckout";
+import {
+  type CheckoutFailure,
+  moorageWorktreeSetup,
+  withMoorageWorktreeSetup,
+} from "@t3tools/contracts/moorageCheckout";
 import {
   isForgottenMoorageCheckout,
   isMoorageCheckoutOf,
@@ -13,17 +17,17 @@ import type {
   ProjectCloneStartInput,
   ProjectCloneStartResult,
 } from "@t3tools/contracts/projectClone";
+import type { ProjectScript } from "@t3tools/contracts/project";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
 import { foldLatinDiacritics } from "@t3tools/shared/path";
+import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import * as DateTime from "effect/DateTime";
 import { msg, type M } from "gt-i18n";
 
 import { scopeProjectRef } from "./environment/scoped.ts";
 import { thrownErrorMessage } from "./errors/index.ts";
-import {
-  codeFolderDestination,
-  codeFolderOf,
-  type CodeFolderSettings,
-} from "./moorageCodeFolder.ts";
+import { codeFolderDestination, codeFolderOf } from "./moorageCodeFolder.ts";
 import { oneRepositorySpelling, repositoryKey, repositoryRemote } from "./moorageRepositories.ts";
 import type { ProjectEntry } from "./moorageSampleWork.ts";
 import { selectGroupDefaultProject } from "./state/projectGrouping.ts";
@@ -168,11 +172,18 @@ export function codeRefusalText(refusal: unknown, resolve: M): string {
 /** The clone's project, or what the computer said when it did not start. */
 type CloneStart = { readonly ref: ScopedProjectRef } | { readonly refusal: unknown };
 
+/** What a folder that becomes a Project's code, or goes by its name, is given. */
+export interface CheckoutPatch {
+  readonly title?: string;
+  readonly scripts?: ReadonlyArray<ProjectScript>;
+  readonly defaultThreadEnvMode?: "worktree";
+}
+
 /** What an app gives to start Projects: its own state, read when it is needed, and its commands. */
 export interface ProjectStartApp {
   readonly folders: () => ReadonlyArray<EnvironmentProject>;
   readonly clonesOn: (environmentId: EnvironmentId) => ReadonlyArray<ProjectCloneSnapshot>;
-  readonly settingsOf: (environmentId: EnvironmentId) => CodeFolderSettings | null | undefined;
+  readonly settingsOf: (environmentId: EnvironmentId) => ServerSettings | null | undefined;
   readonly hasScope: (environmentId: EnvironmentId, scope: AuthEnvironmentScope) => boolean;
   readonly newProjectId: () => ProjectId;
   readonly startProjectClone: (target: {
@@ -184,7 +195,24 @@ export interface ProjectStartApp {
     checkout: MoorageDefaultCheckout,
     options: { readonly replaces?: ProjectId | undefined; readonly made?: true },
   ) => Promise<MoorageDefaultCheckout | null>;
+  /** The folder's t3.json: null when it has none, undefined when that could not be told. */
+  readonly projectFile: (
+    environmentId: EnvironmentId,
+    workspaceRoot: string,
+  ) => Promise<T3ProjectFile | null | undefined>;
+  /** False when the change was not saved. */
+  readonly updateProject: (ref: ScopedProjectRef, patch: CheckoutPatch) => Promise<boolean>;
 }
+
+/** A folder that becomes a Project's code. */
+export type AdoptedCheckout = Pick<
+  EnvironmentProject,
+  "environmentId" | "id" | "title" | "workspaceRoot" | "scripts"
+>;
+
+/** Whether the folder still goes by its own name, so nobody chose what it is called in the app. */
+const hasFolderName = ({ title, workspaceRoot }: AdoptedCheckout) =>
+  title === workspaceRoot.split(/[\\/]/).findLast((part) => part !== "");
 
 /** How a Project's code gets onto a computer, the same in every app. */
 export function createProjectStart(app: ProjectStartApp) {
@@ -302,5 +330,113 @@ export function createProjectStart(app: ProjectStartApp) {
     return clone;
   }
 
-  return { maySaveSetup, staleDefault, claimDefault, projectClone, projectCloneFolder, getCode };
+  /** Whether nobody chose where the folder's new threads work: on it, on its computer or in its t3.json. */
+  function choseNoWorkspace(
+    { environmentId, id }: Pick<AdoptedCheckout, "environmentId" | "id">,
+    file: Pick<T3ProjectFile, "defaultThreadEnvMode"> | null | undefined,
+  ): boolean {
+    const settings = app.settingsOf(environmentId);
+    return (
+      settings != null &&
+      settings.defaultThreadEnvMode === null &&
+      settings.projectSettingsOverrides[id]?.defaultThreadEnvMode === undefined &&
+      file?.defaultThreadEnvMode === undefined
+    );
+  }
+
+  /**
+   * Gives a folder that becomes a Project's code what a clone of it gets: the Project's name, its
+   * setup for each new worktree, and T3 Code's own Workspace setting at New worktree, which every
+   * app and agent reads. What a person or the repository chose stays. False when it was not saved.
+   */
+  async function adoptCheckout(project: ProjectEntry, checkout: AdoptedCheckout): Promise<boolean> {
+    const { environmentId, id } = checkout;
+    const file = await app.projectFile(environmentId, checkout.workspaceRoot);
+    const settings = app.settingsOf(environmentId);
+    if (!settings || file === undefined) return false;
+    const scripts = maySaveSetup(environmentId)
+      ? withMoorageWorktreeSetup(
+          resolveProjectScripts(settings, checkout),
+          moorageWorktreeSetup(file, project.setup),
+        )
+      : null;
+    const patch = {
+      ...(scripts === null ? {} : { scripts }),
+      ...(choseNoWorkspace(checkout, file) ? { defaultThreadEnvMode: "worktree" as const } : {}),
+      ...(hasFolderName(checkout) && checkout.title !== project.name
+        ? { title: project.name }
+        : {}),
+    };
+    return (
+      Object.keys(patch).length === 0 ||
+      app.updateProject(scopeProjectRef(environmentId, id), patch)
+    );
+  }
+
+  /**
+   * Makes a checkout found on a computer the Project's there, unless it has one by now. Its settings
+   * come first: with a default kept, nobody would look at them again.
+   */
+  async function adoptFound(project: ProjectEntry, checkout: AdoptedCheckout): Promise<void> {
+    if (!(await adoptCheckout(project, checkout))) return;
+    await claimDefault(project, {
+      environmentId: checkout.environmentId,
+      projectId: checkout.id,
+      workspaceRoot: checkout.workspaceRoot,
+    });
+  }
+
+  /** Folders already asked for, so each is once while the app is open. */
+  const looked = new Set<string>();
+
+  /**
+   * Folders that were on a computer before the Project was, such as a person's own clone, become the
+   * Project's as soon as both are known. Their new threads then get a worktree each in every app,
+   * and no agent has a reason to switch the branch of the folder itself.
+   */
+  function adoptFoundCheckouts(projects: ReadonlyArray<ProjectEntry>): void {
+    const folders = app.folders();
+    for (const project of projects) {
+      const checkouts = checkoutsOf([project], folders);
+      for (const environmentId of new Set(checkouts.map((entry) => entry.environmentId))) {
+        const key = `${environmentId}:${project.slug}`;
+        if (
+          looked.has(key) ||
+          !app.settingsOf(environmentId) ||
+          project.noDefaultOn?.includes(environmentId) ||
+          project.defaultCheckouts?.some((kept) => kept.environmentId === environmentId)
+        )
+          continue;
+        const checkout = checkoutOn(environmentId, checkouts, [project]);
+        if (checkout === undefined) continue;
+        looked.add(key);
+        void adoptFound(project, checkout);
+      }
+    }
+  }
+
+  /** A Project's folders take its new name, except one a person named. */
+  async function renameCheckouts(project: ProjectEntry, name: string): Promise<void> {
+    await Promise.all(
+      checkoutsOf([project], app.folders())
+        .filter((checkout) => checkout.title === project.name || hasFolderName(checkout))
+        .map(({ environmentId, id }) =>
+          app.updateProject(scopeProjectRef(environmentId, id), { title: name }),
+        ),
+    );
+  }
+
+  return {
+    maySaveSetup,
+    staleDefault,
+    claimDefault,
+    projectClone,
+    projectCloneFolder,
+    getCode,
+    choseNoWorkspace,
+    adoptCheckout,
+    adoptFound,
+    adoptFoundCheckouts,
+    renameCheckouts,
+  };
 }
