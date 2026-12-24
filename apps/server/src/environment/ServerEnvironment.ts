@@ -22,6 +22,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveServerInstallation } from "../cli/invocation.ts";
 import { readAlwaysOn } from "../cloud/alwaysOn.ts";
+import { RECEIVED_COPY_KINDS } from "../moorage/copies/kinds.ts";
 import { keepsProducts, showsExampleWork } from "../moorage/products/home.ts";
 import { readAgentActivityPublishingActive } from "../cloud/config.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
@@ -246,7 +247,9 @@ export const make = Effect.gen(function* () {
       moorageStorage: true,
       moorageTurns: true,
       moorageMemory: true,
-      ...((yield* keepsProducts) ? { moorageProducts: true, moorageWork: true } : {}),
+      ...((yield* keepsProducts)
+        ? { moorageProducts: true, moorageWork: true, moorageCopies: [] }
+        : { moorageCopies: RECEIVED_COPY_KINDS }),
       ...((yield* showsExampleWork) ? { moorageExampleWork: true } : {}),
       sideChats: true,
       vcsBranchStatus: true,

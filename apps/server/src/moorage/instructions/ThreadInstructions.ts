@@ -9,8 +9,8 @@ import * as Schema from "effect/Schema";
 
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
-import * as InstructionStore from "../products/InstructionStore.ts";
 import { checkoutKey } from "../products/repository.ts";
+import { type InstructionsByRepository, instructionsByRepository } from "./instructionCopy.ts";
 
 /** Finds what a thread is told about its Product and Projects, and remembers what it was told. */
 export class ThreadInstructions extends Context.Service<
@@ -44,7 +44,7 @@ const ownerKey = ({ kind, slug }: Pick<ProductInstructions, "kind" | "slug">) =>
 const make = Effect.gen(function* () {
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   // Each is missing where its storage is not kept or did not open; threads go on without it.
-  const store = yield* Effect.serviceOption(InstructionStore.InstructionStore);
+  const store = yield* instructionsByRepository;
   const database = yield* Effect.serviceOption(MoorageDatabase.MoorageDatabase);
 
   const latest = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -66,7 +66,7 @@ const make = Effect.gen(function* () {
   });
 
   const current = Effect.fnUntraced(function* (
-    from: InstructionStore.InstructionStore["Service"],
+    from: InstructionsByRepository,
     folders: ReadonlyArray<string>,
   ) {
     const keys = yield* Effect.forEach([...new Set(folders)], (folder) =>
