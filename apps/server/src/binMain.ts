@@ -20,6 +20,12 @@ export async function runCliCommand() {
   if (command === "__remove-worktree-contents") {
     const { removeWorktreeContents } = await import("./vcs/worktreeContentsWorker.ts");
     removeWorktreeContents(process.argv[3]!);
+  } else if (command === "__measure-folder") {
+    const { runMeasureWorker } = await import("./moorage/storage/measureWorker.ts");
+    runMeasureWorker(process.argv[3]!);
+  } else if (command === "__remove-looked-at") {
+    const { runRemoveWorker } = await import("./moorage/storage/measureWorker.ts");
+    runRemoveWorker(process.argv[3]!);
   } else if (command === "__document-text") {
     const { extractOfficeText } = await import("./provider/officeText.ts");
     try {

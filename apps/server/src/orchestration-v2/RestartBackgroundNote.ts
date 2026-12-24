@@ -149,7 +149,13 @@ export function cancelledRosterTaskWork(task: OrchestrationV2PendingBackgroundTa
 const MAX_NOTE_ENTRIES = 10;
 
 /** Why background work stopped: a T3 server restart, or the provider process exiting under a live server. */
-export type BackgroundWorkLossCause = "server_restart" | "provider_exit";
+export type BackgroundWorkLossCause = "server_restart" | "provider_exit" | "out_of_memory";
+
+const LOSS_REASONS: Record<BackgroundWorkLossCause, string> = {
+  server_restart: "the T3 server restarted",
+  provider_exit: "the agent runtime process exited",
+  out_of_memory: "the agent runtime process ran out of memory and ended",
+};
 
 /** Bounds entries and labels to protect the context budget. */
 export function restartCancelledBackgroundWorkNote(
@@ -158,7 +164,7 @@ export function restartCancelledBackgroundWorkNote(
 ): string {
   const omitted = work.length - MAX_NOTE_ENTRIES;
   return [
-    `Note: ${cause === "provider_exit" ? "the agent runtime process exited" : "the T3 server restarted"}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
+    `Note: ${LOSS_REASONS[cause]}, and this background work was cancelled before it finished. It will not report back on its own, so ${cause === "out_of_memory" ? "with less memory, for example fewer parallel jobs or smaller batches, " : ""}resume or restart what you still need and wait for its result:`,
     ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
   ].join("\n");

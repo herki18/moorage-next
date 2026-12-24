@@ -1,25 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
-import { StackActions, useNavigation } from "@react-navigation/native";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
 import { formatBuildBytes } from "@t3tools/client-runtime/state/builds";
+import { agentsMemoryInUse } from "@t3tools/client-runtime/state/moorage-memory";
 import {
   AGENT_WORKER_CHOICES,
-  describeAgentMemoryEnd,
   describeAgentWorkers,
   describeLimitsKeptBy,
   describeSubmodules,
-  describeTurnEnd,
-  describeTurnNeeds,
   describeTurnPlaces,
   describeTurnsComputers,
   describeTurnsState,
-  describeTurnStall,
-  describeTurnUse,
-  describeTurnWait,
-  endedOnComputer,
   firstTurnLimit,
-  formatTurnSeconds,
   hasOwnTurnLimits,
   setTurnsOffEverywhere,
   turnKindLabel,
@@ -28,12 +18,29 @@ import {
   turnsMemory,
   type TurnPlaces,
 } from "@t3tools/client-runtime/state/moorage-turns";
+import {
+  describeLimitsInForce,
+  ENDED_SHOWN,
+  endedLines,
+  isFailedLine,
+  looseLines,
+  markedName,
+  newestEnd,
+  type PageLine,
+  partMarks,
+  runningLines,
+  searchLines,
+  stopKey,
+  WAITING_SHOWN,
+  waitingLines,
+} from "@t3tools/client-runtime/state/moorage-lines";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { TurnCommand, TurnProject, TurnsPage } from "@t3tools/contracts/moorageTurns";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
+import type { TurnProject, TurnsPage } from "@t3tools/contracts/moorageTurns";
 import { T, Var, msg, useGT, useMessages } from "gt-react-native";
-import { use, useEffect, useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { use, useState, type ReactNode } from "react";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -44,26 +51,41 @@ import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Toast } from "../../components/ui/Toast";
-import { cn } from "../../lib/cn";
+import { useBarOverlap } from "../../components/ui/useBarInset";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
-import { turnsEnvironment } from "../../state/builds";
-import { useQuietThreadShell } from "../../state/entities";
+import { memoryEnvironment, storageEnvironment, turnsEnvironment } from "../../state/builds";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
+import { MemoryLimits } from "./MemoryLimits";
 import { OlderBuildQueue } from "./OlderBuildQueue";
+import {
+  AskTwiceButton,
+  LineRows,
+  LineSearch,
+  NoMatches,
+  ShowMore,
+  useNowSeconds,
+  useOpenLines,
+  useThreadTitles,
+} from "./PageLines";
+import { StoragePart } from "./StoragePart";
 
 const MAX_CONTENT_WIDTH = 960;
-const ENDED_SHOWN = 10;
 const PARTS = [
   { value: "now", label: msg({ context: "what runs and waits at this moment" })`Now` },
   { value: "limits", label: msg("Limits") },
   { value: "ended", label: msg("Ended") },
+  {
+    value: "storage",
+    label: msg({ context: "part of the Builds page, keep it short" })`Storage`,
+  },
 ] as const;
-type Part = (typeof PARTS)[number]["value"];
+type AnyPart = (typeof PARTS)[number]["value"];
+type Part = Exclude<AnyPart, "storage">;
 
 interface Notice {
   readonly message: string;
@@ -136,21 +158,28 @@ function PlaceRow(props: {
   );
 }
 
-function MemorySection({ page }: { readonly page: TurnsPage }) {
+function MemorySection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly page: TurnsPage;
+  readonly onShowLimits: () => void;
+}) {
   const gt = useGT();
-  const { heavy, other, total } = turnsMemory(page);
+  const m = useMessages();
+  const agentsUse = agentsMemoryInUse(useAtomValue(memoryEnvironment.view(props.environmentId)));
+  const { heavy, agents, other, total } = turnsMemory(props.page, agentsUse);
+  const inUse = formatBuildBytes(heavy + (agents ?? 0) + other);
   const share = (bytes: number) => `${Number(((bytes / total) * 100).toFixed(1))}%` as const;
   return (
     <SettingsSection title={gt`Memory`}>
       <View className="gap-2.5 px-4 py-3">
         <Text className="text-sm tabular-nums text-foreground-muted">
           <T>
-            <Var>{formatBuildBytes(heavy + other)}</Var> of <Var>{formatBuildBytes(total)}</Var> in
-            use
+            <Var>{inUse}</Var> of <Var>{formatBuildBytes(total)}</Var> in use
           </T>
         </Text>
         <View className="h-2 w-full flex-row overflow-hidden rounded-full bg-subtle-strong">
           <View className="h-full bg-primary" style={{ width: share(heavy) }} />
+          <View className="h-full bg-primary opacity-50" style={{ width: share(agents ?? 0) }} />
           <View className="h-full bg-foreground-muted opacity-40" style={{ width: share(other) }} />
         </View>
         <View className="flex-row flex-wrap gap-x-4 gap-y-1">
@@ -159,6 +188,13 @@ function MemorySection({ page }: { readonly page: TurnsPage }) {
               Heavy commands <Var>{formatBuildBytes(heavy)}</Var>
             </T>
           </Text>
+          {agents === null ? null : (
+            <Text className="text-xs tabular-nums text-foreground-muted">
+              <T>
+                Agents without those <Var>{formatBuildBytes(agents)}</Var>
+              </T>
+            </Text>
+          )}
           <Text className="text-xs tabular-nums text-foreground-muted">
             <T>
               Everything else <Var>{formatBuildBytes(other)}</Var>
@@ -166,79 +202,12 @@ function MemorySection({ page }: { readonly page: TurnsPage }) {
           </Text>
         </View>
       </View>
+      <ListActionRow
+        label={gt`Limits`}
+        description={describeLimitsInForce(props.page, m)}
+        onPress={props.onShowLimits}
+      />
     </SettingsSection>
-  );
-}
-
-function CommandRow(props: {
-  readonly environmentId: EnvironmentId;
-  readonly command: {
-    readonly project: string;
-    readonly program: string;
-    /** Absent for people who may only look, as is the whole command. */
-    readonly thread?: ThreadId | null;
-    readonly command?: string;
-    readonly kind?: string;
-  };
-  readonly unknownThread: string;
-  readonly facts: string;
-  readonly details?: string | null;
-  readonly note?: string | null;
-  readonly isNoteWarning?: boolean;
-  readonly action?: ReactNode;
-}) {
-  const gt = useGT();
-  const navigation = useNavigation();
-  const { environmentId } = props;
-  const { project, program, thread, command, kind } = props.command;
-  const shell = useQuietThreadShell(
-    thread === undefined || thread === null ? null : scopeThreadRef(environmentId, thread),
-  );
-  return (
-    <View className="gap-1 px-4 py-3">
-      {thread === undefined ? (
-        <Text className="text-sm font-t3-medium text-foreground">{project}</Text>
-      ) : thread === null ? (
-        <Text className="text-sm text-foreground-muted">{props.unknownThread}</Text>
-      ) : (
-        <Pressable
-          accessibilityRole="link"
-          className="active:opacity-70"
-          onPress={() =>
-            navigation.dispatch(StackActions.push("Thread", { environmentId, threadId: thread }))
-          }
-        >
-          <Text className="text-sm font-t3-medium text-primary-text" numberOfLines={1}>
-            {shell?.title.trim() || gt`a thread`}
-          </Text>
-        </Pressable>
-      )}
-      <Text className="text-xs text-foreground-muted">
-        {[...(thread === undefined ? [] : [project]), ...(kind === undefined ? [] : [kind])]
-          .map((part) => `${part} · `)
-          .join("")}
-        <Text className="font-mono text-xs text-foreground">{command ?? program}</Text>
-      </Text>
-      <View className="flex-row items-center justify-between gap-3">
-        <View className="min-w-0 flex-1 gap-1">
-          <Text className="text-xs tabular-nums text-foreground-muted">{props.facts}</Text>
-          {props.details ? (
-            <Text className="text-xs text-foreground-muted">{props.details}</Text>
-          ) : null}
-          {props.note ? (
-            <Text
-              className={cn(
-                "text-xs",
-                props.isNoteWarning ? "text-warning-foreground" : "text-foreground-muted",
-              )}
-            >
-              {props.note}
-            </Text>
-          ) : null}
-        </View>
-        {props.action}
-      </View>
-    </View>
   );
 }
 
@@ -256,19 +225,26 @@ function useReport(onError: PartProps["onError"]) {
   };
 }
 
-/** Seconds, ticking only while something's time is shown running. */
-function useNowSeconds(isTicking: boolean, everyMs = 1_000) {
-  const [now, setNow] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer moves the shown times on, only while a command runs or waits
-  useEffect(() => {
-    if (!isTicking) return;
-    const id = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(id);
-  }, [isTicking, everyMs]);
-  return now / 1000;
+function LinesSection(props: {
+  readonly title: string;
+  readonly count: number;
+  readonly footer?: string;
+  /** Said instead of lines. */
+  readonly empty: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <SettingsSection
+      title={`${props.title} (${props.count})`}
+      {...(props.footer === undefined ? {} : { footer: props.footer })}
+    >
+      {props.count === 0 ? <EmptyRow>{props.empty}</EmptyRow> : props.children}
+    </SettingsSection>
+  );
 }
 
-function NowPart({ environmentId, page, onError }: PartProps) {
+function NowPart(props: PartProps & { readonly onShowLimits: () => void }) {
+  const { environmentId, page, onError } = props;
   const gt = useGT();
   const m = useMessages();
   const report = useReport(onError);
@@ -277,6 +253,9 @@ function NowPart({ environmentId, page, onError }: PartProps) {
   const setOff = useAtomCommand(turnsEnvironment.setOff);
   const [stoppingIds, setStoppingIds] = useState<ReadonlySet<string>>(() => new Set());
   const now = useNowSeconds(page.commands.length + page.loose.length > 0);
+  const open = useOpenLines();
+  const [query, setQuery] = useState("");
+  const [showsWaiting, setShowsWaiting] = useState(false);
 
   const handleStop = async (id: string) => {
     setStoppingIds((ids) => new Set(ids).add(id));
@@ -289,20 +268,35 @@ function NowPart({ environmentId, page, onError }: PartProps) {
       await setOff({ environmentId, input: { project: null, off: false } }),
       gt`Could not switch it`,
     );
-  const stopButton = ({ id, started }: TurnCommand) =>
-    canStop ? (
-      <Button
-        size="compact"
-        tone="danger"
-        label={started === null ? gt`Remove` : gt`Stop`}
-        loading={stoppingIds.has(id)}
-        onPress={() => void handleStop(id)}
-      />
-    ) : null;
-
-  const running = page.commands.filter((command) => command.started !== null);
-  const waiting = page.commands.filter((command) => command.started === null);
-  const notFromThread = gt`Not from a thread`;
+  const running = runningLines(page, now, m);
+  const waiting = waitingLines(page, now, m);
+  const loose = looseLines(page, now, m);
+  const titles = useThreadTitles(environmentId, [...running, ...waiting, ...loose]);
+  const isSearching = query.trim() !== "";
+  const runningFound = searchLines(running, query, titles);
+  const waitingFound = searchLines(waiting, query, titles);
+  const looseFound = searchLines(loose, query, titles);
+  const waitingShown =
+    showsWaiting || isSearching ? waitingFound : waitingFound.slice(0, WAITING_SHOWN);
+  const foundCount = runningFound.length + waitingFound.length + looseFound.length;
+  const shared = { environmentId, titles, open };
+  const stopButton = canStop
+    ? (line: PageLine, title: string) => {
+        const id = line.ids[0] ?? "";
+        const isWaiting = line.place !== null;
+        return (
+          <AskTwiceButton
+            line={stopKey(line)}
+            label={isWaiting ? gt`Remove` : gt`Stop`}
+            question={isWaiting ? gt`Remove it?` : gt`Stop it?`}
+            name={title}
+            disabled={stoppingIds.has(id)}
+            onDo={() => void handleStop(id)}
+          />
+        );
+      }
+    : null;
+  const withStop = stopButton === null ? {} : { renderAction: stopButton };
   return (
     <>
       {page.off ? (
@@ -315,70 +309,41 @@ function NowPart({ environmentId, page, onError }: PartProps) {
           ) : null}
         </SettingsSection>
       ) : null}
-      <MemorySection page={page} />
-      <SettingsSection title={gt`Running (${{ count: running.length }})`}>
-        {running.length === 0 ? (
-          <EmptyRow>
-            <T>Nothing is running.</T>
-          </EmptyRow>
-        ) : (
-          running.map((command) => {
-            const used = formatBuildBytes(command.used ?? 0);
-            const memory =
-              command.asks === null
-                ? used
-                : gt`${{ used }} of ${{ asks: formatBuildBytes(command.asks) }}`;
-            return (
-              <CommandRow
-                key={command.id}
-                environmentId={environmentId}
-                command={command}
-                unknownThread={notFromThread}
-                facts={`${formatTurnSeconds(now - (command.started ?? now))} · ${memory}`}
-                details={describeTurnNeeds(command, m)}
-                note={describeTurnStall(command, now, m)}
-                isNoteWarning
-                action={stopButton(command)}
-              />
-            );
-          })
-        )}
-      </SettingsSection>
-      <SettingsSection title={gt`Waiting (${{ count: waiting.length }})`}>
-        {waiting.length === 0 ? (
-          <EmptyRow>
-            <T>Nothing is waiting.</T>
-          </EmptyRow>
-        ) : (
-          waiting.map((command, index) => (
-            <CommandRow
-              key={command.id}
-              environmentId={environmentId}
-              command={command}
-              unknownThread={notFromThread}
-              facts={gt`waited ${{ duration: formatTurnSeconds(now - command.asked) }}`}
-              details={describeTurnNeeds(command, m)}
-              note={describeTurnWait(index + 1, command.why, m)}
-              action={stopButton(command)}
+      <MemorySection environmentId={environmentId} page={page} onShowLimits={props.onShowLimits} />
+      <LineSearch label={gt`Find a thread or command`} value={query} onChange={setQuery} />
+      {isSearching && foundCount === 0 ? (
+        <NoMatches query={query} />
+      ) : (
+        <>
+          <LinesSection
+            title={gt`Running`}
+            count={runningFound.length}
+            empty={isSearching ? gt`Nothing here matches.` : gt`Nothing is running.`}
+          >
+            <LineRows {...shared} {...withStop} lines={runningFound} />
+          </LinesSection>
+          <LinesSection
+            title={gt`Waiting`}
+            count={waitingFound.length}
+            empty={isSearching ? gt`Nothing here matches.` : gt`Nothing is waiting.`}
+          >
+            <LineRows {...shared} {...withStop} lines={waitingShown} />
+            <ShowMore
+              count={waitingFound.length - waitingShown.length}
+              onShow={() => setShowsWaiting(true)}
             />
-          ))
-        )}
-      </SettingsSection>
-      {page.loose.length === 0 ? null : (
-        <SettingsSection
-          title={gt`Not in line (${{ count: page.loose.length }})`}
-          footer={gt`Large commands that started without taking a turn`}
-        >
-          {page.loose.map((command) => (
-            <CommandRow
-              key={command.pid}
-              environmentId={environmentId}
-              command={command}
-              unknownThread={gt`Unknown thread`}
-              facts={`${formatTurnSeconds(now - command.started)} · ${formatBuildBytes(command.used)}`}
-            />
-          ))}
-        </SettingsSection>
+          </LinesSection>
+          {looseFound.length === 0 ? null : (
+            <LinesSection
+              title={gt`Not in line`}
+              count={looseFound.length}
+              footer={gt`Large commands that started without taking a turn`}
+              empty=""
+            >
+              <LineRows {...shared} lines={looseFound} />
+            </LinesSection>
+          )}
+        </>
       )}
     </>
   );
@@ -393,6 +358,7 @@ function AgentsSection({ environmentId, page }: Pick<PartProps, "environmentId" 
   const canChange = useAtomValue(turnsEnvironment.setLimit.permissionAtom(environmentId));
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings);
   const [isChoosing, setIsChoosing] = useState(false);
+  const isOlder = useAtomValue(memoryEnvironment.view(environmentId)).state === "needs-update";
   if (settings === undefined) return null;
   const { agentWorkers } = settings;
   const label = (value: number | null) => describeAgentWorkers(value, automaticWorkers, m);
@@ -403,7 +369,7 @@ function AgentsSection({ environmentId, page }: Pick<PartProps, "environmentId" 
     <SettingsSection
       title={gt`Agents`}
       footer={
-        memory === null
+        memory === null || !isOlder
           ? undefined
           : gt`One agent and what it starts may use ${{ one: formatBuildBytes(memory.one) }} of memory, all agents together ${{ all: formatBuildBytes(memory.all) }}. This follows the memory of the computer. A command that asked for memory of its own doesn't count.`
       }
@@ -557,6 +523,7 @@ function LimitsPart({ environmentId, page, onError }: PartProps) {
         ))}
       </SettingsSection>
       <AgentsSection environmentId={environmentId} page={page} />
+      <MemoryLimits environmentId={environmentId} turns={page} onError={onError} />
       {page.projects.length === 0 ? null : (
         <SettingsSection
           title={gt`Projects`}
@@ -578,51 +545,49 @@ function LimitsPart({ environmentId, page, onError }: PartProps) {
   );
 }
 
-function EndedPart({ environmentId, page }: Pick<PartProps, "environmentId" | "page">) {
+function EndedPart(
+  props: Pick<PartProps, "environmentId" | "page"> & {
+    readonly os: ExecutionEnvironmentPlatformOs;
+  },
+) {
+  const { environmentId, page, os } = props;
   const gt = useGT();
   const m = useMessages();
+  const [filter, setFilter] = useState<"all" | "failed">("all");
+  const [query, setQuery] = useState("");
   const [showsAll, setShowsAll] = useState(false);
-  const all = endedOnComputer(page);
-  const ended = showsAll ? all : all.slice(0, ENDED_SHOWN);
-  const now = useNowSeconds(true, 30_000);
-  const ago = (at: number) => formatCompactRelativeElapsed(Math.max(0, now - at) * 1000, m);
+  const open = useOpenLines();
+  const all = endedLines(page, useNowSeconds(true, 30_000), m, os);
+  const failed = all.filter(isFailedLine);
+  const titles = useThreadTitles(environmentId, all);
+  const lines = searchLines(filter === "failed" ? failed : all, query, titles);
+  const isSearching = query.trim() !== "";
+  const shown = showsAll || isSearching ? lines : lines.slice(0, ENDED_SHOWN);
   return (
-    <SettingsSection>
-      {ended.length === 0 ? (
-        <EmptyRow>
-          <T>Nothing has ended yet.</T>
-        </EmptyRow>
+    <>
+      <SegmentedControl
+        options={[
+          { value: "all", label: gt`All` },
+          { value: "failed", label: `${gt`Failed`} ${failed.length}` },
+        ]}
+        selected={filter}
+        onSelect={setFilter}
+      />
+      <LineSearch label={gt`Find a thread or command`} value={query} onChange={setQuery} />
+      {lines.length === 0 && isSearching ? (
+        <NoMatches query={query} />
       ) : (
-        ended.map((item) =>
-          item.type === "memory" ? (
-            <CommandRow
-              key={`${item.at} ${item.end.agent} ${item.end.thread ?? ""}`}
-              environmentId={environmentId}
-              command={{
-                project: item.end.agent,
-                program: "",
-                ...(item.end.thread === undefined ? {} : { thread: item.end.thread }),
-              }}
-              unknownThread={gt`Unknown thread`}
-              facts={ago(item.at)}
-              note={describeAgentMemoryEnd(item.end, m)}
-            />
-          ) : (
-            <CommandRow
-              key={item.command.id}
-              environmentId={environmentId}
-              command={item.command}
-              unknownThread={gt`Not from a thread`}
-              facts={[ago(item.at), ...describeTurnUse(item.command, m)].join(" · ")}
-              note={describeTurnEnd(item.command, m)}
-            />
-          ),
-        )
+        <SettingsSection>
+          {lines.length === 0 ? (
+            <EmptyRow>
+              {all.length === 0 ? <T>Nothing has ended yet.</T> : <T>Nothing failed.</T>}
+            </EmptyRow>
+          ) : null}
+          <LineRows environmentId={environmentId} titles={titles} open={open} lines={shown} />
+          <ShowMore count={lines.length - shown.length} onShow={() => setShowsAll(true)} />
+        </SettingsSection>
       )}
-      {all.length > ended.length ? (
-        <ListActionRow label={gt`Show more`} onPress={() => setShowsAll(true)} />
-      ) : null}
-    </SettingsSection>
+    </>
   );
 }
 
@@ -661,6 +626,7 @@ function ComputerBody(props: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly part: Part;
+  readonly onShowLimits: () => void;
   readonly onError: (notice: Notice) => void;
 }) {
   const { environmentId, label, part, onError } = props;
@@ -679,7 +645,7 @@ function ComputerBody(props: {
       <OlderBuildQueue environmentId={environmentId} onError={onError} />
     ) : null;
   if (view.state === "ok" && part === "ended" && view.page.memoryEnds.length > 0) {
-    return <EndedPart environmentId={environmentId} page={view.page} />;
+    return <EndedPart environmentId={environmentId} page={view.page} os={view.os} />;
   }
   if (view.state !== "ok" || view.page.status !== "ok") {
     const state = view.state === "ok" ? "not-installed" : view.state;
@@ -690,7 +656,10 @@ function ComputerBody(props: {
         />
         {part === "limits" ? <EveryComputer /> : null}
         {part === "limits" && view.state === "ok" ? (
-          <AgentsSection environmentId={environmentId} page={view.page} />
+          <>
+            <AgentsSection environmentId={environmentId} page={view.page} />
+            <MemoryLimits environmentId={environmentId} turns={view.page} onError={onError} />
+          </>
         ) : null}
         {olderQueue}
       </>
@@ -700,12 +669,54 @@ function ComputerBody(props: {
   if (part === "limits") {
     return <LimitsPart environmentId={environmentId} page={page} onError={onError} />;
   }
-  if (part === "ended") return <EndedPart environmentId={environmentId} page={page} />;
+  if (part === "ended") return <EndedPart environmentId={environmentId} page={page} os={view.os} />;
   return (
     <>
-      <NowPart environmentId={environmentId} page={page} onError={onError} />
+      <NowPart
+        environmentId={environmentId}
+        page={page}
+        onShowLimits={props.onShowLimits}
+        onError={onError}
+      />
       {olderQueue}
     </>
+  );
+}
+
+/** The parts of the page, with quiet marks for what goes on in them. */
+function PartTabs(props: {
+  readonly environmentId: EnvironmentId;
+  readonly part: AnyPart;
+  readonly onSelect: (part: AnyPart) => void;
+}) {
+  const { environmentId, part } = props;
+  const m = useMessages();
+  const view = useAtomValue(turnsEnvironment.view(environmentId));
+  const overview = useAtomValue(storageEnvironment.brief(environmentId));
+  const page = view.state === "ok" ? view.page : null;
+  // Failures count from when the page was opened, or Ended looked at, by that computer's clock.
+  const [seenEnd, setSeenEnd] = useState<number | null>(null);
+  const newest = page === null ? null : newestEnd(page);
+  if (newest !== null && newest !== seenEnd && (seenEnd === null || part === "ended"))
+    setSeenEnd(newest);
+  const marks = partMarks(page, overview, seenEnd, m);
+  const options = PARTS.map(({ value, label }) => ({
+    value,
+    ...(value === "limits" ? { label: m(label) } : markedName(m(label), marks[value])),
+  }));
+  const spoken = PARTS.flatMap(({ value, label }) =>
+    value === "limits" || !marks[value].hasDot
+      ? []
+      : [markedName(m(label), marks[value]).accessibilityLabel],
+  ).join(". ");
+  return (
+    <View>
+      <SegmentedControl options={options} selected={part} onSelect={props.onSelect} />
+      {/* The control of iOS reads only the words on it, so the dots are explained behind it. */}
+      {Platform.OS === "ios" && spoken !== "" ? (
+        <View accessible accessibilityLabel={spoken} className="h-px" />
+      ) : null}
+    </View>
   );
 }
 
@@ -714,12 +725,12 @@ export function BuildsRouteScreen(props?: {
   readonly headerTrailing?: ReactNode;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const insets = useSafeAreaInsets();
+  const barOverlap = useBarOverlap();
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<EnvironmentId | null>(null);
-  const [part, setPart] = useState<Part>("now");
+  const [part, setPart] = useState<AnyPart>("now");
   const [errorNotice, setErrorNotice] = useState<Notice | null>(null);
 
   const environments = [...presentations].map(([environmentId, presentation]) => ({
@@ -757,9 +768,22 @@ export function BuildsRouteScreen(props?: {
       workspaceRoot={props?.workspace}
     >
       {headerOnly ? null : (
-        <View className="flex-1">
+        <View className="flex-1" style={{ paddingTop: barOverlap }}>
+          {resolved === undefined ? null : (
+            <View
+              className="w-full self-center px-5 pt-3 pb-1"
+              style={{ maxWidth: MAX_CONTENT_WIDTH + 40 }}
+            >
+              <PartTabs
+                key={resolved.environmentId}
+                environmentId={resolved.environmentId}
+                part={part}
+                onSelect={setPart}
+              />
+            </View>
+          )}
           <ScrollView
-            contentInsetAdjustmentBehavior="automatic"
+            contentInsetAdjustmentBehavior="never"
             className="flex-1"
             contentContainerClassName="px-5 pt-4"
             contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
@@ -771,18 +795,22 @@ export function BuildsRouteScreen(props?: {
                 </Text>
               ) : (
                 <View className="gap-4">
-                  <SegmentedControl
-                    options={PARTS.map(({ value, label }) => ({ value, label: m(label) }))}
-                    selected={part}
-                    onSelect={setPart}
-                  />
-                  <ComputerBody
-                    key={resolved.environmentId}
-                    environmentId={resolved.environmentId}
-                    label={resolved.label}
-                    part={part}
-                    onError={setErrorNotice}
-                  />
+                  {part === "storage" ? (
+                    <StoragePart
+                      key={resolved.environmentId}
+                      environmentId={resolved.environmentId}
+                      onError={setErrorNotice}
+                    />
+                  ) : (
+                    <ComputerBody
+                      key={resolved.environmentId}
+                      environmentId={resolved.environmentId}
+                      label={resolved.label}
+                      part={part}
+                      onShowLimits={() => setPart("limits")}
+                      onError={setErrorNotice}
+                    />
+                  )}
                 </View>
               )}
             </View>

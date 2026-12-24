@@ -334,3 +334,36 @@ fn stop_ends_only_the_named_command_and_a_limit_counts_at_once() {
     );
     assert!(!first.wait().unwrap().success());
 }
+
+#[test]
+fn a_memory_limit_for_all_holds_new_ones_back_but_never_for_good() {
+    let home = Home::new("memory", r#"{"total":4,"memory":3221225472}"#);
+    let go = |gigabytes: &str, script: &str| {
+        home.command(
+            TURN,
+            &["x", "--memory", gigabytes, "--", "sh", "-c", script],
+        )
+        .spawn()
+        .unwrap()
+    };
+    let release = home.0.join("release");
+    let until = format!("until [ -e {} ]; do sleep 0.05; done", release.display());
+    let mut first = go("2", &until);
+    home.wait_for("running");
+    let mut second = go("2", "true");
+    home.wait_for("of the 3.0 GB for heavy commands");
+    // More counts at once, for what waits already.
+    home.set(r#"{"total":4,"memory":4294967296}"#);
+    assert!(second.wait().unwrap().success());
+    // One within another would wait for the one around it, which waits for it.
+    home.set(r#"{"total":4,"memory":1073741824}"#);
+    let inner = format!("{TURN} y --memory 1 -- true");
+    let mut outer = go("1", &inner);
+    // It asks for as much as the limit, so it waits until nothing else runs.
+    home.wait_for("of the 1.0 GB for heavy commands");
+    fs::write(&release, "").unwrap();
+    assert!(first.wait().unwrap().success());
+    assert!(outer.wait().unwrap().success());
+    // It asks for more than the limit, and still gets its turn when it is alone.
+    assert!(go("3", "true").wait().unwrap().success());
+}

@@ -16,6 +16,7 @@ import {
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
+import { clonesSetting } from "@t3tools/shared/agentFolder";
 import { msg } from "gt-i18n";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 
@@ -74,7 +75,7 @@ export const addProjectEnvironmentsAtom = Atom.make((get) => {
           environmentId: environment.environmentId,
           label: environment.environmentLabel,
           platform: platformFromOs(config?.environment.platform.os),
-          baseDirectory: config?.settings.addProjectBaseDirectory ?? null,
+          baseDirectory: config ? clonesSetting(config.settings) : null,
           newProjectsRoot: config?.newProjectsRoot ?? null,
           connectionState: environment.connectionState,
           status: canCreateProjectInEnvironment(environment.connectionState)

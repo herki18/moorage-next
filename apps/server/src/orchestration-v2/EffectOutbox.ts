@@ -42,6 +42,8 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     processLossCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     /** Set when the provider process exited under a live server; absent means a server restart. */
     cause: Schema.optional(Schema.Literal("provider_exit")),
+    /** Memory was why it exited. Not a cause of its own, which an older server couldn't read. */
+    outOfMemory: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("provider-session.detach"),
