@@ -1,5 +1,11 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { MoorageResolvedSkillSet, MoorageSkillDetail, MoorageSkillProposalsList, MoorageSkillRevisionDetail, MoorageSkillsList } from "@t3tools/contracts/moorageSkills";
+import {
+  MoorageResolvedSkillSet,
+  MoorageSkillDetail,
+  MoorageSkillProposalsList,
+  MoorageSkillRevisionDetail,
+  MoorageSkillsList,
+} from "@t3tools/contracts/moorageSkills";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";

@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageResolvedSkillSet } from "@t3tools/contracts/moorageSkills";
 import type { ProjectReadFileResult } from "@t3tools/contracts/project";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {

@@ -7,6 +7,10 @@ import {
   mcpServerTransportSummary,
 } from "@t3tools/contracts/agentTools";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  MoorageResolvedSkill,
+  MoorageResolvedSkillSet,
+} from "@t3tools/contracts/moorageSkills";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ServerSettings } from "@t3tools/contracts/settings";

@@ -365,7 +365,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <ThreadDetailsBlocks order={order} blocks={blocks} />
 
               {density !== "essential" ? (
-                <div className="border-border/65 empty:hidden group-has-[[data-thread-details-block]:not(:empty)]/details-items:border-t">
+                <div className="border-border/65 empty:hidden group-has-[[data-thread-details-block]>*]/details-items:border-t">
                   <EffectiveSkillsSection
                     variant="thread-details"
                     environmentId={props.environmentId}

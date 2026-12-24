@@ -1,11 +1,28 @@
 import { PositiveInt, TrimmedNonEmptyString, TrimmedString } from "@t3tools/contracts/baseSchemas";
-import { MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH, MOORAGE_SKILL_MAX_FILES, MoorageSkillActivationMode, MoorageSkillFileChange, MoorageSkillInvalidBundleError, MoorageSkillName, MoorageSkillNameTakenError, MoorageSkillNotFoundError, MoorageSkillProposalNotFoundError, MoorageSkillRetiredError, MoorageSkillRevisionConflictError, MoorageSkillScope, MoorageSkillScopeViolationError, MoorageSkillUnavailableError } from "@t3tools/contracts/moorageSkills";
+import {
+  MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH,
+  MOORAGE_SKILL_MAX_FILES,
+  MoorageSkillActivationMode,
+  MoorageSkillFileChange,
+  MoorageSkillInvalidBundleError,
+  MoorageSkillName,
+  MoorageSkillNameTakenError,
+  MoorageSkillNotFoundError,
+  MoorageSkillProposalNotFoundError,
+  MoorageSkillRetiredError,
+  MoorageSkillRevisionConflictError,
+  MoorageSkillScope,
+  MoorageSkillScopeViolationError,
+  MoorageSkillUnavailableError,
+} from "@t3tools/contracts/moorageSkills";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { McpCapabilityUnavailableError } from "@t3tools/contracts/previewAutomation";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
