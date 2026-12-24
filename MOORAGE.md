@@ -135,7 +135,8 @@ fork's file.
   history, so the next one that looks, or one that runs, does. `history.jsonl` must hold no arguments, which may be
   secrets: `program.rs` looks behind `timeout` and the like only where it is sure what a word is.
   Agents get `T3CODE_PROJECT_ID` through the runtime policy, and `known` in `settings.json` has the
-  folder for it, because only `turn` itself can hold a copy of a project to that project's limits.
+  folder for it, because only `turn` itself can hold a copy of a project to that project's limits. Cursor, OpenCode 2
+  and external OpenCode servers don't take that environment.
   A `turn` under test must run in a systemd scope of its own and with a private
   `TURN_HOME`: an early one ended the agent that ran its tests.
 - Worker limits (`apps/server/src/moorage/agentWorkers.ts`, the `agentWorkers` setting): variables

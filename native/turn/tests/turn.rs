@@ -128,10 +128,20 @@ fn a_killed_caller_frees_its_place_and_takes_its_command_along() {
     first.kill().unwrap();
     waiting.wait().unwrap();
     first.wait().unwrap();
+    // As after a crash: a line that was cut off takes no other one with it.
+    let history = home.0.join("history.jsonl");
+    fs::write(&history, "{\"half").unwrap();
     let start = Instant::now();
     assert!(home.turn(&["x", "--", "true"]).status.success());
     assert!(start.elapsed() < Duration::from_secs(4));
     assert!(!mark.exists());
+    let lines = fs::read_to_string(&history).unwrap();
+    for how in ["killed", "gave-up", "ok"] {
+        let found = lines.lines().filter(|line| {
+            line.starts_with("{\"version") && line.contains(&format!("\"how\":\"{how}\""))
+        });
+        assert_eq!(found.count(), 1, "{how} in:\n{lines}");
+    }
 }
 
 #[test]

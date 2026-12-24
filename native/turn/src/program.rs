@@ -163,6 +163,8 @@ pub fn name(command: &[OsString]) -> String {
     } else {
         program
     };
+    // A whole command in one word, or a variable in front of it.
+    let name = name.split([' ', '\t', '\n', '=']).next().unwrap_or("");
     name.chars().take(100).collect()
 }
 
@@ -205,6 +207,13 @@ fn behind(words: &[String]) -> Option<&[String]> {
             return None;
         } else {
             break;
+        }
+    }
+    for own in 0..wrapper.own {
+        // A time was forgotten when this is no number: then the next word is an argument.
+        let time = words.get(at + own)?.trim_start_matches('.');
+        if !time.starts_with(|letter: char| letter.is_ascii_digit()) {
+            return None;
         }
     }
     at += wrapper.own;
@@ -262,6 +271,7 @@ mod tests {
             // In doubt.
             ("timeout --new-option hunter2 60 x", "timeout"),
             ("timeout 60", "timeout"),
+            ("timeout ./deploy hunter2", "timeout"),
             ("env -S hunter2", "env"),
             ("env A=hunter2", "env"),
             ("npx -p hunter2 x", "npx"),
@@ -271,5 +281,7 @@ mod tests {
             let words: Vec<_> = command.split(' ').map(Into::into).collect();
             assert_eq!(name(&words), expected, "{command}");
         }
+        assert_eq!(name(&["npm test -- --token hunter2".into()]), "npm");
+        assert_eq!(name(&["API_KEY=hunter2".into(), "npm".into()]), "API_KEY");
     }
 }

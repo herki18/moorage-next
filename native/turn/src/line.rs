@@ -729,6 +729,9 @@ impl Line {
                     if let Some(group) = group {
                         os::forget_group(group);
                     }
+                    // Its `turn` was killed and couldn't say how it ended.
+                    let ended = entry.ended(137, "killed", &Used::default(), entry.why.as_ref());
+                    let _ = self.remember(&ended);
                     self.forget(&entry.id);
                 } else {
                     all.push(entry);
@@ -886,8 +889,14 @@ impl Line {
             // As a whole, so that nobody reads half of it, and a full disk loses nothing.
             fs::rename(new, &path)?;
         }
-        let mut file = private().append(true).create(true).open(path)?;
-        file.write_all(format!("{}\n", serde_json::to_string(entry)?).as_bytes())
+        let mut file = private().read(true).append(true).create(true).open(path)?;
+        // A line that a full disk or a crash cut off must not take this one with it.
+        let mut last = *b"\n";
+        if file.seek(SeekFrom::End(-1)).is_ok() {
+            file.read_exact(&mut last)?;
+        }
+        let start = if last == *b"\n" { "" } else { "\n" };
+        file.write_all(format!("{start}{}\n", serde_json::to_string(entry)?).as_bytes())
     }
 
     pub fn stop(&self, id: &str) -> io::Result<()> {
