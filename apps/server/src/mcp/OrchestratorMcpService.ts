@@ -58,6 +58,7 @@ import {
   type OrchestratorMcpThreadListInput,
   type OrchestratorMcpThreadListItem,
   type OrchestratorMcpThreadListResult,
+  type OrchestratorMcpThreadListRow,
   type OrchestratorMcpThreadReadInput,
   type OrchestratorMcpThreadReadResult,
   type OrchestratorMcpThreadRun,
@@ -190,6 +191,7 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { makeAskedTarget } from "../moorage/delegation/askedTarget.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -1165,6 +1167,60 @@ function listItemFromShell(
   };
 }
 
+const withoutUnset = <T extends object>(fields: T) =>
+  Object.fromEntries(
+    Object.entries(fields).filter(
+      ([, value]) => Boolean(value) && !(Array.isArray(value) && value.length === 0),
+    ),
+  ) as Partial<T>;
+
+/**
+ * A listed thread for the caller. Only a thread's agent gets the short row: the CLI and linked
+ * environments can run an older version, whose schema needs every field.
+ */
+export function threadListRowFor(
+  scope: Pick<McpInvocationScope, "thread">,
+  listedProjectId: ProjectId | null,
+  item: OrchestratorMcpThreadListRow,
+): OrchestratorMcpThreadListRow {
+  if (scope.thread === undefined) return item;
+  const {
+    projectId,
+    latestRunId: _latestRunId,
+    interactionMode,
+    linkedPullRequest,
+    pullRequests,
+    pullRequestCount,
+    openPullRequestCount,
+    settled: _settled,
+    snoozed: _snoozed,
+    pinned,
+    blockedOnThreadWait,
+    pendingBackgroundTasks,
+    waitingForInput,
+    parentThreadId,
+    relationshipToParent,
+    ...row
+  } = item;
+  return {
+    ...row,
+    ...(projectId === listedProjectId ? {} : { projectId }),
+    ...(interactionMode === "default" ? {} : { interactionMode }),
+    ...withoutUnset({
+      linkedPullRequest,
+      pullRequests,
+      pullRequestCount,
+      openPullRequestCount,
+      pinned,
+      blockedOnThreadWait,
+      pendingBackgroundTasks,
+      waitingForInput,
+      parentThreadId,
+      relationshipToParent,
+    }),
+  };
+}
+
 function detailActiveRunId(
   shell: OrchestrationV2ThreadShell,
   projection: Pick<OrchestrationV2ThreadProjection, "runs">,
@@ -1595,7 +1651,7 @@ function timelineItemsWithinBudget(
  */
 function threadListRowsWithinBudget(
   envelope: Omit<OrchestratorMcpThreadListResult, "threads" | "nextCursor">,
-  rows: ReadonlyArray<OrchestratorMcpThreadListItem>,
+  rows: ReadonlyArray<OrchestratorMcpThreadListRow>,
 ): number {
   // The page ends with `null` or a cursor below `total`: count the wider of the two.
   let bytes = Math.max(
@@ -1908,6 +1964,24 @@ const make = Effect.gen(function* () {
   });
 
   const loadProviders = providerRegistry.getProviders;
+  const askedTarget = makeAskedTarget({
+    loadProviders,
+    refreshLimits: providerRegistry.refreshUsageLimits(),
+    inFolder: withWorkspaceModels,
+    canRun: (provider, projectId) =>
+      loadOrchestrationCapableInstanceIds().pipe(
+        Effect.flatMap((capable) =>
+          providerConstraints(provider, capable.has(provider.instanceId)).length > 0
+            ? Effect.succeed(false)
+            : threadManagement.isProviderInstanceEnabledForProject({
+                projectId,
+                instanceId: provider.instanceId,
+              }),
+        ),
+      ),
+    hasModel: (provider, model) =>
+      provider.models.length === 0 || advertisedModel(provider, model) !== undefined,
+  });
 
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
@@ -3415,11 +3489,19 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const cwd = yield* parentWorkspaceCwd(parent);
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: yield* askedTarget({
+          target: input.target,
+          parent,
+          cwd,
+          request: parentRun.id,
+          helper: key,
+          isReplay: isRetryOfAcceptedDelegation,
+        }),
         providers,
-        cwd: yield* parentWorkspaceCwd(parent),
+        cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
@@ -3862,7 +3944,14 @@ const make = Effect.gen(function* () {
                 parent,
                 target:
                   committedThread === null
-                    ? request.target
+                    ? yield* askedTarget({
+                        target: request.target,
+                        parent,
+                        cwd,
+                        request: parentRun.id,
+                        helper: commandId,
+                        isReplay: isRetryOfAcceptedCreation,
+                      })
                     : {
                         ...request.target,
                         providerInstanceId: committedThread.modelSelection.instanceId,
@@ -4166,7 +4255,9 @@ const make = Effect.gen(function* () {
         }
       }
       const currentThreadId = parent?.thread.id ?? null;
-      const rows = page.map((shell) => listItemFromShell(scope, shell, nowMs));
+      const rows = page.map((shell) =>
+        threadListRowFor(scope, projectId, listItemFromShell(scope, shell, nowMs)),
+      );
       const kept = threadListRowsWithinBudget({ projectId, currentThreadId, total }, rows);
       // A page cut short for size resumes at the first thread left out.
       const leftOut = page.at(kept);

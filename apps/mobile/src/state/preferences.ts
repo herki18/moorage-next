@@ -1,3 +1,4 @@
+import type { RecentDelegationsByMachine } from "@t3tools/client-runtime/moorage-delegation";
 import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -139,6 +140,14 @@ export const slashMenuCommandsAtom = Atom.make((get) => {
     ? (preferences.value.slashMenuCommands ?? DEFAULT_SLASH_MENU_COMMANDS)
     : DEFAULT_SLASH_MENU_COMMANDS;
 }).pipe(Atom.withLabel("mobile:slash-menu-commands"));
+
+const NO_RECENT_DELEGATIONS: RecentDelegationsByMachine = {};
+export const recentDelegationsAtom = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
+  return AsyncResult.isSuccess(preferences)
+    ? (preferences.value.recentDelegations ?? NO_RECENT_DELEGATIONS)
+    : NO_RECENT_DELEGATIONS;
+}).pipe(Atom.withLabel("mobile:recent-delegations"));
 
 export function resizeImageAttachmentsFromPreferences(
   preferences: MobilePreferences.Preferences | undefined,

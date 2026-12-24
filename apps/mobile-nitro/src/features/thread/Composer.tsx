@@ -1,3 +1,8 @@
+import {
+  detectDelegateTrigger,
+  startsWithDelegateCommand,
+} from "@t3tools/client-runtime/moorage-delegation";
+import { DELEGATE_UNFINISHED } from "@t3tools/client-runtime/moorage-delegation-text";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatComposerModelMention,
@@ -230,7 +235,8 @@ type Selection = { readonly start: number; readonly end: number };
 
 function triggerAt(text: string, selection: Selection | null): ComposerTrigger | null {
   if (selection === null || selection.start !== selection.end) return null;
-  const trigger = detectComposerTrigger(text, selection.end);
+  const trigger =
+    detectDelegateTrigger(text, selection.end) ?? detectComposerTrigger(text, selection.end);
   return trigger !== null && !isInsideMarkdownCode(text, selection.end) ? trigger : null;
 }
 
@@ -789,6 +795,7 @@ export const Composer = memo(function Composer(props: {
       records: readComposerDraft(draftKey).records,
       skillLabels,
       modelLabels,
+      providers: picks.config?.providers ?? [],
       theme,
       previous: inlineTokens.current,
       previousModels: modelTokens.current,
@@ -1270,6 +1277,10 @@ export const Composer = memo(function Composer(props: {
         "Queued message not updated",
         "A queued message can't move to a side chat. Remove /side or /btw to save it.",
       );
+      return;
+    }
+    if (startsWithDelegateCommand(text)) {
+      setError(m(DELEGATE_UNFINISHED));
       return;
     }
     if (local.offersUsageLimits && sending.length === 0 && isUsageLimitsCommand(text)) {

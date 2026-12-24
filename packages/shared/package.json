@@ -146,6 +146,7 @@
     "./usageFormat": "./src/usageFormat.ts",
     "./usageLimits": "./src/usageLimits.ts",
     "./moorageAccountUsage": "./src/moorageAccountUsage.ts",
+    "./moorageAnyAccount": "./src/moorageAnyAccount.ts",
     "./moorageSkillBundle": "./src/moorageSkillBundle.ts",
     "./moorageSkillList": "./src/moorageSkillList.ts",
     "./moorageSkillRisks": "./src/moorageSkillRisks.ts",

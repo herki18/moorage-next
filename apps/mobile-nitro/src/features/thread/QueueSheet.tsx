@@ -1,8 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
-  collectComposerModelMentions,
-  composerModelMentionsToPlainText,
-} from "@t3tools/client-runtime/composer-model-mentions";
+  collectModelMentionsAndDelegations,
+  modelMentionsToPlainText,
+} from "@t3tools/client-runtime/moorage-delegation";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { queuedRunMoves } from "@t3tools/client-runtime/state/thread-workflows";
 import {
@@ -156,7 +156,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
         ),
         (text) => [
           ...collectComposerInlineTokens(text, { findMath: markdownMathRanges }),
-          ...collectComposerModelMentions(text).filter((mention) =>
+          ...collectModelMentionsAndDelegations(text).filter((mention) =>
             /\s/u.test(text[mention.end] ?? ""),
           ),
         ],
@@ -263,7 +263,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
           editBlockedReason === null;
         const presentation = message ? resolveUserMessagePresentation(message) : null;
         const attribution = presentation?.attribution ?? null;
-        const displayText = composerModelMentionsToPlainText(
+        const displayText = modelMentionsToPlainText(
           queuedDisplayText(
             withoutVoiceReferences(presentation?.text ?? text, context, attachments),
           ),

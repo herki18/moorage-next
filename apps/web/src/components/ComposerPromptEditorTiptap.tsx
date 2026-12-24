@@ -494,7 +494,13 @@ const ComposerSkillExtension = Node.create({
   },
 });
 
-function ComposerModelNodeView({ node }: NodeViewProps) {
+function ComposerModelNodeView({
+  node,
+  editor,
+  getPos,
+  updateAttributes,
+  deleteNode,
+}: NodeViewProps) {
   const actions = use(ComposerContextActionsContext);
   return (
     <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
@@ -503,6 +509,20 @@ function ComposerModelNodeView({ node }: NodeViewProps) {
         instanceId={String(node.attrs.instanceId)}
         model={String(node.attrs.model)}
         source={String(node.attrs.source)}
+        onChangeDelegation={(next, source) => {
+          if (next === null) {
+            deleteNode();
+            editor.commands.focus();
+          } else updateAttributes({ instanceId: next.instanceId, model: next.model, source });
+        }}
+        onReturnFocus={() => {
+          const pos = getPos();
+          if (pos === undefined) return;
+          // Past the space after the chip: letters right against it would join its text.
+          const end = pos + node.nodeSize;
+          const next = editor.state.doc.resolve(end).nodeAfter?.text;
+          editor.commands.focus(next?.startsWith(" ") ? end + 1 : end);
+        }}
       />
     </NodeViewWrapper>
   );

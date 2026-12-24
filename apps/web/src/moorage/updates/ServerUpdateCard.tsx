@@ -9,6 +9,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleArrowUpIcon, CornerDownRightIcon } from "lucide-react";
 
+import { ServerUpdateErrorText } from "~/components/ServerUpdateAction";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -115,7 +116,9 @@ export function ServerUpdateCard({ environmentId }: { readonly environmentId: En
           </div>
         </div>
         {view.failure === null ? null : (
-          <p className="text-xs text-destructive wrap-anywhere">{view.failure}</p>
+          <p className="text-xs text-destructive wrap-anywhere">
+            <ServerUpdateErrorText message={view.failure} />
+          </p>
         )}
         {view.progress === null ? null : (
           <div className="flex flex-col gap-1.5">

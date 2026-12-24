@@ -2963,6 +2963,78 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       ),
   );
 
+  it.effect("delegation to any account spreads its helpers over the others", () =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("codex");
+      const others = [ProviderInstanceId.make("codex-a"), ProviderInstanceId.make("codex-b")];
+      const dispatched = yield* Ref.make<ReadonlyArray<string>>([]);
+      const task = makeSubagent({
+        id: taskId,
+        threadId: parentThreadId,
+        runId: parentRunId,
+        parentNodeId,
+        providerInstanceId: codexInstanceId,
+        childThreadId,
+        prompt: "Look at one part.",
+        model: "gpt-5.4",
+        status: "running",
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        yield* Effect.forEach(
+          ["1", "2", "3", "4"],
+          (part) =>
+            service.delegateTask(scope, {
+              task: `Look at part ${part}.`,
+              target: {
+                providerInstanceId: ProviderInstanceId.make("any-codex"),
+                model: "gpt-5.4",
+              },
+              clientRequestId: `delegate-any-${part}`,
+            }),
+          { concurrency: "unbounded" },
+        );
+        assert.deepEqual((yield* Ref.get(dispatched)).toSorted(), [
+          "codex-a",
+          "codex-a",
+          "codex-b",
+          "codex-b",
+        ]);
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            providers: [codexInstanceId, ...others].map((instanceId) =>
+              providerSnapshot({ instanceId, driver, model: "gpt-5.4" }),
+            ),
+            adapterInstanceIds: [codexInstanceId, ...others],
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                hasReceipt: () => Effect.succeed(false),
+                getThreadRecords: (threadId) =>
+                  Effect.succeed(
+                    threadId === parentThreadId ? parentProjection([task]) : childProjection,
+                  ),
+                isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+                assertProviderInstanceEnabled: () => Effect.void,
+                dispatch: (command) =>
+                  (command.type === "delegated_task.request"
+                    ? Ref.update(dispatched, (all) => [...all, command.modelSelection.instanceId])
+                    : Effect.void
+                  ).pipe(
+                    Effect.as({
+                      sequence: 1,
+                      storedEvents: [subagentUpdatedEvent(1, task)],
+                    }),
+                  ),
+              }),
+          }),
+        ),
+      );
+    }),
+  );
+
   it.effect("driver-only delegation skips an instance the project turned off", () =>
     Effect.gen(function* () {
       const altInstanceId = ProviderInstanceId.make("codex-alt");
@@ -4750,8 +4822,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
       assert.deepStrictEqual(
         listed.threads.map((thread) => [thread.threadId, thread.projectId]),
         [
-          ["thread:a-snoozed", "project:a"],
-          ["thread:b-snoozed", "project:b"],
+          [ThreadId.make("thread:a-snoozed"), ProjectId.make("project:a")],
+          [ThreadId.make("thread:b-snoozed"), ProjectId.make("project:b")],
         ],
       );
       assert.deepStrictEqual(

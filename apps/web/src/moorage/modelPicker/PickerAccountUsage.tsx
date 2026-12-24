@@ -381,3 +381,33 @@ export function ModelRowUsage(props: {
     </span>
   );
 }
+
+/**
+ * What's left of the limit that stops a model first, or when it can go on, shorter on a narrow
+ * screen. For one model's usage.
+ */
+export function AccountRoom({
+  usage,
+  now,
+}: {
+  readonly usage: AccountUsage;
+  readonly now: number;
+}) {
+  const share = useShare();
+  const shortName = useShortLimitName();
+  const outTill = useOutTill();
+  const window = usage.tightest;
+  if (!window) return null;
+  const out = outTill(usage, now);
+  const limit = shortName(usage, window) ?? window.label;
+  return (
+    <span className={cn("shrink-0 text-xs tabular-nums", LEVEL_TEXT[usage.level])}>
+      {out ?? (
+        <>
+          {limit} <span className="max-sm:hidden">{share(window, true)}</span>
+          <span className="sm:hidden">{share(window, false)}</span>
+        </>
+      )}
+    </span>
+  );
+}

@@ -23,6 +23,7 @@ import {
 } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import { SideThreadsOpenContext } from "../../hooks/useSideThreadTrigger";
+import { DelegationRuns } from "../../moorage/delegate/DelegationRuns";
 import { useThreadTitle } from "../../state/threadTitles";
 import { useEnvironmentLabel, useEnvironmentMachine } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -1390,6 +1391,7 @@ function UserTimelineRow({
       ) : (
         footerActions
       )}
+      <DelegationRuns message={row.message} />
     </div>
   );
 }

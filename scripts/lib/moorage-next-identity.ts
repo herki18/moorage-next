@@ -33,9 +33,12 @@ const REPLACEMENTS: Readonly<Record<string, ReadonlyArray<readonly [string, stri
     ],
     [`systemctl --user status t3code.service`, `systemctl --user status ${SERVICE_NAME}.service`],
   ],
-  "apps/server/src/cloud/servicePreflight.ts": [
-    [`gui/$(id -u)/com.t3tools.t3code.service`, `gui/$(id -u)/${DESKTOP_APP_ID}.service`],
-    [`systemctl --user stop t3code.service`, `systemctl --user stop ${SERVICE_NAME}.service`],
+  // T3 Code's page for a refused update has people stop T3 Code's service.
+  "packages/contracts/src/server.ts": [
+    [
+      `github.com/pingdotgg/t3code/blob/main/docs/user/updating.md#`,
+      `github.com/${RELEASE_REPOSITORY}/blob/main/docs/user/update-refused.md#`,
+    ],
   ],
   "apps/server/src/serviceLauncher.ts": [
     [

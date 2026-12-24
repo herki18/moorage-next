@@ -5,11 +5,13 @@ import {
   describeServerUpdate,
   type ServerUpdateAction,
 } from "@t3tools/client-runtime/moorage-server-update";
+import { splitMoreInfoLink } from "@t3tools/client-runtime/state/server";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Text } from "nitro-ui-renderer";
 
 import { ActionRow, TextBlock } from "../features/settings/controls.tsx";
 import { openAppLink } from "../navigation/rootNavigation.ts";
+import { openUrl } from "../platform/native.ts";
 import { serverEnvironment } from "../state/server.ts";
 import { GroupedRow, GroupedSection } from "../ui/Grouped.tsx";
 import { Pressable } from "../ui/Pressable.tsx";
@@ -36,7 +38,9 @@ export function ServerUpdateSection({ environmentId }: { readonly environmentId:
     formatTime,
   );
   if (view === null) return null;
-  const error = actions.error ?? view.failure;
+  const failure = actions.error ?? view.failure;
+  const error = failure === null ? null : splitMoreInfoLink(failure);
+  const moreInfoUrl = error?.moreInfoUrl ?? null;
   const inert = !actions.canSend || actions.busy !== null;
   const rowButton = (label: string, onPress: () => void) => (
     <Pressable onPress={inert ? () => undefined : onPress} layout={{ padding: 8 }}>
@@ -50,7 +54,10 @@ export function ServerUpdateSection({ environmentId }: { readonly environmentId:
     <>
       <GroupedSection title="Server update">
         <TextBlock title={view.title} lines={[view.detail, view.progress?.label]} />
-        {error === null ? null : <TextBlock lines={[error]} tone="danger" />}
+        {error === null ? null : <TextBlock lines={[error.text]} tone="danger" />}
+        {moreInfoUrl === null ? null : (
+          <ActionRow icon="safari" title="More info" onPress={() => openUrl(moreInfoUrl)} />
+        )}
         {view.actions.map(({ id, label }) => (
           <ActionRow
             key={id}

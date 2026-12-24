@@ -1,7 +1,5 @@
-import {
-  collectComposerModelMentions,
-  type ComposerModelMentionOccurrence,
-} from "@t3tools/client-runtime/composer-model-mentions";
+import type { ComposerModelMentionOccurrence } from "@t3tools/client-runtime/composer-model-mentions";
+import { collectModelMentionsAndDelegations } from "@t3tools/client-runtime/moorage-delegation";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -155,7 +153,7 @@ export function collectComposerModelTokens(
   knownModels: { has(source: string): boolean },
   preserveTrailingFrom: ReadonlyArray<ComposerModelMentionOccurrence> = [],
 ): ReadonlyArray<ComposerModelMentionOccurrence> {
-  return collectComposerModelMentions(text).filter(
+  return collectModelMentionsAndDelegations(text).filter(
     (mention) =>
       knownModels.has(mention.source) &&
       (/\s/u.test(text[mention.end] ?? "") ||

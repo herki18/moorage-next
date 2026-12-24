@@ -6,6 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { type M, msg } from "gt-i18n";
 
+import { DELEGATE_DESCRIPTION } from "./moorageDelegationText.ts";
 import { getProviderClient } from "./providerClients.ts";
 import {
   getProviderSkillsForSlashMenu,
@@ -47,6 +48,7 @@ interface MergedRow extends SlashCommandRow {
 
 const OWN_COMMANDS = [
   { name: "model", description: msg("Switch response model for this thread") },
+  { name: "delegate", description: DELEGATE_DESCRIPTION },
   { name: "secret", description: msg("Add a key or password, kept out of chat") },
   { name: "side", description: msg("Ask a side question in a new side chat") },
   { name: "btw", description: msg("Same as /side") },
