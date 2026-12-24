@@ -66,6 +66,8 @@ const FOUND_FIELDS: ReadonlyMap<string, { owner: "product" | "project"; words: s
   ["product-areas", { owner: "product", words: "areas" }],
   ["product-instructions", { owner: "product", words: "instructions" }],
   ["project-instructions", { owner: "project", words: "instructions" }],
+  ["product-mcp-servers", { owner: "product", words: "MCP servers" }],
+  ["project-mcp-servers", { owner: "project", words: "MCP servers" }],
   ["project-repository", { owner: "project", words: "repository" }],
   ["project-delivery-branch", { owner: "project", words: "delivery branch" }],
   ["project-setup-command", { owner: "project", words: "setup command" }],
@@ -472,8 +474,8 @@ function removalMessage(
             : "Kept: their repositories, their folders on your computers and their threads.",
         ]),
     product
-      ? "Instructions of its projects come back when you add their repositories again. The product's own don't."
-      : "Its instructions come back when you add its repository again.",
+      ? "Instructions and MCP servers of its projects come back when you add their repositories again. The product's own don't."
+      : "Its instructions and MCP servers come back when you add its repository again.",
   ];
 }
 
