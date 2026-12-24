@@ -214,7 +214,11 @@ fork's file.
   server logs that they joined their jobs only after their start. Muse is such a provider: its SDK
   starts the program itself, on the server's own thread.
   Windows reports a refusal once in a process's life, so each refused process is remembered until it
-  exits.
+  exits. Limits alone don't keep the computer going: what other programs leave free varies by more
+  than a type check needs, and a limit that followed it would refuse memory to innocent agents. So
+  `windowsMemoryKills.ts` ends the largest command when little is free. Programs that Windows starts
+  on an agent's behalf (Python from the Microsoft Store) are in a job of Windows' own and can't join
+  the agent's. They keep the agent's process as their parent, are found by that, and get a job each.
 - Artifacts, the server's side. Ours alone: `apps/server/src/moorage/`,
   `packages/contracts/src/moorageArtifacts.ts` and
   `packages/client-runtime/src/state/moorageArtifacts.ts`. T3 Code's files hold a few lines each:

@@ -7639,6 +7639,12 @@
   "a424e284063a511b": "For no single thread",
   "e04b7005e6651ca1": "Moorage Next on that computer needs an update to show what agents use there and to change these limits.",
   "f39a79515ab75389": "When agents reach a limit, the system ends the largest program among them, and the agent usually goes on. Ended shows what it was. Terminals you opened count for all agents together. Heavy commands wait until they fit their limit instead, and none that runs is ended for it.",
+  "e7a48c35aded3ce2": [
+    "The defaults follow from how much memory this computer has. They can be more than other programs leave free, so when less than ",
+    ["size"],
+    " is free on the whole computer, the largest program that agents started is ended, whatever the limits say. Programs with less than 1 GB and the agents themselves are spared."
+  ],
+  "4dd8643b054fa380": ["Agents started these programs, but Windows doesn't let the limits hold them: ", ["programs"], "."],
   "ee83d1a94aa4062f": ["started ", ["time"]],
   "2bb02b770d433e4f": ["uses ", ["memory"]],
   "69e4622597580a23": ["runs for ", ["time"]],

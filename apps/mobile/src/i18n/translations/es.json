@@ -8134,6 +8134,12 @@
   "a424e284063a511b": "De ningún hilo en particular",
   "e04b7005e6651ca1": "Moorage Next en ese equipo necesita una actualización para mostrar lo que usan los agentes allí y cambiar estos límites.",
   "f39a79515ab75389": "Cuando los agentes llegan a un límite, el sistema finaliza el mayor de sus programas y el agente normalmente sigue. En «Finalizado» se ve cuál era. Los terminales que abriste cuentan en todos los agentes juntos. Los comandos pesados, en cambio, esperan hasta caber en su límite, y ninguno en marcha se finaliza por ello.",
+  "e7a48c35aded3ce2": [
+    "Los valores predeterminados dependen de cuánta memoria tiene este equipo. Pueden ser más de lo que otros programas dejan libre, así que cuando quedan menos de ",
+    ["size"],
+    " libres en todo el equipo, se cierra el programa más grande que hayan iniciado los agentes, digan lo que digan los límites. Se respetan los programas con menos de 1 GB y los propios agentes."
+  ],
+  "4dd8643b054fa380": ["Los agentes iniciaron estos programas, pero Windows no permite aplicarles los límites: ", ["programs"], "."],
   "ee83d1a94aa4062f": ["empezó ", ["time"]],
   "2bb02b770d433e4f": ["usa ", ["memory"]],
   "69e4622597580a23": ["en ejecución desde hace ", ["time"]],

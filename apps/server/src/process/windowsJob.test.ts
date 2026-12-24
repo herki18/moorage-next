@@ -75,6 +75,8 @@ it.skipIf(!isSupported)(
       const refusals = jobs.events().flatMap((event) => {
         if (event.type !== "refused") return [];
         event.program?.close();
+        // The second is refused what the first holds.
+        expect(event.largest?.bytes).toBeGreaterThan(400 * MiB);
         return [{ pid: event.pid, unit: event.unit, reached: event.reached }];
       });
       expect(refusals).toEqual([
@@ -88,6 +90,9 @@ it.skipIf(!isSupported)(
         700 * MiB,
         700 * MiB,
       ]);
+
+      expect(jobs.end("second", first.pid)).toBe(false);
+      expect(jobs.end("first", first.childPid)).toBe(true);
 
       // "close" waits for the children too, which hold the output open.
       const ended = [first, second].map(({ child }) => once(child, "close"));

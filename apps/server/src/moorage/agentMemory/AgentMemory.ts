@@ -26,7 +26,12 @@ import * as ServerConfig from "../../config.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as Turns from "../turns/Turns.ts";
-import { agentMemoryLimits, agentMemoryRange, DEFAULT_AGENT_MEMORY } from "./agentMemoryLimits.ts";
+import {
+  agentMemoryLimits,
+  agentMemoryRange,
+  DEFAULT_AGENT_MEMORY,
+  memoryToKeepFree,
+} from "./agentMemoryLimits.ts";
 
 const GB = 1024 ** 3;
 const FIGURES_INTERVAL = "2 seconds";
@@ -177,6 +182,8 @@ export const make = Effect.gen(function* () {
               all,
               isReserved: platform === "win32",
               isRefused: wasRefused,
+              ...(platform === "win32" ? { keepsFree: memoryToKeepFree(totalMemory()) } : {}),
+              ...(use.notHeld === undefined ? {} : { notHeld: use.notHeld }),
               managedBy: managedBy("agentMemory"),
             },
       swap: yield* readSwap,

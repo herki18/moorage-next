@@ -7,7 +7,7 @@ export const RUST_FOLDER_VARIABLES = ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DI
 export const RUST_BUILDS_VARIABLE = "MOORAGE_RUST_BUILDS";
 
 export const temporaryVariables = (platform: NodeJS.Platform): ReadonlyArray<string> =>
-  platform === "win32" ? ["TEMP", "TMP"] : ["TMPDIR"];
+  platform === "win32" ? ["TEMP", "TMP", "TMPDIR"] : ["TMPDIR"];
 
 interface AgentVariables {
   readonly platform: NodeJS.Platform;

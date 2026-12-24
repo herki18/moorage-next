@@ -8154,6 +8154,12 @@
   "a424e284063a511b": "Pour aucun fil en particulier",
   "e04b7005e6651ca1": "Moorage Next sur cet ordinateur doit être mis à jour pour montrer ce que les agents y utilisent et modifier ces limites.",
   "f39a79515ab75389": "Quand les agents atteignent une limite, le système met fin au plus gros de leurs programmes, et l’agent continue en général. « Fin » montre lequel c’était. Les terminaux que vous avez ouverts comptent dans tous les agents réunis. Les commandes lourdes, elles, attendent de tenir dans leur limite, et aucune commande en cours n’est arrêtée pour cela.",
+  "e7a48c35aded3ce2": [
+    "Les valeurs par défaut dépendent de la quantité de mémoire de cet ordinateur. Elles peuvent dépasser ce que les autres programmes laissent libre : quand il reste moins de ",
+    ["size"],
+    " libres sur tout l’ordinateur, le plus gros programme lancé par des agents est donc arrêté, quelles que soient les limites. Les programmes de moins de 1 GB et les agents eux-mêmes sont épargnés."
+  ],
+  "4dd8643b054fa380": ["Des agents ont lancé ces programmes, mais Windows ne permet pas de leur appliquer les limites : ", ["programs"], "."],
   "ee83d1a94aa4062f": ["démarré ", ["time"]],
   "2bb02b770d433e4f": ["utilise ", ["memory"]],
   "69e4622597580a23": ["en cours depuis ", ["time"]],

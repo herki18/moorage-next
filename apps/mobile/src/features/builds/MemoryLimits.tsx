@@ -127,7 +127,7 @@ export function MemoryLimits(props: {
   return (
     <SettingsSection
       title={gt`Memory`}
-      footer={[notes.refused, notes.limits, notes.swap]
+      footer={[notes.refused, notes.limits, notes.room, notes.notHeld, notes.swap]
         .filter((line) => line !== null)
         .join("\n\n")}
     >

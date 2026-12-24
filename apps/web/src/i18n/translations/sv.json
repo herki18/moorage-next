@@ -12891,6 +12891,12 @@
   "ca5dbd6e2167ff5f": "Den här datorn kan inte begränsa agenternas minne.",
   "0b6cf9ed4921d9ba": "När agenter når en gräns ger Windows dem inget mer minne, och de flesta program avslutas då av sig själva. ”Avslutat” visar vad det var. Det program har reserverat räknas, även det de inte använder än, så siffrorna kan vara högre än minnet som används. Terminaler du har öppnat räknas inte.",
   "f39a79515ab75389": "När agenter når en gräns avslutar systemet det största av deras program, och agenten fortsätter oftast. ”Avslutat” visar vad det var. Terminaler du har öppnat räknas in i alla agenter tillsammans. Tunga kommandon väntar i stället tills de ryms inom sin gräns, och inget som körs avslutas för den.",
+  "e7a48c35aded3ce2": [
+    "Standardvärdena beror på hur mycket minne datorn har. De kan vara mer än vad andra program lämnar ledigt, så när mindre än ",
+    ["size"],
+    " är ledigt på hela datorn avslutas det största programmet som agenter har startat, oavsett vad gränserna säger. Program med mindre än 1 GB och själva agenterna skonas."
+  ],
+  "4dd8643b054fa380": ["Agenter startade de här programmen, men Windows låter inte gränserna gälla för dem: ", ["programs"], "."],
   "88ae17a0be9ef384": "Systemet nekade den senaste ändringen tills vidare. Siffrorna visar gränserna som fortfarande gäller. Ett nytt försök görs när nästa agent startar.",
   "893be6e10e44ec14": ["Flyttat till disk för att ge plats (swap): ", ["used"], " av ", ["total"], "."],
   "afe63750c80a6738": ["Flyttat till disk för att ge plats (swap): ", ["used"], " av ", ["total"], ", varav ", ["agents"], " av agenter."],

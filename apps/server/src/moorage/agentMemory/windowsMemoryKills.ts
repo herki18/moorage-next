@@ -4,7 +4,11 @@ import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
-import type { WindowsJobEvent, WindowsProgram } from "../../process/windowsJob.ts";
+import type {
+  WindowsJobEvent,
+  WindowsProgram,
+  WindowsProgramMemory,
+} from "../../process/windowsJob.ts";
 import { makeSharedAgentEnds } from "./sharedAgentEnds.ts";
 
 const CHECK_INTERVAL = "250 millis";
@@ -19,7 +23,12 @@ const CTRL_C_EXIT = 0xc000_013a;
 const isCrash = (exitCode: number) =>
   (exitCode >= 0x8000_0000 && exitCode !== CTRL_C_EXIT) || exitCode === 134;
 
-type Reached = "agent" | "all-agents";
+/** Ending a smaller one would not help: something else fills the computer. */
+const LEAST_WORTH_ENDING = 1024 ** 3;
+/** Windows needs a moment to take back what an ended program held. */
+const ROOM_AGAIN_MS = 2_000;
+
+type Reached = "agent" | "all-agents" | "computer";
 
 interface Refusal {
   readonly pid: number;
@@ -27,6 +36,7 @@ interface Refusal {
   readonly reached: Reached;
   readonly limitBytes: number | undefined;
   readonly program: WindowsProgram | undefined;
+  readonly largest: { readonly name: string; readonly bytes: number } | undefined;
   logged: boolean;
 }
 
@@ -50,17 +60,23 @@ interface Unit {
 
 /**
  * Windows ends nothing at a memory limit. It refuses, and most programs then end themselves, which
- * is told as a stop for memory. One that copes is only logged.
+ * is told as a stop for memory. One that copes is only logged. When the whole computer is about to
+ * run out, the largest program an agent started is ended here.
  */
 export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
   readonly events: () => ReadonlyArray<WindowsJobEvent>;
   readonly open: (pid: number) => WindowsProgram | undefined;
+  readonly freeBytes: () => number | undefined;
+  readonly keepFreeBytes: () => number;
+  readonly programs: () => ReadonlyArray<WindowsProgramMemory>;
+  readonly end: (unit: string, pid: number) => boolean;
 }) {
   const units = new Map<string, Unit>();
   /** Threads whose agent memory ended, until their next session. */
   const agentsEnded = new Set<string>();
   const sharedEnds = makeSharedAgentEnds();
   const kills = yield* PubSub.unbounded<AgentMemoryKill>();
+  let lastEndedAt = -Infinity;
 
   const settle = (unit: Unit, pid: number, refusal: Refusal, now: number) => {
     unit.refused.delete(pid);
@@ -86,13 +102,14 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
           event.program?.close();
           continue;
         }
-        const { reached, limitBytes, program } = event;
+        const { reached, limitBytes, program, largest } = event;
         unit.refused.set(event.pid, {
           pid: event.pid,
           at: now,
           reached,
           limitBytes,
           program,
+          largest,
           logged: false,
         });
         continue;
@@ -126,7 +143,11 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
     if (agentsOwn !== undefined && unit.threadId !== undefined) agentsEnded.add(unit.threadId);
     if (agentsOwn !== undefined) yield* sharedEnds.add(unit.serves);
     const names = new Set(ended.map(({ program }) => program?.name));
-    const program = agentsOwn !== undefined || names.size === 1 ? main.program?.name : undefined;
+    const failed = agentsOwn !== undefined || names.size === 1 ? main.program?.name : undefined;
+    const [largest] = ended
+      .flatMap((one) => one.largest ?? [])
+      .toSorted((left, right) => right.bytes - left.bytes);
+    const program = largest?.name ?? failed;
     yield* PubSub.publish(kills, {
       unit: name,
       agent: unit.agent,
@@ -141,8 +162,50 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
     });
   });
 
+  const keepRoom = Effect.fnUntraced(function* (now: number) {
+    if (now - lastEndedAt < ROOM_AGAIN_MS) return;
+    const freeBytes = input.freeBytes();
+    if (freeBytes === undefined || freeBytes >= input.keepFreeBytes()) return;
+    const candidates = input
+      .programs()
+      .filter(({ bytes }) => bytes >= LEAST_WORTH_ENDING)
+      .toSorted((left, right) => right.bytes - left.bytes);
+    for (const { unit: name, pid, bytes } of candidates) {
+      const unit = units.get(name);
+      if (unit === undefined || pid === unit.root?.pid) continue;
+      const program = input.open(pid);
+      const programName = program?.name;
+      // The agent itself behind its launcher.
+      const isAgent = programName?.toLowerCase() === unit.agent.toLowerCase();
+      if (program === undefined || isAgent || !input.end(name, pid)) {
+        program?.close();
+        continue;
+      }
+      lastEndedAt = now;
+      unit.refused.get(pid)?.program?.close();
+      unit.refused.set(pid, {
+        pid,
+        at: now,
+        reached: "computer",
+        limitBytes: undefined,
+        program,
+        largest: programName === undefined ? undefined : { name: programName, bytes },
+        logged: true,
+      });
+      yield* Effect.logWarning("Ended an agent's largest program: the computer ran low on memory", {
+        unit: name,
+        threadId: unit.threadId,
+        program: programName,
+        bytes,
+        freeBytes,
+      });
+      return;
+    }
+  });
+
   const check = Effect.gen(function* () {
     const now = yield* read();
+    yield* keepRoom(now);
     for (const [name, unit] of units) {
       const isGone = unit.root?.program?.exitCode() !== undefined;
       if (isGone || now - unit.endedAt >= AGENT_EXIT_GRACE_MS) yield* tellEnded(name, unit, isGone);

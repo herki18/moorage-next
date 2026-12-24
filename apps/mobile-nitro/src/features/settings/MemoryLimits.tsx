@@ -113,7 +113,7 @@ export function MemoryLimits(props: {
   return (
     <GroupedSection
       title={m(msg("Memory"))}
-      footer={[notes.refused, notes.limits, notes.swap]
+      footer={[notes.refused, notes.limits, notes.room, notes.notHeld, notes.swap]
         .filter((line) => line !== null)
         .join("\n\n")}
     >

@@ -404,14 +404,14 @@ export function describeTurnUse(command: EndedTurn, resolve: M): ReadonlyArray<s
 export const endedProgram = ({ program, agentEnded }: AgentMemoryEnd) =>
   agentEnded === true ? "" : (program ?? "");
 
-/** Windows ends nothing for memory: it refuses, and the program then ends by itself. */
+/** Windows ends nothing at a limit: it refuses, and the program then ends by itself. */
 export function describeAgentMemoryEnd(
   end: AgentMemoryEnd,
   resolve: M,
   os: ExecutionEnvironmentPlatformOs,
 ): string {
   const { count, limit } = end;
-  const isWindows = os === "windows";
+  const isWindows = os === "windows" && end.reached !== "computer";
   const what = resolve(
     end.agentEnded === true
       ? isWindows

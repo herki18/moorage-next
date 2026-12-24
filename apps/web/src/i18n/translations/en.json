@@ -12617,6 +12617,12 @@
   "ca5dbd6e2167ff5f": "This computer can't hold agents to a memory limit.",
   "0b6cf9ed4921d9ba": "When agents reach a limit, Windows gives them no more memory, and most programs then end by themselves. Ended shows what it was. What programs have reserved counts, also what they don't use yet, so these figures can be higher than the memory in use. Terminals you opened don't count.",
   "f39a79515ab75389": "When agents reach a limit, the system ends the largest program among them, and the agent usually goes on. Ended shows what it was. Terminals you opened count for all agents together. Heavy commands wait until they fit their limit instead, and none that runs is ended for it.",
+  "e7a48c35aded3ce2": [
+    "The defaults follow from how much memory this computer has. They can be more than other programs leave free, so when less than ",
+    ["size"],
+    " is free on the whole computer, the largest program that agents started is ended, whatever the limits say. Programs with less than 1 GB and the agents themselves are spared."
+  ],
+  "4dd8643b054fa380": ["Agents started these programs, but Windows doesn't let the limits hold them: ", ["programs"], "."],
   "88ae17a0be9ef384": "The system refused the last change for now. The figures show the limits that still count. It is tried again when the next agent starts.",
   "893be6e10e44ec14": ["Moved to disk to make room (swap): ", ["used"], " of ", ["total"], "."],
   "afe63750c80a6738": ["Moved to disk to make room (swap): ", ["used"], " of ", ["total"], ", ", ["agents"], " of it by agents."],

@@ -6,6 +6,14 @@ import * as TestClock from "effect/testing/TestClock";
 import type { WindowsJobEvent } from "../../process/windowsJob.ts";
 import * as WindowsMemoryKills from "./windowsMemoryKills.ts";
 
+const GiB = 1024 ** 3;
+const plentyFree = {
+  freeBytes: () => 9 * GiB,
+  keepFreeBytes: () => 4 * GiB,
+  programs: () => [],
+  end: () => false,
+};
+
 it.effect("tells programs that a refusal ended from those that go on, and from the agent", () =>
   Effect.gen(function* () {
     const queue: Array<WindowsJobEvent> = [];
@@ -20,6 +28,7 @@ it.effect("tells programs that a refusal ended from those that go on, and from t
       };
     };
     const ledger = yield* WindowsMemoryKills.make({
+      ...plentyFree,
       events: () => queue.splice(0),
       open: openProgram,
     });
@@ -35,7 +44,15 @@ it.effect("tells programs that a refusal ended from those that go on, and from t
     );
     const told = () => reports.splice(0);
     const refuse = (unit: string, pid: number, reached: "agent" | "all-agents" = "agent") => {
-      queue.push({ type: "refused", unit, pid, reached, limitBytes: 5, program: openProgram(pid) });
+      queue.push({
+        type: "refused",
+        unit,
+        pid,
+        reached,
+        limitBytes: 5,
+        program: openProgram(pid),
+        largest: undefined,
+      });
     };
     const exit = (unit: string, pid: number, exitCode: number) => {
       exitCodes.set(pid, exitCode);
@@ -130,5 +147,57 @@ it.effect("tells programs that a refusal ended from those that go on, and from t
     yield* TestClock.adjust("1 second");
     expect(told()).toEqual([]);
     expect(open).toEqual(new Set());
+  }),
+);
+
+it.effect("ends the largest command, never an agent, before the computer runs out", () =>
+  Effect.gen(function* () {
+    const computer = { free: 5 * GiB };
+    const running = new Map([
+      [1, { unit: "a", name: "cmd", bytes: 9 * GiB }],
+      [2, { unit: "a", name: "Claude", bytes: 8 * GiB }],
+      [3, { unit: "a", name: "node", bytes: 2 * GiB }],
+      [4, { unit: "b", name: "tsrs", bytes: 7 * GiB }],
+      [5, { unit: "b", name: "node", bytes: GiB / 2 }],
+    ]);
+    const ended: Array<number> = [];
+    const queue: Array<WindowsJobEvent> = [];
+    const ledger = yield* WindowsMemoryKills.make({
+      events: () => queue.splice(0),
+      open: (pid) => ({
+        name: running.get(pid)?.name,
+        exitCode: () => (ended.includes(pid) ? 137 : undefined),
+        close: () => {},
+      }),
+      freeBytes: () => computer.free,
+      keepFreeBytes: () => 4 * GiB,
+      programs: () => [...running].map(([pid, { unit, bytes }]) => ({ unit, pid, bytes })),
+      end: (unit, pid) => {
+        running.delete(pid);
+        ended.push(pid);
+        queue.push({ type: "exited", unit, pid });
+        return true;
+      },
+    });
+    const reports: Array<string> = [];
+    yield* ledger.kills.pipe(
+      Stream.runForEach(({ unit, program, reached }) =>
+        Effect.sync(() => void reports.push(`${unit}: ${program} at ${reached}`)),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    ledger.started("a", "claude", "a");
+    ledger.held("a", 1);
+    ledger.started("b", "codex", "b");
+    yield* TestClock.adjust("5 seconds");
+    expect(ended).toEqual([]);
+
+    computer.free = 3 * GiB;
+    yield* TestClock.adjust("1 second");
+    // The next one only after Windows had time to take that memory back.
+    expect(ended).toEqual([4]);
+    yield* TestClock.adjust("10 seconds");
+    expect(ended).toEqual([4, 3]);
+    expect(reports).toEqual(["b: tsrs at computer", "a: node at computer"]);
   }),
 );

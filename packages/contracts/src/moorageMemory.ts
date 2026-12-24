@@ -69,6 +69,10 @@ export const AgentMemoryPage = Schema.Struct({
       isReserved: Schema.Boolean,
       /** The system refused the last change, so `limit` tells what counts. */
       isRefused: Schema.Boolean,
+      /** Below this much free on the whole computer, the largest program of an agent is ended. */
+      keepsFree: Schema.optionalKey(NonNegativeInt),
+      /** Programs that agents started and that the system lets no limit hold. */
+      notHeld: Schema.optionalKey(Schema.Array(Schema.String)),
       /** The organization whose policy sets these limits. */
       managedBy: Schema.NullOr(Schema.String),
     }),

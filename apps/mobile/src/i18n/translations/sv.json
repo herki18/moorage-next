@@ -7894,6 +7894,12 @@
   "a424e284063a511b": "För ingen enskild tråd",
   "e04b7005e6651ca1": "Moorage Next på den datorn behöver uppdateras för att visa vad agenter använder där och ändra de här gränserna.",
   "f39a79515ab75389": "När agenter når en gräns avslutar systemet det största av deras program, och agenten fortsätter oftast. ”Avslutat” visar vad det var. Terminaler du har öppnat räknas in i alla agenter tillsammans. Tunga kommandon väntar i stället tills de ryms inom sin gräns, och inget som körs avslutas för den.",
+  "e7a48c35aded3ce2": [
+    "Standardvärdena beror på hur mycket minne datorn har. De kan vara mer än vad andra program lämnar ledigt, så när mindre än ",
+    ["size"],
+    " är ledigt på hela datorn avslutas det största programmet som agenter har startat, oavsett vad gränserna säger. Program med mindre än 1 GB och själva agenterna skonas."
+  ],
+  "4dd8643b054fa380": ["Agenter startade de här programmen, men Windows låter inte gränserna gälla för dem: ", ["programs"], "."],
   "ee83d1a94aa4062f": ["startade ", ["time"]],
   "2bb02b770d433e4f": ["använder ", ["memory"]],
   "69e4622597580a23": ["har körts ", ["time"]],
