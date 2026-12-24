@@ -9458,7 +9458,9 @@
   "d7c8210b804904f1": [["count", "plural", { "few": ["Pokaż jeszcze ", ["count"], " pliki"], "many": ["Pokaż jeszcze ", ["count"], " plików"], "one": ["Pokaż jeszcze ", ["count"], " plik"], "other": ["Pokaż jeszcze ", ["count"], " pliku"] }]],
   "ecb5eb6a1dd30ad7": ["Propozycja nowej umiejętności: ", ["name"]],
   "742c24212b5b9ba1": ["Propozycja zmiany umiejętności ", ["name"]],
-  "09b73a72c65cfc16": [["count", "plural", { "few": [["count"], " propozycje umiejętności czekają na Twoją decyzję"], "many": [["count"], " propozycji umiejętności czeka na Twoją decyzję"], "one": [["count"], " propozycja umiejętności czeka na Twoją decyzję"], "other": [["count"], " propozycji umiejętności czeka na Twoją decyzję"] }]],
+  "09b73a72c65cfc16": [
+    ["count", "plural", { "few": [["count"], " propozycje umiejętności czekają na Twoją decyzję"], "many": [["count"], " propozycji umiejętności czeka na Twoją decyzję"], "one": [["count"], " propozycja umiejętności czeka na Twoją decyzję"], "other": [["count"], " propozycji umiejętności czeka na Twoją decyzję"] }]
+  ],
   "7baa313d5a2ffb5f": "Czeka na Twoją decyzję",
   "26452faf9c560302": ["Jeszcze ", ["count"]],
   "f136d24bde87058b": ["Zatwierdzenie: ", ["person"], ", „", ["words"], "”"],
@@ -9476,6 +9478,19 @@
   "b2eb9d6b9208a206": "Archiwum",
   "574335bcc444e091": "Program",
   "448e9359e079b341": "Plik nietekstowy",
-  "bcceb7be28aa33a1": [["count", "plural", { "few": [["count"], " projekty dostaną ją z następną wiadomością."], "many": [["count"], " projektów dostanie ją z następną wiadomością."], "one": [["count"], " projekt dostanie ją z następną wiadomością."], "other": [["count"], " projektu dostanie ją z następną wiadomością."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "few": [["count"], " projekty dostaną ją z następną wiadomością: ", ["names"]], "many": [["count"], " projektów dostanie ją z następną wiadomością: ", ["names"]], "one": [["count"], " projekt dostanie ją z następną wiadomością: ", ["names"]], "other": [["count"], " projektu dostanie ją z następną wiadomością: ", ["names"]] }]]
+  "bcceb7be28aa33a1": [
+    ["count", "plural", { "few": [["count"], " projekty dostaną ją z następną wiadomością."], "many": [["count"], " projektów dostanie ją z następną wiadomością."], "one": [["count"], " projekt dostanie ją z następną wiadomością."], "other": [["count"], " projektu dostanie ją z następną wiadomością."] }]
+  ],
+  "79ebf1afbf7e23d6": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " projekty dostaną ją z następną wiadomością: ", ["names"]],
+        "many": [["count"], " projektów dostanie ją z następną wiadomością: ", ["names"]],
+        "one": [["count"], " projekt dostanie ją z następną wiadomością: ", ["names"]],
+        "other": [["count"], " projektu dostanie ją z następną wiadomością: ", ["names"]]
+      }
+    ]
+  ]
 }

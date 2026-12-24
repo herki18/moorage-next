@@ -14767,7 +14767,9 @@
   "ecb5eb6a1dd30ad7": ["Propozycja nowej umiejętności: ", ["name"]],
   "742c24212b5b9ba1": ["Propozycja zmiany umiejętności ", ["name"]],
   "6be1ae749e83991a": ["Zobacz: ", ["skill"]],
-  "09b73a72c65cfc16": [["count", "plural", { "few": [["count"], " propozycje umiejętności czekają na Twoją decyzję"], "many": [["count"], " propozycji umiejętności czeka na Twoją decyzję"], "one": [["count"], " propozycja umiejętności czeka na Twoją decyzję"], "other": [["count"], " propozycji umiejętności czeka na Twoją decyzję"] }]],
+  "09b73a72c65cfc16": [
+    ["count", "plural", { "few": [["count"], " propozycje umiejętności czekają na Twoją decyzję"], "many": [["count"], " propozycji umiejętności czeka na Twoją decyzję"], "one": [["count"], " propozycja umiejętności czeka na Twoją decyzję"], "other": [["count"], " propozycji umiejętności czeka na Twoją decyzję"] }]
+  ],
   "339fe00a146cca65": "Zamknij na razie",
   "93f7e1282312fd8d": "Zobacz",
   "2eea19a8b223150d": [["count", "plural", { "few": [["count"], " propozycje czekają na decyzję"], "many": [["count"], " propozycji czeka na decyzję"], "one": [["count"], " propozycja czeka na decyzję"], "other": [["count"], " propozycji czeka na decyzję"] }]],
@@ -14788,6 +14790,19 @@
   "15796b36c1bd435d": "Plik nieznanego typu",
   "f85a699dc59b3411": ["Plik ", ["kind"]],
   "2adc758372ed7d85": "To nie jest tekst, więc nie można go tu wyświetlić.",
-  "bcceb7be28aa33a1": [["count", "plural", { "few": [["count"], " projekty dostaną ją z następną wiadomością."], "many": [["count"], " projektów dostanie ją z następną wiadomością."], "one": [["count"], " projekt dostanie ją z następną wiadomością."], "other": [["count"], " projektu dostanie ją z następną wiadomością."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "few": [["count"], " projekty dostaną ją z następną wiadomością: ", ["names"]], "many": [["count"], " projektów dostanie ją z następną wiadomością: ", ["names"]], "one": [["count"], " projekt dostanie ją z następną wiadomością: ", ["names"]], "other": [["count"], " projektu dostanie ją z następną wiadomością: ", ["names"]] }]]
+  "bcceb7be28aa33a1": [
+    ["count", "plural", { "few": [["count"], " projekty dostaną ją z następną wiadomością."], "many": [["count"], " projektów dostanie ją z następną wiadomością."], "one": [["count"], " projekt dostanie ją z następną wiadomością."], "other": [["count"], " projektu dostanie ją z następną wiadomością."] }]
+  ],
+  "79ebf1afbf7e23d6": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " projekty dostaną ją z następną wiadomością: ", ["names"]],
+        "many": [["count"], " projektów dostanie ją z następną wiadomością: ", ["names"]],
+        "one": [["count"], " projekt dostanie ją z następną wiadomością: ", ["names"]],
+        "other": [["count"], " projektu dostanie ją z następną wiadomością: ", ["names"]]
+      }
+    ]
+  ]
 }
