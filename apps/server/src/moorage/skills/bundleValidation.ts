@@ -10,6 +10,7 @@ import {
 import {
   checkSkillBundle,
   hiddenLines,
+  isSkillScript,
   normalizeSkillPath,
   normalizeSkillText,
   sortSkillFiles,
@@ -214,11 +215,7 @@ export function proposalWarnings(
   const was = checkSkillBundle(skillName, base);
   const is = checkSkillBundle(skillName, next);
   const warnings: Array<MoorageSkillProposalWarning> = [];
-  if (
-    next.some(
-      (file) => file.path.startsWith("scripts/") && file.text !== before.get(file.path)?.text,
-    )
-  )
+  if (next.some((file) => isSkillScript(file) && file.text !== before.get(file.path)?.text))
     warnings.push("scripts");
   if (next.some((file) => file.executable && !before.get(file.path)?.executable))
     warnings.push("executable");

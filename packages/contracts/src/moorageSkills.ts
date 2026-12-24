@@ -569,7 +569,6 @@ export const MoorageSkillInvalidBundleReason = Schema.Literals([
   /** A file where another path needs a folder. */
   "path-conflict",
   "duplicate-path",
-  "executable-outside-scripts",
   "frontmatter-missing",
   "frontmatter-invalid",
   "frontmatter-name-mismatch",

@@ -232,7 +232,7 @@ export class SkillDraft {
   }
 
   setExecutable(path: string, executable: boolean): void {
-    if (path.startsWith("scripts/")) this.#edit(path, (file) => ({ ...file, executable }));
+    this.#edit(path, (file) => ({ ...file, executable }));
   }
 
   addFile(rawPath: string, text: string, executable: boolean): SkillPathOutcome {
@@ -250,11 +250,7 @@ export class SkillDraft {
     if ("problem" in checked) return checked;
     const { path } = checked;
     this.#files = sortSkillFiles(
-      this.#files.map((file) =>
-        file.path === from
-          ? { ...file, path, executable: file.executable && path.startsWith("scripts/") }
-          : file,
-      ),
+      this.#files.map((file) => (file.path === from ? { ...file, path } : file)),
     );
     this.#edited();
     return checked;

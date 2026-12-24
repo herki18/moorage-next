@@ -1,13 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { assert, it } from "@effect/vitest";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageSkillScope } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
-import type { Project } from "@t3tools/contracts/project";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import type * as Tool from "effect/ai/Tool";
 
@@ -16,134 +16,128 @@ import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-import * as ProjectService from "../../../project/ProjectService.ts";
-import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as ProductsDatabase from "../../products/ProductsDatabase.ts";
 import * as ProductStore from "../../products/ProductStore.ts";
-import { repositoryKey } from "../../products/repository.ts";
+import * as SkillMaterializer from "../SkillMaterializer.ts";
 import * as SkillsDatabase from "../SkillsDatabase.ts";
+import * as SkillSource from "../SkillSource.ts";
 import * as SkillStore from "../SkillStore.ts";
+import * as ThreadSkills from "../ThreadSkills.ts";
 import * as SkillHandlers from "./handlers.ts";
 import { MoorageSkillsToolkit } from "./tools.ts";
 
 const HOME = EnvironmentId.make("home");
 const THREAD = ThreadId.make("Fix skills");
+const OTHER_THREAD = ThreadId.make("Another thread");
 const PERSON: MoorageWorkActor = { type: "person", name: null };
-const TEST_PROJECT_ID = ProjectId.make("project:mcp-test");
-const WORKSPACE_ROOT = "/workspace/wayfarer-app";
 const REPOSITORY = "github.com/example/wayfarer-app";
 
-const skillMd = (name: string, description: string, extraFrontmatter = "", body = "Follow this.") =>
-  `---\nname: ${name}\ndescription: ${description}${extraFrontmatter ? `\n${extraFrontmatter}` : ""}\n---\n\n${body}\n`;
+const skillMd = (name: string, body = "Follow this.") =>
+  `---\nname: ${name}\ndescription: What ${name} does\n---\n\n${body}\n`;
 
 const invocation = (
   capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
-  options?: { readonly outsideClient?: boolean },
+  threadId: ThreadId,
 ): McpInvocationContext.McpInvocationScope => ({
   environmentId: HOME,
   requestNamespace: "provider-session-1",
-  thread:
-    options?.outsideClient === true
-      ? undefined
-      : {
-          threadId: THREAD,
-          providerSessionId: "provider-session-1",
-          providerInstanceId: ProviderInstanceId.make("codex"),
-        },
-  client:
-    options?.outsideClient === true
-      ? { sessionId: "outside-1", label: "CLI", access: "full-access" }
-      : undefined,
+  thread: {
+    threadId,
+    providerSessionId: "provider-session-1",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+  },
+  client: undefined,
   capabilities: new Set(capabilities),
   issuedAt: 1,
 });
 
-const makeProject = (workspaceRoot: string): Project => ({
-  id: TEST_PROJECT_ID,
-  title: "Wayfarer App",
-  workspaceRoot,
-  defaultModelSelection: null,
-  scripts: [],
-  createdAt: "2026-01-01T00:00:00.000Z",
-  updatedAt: "2026-01-01T00:00:00.000Z",
-  deletedAt: null,
-});
+interface CallOptions {
+  readonly capabilities?: ReadonlyArray<McpInvocationContext.McpCapability>;
+  readonly threadId?: ThreadId;
+}
 
-const makeSetup = (options?: { readonly workspaceRoot?: string | null }) =>
-  Effect.gen(function* () {
-    const workspaceRoot =
-      options?.workspaceRoot === undefined ? WORKSPACE_ROOT : options.workspaceRoot;
-    const productsLayer = ProductStore.layer.pipe(Layer.provide(ProductsDatabase.layerMemory));
-    const skillsLayer = SkillStore.layer.pipe(
+/** The real service, built once for the file: only a thread's title is read from it. */
+const layerThreads = Layer.effect(
+  ThreadManagementService.ThreadManagementService,
+  Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
+    ThreadManagementService.ThreadManagementService.of({
+      ...real,
+      getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+    }),
+  ),
+).pipe(Layer.provide(McpToolkitSupport.makeMcpTestBaseLayer({ name: "moorage-skills-tools" })));
+
+/**
+ * The tools on the server that keeps skills, for a thread in the Project `wayfarer-app`, and the same
+ * tools on a computer that holds only a copy of what that Project has.
+ */
+const makeSetup = Effect.gen(function* () {
+  const kept = yield* Layer.build(
+    SkillMaterializer.layer.pipe(
+      Layer.provideMerge(SkillSource.layerHome),
+      Layer.provideMerge(SkillStore.layer),
       Layer.provide(SkillsDatabase.layerMemory),
-      Layer.provideMerge(productsLayer),
-      Layer.provideMerge(
-        ServerConfig.layerTest(process.cwd(), { prefix: "moorage-skills-tools-test-" }).pipe(
-          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layerSecureRandom)),
+      Layer.provideMerge(ProductStore.layer),
+      Layer.provide(ProductsDatabase.layerMemory),
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "moorage-skills-tools-" })),
+      Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layerSecureRandom)),
+    ),
+  );
+  const products = yield* ProductStore.ProductStore.pipe(Effect.provideContext(kept));
+  const store = yield* SkillStore.SkillStore.pipe(Effect.provideContext(kept));
+  const source = yield* SkillSource.SkillSource.pipe(Effect.provideContext(kept));
+  const materializer = yield* SkillMaterializer.SkillMaterializer.pipe(Effect.provideContext(kept));
+  const product = yield* products.addProduct({ name: "Wayfarer" });
+  const project = yield* products.addProject({ product: product.slug, repository: REPOSITORY });
+  const other = yield* products.addProduct({ name: "Other" });
+  const otherProject = yield* products.addProject({
+    product: other.slug,
+    repository: "github.com/example/other-app",
+  });
+
+  const layerThreadSkills = Layer.succeed(
+    ThreadSkills.ThreadSkills,
+    ThreadSkills.ThreadSkills.of({
+      resolve: () => Effect.succeed(null),
+      hasEnded: () => Effect.succeed(false),
+      received: () => Effect.void,
+      forThread: () =>
+        source.forRepository(REPOSITORY).pipe(
+          Effect.map((set) => ({
+            kept: true,
+            projects: set === null ? [] : [set.project],
+            setDigest: set?.setDigest ?? null,
+            skills: set?.skills ?? [],
+            given: null,
+            copy: null,
+          })),
+        ),
+    }),
+  );
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+
+  const toolsOver = Effect.fnUntraced(function* (
+    services: Layer.Layer<never> | Layer.Layer<SkillStore.SkillStore | ProductStore.ProductStore>,
+  ) {
+    const context = yield* Layer.build(
+      McpToolAccess.HandlersLayer.layer(SkillHandlers.layer).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            layerThreadSkills,
+            Layer.succeed(SkillSource.SkillSource, source),
+            Layer.succeed(SkillMaterializer.SkillMaterializer, materializer),
+            Layer.succeed(ThreadManagementService.ThreadManagementService, threads),
+            services,
+          ),
         ),
       ),
     );
-    const baseLayer = McpToolkitSupport.makeMcpTestBaseLayer({
-      name: "moorage-skills-tools-test",
-    });
-    const threadsLayer = Layer.effect(
-      ThreadManagementService.ThreadManagementService,
-      Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
-        ThreadManagementService.ThreadManagementService.of({
-          ...real,
-          getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
-        }),
-      ),
-    ).pipe(Layer.provide(baseLayer));
-    const projectLayer = Layer.effect(
-      ProjectService.ProjectService,
-      Effect.map(ProjectService.ProjectService, (real) =>
-        ProjectService.ProjectService.of({
-          ...real,
-          getById: (id) =>
-            Effect.succeed(
-              workspaceRoot !== null && id === TEST_PROJECT_ID
-                ? Option.some(makeProject(workspaceRoot))
-                : Option.none(),
-            ),
-        }),
-      ),
-    ).pipe(Layer.provide(baseLayer));
-    const canonical = repositoryKey(REPOSITORY)!;
-    const resolverLayer = Layer.succeed(
-      RepositoryIdentityResolver.RepositoryIdentityResolver,
-      RepositoryIdentityResolver.RepositoryIdentityResolver.of({
-        resolve: (cwd) =>
-          Effect.succeed(
-            cwd === WORKSPACE_ROOT
-              ? {
-                  canonicalKey: canonical,
-                  locator: {
-                    source: "git-remote",
-                    remoteName: "origin",
-                    remoteUrl: `https://${REPOSITORY}.git`,
-                  },
-                }
-              : null,
-          ),
-      }),
-    );
-
-    const built = yield* Layer.build(
-      McpToolAccess.HandlersLayer.layer(SkillHandlers.layer).pipe(
-        Layer.provideMerge(skillsLayer),
-        Layer.provideMerge(projectLayer),
-        Layer.provideMerge(resolverLayer),
-        Layer.provideMerge(threadsLayer),
-      ),
-    );
-    const toolkit = yield* MoorageSkillsToolkit.pipe(Effect.provideContext(built));
-    const call = <Name extends keyof typeof MoorageSkillsToolkit.tools>(
+    const toolkit = yield* MoorageSkillsToolkit.pipe(Effect.provideContext(context));
+    return <Name extends keyof typeof MoorageSkillsToolkit.tools>(
       name: Name,
       params: Parameters<typeof toolkit.handle<Name>>[1],
-      capabilities: ReadonlyArray<McpInvocationContext.McpCapability> = ["orchestration", "skills"],
-      callOptions?: { readonly outsideClient?: boolean },
+      { capabilities = ["skills", "skills-propose"], threadId = THREAD }: CallOptions = {},
     ) =>
       toolkit.handle(name, params).pipe(
         Stream.unwrap,
@@ -154,558 +148,216 @@ const makeSetup = (options?: { readonly workspaceRoot?: string | null }) =>
         ),
         Effect.provideService(
           McpInvocationContext.McpInvocationContext,
-          invocation(capabilities, callOptions),
+          invocation(capabilities, threadId),
         ),
-        Effect.provideContext(built),
+        Effect.provideContext(context),
       );
-    const products = yield* ProductStore.ProductStore.pipe(Effect.provideContext(built));
-    const wayfarer = yield* products.addProduct({ name: "Wayfarer" });
-    const wayfarerApp = yield* products.addProject({
-      product: wayfarer.slug,
-      repository: REPOSITORY,
-    });
-    const other = yield* products.addProduct({ name: "Other" });
-    const otherApp = yield* products.addProject({
-      product: other.slug,
-      repository: "github.com/example/other-app",
-    });
-    const store = yield* SkillStore.SkillStore.pipe(Effect.provideContext(built));
-    return { call, store, wayfarer, wayfarerApp, other, otherApp };
   });
 
-describe("Skills tools", () => {
-  it("expose only read and proposal tools, keeping bindings, scope, and retiring human-only", () => {
-    assert.deepStrictEqual(Object.keys(MoorageSkillsToolkit.tools), [
-      "skill_list",
-      "skill_read",
-      "skill_propose",
-    ]);
-  });
+  const add = (name: string, scope: MoorageSkillScope) =>
+    store.create(
+      {
+        name,
+        scope,
+        files: [
+          { path: "SKILL.md", text: skillMd(name), executable: false },
+          { path: "scripts/run.sh", text: "#!/bin/sh\necho one\n", executable: true },
+        ],
+      },
+      PERSON,
+    );
+  return {
+    store,
+    add,
+    product: { kind: "product", slug: product.slug } as const,
+    project: { kind: "project", slug: project.slug } as const,
+    otherProject: { kind: "project", slug: otherProject.slug } as const,
+    call: yield* toolsOver(
+      Layer.merge(
+        Layer.succeed(SkillStore.SkillStore, store),
+        Layer.succeed(ProductStore.ProductStore, products),
+      ),
+    ),
+    callOnCopy: yield* toolsOver(Layer.empty),
+  };
+});
 
-  it.effect(
-    "list resolved project skills by default, all visible non-retired skills with all: true, and filter with query",
-    () =>
-      Effect.gen(function* () {
-        const { call, store, wayfarer, wayfarerApp, otherApp } = yield* makeSetup();
-
-        yield* store.create(
-          {
-            name: "shared-lint",
-            scope: { kind: "shared" },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("shared-lint", "Lint repository"),
-                executable: false,
-              },
-              { path: "scripts/lint.sh", text: "#!/bin/sh\necho lint\n", executable: true },
-            ],
-          },
-          PERSON,
-        );
-
-        yield* store.create(
-          {
-            name: "shared-off",
-            scope: { kind: "shared" },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("shared-off", "Disabled on app"),
-                executable: false,
-              },
-            ],
-          },
-          PERSON,
-        );
-        yield* store.setBinding(
-          {
-            name: "shared-off",
-            target: { kind: "project", slug: wayfarerApp.slug },
-            mode: "off",
-            pinnedRev: null,
-          },
-          PERSON,
-        );
-
-        const style = yield* store.create(
-          {
-            name: "wayfarer-style",
-            scope: { kind: "product", slug: wayfarer.slug },
-            files: [
-              { path: "SKILL.md", text: skillMd("wayfarer-style", "Style v1"), executable: false },
-            ],
-          },
-          PERSON,
-        );
-        yield* store.publish(
-          {
-            name: "wayfarer-style",
-            expectedRevision: style.skill.revision,
-            changes: [
-              { path: "SKILL.md", text: skillMd("wayfarer-style", "Style v2"), executable: false },
-            ],
-          },
-          PERSON,
-        );
-        yield* store.setBinding(
-          {
-            name: "wayfarer-style",
-            target: { kind: "project", slug: wayfarerApp.slug },
-            mode: "listed",
-            pinnedRev: 1,
-          },
-          PERSON,
-        );
-
-        yield* store.create(
-          {
-            name: "app-deploy",
-            scope: { kind: "project", slug: wayfarerApp.slug },
-            initialMode: "on_request",
-            files: [
-              { path: "SKILL.md", text: skillMd("app-deploy", "Deploy app"), executable: false },
-            ],
-          },
-          PERSON,
-        );
-
-        yield* store.create(
-          {
-            name: "other-only",
-            scope: { kind: "project", slug: otherApp.slug },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("other-only", "Private to other"),
-                executable: false,
-              },
-            ],
-          },
-          PERSON,
-        );
-
-        const retired = yield* store.create(
-          {
-            name: "legacy-retired",
-            scope: { kind: "shared" },
-            files: [
-              { path: "SKILL.md", text: skillMd("legacy-retired", "Old"), executable: false },
-            ],
-          },
-          PERSON,
-        );
-        yield* store.retire(
-          { name: "legacy-retired", expectedRevision: retired.skill.revision },
-          PERSON,
-        );
-
-        const active = yield* call("skill_list", {});
-        assert.strictEqual(active.project, wayfarerApp.slug);
-        assert.strictEqual(active.product, wayfarer.slug);
-        assert.deepStrictEqual(
-          active.skills.map((s) => ({
-            name: s.name,
-            mode: s.mode,
-            effectiveRev: s.effectiveRev,
-            headRev: s.headRev,
-            stalePin: s.stalePin,
-            hasScripts: s.hasScripts,
-            description: s.description,
-          })),
-          [
-            {
-              name: "app-deploy",
-              mode: "on_request",
-              effectiveRev: 1,
-              headRev: 1,
-              stalePin: false,
-              hasScripts: false,
-              description: "Deploy app",
-            },
-            {
-              name: "shared-lint",
-              mode: "listed",
-              effectiveRev: 1,
-              headRev: 1,
-              stalePin: false,
-              hasScripts: true,
-              description: "Lint repository",
-            },
-            {
-              name: "wayfarer-style",
-              mode: "listed",
-              effectiveRev: 1,
-              headRev: 2,
-              stalePin: true,
-              hasScripts: false,
-              description: "Style v1",
-            },
-          ],
-        );
-
-        const filtered = yield* call("skill_list", { query: "lint" });
-        assert.deepStrictEqual(
-          filtered.skills.map((s) => s.name),
-          ["shared-lint"],
-        );
-
-        const allVisible = yield* call("skill_list", { all: true });
-        assert.deepStrictEqual(
-          allVisible.skills.map((s) => ({
-            name: s.name,
-            mode: s.mode,
-            effectiveRev: s.effectiveRev,
-          })),
-          [
-            { name: "app-deploy", mode: "on_request", effectiveRev: 1 },
-            { name: "shared-lint", mode: "listed", effectiveRev: 1 },
-            { name: "shared-off", mode: "off", effectiveRev: null },
-            { name: "wayfarer-style", mode: "listed", effectiveRev: 1 },
-          ],
-        );
-      }),
-  );
-
-  it.effect(
-    "falls back to __unregistered__ so everywhere shared skills resolve when the workspace is not registered",
-    () =>
-      Effect.gen(function* () {
-        const { call, store, wayfarerApp } = yield* makeSetup({
-          workspaceRoot: "/workspace/unregistered",
-        });
-
-        yield* store.create(
-          {
-            name: "shared-everywhere",
-            scope: { kind: "shared" },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("shared-everywhere", "Available everywhere"),
-                executable: false,
-              },
-            ],
-          },
-          PERSON,
-        );
-        yield* store.create(
-          {
-            name: "project-scoped",
-            scope: { kind: "project", slug: wayfarerApp.slug },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("project-scoped", "Project only"),
-                executable: false,
-              },
-            ],
-          },
-          PERSON,
-        );
-
-        const listed = yield* call("skill_list", {});
-        assert.strictEqual(listed.project, null);
-        assert.strictEqual(listed.product, null);
-        assert.deepStrictEqual(
-          listed.skills.map((s) => s.name),
-          ["shared-everywhere"],
-        );
-      }),
-  );
-
-  it.effect(
-    "read SKILL.md, bundled references and scripts by path, effective pinned rev, and explicit rev",
-    () =>
-      Effect.gen(function* () {
-        const { call, store, wayfarerApp, otherApp } = yield* makeSetup();
-
-        const created = yield* store.create(
-          {
-            name: "release-verify",
-            scope: { kind: "shared" },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("release-verify", "Release v1", "", "Body v1."),
-                executable: false,
-              },
-              {
-                path: "references/checklist.md",
-                text: "# Checklist\n- Tag release\n",
-                executable: false,
-              },
-              {
-                path: "scripts/check.sh",
-                text: "#!/bin/sh\necho check-v1\n",
-                executable: true,
-              },
-            ],
-          },
-          PERSON,
-        );
-        yield* store.publish(
-          {
-            name: "release-verify",
-            expectedRevision: created.skill.revision,
-            changes: [
-              { path: "SKILL.md", replace: { old: "Body v1.", new: "Body v2." } },
-              { path: "scripts/check.sh", text: "#!/bin/sh\necho check-v2\n", executable: true },
-            ],
-          },
-          PERSON,
-        );
-        yield* store.setBinding(
-          {
-            name: "release-verify",
-            target: { kind: "project", slug: wayfarerApp.slug },
-            mode: "listed",
-            pinnedRev: 1,
-          },
-          PERSON,
-        );
-        yield* store.create(
-          {
-            name: "other-secret",
-            scope: { kind: "project", slug: otherApp.slug },
-            files: [
-              { path: "SKILL.md", text: skillMd("other-secret", "Hidden"), executable: false },
-            ],
-          },
-          PERSON,
-        );
-
-        // Without rev or path -> returns effective pinned rev (1) and SKILL.md + file index.
-        const effective = yield* call("skill_read", { name: "release-verify" });
-        assert.isTrue("skillMd" in effective);
-        if (!("skillMd" in effective)) return;
-        assert.strictEqual(effective.rev, 1);
-        assert.include(effective.skillMd, "Body v1.");
-        assert.deepStrictEqual(effective.files, [
-          { path: "SKILL.md", executable: false },
-          { path: "references/checklist.md", executable: false },
-          { path: "scripts/check.sh", executable: true },
-        ]);
-
-        // With path -> reads bundled reference & script directly at effective rev.
-        const refFile = yield* call("skill_read", {
-          name: "release-verify",
-          path: "references/checklist.md",
-        });
-        assert.isTrue("text" in refFile);
-        if (!("text" in refFile)) return;
-        assert.strictEqual(refFile.rev, 1);
-        assert.strictEqual(refFile.executable, false);
-        assert.strictEqual(refFile.text, "# Checklist\n- Tag release\n");
-
-        const scriptV1 = yield* call("skill_read", {
-          name: "release-verify",
-          path: "scripts/check.sh",
-        });
-        assert.isTrue("text" in scriptV1);
-        if (!("text" in scriptV1)) return;
-        assert.strictEqual(scriptV1.rev, 1);
-        assert.strictEqual(scriptV1.executable, true);
-        assert.include(scriptV1.text, "check-v1");
-
-        // With explicit rev: 2 -> reads head revision and its updated script.
-        const rev2 = yield* call("skill_read", { name: "release-verify", rev: 2 });
-        assert.isTrue("skillMd" in rev2);
-        if (!("skillMd" in rev2)) return;
-        assert.strictEqual(rev2.rev, 2);
-        assert.include(rev2.skillMd, "Body v2.");
-
-        const scriptV2 = yield* call("skill_read", {
-          name: "release-verify",
-          rev: 2,
-          path: "scripts/check.sh",
-        });
-        assert.isTrue("text" in scriptV2);
-        if (!("text" in scriptV2)) return;
-        assert.include(scriptV2.text, "check-v2");
-
-        // Rejects traversal paths, missing files, and skills scoped to another project.
-        const traversal = yield* call("skill_read", {
-          name: "release-verify",
-          path: "../outside.txt",
-        }).pipe(Effect.flip);
-        assert.deepInclude(traversal, {
-          _tag: "MoorageSkillInvalidBundleError",
-          reason: "invalid-path",
-        });
-
-        const missingFile = yield* call("skill_read", {
-          name: "release-verify",
-          path: "references/missing.md",
-        }).pipe(Effect.flip);
-        assert.deepInclude(missingFile, {
-          _tag: "MoorageSkillInvalidBundleError",
-          reason: "file-not-found",
-        });
-
-        const invisible = yield* call("skill_read", { name: "other-secret" }).pipe(Effect.flip);
-        assert.strictEqual(invisible._tag, "MoorageSkillNotFoundError");
-      }),
-  );
-
-  it.effect(
-    "propose new skills and edits with exact-match replace, stamping thread actor and keeping proposals pending",
-    () =>
-      Effect.gen(function* () {
-        const { call, store, wayfarer, wayfarerApp } = yield* makeSetup();
-
-        const expectedActor: MoorageWorkActor = {
-          type: "agent",
-          name: "codex in “Fix skills”",
-          client: "codex",
-          thread: { environmentId: HOME, threadId: THREAD },
-        };
-
-        // 1. Propose a brand-new project skill -> lands pending, NOT published.
-        const proposedNew = yield* call("skill_propose", {
-          name: "qa-smoke",
-          scope: { kind: "project", slug: wayfarerApp.slug },
-          changes: [
-            {
-              path: "SKILL.md",
-              text: skillMd("qa-smoke", "Run smoke checks", "", "Check login and checkout."),
-            },
-            { path: "references/endpoints.md", text: "/health\n/ready\n" },
-          ],
-          note: "Initial QA checklist",
-        });
-        assert.strictEqual(proposedNew.status, "pending");
-        if (proposedNew.status !== "pending") return;
-        assert.strictEqual(proposedNew.skillName, "qa-smoke");
-        assert.strictEqual(proposedNew.hasScripts, false);
-        assert.strictEqual(proposedNew.touchesAllowedTools, false);
-
-        // Not published into active skills yet.
-        assert.strictEqual((yield* store.list()).skills.length, 0);
-        const pendingNew = (yield* store.listProposals({ name: "qa-smoke" })).proposals[0]!;
-        assert.strictEqual(pendingNew.status, "pending");
-        assert.strictEqual(pendingNew.isNew, true);
-        assert.deepStrictEqual(pendingNew.actor, expectedActor);
-
-        // 2. Propose edits against an existing Shared skill using replace + scripts/ + allowed-tools.
-        yield* store.create(
-          {
-            name: "shared-deploy",
-            scope: { kind: "shared" },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("shared-deploy", "Deploy safely", "", "Run tests before deploy."),
-                executable: false,
-              },
-              { path: "references/old.md", text: "Outdated\n", executable: false },
-            ],
-          },
-          PERSON,
-        );
-        const proposedShared = yield* call("skill_propose", {
-          name: "shared-deploy",
-          baseRevision: 1,
-          changes: [
-            {
-              path: "SKILL.md",
-              replace: {
-                old: "description: Deploy safely\n---",
-                new: "description: Deploy safely\nallowed-tools: Bash(git *)\n---",
-              },
-            },
-            { path: "scripts/verify.sh", text: "#!/bin/sh\necho ok\n", executable: true },
-            { path: "references/old.md", delete: true },
-          ],
-          note: "Add verification script and drop stale reference",
-        });
-        assert.strictEqual(proposedShared.status, "pending");
-        if (proposedShared.status !== "pending") return;
-        assert.strictEqual(proposedShared.hasScripts, true);
-        assert.strictEqual(proposedShared.touchesAllowedTools, true);
-
-        // Live shared skill stays unchanged at headRev 1.
-        const sharedDetail = yield* store.get("shared-deploy");
-        assert.strictEqual(sharedDetail.skill.headRev, 1);
-        assert.strictEqual(sharedDetail.skill.hasScripts, false);
-        const sharedProposal = sharedDetail.proposals.find(
-          (p) => p.id === proposedShared.proposalId,
-        )!;
-        assert.strictEqual(sharedProposal.status, "pending");
-        assert.deepStrictEqual(sharedProposal.actor, expectedActor);
-        assert.deepStrictEqual(
-          sharedProposal.files.map((f) => f.path),
-          ["SKILL.md", "scripts/verify.sh"],
-        );
-
-        // 3. Product-scoped skill proposal also lands pending, and stale baseRevision conflicts.
-        const prodSkill = yield* store.create(
-          {
-            name: "wayfarer-release",
-            scope: { kind: "product", slug: wayfarer.slug },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("wayfarer-release", "Release v1", "", "Step one."),
-                executable: false,
-              },
-            ],
-          },
-          PERSON,
-        );
-        yield* store.publish(
-          {
-            name: "wayfarer-release",
-            expectedRevision: prodSkill.skill.revision,
-            changes: [{ path: "SKILL.md", replace: { old: "Step one.", new: "Step two." } }],
-          },
-          PERSON,
-        );
-
-        const conflict = yield* call("skill_propose", {
-          name: "wayfarer-release",
-          baseRevision: 1,
-          changes: [{ path: "SKILL.md", replace: { old: "Step two.", new: "Step three." } }],
-        }).pipe(Effect.flip);
-        assert.deepInclude(conflict, {
-          _tag: "MoorageSkillRevisionConflictError",
-          expectedRevision: 1,
-          actualRevision: 2,
-        });
-
-        const proposedProduct = yield* call("skill_propose", {
-          name: "wayfarer-release",
-          baseRevision: 2,
-          changes: [{ path: "SKILL.md", replace: { old: "Step two.", new: "Step three." } }],
-          note: "Update release step",
-        });
-        assert.strictEqual(proposedProduct.status, "pending");
-        assert.strictEqual((yield* store.get("wayfarer-release")).skill.headRev, 2);
-      }),
-  );
-
-  it.effect("refuses calls without the skills capability or without a thread scope", () =>
+it.layer(layerThreads)("Skills tools", (it) => {
+  it.effect("list what the thread has, and with all what its Project could use", () =>
     Effect.gen(function* () {
-      const { call, store } = yield* makeSetup();
-
-      const missingCap = yield* call(
-        "skill_propose",
+      const { add, call, callOnCopy, otherProject, product, project, store } = yield* makeSetup;
+      yield* add("everywhere", { kind: "shared" });
+      yield* add("ours", product);
+      yield* add("hidden", otherProject);
+      yield* add("switched-off", project);
+      const { bindings } = (yield* store.get("switched-off")).skill;
+      yield* store.setBinding(
         {
-          name: "unauthorized-skill",
-          changes: [{ path: "SKILL.md", text: skillMd("unauthorized-skill", "Nope") }],
+          name: "switched-off",
+          target: project,
+          mode: "off",
+          pinnedRev: null,
+          expectedRevision: bindings[0]!.revision,
         },
-        ["orchestration"],
-      ).pipe(Effect.flip);
-      assert.strictEqual(missingCap._tag, "McpCapabilityUnavailableError");
+        PERSON,
+      );
+      const names = (result: { readonly skills: ReadonlyArray<{ readonly name: string }> }) =>
+        result.skills.map((skill) => skill.name);
+
+      const active = yield* call("skill_list", {});
+      assert.deepStrictEqual(active.projects, [project.slug]);
+      assert.sameMembers(names(active), ["everywhere", "ours"]);
+      assert.deepStrictEqual(names(yield* call("skill_list", { query: "OURS" })), ["ours"]);
+      const all = yield* call("skill_list", { all: true });
+      assert.sameMembers(names(all), ["everywhere", "ours", "switched-off"]);
+      assert.sameMembers(names(yield* callOnCopy("skill_list", { all: true })), [
+        "everywhere",
+        "ours",
+      ]);
+    }),
+  );
+
+  it.effect("read the version the thread has, also on a computer with only a copy", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { add, call, callOnCopy, otherProject, project, store } = yield* makeSetup;
+      yield* add("deploy", project);
+      yield* add("hidden", otherProject);
+      const { bindings } = (yield* store.get("deploy")).skill;
+      yield* store.setBinding(
+        {
+          name: "deploy",
+          target: project,
+          mode: "listed",
+          pinnedRev: 1,
+          expectedRevision: bindings[0]!.revision,
+        },
+        PERSON,
+      );
+      yield* store.publish(
+        {
+          name: "deploy",
+          expectedHeadRev: 1,
+          changes: [{ path: "scripts/run.sh", replace: { old: "one", new: "two" } }],
+        },
+        PERSON,
+      );
+
+      for (const read of [call, callOnCopy]) {
+        const skill = yield* read("skill_read", { name: "moorage:deploy" });
+        assert.deepInclude(skill, { name: "deploy", rev: 1, headRev: 2 });
+        assert.isTrue("folder" in skill && skill.folder !== null);
+        if (!("folder" in skill) || skill.folder === null) return;
+        const onDisk = yield* fileSystem.readFileString(`${skill.folder}/scripts/run.sh`);
+        assert.strictEqual(onDisk, "#!/bin/sh\necho one\n");
+        // Read-only folders would stop the test's temporary folder from being removed.
+        yield* fileSystem.chmod(skill.folder, 0o755);
+        yield* fileSystem.chmod(`${skill.folder}/scripts`, 0o755);
+        const script = yield* read("skill_read", { name: "deploy", path: "scripts/run.sh" });
+        assert.deepInclude(script, { executable: true, text: "#!/bin/sh\necho one\n" });
+        const unseen = yield* read("skill_read", { name: "hidden" }).pipe(Effect.flip);
+        assert.strictEqual(unseen._tag, "MoorageSkillNotFoundError");
+      }
+      const newest = yield* call("skill_read", { name: "deploy", rev: 2, path: "scripts/run.sh" });
+      assert.deepInclude(newest, { rev: 2, text: "#!/bin/sh\necho two\n" });
+      const outside = yield* call("skill_read", { name: "deploy", path: "../secret" }).pipe(
+        Effect.flip,
+      );
+      assert.deepInclude(outside, { reason: "invalid-path" });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("suggest a new skill for the thread's own Project unless another scope is named", () =>
+    Effect.gen(function* () {
+      const { call, otherProject, project, store } = yield* makeSetup;
+      const changes = [{ path: "SKILL.md", text: skillMd("smoke") }];
+
+      const suggested = yield* call("skill_propose", { name: "moorage:smoke", changes });
+      assert.deepInclude(suggested, { status: "pending", skillName: "smoke", scope: project });
+      const [proposal] = (yield* store.listProposals()).proposals;
+      assert.deepStrictEqual(proposal?.actor, {
+        type: "agent",
+        name: "codex in “Fix skills”",
+        client: "codex",
+        thread: { environmentId: HOME, threadId: THREAD },
+      });
+      assert.deepStrictEqual((yield* store.list()).skills, []);
+
+      const shared = yield* call("skill_propose", {
+        name: "smoke",
+        scope: { kind: "shared" },
+        changes,
+      });
+      assert.deepStrictEqual(shared.scope, { kind: "shared" });
+      const elsewhere = yield* call("skill_propose", {
+        name: "smoke",
+        scope: otherProject,
+        changes,
+      }).pipe(Effect.flip);
+      assert.strictEqual(elsewhere._tag, "MoorageSkillScopeViolationError");
+    }),
+  );
+
+  it.effect("suggest changes only to skills the thread may read, and never move one", () =>
+    Effect.gen(function* () {
+      const { add, call, otherProject, project, store } = yield* makeSetup;
+      yield* add("deploy", project);
+      yield* add("hidden", otherProject);
+      const changes = [{ path: "scripts/run.sh", replace: { old: "one", new: "two" } }];
+
+      const unseen = yield* call("skill_propose", {
+        name: "hidden",
+        baseRevision: 1,
+        changes: [{ path: "SKILL.md", replace: { old: "a guess", new: "" } }],
+      }).pipe(Effect.flip);
+      assert.strictEqual(unseen._tag, "MoorageSkillNotFoundError");
+      const moved = yield* call("skill_propose", {
+        name: "deploy",
+        baseRevision: 1,
+        scope: { kind: "shared" },
+        changes,
+      }).pipe(Effect.flip);
+      assert.deepInclude(moved, { _tag: "OrchestratorMcpFailure", code: "invalid_request" });
       assert.deepStrictEqual((yield* store.listProposals()).proposals, []);
 
-      const outsideClient = yield* call("skill_list", {}, ["orchestration", "skills"], {
-        outsideClient: true,
-      }).pipe(Effect.flip);
-      assert.deepInclude(outsideClient, {
-        _tag: "OrchestratorMcpFailure",
-        code: "thread_credential_required",
-      });
+      yield* call("skill_propose", { name: "deploy", baseRevision: 1, changes });
+      const { proposals, skill } = yield* store.get("deploy");
+      assert.strictEqual(proposals.length, 1);
+      assert.strictEqual(skill.headRev, 1);
+    }),
+  );
+
+  it.effect("take back a thread's own suggestion and nobody else's", () =>
+    Effect.gen(function* () {
+      const { call, store } = yield* makeSetup;
+      const changes = [{ path: "SKILL.md", text: skillMd("smoke") }];
+      yield* call("skill_propose", { name: "smoke", changes });
+
+      const foreign = yield* call(
+        "skill_propose",
+        { name: "smoke", withdraw: true },
+        { threadId: OTHER_THREAD },
+      ).pipe(Effect.flip);
+      assert.deepInclude(foreign, { code: "invalid_request" });
+      const pending = store.listProposals({ status: "pending" });
+      assert.strictEqual((yield* pending).proposals.length, 1);
+
+      const taken = yield* call("skill_propose", { name: "smoke", withdraw: true });
+      assert.strictEqual(taken.status, "withdrawn");
+      assert.strictEqual((yield* pending).proposals.length, 0);
+    }),
+  );
+
+  it.effect("refuse suggestions where the thread may only read", () =>
+    Effect.gen(function* () {
+      const { call, callOnCopy } = yield* makeSetup;
+      const input = { name: "smoke", changes: [{ path: "SKILL.md", text: skillMd("smoke") }] };
+      const refused = yield* call("skill_propose", input, { capabilities: ["skills"] }).pipe(
+        Effect.flip,
+      );
+      assert.strictEqual(refused._tag, "McpCapabilityUnavailableError");
+      const onCopy = yield* callOnCopy("skill_propose", input).pipe(Effect.flip);
+      assert.deepInclude(onCopy, { _tag: "MoorageSkillUnavailableError", operation: "elsewhere" });
     }),
   );
 });

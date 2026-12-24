@@ -337,7 +337,6 @@ const BUNDLE_PROBLEMS: Record<MoorageSkillInvalidBundleReason, string> = {
   "invalid-path": msg("Files go in references/ or scripts/, with names every computer accepts."),
   "path-conflict": msg("A file has the name another file needs for its folder."),
   "duplicate-path": msg("Two files have the same name, apart from capitals."),
-  "executable-outside-scripts": msg("Only files in scripts/ can be executable."),
   "frontmatter-missing": msg("SKILL.md must start with a block between two --- lines."),
   "frontmatter-invalid": msg("The block at the top of SKILL.md is not valid YAML."),
   "frontmatter-name-mismatch": msg("The name in SKILL.md must be the skill's name."),

@@ -29,8 +29,10 @@ const ALL_MCP_CAPABILITIES = [
   "background-wait",
   // Moorage Next: the Work tools, on the server that keeps Work (apps/server/src/moorage/work/agent).
   "work",
-  // Moorage Next: the Skills tools, on the server that keeps Skills (apps/server/src/moorage/skills/agent).
+  // Moorage Next: reading Skills, on a server that keeps or was sent some, and suggesting changes,
+  // only where they are kept (apps/server/src/moorage/skills/agent).
   "skills",
+  "skills-propose",
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 

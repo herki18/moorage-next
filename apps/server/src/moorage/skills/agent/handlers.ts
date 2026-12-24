@@ -1,33 +1,35 @@
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import {
+  type MoorageResolvedSkill,
+  type MoorageSkillFile,
   MoorageSkillInvalidBundleError,
   MoorageSkillNotFoundError,
+  type MoorageSkillProposal,
   MoorageSkillRetiredError,
   type MoorageSkillScope,
+  MoorageSkillScopeViolationError,
+  type MoorageSkillSummary,
   MoorageSkillUnavailableError,
 } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { normalizeSkillPath } from "@t3tools/shared/moorageSkillBundle";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-import * as ProjectService from "../../../project/ProjectService.ts";
-import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
 import * as ProductStore from "../../products/ProductStore.ts";
-import { normalizeAndValidatePath } from "../bundleValidation.ts";
+import * as SkillMaterializer from "../SkillMaterializer.ts";
+import * as SkillSource from "../SkillSource.ts";
 import * as SkillStore from "../SkillStore.ts";
-import {
-  type ResolvedMoorageProject,
-  resolveMoorageProjectForWorkspaceRoot,
-} from "../threadProject.ts";
+import * as ThreadSkills from "../ThreadSkills.ts";
 import { MoorageSkillsToolkit } from "./tools.ts";
 
 const NAME_MAX = 120;
-const UNREGISTERED_PROJECT = "__unregistered__";
 
 const agentActor = (input: {
   readonly agent: string;
@@ -46,266 +48,236 @@ const agentActor = (input: {
   };
 };
 
-const isSkillVisibleToProject = (
-  scope: MoorageSkillScope,
-  project: ResolvedMoorageProject | null,
-): boolean => {
-  if (scope.kind === "shared") return true;
-  if (project === null) return false;
-  if (scope.kind === "product") return scope.slug === project.productSlug;
-  return scope.slug === project.projectSlug;
-};
+const bareName = (name: string) => name.replace(/^\$?moorage:/, "");
+
+const elsewhere = () => new MoorageSkillUnavailableError({ operation: "elsewhere" });
+const invalidRequest = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+
+const listed = (skill: MoorageResolvedSkill) => ({
+  name: skill.name,
+  scope: skill.scope,
+  mode: skill.mode,
+  effectiveRev: skill.effectiveRev,
+  headRev: skill.headRev,
+  stalePin: skill.stalePin,
+  hasScripts: skill.hasScripts,
+  description: skill.description,
+});
+
+const notActive = (skill: MoorageSkillSummary) => ({
+  name: skill.name,
+  scope: skill.scope,
+  mode: "off" as const,
+  effectiveRev: null,
+  headRev: skill.headRev,
+  stalePin: false,
+  hasScripts: skill.hasScripts,
+  description: skill.description,
+});
 
 const make = Effect.gen(function* () {
+  // Each is missing where this server has nothing of the kind: a copy has no store.
   const store = yield* Effect.serviceOption(SkillStore.SkillStore);
+  const source = yield* Effect.serviceOption(SkillSource.SkillSource);
+  const threadSkills = yield* Effect.serviceOption(ThreadSkills.ThreadSkills);
+  const materializer = yield* Effect.serviceOption(SkillMaterializer.SkillMaterializer);
   const products = yield* Effect.serviceOption(ProductStore.ProductStore);
-  const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
-  const resolver = yield* Effect.serviceOption(
-    RepositoryIdentityResolver.RepositoryIdentityResolver,
-  );
   const providers = yield* Effect.serviceOption(ProviderInstanceRegistry.ProviderInstanceRegistry);
 
-  const skills = Effect.fn("SkillTools.skills")(function* () {
-    yield* McpInvocationContext.requireMcpCapability("skills");
-    if (Option.isNone(store)) {
-      return yield* new MoorageSkillUnavailableError({ operation: "elsewhere" });
-    }
-    return store.value;
-  });
+  const threadScope = McpInvocationContext.McpInvocationContext.pipe(
+    Effect.flatMap((invocation) => McpInvocationContext.requireThreadScope(invocation, "Skills")),
+  );
 
   const caller = Effect.fn("SkillTools.caller")(function* () {
-    const scope = yield* McpInvocationContext.McpInvocationContext.pipe(
-      Effect.flatMap((invocation) => McpInvocationContext.requireThreadScope(invocation, "Skills")),
-    );
-    const { threadId, providerInstanceId } = scope.thread;
+    const { environmentId, thread } = yield* threadScope;
+    const { threadId, providerInstanceId } = thread;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
-    const callProviders = Option.orElse(
-      yield* Effect.serviceOption(ProviderInstanceRegistry.ProviderInstanceRegistry),
-      () => providers,
-    );
-    const instance = Option.isNone(callProviders)
+    const instance = Option.isNone(providers)
       ? undefined
-      : yield* callProviders.value.getInstance(providerInstanceId);
+      : yield* providers.value.getInstance(providerInstanceId);
     const agent =
       instance?.displayName ||
       (instance === undefined ? undefined : PROVIDER_DISPLAY_NAMES[instance.driverKind]) ||
       providerInstanceId;
-    return {
-      environmentId: scope.environmentId,
+    return agentActor({
+      agent,
+      client: providerInstanceId,
+      threadTitle: shell?.title,
+      environmentId,
       threadId,
-      shell,
-      actor: agentActor({
-        agent,
-        client: providerInstanceId,
-        threadTitle: shell?.title,
-        environmentId: scope.environmentId,
-        threadId,
-      }),
+    });
+  });
+
+  /** What the thread has, and which scopes it may see besides. */
+  const current = Effect.fn("SkillTools.current")(function* () {
+    const { thread } = yield* threadScope;
+    if (Option.isNone(threadSkills)) return yield* elsewhere();
+    const { projects, skills } = yield* threadSkills.value.forThread({ threadId: thread.threadId });
+    const catalog = Option.isNone(products)
+      ? []
+      : (yield* products.value.list.pipe(
+          Effect.tapError((cause) => Effect.logWarning("Could not list Products.", { cause })),
+          Effect.mapError(() => new MoorageSkillUnavailableError({ operation: "query" })),
+        )).products;
+    const productSlugs = new Set<string>(
+      catalog
+        .filter((product) => product.projects.some(({ slug }) => projects.includes(slug)))
+        .map((product) => product.slug),
+    );
+    const sees = (scope: MoorageSkillScope): boolean => {
+      if (projects.length === 0) return false;
+      if (scope.kind === "shared") return true;
+      return scope.kind === "product"
+        ? productSlugs.has(scope.slug)
+        : projects.includes(scope.slug);
     };
+    return { projects, skills, sees };
   });
 
-  const resolveThreadProject = Effect.fn("SkillTools.resolveThreadProject")(function* (
-    shell: { readonly projectId: ProjectId; readonly worktreePath: string | null } | null,
-  ) {
-    if (shell === null) return null;
-    const callProjects = Option.orElse(
-      yield* Effect.serviceOption(ProjectService.ProjectService),
-      () => projects,
-    );
-    const project = Option.isNone(callProjects)
-      ? undefined
-      : Option.getOrUndefined(
-          yield* callProjects.value
-            .getById(shell.projectId)
-            .pipe(Effect.orElseSucceed(() => Option.none())),
-        );
-    const workspaceRoot = project?.workspaceRoot ?? shell.worktreePath;
-    if (!workspaceRoot) return null;
-
-    const callProducts = Option.orElse(
-      yield* Effect.serviceOption(ProductStore.ProductStore),
-      () => products,
-    );
-    const callResolver = Option.orElse(
-      yield* Effect.serviceOption(RepositoryIdentityResolver.RepositoryIdentityResolver),
-      () => resolver,
-    );
-    let lookup = resolveMoorageProjectForWorkspaceRoot(workspaceRoot);
-    if (Option.isSome(callProducts)) {
-      lookup = lookup.pipe(Effect.provideService(ProductStore.ProductStore, callProducts.value));
+  /** The version asked for, or the one the thread has, or else the newest. */
+  const version = Effect.fn("SkillTools.version")(function* (name: string, rev?: number) {
+    const { skills, sees } = yield* current();
+    const active = skills.find((skill) => skill.name === name);
+    if (active !== undefined && (rev === undefined || rev === active.effectiveRev)) {
+      if (Option.isNone(source)) return yield* elsewhere();
+      return {
+        rev: active.effectiveRev,
+        headRev: active.headRev,
+        digest: active.digest,
+        description: active.description,
+        files: yield* source.value.files(active),
+      };
     }
-    if (Option.isSome(callResolver)) {
-      lookup = lookup.pipe(
-        Effect.provideService(
-          RepositoryIdentityResolver.RepositoryIdentityResolver,
-          callResolver.value,
-        ),
-      );
-    }
-    return yield* lookup;
+    if (Option.isNone(store))
+      return yield* active === undefined
+        ? new MoorageSkillNotFoundError({ skillName: name })
+        : elsewhere();
+    const { skill } = yield* store.value.get(name);
+    if (!sees(skill.scope)) return yield* new MoorageSkillNotFoundError({ skillName: name });
+    if (rev === undefined && skill.retiredAt !== null)
+      return yield* new MoorageSkillRetiredError({ skillName: name });
+    const revision = yield* store.value.getRevision({ name, rev: rev ?? skill.headRev });
+    return { ...revision, headRev: skill.headRev };
   });
+
+  const folderOf = (skill: {
+    readonly digest: string;
+    readonly files: ReadonlyArray<MoorageSkillFile>;
+  }) =>
+    Option.isNone(materializer)
+      ? Effect.succeed(null)
+      : materializer.value.bundleFolder(skill).pipe(Effect.orElseSucceed(() => null));
 
   return {
     skill_list: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const service = yield* skills();
-        const { shell } = yield* caller();
-        const resolvedProject = yield* resolveThreadProject(shell);
-        const projectSlug = resolvedProject?.projectSlug ?? UNREGISTERED_PROJECT;
-        const resolved = yield* service.resolveForProject(projectSlug);
-        const query = input.query?.toLowerCase();
-        const matchesQuery = (name: string, description: string) =>
-          query === undefined ||
-          name.toLowerCase().includes(query) ||
-          description.toLowerCase().includes(query);
-
-        if (input.all !== true) {
-          return {
-            project: resolvedProject?.projectSlug ?? null,
-            product: resolvedProject?.productSlug ?? null,
-            skills: resolved.skills
-              .filter((skill) => matchesQuery(skill.name, skill.description))
-              .map((skill) => ({
-                name: skill.name,
-                scope: skill.scope,
-                mode: skill.mode,
-                effectiveRev: skill.effectiveRev,
-                headRev: skill.headRev,
-                stalePin: skill.stalePin,
-                hasScripts: skill.hasScripts,
-                description: skill.description,
-              })),
-          };
-        }
-
-        const resolvedByName = new Map(resolved.skills.map((skill) => [skill.name, skill]));
-        const listed = yield* service.list({ includeRetired: false });
+        yield* McpInvocationContext.requireMcpCapability("skills");
+        const { projects, skills, sees } = yield* current();
+        const has = new Set<string>(skills.map((skill) => skill.name));
+        const others =
+          input.all === true && Option.isSome(store)
+            ? (yield* store.value.list({ includeRetired: false })).skills.filter(
+                (skill) => !has.has(skill.name) && sees(skill.scope),
+              )
+            : [];
+        const query = input.query?.toLowerCase() ?? "";
         return {
-          project: resolvedProject?.projectSlug ?? null,
-          product: resolvedProject?.productSlug ?? null,
-          skills: listed.skills
-            .filter((skill) => isSkillVisibleToProject(skill.scope, resolvedProject))
-            .map((skill) => {
-              const active = resolvedByName.get(skill.name);
-              if (active !== undefined) {
-                return {
-                  name: active.name,
-                  scope: active.scope,
-                  mode: active.mode,
-                  effectiveRev: active.effectiveRev,
-                  headRev: active.headRev,
-                  stalePin: active.stalePin,
-                  hasScripts: active.hasScripts,
-                  description: active.description,
-                };
-              }
-              return {
-                name: skill.name,
-                scope: skill.scope,
-                mode: "off" as const,
-                effectiveRev: null,
-                headRev: skill.headRev,
-                stalePin: false,
-                hasScripts: skill.hasScripts,
-                description: skill.description,
-              };
-            })
-            .filter((skill) => matchesQuery(skill.name, skill.description)),
+          projects,
+          skills: [...skills.map(listed), ...others.map(notActive)].filter((skill) =>
+            `${skill.name}\n${skill.description}`.toLowerCase().includes(query),
+          ),
         };
       }),
     ),
     skill_read: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const service = yield* skills();
-        const { shell } = yield* caller();
-        const resolvedProject = yield* resolveThreadProject(shell);
-        const projectSlug = resolvedProject?.projectSlug ?? UNREGISTERED_PROJECT;
-        const detail = yield* service.get(input.name);
-        if (!isSkillVisibleToProject(detail.skill.scope, resolvedProject)) {
-          return yield* new MoorageSkillNotFoundError({ skillName: input.name });
-        }
-
-        let targetRev: number;
-        if (input.rev !== undefined) {
-          targetRev = input.rev;
-        } else {
-          if (detail.skill.retiredAt !== null) {
-            return yield* new MoorageSkillRetiredError({ skillName: input.name });
-          }
-          const resolved = yield* service.resolveForProject(projectSlug);
-          const active = resolved.skills.find((skill) => skill.name === input.name);
-          targetRev = active?.effectiveRev ?? detail.skill.headRev;
-        }
-
-        const revision = yield* service.getRevision({ name: input.name, rev: targetRev });
+        yield* McpInvocationContext.requireMcpCapability("skills");
+        const name = bareName(input.name);
+        const skill = yield* version(name, input.rev);
         if (input.path === undefined) {
-          const skillMd = revision.files.find((file) => file.path === "SKILL.md")?.text ?? "";
           return {
-            name: revision.name,
-            rev: revision.rev,
-            digest: revision.digest,
-            description: revision.description,
-            files: revision.files.map(({ path, executable }) => ({ path, executable })),
-            skillMd,
+            name,
+            rev: skill.rev,
+            headRev: skill.headRev,
+            description: skill.description,
+            folder: yield* folderOf(skill),
+            files: skill.files.map(({ path, executable }) => ({ path, executable })),
+            skillMd: skill.files.find((file) => file.path === "SKILL.md")?.text ?? "",
           };
         }
-
-        const normalized = normalizeAndValidatePath(input.path);
-        if (normalized === null) {
+        const path = normalizeSkillPath(input.path);
+        const file = skill.files.find((entry) => entry.path === path);
+        if (file === undefined)
           return yield* new MoorageSkillInvalidBundleError({
             path: input.path,
-            reason: "invalid-path",
+            reason: path === null ? "invalid-path" : "file-not-found",
           });
-        }
-        const file = revision.files.find((entry) => entry.path === normalized);
-        if (file === undefined) {
-          return yield* new MoorageSkillInvalidBundleError({
-            path: normalized,
-            reason: "file-not-found",
-          });
-        }
-        return {
-          name: revision.name,
-          rev: revision.rev,
-          digest: revision.digest,
-          path: file.path,
-          executable: file.executable,
-          text: file.text,
-        };
+        return { name, rev: skill.rev, ...file };
       }),
     ),
     skill_propose: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const service = yield* skills();
-        const { actor } = yield* caller();
-        const result = yield* service.propose(
-          {
-            name: input.name,
-            ...(input.baseRevision === undefined ? {} : { baseRevision: input.baseRevision }),
-            ...(input.scope === undefined ? {} : { scope: input.scope }),
-            changes: input.changes,
-            ...(input.description === undefined ? {} : { description: input.description }),
-            ...(input.note === undefined ? {} : { note: input.note }),
-          },
-          actor,
-        );
-        if (result.status === "pending") {
+        yield* McpInvocationContext.requireMcpCapability("skills-propose");
+        if (Option.isNone(store)) return yield* elsewhere();
+        const actor = yield* caller();
+        const name = bareName(input.name);
+
+        if (input.withdraw === true) {
+          if (input.changes !== undefined)
+            return yield* invalidRequest("Pass either withdraw or changes, not both.");
+          const { thread } = yield* threadScope;
+          const { proposals } = yield* store.value.listProposals({ name, status: "pending" });
+          const own = proposals.find(
+            (proposal) => proposal.actor.thread?.threadId === thread.threadId,
+          );
+          if (own === undefined)
+            return yield* invalidRequest(`This thread has no waiting suggestion for '${name}'.`);
+          const withdrawn = yield* store.value.withdrawProposal(own.id, actor);
           return {
-            status: "pending" as const,
-            proposalId: result.proposal.id,
-            skillName: result.proposal.skillName,
-            hasScripts: result.proposal.hasScripts,
-            touchesAllowedTools: result.proposal.touchesAllowedTools,
-            message: `Saved pending skill proposal ${result.proposal.id} for '${result.proposal.skillName}' awaiting human review.`,
+            status: "withdrawn" as const,
+            proposalId: withdrawn.id,
+            skillName: withdrawn.skillName,
+            scope: withdrawn.scope,
+            message: "Taken back. The skill did not change.",
           };
         }
+
+        const { baseRevision, scope, changes, note } = input;
+        if (changes === undefined) return yield* invalidRequest("Pass the changes to suggest.");
+        const { projects, sees } = yield* current();
+        const suggestion = { name, changes, ...(note === undefined ? {} : { note }) };
+        const propose = store.value.propose;
+        let waiting: MoorageSkillProposal;
+        if (baseRevision !== undefined) {
+          if (scope !== undefined)
+            return yield* invalidRequest(
+              "scope is only for a new skill. A person moves an existing one.",
+            );
+          const { skill } = yield* store.value.get(name);
+          if (!sees(skill.scope)) return yield* new MoorageSkillNotFoundError({ skillName: name });
+          waiting = yield* propose({ ...suggestion, baseRevision }, actor);
+        } else {
+          const [project] = projects;
+          if (project === undefined)
+            return yield* invalidRequest(
+              "This thread's repository is no registered Project, so it can't suggest skills.",
+            );
+          const target = scope ?? { kind: "project" as const, slug: project };
+          if (!sees(target))
+            return yield* new MoorageSkillScopeViolationError({
+              skillName: name,
+              reason: target.kind === "product" ? "product-missing" : "project-missing",
+            });
+          waiting = yield* propose({ ...suggestion, scope: target }, actor);
+        }
         return {
-          status: "published" as const,
-          skillName: result.detail.skill.name,
-          rev: result.detail.skill.headRev,
-          digest: result.detail.skill.headDigest,
-          message: `Published revision ${result.detail.skill.headRev} of '${result.detail.skill.name}'.`,
+          status: "pending" as const,
+          proposalId: waiting.id,
+          skillName: waiting.skillName,
+          scope: waiting.scope,
+          message: "Waits for a person to approve it. No thread gets it before that.",
         };
       }),
     ),

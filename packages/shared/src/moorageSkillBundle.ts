@@ -18,7 +18,8 @@ const RESERVED_NAME = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0
 const FORBIDDEN_IN_NAME = /[\u0000-\u001f\u007f\u2028\u2029<>:"|?*\\]/;
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const DOCUMENT_SEPARATOR = /^(?:---|\.\.\.)[ \t]*$/m;
-const SCRIPT_EXTENSION = /\.(?:sh|bash|zsh|py|ts|mts|js|mjs|cjs|rb|pl)$/i;
+const SCRIPT_EXTENSION =
+  /\.(?:sh|bash|zsh|fish|ps1|bat|cmd|py|ts|mts|cts|js|mjs|cjs|rb|pl|php|lua)$/i;
 /** Claude Code runs these before the model reads the skill. */
 const INLINE_COMMAND = /(?:^|\s)!`[^`\n]+`|^[ \t]*```!/m;
 
@@ -32,8 +33,13 @@ export const sortSkillFiles = (
 
 export const isReservedSkillName = (name: string): boolean => RESERVED_NAME.test(name);
 
+/** Whether a file that comes without its mode, as from a Windows folder, is meant to be run. */
 export const isLikelyExecutableScript = (path: string, text: string): boolean =>
-  path.startsWith("scripts/") && (SCRIPT_EXTENSION.test(path) || text.startsWith("#!"));
+  text.startsWith("#!") || (path.startsWith("scripts/") && SCRIPT_EXTENSION.test(path));
+
+/** What an agent can run, wherever in the skill it is: people are told so before they approve. */
+export const isSkillScript = ({ path, text, executable }: MoorageSkillFile): boolean =>
+  executable || path.startsWith("scripts/") || SCRIPT_EXTENSION.test(path) || text.startsWith("#!");
 
 /** One spelling for names that Windows and macOS take for the same. */
 const foldPath = (path: string): string => path.toLowerCase().toUpperCase();
@@ -67,15 +73,14 @@ export function normalizeSkillPath(rawPath: string): string | null {
   const badSegment = segments.some(
     (segment) =>
       segment === "" ||
+      // Settings of agents and tools, which act by being there.
+      segment.startsWith(".") ||
       /[. ]$/.test(segment) ||
       FORBIDDEN_IN_NAME.test(segment) ||
       RESERVED_NAME.test(segment) ||
       encoder.encode(segment).byteLength > MAX_SEGMENT_BYTES,
   );
-  if (badSegment || countHiddenCharacters(path) > 0) return null;
-  if (path === "SKILL.md") return path;
-  const folder = segments[0];
-  return segments.length > 1 && (folder === "references" || folder === "scripts") ? path : null;
+  return badSegment || countHiddenCharacters(path) > 0 ? null : path;
 }
 
 /** Quotes `key: value: more`, which agents accept and YAML refuses. */
@@ -217,8 +222,6 @@ export function checkSkillBundle(
       folders.set(foldPath(folder), folder);
     }
 
-    const script = path.startsWith("scripts/");
-    if (file.executable && !script) refuse(path, "executable-outside-scripts");
     const facts = factsOf(file);
     if (!facts.text) refuse(path, "binary-content");
     if (facts.bytes > MOORAGE_SKILL_MAX_FILE_BYTES) refuse(path, "file-too-large");
@@ -231,9 +234,9 @@ export function checkSkillBundle(
         path,
         message: `Has ${facts.hidden} hidden character${facts.hidden === 1 ? "" : "s"} that a person does not see and an agent reads.`,
       });
-    if (script) {
+    if (isSkillScript(file)) {
       hasScripts = true;
-      if (!file.executable && SCRIPT_EXTENSION.test(path))
+      if (!file.executable && isLikelyExecutableScript(path, file.text))
         notices.push({
           code: "script-not-executable",
           severity: "info",

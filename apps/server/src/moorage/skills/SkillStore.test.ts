@@ -73,14 +73,21 @@ describe("bundleValidation", () => {
         }).pipe(Effect.flip);
         assert.strictEqual(binary.reason, "binary-content");
 
-        const execRef = yield* validateSkillBundle({
-          skillName: "demo-skill",
-          files: [
-            { path: "SKILL.md", text: skillMd("demo-skill", "Demo"), executable: false },
-            { path: "references/guide.md", text: "hi", executable: true },
-          ],
-        }).pipe(Effect.flip);
-        assert.strictEqual(execRef.reason, "executable-outside-scripts");
+        const withFile = (path: string, text: string) =>
+          validateSkillBundle({
+            skillName: "demo-skill",
+            files: [
+              { path: "SKILL.md", text: skillMd("demo-skill", "Demo"), executable: false },
+              { path, text, executable: false },
+            ],
+          });
+        // Public skills keep files in folders of their own, and what can run counts anywhere.
+        assert.isFalse((yield* withFile("templates/letter.md", "Dear …")).hasScripts);
+        assert.isTrue((yield* withFile("tools/run.py", "print()")).hasScripts);
+        assert.strictEqual(
+          (yield* withFile(".claude/settings.json", "{}").pipe(Effect.flip)).reason,
+          "invalid-path",
+        );
 
         const wrongName = yield* validateSkillBundle({
           skillName: "demo-skill",

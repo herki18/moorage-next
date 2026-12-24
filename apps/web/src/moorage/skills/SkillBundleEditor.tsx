@@ -18,6 +18,7 @@ import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import {
   isLikelyExecutableScript,
+  isSkillScript,
   type SkillBundleCheck,
 } from "@t3tools/shared/moorageSkillBundle";
 import { part, plural, useGT, useMessages } from "gt-react";
@@ -298,7 +299,7 @@ function FileRailRow({
   readonly onDelete?: () => void;
 }) {
   const gt = useGT();
-  const isScript = file.path.startsWith("scripts/");
+  const isScript = isSkillScript(file);
   const isSkillMd = file.path === "SKILL.md";
   return (
     <div
@@ -490,6 +491,9 @@ export function SkillBundleEditor({
   const skillMdFile = files.find((file) => file.path === "SKILL.md");
   const referenceFiles = files.filter((file) => file.path.startsWith("references/"));
   const scriptFiles = files.filter((file) => file.path.startsWith("scripts/"));
+  const otherFiles = files.filter(
+    (file) => file !== skillMdFile && !referenceFiles.includes(file) && !scriptFiles.includes(file),
+  );
 
   const markdownView: MarkdownViewMode = markdownViewPref ?? (canEdit ? "source" : "rendered");
   const isMarkdown = /\.(?:md|markdown)$/i.test(activePath);
@@ -643,6 +647,28 @@ export function SkillBundleEditor({
                     ))
                   )}
                 </div>
+
+                {otherFiles.length > 0 ? (
+                  <div className="flex flex-col gap-0.5">
+                    <span className="px-2 py-1 text-2xs font-medium text-muted-foreground">
+                      {gt`Other files`}
+                    </span>
+                    {otherFiles.map((file) => (
+                      <FileRailRow
+                        key={file.path}
+                        file={file}
+                        label={file.path}
+                        active={activePath === file.path}
+                        dirty={isDirtyPath(file.path)}
+                        canEdit={canEdit}
+                        onSelect={() => select(file.path)}
+                        onRename={() => setRenamingPath(file.path)}
+                        onToggleExecutable={() => draft.setExecutable(file.path, !file.executable)}
+                        onDelete={() => deleteFile(file.path)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
               </div>
             </ScrollArea>
           </aside>
@@ -687,6 +713,16 @@ export function SkillBundleEditor({
                                 {file.path}
                                 {file.executable ? " (+x)" : ""}
                               </span>
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      ) : null}
+                      {otherFiles.length > 0 ? (
+                        <SelectGroup>
+                          <SelectGroupLabel>{gt`Other files`}</SelectGroupLabel>
+                          {otherFiles.map((file) => (
+                            <SelectItem key={file.path} value={file.path}>
+                              <span className="font-mono text-xs">{file.path}</span>
                             </SelectItem>
                           ))}
                         </SelectGroup>
@@ -745,7 +781,7 @@ export function SkillBundleEditor({
               </div>
             )}
 
-            {activeFile && activePath.startsWith("scripts/") && !showingComparison ? (
+            {activeFile && isSkillScript(activeFile) && !showingComparison ? (
               <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                 <span>{gt({ context: "a file that can be run" })`Executable`}</span>
                 <Switch

@@ -91,6 +91,7 @@ import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { ArtifactCommentToolkit } from "../../apps/server/src/moorage/artifacts/artifactCommentTools.ts";
 import { MoorageSkillsToolkit } from "../../apps/server/src/moorage/skills/agent/tools.ts";
+import { claudeSkillsRule, skillsIndex } from "../../apps/server/src/moorage/skills/skillsText.ts";
 import { WorkToolkit } from "../../apps/server/src/moorage/work/agent/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
@@ -715,7 +716,7 @@ const claudeQueryOptions = (
     readonly deviceToolsAvailable?: boolean;
     readonly browserToolsAvailable?: boolean;
     readonly workToolsAvailable?: boolean;
-    readonly skillsToolsAvailable?: boolean;
+    readonly moorageSkillsRule?: string | undefined;
   } = {
     modelSelection: { instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER), model },
     nativeThreadId: "mcp-tool-use-eval",
@@ -726,7 +727,7 @@ const claudeQueryOptions = (
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
     workToolsAvailable: work,
-    skillsToolsAvailable: skills,
+    moorageSkillsRule: skills ? claudeSkillsRule(true) : undefined,
     // The evals serve every toolkit, the Home Screen widgets behind their flag included.
     homeWidgetsAvailable: true,
   };
@@ -929,6 +930,35 @@ type Base = ReturnType<typeof buildBase> & {
   readonly subagentContext?: string;
 };
 
+const decodeListedSkills = Schema.decodeUnknownOption(
+  Schema.Struct({
+    skills: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        description: Schema.String,
+        mode: Schema.Literals(["listed", "on_request"]),
+        effectiveRev: Schema.Int,
+      }),
+    ),
+  }),
+);
+
+/** Codex gets a line for each skill the case's `skill_list` answers, as T3 sends it each turn. */
+const withSkillsIndex = (base: Base, { setup }: McpToolUseCase): Base => {
+  if (base.codex === undefined || setup.world?.skillsAccess !== true) return base;
+  const listed = decodeListedSkills(setup.mocks?.skill_list);
+  const index = Option.isNone(listed)
+    ? ""
+    : skillsIndex({
+        skills: listed.value.skills.map((skill) => ({ ...skill, rev: skill.effectiveRev })),
+        propose: true,
+      });
+  if (index === "") return base;
+  const text = `<moorage_skills>${index}</moorage_skills>`;
+  const message = { type: "message", role: "developer", content: [{ type: "input_text", text }] };
+  return { ...base, codex: { ...base.codex, input: [...base.codex.input, message] } };
+};
+
 /** Keep the captured harness prompt and tools; replace app-owned context and the real user. */
 const buildCodexBase = (
   template: typeof ResponsesRequest.Type,
@@ -982,22 +1012,18 @@ const buildCodexBase = (
     if (item.role === "assistant") return [];
     return [JSON.parse(clean(JSON.stringify(item))) as Block];
   });
-  const codexTools: Parameters<typeof buildCodexAdditionalContext>[1] & {
-    readonly skills?: boolean;
-  } = {
-    browser: options.browserAccess ?? true,
-    device: options.deviceAccess ?? true,
-    work: options.workAccess ?? false,
-    skills: options.skillsAccess ?? false,
-    homeWidgets: true,
-  };
   const context = buildCodexAdditionalContext(
     {
       model: options.model,
       reasoningEffort: effort,
       agentFeedback: options.agentFeedback ?? defaultAgentFeedback,
     },
-    codexTools,
+    {
+      browser: options.browserAccess ?? true,
+      device: options.deviceAccess ?? true,
+      work: options.workAccess ?? false,
+      homeWidgets: true,
+    },
   );
   input.push(
     ...Object.entries(context).map(([key, entry]) =>
@@ -3797,7 +3823,10 @@ const main = Effect.gen(function* () {
   }
   const baseFor = (testCase: McpToolUseCase) =>
     withOtherMcpServers(
-      inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd),
+      withSkillsIndex(
+        inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd),
+        testCase,
+      ),
       testCase.setup.otherMcpServers,
     );
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";

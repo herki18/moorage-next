@@ -1,6 +1,5 @@
 import { PositiveInt, TrimmedNonEmptyString, TrimmedString } from "@t3tools/contracts/baseSchemas";
 import {
-  MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH,
   MOORAGE_SKILL_MAX_FILES,
   MoorageSkillActivationMode,
   MoorageSkillFileChange,
@@ -32,12 +31,11 @@ const dependencies = [
   ThreadManagementService.ThreadManagementService,
 ];
 
-/** Offered only to a thread on the server that keeps Skills: its session holds `skills`. */
-const offeredWhereSkillsAreKept = (): boolean => {
+const offeredWith = (capability: "skills" | "skills-propose") => (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope =
     fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-  return scope === undefined || (scope.thread !== undefined && scope.capabilities.has("skills"));
+  return scope === undefined || (scope.thread !== undefined && scope.capabilities.has(capability));
 };
 
 const SkillToolFailure = Schema.Union([
@@ -67,8 +65,10 @@ const SkillListEntry = Schema.Struct({
 const SkillReadBundle = Schema.Struct({
   name: MoorageSkillName,
   rev: PositiveInt,
-  digest: Schema.String,
+  headRev: PositiveInt,
   description: Schema.String,
+  /** Null when the copy could not be written; the files can still be read one by one. */
+  folder: Schema.NullOr(Schema.String),
   files: Schema.Array(Schema.Struct({ path: Schema.String, executable: Schema.Boolean })),
   skillMd: Schema.String,
 });
@@ -76,39 +76,23 @@ const SkillReadBundle = Schema.Struct({
 const SkillReadFile = Schema.Struct({
   name: MoorageSkillName,
   rev: PositiveInt,
-  digest: Schema.String,
   path: Schema.String,
   executable: Schema.Boolean,
   text: Schema.String,
 });
 
-const SkillProposePending = Schema.Struct({
-  status: Schema.Literal("pending"),
-  proposalId: Schema.String,
-  skillName: MoorageSkillName,
-  hasScripts: Schema.Boolean,
-  touchesAllowedTools: Schema.Boolean,
-  message: Schema.String,
-});
-
-const SkillProposePublished = Schema.Struct({
-  status: Schema.Literal("published"),
-  skillName: MoorageSkillName,
-  rev: PositiveInt,
-  digest: Schema.String,
-  message: Schema.String,
-});
+/** With or without the `moorage:` that messages and skill lists put before it. */
+const SkillNameInput = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
 
 const ListTool = Tool.make("skill_list", {
   description:
-    "List active Moorage skills for this Project, or set all: true for all non-retired skills visible to it. Filter with query.",
+    "List the Moorage skills this thread has. all: true adds the ones its Project could use but has off.",
   parameters: Schema.Struct({
     query: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
     all: Schema.optionalKey(Schema.Boolean),
   }),
   success: Schema.Struct({
-    project: Schema.NullOr(Schema.String),
-    product: Schema.NullOr(Schema.String),
+    projects: Schema.Array(Schema.String),
     skills: Schema.Array(SkillListEntry),
   }),
   failure: SkillToolFailure,
@@ -119,13 +103,13 @@ const ListTool = Tool.make("skill_list", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereSkillsAreKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("skills"));
 
 const ReadTool = Tool.make("skill_read", {
   description:
-    "Read a Moorage skill at its effective revision (or explicit rev). Omit path for SKILL.md and file list; pass path to read a bundled reference or script.",
+    "Read a Moorage skill: its SKILL.md, file list, and `folder`, a read-only copy on disk to run its scripts from. path reads one file, rev another version.",
   parameters: Schema.Struct({
-    name: MoorageSkillName,
+    name: SkillNameInput,
     rev: Schema.optionalKey(PositiveInt),
     path: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
   }),
@@ -138,34 +122,40 @@ const ReadTool = Tool.make("skill_read", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereSkillsAreKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("skills"));
 
 const ProposeTool = Tool.make("skill_propose", {
   description:
-    "Propose a new Moorage skill (omit baseRevision) or edits against headRev (set baseRevision). Proposals wait for human review; bindings, scope moves, and retiring are human-only.",
+    "Suggest a change to a Moorage skill, or a new one; a person approves it first. Never edit a skill's files on disk instead. To change one, set baseRevision to the headRev you read. A new one needs a SKILL.md with name and description in its frontmatter and goes to this Project; set scope only when the person asks for another, shared meaning everywhere. Suggesting again replaces your last one for that skill; withdraw: true takes it back.",
   parameters: Schema.Struct({
-    name: MoorageSkillName,
+    name: SkillNameInput,
     baseRevision: Schema.optionalKey(PositiveInt),
     scope: Schema.optionalKey(MoorageSkillScope),
-    changes: Schema.Array(MoorageSkillFileChange).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(MOORAGE_SKILL_MAX_FILES),
-    ),
-    description: Schema.optionalKey(
-      TrimmedString.check(Schema.isMaxLength(MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH)),
+    changes: Schema.optionalKey(
+      Schema.Array(MoorageSkillFileChange).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(MOORAGE_SKILL_MAX_FILES),
+      ),
     ),
     note: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(2048))),
+    withdraw: Schema.optionalKey(Schema.Boolean),
   }),
-  success: Schema.Union([SkillProposePending, SkillProposePublished]),
+  success: Schema.Struct({
+    status: Schema.Literals(["pending", "withdrawn"]),
+    proposalId: Schema.String,
+    skillName: MoorageSkillName,
+    scope: MoorageSkillScope,
+    message: Schema.String,
+  }),
   failure: SkillToolFailure,
   dependencies,
 })
-  .annotate(Tool.Title, "Propose a Skill Change")
+  .annotate(Tool.Title, "Suggest a Skill Change")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereSkillsAreKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("skills-propose"));
 
-/** Bindings, scope changes, and retiring stay strictly human-only: no tool here does them. */
+/** Turning skills on, moving, retiring and approving them is for people: no tool here does it. */
 export const MoorageSkillsToolkit = Toolkit.make(ListTool, ReadTool, ProposeTool);
