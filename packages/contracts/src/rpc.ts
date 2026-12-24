@@ -435,6 +435,10 @@ import {
   ServerSelfUpdateInput,
   ServerSelfUpdateProgressEvent,
   ServerSelfUpdateResult,
+  ServerUpdateDrainError,
+  ServerUpdateSendNowInput,
+  ServerUpdateStatus,
+  ServerUpdateSummary,
   ServerTraceDiagnosticsResult,
   ServerProcessDiagnosticsResult,
   ServerProcessResourceHistoryInput,
@@ -682,6 +686,12 @@ export const WS_METHODS = {
   serverUpdateServer: "server.updateServer",
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
+  serverSubscribeUpdateStatus: "server.subscribeUpdateStatus",
+  serverSubscribeUpdateSummary: "server.subscribeUpdateSummary",
+  serverStartUpdateDrain: "server.startUpdateDrain",
+  serverCancelUpdateDrain: "server.cancelUpdateDrain",
+  serverSendDuringUpdateDrain: "server.sendDuringUpdateDrain",
+  serverInstallUpdateNow: "server.installUpdateNow",
   serverUpsertKeybinding: "server.upsertKeybinding",
   serverRemoveKeybinding: "server.removeKeybinding",
   serverRunStorageCleanup: "server.runStorageCleanup",
@@ -1057,6 +1067,48 @@ const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUp
   payload: DesktopUpdateCommitInput,
   success: ServerSelfUpdateResult,
   error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
+});
+
+const WsServerSubscribeUpdateStatusRpc = Rpc.make(WS_METHODS.serverSubscribeUpdateStatus, {
+  payload: Schema.Struct({}),
+  success: ServerUpdateStatus,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsServerSubscribeUpdateSummaryRpc = Rpc.make(WS_METHODS.serverSubscribeUpdateSummary, {
+  payload: Schema.Struct({}),
+  success: ServerUpdateSummary,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsServerStartUpdateDrainRpc = Rpc.make(WS_METHODS.serverStartUpdateDrain, {
+  payload: Schema.Struct({}),
+  success: ServerUpdateStatus,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+});
+
+const WsServerCancelUpdateDrainRpc = Rpc.make(WS_METHODS.serverCancelUpdateDrain, {
+  payload: Schema.Struct({}),
+  success: ServerUpdateStatus,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+});
+
+const WsServerSendDuringUpdateDrainRpc = Rpc.make(WS_METHODS.serverSendDuringUpdateDrain, {
+  payload: ServerUpdateSendNowInput,
+  success: ServerUpdateStatus,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+});
+
+const WsServerInstallUpdateNowRpc = Rpc.make(WS_METHODS.serverInstallUpdateNow, {
+  payload: Schema.Struct({}),
+  success: ServerSelfUpdateResult,
+  error: Schema.Union([
+    ServerUpdateDrainError,
+    ServerSelfUpdateError,
+    EnvironmentAuthorizationError,
+  ]),
 });
 
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -2907,6 +2959,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetNpmReleaseRpc,
   WsServerUpdateServerWithProgressRpc,
   WsServerCommitDesktopUpdateRpc,
+  WsServerSubscribeUpdateStatusRpc,
+  WsServerSubscribeUpdateSummaryRpc,
+  WsServerStartUpdateDrainRpc,
+  WsServerCancelUpdateDrainRpc,
+  WsServerSendDuringUpdateDrainRpc,
+  WsServerInstallUpdateNowRpc,
   WsServerUpsertKeybindingRpc,
   WsServerRemoveKeybindingRpc,
   WsServerRunStorageCleanupRpc,

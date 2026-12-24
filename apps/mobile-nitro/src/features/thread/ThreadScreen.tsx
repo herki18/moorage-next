@@ -195,6 +195,7 @@ import {
   TimelineEntry,
   type TimelineRow,
 } from "./Timeline.tsx";
+import { HeldMessageBanner } from "../../moorage/HeldMessageBanner.tsx";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
 import {
   syncWorktreeSetupDetails,
@@ -1257,6 +1258,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           <MissingWorkspaceCard thread={shell} workspace={missingWorkspace} />
         ) : null}
         {shell ? <ThreadHandoffCard thread={shell} /> : null}
+        <HeldMessageBanner environmentId={environmentId} threadId={threadId} />
         {shell ? (
           <UsageLimitRecoveryCard
             key={shell.latestRun?.runId}
@@ -1315,6 +1317,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       runControls.queuedCount,
       shell,
       sideChatsShown,
+      threadId,
       threadRef,
       toggleAgentsInspector,
     ],

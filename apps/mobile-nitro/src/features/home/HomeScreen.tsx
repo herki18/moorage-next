@@ -1,3 +1,5 @@
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { serverUpdateLine } from "@t3tools/client-runtime/moorage-server-update";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -126,6 +128,8 @@ import {
 } from "../../state/olderSettledShelf.ts";
 import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
+import { useMinuteMs } from "../../moorage/useServerUpdateActions.ts";
+import { serverUpdateNoticeAtom } from "../../state/server.ts";
 import {
   environmentOperateScopesAtom,
   threadShellSyncAtom,
@@ -691,6 +695,12 @@ function ChatsContent() {
   const operateScopes = useAtomValueWhileVisible(environmentOperateScopesAtom, focused);
   const preferences = useAtomValueWhileVisible(preferencesAtom, focused);
   const connectionStatus = useConnectionStatus();
+  const updateNotice = useAtomValueWhileVisible(serverUpdateNoticeAtom, focused);
+  const minuteMs = useMinuteMs();
+  const updateLine =
+    updateNotice === null
+      ? null
+      : serverUpdateLine(updateNotice.summary, toServerClock(updateNotice.environmentId, minuteMs));
   const changeQuery = useCallback((text: string) => {
     setActiveThreadSearch(text);
     setQuery(text);
@@ -1693,6 +1703,28 @@ function ChatsContent() {
   const showSearchRecents = searchOpen && query === "" && searchHistory.length > 0;
   const openEnvironments = () =>
     openAppLink({ kind: "settings", screen: { name: "Environments" } });
+  const headerStatus =
+    connectionStatus !== null
+      ? {
+          label: connectionStatus.label,
+          progress: connectionStatus.showsProgress,
+          syncing: connectionStatus.syncing,
+          onPress: openEnvironments,
+        }
+      : updateNotice !== null && updateLine !== null
+        ? {
+            label: updateLine,
+            progress: false,
+            syncing: false,
+            symbol: "arrow.up.circle",
+            accent: true,
+            onPress: () =>
+              openAppLink({
+                kind: "settings",
+                screen: { name: "Environment", environmentId: updateNotice.environmentId },
+              }),
+          }
+        : null;
   const openAddEnvironment = () =>
     openAppLink({ kind: "settings", screen: { name: "AddEnvironment" } });
   const emptyState = deriveHomeEmptyState(workspaceState, projects.length, m);
@@ -1834,16 +1866,7 @@ function ChatsContent() {
         title={{
           text: "T3 Code",
           brand: true,
-          ...(connectionStatus === null
-            ? {}
-            : {
-                status: {
-                  label: connectionStatus.label,
-                  progress: connectionStatus.showsProgress,
-                  syncing: connectionStatus.syncing,
-                  onPress: openEnvironments,
-                },
-              }),
+          ...(headerStatus === null ? {} : { status: headerStatus }),
         }}
         search={{
           placeholder: m(msg("Search threads")),

@@ -45,12 +45,14 @@ import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
+import * as UpdateDrainHold from "../moorage/UpdateDrainHold.ts";
 import { restartContinuationRun } from "./RestartContinuation.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 const layerTest = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
-  EffectOutbox.layer,
+  EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
 ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 const layerRecoveryTest = ProviderRuntimeRecovery.layer.pipe(
   Layer.provideMerge(
@@ -59,8 +61,9 @@ const layerRecoveryTest = ProviderRuntimeRecovery.layer.pipe(
         Layer.mergeAll(
           EventStore.layer,
           ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
-          EffectOutbox.layer,
+          EffectOutbox.layer.pipe(Layer.provide(UpdateDrainGate.layer)),
           IdAllocator.layer,
+          UpdateDrainHold.layerMemory,
         ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
       ),
     ),
@@ -1858,3 +1861,94 @@ it.effect("a parent resumes its cut turn before it gets a delegated result after
     ),
   );
 });
+
+it.effect.each([
+  { when: "after a normal shutdown", shutdown: true, wait: "1 minute", starts: true },
+  { when: "after the old server was killed", shutdown: false, wait: "1 minute", starts: true },
+  { when: "but not days later", shutdown: true, wait: "3 days", starts: false },
+] as const)(
+  "messages an update drain held start by themselves $when",
+  ({ shutdown, wait, starts }) => {
+    const layerDatabase = SqlitePersistence.layerMemory;
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const hold = yield* UpdateDrainHold.UpdateDrainHold;
+      const now = yield* DateTime.now;
+      const waiting = ThreadId.make("held-waiting");
+      const queued = ThreadId.make("held-queued");
+      const archived = ThreadId.make("held-archived");
+      const snoozed = ThreadId.make("held-snoozed");
+      for (const threadId of [waiting, queued, archived, snoozed]) yield* startThread(threadId);
+
+      // A message queued behind a turn that ended just before the restart.
+      for (const threadId of [queued, snoozed]) {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`queue:${threadId}`),
+          threadId,
+          messageId: MessageId.make(`queued-message:${threadId}`),
+          text: "after this",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const ended = (yield* projections.getThreadProjection(threadId)).runs[0]!;
+        yield* projections.apply({
+          id: EventId.make(`ended:${threadId}`),
+          type: "run.updated",
+          threadId,
+          runId: ended.id,
+          occurredAt: now,
+          payload: { ...ended, status: "completed", startedAt: now, completedAt: now },
+        });
+      }
+      for (const [threadId, change] of [
+        [archived, { archivedAt: now }],
+        [snoozed, { snoozedUntil: DateTime.add(now, { days: 7 }) }],
+      ] as const) {
+        const { thread } = yield* projections.getThreadProjection(threadId);
+        yield* projections.apply({
+          id: EventId.make(`changed:${threadId}`),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...thread, ...change, updatedAt: now },
+        });
+      }
+
+      yield* hold.holdUntil(now);
+      if (shutdown) yield* recovery.reconcile("shutdown");
+      yield* TestClock.adjust(wait);
+      yield* recovery.reconcile("startup");
+      if (yield* hold.isHeld) yield* orchestrator.resumeQueuedRuns;
+
+      const claimed = new Set<string>();
+      for (;;) {
+        const next = yield* outbox.claimNext({ workerId: "worker", lane: "turns" });
+        if (Option.isNone(next)) break;
+        claimed.add(next.value.threadId);
+      }
+      assert.deepEqual([...claimed].sort(), starts ? [queued, waiting].sort() : []);
+      // What does not start stays in its thread's queue for the user; none of it is cancelled.
+      for (const threadId of starts ? [archived, snoozed] : [waiting, queued, archived, snoozed]) {
+        const run = (yield* projections.getThreadProjection(threadId)).runs.at(-1);
+        assert.deepEqual([run?.status, run?.queueHeld], ["queued", true], threadId);
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerDatabase,
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "drain-held" },
+            ProviderAdapterRegistry.layerFromAdapters([adapter]),
+            { databaseLayer: layerDatabase, runEffectWorker: false },
+          ),
+        ),
+      ),
+    );
+  },
+);
