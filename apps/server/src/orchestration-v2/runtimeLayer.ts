@@ -68,6 +68,8 @@ import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
+import * as UpdateDrainHold from "../moorage/UpdateDrainHold.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
@@ -378,6 +380,7 @@ const layerProviderRuntimeRecoveryProvided = ProviderRuntimeRecoveryService.laye
       layerStores,
       layerEventSink,
       IdAllocator.layer,
+      UpdateDrainHold.layer,
     ),
   ),
 );
@@ -467,4 +470,8 @@ export const layerProduction = Layer.mergeAll(
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),
+  // The update drain works on the very outbox and gate the turns above use.
+  Layer.provideMerge(
+    Layer.mergeAll(EffectOutbox.layer, UpdateDrainGate.layer, UpdateDrainHold.layer),
+  ),
 );
