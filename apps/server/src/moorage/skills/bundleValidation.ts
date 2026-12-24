@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts/moorageSkills";
 import {
   checkSkillBundle,
+  compareAscii,
   hiddenLines,
   isSkillScript,
   normalizeSkillPath,
@@ -30,8 +31,6 @@ export interface ValidatedSkillBundle {
   readonly hasScripts: boolean;
   readonly notices: ReadonlyArray<MoorageSkillNotice>;
 }
-
-const compareAscii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const lengthPrefixed = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
   const total = chunks.reduce((sum, chunk) => sum + 4 + chunk.byteLength, 0);

@@ -226,7 +226,8 @@ const FilesJson = codec(
 // Windows PowerShell reads a script without its byte order mark in the wrong encoding.
 const textDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
-const MAX_WAITING_PER_SKILL = 20;
+/** For one skill, and for one thread over all of them. */
+const MAX_WAITING = 20;
 
 type ScopeKind = MoorageSkillScope["kind"];
 type TargetKind = MoorageSkillBindingTarget["kind"];
@@ -762,16 +763,18 @@ const make = Effect.gen(function* () {
       WHERE status = 'pending' AND ${where}
     `;
 
+  const ofThread = ({ thread }: MoorageWorkActor) =>
+    thread === undefined
+      ? sql`0`
+      : sql`
+          source_commit IS NULL
+          AND json_extract(actor_json, '$.thread.environmentId') = ${thread.environmentId}
+          AND json_extract(actor_json, '$.thread.threadId') = ${thread.threadId}
+        `;
+
   /** The waiting proposals a newer one for the same skill takes the place of. */
-  const sameOrigin = (name: string, by: MoorageWorkActor, fromSource: boolean) => {
-    if (fromSource) return sql`skill_name = ${name} AND source_commit IS NOT NULL`;
-    if (by.thread === undefined) return sql`0`;
-    return sql`
-      skill_name = ${name} AND source_commit IS NULL
-      AND json_extract(actor_json, '$.thread.environmentId') = ${by.thread.environmentId}
-      AND json_extract(actor_json, '$.thread.threadId') = ${by.thread.threadId}
-    `;
-  };
+  const sameOrigin = (name: string, by: MoorageWorkActor, fromSource: boolean) =>
+    sql`skill_name = ${name} AND (${fromSource ? sql`source_commit IS NOT NULL` : ofThread(by)})`;
 
   const insertProposal = Effect.fnUntraced(function* (input: {
     readonly name: string;
@@ -786,11 +789,13 @@ const make = Effect.gen(function* () {
   }) {
     const { name, bundle, by, now, base, fromSource } = input;
     yield* decide(sameOrigin(name, by, fromSource !== null), { status: "withdrawn", by, now });
-    const [waiting] = yield* sql<{ readonly count: number }>`
-      SELECT COUNT(*) AS count FROM skill_proposals
-      WHERE skill_name = ${name} AND status = 'pending'
+    const [waiting] = yield* sql<{ readonly skill: number; readonly thread: number }>`
+      SELECT
+        COUNT(CASE WHEN skill_name = ${name} THEN 1 END) AS skill,
+        COUNT(CASE WHEN ${ofThread(by)} THEN 1 END) AS thread
+      FROM skill_proposals WHERE status = 'pending'
     `;
-    if (waiting!.count >= MAX_WAITING_PER_SKILL) {
+    if (waiting!.skill >= MAX_WAITING || waiting!.thread >= MAX_WAITING) {
       return yield* new MoorageSkillScopeViolationError({
         skillName: name,
         reason: "too-many-proposals",

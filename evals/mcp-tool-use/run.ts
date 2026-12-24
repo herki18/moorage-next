@@ -91,7 +91,7 @@ import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { ArtifactCommentToolkit } from "../../apps/server/src/moorage/artifacts/artifactCommentTools.ts";
 import { MoorageSkillsToolkit } from "../../apps/server/src/moorage/skills/agent/tools.ts";
-import { claudeSkillsRule, skillsIndex } from "../../apps/server/src/moorage/skills/skillsText.ts";
+import { skillsIndex } from "../../apps/server/src/moorage/skills/skillsText.ts";
 import { InstructionsToolkit } from "../../apps/server/src/moorage/instructions/agent/tools.ts";
 import { WorkToolkit } from "../../apps/server/src/moorage/work/agent/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
@@ -720,7 +720,8 @@ const claudeQueryOptions = (
     readonly deviceToolsAvailable?: boolean;
     readonly browserToolsAvailable?: boolean;
     readonly workToolsAvailable?: boolean;
-    readonly moorageSkillsRule?: string | undefined;
+    readonly skillsToolsAvailable?: boolean;
+    readonly skillsProposeAvailable?: boolean;
   } = {
     modelSelection: { instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER), model },
     nativeThreadId: "mcp-tool-use-eval",
@@ -731,7 +732,8 @@ const claudeQueryOptions = (
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
     workToolsAvailable: work,
-    moorageSkillsRule: skills ? claudeSkillsRule(true) : undefined,
+    skillsToolsAvailable: skills,
+    skillsProposeAvailable: skills,
     // The evals serve every toolkit, the Home Screen widgets behind their flag included.
     homeWidgetsAvailable: true,
   };

@@ -54,6 +54,9 @@ const elsewhere = () => new MoorageSkillUnavailableError({ operation: "elsewhere
 const invalidRequest = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
+const newerVersion = (rev: number) =>
+  `Version ${rev} is newer. To suggest a change, first read it with rev: ${rev}, and keep what it says.`;
+
 const listed = (skill: MoorageResolvedSkill) => ({
   name: skill.name,
   scope: skill.scope,
@@ -200,8 +203,8 @@ const make = Effect.gen(function* () {
           return {
             name,
             rev: skill.rev,
-            headRev: skill.headRev,
             description: skill.description,
+            ...(skill.headRev > skill.rev ? { newer: newerVersion(skill.headRev) } : {}),
             folder: yield* folderOf(skill),
             files: skill.files.map(({ path, executable }) => ({ path, executable })),
             skillMd: skill.files.find((file) => file.path === "SKILL.md")?.text ?? "",
@@ -257,7 +260,12 @@ const make = Effect.gen(function* () {
             );
           const { skill } = yield* store.value.get(name);
           if (!sees(skill.scope)) return yield* new MoorageSkillNotFoundError({ skillName: name });
-          waiting = yield* propose({ ...suggestion, baseRevision }, actor);
+          waiting = yield* propose({ ...suggestion, baseRevision }, actor).pipe(
+            Effect.catchTags({
+              MoorageSkillRevisionConflictError: ({ actualRevision }) =>
+                Effect.fail(invalidRequest(newerVersion(actualRevision))),
+            }),
+          );
         } else {
           const [project] = projects;
           if (project === undefined)

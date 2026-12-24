@@ -6,12 +6,14 @@ import {
   MOORAGE_SKILL_MAX_FILES,
   type MoorageSkillFile,
 } from "@t3tools/contracts/moorageSkills";
-import { normalizeSkillPath } from "@t3tools/shared/moorageSkillBundle";
+import { normalizeSkillPath, normalizeSkillText } from "@t3tools/shared/moorageSkillBundle";
 import * as Yauzl from "yauzl";
 
 const MAX_ENTRIES = 50_000;
 const MAX_SKILLS = 200;
 const MAX_FOLDER_LENGTH = 512;
+/** The longest folder and the longest file name in it. */
+const MAX_PATH_LENGTH = 768;
 const MAX_FOLDER_DEPTH = 12;
 const MAX_UNPACKED_BYTES = 16 * 1024 * 1024;
 
@@ -19,6 +21,7 @@ const UNIX = 3;
 const FILE_TYPE = 0o170000;
 const REGULAR_FILE = 0o100000;
 const ANY_EXECUTE_BIT = 0o111;
+const LFS_POINTER = "version https://git-lfs.github.com/spec/";
 
 export interface SkillFolder {
   /** In the repository; empty for the top. */
@@ -62,7 +65,11 @@ async function readText(stream: NodeStream.Readable) {
     chunks.push(chunk);
   }
   try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      Buffer.concat(chunks),
+    );
+    // Git LFS keeps the file itself elsewhere.
+    if (text.startsWith(LFS_POINTER)) return { kind: "binary", bytes } as const;
     return { kind: "text", text, bytes } as const;
   } catch {
     return { kind: "binary", bytes } as const;
@@ -107,7 +114,7 @@ export async function readSkillArchive(
       }
       // GitHub puts everything in one folder named after the commit.
       const path = name.slice(name.indexOf("/") + 1);
-      if (!isInside(path, within.folder)) continue;
+      if (path.length > MAX_PATH_LENGTH || !isInside(path, within.folder)) continue;
       found = true;
       if (path === "" || path.endsWith("/")) continue;
       if (path.split("/").some((segment) => segment === "" || segment === "." || segment === ".."))
@@ -119,24 +126,40 @@ export async function readSkillArchive(
     for (const { path, regular } of files) {
       const folder = folderOf(path);
       if (!regular || path.slice(path.lastIndexOf("/") + 1) !== "SKILL.md") continue;
-      if (within.only && folder !== within.folder) continue;
       if (folder.length > MAX_FOLDER_LENGTH || folder.split("/").length > MAX_FOLDER_DEPTH)
         continue;
       filesByFolder.set(folder, []);
     }
-    if (filesByFolder.size > MAX_SKILLS) return null;
+    const wanted = [...filesByFolder.keys()].filter(
+      (folder) => !within.only || folder === within.folder,
+    );
+    if (wanted.length > MAX_SKILLS) return null;
     // A file belongs to the nearest skill above it.
-    for (const file of files) {
-      let folder = folderOf(file.path);
+    const nearestSkill = (from: string): string | null => {
+      let folder = from;
       while (folder !== "" && !filesByFolder.has(folder)) folder = folderOf(folder);
-      filesByFolder.get(folder)?.push(file);
+      return filesByFolder.has(folder) ? folder : null;
+    };
+    for (const file of files) {
+      const folder = nearestSkill(folderOf(file.path));
+      if (folder !== null) filesByFolder.get(folder)!.push(file);
+    }
+
+    const nestedIn = new Map<string, Array<string>>();
+    for (const nested of filesByFolder.keys()) {
+      if (nested === "") continue;
+      const parent = nearestSkill(folderOf(nested));
+      if (parent === null) continue;
+      const name = parent === "" ? nested : nested.slice(parent.length + 1);
+      nestedIn.set(parent, [...(nestedIn.get(parent) ?? []), `${name}/`]);
     }
 
     let unpacked = 0;
     const skills: Array<SkillFolder> = [];
-    for (const [folder, own] of filesByFolder) {
+    for (const folder of wanted) {
+      const own = filesByFolder.get(folder)!;
       const kept: Array<MoorageSkillFile> = [];
-      const leftOut = new Set<string>();
+      const leftOut = new Set(nestedIn.get(folder));
       let tooLarge: SkillFolder["tooLarge"] = null;
       let bundleBytes = 0;
       // SKILL.md first, so its name and description are known even when the rest is too large.
@@ -170,7 +193,7 @@ export async function readSkillArchive(
         else
           kept.push({
             path,
-            text: content.text,
+            text: normalizeSkillText(path, content.text),
             executable: file.executable,
           });
       }

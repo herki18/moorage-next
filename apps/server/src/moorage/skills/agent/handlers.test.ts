@@ -100,7 +100,7 @@ const makeSetup = Effect.gen(function* () {
     ThreadSkills.ThreadSkills,
     ThreadSkills.ThreadSkills.of({
       resolve: () => Effect.succeed(null),
-      hasEnded: () => Effect.succeed(false),
+      outOfDate: () => Effect.succeed({ ended: false, changed: [] }),
       received: () => Effect.void,
       forThread: () =>
         source.forRepository(REPOSITORY).pipe(
@@ -245,7 +245,7 @@ it.layer(layerThreads)("Skills tools", (it) => {
 
       for (const read of [call, callOnCopy]) {
         const skill = yield* read("skill_read", { name: "moorage:deploy" });
-        assert.deepInclude(skill, { name: "deploy", rev: 1, headRev: 2 });
+        assert.deepInclude(skill, { name: "deploy", rev: 1 });
         assert.isTrue("folder" in skill && skill.folder !== null);
         if (!("folder" in skill) || skill.folder === null) return;
         const onDisk = yield* fileSystem.readFileString(`${skill.folder}/scripts/run.sh`);
@@ -258,6 +258,18 @@ it.layer(layerThreads)("Skills tools", (it) => {
         const unseen = yield* read("skill_read", { name: "hidden" }).pipe(Effect.flip);
         assert.strictEqual(unseen._tag, "MoorageSkillNotFoundError");
       }
+      // Version 1 is what this thread has: a change made from it must not undo version 2.
+      const skill = yield* call("skill_read", { name: "deploy" });
+      assert.include("newer" in skill ? skill.newer : "", "rev: 2");
+      const older = yield* call("skill_propose", {
+        name: "deploy",
+        baseRevision: skill.rev,
+        changes: [{ path: "scripts/run.sh", text: "#!/bin/sh\necho one\necho more\n" }],
+      }).pipe(Effect.flip);
+      assert.deepInclude(older, { code: "invalid_request" });
+      assert.include(older.message, "rev: 2");
+      assert.deepStrictEqual((yield* store.listProposals()).proposals, []);
+
       const newest = yield* call("skill_read", { name: "deploy", rev: 2, path: "scripts/run.sh" });
       assert.deepInclude(newest, { rev: 2, text: "#!/bin/sh\necho two\n" });
       const outside = yield* call("skill_read", { name: "deploy", path: "../secret" }).pipe(

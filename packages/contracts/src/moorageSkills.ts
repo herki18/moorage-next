@@ -504,6 +504,8 @@ export class MoorageSkillLinkError extends Schema.TaggedError<MoorageSkillLinkEr
       "not-github",
       /** No such repository, branch, folder or commit, or a private one. */
       "not-found",
+      /** A commit that is not the newest of a branch or tag: GitHub also shows those of strangers' copies. */
+      "not-on-a-branch",
       "no-skill",
       "too-large",
       "rate-limited",
