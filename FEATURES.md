@@ -80,19 +80,22 @@ and desktop app.
 
 ## Skills
 
-- Reusable agent skill bundles (instructions, reference files, and executable scripts) are stored
-  with full revision history on Moorage Next's server and inherited from Shared through Products to
-  Projects with optional revision pinning and Project overrides. (Feature 10240, Story 10241)
-- Coding threads load their Project's active skills natively (Claude local plugins, Pi per-thread
-  flags, and git-hidden read-only worktree staging for Codex, Antigravity, Cursor, OpenCode, and
-  fx) with a compact fallback index and effective-skills shadowing warnings. (Story 10242, Story 10245)
-- Agents list and read managed skills (including bundled files) and propose targeted edits or new
-  skills that wait for human diff approval before publishing. (Story 10243)
-- A focused full-page Skills workspace edits every bundle file in a monospace source editor with a
-  Rendered toggle, durable local drafts with conflict diffing, Scope & Pins controls, revision diffs
-  with Restore, inline AI proposal review, folder/zip import & export, and Try in new thread; the
-  phone app reads skills, changes bindings, restores revisions, reviews proposals, and starts agent
-  edit threads. (Story 10244, Story 10245)
+- Skills for agents, written once and kept with every version: a text, reference files and scripts.
+  Each belongs to everything (shared), a Product or a Project, and is on, only on request, or off for
+  Everywhere, a Product or a Project. A Project can stay on an older version. (Story 10241)
+- Every thread gets its Project's skills whichever agent runs it, and hears when one it has read
+  changed. Nothing is committed to the repository. A repository that is no Project gets none.
+  (Story 10242)
+- Agents read skills and suggest new ones or changes. A person sees what would change, what can run
+  and who asked, and approves or rejects; no agent can approve. (Story 10243)
+- The Skills page edits all files of a skill, keeps unpublished drafts, compares and restores
+  versions, and takes in folders and zips. (Story 10244)
+- `$` in a message picks a skill. A thread's details show which skills its last turn had and what the
+  next one gets. The phone app reads skills, turns them on and off, restores versions and decides on
+  suggestions; adding and editing stay on the web. The Nitro phone app only picks them in a message.
+  (Story 10245)
+- Skills can be added from a link to a public GitHub repository. A newer version there arrives as a
+  suggestion. (Story 10598)
 
 ## Artifacts
 
