@@ -269,6 +269,11 @@ fork's file.
   `productInstructions`; `provider-core`'s `moorageInstructions.ts` turns them into text.
   - The server remembers what each thread got (`thread_instructions` in `moorage.sqlite`). When a text
     ends, the conversation still holds it, so the thread is told that it ended, and stays told.
+  - Settings > Products edits them (`InstructionsSection.tsx`), and a thread's details show what it was
+    told (`ThreadInstructionsBlock.tsx`), both in `apps/web/src/moorage/products`. The Products list
+    leaves them out and no app keeps them on its device, since people may write there what should not
+    lie on every phone. T3 Code's files hold a line or two each: `threadDetailsItems.ts` and
+    `ThreadDetailsPanel.tsx` (the row), `settingsSearch.ts`, and the same wiring files as Products.
   - `buildRuntimeInstructions` carries the text to ACP, Cursor, OpenCode and Muse Code, which need no
     lines of their own as long as they hand it their whole `runtimePolicy`. Codex gets entries of
     their own, each under its 4,000 bytes, which is where the limit people see comes from. Pi gets a

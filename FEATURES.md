@@ -15,6 +15,10 @@ and desktop app.
   them, so every browser, desktop app and phone connected to it shows the same ones. (moorage#7009,
   [#2](https://github.com/herki18/moorage-next/pull/2),
   [#12](https://github.com/herki18/moorage-next/pull/12))
+- Instructions for agents, written once on a Product or a Project in Settings. Every thread in the
+  Project's repository gets both, whichever model runs it: your own message comes first, then the
+  Project's, then the Product's. Earlier versions stay and can be brought back, and a thread's
+  details show word for word what its agent was told. (Feature 10589)
 - The top bar says which Product or Project you are in and narrows the pages to it. Each browser
   tab keeps its own. In the thread sidebar it narrows the list the way T3 Code's machine filter
   does, and the two apply together. (moorage#7010, Story 10239,

@@ -86,7 +86,9 @@ const setup = Effect.gen(function* () {
     yield* threads.received(id, yield* threads.forTurn({ threadId: id, folders }));
     return yield* forTurn(...folders);
   });
-  return { products, store, write, forTurn, forkTurn, turn };
+  const ofThread = (...folders: ReadonlyArray<string>) =>
+    threads.ofThread({ threadId: id, folders });
+  return { products, store, write, forTurn, forkTurn, ofThread, turn };
 });
 
 describe("ThreadInstructions", () => {
@@ -118,7 +120,7 @@ describe("ThreadInstructions", () => {
     "tells a thread that a text it got has ended, and keeps it when Git does not answer",
     () =>
       Effect.gen(function* () {
-        const { products, write, forTurn, forkTurn, turn } = yield* setup;
+        const { products, write, forTurn, forkTurn, ofThread, turn } = yield* setup;
         yield* write(PRODUCT, "Plain words.");
         yield* write(APP, "Tabs.");
         const both = yield* turn("/app");
@@ -136,6 +138,11 @@ describe("ThreadInstructions", () => {
         assert.deepEqual(yield* turn("/app"), ended);
         yield* write(APP, "Spaces.", 2);
         assert.deepEqual((yield* turn("/app"))[1], ["app", 3, "Spaces."]);
+        // What a person sees of it: a newer version counts only when its words differ.
+        yield* write(APP, "Tabs.", 3);
+        assert.deepEqual((yield* ofThread("/app")).next?.[1]?.text, "Tabs.");
+        yield* write(APP, "Spaces.", 4);
+        assert.isNull((yield* ofThread("/app")).next);
 
         const { products: list } = yield* products.list;
         yield* products.removeProduct({ slug: "wayfarer", expectedRevision: list[0]!.revision });

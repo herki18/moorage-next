@@ -20,6 +20,7 @@ export const MOORAGE_RPC_AGGREGATES = {
   [WS_METHODS.moorageInstructionsGet]: "moorage",
   [WS_METHODS.moorageInstructionsVersion]: "moorage",
   [WS_METHODS.moorageInstructionsSave]: "moorage",
+  [WS_METHODS.moorageInstructionsOfThread]: "moorage",
   [WS_METHODS.moorageProductsList]: "moorage",
   [WS_METHODS.moorageProductsSubscribe]: "moorage",
   [WS_METHODS.moorageProductsAddProduct]: "moorage",

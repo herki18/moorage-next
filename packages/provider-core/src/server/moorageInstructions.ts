@@ -8,7 +8,7 @@ export const ProductInstructions = Schema.Struct({
   slug: Schema.String,
   name: Schema.String,
   /** The Project's, to tell the Projects of a thread with several folders apart. */
-  repository: Schema.optional(Schema.String),
+  repository: Schema.optionalKey(Schema.String),
   /** The version of the text. 0 is a text the thread got before and that has ended since. */
   version: Schema.Number,
   text: Schema.String,
