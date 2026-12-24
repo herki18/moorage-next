@@ -18,6 +18,8 @@ export const MOORAGE_RPC_AGGREGATES = {
   [WS_METHODS.moorageArtifactsStopSharing]: "moorage",
   [WS_METHODS.moorageThreadFoldersInspect]: "moorage",
   [WS_METHODS.moorageThreadFoldersStartAnyway]: "moorage",
+  [WS_METHODS.moorageThreadFoldersMain]: "moorage",
+  [WS_METHODS.moorageThreadFoldersPutBack]: "moorage",
   [WS_METHODS.moorageCopiesSent]: "moorage",
   [WS_METHODS.moorageInstructionsSubscribe]: "moorage",
   [WS_METHODS.moorageInstructionsGet]: "moorage",

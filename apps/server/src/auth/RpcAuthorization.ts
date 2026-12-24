@@ -52,6 +52,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.moorageArtifactsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageThreadFoldersInspect]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageThreadFoldersMain]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageCopiesSent]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsGet]: AuthOrchestrationReadScope,

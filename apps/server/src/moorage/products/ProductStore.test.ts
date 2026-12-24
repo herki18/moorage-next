@@ -11,9 +11,9 @@ import * as ServerConfig from "../../config.ts";
 import * as ProductsDatabase from "./ProductsDatabase.ts";
 import * as ProductStore from "./ProductStore.ts";
 import Migration0001 from "./migrations/001_Products.ts";
-import Migration0002 from "./migrations/002_DefaultCheckouts.ts";
-import Migration0003 from "./migrations/003_ForgottenCheckouts.ts";
-import Migration0004 from "./migrations/004_NoDefaultCheckout.ts";
+import Migration0005 from "./migrations/005_DefaultCheckouts.ts";
+import Migration0006 from "./migrations/006_ForgottenCheckouts.ts";
+import Migration0007 from "./migrations/007_NoDefaultCheckout.ts";
 
 const layer = ProductStore.layer.pipe(
   Layer.provide(ProductsDatabase.layerMemory),
@@ -227,8 +227,8 @@ describe("ProductStore", () => {
       yield* sql`PRAGMA foreign_keys = ON`;
       const steps = {
         "1_Products": Migration0001,
-        "2_DefaultCheckouts": Migration0002,
-        "3_ForgottenCheckouts": Migration0003,
+        "5_DefaultCheckouts": Migration0005,
+        "6_ForgottenCheckouts": Migration0006,
       };
       const migrate = (loader: Record<string, typeof Migration0001>) =>
         Migrator.make({})({
@@ -246,7 +246,7 @@ describe("ProductStore", () => {
         VALUES ('app', 'linux', 'app-1', '/code/app')
       `;
 
-      yield* migrate({ ...steps, "4_NoDefaultCheckout": Migration0004 });
+      yield* migrate({ ...steps, "7_NoDefaultCheckout": Migration0007 });
       const kept = () => sql`SELECT * FROM default_checkouts`;
       assert.deepStrictEqual(yield* kept(), [
         {

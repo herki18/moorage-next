@@ -8,7 +8,7 @@ import * as Path from "effect/Path";
 import type { StorageChecks } from "../../storageCleanup.ts";
 import { lines, parseStatus, readGit } from "../storage/gitWork.ts";
 
-const IGNORED_NAMES_LIMIT = 5;
+const NAMES_LIMIT = 5;
 /** What installs and builds call their folders. Anything else that Git ignores is named. */
 const MADE_AGAIN =
   /(^|\/)(node_modules|\.?venv|__pycache__|\.gradle|target|dist|build|out|bin|obj|coverage|\.cache|\.next|\.nuxt|\.output|\.turbo|\.vite|\.parcel-cache|\.svelte-kit|\.pytest_cache|\.mypy_cache|\.ruff_cache|DerivedData|Pods)\/$/;
@@ -27,6 +27,9 @@ const orUnknown = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.map((value): A | null => value),
     Effect.orElseSucceed(() => null),
   );
+
+/** The file in `StorageChecks.hiddenTrackedChange`'s sentence, or the sentence when it names none. */
+const hiddenFile = (reason: string) => /\((.+)\)$/s.exec(reason)?.[1] ?? reason;
 
 /** A path as compared with others: symlinks resolved, and case folded where Windows ignores it. */
 export const folderKey = Effect.fn("ThreadFolderWork.folderKey")(function* (folder: string) {
@@ -85,7 +88,13 @@ export const readThreadFolderWork = Effect.fn("ThreadFolderWork.read")(function*
     "-z",
     "--untracked-files=normal",
     "--ignore-submodules=none",
-  ]).pipe(Effect.map((stdout) => parseStatus(stdout).changed.length > 0));
+  ]).pipe(Effect.map((stdout) => parseStatus(stdout).changed));
+
+  const branch = orUnknown(
+    read(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"], true).pipe(
+      Effect.map((stdout) => stdout.trim() || null),
+    ),
+  );
 
   const ignoredIn = Effect.fnUntraced(function* (checkout: string) {
     const names = lines(
@@ -107,7 +116,7 @@ export const readThreadFolderWork = Effect.fn("ThreadFolderWork.read")(function*
   /** Files Git was told not to report, and submodules, which the first check finds on its way. */
   const hidden = Effect.gen(function* () {
     const gitlinks: Array<{ readonly repository: string; readonly file: string }> = [];
-    const isHidden = (yield* checks.hiddenTrackedChange(folder, gitlinks)) !== null;
+    const hiddenChange = yield* checks.hiddenTrackedChange(folder, gitlinks);
     const { reason } = yield* checks.submoduleRemoval(folder, RULES, gitlinks);
     const submodules =
       gitlinks.length === 0
@@ -125,7 +134,7 @@ export const readThreadFolderWork = Effect.fn("ThreadFolderWork.read")(function*
               true,
             ),
           );
-    return { isHidden, submodules, inSubmodules: reason !== null };
+    return { hiddenChange, submodules, inSubmodules: reason !== null };
   });
 
   const worktrees = orUnknown(
@@ -152,6 +161,7 @@ export const readThreadFolderWork = Effect.fn("ThreadFolderWork.read")(function*
       ),
       looseCommits,
       worktrees,
+      branch,
     },
     { concurrency: 3 },
   );
@@ -180,18 +190,23 @@ export const readThreadFolderWork = Effect.fn("ThreadFolderWork.read")(function*
             ),
           ),
         );
+  // Git was told to keep quiet about a hidden change, so only the check that found it names one.
+  const changed =
+    seen.changed === null || seen.hidden === null
+      ? null
+      : [
+          ...seen.changed,
+          ...(seen.hidden.hiddenChange === null ? [] : [hiddenFile(seen.hidden.hiddenChange)]),
+        ];
   return {
-    localChanges:
-      seen.changed === true || seen.hidden?.isHidden === true
-        ? true
-        : seen.changed === null || seen.hidden === null
-          ? null
-          : false,
+    branch: seen.branch,
+    changedFiles: (changed ?? []).slice(0, NAMES_LIMIT),
+    changedFileCount: changed === null ? null : changed.length,
     halfDone: seen.halfDone,
     looseCommits: seen.looseCommits,
     submoduleWork: seen.hidden === null ? null : seen.hidden.inSubmodules,
     worktrees: seen.worktrees,
-    ignoredFiles: (ignored ?? []).slice(0, IGNORED_NAMES_LIMIT),
+    ignoredFiles: (ignored ?? []).slice(0, NAMES_LIMIT),
     ignoredFileCount: ignored === null ? null : ignored.length,
   } satisfies MoorageThreadFolderWork;
 });

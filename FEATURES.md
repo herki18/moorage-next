@@ -70,10 +70,16 @@ and desktop app.
   can't be reached the thread starts from the last version downloaded, and the setup card says so. The
   Workspace menu's Continue in starts a thread in another thread's folder. A failed setup script offers
   Start anyway, on the phones too. (Story 10196)
-- Deleting a thread names everything that would go with its folder: changes, also ones hidden from Git,
-  commits on no branch, a merge or rebase that is not finished, work in submodules, worktrees inside
-  it, and files and folders Git ignores, such as `.env`. What can't be
-  checked is said to be unknown, and a folder that changed since the question is kept. (Bug 10595)
+- Deleting a thread asks one question for the thread and its folder: Cancel, delete the thread and keep
+  the folder, or delete both. It names what would go with the folder: changed files, also ones hidden
+  from Git, commits on no branch, a merge or rebase that is not finished, work in submodules,
+  worktrees inside it, and files and folders Git ignores, such as `.env`. What can't be checked is
+  said to be unknown, and a folder that changed since the question is kept. (Bug 10595)
+- A Project whose own folder is left on another branch than its delivery branch says so: a sign beside
+  its name in the breadcrumb, the branch in the breadcrumb's menu, and on the Project's settings page
+  how far behind it is, with Put back on main. That refuses, and says why, while an agent works there
+  or anything in the folder is not saved. The branch it was on stays. (Bug 10645)
+- A folder that becomes a Project's code goes by the Project's name in the app, unless you named it.
 - A download of a Project's code that a restart cut off can be tried again, from its own banner or
   from the thread that waits for it, whose first message is then sent. (Bug 10596)
 

@@ -337,6 +337,12 @@ fork's file.
 - The branch a new thread starts from is the Project's, never the one its folder happens to be on: an
   agent that works in the folder itself can leave it on any branch. The composer and
   `defaultWorktreeStrategy` in `mcp/toolkits/project/handlers.ts` both take `origin/HEAD` first.
+- That folder's own branch (`threadFolders/mainFolder.ts`). The app compares it with the Project's
+  delivery branch and offers to put it back. Putting back only switches and moves forward: it asks
+  T3 Code's `assertCheckoutIdle`, refuses anything `threadFolderWork.ts` finds unsaved, and never lets
+  Git replace an ignored file (`--no-overwrite-ignore`). Nothing puts a folder back by itself.
+- A Project's folders take its name (`hasFolderName` and `renameCheckouts` in `products/firstStart.ts`)
+  unless a person gave them one.
 - Clones (`products/UnfinishedClones.ts`, used by `ProjectCloneTracker.ts`). Git clones into a hidden
   folder beside the destination, which is then moved into place whole. So whatever is in a Project's
   folder is somebody's, and no Retry, Remove or crashed Git may empty it: never call T3 Code's

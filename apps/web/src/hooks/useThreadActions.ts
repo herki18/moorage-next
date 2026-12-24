@@ -1,4 +1,5 @@
-import { threadFolderDeleteQuestion } from "~/moorage/threadFolders/folderWork";
+import { askThreadDelete } from "~/moorage/threadFolders/askThreadDelete";
+import { readFolderWork } from "~/moorage/threadFolders/folderWork";
 import {
   gitCommandErrorDetail,
   markedTextEnglish,
@@ -24,6 +25,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type M, getMessages, useMessages, msg, part, plural } from "gt-react";
@@ -363,6 +365,9 @@ function threadOperationFailure(target: ScopedThreadRef, m: M) {
       );
 }
 
+/** What a cancelled delete answers. Interrupted, so deleting several stops there and nothing is reported. */
+const DELETE_CANCELLED = AsyncResult.failure(Cause.interrupt());
+
 export function useThreadActions() {
   const m = useMessages();
   const archiveThreadMutation = useOrchestrationCommand(threadEnvironment.archive, {
@@ -555,15 +560,31 @@ export function useThreadActions() {
 
   const deleteThread = async (
     target: ScopedThreadRef,
-    opts: { deletedThreadKeys?: ReadonlySet<string> } = {},
+    opts: {
+      deletedThreadKeys?: ReadonlySet<string>;
+      /** Asks this first, in one question with the one about the thread's worktree. */
+      question?: string;
+    } = {},
   ) => {
     const permissionFailure = threadOperationFailure(target, m);
     if (permissionFailure) return permissionFailure;
+    const ask = async () => {
+      const localApi = readLocalApi();
+      if (opts.question === undefined || !localApi) return null;
+      const { question } = opts;
+      const answer = await settlePromise(() =>
+        localApi.dialogs.confirm(question, { variant: "destructive" }),
+      );
+      if (answer._tag === "Failure") return answer;
+      return answer.value ? null : DELETE_CANCELLED;
+    };
     const liveResolved = resolveThreadTarget(target);
     const archivedThread = liveResolved === null ? readArchivedThreadShell(target) : null;
     const resolved =
       liveResolved ?? (archivedThread ? { thread: archivedThread, threadRef: target } : null);
     if (!resolved) {
+      const stopped = await ask();
+      if (stopped !== null) return stopped;
       let threads = readEnvironmentThreadRefs(target.environmentId).flatMap((ref) => {
         const shell = readThreadShell(ref);
         return shell === null ? [] : [{ id: shell.id, lineage: shell.lineage }];
@@ -748,41 +769,27 @@ export function useThreadActions() {
     const automaticWorktreeCleanup = environmentSettings
       ? resolveWorktreeCleanup(environmentSettings, thread.projectId).worktreeOnDelete
       : false;
-    // Moorage Next: names the work only the folder holds (moorage/threadFolders).
-    const folderQuestion =
+    // Moorage Next: one question names the work only the folder holds (moorage/threadFolders).
+    const folderWork =
       canDeleteWorktree && orphanedWorktreePath !== null
-        ? await threadFolderDeleteQuestion(
-            threadRef.environmentId,
-            orphanedWorktreePath,
-            displayWorktreePath ?? orphanedWorktreePath,
-            m,
-          )
+        ? await readFolderWork(threadRef.environmentId, orphanedWorktreePath)
         : null;
     if (
       canDeleteWorktree &&
-      localApi &&
-      (!automaticWorktreeCleanup || folderQuestion?.mustAsk === true)
+      orphanedWorktreePath !== null &&
+      (!automaticWorktreeCleanup || folderWork?.mustAsk === true)
     ) {
-      const confirmationResult = await settlePromise(() =>
-        localApi.dialogs.confirm(
-          folderQuestion?.message ??
-            [
-              m(msg("This thread is the only one linked to this worktree:")),
-              displayWorktreePath ?? orphanedWorktreePath,
-              "",
-              m(msg("Delete the worktree too?")),
-            ].join("\n"),
-          {
-            variant: "destructive",
-            confirmLabel: m(msg("Delete worktree")),
-            cancelLabel: m(msg("Keep worktree")),
-          },
-        ),
-      );
-      if (confirmationResult._tag === "Failure") {
-        return confirmationResult;
-      }
-      shouldDeleteWorktree = confirmationResult.value;
+      const answer = await askThreadDelete({
+        title: thread.title,
+        folder: displayWorktreePath ?? orphanedWorktreePath,
+        work: folderWork?.work ?? null,
+        m,
+      });
+      if (answer === "cancel") return DELETE_CANCELLED;
+      shouldDeleteWorktree = answer === "both";
+    } else {
+      const stopped = await ask();
+      if (stopped !== null) return stopped;
     }
 
     // Not awaited: a thread's commands run in order, and the delete hides the row at once.
@@ -886,15 +893,10 @@ export function useThreadActions() {
 
     // Moorage Next: the agent may have written or committed something since the question was asked,
     // which it stops doing only now. The answer was only about what the question named.
-    if (folderQuestion !== null) {
+    if (folderWork !== null) {
       await sessionStopped;
-      const latest = await threadFolderDeleteQuestion(
-        threadRef.environmentId,
-        orphanedWorktreePath,
-        displayWorktreePath ?? orphanedWorktreePath,
-        m,
-      );
-      if (latest?.message !== folderQuestion.message) {
+      const latest = await readFolderWork(threadRef.environmentId, orphanedWorktreePath);
+      if (!Equal.equals(latest, folderWork)) {
         toastManager.add(
           stackedThreadToast({
             type: "warning",
@@ -1307,34 +1309,25 @@ export function useThreadActions() {
   };
 
   const confirmAndDeleteThread = async (target: ScopedThreadRef, knownTitle?: string) => {
-    const permissionFailure = threadOperationFailure(target, m);
-    if (permissionFailure) return permissionFailure;
-    const localApi = readLocalApi();
-    const resolved = resolveThreadTarget(target);
-
-    if (confirmThreadDelete && localApi) {
-      const title =
-        resolved?.thread.title ?? knownTitle ?? readArchivedThreadShell(target)?.title ?? null;
-      const confirmationResult = await settlePromise(() =>
-        localApi.dialogs.confirm(
-          [
-            title === null
-              ? m(msg('Delete thread "this thread"?'))
-              : m(msg`Delete thread "${{ title }}"?`),
-            m(msg("This permanently clears conversation history for this thread.")),
-          ].join("\n"),
-          { variant: "destructive" },
-        ),
-      );
-      if (confirmationResult._tag === "Failure") {
-        return confirmationResult;
-      }
-      if (!confirmationResult.value) {
-        return AsyncResult.success(undefined);
-      }
-    }
-
-    return deleteThread(target);
+    const title =
+      resolveThreadTarget(target)?.thread.title ??
+      knownTitle ??
+      readArchivedThreadShell(target)?.title ??
+      null;
+    const result = await deleteThread(
+      target,
+      confirmThreadDelete
+        ? {
+            question: [
+              title === null
+                ? m(msg('Delete thread "this thread"?'))
+                : m(msg`Delete thread "${{ title }}"?`),
+              m(msg("This permanently clears conversation history for this thread.")),
+            ].join("\n"),
+          }
+        : {},
+    );
+    return result === DELETE_CANCELLED ? AsyncResult.success(undefined) : result;
   };
 
   return {

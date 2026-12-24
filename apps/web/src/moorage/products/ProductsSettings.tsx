@@ -44,6 +44,7 @@ import { AddProjectDialog } from "./AddProjectDialog";
 import { InstructionsSection } from "./InstructionsSection";
 import { useWaitingSuggestions } from "./instructions";
 import { CrumbIcon } from "./Crumbs";
+import { renameCheckouts } from "./firstStart";
 import { ProjectCheckouts } from "./ProjectCheckouts";
 import { LinkedCopies } from "./LinkedCopies";
 import type { ProductEntry, ProjectEntry } from "./data";
@@ -304,7 +305,11 @@ function ProjectFields({ project }: { readonly project: ProjectEntry }) {
               value={project.name}
               problemOf={(name) => (name ? null : "Give the project a name.")}
               revision={project.revision}
-              onSave={(name, revision) => updateProject(project.slug, { name }, revision)}
+              onSave={async (name, revision) => {
+                const refused = await updateProject(project.slug, { name }, revision);
+                if (refused === null) await renameCheckouts(project, name);
+                return refused;
+              }}
             />
           }
         />

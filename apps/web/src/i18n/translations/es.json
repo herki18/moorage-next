@@ -4099,8 +4099,6 @@
   "705d2c620bd5c963": "Hilo eliminado, pero falló la navegación",
   "4c0c891c91aca1dd": "No se pudo marcar el hilo como no leído",
   "e7948a6f2bea1555": "No se pudo deshacer el archivado",
-  "99a1e8b0fadf39c2": "Este hilo es el único vinculado a este worktree:",
-  "82c8341b89d7abbf": "¿Eliminar también el worktree?",
   "0ee960d023f87dd9": "Esta conexión ya no puede quitar worktrees.",
   "e0cbb5c79ac6b295": "No se pudo eliminar el worktree",
   "3599d3336a5a308f": "Worktree eliminado, pero falló la actualización del estado de Git",
@@ -13855,8 +13853,6 @@
   "30a386c12fff4853": "Ya hay algo en esta carpeta. Elige otra carpeta y vuelve a intentarlo.",
   "af3756943670c7df": "Esta carpeta ya contiene una copia de este repositorio. Puedes usarla tal como está.",
   "4c9edba7b5062f0e": "No se pudo obtener el código.",
-  "0eba8eab6c85aa02": "Eliminar worktree",
-  "d5a370c1b2c7f1f9": "Conservar worktree",
   "3707e531f8a36892": "El hilo se eliminó y su worktree se conserva",
   "320d0aee87f7750d": [["path"], " cambió mientras la pregunta estaba abierta."],
   "f1cb2632f5b05a1d": "Carpeta de código",
@@ -13918,16 +13914,47 @@
   "9bd31b8911a11607": "Recuperar",
   "b1300aafd1f80e70": "Iniciar de todos modos",
   "2ad8e9ee6185a317": "Continuar en",
-  "d39ec9c5e3158187": [["count", "plural", { "one": "1 commit no se ha enviado. Si eliminas la carpeta, se perderá.", "other": [["count"], " commits no se han enviado. Si eliminas la carpeta, se perderán."] }]],
-  "5cbe38722930211e": "Tiene cambios sin confirmar. Al eliminar la carpeta se pierden.",
-  "d0ec0e9faf9cbc7b": "Hay un merge o rebase sin terminar. Se pierde al eliminar la carpeta.",
-  "ccdf98f190b4f930": "Un submódulo contiene trabajo que solo está ahí. Se pierde al eliminar la carpeta.",
-  "b2e37aeda5d25159": [
-    ["count", "plural", { "one": "Otro worktree necesita esta carpeta. Se pierde o deja de funcionar.", "many": ["Otros ", ["count"], " de worktrees necesitan esta carpeta. Se pierden o dejan de funcionar."], "other": ["Otros ", ["count"], " worktrees necesitan esta carpeta. Se pierden o dejan de funcionar."] }]
+  "a8106374d5b6d6a7": "El ordenador no pudo comprobar si tiene trabajo sin guardar.",
+  "6c4c853691162384": ["Estos archivos no tienen commit: ", ["files"], ". Haz commit o elimínalos primero."],
+  "f1d4e7ac225736b1": "Tiene un merge o rebase sin terminar. Termínalo o detenlo primero.",
+  "d2d9b27ac34235b2": "Tiene commits que no están en ninguna rama. Dales una rama primero.",
+  "53eccee766fc07f8": [["branch"], " está en uso en otra carpeta: ", ["folder"], "."],
+  "4f7615309fb51ffa": [["name"], " no volvió a ", ["branch"]],
+  "5b0ed3c4deb03dd0": [["name"], " ha vuelto a ", ["branch"]],
+  "fcf16699f1c5c4a4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Tiene 1 commit que nunca se envió, así que no se añadió la versión más reciente.",
+        "many": ["Tiene ", ["count"], " de commits que nunca se enviaron, así que no se añadió la versión más reciente."],
+        "other": ["Tiene ", ["count"], " commits que nunca se enviaron, así que no se añadió la versión más reciente."]
+      }
+    ]
   ],
-  "91bd6ecb86f7dfbf": [
-    ["count", "plural", { "one": ["También se eliminan archivos que Git ignora: ", ["names"], " y 1 más."], "many": ["También se eliminan archivos que Git ignora: ", ["names"], " y ", ["count"], " más."], "other": ["También se eliminan archivos que Git ignora: ", ["names"], " y ", ["count"], " más."] }]
-  ],
-  "5e6899fd77013fc9": ["También se eliminan archivos que Git ignora: ", ["names"], "."],
-  "38a0e4f008de618d": "No se pudo comprobar si la carpeta tiene trabajo sin confirmar o sin enviar. Al eliminarla se podría perder ese trabajo."
+  "036764dbeb3db80f": ["En ninguna rama en lugar de ", ["expected"], "."],
+  "862823a2d982967a": ["En ", ["branch"], " en lugar de ", ["expected"], "."],
+  "a66e641dd2930b72": [["count", "plural", { "one": "1 commit por detrás.", "many": [["count"], " de commits por detrás."], "other": [["count"], " commits por detrás."] }]],
+  "d35bbd8395b375d2": "Los hilos nuevos no se ven afectados.",
+  "4bcc3029cab2f5a7": "en ninguna rama",
+  "fd33ef5e929623f3": ["en ", ["branch"]],
+  "315bf6715156964b": ["Su carpeta no está en ninguna rama en lugar de ", ["expected"], ". Puedes devolverla desde los ajustes del proyecto."],
+  "1090323cda944799": ["Su carpeta está en ", ["branch"], " en lugar de ", ["expected"], ". Puedes devolverla desde los ajustes del proyecto."],
+  "c83f1ad21b3a50d4": "Devolviendo…",
+  "372378e0a2214ec3": ["Devolver a ", { "i": 1, "v": "v" }],
+  "3063079349b1d5a9": "Eliminar hilo y carpeta",
+  "9d34765fb72e6708": "Eliminar, conservar carpeta",
+  "a58377c0ce785024": [["name"], ", sin commit"],
+  "4b6fa3137b13a6a8": [["count", "plural", { "one": "1 archivo más, sin commit", "many": [["count"], " de archivos más, sin commit"], "other": [["count"], " archivos más, sin commit"] }]],
+  "f1698e2b914c55fe": [["count", "plural", { "one": "1 commit que no está en ninguna rama", "many": [["count"], " de commits que no están en ninguna rama"], "other": [["count"], " commits que no están en ninguna rama"] }]],
+  "d3114f7aac80ae0c": "Un merge o rebase sin terminar",
+  "567bbf73fb742f0f": "Trabajo en un submódulo",
+  "7410263826b0375b": [["count", "plural", { "one": "1 worktree más que necesita esta carpeta", "many": [["count"], " de worktrees más que necesitan esta carpeta"], "other": [["count"], " worktrees más que necesitan esta carpeta"] }]],
+  "b4e5e5cd78062851": [["name"], ", ignorado por Git"],
+  "4e35af971ecbd85f": [["count", "plural", { "one": "1 más que Git ignora", "many": [["count"], " más que Git ignora"], "other": [["count"], " más que Git ignora"] }]],
+  "99a1e8b0fadf39c2": "Este hilo es el único vinculado a este worktree:",
+  "ac06032d3e8cf186": "Su carpeta tiene trabajo que no está en ningún otro sitio:",
+  "30dc6a4eccfa01f2": "No se pudo comprobar toda la carpeta. Al eliminarla se puede perder trabajo que no está en ningún otro sitio.",
+  "4cbc6d6279fd522c": "Su carpeta no tiene trabajo sin guardar.",
+  "c9089eb0c52339b3": ["La rama ", ["branch"], " se conserva en cualquier caso."]
 }

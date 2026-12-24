@@ -430,6 +430,7 @@ export function FirstStartDialog({
     await adoptCheckout(project, {
       environmentId: computer.environmentId,
       id: projectId,
+      title: project.name,
       workspaceRoot: result.value.workspaceRoot,
       scripts: [],
     });

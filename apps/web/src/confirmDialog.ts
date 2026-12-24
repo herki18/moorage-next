@@ -6,15 +6,19 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   /** Scrolls between the question and the buttons. */
   readonly details?: ReactNode;
+  /** The confirm button's text, for a question with two ways to go ahead. */
+  readonly confirmLabel?: string;
+  /** The other way to go ahead: a button of its own that answers true too, after `onChoose`. */
+  readonly alternative?: { readonly label: string; readonly onChoose: () => void };
 };
 
 type Confirmation = {
   readonly message: string;
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
-  readonly confirmLabel?: string | undefined;
-  readonly cancelLabel?: string | undefined;
   readonly details: ReactNode;
+  readonly confirmLabel: string | undefined;
+  readonly alternative: ConfirmDialogRequestOptions["alternative"];
 };
 
 type ConfirmDialogState =
@@ -61,9 +65,9 @@ function createConfirmDialogQueue() {
           message,
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
-          ...(options?.confirmLabel ? { confirmLabel: options.confirmLabel } : {}),
-          ...(options?.cancelLabel ? { cancelLabel: options.cancelLabel } : {}),
           details: options?.details,
+          confirmLabel: options?.confirmLabel,
+          alternative: options?.alternative,
           resolve,
         });
         if (state.status === "idle") showNext();
@@ -74,6 +78,11 @@ function createConfirmDialogQueue() {
       if (state !== shown || state.status !== "confirming") return;
       pending.shift()?.resolve(confirmed);
       publish({ ...state, status: "closing" });
+    },
+    chooseAlternative(shown: ConfirmDialogState) {
+      if (state !== shown || state.status !== "confirming") return;
+      state.alternative?.onChoose();
+      this.respond(shown, true);
     },
     completeClose(shown: ConfirmDialogState) {
       if (state === shown && state.status === "closing") showNext();

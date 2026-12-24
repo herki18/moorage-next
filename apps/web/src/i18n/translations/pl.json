@@ -4597,8 +4597,6 @@
   "705d2c620bd5c963": "Wątek usunięty, ale nawigacja nie powiodła się",
   "4c0c891c91aca1dd": "Nie udało się oznaczyć wątku jako nieprzeczytanego",
   "e7948a6f2bea1555": "Nie udało się cofnąć archiwizacji",
-  "99a1e8b0fadf39c2": "Ten wątek jest jedynym powiązanym z tym worktree:",
-  "82c8341b89d7abbf": "Usunąć również worktree?",
   "0ee960d023f87dd9": "To połączenie nie może już usuwać worktree.",
   "e0cbb5c79ac6b295": "Nie udało się usunąć worktree",
   "3599d3336a5a308f": "Worktree usunięty, ale odświeżenie statusu Gita nie powiodło się",
@@ -14644,8 +14642,6 @@
   "30a386c12fff4853": "W tym folderze już coś jest. Wybierz inny folder, a potem spróbuj ponownie.",
   "af3756943670c7df": "Ten folder zawiera już kopię roboczą tego repozytorium. Możesz jej użyć bez zmian.",
   "4c9edba7b5062f0e": "Nie udało się pobrać kodu.",
-  "0eba8eab6c85aa02": "Usuń worktree",
-  "d5a370c1b2c7f1f9": "Zachowaj worktree",
   "3707e531f8a36892": "Wątek usunięto, jego worktree pozostał",
   "320d0aee87f7750d": ["Zawartość ", ["path"], " zmieniła się, gdy pytanie było otwarte."],
   "f1cb2632f5b05a1d": "Folder kodu",
@@ -14731,45 +14727,48 @@
   "9bd31b8911a11607": "Przywróć",
   "b1300aafd1f80e70": "Uruchom mimo to",
   "2ad8e9ee6185a317": "Kontynuuj w",
-  "d39ec9c5e3158187": [
+  "a8106374d5b6d6a7": "Komputer nie mógł sprawdzić, czy jest w nim niezapisana praca.",
+  "6c4c853691162384": ["Te pliki nie są zacommitowane: ", ["files"], ". Najpierw je zacommituj lub usuń."],
+  "f1d4e7ac225736b1": "Trwa w nim niedokończony merge lub rebase. Najpierw go dokończ lub przerwij.",
+  "d2d9b27ac34235b2": "Zawiera commity, które nie są na żadnej gałęzi. Najpierw utwórz dla nich gałąź.",
+  "53eccee766fc07f8": ["Gałąź ", ["branch"], " jest używana w innym folderze: ", ["folder"], "."],
+  "4f7615309fb51ffa": [["name"], ": nie przywrócono gałęzi ", ["branch"]],
+  "5b0ed3c4deb03dd0": [["name"], ": znów na gałęzi ", ["branch"]],
+  "fcf16699f1c5c4a4": [
     [
       "count",
       "plural",
       {
-        "few": [["count"], " commity nie są wypchnięte. Usunięcie folderu je utraci."],
-        "many": [["count"], " commitów nie jest wypchniętych. Usunięcie folderu je utraci."],
-        "one": "1 commit nie jest wypchnięty. Usunięcie folderu go utraci.",
-        "other": [["count"], " commita nie jest wypchnięte. Usunięcie folderu je utraci."]
+        "one": "Ma 1 commit, którego nigdy nie wypchnięto, więc nie dodano najnowszej wersji.",
+        "few": ["Ma ", ["count"], " commity, których nigdy nie wypchnięto, więc nie dodano najnowszej wersji."],
+        "many": ["Ma ", ["count"], " commitów, których nigdy nie wypchnięto, więc nie dodano najnowszej wersji."],
+        "other": ["Ma ", ["count"], " commita, których nigdy nie wypchnięto, więc nie dodano najnowszej wersji."]
       }
     ]
   ],
-  "5cbe38722930211e": "Zawiera niezatwierdzone zmiany. Usunięcie folderu je utraci.",
-  "d0ec0e9faf9cbc7b": "Jest w nim niedokończony merge lub rebase. Usunięcie folderu go skasuje.",
-  "ccdf98f190b4f930": "Submoduł zawiera pracę, która jest tylko tam. Usunięcie folderu ją skasuje.",
-  "b2e37aeda5d25159": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "1 inny worktree potrzebuje tego folderu. Zostanie utracony lub przestanie działać.",
-        "few": [["count"], " inne worktree potrzebują tego folderu. Zostaną utracone lub przestaną działać."],
-        "many": [["count"], " innych worktree potrzebuje tego folderu. Zostaną utracone lub przestaną działać."],
-        "other": [["count"], " innego worktree potrzebuje tego folderu. Zostaną utracone lub przestaną działać."]
-      }
-    ]
-  ],
-  "91bd6ecb86f7dfbf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Znikną też pliki ignorowane przez Git: ", ["names"], " i 1 inny."],
-        "few": ["Znikną też pliki ignorowane przez Git: ", ["names"], " i ", ["count"], " inne."],
-        "many": ["Znikną też pliki ignorowane przez Git: ", ["names"], " i ", ["count"], " innych."],
-        "other": ["Znikną też pliki ignorowane przez Git: ", ["names"], " i ", ["count"], " innego."]
-      }
-    ]
-  ],
-  "5e6899fd77013fc9": ["Znikną też pliki ignorowane przez Git: ", ["names"], "."],
-  "38a0e4f008de618d": "Nie udało się sprawdzić, czy folder zawiera niezatwierdzoną lub niewypchniętą pracę. Usunięcie go może ją utracić."
+  "036764dbeb3db80f": ["Na żadnej gałęzi zamiast na ", ["expected"], "."],
+  "862823a2d982967a": ["Na ", ["branch"], " zamiast na ", ["expected"], "."],
+  "a66e641dd2930b72": [["count", "plural", { "one": "1 commit w tyle.", "few": [["count"], " commity w tyle."], "many": [["count"], " commitów w tyle."], "other": [["count"], " commita w tyle."] }]],
+  "d35bbd8395b375d2": "Nowych wątków to nie dotyczy.",
+  "4bcc3029cab2f5a7": "na żadnej gałęzi",
+  "fd33ef5e929623f3": ["na ", ["branch"]],
+  "315bf6715156964b": ["Jego folder nie jest na żadnej gałęzi zamiast na ", ["expected"], ". Można go przywrócić w ustawieniach projektu."],
+  "1090323cda944799": ["Jego folder jest na ", ["branch"], " zamiast na ", ["expected"], ". Można go przywrócić w ustawieniach projektu."],
+  "c83f1ad21b3a50d4": "Przywracanie…",
+  "372378e0a2214ec3": ["Przywróć na ", { "i": 1, "v": "v" }],
+  "3063079349b1d5a9": "Usuń wątek i folder",
+  "9d34765fb72e6708": "Usuń, zachowaj folder",
+  "a58377c0ce785024": [["name"], ", niezacommitowany"],
+  "4b6fa3137b13a6a8": [["count", "plural", { "one": "1 plik więcej, niezacommitowany", "few": [["count"], " pliki więcej, niezacommitowane"], "many": [["count"], " plików więcej, niezacommitowanych"], "other": [["count"], " pliku więcej, niezacommitowanego"] }]],
+  "f1698e2b914c55fe": [["count", "plural", { "one": "1 commit, który nie jest na żadnej gałęzi", "few": [["count"], " commity, które nie są na żadnej gałęzi"], "many": [["count"], " commitów, które nie są na żadnej gałęzi"], "other": [["count"], " commita, które nie są na żadnej gałęzi"] }]],
+  "d3114f7aac80ae0c": "Niedokończony merge lub rebase",
+  "567bbf73fb742f0f": "Praca w submodule",
+  "7410263826b0375b": [["count", "plural", { "one": "1 inny worktree, który potrzebuje tego folderu", "few": [["count"], " inne worktree, które potrzebują tego folderu"], "many": [["count"], " innych worktree, które potrzebują tego folderu"], "other": [["count"], " innego worktree, które potrzebują tego folderu"] }]],
+  "b4e5e5cd78062851": [["name"], ", ignorowany przez Git"],
+  "4e35af971ecbd85f": [["count", "plural", { "one": "1 więcej, ignorowany przez Git", "few": [["count"], " więcej, ignorowane przez Git"], "many": [["count"], " więcej, ignorowanych przez Git"], "other": [["count"], " więcej, ignorowanego przez Git"] }]],
+  "99a1e8b0fadf39c2": "Ten wątek jest jedynym powiązanym z tym worktree:",
+  "ac06032d3e8cf186": "W jego folderze jest praca, której nie ma nigdzie indziej:",
+  "30dc6a4eccfa01f2": "Nie udało się sprawdzić całego folderu. Usunięcie go może oznaczać utratę pracy, której nie ma nigdzie indziej.",
+  "4cbc6d6279fd522c": "W jego folderze nie ma niezapisanej pracy.",
+  "c9089eb0c52339b3": ["Gałąź ", ["branch"], " zostaje w każdym przypadku."]
 }

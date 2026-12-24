@@ -4130,8 +4130,6 @@
   "705d2c620bd5c963": "Fil supprimé, mais la navigation a échoué",
   "4c0c891c91aca1dd": "Impossible de marquer le fil comme non lu",
   "e7948a6f2bea1555": "Échec de l’annulation de l’archivage",
-  "99a1e8b0fadf39c2": "Ce fil est le seul associé à ce worktree :",
-  "82c8341b89d7abbf": "Supprimer aussi le worktree ?",
   "0ee960d023f87dd9": "Cette connexion ne peut plus supprimer de worktrees.",
   "e0cbb5c79ac6b295": "Échec de la suppression du worktree",
   "3599d3336a5a308f": "Worktree supprimé, mais l’actualisation du statut Git a échoué",
@@ -13914,8 +13912,6 @@
   "30a386c12fff4853": "Ce dossier contient déjà quelque chose. Choisissez un autre dossier, puis réessayez.",
   "af3756943670c7df": "Ce dossier contient déjà une copie de ce dépôt. Vous pouvez l'utiliser telle quelle.",
   "4c9edba7b5062f0e": "Le code n'a pas pu être récupéré.",
-  "0eba8eab6c85aa02": "Supprimer le worktree",
-  "d5a370c1b2c7f1f9": "Garder le worktree",
   "3707e531f8a36892": "Le fil est supprimé, son worktree est conservé",
   "320d0aee87f7750d": [["path"], " a changé pendant que la question était ouverte."],
   "f1cb2632f5b05a1d": "Dossier de code",
@@ -13977,28 +13973,43 @@
   "9bd31b8911a11607": "Ramener",
   "b1300aafd1f80e70": "Démarrer quand même",
   "2ad8e9ee6185a317": "Continuer dans",
-  "d39ec9c5e3158187": [["count", "plural", { "one": "1 commit n'est pas poussé. Supprimer le dossier le fera perdre.", "other": [["count"], " commits ne sont pas poussés. Supprimer le dossier les fera perdre."] }]],
-  "5cbe38722930211e": "Il contient des modifications non commitées. Supprimer le dossier les perd.",
-  "d0ec0e9faf9cbc7b": "Une fusion ou un rebase n'y est pas terminé. Supprimer le dossier le fait perdre.",
-  "ccdf98f190b4f930": "Un sous-module contient du travail qui n'existe que là. Supprimer le dossier le fait perdre.",
-  "b2e37aeda5d25159": [
+  "a8106374d5b6d6a7": "L’ordinateur n’a pas pu vérifier s’il contient du travail non enregistré.",
+  "6c4c853691162384": ["Ces fichiers ne sont pas commités : ", ["files"], ". Commitez-les ou supprimez-les d’abord."],
+  "f1d4e7ac225736b1": "Un merge ou un rebase n’y est pas terminé. Terminez-le ou arrêtez-le d’abord.",
+  "d2d9b27ac34235b2": "Il contient des commits qui ne sont sur aucune branche. Donnez-leur d’abord une branche.",
+  "53eccee766fc07f8": [["branch"], " est utilisée dans un autre dossier : ", ["folder"], "."],
+  "4f7615309fb51ffa": [["name"], " n’a pas été remis sur ", ["branch"]],
+  "5b0ed3c4deb03dd0": [["name"], " est de nouveau sur ", ["branch"]],
+  "fcf16699f1c5c4a4": [
     [
       "count",
       "plural",
-      {
-        "one": "1 autre worktree a besoin de ce dossier. Il est perdu ou cesse de fonctionner.",
-        "many": [["count"], " d'autres worktrees ont besoin de ce dossier. Ils sont perdus ou cessent de fonctionner."],
-        "other": [["count"], " autres worktrees ont besoin de ce dossier. Ils sont perdus ou cessent de fonctionner."]
-      }
+      { "one": "Il a 1 commit jamais poussé, la dernière version n’a donc pas été ajoutée.", "many": ["Il a ", ["count"], " de commits jamais poussés, la dernière version n’a donc pas été ajoutée."], "other": ["Il a ", ["count"], " commits jamais poussés, la dernière version n’a donc pas été ajoutée."] }
     ]
   ],
-  "91bd6ecb86f7dfbf": [
-    [
-      "count",
-      "plural",
-      { "one": ["Des fichiers ignorés par Git sont aussi supprimés : ", ["names"], " et 1 autre."], "many": ["Des fichiers ignorés par Git sont aussi supprimés : ", ["names"], " et ", ["count"], " autres."], "other": ["Des fichiers ignorés par Git sont aussi supprimés : ", ["names"], " et ", ["count"], " autres."] }
-    ]
-  ],
-  "5e6899fd77013fc9": ["Des fichiers ignorés par Git sont aussi supprimés : ", ["names"], "."],
-  "38a0e4f008de618d": "Impossible de vérifier si ce dossier contient du travail non commité ou non poussé. Le supprimer peut perdre ce travail."
+  "036764dbeb3db80f": ["Sur aucune branche au lieu de ", ["expected"], "."],
+  "862823a2d982967a": ["Sur ", ["branch"], " au lieu de ", ["expected"], "."],
+  "a66e641dd2930b72": [["count", "plural", { "one": [["count"], " commit de retard."], "many": [["count"], " de commits de retard."], "other": [["count"], " commits de retard."] }]],
+  "d35bbd8395b375d2": "Les nouveaux fils ne sont pas concernés.",
+  "4bcc3029cab2f5a7": "sur aucune branche",
+  "fd33ef5e929623f3": ["sur ", ["branch"]],
+  "315bf6715156964b": ["Son dossier n’est sur aucune branche au lieu de ", ["expected"], ". Les paramètres du projet permettent de l’y remettre."],
+  "1090323cda944799": ["Son dossier est sur ", ["branch"], " au lieu de ", ["expected"], ". Les paramètres du projet permettent de l’y remettre."],
+  "c83f1ad21b3a50d4": "Remise en place…",
+  "372378e0a2214ec3": ["Remettre sur ", { "i": 1, "v": "v" }],
+  "3063079349b1d5a9": "Supprimer le fil et le dossier",
+  "9d34765fb72e6708": "Supprimer, garder le dossier",
+  "a58377c0ce785024": [["name"], ", non commité"],
+  "4b6fa3137b13a6a8": [["count", "plural", { "one": "1 autre fichier, non commité", "many": [["count"], " d’autres fichiers, non commités"], "other": [["count"], " autres fichiers, non commités"] }]],
+  "f1698e2b914c55fe": [["count", "plural", { "one": "1 commit qui n’est sur aucune branche", "many": [["count"], " de commits qui ne sont sur aucune branche"], "other": [["count"], " commits qui ne sont sur aucune branche"] }]],
+  "d3114f7aac80ae0c": "Un merge ou un rebase non terminé",
+  "567bbf73fb742f0f": "Du travail dans un sous-module",
+  "7410263826b0375b": [["count", "plural", { "one": "1 autre worktree qui a besoin de ce dossier", "many": [["count"], " d’autres worktrees qui ont besoin de ce dossier"], "other": [["count"], " autres worktrees qui ont besoin de ce dossier"] }]],
+  "b4e5e5cd78062851": [["name"], ", ignoré par Git"],
+  "4e35af971ecbd85f": [["count", "plural", { "one": "1 autre ignoré par Git", "many": [["count"], " d’autres ignorés par Git"], "other": [["count"], " autres ignorés par Git"] }]],
+  "99a1e8b0fadf39c2": "Ce fil est le seul associé à ce worktree :",
+  "ac06032d3e8cf186": "Son dossier contient du travail qui n’est nulle part ailleurs :",
+  "30dc6a4eccfa01f2": "Ce dossier n’a pas pu être entièrement vérifié. Le supprimer peut faire perdre du travail qui n’est nulle part ailleurs.",
+  "4cbc6d6279fd522c": "Son dossier ne contient aucun travail non enregistré.",
+  "c9089eb0c52339b3": ["La branche ", ["branch"], " est conservée dans tous les cas."]
 }

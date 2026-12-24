@@ -19,6 +19,7 @@ import { readLocalApi } from "~/localApi";
 import { readThreadShells, useProjects } from "~/state/entities";
 import { readUnloadedThreadCount } from "~/state/olderSettledShelf";
 import { useEnvironments } from "~/state/environments";
+import { WrongBranchNotice } from "../threadFolders/WrongBranch";
 import type { ProjectEntry } from "./data";
 import { FirstStartDialog } from "./FirstStartDialog";
 import { adoptCheckout } from "./firstStart";
@@ -213,7 +214,9 @@ export function ProjectCheckouts({ project }: { readonly project: ProjectEntry }
                     </Button>
                   </div>
                 }
-              />
+              >
+                <WrongBranchNotice project={project} checkout={checkout} />
+              </SettingsRow>
             ))}
             {forgotten.map((checkout) => (
               <SettingsRow

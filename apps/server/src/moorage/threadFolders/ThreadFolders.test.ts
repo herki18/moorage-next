@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { GitCommandError } from "@t3tools/contracts/git";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -28,6 +29,7 @@ import * as TerminalManager from "../../terminal/Manager.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
+import { putMainFolderBack, readMainFolder } from "./mainFolder.ts";
 import * as ThreadFolders from "./ThreadFolders.ts";
 
 const layer = ThreadFolders.layer.pipe(
@@ -146,7 +148,7 @@ it.layer(layer)("ThreadFolders", (it) => {
           Effect.map((work) =>
             Object.fromEntries(
               Object.entries({
-                changes: work?.localChanges,
+                changes: work?.changedFiles.length === 0 ? 0 : work?.changedFiles,
                 halfDone: work?.halfDone,
                 commits: work?.looseCommits,
                 submodule: work?.submoduleWork,
@@ -164,9 +166,13 @@ it.layer(layer)("ThreadFolders", (it) => {
       yield* git(detached, "checkout", "--detach");
       yield* commit(detached, "commit", "--allow-empty", "-m", "on no branch");
       yield* git(detached, "worktree", "add", "--detach", path.join(detached, "inner"));
-      assert.deepStrictEqual(yield* loses(detached), { changes: true, commits: 1, worktrees: 1 });
+      assert.deepStrictEqual(yield* loses(detached), {
+        changes: ["inner/"],
+        commits: 1,
+        worktrees: 1,
+      });
       yield* git(detached, "tag", "kept");
-      assert.deepStrictEqual(yield* loses(detached), { changes: true, worktrees: 1 });
+      assert.deepStrictEqual(yield* loses(detached), { changes: ["inner/"], worktrees: 1 });
 
       // A worktree's stashes and branches stay in the project's folder.
       const kept = yield* tree("kept");
@@ -175,6 +181,7 @@ it.layer(layer)("ThreadFolders", (it) => {
       yield* commit(kept, "commit", "--allow-empty", "-m", "on its branch");
       yield* write(kept, "node_modules/a.js");
       assert.deepStrictEqual(yield* loses(kept), {});
+      assert.strictEqual((yield* threadFolders.inspect(kept, checks))?.branch, "tree/kept");
 
       const ignoring = yield* tree("ignoring");
       yield* write(ignoring, ".env");
@@ -207,7 +214,7 @@ it.layer(layer)("ThreadFolders", (it) => {
       const hiding = yield* tree("hiding");
       yield* git(hiding, "update-index", "--skip-worktree", "README.md");
       yield* write(hiding, "README.md", "hidden\n");
-      assert.deepStrictEqual(yield* loses(hiding), { changes: true });
+      assert.deepStrictEqual(yield* loses(hiding), { changes: ["README.md"] });
 
       const rebasing = yield* tree("rebasing");
       yield* commit(rebasing, "commit", "--allow-empty", "-m", "to rebase");
@@ -222,6 +229,105 @@ it.layer(layer)("ThreadFolders", (it) => {
         "HEAD~1",
       );
       assert.containsSubset(yield* loses(rebasing), { halfDone: true });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a Project's folder goes back to its branch, and never at the cost of work", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const checks = yield* realChecks;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "main-folder-" });
+      const shared = yield* checkoutOf(root, "app");
+      const other = path.join(root, "other");
+      yield* git(root, "clone", path.join(root, "app-remote.git"), other);
+      const commit = (folder: string, ...args: ReadonlyArray<string>) =>
+        git(folder, "-c", "user.email=test@test.com", "-c", "user.name=Test", "commit", ...args);
+      const write = (name: string, text: string) =>
+        fileSystem.writeFileString(path.join(shared, name), text);
+      /** Somebody else's push, which this computer has not fetched. */
+      const push = Effect.fnUntraced(function* (name: string, text: string) {
+        yield* fileSystem.writeFileString(path.join(other, name), text);
+        yield* git(other, "add", "--force", name);
+        yield* commit(other, "-m", name);
+        yield* git(other, "push", "origin", "main");
+        return yield* git(other, "rev-parse", "HEAD");
+      });
+      const putBack = (idle: Effect.Effect<void, GitCommandError> = Effect.void) =>
+        putMainFolderBack({ folder: shared, branch: "main", checks, idle });
+      const refused = (idle?: Effect.Effect<void, GitCommandError>) =>
+        putBack(idle).pipe(
+          Effect.flip,
+          Effect.map(({ reason, detail }) => [reason, detail]),
+        );
+      const head = git(shared, "rev-parse", "HEAD");
+
+      assert.deepStrictEqual(yield* readMainFolder(shared, "main"), {
+        branch: "main",
+        behind: null,
+      });
+      assert.isNull(yield* readMainFolder(root, "main"));
+
+      yield* git(shared, "switch", "-c", "land/old-work");
+      const newest = yield* push("second.md", "second\n");
+      yield* git(shared, "fetch", "origin");
+      assert.deepStrictEqual(yield* readMainFolder(shared, "main"), {
+        branch: "land/old-work",
+        behind: 1,
+      });
+
+      const busy = new GitCommandError({
+        operation: "test",
+        command: "git checkout",
+        cwd: shared,
+        detail: "'Fix it' is still working",
+      });
+      assert.deepStrictEqual(yield* refused(Effect.fail(busy)), ["agent-working", busy.detail]);
+      yield* write("README.md", "changed\n");
+      yield* write("new.md", "new\n");
+      assert.deepStrictEqual(yield* refused(), ["unsaved-files", "README.md, new.md"]);
+      assert.strictEqual(yield* git(shared, "branch", "--show-current"), "land/old-work");
+      yield* git(shared, "checkout", "--", "README.md");
+      yield* fileSystem.remove(path.join(shared, "new.md"));
+
+      assert.deepStrictEqual(yield* putBack(), { ownCommits: 0 });
+      assert.strictEqual(yield* git(shared, "branch", "--show-current"), "main");
+      assert.strictEqual(yield* head, newest);
+
+      // Commits on no branch would be gone with the HEAD that holds them.
+      yield* git(shared, "checkout", "--detach");
+      yield* commit(shared, "--allow-empty", "-m", "on no branch");
+      assert.deepStrictEqual(yield* readMainFolder(shared, "main"), { branch: null, behind: 0 });
+      assert.deepStrictEqual(yield* refused(), ["loose-commits", "1"]);
+      yield* git(shared, "switch", "-c", "rescued");
+
+      // An ignored file the branch tracks by now, which Git would replace without a word.
+      yield* write(".git/info/exclude", "secret.txt\n");
+      yield* write("secret.txt", "mine\n");
+      yield* push("secret.txt", "theirs\n");
+      const [reason, words] = yield* refused();
+      assert.strictEqual(reason, "failed");
+      assert.include(words, "secret.txt");
+      assert.strictEqual(
+        yield* fileSystem.readFileString(path.join(shared, "secret.txt")),
+        "mine\n",
+      );
+      yield* fileSystem.remove(path.join(shared, "secret.txt"));
+
+      // A branch with commits of its own is switched to and left as it is.
+      yield* git(shared, "switch", "main");
+      yield* commit(shared, "--allow-empty", "-m", "never pushed");
+      const own = yield* head;
+      yield* git(shared, "switch", "rescued");
+      assert.deepStrictEqual(yield* putBack(), { ownCommits: 1 });
+      assert.strictEqual(yield* head, own);
+
+      yield* git(shared, "switch", "rescued");
+      yield* git(shared, "worktree", "add", path.join(root, "elsewhere"), "main");
+      assert.deepStrictEqual(yield* refused(), [
+        "branch-elsewhere",
+        yield* fileSystem.realPath(path.join(root, "elsewhere")),
+      ]);
     }).pipe(Effect.scoped),
   );
 });

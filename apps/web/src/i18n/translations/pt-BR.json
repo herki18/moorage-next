@@ -4063,8 +4063,6 @@
   "705d2c620bd5c963": "Thread excluída, mas a navegação falhou",
   "4c0c891c91aca1dd": "Não foi possível marcar a thread como não lida",
   "e7948a6f2bea1555": "Falha ao desfazer o arquivamento",
-  "99a1e8b0fadf39c2": "Esta é a única thread vinculada a este worktree:",
-  "82c8341b89d7abbf": "Excluir o worktree também?",
   "0ee960d023f87dd9": "Esta conexão não pode mais remover worktrees.",
   "e0cbb5c79ac6b295": "Falha ao excluir o worktree",
   "3599d3336a5a308f": "Worktree excluído, mas a atualização do status do Git falhou",
@@ -13815,8 +13813,6 @@
   "30a386c12fff4853": "Já existe algo nesta pasta. Escolha outra pasta e tente de novo.",
   "af3756943670c7df": "Esta pasta já tem uma cópia deste repositório. Você pode usá-la como está.",
   "4c9edba7b5062f0e": "Não foi possível obter o código.",
-  "0eba8eab6c85aa02": "Excluir worktree",
-  "d5a370c1b2c7f1f9": "Manter worktree",
   "3707e531f8a36892": "A thread foi excluída e seu worktree foi mantido",
   "320d0aee87f7750d": [["path"], " mudou enquanto a pergunta estava aberta."],
   "f1cb2632f5b05a1d": "Pasta de código",
@@ -13878,20 +13874,47 @@
   "9bd31b8911a11607": "Trazer de volta",
   "b1300aafd1f80e70": "Iniciar mesmo assim",
   "2ad8e9ee6185a317": "Continuar em",
-  "d39ec9c5e3158187": [["count", "plural", { "one": "1 commit não foi enviado. Excluir a pasta faz com que ele se perca.", "other": [["count"], " commits não foram enviados. Excluir a pasta faz com que eles se percam."] }]],
-  "5cbe38722930211e": "Ela tem alterações sem commit. Excluir a pasta faz perdê-las.",
-  "d0ec0e9faf9cbc7b": "Há um merge ou rebase não concluído nela. Excluir a pasta faz com que se perca.",
-  "ccdf98f190b4f930": "Um submódulo tem trabalho que só existe ali. Excluir a pasta faz com que ele se perca.",
-  "b2e37aeda5d25159": [
-    ["count", "plural", { "one": "1 outro worktree precisa desta pasta. Ele se perde ou para de funcionar.", "many": [["count"], " de outros worktrees precisam desta pasta. Eles se perdem ou param de funcionar."], "other": [["count"], " outros worktrees precisam desta pasta. Eles se perdem ou param de funcionar."] }]
-  ],
-  "91bd6ecb86f7dfbf": [
+  "a8106374d5b6d6a7": "O computador não conseguiu verificar se há trabalho não salvo nela.",
+  "6c4c853691162384": ["Estes arquivos não têm commit: ", ["files"], ". Faça commit ou remova-os primeiro."],
+  "f1d4e7ac225736b1": "Há um merge ou rebase não concluído nela. Conclua ou interrompa primeiro.",
+  "d2d9b27ac34235b2": "Ela tem commits que não estão em nenhum branch. Crie um branch para eles primeiro.",
+  "53eccee766fc07f8": [["branch"], " está em uso em outra pasta: ", ["folder"], "."],
+  "4f7615309fb51ffa": [["name"], " não voltou para ", ["branch"]],
+  "5b0ed3c4deb03dd0": [["name"], " voltou para ", ["branch"]],
+  "fcf16699f1c5c4a4": [
     [
       "count",
       "plural",
-      { "one": ["Arquivos ignorados pelo Git também são excluídos: ", ["names"], " e mais 1."], "many": ["Arquivos ignorados pelo Git também são excluídos: ", ["names"], " e mais ", ["count"], "."], "other": ["Arquivos ignorados pelo Git também são excluídos: ", ["names"], " e mais ", ["count"], "."] }
+      {
+        "one": "Ela tem 1 commit que nunca foi enviado, então a versão mais recente não foi adicionada.",
+        "many": ["Ela tem ", ["count"], " de commits que nunca foram enviados, então a versão mais recente não foi adicionada."],
+        "other": ["Ela tem ", ["count"], " commits que nunca foram enviados, então a versão mais recente não foi adicionada."]
+      }
     ]
   ],
-  "5e6899fd77013fc9": ["Arquivos ignorados pelo Git também são excluídos: ", ["names"], "."],
-  "38a0e4f008de618d": "Não foi possível verificar se esta pasta tem trabalho sem commit ou sem envio. Excluí-la pode perder esse trabalho."
+  "036764dbeb3db80f": ["Em nenhum branch em vez de ", ["expected"], "."],
+  "862823a2d982967a": ["Em ", ["branch"], " em vez de ", ["expected"], "."],
+  "a66e641dd2930b72": [["count", "plural", { "one": "1 commit atrás.", "many": [["count"], " de commits atrás."], "other": [["count"], " commits atrás."] }]],
+  "d35bbd8395b375d2": "Novas threads não são afetadas.",
+  "4bcc3029cab2f5a7": "em nenhum branch",
+  "fd33ef5e929623f3": ["em ", ["branch"]],
+  "315bf6715156964b": ["A pasta não está em nenhum branch em vez de ", ["expected"], ". Você pode voltá-la nas configurações do projeto."],
+  "1090323cda944799": ["A pasta está em ", ["branch"], " em vez de ", ["expected"], ". Você pode voltá-la nas configurações do projeto."],
+  "c83f1ad21b3a50d4": "Voltando…",
+  "372378e0a2214ec3": ["Voltar para ", { "i": 1, "v": "v" }],
+  "3063079349b1d5a9": "Excluir thread e pasta",
+  "9d34765fb72e6708": "Excluir, manter pasta",
+  "a58377c0ce785024": [["name"], ", sem commit"],
+  "4b6fa3137b13a6a8": [["count", "plural", { "one": "Mais 1 arquivo, sem commit", "many": ["Mais ", ["count"], " de arquivos, sem commit"], "other": ["Mais ", ["count"], " arquivos, sem commit"] }]],
+  "f1698e2b914c55fe": [["count", "plural", { "one": "1 commit que não está em nenhum branch", "many": [["count"], " de commits que não estão em nenhum branch"], "other": [["count"], " commits que não estão em nenhum branch"] }]],
+  "d3114f7aac80ae0c": "Um merge ou rebase não concluído",
+  "567bbf73fb742f0f": "Trabalho em um submódulo",
+  "7410263826b0375b": [["count", "plural", { "one": "1 outro worktree que precisa desta pasta", "many": [["count"], " de outros worktrees que precisam desta pasta"], "other": [["count"], " outros worktrees que precisam desta pasta"] }]],
+  "b4e5e5cd78062851": [["name"], ", ignorado pelo Git"],
+  "4e35af971ecbd85f": [["count", "plural", { "one": "Mais 1 que o Git ignora", "many": ["Mais ", ["count"], " que o Git ignora"], "other": ["Mais ", ["count"], " que o Git ignora"] }]],
+  "99a1e8b0fadf39c2": "Esta é a única thread vinculada a este worktree:",
+  "ac06032d3e8cf186": "A pasta tem trabalho que não está em nenhum outro lugar:",
+  "30dc6a4eccfa01f2": "Não foi possível verificar toda a pasta. Excluí-la pode fazer perder trabalho que não está em nenhum outro lugar.",
+  "4cbc6d6279fd522c": "A pasta não tem trabalho não salvo.",
+  "c9089eb0c52339b3": ["O branch ", ["branch"], " é mantido em qualquer caso."]
 }

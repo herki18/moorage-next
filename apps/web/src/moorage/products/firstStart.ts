@@ -75,7 +75,7 @@ const settingsOf = (environmentId: EnvironmentId) =>
 
 type AdoptedCheckout = Pick<
   EnvironmentProject,
-  "environmentId" | "id" | "workspaceRoot" | "scripts"
+  "environmentId" | "id" | "title" | "workspaceRoot" | "scripts"
 >;
 
 const { maySaveSetup, staleDefault, claimDefault, projectClone, projectCloneFolder, getCode } =
@@ -122,15 +122,21 @@ function choseNoWorkspace(checkout: Pick<AdoptedCheckout, "environmentId" | "id"
   );
 }
 
+/** Whether the folder still goes by its own name, so nobody chose what it is called in the app. */
+const hasFolderName = ({ title, workspaceRoot }: AdoptedCheckout) =>
+  title === workspaceRoot.split(/[\\/]/).findLast((part) => part !== "");
+
 /**
- * Gives a folder that becomes a Project's code what a clone of it gets: its setup for each new
- * worktree, and T3 Code's own Workspace setting at New worktree, which every app and agent reads.
+ * Gives a folder that becomes a Project's code what a clone of it gets: the Project's name, its
+ * setup for each new worktree, and T3 Code's own Workspace setting at New worktree, which every app
+ * and agent reads.
  */
 export async function adoptCheckout(project: ProjectEntry, checkout: AdoptedCheckout) {
   const scripts = await worktreeScriptsOf(checkout, project.setup);
   const input = {
     ...(scripts === null ? {} : { scripts }),
     ...(choseNoWorkspace(checkout) ? { defaultThreadEnvMode: "worktree" as const } : {}),
+    ...(hasFolderName(checkout) && checkout.title !== project.name ? { title: project.name } : {}),
   };
   if (Object.keys(input).length === 0) return;
   await runAtomCommand(
@@ -138,6 +144,25 @@ export async function adoptCheckout(project: ProjectEntry, checkout: AdoptedChec
     projectEnvironment.update,
     { environmentId: checkout.environmentId, input: { projectId: checkout.id, ...input } },
     { reportFailure: false, reportDefect: false },
+  );
+}
+
+/** A Project's folders take its new name, except one a person named. */
+export async function renameCheckouts(project: ProjectEntry, name: string) {
+  await Promise.all(
+    checkoutsOf([project], readProjects())
+      .filter((checkout) => checkout.title === project.name || hasFolderName(checkout))
+      .map((checkout) =>
+        runAtomCommand(
+          appAtomRegistry,
+          projectEnvironment.update,
+          {
+            environmentId: checkout.environmentId,
+            input: { projectId: checkout.id, title: name },
+          },
+          { reportFailure: false, reportDefect: false },
+        ),
+      ),
   );
 }
 

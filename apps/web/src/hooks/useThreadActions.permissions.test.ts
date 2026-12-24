@@ -53,6 +53,8 @@ const state = vi.hoisted(() => ({
   requests: [] as { action: string; environmentId: string; input: { threadId?: string } }[],
   localEffects: [] as string[],
   confirm: vi.fn<(message: string) => Promise<boolean>>(),
+  /** The one question about a thread and the worktree only it uses. */
+  askThreadDelete: vi.fn<() => Promise<"cancel" | "thread" | "both">>(),
   toasts: [] as string[],
   afterRequest: undefined as ((action: string) => void) | undefined,
   onArchivedSnapshotRead: undefined as (() => void) | undefined,
@@ -214,6 +216,9 @@ vi.mock("../lib/composerDraftUploads", () => ({
   releaseComposerDraftUploads: (ref: ScopedThreadRef) =>
     state.localEffects.push(`release-uploads:${ref.threadId}`),
 }));
+vi.mock("~/moorage/threadFolders/askThreadDelete", () => ({
+  askThreadDelete: () => state.askThreadDelete(),
+}));
 vi.mock("../localApi", () => ({
   readLocalApi: () => ({ dialogs: { confirm: state.confirm } }),
 }));
@@ -361,6 +366,7 @@ beforeEach(() => {
   state.requests = [];
   state.localEffects = [];
   state.confirm.mockReset().mockResolvedValue(true);
+  state.askThreadDelete.mockReset().mockResolvedValue("both");
   state.toasts = [];
   state.afterRequest = undefined;
   state.onArchivedSnapshotRead = undefined;
@@ -503,10 +509,10 @@ describe("thread action permissions", () => {
     expected: "removed" | "kept",
     source: "live" | "archived" = "live",
   ) {
-    state.confirm.mockClear();
+    state.askThreadDelete.mockClear();
     state.requests = [];
     expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
-    expect(state.confirm).toHaveBeenCalledTimes(expected === "removed" ? 1 : 0);
+    expect(state.askThreadDelete).toHaveBeenCalledTimes(expected === "removed" ? 1 : 0);
     expect(state.requests.map((request) => request.action)).toEqual([
       ...(source === "live" ? ["stopSession"] : []),
       "delete",
@@ -569,20 +575,27 @@ describe("thread action permissions", () => {
       .add(AuthSourceControlWriteScope);
     state.archivedThreads = [archivedShell(target.threadId, "/worktrees/archived-thread")];
 
-    expect(
-      (await useThreadActions().confirmAndDeleteThread(target, "Archived worktree thread"))._tag,
-    ).toBe("Success");
-    expect(state.confirm).toHaveBeenCalledTimes(2);
-    expect(state.confirm).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining("Delete the worktree too?"),
-      { variant: "destructive", confirmLabel: "Delete worktree", cancelLabel: "Keep worktree" },
-    );
+    const deleteIt = () =>
+      useThreadActions().confirmAndDeleteThread(target, "Archived worktree thread");
+    state.askThreadDelete.mockResolvedValue("cancel");
+    expect((await deleteIt())._tag).toBe("Success");
+    expect(state.requests).toEqual([]);
+
+    state.askThreadDelete.mockResolvedValue("thread");
+    expect((await deleteIt())._tag).toBe("Success");
+    expect(state.requests.map((request) => request.action)).toEqual(["delete"]);
+
+    state.requests = [];
+    state.askThreadDelete.mockResolvedValue("both");
+    expect((await deleteIt())._tag).toBe("Success");
     expect(state.requests.map((request) => request.action)).toEqual([
       "delete",
       "removeWorktree",
       "refreshStatus",
     ]);
+    // One question covers the thread and its worktree.
+    expect(state.askThreadDelete).toHaveBeenCalledTimes(3);
+    expect(state.confirm).not.toHaveBeenCalled();
   });
 
   it("keeps an archived thread's worktree when another thread or project uses it", async () => {
@@ -629,7 +642,7 @@ describe("thread action permissions", () => {
       }
     };
     expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
-    expect(state.confirm).toHaveBeenCalledOnce();
+    expect(state.askThreadDelete).toHaveBeenCalledOnce();
     expect(state.requests.map((request) => request.action)).toEqual(["delete"]);
     state.onArchivedSnapshotRead = undefined;
     state.threads = [];

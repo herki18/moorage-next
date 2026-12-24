@@ -3,7 +3,7 @@ import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import type * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { createEnvironmentRpcCommand } from "./runtime.ts";
+import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
 
 /** Each computer answers for its own threads' folders. */
 export function createMoorageThreadFoldersEnvironmentAtoms<R, E>(
@@ -17,6 +17,16 @@ export function createMoorageThreadFoldersEnvironmentAtoms<R, E>(
     startAnyway: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:moorage-thread-folders:start-anyway",
       tag: WS_METHODS.moorageThreadFoldersStartAnyway,
+    }),
+    /** Agents and people switch branches outside the app, so it asks again while it shows. */
+    main: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:moorage-thread-folders:main",
+      tag: WS_METHODS.moorageThreadFoldersMain,
+      refreshIntervalMs: 30_000,
+    }),
+    putBack: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-thread-folders:put-back",
+      tag: WS_METHODS.moorageThreadFoldersPutBack,
     }),
   };
 }

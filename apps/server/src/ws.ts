@@ -1370,6 +1370,8 @@ const SPLIT_WS_RPC_PREFIXES = [
   "provider",
   "orchestration",
   "moorage.skills",
+  "moorage.products",
+  "moorage.threadFolders",
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
