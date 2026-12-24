@@ -231,9 +231,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
       <div
         className={cn(
           "min-h-0 flex-1 overflow-y-auto overscroll-contain",
-          wide
-            ? "[scrollbar-width:thin]"
-            : "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          !wide && "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         )}
       >
         <div ref={sidebarContentRef} className="relative flex min-h-full flex-col gap-1 p-1">
