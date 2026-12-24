@@ -169,6 +169,8 @@ export const PeerLinkThreadSummary = Schema.Struct({
   projectTitle: Schema.NullOr(Schema.String),
   /** A run is under way or waiting on someone. */
   working: Schema.Boolean,
+  /** Set aside as done or for later; absent from environments that do not say. */
+  shelf: Schema.optionalKey(Schema.Literals(["settled", "snoozed"])),
   updatedAt: Schema.DateTimeUtc,
 });
 export type PeerLinkThreadSummary = typeof PeerLinkThreadSummary.Type;
