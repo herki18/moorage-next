@@ -1623,6 +1623,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         : effectiveProviderSkills,
     selectedProviderSlashCommands,
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
+    slashMenuCommands: settings.slashMenuCommands,
     workspaceSkillsScanning: workspaceSkillsScanning || threadSkills.loading,
     questionAttachmentTarget,
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },

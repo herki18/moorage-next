@@ -1,3 +1,4 @@
+import { skillStateOnPage } from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillProposal } from "@t3tools/contracts/moorageSkills";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -44,7 +45,8 @@ import { useMayChangeSkills, useSkillsHome, useSkillsList, useSkillSuggestions }
 import { ImportSkillDialog } from "./ImportSkillDialog";
 import { NewSkillDialog } from "./NewSkillDialog";
 import { hasStoredSkillDraft } from "./skillDraft";
-import { isOnPage, skillStateOnPage } from "./skillPlaces";
+import { SkillsWithoutDescription } from "./SkillFields";
+import { isOnPage } from "./skillPlaces";
 import { SkillHead, SkillRow, SuggestedSkillRow } from "./SkillRow";
 import { SkillWorkspace } from "./SkillWorkspace";
 import { NewSkillSuggestionDialog } from "./SuggestionReview";
@@ -328,6 +330,21 @@ export function SkillsPage({
             <ScrollArea className="min-h-0 flex-1">
               {shown.length + shownNew.length > 0 ? (
                 <>
+                  {scope.project === null ? null : (
+                    <SkillsWithoutDescription
+                      className="border-b px-4 py-2"
+                      skills={rows
+                        .filter(
+                          ({ skill, state }) => skill.retiredAt === null && state.mode === "listed",
+                        )
+                        .map(({ skill, state }) => ({
+                          name: skill.name,
+                          description: skill.description,
+                          rev: state.rev,
+                          scope: skill.scope.kind,
+                        }))}
+                    />
+                  )}
                   <SkillHead />
                   {shownNew.map((entry) => (
                     <SuggestedSkillRow

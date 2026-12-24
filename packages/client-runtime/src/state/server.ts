@@ -1294,6 +1294,17 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:providers:${environmentId}`),
     ),
   );
+  const providerCatalogInputs = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      JSON.stringify(
+        get(providersValueAtom(environmentId))?.map((provider) => [
+          provider.instanceId,
+          provider.enabled,
+          provider.catalogDigest,
+        ]),
+      ),
+    ).pipe(Atom.withLabel(`environment-data:server:provider-catalog-inputs:${environmentId}`)),
+  );
   // Changes only when what `tools.list` reads does: MCP/skill settings or providers' skill scans.
   const toolsListInputs = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
@@ -1498,6 +1509,20 @@ export function createServerEnvironmentAtoms<R, E>(
     label: "environment-data:server:update-summary",
     tag: WS_METHODS.serverSubscribeUpdateSummary,
   });
+  const updateSummaryValueAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    environmentId === null
+      ? EMPTY_SERVER_UPDATE_SUMMARY_ATOM
+      : Atom.make((get): ServerUpdateSummary | null =>
+          AsyncResult.getOrElse(get(updateSummaryLive({ environmentId, input: {} })), () => null),
+        ).pipe(Atom.withLabel(`environment-data:server:update-summary-value:${environmentId}`)),
+  );
+  /** Keeps its identity while the threads stay the same, since every thread list reads it. */
+  const updateHeldThreadIdsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(updateSummaryValueAtom(environmentId))?.waitingThreadIds ?? []).pipe(
+      Atom.withEquality(sameData),
+      Atom.withLabel(`environment-data:server:update-held-threads:${environmentId}`),
+    ),
+  );
   const welcome = (target: {
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerLifecycle>;
@@ -1587,6 +1612,16 @@ export function createServerEnvironmentAtoms<R, E>(
     threadGroupsEnabledAtom,
     usageModelFilterAtom,
     providersValueAtom,
+    /**
+     * Every provider's full command and skill lists. The config stream trims them to a digest until
+     * a composer loads its folder, so a page that lists them all fetches them here, without a scan.
+     */
+    providerCatalogs: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:provider-catalogs",
+      execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetConfig>) =>
+        request(WS_METHODS.serverGetConfig, input).pipe(Effect.map((config) => config.providers)),
+      refreshTrigger: ({ environmentId }) => providerCatalogInputs(environmentId),
+    }),
     /** A thread's MCP servers and skills; `enabled` reads its overrides as of the last fetch. */
     toolsList: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:tools-list",
@@ -1998,13 +2033,8 @@ export function createServerEnvironmentAtoms<R, E>(
           ).pipe(Atom.withLabel(`environment-data:server:update-status-value:${environmentId}`)),
     ),
     updateSummaryLive,
-    updateSummaryValueAtom: Atom.family((environmentId: EnvironmentId | null) =>
-      environmentId === null
-        ? EMPTY_SERVER_UPDATE_SUMMARY_ATOM
-        : Atom.make((get): ServerUpdateSummary | null =>
-            AsyncResult.getOrElse(get(updateSummaryLive({ environmentId, input: {} })), () => null),
-          ).pipe(Atom.withLabel(`environment-data:server:update-summary-value:${environmentId}`)),
-    ),
+    updateSummaryValueAtom,
+    updateHeldThreadIdsAtom,
     startUpdateDrain: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:start-update-drain",
       tag: WS_METHODS.serverStartUpdateDrain,

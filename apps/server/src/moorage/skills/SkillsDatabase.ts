@@ -10,9 +10,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../config.ts";
 import { makeLayerFromPath, makeLayerSetup } from "../../persistence/Sqlite.ts";
 import Migration0001 from "./migrations/001_Skills.ts";
+import Migration0002 from "./migrations/002_SkillTrials.ts";
 
 const MIGRATIONS = {
   "1_Skills": Migration0001,
+  "2_SkillTrials": Migration0002,
 };
 const LATEST_MIGRATION = Object.keys(MIGRATIONS).length;
 const MIGRATIONS_TABLE = "moorage_skills_migrations";

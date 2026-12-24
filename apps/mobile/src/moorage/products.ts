@@ -126,7 +126,7 @@ export const answersThreadSkillsAtom = Atom.family((environmentId: EnvironmentId
   Atom.make((get) => capabilitiesOf(get, environmentId)?.moorageThreadSkills === true),
 );
 
-const productsAtom = Atom.make((get): MobileProducts => {
+export const productsAtom = Atom.make((get): MobileProducts => {
   const { home, waiting } = get(homeAtom);
   if (home === null) return { products: NONE, loading: waiting };
   const result = get(productsEnvironment.list({ environmentId: home, input: {} }));

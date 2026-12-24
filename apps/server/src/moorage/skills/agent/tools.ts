@@ -72,6 +72,8 @@ const SkillReadBundle = Schema.Struct({
   folder: Schema.NullOr(Schema.String),
   files: Schema.Array(Schema.Struct({ path: Schema.String, executable: Schema.Boolean })),
   skillMd: Schema.String,
+  /** What to do when the skill is wrong or misses something. */
+  note: Schema.String,
 });
 
 const SkillReadFile = Schema.Struct({

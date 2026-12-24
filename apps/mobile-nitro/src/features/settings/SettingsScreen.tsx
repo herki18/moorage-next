@@ -104,6 +104,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "navigation-tabs";
     case "Chat":
       return "chat";
+    case "SlashCommands":
+      return "slash-commands";
     case "Keyboard":
       return "keyboard";
     case "Voice":
@@ -390,6 +392,13 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`vibrate`,
           ],
           open: openPage("Chat"),
+        },
+        {
+          id: "slash-commands",
+          icon: "terminal",
+          title: m(msg("Slash commands")),
+          terms: [msg("/ menu hide show turn off commands skills composer")],
+          open: openPage("SlashCommands"),
         },
         {
           id: "keyboard",

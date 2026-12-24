@@ -65,6 +65,7 @@ import { HomeWidgetsScreen } from "./HomeWidgetsScreen.tsx";
 import { SERVER_SETTINGS_TITLES, ServerSettingsScreen } from "./ServerSettingsScreen.tsx";
 import { SettingsScreen } from "./SettingsScreen.tsx";
 import { IssueTrackerScreen, SourceControlProviderScreen } from "./SourceControlScreens.tsx";
+import { SlashCommandsScreen } from "./SlashCommandsScreen.tsx";
 import { ThreadRowsScreen } from "./ThreadRowsScreen.tsx";
 import { TOOLS_TITLE, ToolsScreen } from "./ToolsScreen.tsx";
 import { ToolsServerScreen } from "./ToolsServerScreen.tsx";
@@ -210,6 +211,12 @@ export function SettingsTab() {
         component={StandardChatScreen}
         getId={() => "Chat"}
         options={{ title: m(msg("Chat")) }}
+      />
+      <SettingsStack.Screen
+        name="SlashCommands"
+        component={SlashCommandsScreen}
+        getId={() => "SlashCommands"}
+        options={{ title: m(msg("Slash commands")) }}
       />
       <SettingsStack.Screen
         name="Keyboard"

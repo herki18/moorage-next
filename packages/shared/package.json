@@ -147,6 +147,7 @@
     "./usageLimits": "./src/usageLimits.ts",
     "./moorageAccountUsage": "./src/moorageAccountUsage.ts",
     "./moorageSkillBundle": "./src/moorageSkillBundle.ts",
+    "./moorageSkillList": "./src/moorageSkillList.ts",
     "./desktopAppControl": "./src/desktopAppControl.ts",
     "./thirdPartyLicenses": "./src/thirdPartyLicenses.ts",
     "./commandOutput": "./src/commandOutput.ts",

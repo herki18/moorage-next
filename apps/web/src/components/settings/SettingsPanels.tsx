@@ -596,6 +596,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.showSkillsInSlashMenu !== DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu
       ? [gt`Show skills in slash menu`]
       : []),
+    ...(Object.keys(settings.slashMenuCommands).length > 0 ? [gt`Slash commands`] : []),
     ...(settings.composerRichTextEnabled !== DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled
       ? [gt`Rich text composer`]
       : []),
@@ -752,6 +753,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,
       proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
       showSkillsInSlashMenu: DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu,
+      slashMenuCommands: DEFAULT_UNIFIED_SETTINGS.slashMenuCommands,
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
@@ -1449,33 +1451,6 @@ export function ChatSettingsPanel() {
             />
           }
         />
-        <AdvancedSettings targetIds={[setting("skills-in-slash-menu").id]}>
-          <SettingsRow
-            {...setting("skills-in-slash-menu")}
-            description={gt`Also include skills in the / command menu. Skills always appear when you type $.`}
-            resetAction={
-              settings.showSkillsInSlashMenu !== DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset skills in slash menu to default`}
-                  onClick={() =>
-                    updateSettings({
-                      showSkillsInSlashMenu: DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu,
-                    })
-                  }
-                />
-              ) : null
-            }
-            control={
-              <Switch
-                checked={settings.showSkillsInSlashMenu}
-                onCheckedChange={(checked) =>
-                  updateSettings({ showSkillsInSlashMenu: Boolean(checked) })
-                }
-                aria-label={gt`Show skills in slash menu`}
-              />
-            }
-          />
-        </AdvancedSettings>
       </SettingsSection>
 
       <SettingsSection id="follow-ups" title={gt`Follow-ups`}>
@@ -2065,6 +2040,48 @@ function PromptSuggestionsRow() {
   );
 }
 
+function PromptSuggestionsNearLimitRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["promptSuggestionsNearLimit"]);
+  const suggestionsMixed = useScopedSettingsMixed(["promptSuggestionsEnabled"]);
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("prompt-suggestions-near-limit")}
+      settingKeys={["promptSuggestionsNearLimit"]}
+      description={gt`Claude stops suggesting when an account gets close to its plan limit. Turn this on to keep suggestions until the limit is reached. Only affects Claude. Open threads may need a restart to pick up a change.`}
+      resetAction={
+        mixed ||
+        settings.promptSuggestionsNearLimit !==
+          DEFAULT_UNIFIED_SETTINGS.promptSuggestionsNearLimit ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset keep suggesting near the plan limit to default`}
+            onClick={() =>
+              updateSettings({
+                promptSuggestionsNearLimit: DEFAULT_UNIFIED_SETTINGS.promptSuggestionsNearLimit,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["promptSuggestionsNearLimit"]}
+          checked={settings.promptSuggestionsNearLimit}
+          disabled={!suggestionsMixed && !settings.promptSuggestionsEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ promptSuggestionsNearLimit: Boolean(checked) })
+          }
+          aria-label={gt`Keep suggesting near the plan limit`}
+        />
+      }
+    />
+  );
+}
+
 /** The Providers panel can render without a settings scope, as its tests do; this row needs one. */
 export function CompactIdleThreadsRow() {
   return useOptionalSettingsScope() === null ? null : <ScopedCompactIdleThreadsRow />;
@@ -2521,6 +2538,7 @@ export function ThreadsSettingsPanel() {
           }
         />
         <PromptSuggestionsRow />
+        <PromptSuggestionsNearLimitRow />
         <AdvancedSettings
           targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
         >

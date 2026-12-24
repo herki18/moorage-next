@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageSkillBinding } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -532,6 +533,108 @@ describe("SkillStore", () => {
         const resolvedAfterRestore = yield* store.resolveForProject(proj1.slug);
         assert.strictEqual(resolvedAfterRestore.brokenPins.length, 0);
         assert.strictEqual(resolvedAfterRestore.skills.length, 2);
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "keeps a trial to one Project until it ends, and takes fixed places along when asked",
+    () =>
+      Effect.gen(function* () {
+        const products = yield* ProductStore.ProductStore;
+        const store = yield* SkillStore.SkillStore;
+        const { slug: product } = yield* products.addProduct({ name: "Engine" });
+        const addProject = (repository: string) => products.addProject({ product, repository });
+        const { slug: tries } = yield* addProject("github.com/example/tries");
+        const { slug: other } = yield* addProject("github.com/example/other");
+        const { slug: fixed } = yield* addProject("github.com/example/fixed");
+        const file = (body: string) => ({
+          path: "SKILL.md",
+          text: skillMd("lint", "Lint", "", body),
+          executable: false,
+        });
+        yield* store.create(
+          { name: "lint", scope: { kind: "product", slug: product }, files: [file("one")] },
+          PERSON,
+        );
+        const publish = (
+          expectedHeadRev: number,
+          body: string,
+          more: { readonly onlyFor?: string; readonly movePinned?: boolean } = {},
+        ) =>
+          Effect.map(
+            store.publish(
+              { name: "lint", expectedHeadRev, changes: [file(body)], ...more },
+              PERSON,
+            ),
+            ({ skill }) => skill,
+          );
+        const pin = Effect.fnUntraced(function* (slug: string, pinnedRev: number | null) {
+          const { skill } = yield* store.get("lint");
+          const own = skill.bindings.find(({ target }) => "slug" in target && target.slug === slug);
+          return yield* store.setBinding(
+            {
+              name: "lint",
+              target: { kind: slug === product ? "product" : "project", slug },
+              mode: "listed",
+              pinnedRev,
+              expectedRevision: own?.revision ?? null,
+            },
+            PERSON,
+          );
+        });
+        const given = Effect.forEach([tries, other, fixed], (slug) =>
+          Effect.map(store.resolveForProject(slug), ({ skills }) => skills[0]!.effectiveRev),
+        );
+        const placesOf = ({
+          bindings,
+        }: {
+          readonly bindings: ReadonlyArray<MoorageSkillBinding>;
+        }) =>
+          bindings.map(({ target, pinnedRev }) => ["slug" in target ? target.slug : "", pinnedRev]);
+
+        assert.deepStrictEqual((yield* publish(1, "two", { onlyFor: tries })).trial, {
+          project: tries,
+          rev: 1,
+        });
+        assert.deepStrictEqual(yield* given, [2, 1, 1]);
+        yield* publish(2, "three");
+        yield* pin(fixed, 3);
+        assert.deepStrictEqual(yield* given, [3, 1, 3]);
+
+        // Back to what everybody else has: the trial is over, and the place fixed to 3 left it too.
+        const back = yield* publish(3, "one", { movePinned: true });
+        assert.isNull(back.trial);
+        assert.deepStrictEqual(placesOf(back), [[product, null]]);
+        assert.deepStrictEqual(yield* given, [4, 4, 4]);
+
+        const { revision } = yield* publish(4, "five", { onlyFor: tries });
+        assert.deepStrictEqual(yield* given, [5, 4, 4]);
+        const forAll = yield* store.endTrial({ name: "lint", expectedRevision: revision }, PERSON);
+        assert.isNull(forAll.trial);
+        assert.deepStrictEqual(yield* given, [5, 5, 5]);
+
+        // A place moves with the one above it only when both say the same afterwards.
+        yield* pin(product, 5);
+        yield* pin(fixed, 5);
+        yield* pin(other, 4);
+        assert.deepStrictEqual(placesOf(yield* publish(5, "four", { movePinned: true })), [
+          [product, null],
+          [other, 4],
+        ]);
+        assert.deepStrictEqual(placesOf(yield* pin(other, null)), [[product, null]]);
+        yield* pin(product, 5);
+        yield* pin(fixed, 4);
+        assert.deepStrictEqual(placesOf(yield* pin(fixed, null)), [
+          [product, 5],
+          [fixed, null],
+        ]);
+
+        // While a trial goes on, the newest version is an even older one elsewhere.
+        yield* pin(product, null);
+        const { headRev } = yield* publish(6, "seven", { onlyFor: tries });
+        yield* pin(fixed, headRev);
+        yield* publish(headRev, "eight", { movePinned: true });
+        assert.deepStrictEqual(yield* given, [headRev + 1, 6, headRev]);
       }).pipe(Effect.provide(makeLayer())),
   );
 

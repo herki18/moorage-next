@@ -44,6 +44,8 @@
         "moorage-next/example-data.ts",
         // Run by hand when Moorage Next's icon changes (MOORAGE.md).
         "moorage-next/icons.ts",
+        // moorage-next/iphone-pictures.sh runs it.
+        "moorage-next/iphone-server.ts",
         "mobile-native-client.ts",
         // e2e loads its config and the scenarios by path, and starts the app script.
         "e2e.config.ts",

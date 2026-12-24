@@ -127,6 +127,7 @@ import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
+import { askToSaveAsSkill, useCanSaveAsSkill } from "../../moorage/saveAsSkill";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import {
   addThreadToNewGroup,
@@ -1874,6 +1875,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     [gt, props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
   );
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
+  const canSaveAsSkill = useCanSaveAsSkill(thread);
   const groupMenuItems = useMemo<MenuAction[]>(() => {
     if (props.canGroupThreads !== true) return [];
     const joinable = (props.threadGroups ?? []).filter((group) => group.id !== thread.group?.id);
@@ -2000,6 +2002,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : []),
     ];
     const copyActions: MenuAction[] = [
+      ...(canSaveAsSkill
+        ? [{ id: "save-as-skill", title: gt`Save as a skill`, image: "doc.text" }]
+        : []),
       { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
       { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
     ];
@@ -2080,6 +2085,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     canContinueElsewhere,
     canMoveWorkspace,
     canTurnIntoProject,
+    canSaveAsSkill,
     groupMenuItems,
     onStartMultiSelect,
     thread.runtime,
@@ -2150,6 +2156,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (nativeEvent.event === "copy-thread-id") {
         copyTextWithHaptic(thread.id, { target: "thread-id" });
       }
+      if (nativeEvent.event === "save-as-skill") {
+        void askToSaveAsSkill(thread).then(
+          () => onSelectThread(thread),
+          () => Dialog.alert(gt`Could not open a thread`, gt`Try again in a moment.`),
+        );
+      }
       if (nativeEvent.event === "share-guest") {
         navigation.navigate("ThreadGuestShare", {
           environmentId: thread.environmentId,
@@ -2194,6 +2206,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       gt,
       m,
       onNewThreadOnBranch,
+      onSelectThread,
       onStartMultiSelect,
       thread,
       navigation,

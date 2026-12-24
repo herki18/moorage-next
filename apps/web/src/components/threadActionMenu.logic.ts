@@ -29,6 +29,7 @@ export type ThreadActionMenuId =
   | "organize"
   | "hand-off"
   | "share-guest"
+  | "save-as-skill"
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -140,6 +141,7 @@ export interface ThreadActionMenuState {
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
   readonly canMoveWorkspace?: boolean;
+  readonly canSaveAsSkill?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
@@ -509,6 +511,9 @@ export function buildSidebarThreadMenuItems(
         },
         handOff,
       ),
+      ...(state.canSaveAsSkill
+        ? [{ id: "save-as-skill" as const, label: resolve(msg("Save as a skill")) }]
+        : []),
       { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
         id: "copy",
@@ -629,6 +634,15 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
+      : []),
+    ...(state.canSaveAsSkill
+      ? [
+          {
+            id: "save-as-skill" as const,
+            label: resolve(msg("Save as a skill")),
+            icon: "book-open",
+          },
+        ]
       : []),
     ...(state.canMoveWorkspace
       ? [

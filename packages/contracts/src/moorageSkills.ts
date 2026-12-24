@@ -20,6 +20,7 @@ export const MOORAGE_SKILLS_WS_METHODS = {
   moorageSkillsRevision: "moorage.skills.revision",
   moorageSkillsCreate: "moorage.skills.create",
   moorageSkillsPublish: "moorage.skills.publish",
+  moorageSkillsEndTrial: "moorage.skills.endTrial",
   moorageSkillsSetBinding: "moorage.skills.setBinding",
   moorageSkillsResetBinding: "moorage.skills.resetBinding",
   moorageSkillsSetScope: "moorage.skills.setScope",
@@ -232,6 +233,14 @@ export const MoorageSkillProposalDetail = Schema.Struct({
 });
 export type MoorageSkillProposalDetail = typeof MoorageSkillProposalDetail.Type;
 
+/** The newest versions are only for one Project for now. */
+export const MoorageSkillTrial = Schema.Struct({
+  project: MoorageProductSlug,
+  /** What every other place without a version of its own stays at. */
+  rev: PositiveInt,
+});
+export type MoorageSkillTrial = typeof MoorageSkillTrial.Type;
+
 export const MoorageSkillSummary = Schema.Struct({
   name: MoorageSkillName,
   description: Description,
@@ -249,6 +258,8 @@ export const MoorageSkillSummary = Schema.Struct({
   pendingProposalCount: NonNegativeInt,
   notices: Schema.Array(MoorageSkillNotice),
   source: Schema.NullOr(MoorageSkillSource),
+  /** Missing from an older server, which also ignores `onlyFor` and `movePinned` of a publish. */
+  trial: Schema.optionalKey(Schema.NullOr(MoorageSkillTrial)),
 });
 export type MoorageSkillSummary = typeof MoorageSkillSummary.Type;
 
@@ -344,6 +355,10 @@ export const MoorageSkillPublishInput = Schema.Struct({
     Schema.isMaxLength(2 * MOORAGE_SKILL_MAX_FILES),
   ),
   note: Schema.optionalKey(Note),
+  /** Only this Project gets it for now. Without it, a trial that is under way goes on. */
+  onlyFor: Schema.optionalKey(MoorageProductSlug),
+  /** Also takes the places fixed to `expectedHeadRev` to the newest version, in the same step. */
+  movePinned: Schema.optionalKey(Schema.Boolean),
 });
 export type MoorageSkillPublishInput = typeof MoorageSkillPublishInput.Type;
 
@@ -693,6 +708,11 @@ export const MoorageSkillsRpcs = [
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsPublish, {
     payload: MoorageSkillPublishInput,
     success: MoorageSkillPublishResult,
+    error: MoorageSkillChangeError,
+  }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsEndTrial, {
+    payload: MoorageSkillLifecycleInput,
+    success: MoorageSkillSummary,
     error: MoorageSkillChangeError,
   }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsSetBinding, {

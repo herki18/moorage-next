@@ -5,11 +5,13 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { mSource } from "gt-i18n";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   createProviderWorkspaceSnapshotRefreshAtomFamily,
   dedupeSlashMenuItems,
+  filterSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   mergeMoorageSkillsIntoProviderSkills,
@@ -20,7 +22,9 @@ import {
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
   resolveProvidersForCwd,
+  setSlashMenuCommandsShown,
 } from "./providerSkills.ts";
+import { buildSlashCommandRows } from "./slashCommandSettings.ts";
 
 const provider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -102,6 +106,24 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
     ).toEqual([{ name: "compact" }]);
   });
 
+  it("lists a synced skill and the model picker once", () => {
+    const names = (slashCommands: ReadonlyArray<string>) =>
+      getProviderSlashCommandsForSlashMenu(
+        slashCommands.map((name) => ({ name })),
+        ["docx", "deep-research"].map((name) => ({
+          name: `anthropic-skills:${name}`,
+          path: `/synced/${name}/SKILL.md`,
+          enabled: true,
+        })),
+        ProviderDriverKind.make("claudeAgent"),
+      ).map((command) => command.name);
+
+    // Claude keeps the prefix when a different command already has the short name.
+    expect(names(["model", "docx", "deep-research", "anthropic-skills:deep-research"])).toEqual([
+      "deep-research",
+    ]);
+  });
+
   it("prefers a matching native Antigravity command and keeps the skill as a fallback", () => {
     const driver = ProviderDriverKind.make("antigravity");
     const skill = { name: "review", path: "/review/SKILL.md", enabled: true };
@@ -113,6 +135,71 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
     expect(dedupeSlashMenuItems([skillItem, commandItem])).toEqual([commandItem]);
     expect(dedupeSlashMenuItems([skillItem])).toEqual([skillItem]);
     expect(getProviderSlashCommandsForSlashMenu([command], [skill], driver, false)).toEqual([]);
+  });
+});
+
+describe("slash menu visibility", () => {
+  const items = [
+    { command: "side" },
+    { command: "btw" },
+    { command: { name: "PDF" } },
+    { skill: { name: "review", path: "/review/SKILL.md", enabled: true } },
+  ];
+  const names = (overrides: Record<string, boolean>, query = "") =>
+    filterSlashMenuItems(items, overrides, query).map((item) =>
+      "skill" in item && item.skill
+        ? item.skill.name
+        : typeof item.command === "object"
+          ? item.command.name
+          : item.command,
+    );
+
+  it("hides turned-off commands and skills until their whole name is typed", () => {
+    const hidden = setSlashMenuCommandsShown({}, ["pdf", "Review"], false);
+    expect(names(hidden)).toEqual(["side"]);
+    expect(names(hidden, "pd")).toEqual(["side"]);
+    expect(names(hidden, "pdf")).toEqual(["side", "PDF"]);
+    expect(names(hidden, "skill:review")).toEqual(["side", "review"]);
+  });
+
+  it("stores only differences from the default", () => {
+    const shown = setSlashMenuCommandsShown({}, ["btw"], true);
+    expect(names(shown)).toEqual(["side", "btw", "PDF", "review"]);
+    expect(setSlashMenuCommandsShown(shown, ["btw"], false)).toEqual({});
+  });
+});
+
+describe("buildSlashCommandRows", () => {
+  const listing = (
+    driver: string,
+    commands: ReadonlyArray<string>,
+    skills: ReadonlyArray<string>,
+  ): ServerProvider => ({
+    ...provider,
+    instanceId: ProviderInstanceId.make(driver),
+    driver: ProviderDriverKind.make(driver),
+    slashCommands: commands.map((name) => ({ name })),
+    skills: skills.map((name) => ({ name, path: `/${name}/SKILL.md`, enabled: true })),
+    workspaceSnapshots: [],
+  });
+  const keys = (rows: ReadonlyArray<{ readonly key: string }>) => rows.map((row) => row.key);
+
+  it("gives every name one row, also changed names no provider reports", () => {
+    const rows = buildSlashCommandRows(
+      {
+        providers: [
+          // Listed as a command until its folder is scanned, then as a synced skill.
+          listing("claudeAgent", ["docx"], []),
+          listing("claudeAgent", ["review"], ["anthropic-skills:docx"]),
+          listing("codex", ["btw"], ["review", "imagegen"]),
+        ],
+        managedSkills: [],
+      },
+      { deploy: false, btw: true },
+      mSource,
+    );
+    expect(keys(rows.commands)).toEqual(["deploy", "review"]);
+    expect(keys(rows.skills)).toEqual(["docx", "imagegen"]);
   });
 });
 

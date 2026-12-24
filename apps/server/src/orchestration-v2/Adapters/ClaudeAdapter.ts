@@ -2922,6 +2922,7 @@ export function makeClaudeQueryOptions(input: {
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
+  readonly promptSuggestionsNearLimit?: boolean;
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
@@ -3080,9 +3081,18 @@ export function makeClaudeQueryOptions(input: {
     );
   };
   const environment =
-    input.claudeInChrome === true && browserInstructions && input.environment !== undefined
-      ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
-      : input.environment;
+    input.environment === undefined
+      ? undefined
+      : {
+          // Spread first, so a value set on the provider still wins.
+          ...(input.promptSuggestions === true && input.promptSuggestionsNearLimit === true
+            ? { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "true" }
+            : {}),
+          ...input.environment,
+          ...(input.claudeInChrome === true && browserInstructions
+            ? { CLAUDE_CODE_ENABLE_CFC: "1" }
+            : {}),
+        };
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
@@ -6414,6 +6424,7 @@ interface ClaudeLiveQueryContext {
   nativeThreadId: string;
   readonly settingsCwd: string | null;
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
+  readonly promptSuggestionsNearLimit: boolean;
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
   readonly told: ClaudeToldInstructions;
@@ -7305,6 +7316,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     openSession: Effect.fn("ClaudeAdapter.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
+        const promptSuggestionsNearLimitEnabled =
+          input.promptSuggestionsNearLimit ?? Effect.succeed(false);
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
         const now = yield* DateTime.now;
@@ -16424,6 +16437,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : openedQueryPolicyKey;
           const promptSuggestionsSetting = yield* promptSuggestionsEnabled;
           const promptSuggestions = canSuggestPrompt(turnInput) && promptSuggestionsSetting;
+          const promptSuggestionsNearLimit = yield* promptSuggestionsNearLimitEnabled;
           let replaceIdleProcess = false;
           if (
             !turnInput.resume &&
@@ -16447,6 +16461,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (
               ((existing.options.promptSuggestions !== promptSuggestions &&
                 (promptSuggestions || !promptSuggestionsSetting)) ||
+                (promptSuggestions &&
+                  existing.promptSuggestionsNearLimit !== promptSuggestionsNearLimit) ||
                 existing.moorageSkills?.pluginDir !== mcpSession?.moorageSkills?.pluginDir) &&
               !keepsWork &&
               !heldTurnNotificationsByNativeThread.has(nativeThreadId) &&
@@ -16674,6 +16690,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             attachmentsDir,
             settings: adapterOptions.settings,
             promptSuggestions,
+            promptSuggestionsNearLimit,
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
               {
@@ -16811,6 +16828,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             nativeThreadId,
             settingsCwd: turnInput.runtimePolicy.cwd,
             launchArgSettings,
+            promptSuggestionsNearLimit,
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
             told,

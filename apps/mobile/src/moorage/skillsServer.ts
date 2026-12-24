@@ -234,13 +234,21 @@ export const rejectSkillProposal = (input: MoorageSkillProposalDecisionInput) =>
 export const retireSkill = (input: MoorageSkillLifecycleInput) =>
   change(skillsEnvironment.retire, input);
 
+/** The newest version for everybody, where it was only for one Project. */
+export const endSkillTrial = (input: MoorageSkillLifecycleInput) =>
+  change(skillsEnvironment.endTrial, input);
+
 export const unretireSkill = (input: MoorageSkillLifecycleInput) =>
   change(skillsEnvironment.unretire, input);
 
-/** Publishes a new version with exactly the files of `rev`. */
+/**
+ * Publishes a new version with exactly the files of `rev`. With `movePinned` the places fixed to the
+ * version in use now get it too.
+ */
 export async function restoreSkillVersion(
   { skill, headFiles }: MoorageSkillDetail,
   rev: number,
+  movePinned: boolean,
 ): Promise<string | null> {
   const m = await getMessages();
   const { environmentId } = appAtomRegistry.get(skillsHomeAtom);
@@ -258,6 +266,7 @@ export async function restoreSkillVersion(
     expectedHeadRev: skill.headRev,
     changes,
     note: m(msg`Back to version ${{ version: rev }}`),
+    ...(movePinned ? { movePinned } : {}),
   });
   return sent.problem;
 }

@@ -162,6 +162,7 @@ const SETTINGS_PAGES: Readonly<Record<string, SettingsLinkScreen>> = {
   "project-grouping": { name: "General" },
   organization: { name: "General" },
   "follow-ups": { name: "Chat" },
+  "slash-commands": { name: "SlashCommands" },
   keyboard: { name: "Keyboard" },
   voice: { name: "Voice" },
   microphone: { name: "Voice" },
