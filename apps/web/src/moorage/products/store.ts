@@ -52,8 +52,10 @@ import { repositoryKey, repositoryLabel } from "./repository";
 const productsEnvironment = createMoorageProductsEnvironmentAtoms(connectionAtomRuntime);
 /** Work Items, Milestones and Goals, kept on the same server as the Products. */
 export const workEnvironment = createMoorageWorkEnvironmentAtoms(connectionAtomRuntime);
-/** Versioned Skills and bindings, kept on the same server as Products and Work. */
-export const skillsEnvironment = createMoorageSkillsEnvironmentAtoms(connectionAtomRuntime);
+/** Skills, kept on the same server as Products and Work. Only `forThread` asks a thread's own server. */
+export const skillsEnvironment = createMoorageSkillsEnvironmentAtoms(connectionAtomRuntime, {
+  threadShellAtom: (ref) => environmentThreadShells.threadShellAtom(ref),
+});
 
 const HOME_KEY = "moorage:products:home";
 const LAST_PROJECT = "moorage:last-project";

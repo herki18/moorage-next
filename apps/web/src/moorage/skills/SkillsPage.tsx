@@ -1,16 +1,6 @@
-/* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import {
-  resolveSkillInheritanceAt,
-  skillHasStaleOrBrokenPin,
-  skillScopeMatchesContext,
-} from "@t3tools/client-runtime/moorage-skills";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type {
-  MoorageResolvedSkill,
-  MoorageSkillProposal,
-  MoorageSkillSummary,
-} from "@t3tools/contracts/moorageSkills";
+import type { MoorageSkillProposal } from "@t3tools/contracts/moorageSkills";
 import { useNavigate } from "@tanstack/react-router";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArchiveIcon,
   BookOpenIcon,
@@ -22,428 +12,109 @@ import {
   LayersIcon,
   PlusIcon,
   SearchIcon,
-  TerminalIcon,
-  UnplugIcon,
   UploadIcon,
   XIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
+import { GitHubIcon } from "~/components/Icons";
 import { PageEmptyState } from "~/components/PageEmptyState";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { ScrollArea } from "~/components/ui/scroll-area";
-import {
-  Select,
-  SelectGroup,
-  SelectGroupLabel,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
-import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useSidebarVisibility } from "~/components/ui/sidebar";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
-import { ArtifactAge } from "../artifacts/ArtifactAge";
 import { PagePanel } from "../panel/PagePanel";
-import type { ProductEntry, WorkScope } from "../products/data";
+import type { WorkScope } from "../products/data";
 import type { ProjectSearch } from "../products/projectSearch";
 import { useProducts } from "../products/store";
-import { PageSidebar, PageSidebarChoices, PageSidebarSection } from "../sidebar/PageSidebar";
 import {
-  formatSkillActor,
-  formatSkillScope,
-  useMayChangeSkills,
-  usePendingSkillProposals,
-  useResolvedProjectSkills,
-  useSkillsHome,
-  useSkillsList,
-} from "./data";
-import { ImportSkillDialog, NewProposalReviewDialog, NewSkillDialog } from "./SkillDialogs";
+  BarButton,
+  PageFilterSelect,
+  PageFilterSidebar,
+  PageInstead,
+  PageStale,
+} from "../shared/PageList";
+import { PageSidebar, PageSidebarSection } from "../sidebar/PageSidebar";
+import { AddFromGitHubDialog } from "./AddFromGitHubDialog";
+import { useMayChangeSkills, useSkillsHome, useSkillsList, useSkillSuggestions } from "./data";
+import { ImportSkillDialog } from "./ImportSkillDialog";
+import { NewSkillDialog } from "./NewSkillDialog";
 import { hasStoredSkillDraft } from "./skillDraft";
+import { isOnPage, skillStateOnPage } from "./skillPlaces";
+import { SkillHead, SkillRow, SuggestedSkillRow } from "./SkillRow";
 import { SkillWorkspace } from "./SkillWorkspace";
+import { NewSkillSuggestionDialog } from "./SuggestionReview";
 
-type SkillsFilter = "all" | "active" | "proposals" | "shared" | "product" | "project" | "retired";
+type SkillsFilter = "all" | "on" | "suggestions" | "shared" | "product" | "project" | "retired";
+type Adding = "new" | "import" | "github";
 
-const FILTER_GROUPS: ReadonlyArray<{
+const FILTERS: ReadonlyArray<{
   readonly title: string;
   readonly items: ReadonlyArray<{
     readonly value: SkillsFilter;
     readonly label: string;
     readonly icon: LucideIcon;
+    /** Shown where there are none. */
+    readonly none: string;
   }>;
 }> = [
   {
-    title: "Skills",
+    title: msg("Skills"),
     items: [
-      { value: "all", label: "All", icon: LayersIcon },
-      { value: "active", label: "Active here", icon: CheckCircle2Icon },
-      { value: "proposals", label: "Pending proposals", icon: InboxIcon },
+      {
+        value: "all",
+        label: msg("All skills"),
+        icon: LayersIcon,
+        none: msg("No skills here yet."),
+      },
+      {
+        value: "on",
+        label: msg("On here"),
+        icon: CheckCircle2Icon,
+        none: msg("No skill is on here yet."),
+      },
+      {
+        value: "suggestions",
+        label: msg("Suggestions"),
+        icon: InboxIcon,
+        none: msg("No suggestions wait for you."),
+      },
     ],
   },
   {
-    title: "Scope",
+    title: msg("Belongs to"),
     items: [
-      { value: "shared", label: "Shared", icon: GlobeIcon },
-      { value: "product", label: "Product", icon: BoxesIcon },
-      { value: "project", label: "Project", icon: FolderGit2Icon },
-      { value: "retired", label: "Retired", icon: ArchiveIcon },
+      {
+        value: "shared",
+        label: msg("Every product"),
+        icon: GlobeIcon,
+        none: msg("No shared skills yet."),
+      },
+      {
+        value: "product",
+        label: msg("A product"),
+        icon: BoxesIcon,
+        none: msg("No skills of a product yet."),
+      },
+      {
+        value: "project",
+        label: msg("A project"),
+        icon: FolderGit2Icon,
+        none: msg("No skills of a project yet."),
+      },
+      {
+        value: "retired",
+        label: msg("Retired"),
+        icon: ArchiveIcon,
+        none: msg("No retired skills."),
+      },
     ],
   },
 ];
-
-function isSkillActiveInScope(
-  skill: MoorageSkillSummary,
-  scope: WorkScope,
-  resolvedMap: ReadonlyMap<string, MoorageResolvedSkill>,
-): boolean {
-  if (skill.retiredAt !== null) return false;
-  if (scope.project !== null) {
-    return resolvedMap.has(skill.name);
-  }
-  if (scope.product !== null) {
-    const productSlug = scope.product.slug;
-    const atProduct = resolveSkillInheritanceAt({
-      skill,
-      target: { kind: "product", slug: productSlug },
-    });
-    if (atProduct.mode === "listed" || atProduct.mode === "on_request") return true;
-    return scope.product.projects.some((project) => {
-      const atProject = resolveSkillInheritanceAt({
-        skill,
-        target: { kind: "project", slug: project.slug },
-        parentProductSlug: productSlug,
-      });
-      return atProject.mode === "listed" || atProject.mode === "on_request";
-    });
-  }
-  return skill.bindings.some(
-    (binding) => binding.mode === "listed" || binding.mode === "on_request",
-  );
-}
-
-function matchesFilter(
-  skill: MoorageSkillSummary,
-  filter: SkillsFilter,
-  scope: WorkScope,
-  resolvedMap: ReadonlyMap<string, MoorageResolvedSkill>,
-): boolean {
-  if (filter === "retired") return skill.retiredAt !== null;
-  if (skill.retiredAt !== null) return false;
-  switch (filter) {
-    case "all":
-      return skillScopeMatchesContext({
-        skill,
-        productSlug: scope.product?.slug ?? null,
-        projectSlug: scope.project?.slug ?? null,
-        productProjectSlugs:
-          scope.product !== null
-            ? new Set(scope.product.projects.map((project) => project.slug))
-            : undefined,
-      });
-    case "active":
-      return isSkillActiveInScope(skill, scope, resolvedMap);
-    case "proposals":
-      return skill.pendingProposalCount > 0;
-    case "shared":
-      return skill.scope.kind === "shared";
-    case "product":
-      return (
-        skill.scope.kind === "product" &&
-        (scope.product === null || skill.scope.slug === scope.product.slug)
-      );
-    case "project": {
-      if (skill.scope.kind !== "project") return false;
-      const skillProjectSlug = skill.scope.slug;
-      return scope.project !== null
-        ? skillProjectSlug === scope.project.slug
-        : scope.product !== null
-          ? scope.product.projects.some((project) => project.slug === skillProjectSlug)
-          : true;
-    }
-  }
-}
-
-function matchesSearch(skill: MoorageSkillSummary, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === "") return true;
-  return (
-    skill.name.toLowerCase().includes(needle) || skill.description.toLowerCase().includes(needle)
-  );
-}
-
-function FilterIcon({ filter }: { readonly filter: SkillsFilter }) {
-  for (const group of FILTER_GROUPS) {
-    const found = group.items.find((item) => item.value === filter);
-    if (found) {
-      const Icon = found.icon;
-      return <Icon aria-hidden className="size-4 shrink-0" />;
-    }
-  }
-  return <LayersIcon aria-hidden className="size-4 shrink-0" />;
-}
-
-function filterLabel(filter: SkillsFilter): string {
-  for (const group of FILTER_GROUPS) {
-    const found = group.items.find((item) => item.value === filter);
-    if (found) return found.label;
-  }
-  return "All";
-}
-
-function SkillsSidebar({
-  filter,
-  query,
-  countOf,
-  onFilter,
-  onQuery,
-}: {
-  readonly filter: SkillsFilter;
-  readonly query: string;
-  readonly countOf: (filter: SkillsFilter) => number;
-  readonly onFilter: (next: SkillsFilter) => void;
-  readonly onQuery: (next: string) => void;
-}) {
-  return (
-    <>
-      <PageSidebarSection>
-        <Input
-          aria-label="Find a skill by name or description"
-          placeholder="Find a skill"
-          value={query}
-          maxLength={200}
-          onChange={(event) => onQuery(event.target.value)}
-        />
-      </PageSidebarSection>
-      {FILTER_GROUPS.map(({ title, items }) => (
-        <PageSidebarChoices<SkillsFilter>
-          key={title}
-          title={title}
-          value={filter}
-          options={items.map((item) => ({
-            value: item.value,
-            label: item.label,
-            icon: <FilterIcon filter={item.value} />,
-            count: countOf(item.value),
-          }))}
-          onChange={onFilter}
-        />
-      ))}
-    </>
-  );
-}
-
-function FilterSelect({
-  filter,
-  countOf,
-  onFilter,
-}: {
-  readonly filter: SkillsFilter;
-  readonly countOf: (filter: SkillsFilter) => number;
-  readonly onFilter: (next: SkillsFilter) => void;
-}) {
-  return (
-    <Select value={filter} onValueChange={(next) => (next === null ? undefined : onFilter(next))}>
-      <SelectTrigger size="sm" aria-label="Filter skills">
-        <SelectValue>
-          <span className="flex min-w-0 items-center gap-2">
-            <FilterIcon filter={filter} />
-            <span className="min-w-0 flex-1 truncate">{filterLabel(filter)}</span>
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              {countOf(filter)}
-            </span>
-          </span>
-        </SelectValue>
-      </SelectTrigger>
-      <SelectPopup alignItemWithTrigger={false}>
-        {FILTER_GROUPS.map(({ title, items }) => (
-          <SelectGroup key={title}>
-            <SelectGroupLabel>{title}</SelectGroupLabel>
-            {items.map((item) => (
-              <SelectItem key={item.value} value={item.value} hideIndicator>
-                <span className="flex min-w-0 items-center gap-2">
-                  <FilterIcon filter={item.value} />
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                    {countOf(item.value)}
-                  </span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        ))}
-      </SelectPopup>
-    </Select>
-  );
-}
-
-function SkillRow({
-  environmentId,
-  skill,
-  products,
-  resolved,
-  selected,
-  onOpen,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly skill: MoorageSkillSummary;
-  readonly products: ReadonlyArray<ProductEntry>;
-  readonly resolved: MoorageResolvedSkill | undefined;
-  readonly selected: boolean;
-  readonly onOpen: (name: string) => void;
-}) {
-  const pinStatus = skillHasStaleOrBrokenPin(skill);
-  const hasDraft = hasStoredSkillDraft(environmentId, skill.name);
-  const scopeLabel = formatSkillScope(skill.scope, products);
-
-  return (
-    <button
-      type="button"
-      data-skill={skill.name}
-      aria-current={selected ? "true" : undefined}
-      onClick={() => onOpen(skill.name)}
-      className={cn(
-        "flex w-full min-w-0 items-center gap-3 border-b px-4 py-2.5 text-left outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        selected && "bg-accent hover:bg-accent",
-      )}
-    >
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-medium text-foreground">${skill.name}</span>
-          <span className="font-mono text-xs text-muted-foreground tabular-nums">
-            v{skill.headRev}
-          </span>
-          <Badge size="sm" variant={skill.retiredAt !== null ? "warning" : "outline"}>
-            {skill.retiredAt !== null ? "Retired" : scopeLabel}
-          </Badge>
-          {resolved ? (
-            <Badge size="sm" variant="secondary">
-              {resolved.mode === "listed" ? "Listed" : "On request"}
-            </Badge>
-          ) : null}
-          {hasDraft ? (
-            <Badge size="sm" variant="info">
-              Draft
-            </Badge>
-          ) : null}
-        </div>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">{skill.description}</p>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground">
-        {pinStatus.broken ? (
-          <SharedTooltipTrigger
-            render={
-              <span
-                aria-label="Broken pin"
-                className="size-2 shrink-0 rounded-full bg-destructive"
-              />
-            }
-            label="Broken pin: retired while pinned"
-          />
-        ) : pinStatus.stale ? (
-          <SharedTooltipTrigger
-            render={
-              <span
-                aria-label="Stale pin"
-                className="size-2 shrink-0 rounded-full bg-warning-foreground"
-              />
-            }
-            label="Stale pin: pinned to an older revision"
-          />
-        ) : null}
-
-        {skill.pendingProposalCount > 0 ? (
-          <Badge size="sm" variant="decision">
-            {skill.pendingProposalCount}{" "}
-            {skill.pendingProposalCount === 1 ? "proposal" : "proposals"}
-          </Badge>
-        ) : null}
-
-        {skill.hasScripts ? (
-          <SharedTooltipTrigger
-            render={<TerminalIcon aria-label="Has scripts" className="size-3.5 shrink-0" />}
-            label="Contains scripts"
-          />
-        ) : null}
-
-        <span className="hidden w-14 text-right tabular-nums sm:inline">
-          <ArtifactAge at={new Date(skill.updatedAt).toISOString()} />
-        </span>
-      </div>
-    </button>
-  );
-}
-
-function NewSkillProposalRow({
-  proposal,
-  products,
-  onReview,
-}: {
-  readonly proposal: MoorageSkillProposal;
-  readonly products: ReadonlyArray<ProductEntry>;
-  readonly onReview: (proposal: MoorageSkillProposal) => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onReview(proposal)}
-      className="flex w-full min-w-0 items-center gap-3 border-b bg-decision/4 px-4 py-2.5 text-left outline-none transition-colors hover:bg-decision/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-    >
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-medium text-foreground">
-            ${proposal.skillName}
-          </span>
-          <Badge size="sm" variant="decision">
-            Proposed new skill
-          </Badge>
-          <Badge size="sm" variant="outline">
-            {formatSkillScope(proposal.scope, products)}
-          </Badge>
-        </div>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-          By {formatSkillActor(proposal.actor)}
-          {proposal.note ? ` · ${proposal.note}` : ` · ${proposal.description}`}
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-        {proposal.hasScripts ? (
-          <TerminalIcon
-            aria-label="Includes scripts"
-            className="size-3.5 text-warning-foreground"
-          />
-        ) : null}
-        <span className="hidden w-14 text-right tabular-nums sm:inline">
-          <ArtifactAge at={new Date(proposal.createdAt).toISOString()} />
-        </span>
-      </div>
-    </button>
-  );
-}
-
-function Instead({
-  title,
-  description,
-  children,
-}: {
-  readonly title: string;
-  readonly description: string;
-  readonly children?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-1 items-center justify-center p-6">
-      <PageEmptyState icon={<UnplugIcon />} title={title} description={description}>
-        {children}
-      </PageEmptyState>
-    </div>
-  );
-}
 
 export function SkillsPage({
   scope,
@@ -452,289 +123,279 @@ export function SkillsPage({
   readonly scope: WorkScope;
   readonly address: ProjectSearch;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const products = useProducts();
   const sidebarShown = useSidebarVisibility();
   const narrow = useMediaQuery("max-lg");
   const { home, environmentId, keepsSkills } = useSkillsHome();
   const list = useSkillsList();
-  const proposalsQuery = usePendingSkillProposals();
-  const resolvedQuery = useResolvedProjectSkills(scope.project?.slug ?? null);
+  const suggested = useSkillSuggestions();
   const mayChange = useMayChangeSkills();
-
   const [filter, setFilter] = useState<SkillsFilter>("all");
   const [query, setQuery] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [reviewingProposal, setReviewingProposal] = useState<MoorageSkillProposal | null>(null);
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const [reviewing, setReviewing] = useState<string | null>(null);
 
-  const openSkillName = address.skill;
-  const isWorkspaceOpen = openSkillName !== undefined;
-
-  const resolvedMap = new Map(
-    (resolvedQuery.resolved?.skills ?? []).map((entry) => [entry.name, entry]),
+  const { skill: open } = address;
+  const words = query.trim().toLowerCase();
+  const rows = list.skills
+    .filter((skill) => isOnPage(skill.scope, scope))
+    .map((skill) => ({ skill, state: skillStateOnPage(skill, scope, products) }));
+  const newOnes = suggested.suggestions.filter(
+    (entry) => entry.isNew && isOnPage(entry.scope, scope),
   );
-  const newSkillProposals = proposalsQuery.proposals.filter(
-    (entry) => entry.isNew && entry.status === "pending",
-  );
-  const existingNames = new Set(list.skills.map((skill) => skill.name));
 
-  const countOf = (candidate: SkillsFilter) => {
-    const skillCount = list.skills.filter((skill) =>
-      matchesFilter(skill, candidate, scope, resolvedMap),
-    ).length;
-    if (candidate === "proposals") return skillCount + newSkillProposals.length;
-    return skillCount;
-  };
+  const rowsOf = (one: SkillsFilter) =>
+    rows.filter(({ skill, state }) => {
+      if (one === "retired") return skill.retiredAt !== null;
+      if (skill.retiredAt !== null) return false;
+      if (one === "all") return true;
+      if (one === "on") return state.mode !== "off" || state.projects > 0;
+      if (one === "suggestions") return skill.pendingProposalCount > 0;
+      return skill.scope.kind === one;
+    });
+  const newOnesOf = (one: SkillsFilter): ReadonlyArray<MoorageSkillProposal> =>
+    one === "all" || one === "suggestions"
+      ? newOnes
+      : newOnes.filter((entry) => entry.scope.kind === one);
+  const matches = (name: string, description: string) =>
+    words === "" || name.includes(words) || description.toLowerCase().includes(words);
+  const shown = rowsOf(filter).filter(({ skill }) => matches(skill.name, skill.description));
+  const shownNew = newOnesOf(filter).filter((entry) => matches(entry.skillName, entry.description));
 
-  const shownSkills = list.skills.filter(
-    (skill) => matchesFilter(skill, filter, scope, resolvedMap) && matchesSearch(skill, query),
-  );
-  const shownNewProposals =
-    filter === "proposals" || filter === "all"
-      ? newSkillProposals.filter((proposal) => {
-          const needle = query.trim().toLowerCase();
-          if (needle === "") return true;
-          return (
-            proposal.skillName.toLowerCase().includes(needle) ||
-            proposal.description.toLowerCase().includes(needle) ||
-            proposal.note.toLowerCase().includes(needle)
-          );
-        })
-      : [];
+  const groups = FILTERS.map(({ title, items }) => ({
+    title: m(title),
+    items: items.map(({ value, label, icon }) => ({
+      value,
+      label: m(label),
+      icon,
+      count: rowsOf(value).length + newOnesOf(value).length,
+    })),
+  }));
+  const none = FILTERS.flatMap(({ items }) => items).find(({ value }) => value === filter)?.none;
 
-  const openSkill = (name: string) => {
+  const go = (skill: string | undefined) =>
     void navigate({
       to: "/products/$projectSlug",
       params: { projectSlug: scope.slug },
-      search: { view: "skills", skill: name },
+      search: { view: "skills", skill },
+      replace: skill === undefined,
     });
+  const close = () => go(undefined);
+  const choose = (next: SkillsFilter) => {
+    setFilter(next);
+    if (open !== undefined) close();
   };
 
-  const closeSkill = () => {
-    void navigate({
-      to: "/products/$projectSlug",
-      params: { projectSlug: scope.slug },
-      search: { view: "skills" },
-      replace: true,
-    });
-  };
-
-  if (home.state === "starting") {
+  if (home.state === "starting")
     return (
       <p role="status" className="p-6 text-sm text-muted-foreground">
-        Connecting to skills server…
+        <T>Loading skills…</T>
       </p>
     );
-  }
-
-  if (home.server === null || !keepsSkills || environmentId === null) {
+  if (home.server === null || !keepsSkills || environmentId === null)
     return (
-      <Instead
-        title="Skills are not available on this server"
-        description="Connect to a server that keeps Products and Skills to create and manage skill bundles."
+      <PageInstead
+        title={gt`No skills on this server`}
+        description={gt`Skills are kept by the server that keeps your products. Connect that one, or update it to the newest Moorage Next.`}
       />
     );
-  }
+
+  const { connected, server } = home;
+  const names = new Set<string>(list.skills.map((skill) => skill.name));
+  const proposal = newOnes.find(({ id }) => id === reviewing) ?? null;
+  const addSkill = {
+    page: scope,
+    onClose: () => setAdding(null),
+    onOpenSkill: (name: string) => go(name),
+  };
+  const buttons = (
+    <>
+      <BarButton
+        icon={GitHubIcon}
+        label={gt`Add from GitHub`}
+        disabled={!connected}
+        onClick={() => setAdding("github")}
+      />
+      <BarButton
+        icon={UploadIcon}
+        label={gt({ context: "add a skill from files" })`Import`}
+        disabled={!connected}
+        onClick={() => setAdding("import")}
+      />
+      <BarButton
+        primary
+        icon={PlusIcon}
+        label={gt`New skill`}
+        disabled={!connected}
+        onClick={() => setAdding("new")}
+      />
+    </>
+  );
 
   return (
     <>
       <PageSidebar>
-        <SkillsSidebar
-          filter={filter}
-          query={query}
-          countOf={countOf}
-          onFilter={(next) => {
-            setFilter(next);
-            if (isWorkspaceOpen) closeSkill();
-          }}
-          onQuery={setQuery}
-        />
+        <PageSidebarSection>
+          <Input
+            aria-label={gt`Find a skill by name or description`}
+            placeholder={gt`Find a skill`}
+            value={query}
+            maxLength={200}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </PageSidebarSection>
+        <PageFilterSidebar value={filter} groups={groups} onChange={choose} />
       </PageSidebar>
 
       <div className="relative flex min-h-0 flex-1">
+        {/* Kept behind the open skill, so it comes back where it was left. */}
         <div
-          {...workspaceAreaProps("products", 1, "Skills list")}
+          {...workspaceAreaProps("products", 1, gt({ context: "the page's list" })`List`)}
           className={cn(
-            "flex min-h-0 min-w-0 flex-1 flex-col outline-none",
-            isWorkspaceOpen && "invisible absolute inset-0",
+            "@container/bar flex min-h-0 min-w-0 flex-1 flex-col outline-none",
+            open !== undefined && "invisible absolute inset-0",
           )}
         >
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-            {sidebarShown ? (
-              <span className="text-xs font-medium text-muted-foreground">
-                {filterLabel(filter)} · {shownSkills.length + shownNewProposals.length}
-              </span>
-            ) : (
-              <div className="min-w-40 max-w-52 flex-1">
-                <FilterSelect filter={filter} countOf={countOf} onFilter={setFilter} />
-              </div>
-            )}
-
-            {!sidebarShown && query.trim() ? (
-              <Button
-                size="sm"
-                variant="ghost-muted"
-                aria-label={`Clear search ${query.trim()}`}
-                onClick={() => setQuery("")}
-              >
-                <SearchIcon />
-                <span className="max-w-40 truncate">{query.trim()}</span>
-                <XIcon />
-              </Button>
-            ) : null}
-
-            {mayChange ? (
-              <div className="ml-auto flex items-center gap-2">
+          {sidebarShown && !mayChange ? null : (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
+              {sidebarShown ? null : (
+                <div className="max-w-52 min-w-36 flex-1">
+                  <PageFilterSelect value={filter} groups={groups} onChange={choose} />
+                </div>
+              )}
+              {!sidebarShown && query.trim() !== "" ? (
                 <Button
                   size="sm"
-                  variant="outline"
-                  disabled={!home.connected}
-                  onClick={() => setImporting(true)}
+                  variant="ghost-muted"
+                  className="max-w-48 min-w-0"
+                  aria-label={gt`Clear the search for ${{ query: query.trim() }}`}
+                  onClick={() => setQuery("")}
                 >
-                  <UploadIcon />
-                  <span>Import folder</span>
+                  <SearchIcon />
+                  <span className="min-w-0 truncate">{query.trim()}</span>
+                  <XIcon />
                 </Button>
-                <Button size="sm" disabled={!home.connected} onClick={() => setCreating(true)}>
-                  <PlusIcon />
-                  <span>New skill</span>
-                </Button>
-              </div>
-            ) : null}
-          </div>
-
-          {!home.connected && list.skills.length > 0 ? (
-            <div
-              role="status"
-              className="m-3 rounded-lg border border-warning/30 bg-warning-surface px-3 py-2 text-xs"
-            >
-              {home.server.label} is not connected. Showing the skills read last.
+              ) : null}
+              {mayChange ? <div className="ms-auto flex gap-2">{buttons}</div> : null}
             </div>
+          )}
+
+          {connected || list.skills.length === 0 ? null : (
+            <PageStale>
+              <T>
+                <Var>{server.label}</Var> is not connected. This is what was here last.
+              </T>
+            </PageStale>
+          )}
+
+          {connected && suggested.error !== null ? (
+            <PageStale onRetry={suggested.retry}>
+              <T>
+                The suggestions could not be read: <Var>{suggested.error}</Var>
+              </T>
+            </PageStale>
           ) : null}
 
-          {list.error !== null && list.skills.length === 0 ? (
-            <Instead title="Could not load skills" description={list.error}>
+          {list.skills.length === 0 && list.error !== null ? (
+            <PageInstead title={gt`The skills could not be read`} description={list.error}>
               <Button size="sm" variant="outline" onClick={list.retry}>
-                Retry
+                <T>Try again</T>
               </Button>
-            </Instead>
+            </PageInstead>
+          ) : list.loading ? (
+            connected ? (
+              <p role="status" className="p-6 text-sm text-muted-foreground">
+                <T>Loading skills…</T>
+              </p>
+            ) : (
+              <PageInstead
+                title={gt`${{ server: server.label }} is not connected`}
+                description={gt`Its skills show again when it is back.`}
+              />
+            )
           ) : (
             <ScrollArea className="min-h-0 flex-1">
-              {list.loading ? (
-                <p role="status" className="p-6 text-sm text-muted-foreground">
-                  Loading skills…
-                </p>
-              ) : shownSkills.length === 0 && shownNewProposals.length === 0 ? (
-                query.trim() !== "" ? (
-                  <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                    No skills match “{query.trim()}”.
-                  </p>
-                ) : filter === "all" && list.skills.length === 0 ? (
-                  <div className="px-6 py-16">
-                    <PageEmptyState
-                      icon={<BookOpenIcon />}
-                      title="No skills yet"
-                      description="Create a versioned skill bundle or import an existing folder to share repeatable workflows across agents."
-                    >
-                      {mayChange ? (
-                        <div className="flex flex-wrap justify-center gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={!home.connected}
-                            onClick={() => setImporting(true)}
-                          >
-                            <UploadIcon />
-                            Import folder
-                          </Button>
-                          <Button
-                            size="sm"
-                            disabled={!home.connected}
-                            onClick={() => setCreating(true)}
-                          >
-                            <PlusIcon />
-                            New skill
-                          </Button>
-                        </div>
-                      ) : null}
-                    </PageEmptyState>
-                  </div>
-                ) : (
-                  <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                    {filter === "active"
-                      ? "No skills are active in this scope yet."
-                      : filter === "proposals"
-                        ? "No pending AI proposals."
-                        : filter === "retired"
-                          ? "No retired skills."
-                          : `No ${filterLabel(filter).toLowerCase()} skills yet.`}
-                  </p>
-                )
-              ) : (
-                <div>
-                  {shownNewProposals.map((proposal) => (
-                    <NewSkillProposalRow
-                      key={proposal.id}
-                      proposal={proposal}
-                      products={products}
-                      onReview={setReviewingProposal}
+              {shown.length + shownNew.length > 0 ? (
+                <>
+                  <SkillHead />
+                  {shownNew.map((entry) => (
+                    <SuggestedSkillRow
+                      key={entry.id}
+                      proposal={entry}
+                      onOpen={({ id }) => setReviewing(id)}
                     />
                   ))}
-                  {shownSkills.map((skill) => (
+                  {shown.map(({ skill, state }) => (
                     <SkillRow
                       key={skill.name}
-                      environmentId={environmentId}
                       skill={skill}
-                      products={products}
-                      resolved={resolvedMap.get(skill.name)}
-                      selected={skill.name === openSkillName}
-                      onOpen={openSkill}
+                      state={state}
+                      drafted={hasStoredSkillDraft(environmentId, skill.name)}
+                      selected={skill.name === open}
+                      onOpen={go}
                     />
                   ))}
+                </>
+              ) : list.skills.length === 0 && newOnes.length === 0 && words === "" ? (
+                <div className="px-6 py-16">
+                  <PageEmptyState
+                    icon={<BookOpenIcon />}
+                    title={gt`No skills yet`}
+                    description={gt`A skill teaches agents how you do something, such as a release. Keep it here once, and choose the products and projects whose agents get it.`}
+                  >
+                    {mayChange ? (
+                      <div className="flex flex-wrap justify-center gap-2">{buttons}</div>
+                    ) : null}
+                  </PageEmptyState>
                 </div>
+              ) : (
+                <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                  {words !== "" ? (
+                    <T>Nothing matches this search.</T>
+                  ) : filter === "suggestions" && suggested.loading ? (
+                    <T>Loading suggestions…</T>
+                  ) : filter === "suggestions" && suggested.error !== null ? null : (
+                    m(none ?? "")
+                  )}
+                </p>
               )}
             </ScrollArea>
           )}
         </div>
 
-        {isWorkspaceOpen ? (
+        {open === undefined ? null : (
           <PagePanel
             place={{ mode: "full", narrow, covers: true }}
-            name={`$${openSkillName}`}
-            areaLabel="Open skill"
-            row={`[data-skill="${openSkillName}"]`}
-            onClose={closeSkill}
+            name={open}
+            areaLabel={gt`Open skill`}
+            row={`[data-skill="${CSS.escape(open)}"]`}
+            onClose={close}
           >
             <SkillWorkspace
               environmentId={environmentId}
-              skillName={openSkillName}
+              skillName={open}
               activeScope={scope}
-              onBack={closeSkill}
+              onBack={close}
             />
           </PagePanel>
-        ) : null}
+        )}
       </div>
 
-      <NewSkillDialog
-        open={creating}
-        scope={scope}
-        existingNames={existingNames}
-        onClose={() => setCreating(false)}
-        onCreated={openSkill}
-      />
-
-      <ImportSkillDialog
-        open={importing}
-        scope={scope}
-        existingNames={existingNames}
-        onClose={() => setImporting(false)}
-        onCreated={openSkill}
-      />
-
-      <NewProposalReviewDialog
-        proposal={reviewingProposal}
-        onClose={() => setReviewingProposal(null)}
-        onApproved={openSkill}
+      <NewSkillDialog open={adding === "new"} names={names} {...addSkill} />
+      <ImportSkillDialog open={adding === "import"} names={names} {...addSkill} />
+      <AddFromGitHubDialog open={adding === "github"} {...addSkill} />
+      <NewSkillSuggestionDialog
+        proposal={proposal}
+        skill={list.skills.find(({ name }) => name === proposal?.skillName) ?? null}
+        mayChange={mayChange}
+        onClose={() => setReviewing(null)}
+        onApproved={({ name }) => {
+          setReviewing(null);
+          go(name);
+        }}
       />
     </>
   );

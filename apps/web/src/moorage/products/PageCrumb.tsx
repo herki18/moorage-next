@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
+import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
@@ -33,7 +34,7 @@ import {
   readProjectScope,
   type ProjectScope,
 } from "./scope";
-import { findScope } from "./store";
+import { findScope, skillsServerAtom } from "./store";
 
 export type MooragePage =
   | "threads"
@@ -182,6 +183,8 @@ export function PageCrumb({
 }) {
   const active = PAGES.find((entry) => entry.key === page) ?? PAGES[0]!;
   const ActiveIcon = active.icon;
+  const keepsSkills = useAtomValue(skillsServerAtom) !== null;
+  const pages = PAGES.filter(({ key }) => key !== "skills" || keepsSkills || page === "skills");
   return (
     <Menu>
       <CrumbButton
@@ -191,7 +194,7 @@ export function PageCrumb({
         current={current}
       />
       <MenuPopup align="start" className="min-w-48">
-        {PAGES.map((entry) => {
+        {pages.map((entry) => {
           const Icon = entry.icon;
           return (
             <MenuItem

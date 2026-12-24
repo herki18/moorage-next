@@ -354,11 +354,8 @@ import {
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
-import { ALL_SCOPE } from "../../moorage/products/data";
-import {
-  parseMoorageSkillPath,
-  useThreadMoorageSkills,
-} from "../../moorage/skills/useThreadMoorageSkills";
+import { managedSkillOfPath, skillsPageOf } from "../../moorage/skills/agentSkills";
+import { useThreadSkills } from "../../moorage/skills/data";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Kbd } from "../ui/kbd";
 import { fillPendingSecretRequest } from "./SecretRequestCard";
@@ -1394,14 +1391,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const selectedProviderSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SKILLS;
-  const threadMoorageSkills = useThreadMoorageSkills({
+  const threadSkills = useThreadSkills(
     environmentId,
-    projectId: activeProjectId ?? pullRequestProjectId,
-    repository: pullRequestRepository,
-  });
+    routeKind === "server" && activeThreadId !== null
+      ? { threadId: activeThreadId }
+      : activeProjectId !== null
+        ? { projectId: activeProjectId }
+        : null,
+  );
   const effectiveProviderSkills = mergeMoorageSkillsIntoProviderSkills(
     selectedProviderSkills,
-    threadMoorageSkills.resolved,
+    threadSkills.data,
   );
   const selectedProviderSlashCommands = selectedProviderStatus
     ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
@@ -1593,9 +1593,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
-  const isColonSkillTrigger =
-    composerTrigger !== null &&
-    (activePendingProgress?.customAnswer ?? prompt)[composerTrigger.rangeStart] === ":";
   const {
     items: composerMenuItems,
     isLoading: isComposerMenuLoading,
@@ -1606,7 +1603,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     linkedEnvironments,
     gitCwd,
     activeThreadId,
-    activeProjectId,
     pullRequestProjectId,
     pullRequestRepository,
     threadPullRequests,
@@ -1621,12 +1617,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderSkills:
       composerTrigger &&
       (activePendingProgress?.customAnswer ?? prompt)[composerTrigger.rangeStart] === ":"
-        ? selectedProviderSkills.filter(providerSkillHasFile)
-        : selectedProviderSkills,
+        ? effectiveProviderSkills.filter(providerSkillHasFile)
+        : effectiveProviderSkills,
     selectedProviderSlashCommands,
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
-    includeMoorageSkills: !isColonSkillTrigger,
-    workspaceSkillsScanning,
+    workspaceSkillsScanning: workspaceSkillsScanning || threadSkills.loading,
     questionAttachmentTarget,
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
   });
@@ -1873,15 +1868,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Stable after the callbacks it reads, so the compiler can cache the actions every chip reads.
   const expandImageStable = useStableCallback(expandComposerImage);
   const openMentionStable = useStableCallback((path: string) => {
-    const moorageSkillName = parseMoorageSkillPath(path);
-    if (moorageSkillName !== null) {
-      void navigate({
-        to: "/products/$projectSlug",
-        params: { projectSlug: threadMoorageSkills.projectSlug ?? ALL_SCOPE },
-        search: { view: "skills", skill: moorageSkillName },
-      });
-      return;
-    }
+    const skill = managedSkillOfPath(path);
+    if (skill !== null)
+      return void navigate(skillsPageOf(threadSkills.data?.projects ?? [], skill));
     useRightPanelStore.getState().openFile(routeThreadRef, path);
   });
   const composerContextActions = {

@@ -15,7 +15,7 @@ import ProjectScriptsControl, { type ProjectScriptActionResult } from "../Projec
 import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadArtifactsBlock } from "../../moorage/artifacts/thread/ThreadArtifactsBlock";
-import { EffectiveSkillsSection } from "../../moorage/skills/EffectiveSkillsSection";
+import { ThreadSkillsBlock } from "../../moorage/skills/ThreadSkillsBlock";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
@@ -320,6 +320,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             density !== "essential" && !props.draftId && visible.artifacts ? (
               <ThreadArtifactsBlock threadRef={activeThreadRef} />
             ) : null,
+          skills:
+            density !== "essential" && !props.draftId && visible.skills ? (
+              <ThreadSkillsBlock threadRef={activeThreadRef} />
+            ) : null,
           servers:
             density === "full" && !props.draftId && visible.servers ? (
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
@@ -363,17 +367,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           <>
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} />
-
-              {density !== "essential" ? (
-                <div className="border-border/65 empty:hidden group-has-[[data-thread-details-block]>*]/details-items:border-t">
-                  <EffectiveSkillsSection
-                    variant="thread-details"
-                    environmentId={props.environmentId}
-                    projectId={props.projectId}
-                    threadId={props.isServerThread ? props.threadId : undefined}
-                  />
-                </div>
-              ) : null}
 
               {/* Shown only when no section above has content, so an emptied card can be refilled.
                   `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon. */}

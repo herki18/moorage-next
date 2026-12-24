@@ -1,13 +1,18 @@
-/* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { resolveSkillInheritanceAt } from "@t3tools/client-runtime/moorage-skills";
+import {
+  resolveSkillInheritanceAt,
+  skillScopeLabel,
+  skillTargetLabel,
+} from "@t3tools/client-runtime/moorage-skills";
 import type {
   MoorageSkillActivationMode,
   MoorageSkillBindingTarget,
   MoorageSkillDetail,
+  MoorageSkillRevisionSummary,
   MoorageSkillScope,
+  MoorageSkillSummary,
 } from "@t3tools/contracts/moorageSkills";
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
-  AlertTriangleIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
   BoxesIcon,
@@ -18,13 +23,12 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import {
   Select,
-  SelectGroup,
-  SelectGroupLabel,
   SelectItem,
   SelectPopup,
   SelectTrigger,
@@ -32,154 +36,217 @@ import {
 } from "~/components/ui/select";
 import { toastManager } from "~/components/ui/toast";
 import { requestConfirmDialog } from "~/confirmDialog";
-import type { ProductEntry, ProjectEntry, WorkScope } from "../products/data";
-import { useProducts } from "../products/store";
-import {
-  formatSkillError,
-  formatSkillScope,
-  formatSkillTarget,
-  resetSkillBinding,
-  retireSkill,
-  setSkillBinding,
-  setSkillScope,
-  unretireSkill,
-} from "./data";
+import { cn } from "~/lib/utils";
+import type { ProductEntry, WorkScope } from "../products/data";
+import { send, skillsEnvironment, useProducts } from "../products/store";
+import { skillProblem } from "./data";
+import { Problem, sameScope, SkillModeSelect, SkillScopeSelect } from "./SkillFields";
 
-function scopeToKey(scope: MoorageSkillScope): string {
-  if (scope.kind === "shared") return "shared";
-  return `${scope.kind}:${scope.slug}`;
-}
-
-function keyToScope(key: string): MoorageSkillScope {
-  if (key.startsWith("product:")) return { kind: "product", slug: key.slice("product:".length) };
-  if (key.startsWith("project:")) return { kind: "project", slug: key.slice("project:".length) };
-  return { kind: "shared" };
-}
-
-function targetKey(target: MoorageSkillBindingTarget): string {
-  return target.kind === "everywhere" ? "everywhere" : `${target.kind}:${target.slug}`;
-}
-
-function targetFitsOwnership(
-  target: MoorageSkillBindingTarget,
-  scope: MoorageSkillScope,
-  projectToProduct: ReadonlyMap<string, string>,
-): boolean {
-  if (scope.kind === "shared") return true;
-  if (scope.kind === "product") {
-    if (target.kind === "everywhere") return false;
-    if (target.kind === "product") return target.slug === scope.slug;
-    return projectToProduct.get(target.slug) === scope.slug;
-  }
-  return target.kind === "project" && target.slug === scope.slug;
-}
-
-const MODE_LABELS: Record<MoorageSkillActivationMode, string> = {
-  listed: "Listed",
-  on_request: "On request",
-  off: "Off",
-};
-
-interface HierarchyRow {
+interface Row {
   readonly target: MoorageSkillBindingTarget;
-  readonly label: string;
-  readonly sublabel: string | null;
-  readonly parentProductSlug: string | null;
-  readonly indent: 0 | 1 | 2;
-  readonly isCurrentContext: boolean;
+  /** The Product a Project takes its setting from. */
+  readonly product: string | null;
+  readonly depth: number;
+  readonly here: boolean;
 }
 
-function buildHierarchyRows(
+/** Every place the skill can be on, with the page's own Product first. */
+function rowsOf(
   scope: MoorageSkillScope,
   products: ReadonlyArray<ProductEntry>,
-  activeScope: WorkScope,
-): ReadonlyArray<HierarchyRow> {
-  const rows: Array<HierarchyRow> = [];
-
-  if (scope.kind === "shared") {
-    rows.push({
-      target: { kind: "everywhere" },
-      label: "Everywhere",
-      sublabel: "Default for all products and projects",
-      parentProductSlug: null,
-      indent: 0,
-      isCurrentContext: activeScope.product === null,
+  page: WorkScope,
+): ReadonlyArray<Row> {
+  const inside = products.filter(({ slug, projects }) =>
+    scope.kind === "shared"
+      ? true
+      : scope.kind === "product"
+        ? slug === scope.slug
+        : projects.some((project) => project.slug === scope.slug),
+  );
+  const first = scope.kind === "shared" ? 1 : 0;
+  const rows = inside
+    .toSorted(
+      (left, right) =>
+        Number(right.slug === page.product?.slug) - Number(left.slug === page.product?.slug),
+    )
+    .flatMap((product): ReadonlyArray<Row> => {
+      const projects = product.projects
+        .filter(({ slug }) => scope.kind !== "project" || slug === scope.slug)
+        .map(({ slug }): Row => ({
+          target: { kind: "project", slug },
+          product: product.slug,
+          depth: scope.kind === "project" ? 0 : first + 1,
+          here: slug === page.project?.slug,
+        }));
+      return scope.kind === "project"
+        ? projects
+        : [
+            {
+              target: { kind: "product", slug: product.slug },
+              product: null,
+              depth: first,
+              here: page.project === null && page.product?.slug === product.slug,
+            },
+            ...projects,
+          ];
     });
-    const sortedProducts = [...products].toSorted((left, right) => {
-      const leftActive = activeScope.product?.slug === left.slug ? 0 : 1;
-      const rightActive = activeScope.product?.slug === right.slug ? 0 : 1;
-      return leftActive - rightActive || left.name.localeCompare(right.name);
-    });
-    for (const product of sortedProducts) {
-      rows.push({
-        target: { kind: "product", slug: product.slug },
-        label: product.name,
-        sublabel: "Product",
-        parentProductSlug: null,
-        indent: 1,
-        isCurrentContext:
-          activeScope.product?.slug === product.slug && activeScope.project === null,
-      });
-      for (const project of product.projects) {
-        rows.push({
-          target: { kind: "project", slug: project.slug },
-          label: project.name,
-          sublabel: "Project",
-          parentProductSlug: product.slug,
-          indent: 2,
-          isCurrentContext: activeScope.project?.slug === project.slug,
-        });
-      }
-    }
-    return rows;
-  }
-
-  if (scope.kind === "product") {
-    const product = products.find((entry) => entry.slug === scope.slug);
-    rows.push({
-      target: { kind: "product", slug: scope.slug },
-      label: product?.name ?? scope.slug,
-      sublabel: "Product default",
-      parentProductSlug: null,
-      indent: 0,
-      isCurrentContext: activeScope.product?.slug === scope.slug && activeScope.project === null,
-    });
-    for (const project of product?.projects ?? []) {
-      rows.push({
-        target: { kind: "project", slug: project.slug },
-        label: project.name,
-        sublabel: "Project",
-        parentProductSlug: scope.slug,
-        indent: 1,
-        isCurrentContext: activeScope.project?.slug === project.slug,
-      });
-    }
-    return rows;
-  }
-
-  let foundProject: ProjectEntry | undefined;
-  let parentProductSlug: string | null = null;
-  for (const product of products) {
-    const match = product.projects.find((entry) => entry.slug === scope.slug);
-    if (match) {
-      foundProject = match;
-      parentProductSlug = product.slug;
-      break;
-    }
-  }
-  rows.push({
-    target: { kind: "project", slug: scope.slug },
-    label: foundProject?.name ?? scope.slug,
-    sublabel: "Project",
-    parentProductSlug,
-    indent: 0,
-    isCurrentContext: activeScope.project?.slug === scope.slug,
-  });
-  return rows;
+  return scope.kind === "shared"
+    ? [
+        { target: { kind: "everywhere" }, product: null, depth: 0, here: page.product === null },
+        ...rows,
+      ]
+    : rows;
 }
 
+/** Settings a move leaves behind: the server takes away every one outside the new place. */
+function leftBehind(
+  skill: MoorageSkillSummary,
+  scope: MoorageSkillScope,
+  products: ReadonlyArray<ProductEntry>,
+) {
+  if (scope.kind === "shared") return [];
+  const projects =
+    scope.kind === "project"
+      ? [scope.slug]
+      : (products.find((product) => product.slug === scope.slug)?.projects ?? []).map(
+          (project) => project.slug,
+        );
+  return skill.bindings.filter(({ target }) =>
+    target.kind === "everywhere"
+      ? true
+      : target.kind === "product"
+        ? scope.kind !== "product" || target.slug !== scope.slug
+        : !projects.includes(target.slug),
+  );
+}
+
+const TARGET_ICON = { everywhere: GlobeIcon, product: BoxesIcon, project: FolderGit2Icon } as const;
+const INDENT = ["", "ps-6", "ps-12"] as const;
+const LATEST = 0;
+
+function PlaceRow({
+  row,
+  skill,
+  versions,
+  disabled,
+  onChange,
+  onReset,
+}: {
+  readonly row: Row;
+  readonly skill: MoorageSkillSummary;
+  readonly versions: ReadonlyArray<MoorageSkillRevisionSummary>;
+  readonly disabled: boolean;
+  readonly onChange: (change: {
+    readonly mode: MoorageSkillActivationMode;
+    readonly pinnedRev: number | null;
+    readonly expectedRevision: number | null;
+  }) => void;
+  readonly onReset: (expectedRevision: number) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const products = useProducts();
+  const { target } = row;
+  const Icon = TARGET_ICON[target.kind];
+  const label = skillTargetLabel(target, products, m);
+  const now = resolveSkillInheritanceAt({ skill, target, parentProductSlug: row.product });
+  const own = now.explicitBinding;
+  // Retiring keeps the setting, which counts again once the skill is back.
+  const mode =
+    own?.mode ?? skill.bindings.find(({ target: set }) => set === now.inheritedFrom)?.mode ?? "off";
+  const pinned = now.pinnedRev ?? LATEST;
+  const change = (next: MoorageSkillActivationMode, pinnedRev: number | null) =>
+    onChange({ mode: next, pinnedRev, expectedRevision: own?.revision ?? null });
+  const version = (rev: number) =>
+    rev === LATEST
+      ? gt`Newest version (${{ version: skill.headRev }})`
+      : gt`Always version ${{ version: rev }}`;
+
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5"
+    >
+      <div className={cn("flex min-w-48 flex-1 items-center gap-2.5", INDENT[row.depth])}>
+        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-sm font-medium" dir="auto">
+              {label}
+            </span>
+            {row.here ? (
+              <Badge size="sm" variant="secondary">
+                <T context="the product or project the page shows">Here</T>
+              </Badge>
+            ) : null}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {own !== null
+              ? gt`Set here`
+              : now.inheritedFrom === null
+                ? gt`Not set`
+                : gt`As set for ${{ place: skillTargetLabel(now.inheritedFrom, products, m) }}`}
+          </p>
+        </div>
+      </div>
+
+      {now.stalePin && mode !== "off" ? (
+        <span className="flex items-center gap-1.5 text-xs text-warning-foreground">
+          <PinIcon aria-hidden className="size-3.5" />
+          {gt`Version ${{ version: skill.headRev }} is newer`}
+        </span>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-36">
+          <SkillModeSelect
+            size="xs"
+            label={gt`State for ${{ place: label }}`}
+            mode={mode}
+            disabled={disabled}
+            onChange={(next) => change(next, now.pinnedRev)}
+          />
+        </div>
+        <div className="w-48">
+          <Select
+            disabled={disabled || mode === "off"}
+            value={String(pinned)}
+            onValueChange={(next) => {
+              if (next !== null) change(mode, Number(next) === LATEST ? null : Number(next));
+            }}
+          >
+            <SelectTrigger size="xs" aria-label={gt`Version for ${{ place: label }}`}>
+              <SelectValue>{version(pinned)}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false}>
+              {[LATEST, ...versions.map(({ rev }) => rev)].map((rev) => (
+                <SelectItem key={rev} value={String(rev)}>
+                  {version(rev)}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </div>
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          className={own === null ? "invisible" : undefined}
+          disabled={disabled || own === null}
+          title={gt`Remove what is set here`}
+          aria-label={gt`Remove what is set for ${{ place: label }}`}
+          onClick={() => (own === null ? undefined : onReset(own.revision))}
+        >
+          <RotateCcwIcon />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Whom the skill belongs to, and where agents get it. */
 export function SkillScopeTab({
-  detail,
+  detail: { skill, revisions },
   activeScope,
   mayChange,
 }: {
@@ -187,502 +254,204 @@ export function SkillScopeTab({
   readonly activeScope: WorkScope;
   readonly mayChange: boolean;
 }) {
-  const { skill, revisions } = detail;
+  const gt = useGT();
+  const m = useMessages();
   const products = useProducts();
+  const [chosen, setChosen] = useState<MoorageSkillScope | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const { name, revision } = skill;
   const retired = skill.retiredAt !== null;
+  const locked = !mayChange || retired || busy;
+  const scope = chosen ?? skill.scope;
+  const moving = !sameScope(scope, skill.scope);
+  const lost = moving ? leftBehind(skill, scope, products) : [];
+  const newPlace = skillScopeLabel(scope, products, m);
 
-  const currentScopeKey = scopeToKey(skill.scope);
-  const [pendingScopeKey, setPendingScopeKey] = useState<string | null>(null);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [ownershipProblem, setOwnershipProblem] = useState<string | null>(null);
-
-  const chosenScopeKey = pendingScopeKey ?? currentScopeKey;
-  const chosenScope = keyToScope(chosenScopeKey);
-  const scopeChanged = chosenScopeKey !== currentScopeKey;
-
-  const projectToProduct = new Map<string, string>();
-  for (const product of products) {
-    for (const project of product.projects) {
-      projectToProduct.set(project.slug, product.slug);
-    }
-  }
-
-  const blockingBindings = scopeChanged
-    ? skill.bindings.filter(
-        (binding) => !targetFitsOwnership(binding.target, chosenScope, projectToProduct),
-      )
-    : [];
-
-  const hierarchyRows = buildHierarchyRows(skill.scope, products, activeScope);
-
-  const saveOwnership = async () => {
-    if (!scopeChanged || busyKey !== null) return;
-    setBusyKey("scope");
-    setOwnershipProblem(null);
-    const sent = await setSkillScope({
-      name: skill.name,
-      scope: chosenScope,
-      expectedRevision: skill.revision,
+  const move = async () => {
+    setBusy(true);
+    setProblem(null);
+    const sent = await send(skillsEnvironment.setScope, {
+      name,
+      scope,
+      expectedRevision: revision,
+      ...(lost.length > 0 ? { resetBlocking: true } : {}),
     });
-    setBusyKey(null);
-    if ("problem" in sent) {
-      setOwnershipProblem(formatSkillError(sent.error, sent.problem, products));
-      return;
-    }
-    setPendingScopeKey(null);
+    setBusy(false);
+    if ("problem" in sent) return setProblem(skillProblem(sent, m));
+    setChosen(null);
     toastManager.add({
       type: "success",
-      title: `Moved $${skill.name} to ${formatSkillScope(chosenScope, products)}`,
+      title:
+        scope.kind === "shared"
+          ? gt`${{ name }} is shared now`
+          : gt`${{ name }} now belongs to ${{ place: newPlace }}`,
     });
   };
-
-  const resetBlockingAndSaveOwnership = async () => {
-    if (busyKey !== null || blockingBindings.length === 0) return;
-    setBusyKey("scope");
-    setOwnershipProblem(null);
-    let latestRevision = skill.revision;
-    for (const binding of blockingBindings) {
-      const cleared = await resetSkillBinding({
-        name: skill.name,
-        target: binding.target,
-        expectedRevision: binding.revision,
-      });
-      if ("problem" in cleared) {
-        setBusyKey(null);
-        setOwnershipProblem(formatSkillError(cleared.error, cleared.problem, products));
-        return;
-      }
-      latestRevision = cleared.value.skill.revision;
-    }
-    const moved = await setSkillScope({
-      name: skill.name,
-      scope: chosenScope,
-      expectedRevision: latestRevision,
-    });
-    setBusyKey(null);
-    if ("problem" in moved) {
-      setOwnershipProblem(formatSkillError(moved.error, moved.problem, products));
-      return;
-    }
-    setPendingScopeKey(null);
-    toastManager.add({
-      type: "success",
-      title: `Moved $${skill.name} to ${formatSkillScope(chosenScope, products)}`,
-    });
-  };
-
-  const handleToggleRetire = async () => {
-    if (busyKey !== null) return;
+  const toggleRetired = async () => {
     if (!retired) {
-      const question = `Retire $${skill.name}?\nIt stops resolving in every project and marks any pinned bindings as broken until you unretire it.`;
+      const question = gt`Retire ${{ name }}?
+No agent gets it any more. Its versions and settings stay, and you can bring it back.`;
       const sure = await (requestConfirmDialog(question, { variant: "destructive" }) ??
         window.confirm(question));
       if (!sure) return;
     }
-    setBusyKey("lifecycle");
-    const sent = retired
-      ? await unretireSkill({ name: skill.name, expectedRevision: skill.revision })
-      : await retireSkill({ name: skill.name, expectedRevision: skill.revision });
-    setBusyKey(null);
-    if ("problem" in sent) {
-      toastManager.add({
-        type: "error",
-        title: retired ? "Could not unretire skill" : "Could not retire skill",
-        description: formatSkillError(sent.error, sent.problem, products),
-      });
-      return;
-    }
-    toastManager.add({
-      type: "success",
-      title: retired ? `Unretired $${skill.name}` : `Retired $${skill.name}`,
-    });
+    setBusy(true);
+    const command = retired ? skillsEnvironment.unretire : skillsEnvironment.retire;
+    const sent = await send(command, { name, expectedRevision: revision });
+    setBusy(false);
+    toastManager.add(
+      "problem" in sent
+        ? {
+            type: "error",
+            title: retired ? gt`Could not bring it back` : gt`Could not retire it`,
+            description: skillProblem(sent, m),
+          }
+        : {
+            type: "success",
+            title: retired ? gt`${{ name }} is back` : gt`Retired ${{ name }}`,
+          },
+    );
   };
-
-  const handleBindingChange = async (
-    target: MoorageSkillBindingTarget,
-    mode: MoorageSkillActivationMode,
-    pinnedRev: number | null,
-    expectedRevision: number | undefined,
-  ) => {
-    const key = targetKey(target);
-    setBusyKey(key);
-    const sent = await setSkillBinding({
-      name: skill.name,
-      target,
-      mode,
-      pinnedRev,
-      ...(expectedRevision === undefined ? {} : { expectedRevision }),
-    });
-    setBusyKey(null);
-    if ("problem" in sent) {
+  const kept = async (sending: ReturnType<typeof send>) => {
+    setBusy(true);
+    const sent = await sending;
+    setBusy(false);
+    if ("problem" in sent)
       toastManager.add({
         type: "error",
-        title: "Could not update binding",
-        description: formatSkillError(sent.error, sent.problem, products),
+        title: gt`The setting was not kept`,
+        description: skillProblem(sent, m),
       });
-    }
-  };
-
-  const handleBindingReset = async (
-    target: MoorageSkillBindingTarget,
-    expectedRevision: number,
-  ) => {
-    const key = targetKey(target);
-    setBusyKey(key);
-    const sent = await resetSkillBinding({
-      name: skill.name,
-      target,
-      expectedRevision,
-    });
-    setBusyKey(null);
-    if ("problem" in sent) {
-      toastManager.add({
-        type: "error",
-        title: "Could not reset binding",
-        description: formatSkillError(sent.error, sent.problem, products),
-      });
-    }
   };
 
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto flex max-w-4xl flex-col gap-6 p-5">
-        <section aria-labelledby="skill-ownership-heading" className="flex flex-col gap-3">
+      <div className="mx-auto flex max-w-4xl flex-col gap-8 p-5">
+        <section aria-labelledby="skill-belongs" className="flex flex-col gap-3">
           <div>
-            <h2 id="skill-ownership-heading" className="text-sm font-semibold">
-              Ownership
+            <h2 id="skill-belongs" className="text-sm font-semibold">
+              <T>Belongs to</T>
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Determines where this skill can be bound and promoted or demoted across tiers.
+              <T>
+                A shared skill can be on in any product. One of a product or a project can be on
+                only there.
+              </T>
             </p>
           </div>
-
-          <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="min-w-56 flex-1">
-                <Select
-                  disabled={!mayChange || retired || busyKey !== null}
-                  value={chosenScopeKey}
-                  onValueChange={(next) => {
-                    if (next === null) return;
-                    setPendingScopeKey(next === currentScopeKey ? null : next);
-                    setOwnershipProblem(null);
-                  }}
-                >
-                  <SelectTrigger size="sm" aria-label="Ownership scope">
-                    <SelectValue>{formatSkillScope(chosenScope, products)}</SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup alignItemWithTrigger={false}>
-                    <SelectItem value="shared">Shared (all products)</SelectItem>
-                    {products.map((product) => (
-                      <SelectGroup key={product.slug}>
-                        <SelectGroupLabel>{product.name}</SelectGroupLabel>
-                        <SelectItem value={`product:${product.slug}`}>
-                          Product · {product.name}
-                        </SelectItem>
-                        {product.projects.map((project) => (
-                          <SelectItem key={project.slug} value={`project:${project.slug}`}>
-                            Project · {project.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              </div>
-
-              {scopeChanged && blockingBindings.length === 0 ? (
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyKey !== null}
-                    onClick={() => {
-                      setPendingScopeKey(null);
-                      setOwnershipProblem(null);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={busyKey !== null}
-                    onClick={() => void saveOwnership()}
-                  >
-                    {busyKey === "scope" ? "Saving…" : "Save ownership"}
-                  </Button>
-                </div>
-              ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-56 flex-1 sm:max-w-80">
+              <SkillScopeSelect
+                label={gt`Belongs to`}
+                scope={scope}
+                disabled={locked}
+                onChange={(next) => {
+                  setChosen(sameScope(next, skill.scope) ? null : next);
+                  setProblem(null);
+                }}
+              />
             </div>
-
-            {blockingBindings.length > 0 ? (
-              <div
-                role="alert"
-                className="flex flex-col gap-2 rounded-md border border-warning/30 bg-warning-surface p-3 text-xs"
-              >
-                <p className="font-medium text-warning-foreground">
-                  Demoting to {formatSkillScope(chosenScope, products)} requires clearing{" "}
-                  {blockingBindings.length} higher{" "}
-                  {blockingBindings.length === 1 ? "binding" : "bindings"}:{" "}
-                  {blockingBindings
-                    .map((binding) => formatSkillTarget(binding.target, products))
-                    .join(", ")}
-                  .
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="xs"
-                    variant="warning-outline"
-                    disabled={busyKey !== null}
-                    onClick={() => void resetBlockingAndSaveOwnership()}
-                  >
-                    {busyKey === "scope" ? "Updating…" : "Clear higher bindings & move"}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busyKey !== null}
-                    onClick={() => setPendingScopeKey(null)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-
-            {ownershipProblem ? (
-              <p role="alert" className="text-xs text-destructive-foreground">
-                {ownershipProblem}
-              </p>
-            ) : null}
-
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-              <div className="text-xs text-muted-foreground">
-                {retired
-                  ? "This skill is retired and inactive everywhere. Unretire it to edit or re-enable."
-                  : "Retiring disables this skill without deleting its revision history."}
-              </div>
-              {mayChange ? (
+            {moving ? (
+              <>
                 <Button
                   size="sm"
-                  variant={retired ? "outline" : "destructive-outline"}
-                  disabled={busyKey !== null}
-                  onClick={() => void handleToggleRetire()}
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setChosen(null);
+                    setProblem(null);
+                  }}
                 >
-                  {retired ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-                  {busyKey === "lifecycle"
-                    ? retired
-                      ? "Unretiring…"
-                      : "Retiring…"
-                    : retired
-                      ? "Unretire skill"
-                      : "Retire skill"}
+                  <T>Cancel</T>
                 </Button>
-              ) : null}
-            </div>
+                <Button size="sm" disabled={locked} onClick={() => void move()}>
+                  {scope.kind === "shared" ? gt`Share it` : gt`Move to ${{ place: newPlace }}`}
+                </Button>
+              </>
+            ) : null}
+          </div>
+          {lost.length > 0 ? (
+            <Alert variant="warning" size="compact">
+              <AlertDescription>
+                <p>
+                  <T>
+                    Outside <Var>{newPlace}</Var>, agents no longer get it. What is set for{" "}
+                    <Var>
+                      {lost.map(({ target }) => skillTargetLabel(target, products, m)).join(", ")}
+                    </Var>{" "}
+                    is removed.
+                  </T>
+                </p>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <Problem text={problem} />
+        </section>
+
+        <section aria-labelledby="skill-places" className="flex flex-col gap-3">
+          <div>
+            <h2 id="skill-places" className="text-sm font-semibold">
+              <T>Where it is on</T>
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              <T>
+                On: agents see it and use it when it fits. On request: only when you name it. A
+                project follows its product, and a product follows Everywhere, until you set
+                something else there.
+              </T>
+            </p>
+          </div>
+          <div className="divide-y rounded-lg border bg-card">
+            {rowsOf(skill.scope, products, activeScope).map((row) => (
+              <PlaceRow
+                key={`${row.target.kind}:${"slug" in row.target ? row.target.slug : ""}`}
+                row={row}
+                skill={skill}
+                versions={revisions}
+                disabled={locked}
+                onChange={(change) =>
+                  void kept(
+                    send(skillsEnvironment.setBinding, { name, target: row.target, ...change }),
+                  )
+                }
+                onReset={(expectedRevision) =>
+                  void kept(
+                    send(skillsEnvironment.resetBinding, {
+                      name,
+                      target: row.target,
+                      expectedRevision,
+                    }),
+                  )
+                }
+              />
+            ))}
           </div>
         </section>
 
-        <section aria-labelledby="skill-bindings-heading" className="flex flex-col gap-3">
-          <div>
-            <h2 id="skill-bindings-heading" className="text-sm font-semibold">
-              Bindings &amp; Pins
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Control where agents see <span className="font-mono">${skill.name}</span> and whether
-              each tier follows the latest revision (v{skill.headRev}) or stays pinned.
-            </p>
-          </div>
-
-          <div className="overflow-hidden rounded-lg border bg-card divide-y">
-            {hierarchyRows.map((row) => {
-              const decision = resolveSkillInheritanceAt({
-                skill,
-                target: row.target,
-                parentProductSlug: row.parentProductSlug,
-              });
-              const rowKey = targetKey(row.target);
-              const rowBusy = busyKey === rowKey;
-              const effectiveMode = decision.mode;
-              const explicit = decision.explicitBinding;
-              const modeSelectValue = effectiveMode ?? "unbound";
-              const pinSelectValue =
-                decision.pinnedRev === null ? "latest" : String(decision.pinnedRev);
-              const canReset = explicit !== null;
-              const hasParentLayer = row.target.kind !== "everywhere" && row.indent > 0;
-
-              return (
-                <div
-                  key={rowKey}
-                  className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div
-                    className={
-                      row.indent === 2
-                        ? "flex min-w-0 flex-1 items-center gap-2.5 pl-8"
-                        : row.indent === 1
-                          ? "flex min-w-0 flex-1 items-center gap-2.5 pl-4"
-                          : "flex min-w-0 flex-1 items-center gap-2.5"
-                    }
-                  >
-                    {row.target.kind === "everywhere" ? (
-                      <GlobeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                    ) : row.target.kind === "product" ? (
-                      <BoxesIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                    ) : (
-                      <FolderGit2Icon
-                        aria-hidden
-                        className="size-4 shrink-0 text-muted-foreground"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {row.label}
-                        </span>
-                        {row.isCurrentContext ? (
-                          <Badge size="sm" variant="secondary">
-                            Here
-                          </Badge>
-                        ) : null}
-                        {decision.brokenPin ? (
-                          <Badge size="sm" variant="error">
-                            <AlertTriangleIcon />
-                            Broken pin · v{decision.pinnedRev}
-                          </Badge>
-                        ) : decision.stalePin ? (
-                          <Badge size="sm" variant="warning">
-                            <PinIcon />
-                            Stale pin · v{decision.pinnedRev} behind v{skill.headRev}
-                          </Badge>
-                        ) : null}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                        <span>
-                          {effectiveMode === null ? "Not bound" : MODE_LABELS[effectiveMode]}
-                        </span>
-                        <span>·</span>
-                        <span>
-                          {decision.inheritedFrom !== null
-                            ? `from ${formatSkillTarget(decision.inheritedFrom, products)}`
-                            : explicit !== null
-                              ? "explicit"
-                              : "inherited off"}
-                        </span>
-                        {effectiveMode !== null && effectiveMode !== "off" ? (
-                          <>
-                            <span>·</span>
-                            <span className="tabular-nums">
-                              {decision.pinnedRev === null
-                                ? `latest (v${skill.headRev})`
-                                : `pinned v${decision.pinnedRev}`}
-                            </span>
-                          </>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {decision.stalePin && explicit !== null && mayChange && !retired ? (
-                      <Button
-                        size="xs"
-                        variant="warning-outline"
-                        disabled={rowBusy}
-                        onClick={() =>
-                          void handleBindingChange(
-                            row.target,
-                            explicit.mode,
-                            null,
-                            explicit.revision,
-                          )
-                        }
-                      >
-                        Follow latest
-                      </Button>
-                    ) : null}
-
-                    <div className="min-w-36">
-                      <Select
-                        disabled={!mayChange || retired || rowBusy}
-                        value={modeSelectValue}
-                        onValueChange={(next) => {
-                          if (next === null || next === "unbound") return;
-                          const nextMode = next as MoorageSkillActivationMode;
-                          void handleBindingChange(
-                            row.target,
-                            nextMode,
-                            explicit?.pinnedRev ?? decision.pinnedRev,
-                            explicit?.revision,
-                          );
-                        }}
-                      >
-                        <SelectTrigger size="xs" aria-label={`Activation mode for ${row.label}`}>
-                          <SelectValue>
-                            {modeSelectValue === "unbound"
-                              ? "Not bound"
-                              : MODE_LABELS[modeSelectValue as MoorageSkillActivationMode]}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup alignItemWithTrigger={false}>
-                          <SelectItem value="listed">Listed</SelectItem>
-                          <SelectItem value="on_request">On request</SelectItem>
-                          <SelectItem value="off">Off</SelectItem>
-                        </SelectPopup>
-                      </Select>
-                    </div>
-
-                    <div className="min-w-36">
-                      <Select
-                        disabled={
-                          !mayChange ||
-                          retired ||
-                          rowBusy ||
-                          effectiveMode === null ||
-                          effectiveMode === "off"
-                        }
-                        value={pinSelectValue}
-                        onValueChange={(next) => {
-                          if (next === null) return;
-                          const pinnedRev = next === "latest" ? null : Number(next);
-                          const mode = explicit?.mode ?? effectiveMode ?? "listed";
-                          void handleBindingChange(row.target, mode, pinnedRev, explicit?.revision);
-                        }}
-                      >
-                        <SelectTrigger size="xs" aria-label={`Version pin for ${row.label}`}>
-                          <SelectValue>
-                            {pinSelectValue === "latest"
-                              ? `Latest (v${skill.headRev})`
-                              : `Pinned v${pinSelectValue}`}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup alignItemWithTrigger={false}>
-                          <SelectItem value="latest">Latest (v{skill.headRev})</SelectItem>
-                          {revisions.map((rev) => (
-                            <SelectItem key={rev.rev} value={String(rev.rev)}>
-                              Pinned v{rev.rev}
-                            </SelectItem>
-                          ))}
-                        </SelectPopup>
-                      </Select>
-                    </div>
-
-                    {canReset && mayChange && !retired ? (
-                      <Button
-                        size="xs"
-                        variant="ghost-muted"
-                        disabled={rowBusy}
-                        onClick={() => void handleBindingReset(row.target, explicit.revision)}
-                      >
-                        <RotateCcwIcon />
-                        {hasParentLayer ? "Reset to inherited" : "Clear"}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+        <section
+          aria-label={gt`Retire`}
+          className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
+        >
+          <p className="text-xs text-muted-foreground">
+            {retired ? (
+              <T>This skill is retired: no agent gets it. Bring it back to change or use it.</T>
+            ) : (
+              <T>A retired skill goes to no agent. Its versions stay.</T>
+            )}
+          </p>
+          {mayChange ? (
+            <Button
+              size="sm"
+              variant={retired ? "outline" : "destructive-outline"}
+              disabled={busy}
+              onClick={() => void toggleRetired()}
+            >
+              {retired ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+              {retired ? gt`Bring back` : gt({ context: "take a skill out of use" })`Retire`}
+            </Button>
+          ) : null}
         </section>
       </div>
     </ScrollArea>

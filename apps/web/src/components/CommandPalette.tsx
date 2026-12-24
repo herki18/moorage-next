@@ -1,6 +1,6 @@
 import { moorageArtifactsPaletteItems, moorageWorkPaletteItem } from "../moorage/panel/palette";
 import { inScope, useProjectScope } from "../moorage/products/scope";
-import { lastScopeSlug } from "../moorage/products/store";
+import { lastScopeSlug, skillsServerAtom } from "../moorage/products/store";
 import { threadWorkCount } from "../moorage/panel/threadWorkCount";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -495,6 +495,7 @@ function OpenCommandPaletteDialog(props: {
   const gt = useGT();
   const messages = useMessages();
   const router = useRouter();
+  const keepsSkills = useAtomValue(skillsServerAtom) !== null;
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
@@ -2147,15 +2148,11 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (
-    environments.some(
-      (environment) => environment.serverConfig?.environment.capabilities.moorageSkills === true,
-    )
-  ) {
+  if (keepsSkills) {
     actionItems.push({
       kind: "action",
       value: "action:moorage-skills",
-      searchTerms: ["skills", "skill", "prompts", "instructions", "bundles", "moorage"],
+      searchTerms: ["skills", "skill", "prompts", "instructions", "moorage"],
       title: gt`Open skills`,
       icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
