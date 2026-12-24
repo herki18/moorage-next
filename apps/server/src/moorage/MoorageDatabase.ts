@@ -93,16 +93,17 @@ const layerOver = <E, R>(client: Layer.Layer<SqlClient.SqlClient, E, R>) =>
     Effect.map(SqlClient.SqlClient, (sql) => MoorageDatabase.of({ sql })),
   ).pipe(Layer.provide(client));
 
-const layerSetup = makeLayerSetup(migrate);
+// Layers are shared by reference, so one setup for both databases would migrate only the first.
+const layerSetup = () => makeLayerSetup(migrate);
 
 export const layerMemory = layerOver(
-  Layer.provideMerge(layerSetup, NodeSqliteClient.layer({ filename: ":memory:" })),
+  Layer.provideMerge(layerSetup(), NodeSqliteClient.layer({ filename: ":memory:" })),
 );
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
-    return layerOver(makeLayerFromPath(() => layerSetup)(path.join(stateDir, "moorage.sqlite")));
+    return layerOver(makeLayerFromPath(layerSetup)(path.join(stateDir, "moorage.sqlite")));
   }),
 );
