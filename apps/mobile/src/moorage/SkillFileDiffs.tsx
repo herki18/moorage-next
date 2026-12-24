@@ -117,10 +117,17 @@ function DiffPart({
   );
 }
 
-function FileLines({ diff }: { readonly diff: SkillFileDiff }) {
+function FileLines({
+  diff,
+  parts,
+  onMore,
+}: {
+  readonly diff: SkillFileDiff;
+  readonly parts: number;
+  readonly onMore: () => void;
+}) {
   const gt = useGT();
-  const [lines] = useState(() => skillDiffLines(diff));
-  const [parts, setParts] = useState(1);
+  const lines = skillDiffLines(diff);
   if (lines.length === 0)
     return (
       <Text className="px-3 py-2.5 text-xs text-foreground-muted">
@@ -150,7 +157,7 @@ function FileLines({ diff }: { readonly diff: SkillFileDiff }) {
                 other: part`Show ${{ count: left }} more lines`,
               },
             )}`}
-            onPress={() => setParts(parts + 1)}
+            onPress={onMore}
           />
         </View>
       ) : null}
@@ -160,13 +167,14 @@ function FileLines({ diff }: { readonly diff: SkillFileDiff }) {
 
 function FileDiffRow({
   diff,
-  startsOpen,
+  shown: { open, parts },
+  onChange,
 }: {
   readonly diff: SkillFileDiff;
-  readonly startsOpen: boolean;
+  readonly shown: ShownFile;
+  readonly onChange: (next: ShownFile) => void;
 }) {
   const gt = useGT();
-  const [open, setOpen] = useState(startsOpen);
   const kind =
     diff.kind === "added"
       ? gt({ context: "file change status" })`Added`
@@ -178,7 +186,7 @@ function FileDiffRow({
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
+        onPress={() => onChange({ open: !open, parts: Math.max(parts, 1) })}
         className="min-h-11 flex-row items-center gap-2 bg-subtle px-3 py-2 active:opacity-70"
       >
         <View className="min-w-0 flex-1 gap-1">
@@ -217,36 +225,71 @@ function FileDiffRow({
           tintColorClassName="accent-icon-muted"
         />
       </Pressable>
-      {open ? <FileLines diff={diff} /> : null}
+      {open ? (
+        <FileLines diff={diff} parts={parts} onMore={() => onChange({ open, parts: parts + 1 })} />
+      ) : null}
     </View>
   );
 }
 
-/** What differs between two versions of a skill, line by line. Give it a `key` per pair. */
+interface ShownFile {
+  readonly open: boolean;
+  /** How far it was shown; stays when the file is closed again. */
+  readonly parts: number;
+}
+
+const NO_FILES: ReadonlyArray<MoorageSkillFile> = [];
+
+/** What differs between two versions of a skill, and how much of it a person had on screen. */
+export function useSkillFileDiffs(
+  before: ReadonlyArray<MoorageSkillFile> = NO_FILES,
+  after: ReadonlyArray<MoorageSkillFile> = NO_FILES,
+) {
+  const [changed, setChanged] = useState<Readonly<Record<string, ShownFile>>>({});
+  const files = diffSkillFiles(before, after).map((diff, index) => ({
+    diff,
+    shown: changed[diff.path] ?? { open: index < OPEN_FILES, parts: index < OPEN_FILES ? 1 : 0 },
+  }));
+  return {
+    files,
+    show: (path: string, next: ShownFile) => setChanged({ ...changed, [path]: next }),
+    hiddenFiles: files.filter(({ shown }) => shown.parts === 0).length,
+    /** Of the files that were opened. */
+    hiddenLines: files.reduce(
+      (count, { diff, shown }) =>
+        shown.parts === 0
+          ? count
+          : count + Math.max(0, skillDiffLines(diff).length - shown.parts * PART_LINES),
+      0,
+    ),
+  };
+}
+
 export function SkillFileDiffs({
-  before,
-  after,
-}: {
-  readonly before: ReadonlyArray<MoorageSkillFile>;
-  readonly after: ReadonlyArray<MoorageSkillFile>;
-}) {
+  files,
+  show,
+}: Pick<ReturnType<typeof useSkillFileDiffs>, "files" | "show">) {
   const gt = useGT();
-  const diffs = diffSkillFiles(before, after);
-  if (diffs.length === 0)
+  if (files.length === 0)
     return <Text className="text-xs text-foreground-muted">{gt`Nothing is different.`}</Text>;
   return (
     <View className="gap-2">
       <Text className="text-xs font-t3-medium text-foreground-muted">
         {gt`${plural(
-          { count: diffs.length },
+          { count: files.length },
           {
-            one: part`${{ count: diffs.length }} changed file`,
-            other: part`${{ count: diffs.length }} changed files`,
+            one: part`${{ count: files.length }} changed file`,
+            other: part`${{ count: files.length }} changed files`,
           },
         )}`}
       </Text>
-      {diffs.map((diff, index) => (
-        <FileDiffRow key={diff.path} diff={diff} startsOpen={index < OPEN_FILES} />
+      {files.map(({ diff, shown }) => (
+        <FileDiffRow
+          key={diff.path}
+          diff={diff}
+          shown={shown}
+          onChange={(next) => show(diff.path, next)}
+        />
       ))}
     </View>
   );

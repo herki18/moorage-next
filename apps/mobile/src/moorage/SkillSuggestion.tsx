@@ -1,13 +1,14 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
 import {
+  SKILL_REJECT_QUESTION,
   skillActorLabel,
+  skillNewPlaceText,
   skillNoticeText,
   skillProposalBlock,
-  skillScopeLabel,
   skillWarningText,
 } from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillProposal, MoorageSkillSummary } from "@t3tools/contracts/moorageSkills";
-import { T, useGT, useMessages } from "gt-react-native";
+import { part, plural, T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -19,7 +20,7 @@ import { Chip } from "../components/ui/Chip";
 import * as Dialog from "../components/ui/Dialog";
 import { Notice } from "../components/ui/Notice";
 import { useProducts } from "./products";
-import { SkillFileDiffs } from "./SkillFileDiffs";
+import { SkillFileDiffs, useSkillFileDiffs } from "./SkillFileDiffs";
 import { approveSkillProposal, rejectSkillProposal, useProposalFiles } from "./skillsServer";
 
 /** One suggestion with what it changes, and the decision. `skill` is null for a new one. */
@@ -41,7 +42,16 @@ export function SkillSuggestion({
   const { data: files, error, refresh } = useProposalFiles(proposal.id);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
-  const block = skillProposalBlock(proposal, skill, m);
+  const {
+    files: diffs,
+    show,
+    hiddenLines,
+    hiddenFiles,
+  } = useSkillFileDiffs(files?.baseFiles, files?.files);
+  // Read with the files, so a decision made elsewhere shows as soon as they are gone.
+  const current = files?.proposal ?? proposal;
+  const decided = current.status !== "pending";
+  const block = skillProposalBlock(current, skill, m);
   const { fromSource, warnings, notices, actor } = proposal;
   const { thread } = actor;
   // A warning already says what the notice of the same name would.
@@ -51,7 +61,7 @@ export function SkillSuggestion({
     setBusy(decision);
     const words = note.trim();
     const input = { proposalId: proposal.id, ...(words === "" ? {} : { note: words }) };
-    const problem = await (decision === "approve"
+    const { problem } = await (decision === "approve"
       ? approveSkillProposal(input)
       : rejectSkillProposal(input));
     setBusy(null);
@@ -60,12 +70,37 @@ export function SkillSuggestion({
     else if (decision === "approve") onApproved?.();
   };
 
+  const reject = () =>
+    void Dialog.confirm({
+      title: m(SKILL_REJECT_QUESTION.title),
+      message: m(SKILL_REJECT_QUESTION.detail),
+      confirmText: m(SKILL_REJECT_QUESTION.confirm),
+      destructive: true,
+      onConfirm: () => void decide("reject"),
+    });
+
+  const lines = gt`${plural(
+    { count: hiddenLines },
+    {
+      one: part`${{ count: hiddenLines }} line is not shown yet`,
+      other: part`${{ count: hiddenLines }} lines are not shown yet`,
+    },
+  )}`;
+  const unopened = gt`${plural(
+    { count: hiddenFiles },
+    {
+      one: part`${{ count: hiddenFiles }} file is not opened yet`,
+      other: part`${{ count: hiddenFiles }} files are not opened yet`,
+    },
+  )}`;
+  const hidden = [...(hiddenLines > 0 ? [lines] : []), ...(hiddenFiles > 0 ? [unopened] : [])];
+
   return (
     <View className="gap-3 rounded-2xl border border-border bg-card p-4">
       <View className="gap-1">
         <Text className="text-sm font-t3-semibold text-foreground">
           {proposal.isNew
-            ? gt`New skill for ${{ place: skillScopeLabel(proposal.scope, products, m) }}`
+            ? gt`New skill`
             : fromSource !== null
               ? gt`Newer version from GitHub`
               : gt`Change to version ${{ version: proposal.baseRevision }}`}
@@ -124,8 +159,8 @@ export function SkillSuggestion({
         />
       ))}
 
-      {files !== null ? (
-        <SkillFileDiffs key={proposal.id} before={files.baseFiles} after={files.files} />
+      {decided ? null : files !== null ? (
+        <SkillFileDiffs files={diffs} show={show} />
       ) : error !== null ? (
         <View className="gap-2">
           <Text className="text-xs text-danger-foreground">{error}</Text>
@@ -143,7 +178,7 @@ export function SkillSuggestion({
       {block === null ? null : (
         <Notice tone="warning" icon="exclamationmark.triangle" message={block} />
       )}
-      {mayChange ? (
+      {mayChange && !decided ? (
         <View className="gap-2.5 border-t border-border-subtle pt-3">
           <TextInput
             accessibilityLabel={gt`Your note`}
@@ -152,16 +187,29 @@ export function SkillSuggestion({
             onChangeText={setNote}
             className="rounded-xl border border-border bg-input px-3 py-2 text-base text-foreground"
           />
+          {proposal.isNew && block === null ? (
+            <Text className="text-sm text-foreground">
+              {skillNewPlaceText(proposal.scope, products, m)}
+            </Text>
+          ) : null}
+          {hidden.length === 0 ? null : (
+            <Text
+              accessibilityLiveRegion="polite"
+              className="text-sm font-t3-medium text-warning-foreground"
+            >
+              {hidden.join(" · ")}
+            </Text>
+          )}
           <View className="flex-row gap-2.5">
             <View className="flex-1">
               <Button
-                label={gt`Reject`}
+                label={m(SKILL_REJECT_QUESTION.confirm)}
                 tone="danger"
                 size="compact"
                 fullWidth
                 loading={busy === "reject"}
                 disabled={busy !== null}
-                onPress={() => void decide("reject")}
+                onPress={reject}
               />
             </View>
             <View className="flex-1">

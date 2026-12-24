@@ -199,40 +199,43 @@ export function findCheckoutForSkill(input: {
   return (shown ?? candidates[0])?.checkout ?? null;
 }
 
-/** Null when it was saved; otherwise what to tell the person. */
-async function send<W, A, E>(
+/** What the server answered, or what to tell the person. */
+async function change<W, A, E>(
   command: AtomCommand<{ readonly environmentId: EnvironmentId; readonly input: W }, A, E>,
   input: W,
-): Promise<string | null> {
+): Promise<{ readonly value: A; readonly problem: null } | { readonly problem: string }> {
   const m = await getMessages();
   const { environmentId } = appAtomRegistry.get(skillsHomeAtom);
-  if (environmentId === null) return m(msg("Still connecting to the server that keeps skills."));
+  if (environmentId === null)
+    return { problem: m(msg("Still connecting to the server that keeps skills.")) };
   const result = await runAtomCommand(
     appAtomRegistry,
     command,
     { environmentId, input },
     { reportFailure: false, reportDefect: false },
   );
-  return result._tag === "Success" ? null : skillErrorMessage(squashAtomCommandFailure(result), m);
+  return result._tag === "Success"
+    ? { value: result.value, problem: null }
+    : { problem: skillErrorMessage(squashAtomCommandFailure(result), m) };
 }
 
 export const setSkillBinding = (input: MoorageSkillSetBindingInput) =>
-  send(skillsEnvironment.setBinding, input);
+  change(skillsEnvironment.setBinding, input);
 
 export const resetSkillBinding = (input: MoorageSkillResetBindingInput) =>
-  send(skillsEnvironment.resetBinding, input);
+  change(skillsEnvironment.resetBinding, input);
 
 export const approveSkillProposal = (input: MoorageSkillProposalDecisionInput) =>
-  send(skillsEnvironment.approveProposal, input);
+  change(skillsEnvironment.approveProposal, input);
 
 export const rejectSkillProposal = (input: MoorageSkillProposalDecisionInput) =>
-  send(skillsEnvironment.rejectProposal, input);
+  change(skillsEnvironment.rejectProposal, input);
 
 export const retireSkill = (input: MoorageSkillLifecycleInput) =>
-  send(skillsEnvironment.retire, input);
+  change(skillsEnvironment.retire, input);
 
 export const unretireSkill = (input: MoorageSkillLifecycleInput) =>
-  send(skillsEnvironment.unretire, input);
+  change(skillsEnvironment.unretire, input);
 
 /** Publishes a new version with exactly the files of `rev`. */
 export async function restoreSkillVersion(
@@ -250,10 +253,11 @@ export async function restoreSkillVersion(
   if (old._tag !== "Success") return skillErrorMessage(squashAtomCommandFailure(old), m);
   const changes = skillFileChanges(headFiles, old.value.files);
   if (changes.length === 0) return m(msg`Version ${{ rev }} is the same as the current one.`);
-  return send(skillsEnvironment.publish, {
+  const sent = await change(skillsEnvironment.publish, {
     name: skill.name,
     expectedHeadRev: skill.headRev,
     changes,
-    note: `Restore v${rev}`,
+    note: m(msg`Back to version ${{ version: rev }}`),
   });
+  return sent.problem;
 }
