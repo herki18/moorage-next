@@ -8,6 +8,7 @@ const skill = (name: string, mode: "listed" | "on_request" = "listed") => ({
     4,
   ),
   mode,
+  scope: "shared" as const,
   rev: 1,
 });
 
@@ -28,14 +29,16 @@ describe("withPickedSkills", () => {
 });
 
 describe("the skills text", () => {
-  it("stays inside one Codex entry and says how many it leaves out", () => {
+  it("stays inside one Codex entry, however many skills there are and changed", () => {
+    const long = (index: number) => `skill-${index}-`.padEnd(64, "x");
+    const listed = Array.from({ length: 64 }, (_, index) => skill(long(index)));
+    const asked = Array.from({ length: 20 }, (_, index) => skill(long(100 + index), "on_request"));
     const text = skillsIndex({
-      skills: Array.from({ length: 64 }, (_, index) => skill(`skill-${index}`)),
+      skills: [...listed, ...asked],
       propose: true,
+      changed: asked.map(({ name }) => name),
     });
-    assert.isBelow(Buffer.byteLength(text), 3_500);
-    const shown = text.match(/^- `skill-/gm)!.length;
-    assert.include(text, `- and ${64 - shown} more`);
+    assert.isBelow(Buffer.byteLength(text), 3_900);
     assert.include(text, "skill_propose");
   });
 

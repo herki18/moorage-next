@@ -74,6 +74,7 @@ export const MOORAGE_RPC_AGGREGATES = {
   [WS_METHODS.moorageSkillsRevision]: "moorage",
   [WS_METHODS.moorageSkillsCreate]: "moorage",
   [WS_METHODS.moorageSkillsPublish]: "moorage",
+  [WS_METHODS.moorageSkillsEndTrial]: "moorage",
   [WS_METHODS.moorageSkillsSetBinding]: "moorage",
   [WS_METHODS.moorageSkillsResetBinding]: "moorage",
   [WS_METHODS.moorageSkillsSetScope]: "moorage",

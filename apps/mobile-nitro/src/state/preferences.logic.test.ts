@@ -29,6 +29,7 @@ describe("decodePreferences", () => {
           baseFontSize: 99,
           codeWordBreak: true,
           usageLimitsShowUsed: true,
+          slashMenuCommands: { side: false, btw: "yes", fast: true },
         }),
       ),
     ).toEqual({
@@ -40,6 +41,7 @@ describe("decodePreferences", () => {
       baseFontSize: 22,
       codeWordBreak: true,
       usageLimitsShowUsed: true,
+      slashMenuCommands: { side: false, fast: true },
     });
   });
 
@@ -119,6 +121,7 @@ describe("decodePreferences", () => {
         keep: [],
       },
       threadRowLayoutSetAt: "2026-11-30T10:00:00.000Z",
+      slashMenuCommands: { side: false, btw: true },
       connectionTracesEnabled: false,
       threadListWorkingShelfExpanded: true,
       threadListCollapsedProjectFolders: ["repo:github.com/t3/code"],

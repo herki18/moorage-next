@@ -29,6 +29,7 @@ export type SettingsPath =
   | "/settings/chat"
   | "/settings/diffs"
   | "/settings/keybindings"
+  | "/settings/slash-commands"
   | "/settings/snap-shot"
   | "/settings/providers"
   | "/settings/tools"
@@ -112,6 +113,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
+  "/settings/slash-commands": msg("Slash commands"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
@@ -155,6 +157,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/chat",
       "/settings/diffs",
       "/settings/keybindings",
+      "/settings/slash-commands",
       "/settings/voice",
       "/settings/snap-shot",
     ],
@@ -999,7 +1002,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "skills-in-slash-menu",
     title: msg("Show skills in slash menu"),
-    to: "/settings/chat",
+    to: "/settings/slash-commands",
     searchTerms: [msg("command menu dollar $ slash /")],
   },
   {
@@ -1192,6 +1195,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "prompt-suggestions-near-limit",
+    title: msg("Keep suggesting near the plan limit"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("next prompt suggestion claude usage weekly limit stopped missing")],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",
@@ -1286,6 +1296,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("keyboard shortcuts hotkeys commands bindings json")],
   },
   ...KEYBINDING_SEARCH_ITEMS,
+  {
+    id: "slash-commands",
+    title: msg("Slash commands"),
+    to: "/settings/slash-commands",
+    searchTerms: [msg("/ menu hide show turn off commands skills composer")],
+  },
   {
     id: "snap-shot-enabled",
     title: msg("SnapShots"),
@@ -1831,6 +1847,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/diffs": null,
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
+  "/settings/slash-commands": null,
   "/settings/providers": null,
   "/settings/threads": null,
   "/settings/browser": null,
@@ -1856,6 +1873,7 @@ const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([
 const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
   "/settings/appearance",
+  "/settings/chat",
   "/settings/source-control",
   "/settings/connections",
   ...RENAMED_SETTINGS_PATHS.keys(),

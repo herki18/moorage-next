@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../../config.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { computeBundleDigest, computeResolvedSetDigest } from "./bundleValidation.ts";
+import { withSkillNote } from "./skillsText.ts";
 import * as SkillSource from "./SkillSource.ts";
 import * as worktreeStaging from "./worktreeStaging.ts";
 
@@ -253,10 +254,20 @@ const make = Effect.gen(function* () {
     return files;
   });
 
+  /** The files as they are on disk: each version's own, and a word from Moorage under SKILL.md. */
+  const filesOnDisk = (...input: Parameters<typeof checkedFiles>) =>
+    Effect.map(checkedFiles(...input), (files) =>
+      files.map((file) =>
+        file.path === "SKILL.md"
+          ? { ...file, text: withSkillNote(file.text, source.linked !== true) }
+          : file,
+      ),
+    );
+
   const skillFolder = (skill: MoorageResolvedSkill, check: boolean) => {
     const files = source
       .files(skill)
-      .pipe(Effect.flatMap((found) => checkedFiles(skill.name, skill.digest, found)));
+      .pipe(Effect.flatMap((found) => filesOnDisk(skill.name, skill.digest, found)));
     return skill.mode === "listed"
       ? bundle({ folder: shortName(skill.digest), check, files })
       : bundle({
@@ -406,7 +417,7 @@ const make = Effect.gen(function* () {
       bundle({
         folder: shortName(digest),
         check: true,
-        files: checkedFiles(digest, digest, files),
+        files: filesOnDisk(digest, digest, files),
       }).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Could not put a skill on disk.", { digest, cause }).pipe(

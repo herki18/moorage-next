@@ -348,6 +348,7 @@ export type SettingsRoutes = {
   ThreadRows: undefined;
   NavigationTabs: undefined;
   Chat: undefined;
+  SlashCommands: undefined;
   Keyboard: undefined;
   Voice: undefined;
   VoiceAdvanced: undefined;

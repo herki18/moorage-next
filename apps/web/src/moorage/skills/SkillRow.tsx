@@ -1,9 +1,10 @@
 import {
   skillActorLabel,
   skillHasStaleOrBrokenPin,
-  skillModeLabel,
   skillScopeLabel,
   skillSourceLink,
+  skillStateLabel,
+  type SkillStateOnPage,
 } from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillProposal, MoorageSkillSummary } from "@t3tools/contracts/moorageSkills";
 import { part, plural, T, useGT, useMessages } from "gt-react";
@@ -16,7 +17,6 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 import { ArtifactAge } from "../artifacts/ArtifactAge";
 import { useProducts } from "../products/store";
-import type { SkillStateOnPage } from "./skillPlaces";
 
 const LINE = "flex w-full min-w-0 items-center gap-3 px-4 text-left";
 const COLUMN = {
@@ -129,24 +129,22 @@ function Mark({
   );
 }
 
-function SkillStateBadge({ state: { mode, projects } }: { readonly state: SkillStateOnPage }) {
-  const gt = useGT();
+export function SkillStateBadge({ state }: { readonly state: SkillStateOnPage }) {
   const m = useMessages();
-  if (projects > 0)
-    return (
-      <Badge variant="outline">
-        {gt`${plural(
-          { count: projects },
-          {
-            one: part`On in ${{ count: projects }} project`,
-            other: part`On in ${{ count: projects }} projects`,
-          },
-        )}`}
-      </Badge>
-    );
+  const { mode, projects } = state;
   return (
-    <Badge variant={mode === "listed" ? "success" : mode === "on_request" ? "info" : "secondary"}>
-      {skillModeLabel(mode, m)}
+    <Badge
+      variant={
+        projects > 0
+          ? "outline"
+          : mode === "listed"
+            ? "success"
+            : mode === "on_request"
+              ? "info"
+              : "secondary"
+      }
+    >
+      {skillStateLabel(state, m)}
     </Badge>
   );
 }

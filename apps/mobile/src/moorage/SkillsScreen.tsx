@@ -1,11 +1,16 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigationState } from "@react-navigation/native";
-import { findWorkScope, type ProductEntry } from "@t3tools/client-runtime/moorage-sample-work";
+import {
+  findWorkScope,
+  type ProductEntry,
+  type WorkScope,
+} from "@t3tools/client-runtime/moorage-sample-work";
 import {
   skillHasStaleOrBrokenPin,
   skillScopeLabel,
   skillScopeMatchesContext,
   skillSourceLink,
+  skillStateOnPage,
 } from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillProposal, MoorageSkillSummary } from "@t3tools/contracts/moorageSkills";
 import { msg, part, plural, useGT, useMessages, type Msg } from "gt-react-native";
@@ -137,12 +142,14 @@ function Pill({ label, strong }: { readonly label: string; readonly strong?: boo
 function SkillRowView({
   row,
   products,
+  shownScope,
   selected,
   sidebar,
   onPress,
 }: {
   readonly row: Row;
   readonly products: ReadonlyArray<ProductEntry>;
+  readonly shownScope: WorkScope | undefined;
   readonly selected: boolean;
   readonly sidebar: boolean;
   readonly onPress: () => void;
@@ -157,9 +164,13 @@ function SkillRowView({
   const older = skill !== null && !retired && skillHasStaleOrBrokenPin(skill).stale;
   const used = skill !== null && skill.bindings.some(({ mode }) => mode !== "off");
   const updatedAt = new Date(skill?.updatedAt ?? shown.createdAt).toISOString();
+  const version =
+    skill === null || shownScope === undefined
+      ? skill?.headRev
+      : skillStateOnPage(skill, shownScope, products).rev;
   const facts = [
     place,
-    ...(skill === null ? [] : [gt`version ${{ version: skill.headRev }}`]),
+    ...(version === undefined ? [] : [gt`version ${{ version }}`]),
     ...(skill === null || skill.source === null ? [] : [skillSourceLink(skill.source).label]),
   ].join(" · ");
   const suggested = gt`${plural(
@@ -364,6 +375,7 @@ export function SkillsScreen({
         <SkillRowView
           row={item}
           products={products}
+          shownScope={shownScope}
           sidebar={sidebar}
           selected={sidebar && openSkill === item.name}
           onPress={() => {

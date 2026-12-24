@@ -9,7 +9,6 @@ import {
   FileJsonIcon,
   MinusIcon,
   PlusIcon,
-  SearchIcon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
@@ -18,7 +17,6 @@ import {
   type KeyboardEvent,
   memo,
   type ReactNode,
-  type RefObject,
   useDeferredValue,
   useReducer,
   useRef,
@@ -93,6 +91,7 @@ import {
   keybindingFromKeyboardEvent,
   parseWhenExpressionDraft,
   groupKeybindingRows,
+  isBareEscape,
   type KeybindingCommandOption,
   type KeybindingGroup,
   type KeybindingRow,
@@ -102,6 +101,7 @@ import {
   whenNodeRemoveLabel,
 } from "./KeybindingsSettings.logic";
 import { SettingsGroup } from "./SettingsGroup";
+import { SettingsSearchInput } from "./SettingsSearchInput";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { keybindingSearchAnchorId, useSearchableSetting } from "./settingsSearch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -116,46 +116,6 @@ function KeybindingPill({ shortcut }: { shortcut: KeybindingShortcut }) {
         <Kbd key={index === parts.length - 1 ? "key" : part}>{part}</Kbd>
       ))}
     </KbdGroup>
-  );
-}
-
-function KeybindingsSearchInput({
-  query,
-  onChange,
-  inputRef,
-}: {
-  query: string;
-  onChange: (next: string) => void;
-  inputRef: RefObject<HTMLInputElement | null>;
-}) {
-  const gt = useGT();
-  return (
-    <InputGroup className="min-w-0 basis-full **:[input]:h-9 sm:basis-0 sm:flex-1 sm:**:[input]:h-8">
-      <InputGroupAddon>
-        <SearchIcon aria-hidden className="size-3.5" />
-      </InputGroupAddon>
-      {/* Native search inputs clear on Escape even during IME composition. */}
-      <InputGroupInput
-        ref={inputRef}
-        type="text"
-        role="searchbox"
-        enterKeyHint="search"
-        value={query}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (!isBareEscape(event) || event.nativeEvent.isComposing || event.keyCode === 229)
-            return;
-          event.preventDefault();
-          if (query.length > 0 || event.repeat) {
-            event.stopPropagation();
-            onChange("");
-          } else event.currentTarget.blur();
-        }}
-        placeholder={gt`Search keybindings`}
-        aria-label={gt`Search keybindings`}
-        size="sm"
-      />
-    </InputGroup>
   );
 }
 
@@ -752,13 +712,6 @@ function rowKeybindingTarget(row: KeybindingRow): ServerRemoveKeybindingInput {
     key: row.key,
     ...(row.when.trim().length > 0 ? { when: row.when } : {}),
   };
-}
-
-// Esc with a modifier is not a cancel.
-function isBareEscape(event: KeyboardEvent<HTMLInputElement>) {
-  return (
-    event.key === "Escape" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
-  );
 }
 
 function useKeybindingRowEditor({
@@ -1552,7 +1505,6 @@ export function KeybindingsSettingsPanel() {
     availableEditors,
   );
   const [query, setQuery] = useState("");
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const [savingCommand, setSavingCommand] = useState<KeybindingCommand | null>(null);
   const [isAddingBinding, setIsAddingBinding] = useState(false);
   const searchTargetId = useLocation({ select: (location) => location.hash.replace(/^#/, "") });
@@ -1712,7 +1664,7 @@ export function KeybindingsSettingsPanel() {
         headerAction={!isElectron ? <BrowserKeybindingNotice /> : null}
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-3 sm:px-4">
-          <KeybindingsSearchInput query={query} onChange={setQuery} inputRef={searchInputRef} />
+          <SettingsSearchInput label={gt`Search keybindings`} query={query} onChange={setQuery} />
           <Button
             type="button"
             variant="outline"

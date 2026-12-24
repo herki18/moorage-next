@@ -84,10 +84,11 @@ export const make = Effect.fnUntraced(function* (options: {
         ...(workspace?.folders ?? []).map(({ path }) => path),
       ]);
       const set = found?.set.skills ?? [];
-      const skills = set.map(({ name, description, mode, effectiveRev }) => ({
+      const skills = set.map(({ name, description, mode, scope, effectiveRev }) => ({
         name,
         description,
         mode,
+        scope: scope.kind,
         rev: effectiveRev,
       }));
       const prepared = yield* materializer.value.prepare({
@@ -203,7 +204,6 @@ export const make = Effect.fnUntraced(function* (options: {
             : skillsIndex({
                 ...next,
                 propose: canPropose,
-                toolSearch: runtime.driver === "pi",
                 windows,
               });
       const { runtimePolicy, message, inlineContextLength } = input;

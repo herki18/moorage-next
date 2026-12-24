@@ -57,6 +57,7 @@ import {
   providerSkillInstructions,
   dedupeProviderSkillsByName,
   dedupeSlashMenuItems,
+  filterSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
@@ -133,6 +134,11 @@ const PULL_REQUEST_STATE_LABELS = {
   merged: msg({ context: "pull request state" })`merged`,
 } as const;
 
+type SlashCommandItem = Extract<
+  ComposerCommandItem,
+  { readonly type: "slash-command" | "provider-slash-command" }
+>;
+
 export function buildComposerSlashCommandItems(
   input: {
     readonly query: string;
@@ -148,9 +154,9 @@ export function buildComposerSlashCommandItems(
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
   },
   resolve: MessageResolver = mSource,
-): ComposerCommandItem[] {
+): SlashCommandItem[] {
   const query = foldSearchText(input.query);
-  const items: ComposerCommandItem[] = "model".includes(query)
+  const items: SlashCommandItem[] = "model".includes(query)
     ? [
         {
           id: "cmd:model",
@@ -326,6 +332,7 @@ export function useComposerCommandMenu({
   onForkLatest,
   offersSideChat = false,
   onAddSecret,
+  slashMenuCommands,
 }: {
   readonly draftMessage: string;
   readonly ownerKey: string | null;
@@ -358,6 +365,8 @@ export function useComposerCommandMenu({
   readonly offersSideChat?: boolean;
   /** `/secret` opens the add-secret sheet, which inserts where the command was typed. */
   readonly onAddSecret?: (target: ComposerDraftInsertion) => void;
+  /** Saved on/off choices for the `/` menu, by command name. */
+  readonly slashMenuCommands: Readonly<Record<string, boolean>>;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -498,7 +507,9 @@ export function useComposerCommandMenu({
           description: skill.shortDescription ?? skill.description ?? "",
         }));
 
-      return dedupeSlashMenuItems([...commandItems, ...skillItems]);
+      return dedupeSlashMenuItems(
+        filterSlashMenuItems([...commandItems, ...skillItems], slashMenuCommands, q),
+      );
     }
 
     if (trigger.kind === "skill") {

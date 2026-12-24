@@ -13,6 +13,7 @@ import {
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
 import { startInFolder, startInProject } from "../moorage/products/firstStart";
+import { askToSaveAsSkill, canSaveAsSkill } from "../moorage/skills/saveAsSkill";
 import { folderKeys, groupsInScope, inScope, useProjectScope } from "../moorage/products/scope";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
@@ -3445,6 +3446,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canContinueElsewhere:
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
+                canSaveAsSkill: canSaveAsSkill(thread),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
                 canRename: !fromSearch,
                 // With Labs off, an open window still offers its way back.
@@ -3540,6 +3542,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);
+            return;
+          case "save-as-skill":
+            askToSaveAsSkill(threadRef);
+            void navigateToThread(threadRef);
             return;
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");

@@ -305,7 +305,7 @@ export class SkillDraft {
     this.store();
   };
 
-  readonly publish = async (note?: string): Promise<SkillPublishOutcome> => {
+  readonly publish = async (note?: string, onlyFor?: string): Promise<SkillPublishOutcome> => {
     if (this.#publishing) return { state: "unchanged" };
     if (this.#other !== null || this.#clashes.length > 0) return { state: "changed-elsewhere" };
     // As the server keeps it, or its answer would differ from what was sent on every line.
@@ -327,6 +327,7 @@ export class SkillDraft {
       expectedHeadRev: from.rev,
       changes,
       ...(trimmedNote ? { note: trimmedNote } : {}),
+      ...(onlyFor === undefined ? {} : { onlyFor }),
     });
 
     if ("value" in result) {
@@ -353,7 +354,7 @@ export class SkillDraft {
     if (this.#other !== null) return { state: "changed-elsewhere" };
     if (got !== undefined && sameFiles(got, sent))
       return { state: "published", rev: this.#base.rev };
-    if (got !== undefined && sameFiles(this.#files, sent)) return this.publish(note);
+    if (got !== undefined && sameFiles(this.#files, sent)) return this.publish(note, onlyFor);
     return { state: "failed", error: result.error, problem: result.problem };
   };
 
