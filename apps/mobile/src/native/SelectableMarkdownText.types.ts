@@ -44,6 +44,9 @@ export interface SelectableMarkdownWorkItem {
   readonly label: string;
   readonly icon: "bug" | "book-open" | "blocks" | "layers" | "square-check";
   readonly color: string;
+  /** Its status in words, and its title: what holding the pill tells. */
+  readonly status: string;
+  readonly title: string;
   readonly open: () => void;
 }
 

@@ -374,9 +374,15 @@ fork's file.
   `markdown/wordsHast.ts` (the pass that marks the words, after sanitizing; `wordsHast.test.ts`
   tests the words and the addresses),
   `components/ChatMarkdown.tsx` (the link renderer asks for a chip first; its browser test shows a
-  finished message's chips), and
-  `components/chat/TimelineAssistantRows.tsx` and `components/chat/TimelineUserMessageRow.tsx` (the
-  messages where chips may show; plan cards, file previews and pull requests show none).
+  finished message's chips), and, in `components/chat`, `TimelineAssistantRows.tsx`,
+  `TimelineUserMessageRow.tsx`, `ProposedPlanCard.tsx` and `ComposerPendingUserInputPanel.tsx` (the
+  messages, plans and questions where chips may show; file previews and pull requests show none).
+  `components/ui/shared-tooltip.tsx` can also open for a held touch.
+- On the phone the same names are pills through `apps/mobile/src/moorage/workMentions.ts`. T3 Code's
+  files that hold them, in `apps/mobile/src`: `lib/enrichedLinkPresentation.ts`, the
+  `native/EnrichedMarkdownText.tsx` family (the pill and what holding it shows),
+  `features/threads/ThreadFeed.tsx` and `PendingUserInputCard.tsx` (where they show), and
+  `lib/appState.ts` (whether a screen reader is on, which can't see the color of a status).
 - Made-up Work, Milestones and Goals (`packages/client-runtime/src/moorageSample*.ts`) exist only
   on a dev version: `scripts/moorage-next/example-work.ts` puts them on its server through
   `moorage.work.put`. Every other server shows the empty states.

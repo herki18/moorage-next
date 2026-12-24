@@ -51,7 +51,7 @@ function workRowOf(
     kind: summary.kind as WorkRow["kind"],
     title: summary.title,
     state: summary.state as WorkRow["state"],
-    stateLabel: STATE_LABEL[summary.state] ?? summary.state,
+    stateLabel: workStateLabel(summary.state),
     area: summary.area ?? "",
     priority: summary.priority,
     size: summary.size,
@@ -68,7 +68,7 @@ function workRowOf(
   };
 }
 
-const STATE_LABEL: Readonly<Record<string, string>> = {
+const STATE_LABEL: Readonly<Record<MoorageWorkItem["state"], string>> = {
   proposed: "Proposed",
   accepted: "Ready",
   in_progress: "In progress",
@@ -77,7 +77,12 @@ const STATE_LABEL: Readonly<Record<string, string>> = {
   released: "Released",
   done: "Done",
   rejected: "Rejected",
+  to_do: "To do",
+  dropped: "Dropped",
 };
+
+/** A state in words, a Task's too. */
+export const workStateLabel = (state: MoorageWorkItem["state"]) => STATE_LABEL[state];
 
 const TIMELINE_EVENT: Partial<Record<MoorageWorkItem["state"], WorkEvent["kind"]>> = {
   accepted: "accepted",
