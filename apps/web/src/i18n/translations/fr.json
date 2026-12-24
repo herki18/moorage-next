@@ -1,4 +1,8 @@
 {
+  "a5f06f5dc774a8d6": "Claude cesse de faire des suggestions quand un compte approche de la limite de son forfait. Activez cette option pour les conserver jusqu'à ce que la limite soit atteinte. Ne concerne que Claude. Les fils ouverts peuvent nécessiter un redémarrage pour prendre en compte un changement.",
+  "eef76cac82ce46b2": "Réinitialiser les suggestions près de la limite du forfait",
+  "1fdaca16f61dd2a9": "Continuer à suggérer près de la limite du forfait",
+  "3edc0be8f9274787": "prochain prompt suggestion claude utilisation limite hebdomadaire arrêté manquant",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",
   "86e2b95d33827ca8": "Paramètres vocaux",
   "fb3692e31c480e22": "Enregistrer un son",

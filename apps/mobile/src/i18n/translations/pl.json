@@ -1,4 +1,6 @@
 {
+  "1fdaca16f61dd2a9": "Proponuj także blisko limitu planu",
+  "a5f06f5dc774a8d6": "Claude przestaje podawać propozycje, gdy konto zbliża się do limitu planu. Włącz, aby otrzymywać je aż do osiągnięcia limitu. Dotyczy tylko Claude. Otwarte wątki mogą wymagać restartu, by uwzględnić zmianę.",
   "50b334d6f70f8d11": "Oryginalne audio",
   "e5b62c3f63ffccc9": "Jeśli model obsługuje dźwięk, załącz nagranie zamiast je transkrybować.",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",

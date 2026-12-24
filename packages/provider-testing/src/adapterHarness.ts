@@ -190,6 +190,7 @@ export interface OpenHarnessOptions {
   readonly runtimePolicy?: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>;
   readonly initialTurnAllowsPromptSuggestions?: boolean;
   readonly promptSuggestions?: Effect.Effect<boolean>;
+  readonly promptSuggestionsNearLimit?: Effect.Effect<boolean>;
   readonly backgroundCompaction?: Effect.Effect<boolean>;
   readonly resumeFromSession?: ProviderAdapter.ProviderAdapterOpenSessionInput["resumeFromSession"];
   readonly initialNativeThreadId?: string;
@@ -408,6 +409,9 @@ export const open = Effect.fn("AdapterHarness.open")(function* (
     ...(options.promptSuggestions === undefined
       ? {}
       : { promptSuggestions: options.promptSuggestions }),
+    ...(options.promptSuggestionsNearLimit === undefined
+      ? {}
+      : { promptSuggestionsNearLimit: options.promptSuggestionsNearLimit }),
     ...(options.backgroundCompaction === undefined
       ? {}
       : { backgroundCompaction: options.backgroundCompaction }),

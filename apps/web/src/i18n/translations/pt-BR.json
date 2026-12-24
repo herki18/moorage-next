@@ -1,4 +1,8 @@
 {
+  "a5f06f5dc774a8d6": "O Claude para de sugerir quando uma conta se aproxima do limite do plano. Ative para manter as sugestões até o limite ser atingido. Afeta apenas o Claude. Threads abertas podem precisar ser reiniciadas para aplicar uma mudança.",
+  "eef76cac82ce46b2": "Redefinir sugestões perto do limite do plano para o padrão",
+  "1fdaca16f61dd2a9": "Continuar sugerindo perto do limite do plano",
+  "3edc0be8f9274787": "próximo prompt sugestão claude uso limite semanal parou ausente",
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
   "86e2b95d33827ca8": "Configurações de voz",
   "fb3692e31c480e22": "Gravar áudio",

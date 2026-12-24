@@ -1177,6 +1177,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "prompt-suggestions-near-limit",
+    title: msg("Keep suggesting near the plan limit"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("next prompt suggestion claude usage weekly limit stopped missing")],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",
