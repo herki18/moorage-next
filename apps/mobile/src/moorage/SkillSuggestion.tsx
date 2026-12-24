@@ -3,6 +3,7 @@ import {
   SKILL_REJECT_QUESTION,
   skillActorLabel,
   skillNewPlaceText,
+  skillReachText,
   skillNoticeText,
   skillProposalBlock,
   skillWarningText,
@@ -52,6 +53,9 @@ export function SkillSuggestion({
   const current = files?.proposal ?? proposal;
   const decided = current.status !== "pending";
   const block = skillProposalBlock(current, skill, m);
+  const reach = proposal.isNew
+    ? skillNewPlaceText(proposal.scope, products, m)
+    : skill && skillReachText(skill, products, m);
   const { fromSource, warnings, notices, actor } = proposal;
   const { thread } = actor;
   // A warning already says what the notice of the same name would.
@@ -187,11 +191,9 @@ export function SkillSuggestion({
             onChangeText={setNote}
             className="rounded-xl border border-border bg-input px-3 py-2 text-base text-foreground"
           />
-          {proposal.isNew && block === null ? (
-            <Text className="text-sm text-foreground">
-              {skillNewPlaceText(proposal.scope, products, m)}
-            </Text>
-          ) : null}
+          {reach === null || block !== null ? null : (
+            <Text className="text-sm text-foreground">{reach}</Text>
+          )}
           {hidden.length === 0 ? null : (
             <Text
               accessibilityLiveRegion="polite"

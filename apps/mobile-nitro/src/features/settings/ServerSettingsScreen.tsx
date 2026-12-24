@@ -653,7 +653,7 @@ export function ServerSettingsScreen() {
     );
   };
 
-  const toggle = (key: BooleanSettingKey, title: string, description: string) => {
+  const toggle = (key: BooleanSettingKey, title: string, description: string, available = true) => {
     const lockedReason = managed(key);
     const envOnlyNote =
       projectSelected &&
@@ -665,7 +665,7 @@ export function ServerSettingsScreen() {
         title={title}
         description={lockedReason ?? envOnlyNote}
         value={uniform(key)}
-        disabled={disabledFor(key)}
+        disabled={!available || disabledFor(key)}
         onChange={(value) => write({ [key]: value } as ServerSettingsPatch)}
       />
     );
@@ -736,6 +736,16 @@ export function ServerSettingsScreen() {
                       "Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
                     ),
                   ),
+                )}
+                {toggle(
+                  "promptSuggestionsNearLimit",
+                  m(msg("Keep suggesting near the plan limit")),
+                  m(
+                    msg(
+                      "Claude stops suggesting when an account gets close to its plan limit. Turn this on to keep suggestions until the limit is reached. Only affects Claude. Open threads may need a restart to pick up a change.",
+                    ),
+                  ),
+                  uniform("promptSuggestionsEnabled") !== false,
                 )}
               </GroupedSection>
             )}

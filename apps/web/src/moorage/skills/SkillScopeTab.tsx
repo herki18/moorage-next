@@ -1,6 +1,8 @@
 import {
   newerSkill,
+  newestSkillRevAt,
   resolveSkillInheritanceAt,
+  skillPlaceAbove,
   skillScopeLabel,
   skillTargetLabel,
 } from "@t3tools/client-runtime/moorage-skills";
@@ -20,13 +22,12 @@ import {
   FolderGit2Icon,
   GlobeIcon,
   PinIcon,
-  RotateCcwIcon,
 } from "lucide-react";
 import { useState } from "react";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
-import { Button } from "~/components/ui/button";
+import { Button, InlineButton } from "~/components/ui/button";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import {
   Select,
@@ -158,9 +159,13 @@ function PlaceRow({
   const pinned = now.pinnedRev ?? LATEST;
   const change = (next: MoorageSkillActivationMode, pinnedRev: number | null) =>
     onChange({ mode: next, pinnedRev, expectedRevision: own?.revision ?? null });
+  const newest = newestSkillRevAt(skill, target);
+  const above = skillPlaceAbove(skill, target, row.product);
   const version = (rev: number) =>
     rev === LATEST
-      ? gt`Newest version (${{ version: skill.headRev }})`
+      ? newest === skill.headRev
+        ? gt`Newest version (${{ version: newest }})`
+        : gt`Newest version (${{ version: newest }} for now)`
       : gt`Always version ${{ version: rev }}`;
 
   return (
@@ -182,12 +187,19 @@ function PlaceRow({
               </Badge>
             ) : null}
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             {own !== null
               ? gt`Set here`
               : now.inheritedFrom === null
                 ? gt`Not set`
                 : gt`As set for ${{ place: skillTargetLabel(now.inheritedFrom, products, m) }}`}
+            {own === null || disabled ? null : (
+              <InlineButton touchTarget="padded" onClick={() => onReset(own.revision)}>
+                {above === null
+                  ? gt`Remove setting`
+                  : gt`Follow ${{ place: skillTargetLabel(above, products, m) }}`}
+              </InlineButton>
+            )}
           </p>
         </div>
       </div>
@@ -229,17 +241,6 @@ function PlaceRow({
             </SelectPopup>
           </Select>
         </div>
-        <Button
-          size="icon-xs"
-          variant="ghost-muted"
-          className={own === null ? "invisible" : undefined}
-          disabled={disabled || own === null}
-          title={gt`Remove what is set here`}
-          aria-label={gt`Remove what is set for ${{ place: label }}`}
-          onClick={() => (own === null ? undefined : onReset(own.revision))}
-        >
-          <RotateCcwIcon />
-        </Button>
       </div>
     </div>
   );

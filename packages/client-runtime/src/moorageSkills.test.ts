@@ -3,8 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildStarterSkillMd,
   diffSkillFiles,
+  SAVE_AS_SKILL_PROMPT,
   skillFileChanges,
   skillMdHead,
+  withSaveAsSkillPrompt,
   withSkillDescription,
 } from "./moorageSkills.ts";
 
@@ -60,4 +62,10 @@ describe("diffSkillFiles", () => {
       { path: "scripts/run.sh", text: "echo", executable: true },
     ]);
   });
+});
+
+it("asking to save a skill keeps what is typed and adds the request once", () => {
+  const asked = withSaveAsSkillPrompt("Only for hotfixes.\n");
+  expect(asked).toBe(`Only for hotfixes.\n\n${SAVE_AS_SKILL_PROMPT}`);
+  expect(withSaveAsSkillPrompt(`${asked} Call it hotfix.`)).toBe(`${asked} Call it hotfix.`);
 });

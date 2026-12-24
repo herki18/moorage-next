@@ -1,11 +1,14 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { findWorkScope } from "@t3tools/client-runtime/moorage-sample-work";
+import { ALL_SCOPE, findWorkScope } from "@t3tools/client-runtime/moorage-sample-work";
 import {
   askToEditSkillPrompt,
   skillHasStaleOrBrokenPin,
   skillNoticeText,
   skillScopeLabel,
   skillSourceLink,
+  skillStateLabel,
+  skillStateOnPage,
+  skillTrialText,
 } from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillDetail, MoorageSkillProposal } from "@t3tools/contracts/moorageSkills";
 import { useGT, useMessages } from "gt-react-native";
@@ -39,6 +42,7 @@ import { SkillReader } from "./SkillFiles";
 import { SkillPlaces } from "./SkillPlaces";
 import { SkillsProblem, SkillsStaleNotice } from "./SkillsProblem";
 import {
+  endSkillTrial,
   findCheckoutForSkill,
   useMayChangeSkills,
   usePendingProposals,
@@ -157,6 +161,44 @@ function AskToEdit({ detail: { skill } }: { readonly detail: MoorageSkillDetail 
       loading={opening}
       onPress={() => void ask()}
     />
+  );
+}
+
+/** Says that the newest version is only for one Project, and gives it to everybody. */
+function SkillTrial({
+  detail: { skill },
+  mayChange,
+}: {
+  readonly detail: MoorageSkillDetail;
+  readonly mayChange: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { products } = useProducts();
+  const [ending, setEnding] = useState(false);
+  const text = skillTrialText(skill, products, m);
+  if (text === null || skill.retiredAt !== null) return null;
+  const end = async () => {
+    setEnding(true);
+    const { problem } = await endSkillTrial({
+      name: skill.name,
+      expectedRevision: skill.revision,
+    });
+    setEnding(false);
+    if (problem !== null) Dialog.alert(gt`Not saved`, problem);
+  };
+  return (
+    <View className="gap-3 rounded-2xl border border-border bg-card p-4">
+      <Text className="text-sm leading-5 text-foreground">{text}</Text>
+      {mayChange ? (
+        <Button
+          size="compact"
+          label={gt`Now for all`}
+          loading={ending}
+          onPress={() => void end()}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -291,6 +333,7 @@ export function SkillDetailScreen({ route }: StaticScreenProps<{ readonly name: 
   const gt = useGT();
   const m = useMessages();
   const { products } = useProducts();
+  const [workScope] = useWorkScope();
   const home = useSkillsHome();
   const { detail, notFound, error, refresh: retry } = useSkillDetail(name);
   const waiting = usePendingProposals();
@@ -303,18 +346,22 @@ export function SkillDetailScreen({ route }: StaticScreenProps<{ readonly name: 
     const { skill } = detail;
     const retired = skill.retiredAt !== null;
     const scope = skillScopeLabel(skill.scope, products, m);
+    const page = findWorkScope(products, workScope.slug) ?? findWorkScope(products, ALL_SCOPE)!;
+    const here = skillStateOnPage(skill, page, products);
+    const state = skillStateLabel(here, m);
     return (
       <SkillPageFrame
         {...frame}
         subtitle={
           retired
             ? gt`Retired · ${{ scope }}`
-            : gt`${{ scope }} · version ${{ version: skill.headRev }}`
+            : gt`${{ state }} · ${{ scope }} · version ${{ version: here.rev }}`
         }
         action={retired || !mayChange ? null : <AskToEdit detail={detail} />}
       >
         <View className="gap-3 px-4 pt-4">
           <SkillsStaleNotice error={error ?? waiting.error} />
+          <SkillTrial detail={detail} mayChange={mayChange} />
           <SkillHeader detail={detail} />
         </View>
         <SkillTabs key={skill.name} detail={detail} mayChange={mayChange} />

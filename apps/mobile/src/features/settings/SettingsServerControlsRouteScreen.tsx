@@ -425,6 +425,20 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       disabled={disabledFor("promptSuggestionsEnabled")}
                       onValueChange={(value) => write({ promptSuggestionsEnabled: value })}
                     />
+                    <SettingsSwitchRow
+                      icon="chart.bar.xaxis"
+                      label={gt`Keep suggesting near the plan limit`}
+                      subtitle={managedSubtitle(
+                        "promptSuggestionsNearLimit",
+                        gt`Claude stops suggesting when an account gets close to its plan limit. Turn this on to keep suggestions until the limit is reached. Only affects Claude. Open threads may need a restart to pick up a change.`,
+                      )}
+                      value={uniform("promptSuggestionsNearLimit")}
+                      disabled={
+                        disabledFor("promptSuggestionsNearLimit") ||
+                        uniform("promptSuggestionsEnabled") === false
+                      }
+                      onValueChange={(value) => write({ promptSuggestionsNearLimit: value })}
+                    />
                   </SettingsSection>
                 )}
                 <SettingsSection title={gt`Preview browser`}>

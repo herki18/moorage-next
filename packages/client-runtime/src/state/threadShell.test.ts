@@ -21,7 +21,7 @@ import { PrimaryConnectionTarget } from "../connection/model.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { presentThreadShell } from "./models.ts";
+import { presentThreadShell, resolveThreadWorkingStartedAt } from "./models.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
@@ -56,6 +56,9 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
   const threadFamilyAtom = (familyEnvironmentId: EnvironmentId, threadId: ThreadId) =>
     familyAtom(JSON.stringify([familyEnvironmentId, threadId]));
   const threadGroupsEnabledAtom = Atom.family((_environmentId: EnvironmentId) => Atom.make(true));
+  const updateHeldThreadIdsAtom = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<ReadonlyArray<ThreadId>>([]),
+  );
   const catalogValueAtom = Atom.make({
     isReady: true,
     entries: new Map(
@@ -82,6 +85,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
     shellStateAtom,
     threadFamilyAtom,
     threadGroupsEnabledAtom,
+    updateHeldThreadIdsAtom,
     threads: createEnvironmentThreadShellAtoms({
       catalogValueAtom,
       snapshotAtom,
@@ -90,6 +94,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
       threadFamilyAtom,
       hiddenThreadTagsAtom: () => Atom.make(null),
       threadGroupsEnabledAtom,
+      updateHeldThreadIdsAtom,
     }),
   };
 }
@@ -117,6 +122,40 @@ describe("v2 thread shell lists", () => {
 
     registry.set(threadGroupsEnabledAtom(remoteEnvironmentId), true);
     expect(groups()).toEqual([group, group]);
+  });
+
+  it("shows a message that waits for a server update as waiting, and a thread at work as working", () => {
+    const { registry, threads, snapshotAtom, updateHeldThreadIdsAtom } = makeHarness();
+    const atWork = ThreadId.make("thread-at-work");
+    const run = { latestRunId: RunId.make("run-1"), activeRunId: RunId.make("run-1") };
+    const started = { latestRunRequestedAt: v2Now, latestRunCompletedAt: null };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        { ...v2ThreadShell, ...run, ...started, status: "starting" },
+        { ...v2ThreadShell, ...run, ...started, id: atWork, status: "running" },
+      ],
+    });
+    const shown = () =>
+      registry
+        .get(threads.threadShellsAtom)
+        .map((thread) => [
+          resolveThreadListStatus(thread),
+          resolveThreadWorkingStartedAt(thread) !== null,
+        ]);
+
+    // The thread at work has a queued message, which waits as well.
+    registry.set(updateHeldThreadIdsAtom(environmentId), [v2ThreadShell.id, atWork]);
+    expect(shown()).toEqual([
+      ["waiting", false],
+      ["working", true],
+    ]);
+
+    registry.set(updateHeldThreadIdsAtom(environmentId), []);
+    expect(shown()).toEqual([
+      ["working", true],
+      ["working", true],
+    ]);
   });
 
   it("hides a moved thread's copy only once its continuation is known to be archived or deleted", () => {

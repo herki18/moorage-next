@@ -76,6 +76,7 @@
     "previousWorktreesDirectories": { "value": [], "locked": true },
     "projectSettingsFolded": { "value": false, "locked": true },
     "promptSuggestionsEnabled": { "value": true, "locked": true },
+    "promptSuggestionsNearLimit": { "value": false, "locked": true },
     "providerDisplayNamesMigrated": { "value": false, "locked": true },
     "providerHealthRefreshInterval": { "value": 300000, "locked": true },
     "providerInstances": { "value": {}, "locked": true },

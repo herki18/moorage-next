@@ -3,6 +3,8 @@ import {
   skillActorLabel,
   skillNewPlaceText,
   skillProposalBlock,
+  skillPublishedText,
+  skillReachText,
   skillScopeLabel,
   skillWarningText,
 } from "@t3tools/client-runtime/moorage-skills";
@@ -120,6 +122,9 @@ export function SuggestionReview({
   const waiting = status === "pending";
   const blocked = skillProposalBlock({ ...proposal, status }, skill, m);
   const changedHere = fromSource?.changedHere === true;
+  const reach = isNew
+    ? skillNewPlaceText(proposal.scope, products, m)
+    : skill && skillReachText(skill, products, m);
   const editable = onEdit && read.data && !isNew && skill?.retiredAt === null ? read.data : null;
   const decision = () => ({
     proposalId: proposal.id,
@@ -137,7 +142,7 @@ export function SuggestionReview({
       type: "success",
       title: isNew
         ? gt`Added the skill ${{ name: kept.name }}`
-        : gt`${{ name: kept.name }} is now at version ${{ version: kept.headRev }}`,
+        : skillPublishedText(kept, products, m),
     });
     onApproved?.(kept);
   };
@@ -284,12 +289,12 @@ export function SuggestionReview({
       <Problem text={problem} />
       {mayChange && waiting ? (
         <div className="flex flex-wrap items-end gap-2 border-t pt-4">
-          {isNew && blocked === null ? (
+          {reach === null || blocked !== null ? null : (
             <p className="flex w-full items-start gap-2 text-sm font-medium">
               <ZapIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-              {skillNewPlaceText(proposal.scope, products, m)}
+              {reach}
             </p>
-          ) : null}
+          )}
           <div className="min-w-56 flex-1">
             <Field label={gt`Your note (optional)`}>
               {(control) => (
