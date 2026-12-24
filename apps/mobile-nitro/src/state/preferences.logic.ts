@@ -1,4 +1,8 @@
 import {
+  decodeRecentDelegations,
+  RecentDelegationsByMachineSchema,
+} from "@t3tools/client-runtime/moorage-delegation";
+import {
   DEFAULT_THREAD_SWIPES,
   ThreadSwipePreferences,
 } from "@t3tools/client-runtime/state/thread-list";
@@ -282,6 +286,8 @@ const Preferences = Schema.Struct({
   threadRowLayoutSetAt: Schema.String,
   /** `/` menu switches that differ from the default, by command or skill name. */
   slashMenuCommands: SlashMenuCommandsSchema,
+  /** What `/delegate` was last used with, by machine. */
+  recentDelegations: RecentDelegationsByMachineSchema,
   connectionTracesEnabled: Schema.Boolean,
   threadListWorkingShelfExpanded: Schema.Boolean,
   threadListCollapsedProjectFolders: Schema.Array(Schema.String),
@@ -358,6 +364,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadRowLayout: {},
   threadRowLayoutSetAt: "",
   slashMenuCommands: {},
+  recentDelegations: {},
   connectionTracesEnabled: true,
   threadListWorkingShelfExpanded: false,
   threadListCollapsedProjectFolders: [],
@@ -569,6 +576,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       DEFAULT_PREFERENCES.threadRowLayoutSetAt,
     ),
     slashMenuCommands: decodeSlashMenuCommands(record.slashMenuCommands),
+    recentDelegations: decodeRecentDelegations(record.recentDelegations),
     connectionTracesEnabled: boolOr(
       record.connectionTracesEnabled,
       DEFAULT_PREFERENCES.connectionTracesEnabled,

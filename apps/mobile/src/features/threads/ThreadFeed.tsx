@@ -396,6 +396,7 @@ import { useThreadSelection } from "../../state/use-thread-selection";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { serverEnvironment } from "../../state/server";
+import { DelegationRuns } from "../../moorage/delegate/DelegationRuns";
 import { useModelMentions } from "../../state/model-mentions";
 import { useWorkMentions } from "../../moorage/workMentions";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -3177,6 +3178,11 @@ function renderFeedEntry(
               ) : null}
             </View>
           ) : null}
+          <DelegationRuns
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            message={message}
+          />
         </Animated.View>
       );
     }

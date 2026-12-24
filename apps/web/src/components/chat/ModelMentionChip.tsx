@@ -2,6 +2,14 @@ import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import {
+  delegateEfforts,
+  type Delegation,
+  formatDelegation,
+  parseDelegation,
+} from "@t3tools/client-runtime/moorage-delegation";
+import { delegateModelLabel } from "@t3tools/client-runtime/moorage-delegation-text";
+import { anyAccountDriver, anyAccountId } from "@t3tools/shared/moorageAnyAccount";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -9,6 +17,8 @@ import { brandProviderInstanceEntries, deriveProviderInstanceEntries } from "~/p
 import { serverEnvironment } from "~/state/server";
 import { contextChipAccentWithHueOf } from "~/themePalette";
 import { ContextChipPopover } from "../contextChipParts";
+import { DelegateChip } from "../../moorage/delegate/DelegateChip";
+import { providerClients } from "../settings/providerDriverMeta";
 import { ProviderInstanceIcon, providerLogoColor } from "./ProviderInstanceIcon";
 import { getDisplayModelName } from "./providerIconUtils";
 
@@ -19,6 +29,10 @@ interface ModelMentionPresentation {
   readonly providerDisplayName: string;
   readonly acpRegistryAgentId: string | undefined;
   readonly acpRegistryIconUrl: string | undefined;
+  /** Null when it stands for any account of its provider. */
+  readonly accountName: string | null;
+  readonly shortLabel: string;
+  readonly efforts: ReturnType<typeof delegateEfforts>["efforts"];
 }
 
 function presentationsEqual(left: ModelMentionPresentation, right: ModelMentionPresentation) {
@@ -28,7 +42,14 @@ function presentationsEqual(left: ModelMentionPresentation, right: ModelMentionP
     left.driverKind === right.driverKind &&
     left.providerDisplayName === right.providerDisplayName &&
     left.acpRegistryAgentId === right.acpRegistryAgentId &&
-    left.acpRegistryIconUrl === right.acpRegistryIconUrl
+    left.acpRegistryIconUrl === right.acpRegistryIconUrl &&
+    left.accountName === right.accountName &&
+    left.shortLabel === right.shortLabel &&
+    left.efforts.length === right.efforts.length &&
+    left.efforts.every(
+      ({ id, label }, index) =>
+        id === right.efforts[index]?.id && label === right.efforts[index]?.label,
+    )
   );
 }
 
@@ -38,7 +59,12 @@ const modelMentionPresentationAtom = Atom.family((key: string) =>
     const [environmentId, instanceId, model] = key.split("\u0000") as [string, string, string];
     if (!environmentId) return null;
     const config = get(serverEnvironment.configValueAtom(environmentId as EnvironmentId));
-    const provider = config?.providers.find((candidate) => candidate.instanceId === instanceId);
+    const anyOf = anyAccountDriver(instanceId, config?.providers ?? []);
+    const provider = config?.providers.find((candidate) =>
+      anyOf === null
+        ? candidate.instanceId === instanceId
+        : candidate.driver === anyOf && candidate.models.some(({ slug }) => slug === model),
+    );
     const option = provider?.models.find((candidate) => candidate.slug === model);
     if (!config || !provider || !option) return null;
     const [entry] = brandProviderInstanceEntries(
@@ -50,9 +76,15 @@ const modelMentionPresentationAtom = Atom.family((key: string) =>
       label: getDisplayModelName(option),
       providerLabel: option.subProvider ?? entry.displayName,
       driverKind: entry.driverKind,
-      providerDisplayName: entry.displayName,
+      providerDisplayName:
+        anyOf === null
+          ? entry.displayName
+          : (providerClients.get(entry.driverKind)?.label ?? entry.displayName),
       acpRegistryAgentId: entry.acpRegistryAgentId,
       acpRegistryIconUrl: entry.acpRegistryIconUrl,
+      accountName: anyOf === null ? entry.displayName : null,
+      shortLabel: delegateModelLabel(option, entry.driverKind),
+      efforts: delegateEfforts(option).efforts,
     };
     const previous = Option.getOrNull(get.self<ModelMentionPresentation | null>());
     return previous && presentationsEqual(previous, next) ? previous : next;
@@ -71,7 +103,10 @@ export const modelMentionKeysAtom = Atom.family((environmentId: string) =>
       : null;
     const next = new Set(
       config?.providers.flatMap((provider) =>
-        provider.models.map((option) => modelMentionKey(provider.instanceId, option.slug)),
+        provider.models.flatMap((option) => [
+          modelMentionKey(provider.instanceId, option.slug),
+          modelMentionKey(anyAccountId(provider.driver), option.slug),
+        ]),
       ),
     );
     const previous = Option.getOrNull(get.self<ReadonlySet<string>>());
@@ -91,6 +126,9 @@ export function ModelMentionChip(props: {
   instanceId: string;
   model: string;
   source: string;
+  /** Set in the composer, where work handed over can still be changed. */
+  onChangeDelegation?: ((next: Delegation | null, source: string) => void) | undefined;
+  onReturnFocus?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const presentation = useAtomValue(
@@ -100,6 +138,24 @@ export function ModelMentionChip(props: {
   );
   if (!presentation) return props.source;
   const accent = logoAccent(presentation.driverKind);
+  const delegation = parseDelegation(props.source);
+  const { onChangeDelegation } = props;
+  if (delegation && props.environmentId) {
+    return (
+      <DelegateChip
+        environmentId={props.environmentId}
+        delegation={delegation}
+        model={presentation}
+        source={props.source}
+        accent={accent}
+        onReturnFocus={props.onReturnFocus}
+        onChange={
+          onChangeDelegation &&
+          ((next) => onChangeDelegation(next, next ? formatDelegation(next) : ""))
+        }
+      />
+    );
+  }
   return (
     <ContextChipPopover
       kind="neutral"

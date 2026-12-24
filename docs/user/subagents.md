@@ -11,6 +11,12 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 > Tip: Type `@` and part of a model name (such as `@opus` or `@opus:opencode`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
 
+## Hand work over with `/delegate`
+
+Type `/delegate` anywhere in a message, then how many, a model, an account or an effort in any order, such as `/delegate 5 opus high`, and press Enter. Your choice becomes a chip in the message; on the web and desktop, press it to change the number, effort, model or account. Type `any` to let the app pick an account with room for each subagent.
+
+After you send it, a line under the message says how many subagents started and finished. Select it to list them. If fewer started than you asked for, **Ask for … more** writes a follow-up into the message box for you to send.
+
 ## Follow and manage subagents
 
 - Expand the work duration and select a subagent to see its timeline. Use **Show more** to reveal the remaining agents in place and **Show less** to shorten the list. On mobile, tap the agent count beside the collapsed duration to open **Agents**.
