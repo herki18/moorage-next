@@ -1408,6 +1408,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const effectiveProviderSkills = mergeMoorageSkillsIntoProviderSkills(
     selectedProviderSkills,
     threadSkills.data,
+    selectedProviderStatus?.driver,
   );
   const selectedProviderSlashCommands = selectedProviderStatus
     ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)

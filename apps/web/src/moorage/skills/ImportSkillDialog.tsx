@@ -1,18 +1,10 @@
-import {
-  skillBundleProblemText,
-  skillMdHead,
-  withSkillHead,
-} from "@t3tools/client-runtime/moorage-skills";
-import {
-  MOORAGE_SKILL_NAME_MAX_LENGTH,
-  type MoorageSkillFile,
-} from "@t3tools/contracts/moorageSkills";
+import { skillBundleProblemText } from "@t3tools/client-runtime/moorage-skills";
+import type { MoorageSkillFile } from "@t3tools/contracts/moorageSkills";
 import { checkSkillBundle, isSkillScript } from "@t3tools/shared/moorageSkillBundle";
-import { msg, part, plural, T, useGT, useMessages } from "gt-react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { FileArchiveIcon, FolderUpIcon, UploadIcon } from "lucide-react";
 import { memo, useRef, useState } from "react";
 
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -24,20 +16,24 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Switch } from "~/components/ui/switch";
+import { toastManager } from "~/components/ui/toast";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { formatBytes } from "~/lib/formatBytes";
 import { cn } from "~/lib/utils";
 import { send, skillsEnvironment } from "../products/store";
 import { skillProblem } from "./data";
+import { ReplaceOwnField } from "./FoundSkills";
 import {
   entriesOfDrop,
   entriesOfPicker,
   entriesOfZip,
   readSkillImport,
   type ImportEntry,
+  type ImportedSkill,
   type LeftOutFile,
-  type LeftOutReason,
 } from "./importFiles";
+import { filesWithHead, headOf, ImportSeveral, skillToImport } from "./ImportSeveral";
+import { LEFT_OUT, LeftOutFiles } from "./LeftOutFiles";
 import type { AddSkillDialogProps } from "./NewSkillDialog";
 import { skillContentBytes, skillFileInput } from "./skillContent";
 import {
@@ -50,75 +46,6 @@ import {
   type SkillPlace,
 } from "./SkillFields";
 import { SkillNotices } from "./SkillNotices";
-
-const LEFT_OUT: Record<LeftOutReason, string> = {
-  outside: msg("outside the skill's folder"),
-  name: msg("its name starts with a dot, or some computers do not allow it"),
-  second: msg("a skill has only one SKILL.md, at its top"),
-  "too-large": msg("larger than 1 MB"),
-  unreadable: msg("could not be read"),
-  twice: msg("the same name twice, apart from capitals"),
-};
-
-/** The files a skill can't hold. Those it names come first, for it may not work without them. */
-export function LeftOutFiles({
-  files,
-}: {
-  readonly files: ReadonlyArray<{ readonly path: string; readonly why: string; named: boolean }>;
-}) {
-  if (files.length === 0) return null;
-  const sorted = files.toSorted((left, right) => Number(right.named) - Number(left.named));
-  const missed = files.filter(({ named }) => named).length;
-  return (
-    <Alert variant={missed > 0 ? "warning" : "default"} size="compact">
-      <AlertTitle>
-        <T>These do not come along</T>
-      </AlertTitle>
-      <AlertDescription>
-        <p>
-          {missed > 0 ? (
-            <T>The skill mentions some of them, so parts of it may not work.</T>
-          ) : (
-            <T>The skill does not mention them, but may still need them.</T>
-          )}
-        </p>
-        <ul className="max-h-32 overflow-y-auto">
-          {sorted.map(({ path, why, named }) => (
-            <li key={`${path}\n${why}`} className={cn("wrap-anywhere", named && "font-medium")}>
-              <span className="font-mono">{path}</span>: {why}
-            </li>
-          ))}
-        </ul>
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-const nameFrom = (text: string) =>
-  text
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .slice(0, MOORAGE_SKILL_NAME_MAX_LENGTH)
-    .replaceAll(/^-+|-+$/g, "");
-
-interface Read {
-  readonly files: ReadonlyArray<MoorageSkillFile>;
-  readonly leftOut: ReadonlyArray<LeftOutFile>;
-}
-
-/** The files as they will be kept: SKILL.md says the name and description that stand in the dialog. */
-function filesWithHead(
-  files: ReadonlyArray<MoorageSkillFile>,
-  head: { readonly name: string; readonly description: string },
-): ReadonlyArray<MoorageSkillFile> {
-  return files.map((file) => {
-    if (file.path !== "SKILL.md") return file;
-    const now = skillMdHead(file.text);
-    return now?.name === head.name && now.description === head.description
-      ? file
-      : { ...file, text: withSkillHead(file.text, head) };
-  });
-}
 
 /** Typing a name or a description draws the dialog again, and a skill can have hundreds of these. */
 const FileListRow = memo(function FileListRow({
@@ -175,16 +102,26 @@ export function ImportSkillDialog({
   open,
   page,
   names,
+  hidesOwn,
   onClose,
   onOpenSkill,
-}: AddSkillDialogProps) {
+}: AddSkillDialogProps & {
+  /** Whether the server can hide agents' own skills. */
+  readonly hidesOwn: boolean;
+}) {
   const gt = useGT();
   const m = useMessages();
   const folderInput = useRef<HTMLInputElement>(null);
   const zipInput = useRef<HTMLInputElement>(null);
   /** The files being read. Cancel forgets them, so they do not show up afterwards. */
   const taken = useRef<Promise<unknown> | null>(null);
-  const [read, setRead] = useState<Read | null>(null);
+  const [read, setRead] = useState<ImportedSkill | null>(null);
+  /** Set instead of `read` when what was chosen holds more than one skill. */
+  const [several, setSeveral] = useState<ReadonlyArray<ImportedSkill> | null>(null);
+  const [outside, setOutside] = useState<ReadonlyArray<LeftOutFile>>([]);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [refused, setRefused] = useState<ReadonlyMap<string, string>>(new Map());
+  const [replacesOwn, setReplacesOwn] = useState(true);
   const [typed, setTyped] = useState(NOTHING);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
@@ -195,6 +132,7 @@ export function ImportSkillDialog({
   const place = typed.place ?? { scope: scopeOfPage(page), mode: "listed" };
   const nameProblem = skillNameProblem(name, names, m);
   const files = read === null ? [] : filesWithHead(read.files, { name, description });
+  const nothing = read === null && several === null;
   const complete = name !== "" && description !== "";
   const check = read === null ? null : checkSkillBundle(name, files);
   const reason = check?.problem?.reason;
@@ -202,6 +140,11 @@ export function ImportSkillDialog({
   const tooLarge = reason === "too-many-files" || reason === "bundle-too-large";
   const blocked =
     check?.problem && (complete || tooLarge) ? skillBundleProblemText(check.problem, m) : null;
+
+  const toImport = several?.map((skill) => skillToImport(skill, names, m)) ?? [];
+  const picked = toImport.filter(
+    ({ from, problem: why }) => why === null && chosen.has(from.folder),
+  );
 
   const take = async (reading: Promise<ReadonlyArray<ImportEntry> | null>) => {
     taken.current = reading;
@@ -215,19 +158,15 @@ export function ImportSkillDialog({
       return setProblem(
         gt`This zip can't be opened. It is damaged, has a password or is larger than 20 MB.`,
       );
-    if (found.problem !== null)
-      return setProblem(
-        found.problem === "no-skill"
-          ? gt`There is no SKILL.md in there, so it is not a skill.`
-          : gt`There are several skills in there. Choose the folder of one of them.`,
-      );
-    const head = skillMdHead(found.files.find(({ path }) => path === "SKILL.md")?.text ?? "");
-    setRead(found);
-    setTyped({
-      ...typed,
-      name: nameFrom(head?.name || found.folder),
-      description: head?.description ?? "",
-    });
+    const [only, more] = found.skills;
+    if (only === undefined)
+      return setProblem(gt`There is no SKILL.md in there, so it is not a skill.`);
+    setOutside(found.outside);
+    setChosen(new Set());
+    setRefused(new Map());
+    setSeveral(more === undefined ? null : found.skills);
+    setRead(more === undefined ? only : null);
+    if (more === undefined) setTyped({ ...typed, ...headOf(only) });
   };
   const setExecutable = useStableCallback(
     (path: string, executable: boolean) =>
@@ -241,6 +180,9 @@ export function ImportSkillDialog({
     taken.current = null;
     setBusy(null);
     setRead(null);
+    setSeveral(null);
+    setChosen(new Set());
+    setRefused(new Map());
     setTyped(NOTHING);
     setProblem(null);
     onClose();
@@ -259,6 +201,38 @@ export function ImportSkillDialog({
     clear();
     onOpenSkill(sent.value.name);
   };
+  /** One by one, for together they can be larger than one message may be. */
+  const addSeveral = async () => {
+    setBusy("saving");
+    const problems = new Map<string, string>();
+    for (const skill of picked) {
+      const sent = await send(skillsEnvironment.create, {
+        name: skill.name,
+        scope: place.scope,
+        initialMode: place.mode,
+        ...(place.mode === "off" || !hidesOwn ? {} : { replacesOwn }),
+        files: skill.files.map(skillFileInput),
+      });
+      if ("problem" in sent) problems.set(skill.from.folder, skillProblem(sent, m));
+    }
+    setBusy(null);
+    const count = picked.length - problems.size;
+    if (count > 0)
+      toastManager.add({
+        type: "success",
+        title: gt`${plural(
+          { count },
+          { one: part`Added ${{ count }} skill`, other: part`Added ${{ count }} skills` },
+        )}`,
+      });
+    if (problems.size === 0) return clear();
+    const added = new Set(
+      picked.flatMap(({ from }) => (problems.has(from.folder) ? [] : [from.folder])),
+    );
+    setSeveral(several?.filter(({ folder }) => !added.has(folder)) ?? null);
+    setChosen(new Set(problems.keys()));
+    setRefused(problems);
+  };
 
   return (
     <Dialog
@@ -268,12 +242,12 @@ export function ImportSkillDialog({
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            <T>Import a skill</T>
+            <T>Import skills</T>
           </DialogTitle>
           <DialogDescription>
             <T>
-              Choose the folder of a skill, or a zip of it. It has a SKILL.md at its top, and at
-              most 250 files and 5 MB.
+              Choose the folder of a skill or a zip of it, or a folder with several skills. Each has
+              a SKILL.md at its top, and at most 250 files and 5 MB.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -295,7 +269,7 @@ export function ImportSkillDialog({
               }}
               className={cn(
                 "flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 text-center",
-                read === null ? "py-8" : "py-3",
+                nothing ? "py-8" : "py-3",
                 dragging && "border-ring bg-accent/40",
               )}
             >
@@ -303,7 +277,7 @@ export function ImportSkillDialog({
                 <UploadIcon aria-hidden className="size-4 text-muted-foreground" />
                 {busy === "reading" ? (
                   <T>Reading the files…</T>
-                ) : read === null ? (
+                ) : nothing ? (
                   <T>Drop a folder or a zip here</T>
                 ) : (
                   <T>Drop another one here to use it instead</T>
@@ -384,12 +358,35 @@ export function ImportSkillDialog({
                   <FileList files={files} onExecutable={setExecutable} />
                 </div>
                 <LeftOutFiles
-                  files={read.leftOut.map(({ reason, ...file }) => ({
+                  files={[...read.leftOut, ...outside].map(({ reason, ...file }) => ({
                     ...file,
                     why: m(LEFT_OUT[reason]),
                   }))}
                 />
                 <SkillNotices notices={check?.notices ?? []} />
+              </>
+            )}
+            {several === null ? null : (
+              <>
+                <ImportSeveral
+                  skills={toImport}
+                  chosen={chosen}
+                  refused={refused}
+                  onChoose={setChosen}
+                />
+                <SkillPlaceFields
+                  place={place}
+                  onChange={(next) => setTyped({ ...typed, place: next })}
+                />
+                {place.mode === "off" || !hidesOwn ? null : (
+                  <ReplaceOwnField checked={replacesOwn} onChange={setReplacesOwn} />
+                )}
+                <LeftOutFiles
+                  files={outside.map(({ reason, ...file }) => ({
+                    ...file,
+                    why: m(LEFT_OUT[reason]),
+                  }))}
+                />
               </>
             )}
             <Problem text={problem ?? blocked} />
@@ -399,15 +396,31 @@ export function ImportSkillDialog({
           <Button size="sm" variant="outline" disabled={busy === "saving"} onClick={clear}>
             <T>Cancel</T>
           </Button>
-          <Button
-            size="sm"
-            disabled={
-              busy !== null || !complete || nameProblem !== null || blocked !== null || !read
-            }
-            onClick={() => void add()}
-          >
-            {busy === "saving" ? gt`Importing…` : gt`Import skill`}
-          </Button>
+          {several === null ? (
+            <Button
+              size="sm"
+              disabled={
+                busy !== null || !complete || nameProblem !== null || blocked !== null || !read
+              }
+              onClick={() => void add()}
+            >
+              {busy === "saving" ? gt`Importing…` : gt`Import skill`}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              disabled={busy !== null || picked.length === 0}
+              onClick={() => void addSeveral()}
+            >
+              {busy === "saving" ? (
+                gt`Importing…`
+              ) : (
+                <T>
+                  Import <Var>{picked.length}</Var> of <Var>{several.length}</Var>
+                </T>
+              )}
+            </Button>
+          )}
         </DialogFooter>
       </DialogPopup>
     </Dialog>

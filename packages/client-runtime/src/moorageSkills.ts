@@ -1,4 +1,5 @@
 import {
+  MoorageLocalSkillChangedError,
   type MoorageSkillActivationMode,
   type MoorageSkillBinary,
   type MoorageSkillBinding,
@@ -449,11 +450,16 @@ const isScopeViolation = Schema.is(MoorageSkillScopeViolationError);
 const isRetired = Schema.is(MoorageSkillRetiredError);
 const isUnavailable = Schema.is(MoorageSkillUnavailableError);
 const isLinkError = Schema.is(MoorageSkillLinkError);
+const isLocalChanged = Schema.is(MoorageLocalSkillChangedError);
 
 export function skillErrorMessage(error: unknown, resolve: MessageResolver): string {
   if (isInvalidBundle(error)) return skillBundleProblemText(error, resolve);
   if (isScopeViolation(error)) return resolve(SCOPE_PROBLEMS[error.reason]);
   if (isLinkError(error)) return resolve(LINK_PROBLEMS[error.reason]);
+  if (isLocalChanged(error))
+    return resolve(
+      msg`${{ path: error.path }} changed or is gone since the list was read. Read the list again.`,
+    );
   if (isConflict(error))
     return resolve(msg("It changed in the meantime. Look at it again, then repeat your change."));
   if (isNotFound(error)) return resolve(msg`There is no skill named ${{ name: error.skillName }}.`);

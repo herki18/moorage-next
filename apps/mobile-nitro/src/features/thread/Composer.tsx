@@ -761,6 +761,7 @@ export const Composer = memo(function Composer(props: {
       mergeMoorageSkillsIntoProviderSkills(
         local.provider ? resolveProviderSkillsForCwd(local.provider, cwd) : [],
         threadSkills,
+        local.provider?.driver,
       ),
     [local.provider, cwd, threadSkills],
   );

@@ -416,7 +416,11 @@ export function useComposerCommandMenu({
   const providerSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, projectCwd)
     : [];
-  const skills = mergeMoorageSkillsIntoProviderSkills(providerSkills, moorageSkills);
+  const skills = mergeMoorageSkillsIntoProviderSkills(
+    providerSkills,
+    moorageSkills,
+    selectedProviderStatus?.driver,
+  );
   const selectedProviderInstanceId = selectedProviderStatus?.instanceId;
   const refreshWorkspaceSnapshot = useAtomRefresh(
     environmentId && projectCwd && selectedProviderInstanceId

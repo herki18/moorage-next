@@ -32,6 +32,7 @@ export function ownSkillsOf(
     const skills = mergeMoorageSkillsIntoProviderSkills(
       resolveProviderSkillsForCwd(snapshot, folder),
       managed,
+      snapshot.driver,
     );
     for (const skill of skills) {
       const kind = resolveProviderSkillSourceKind(skill);

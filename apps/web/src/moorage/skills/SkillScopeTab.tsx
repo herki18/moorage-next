@@ -36,12 +36,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
+import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
 import type { ProductEntry, WorkScope } from "../products/data";
 import { send, skillsEnvironment, useProducts } from "../products/store";
 import { skillProblem } from "./data";
+import { ReplaceOwnHint } from "./FoundSkills";
 import { Problem, sameScope, SkillModeSelect, SkillScopeSelect } from "./SkillFields";
 
 interface Row {
@@ -442,6 +444,36 @@ No agent gets it any more. Its versions and settings stay, and you can bring it 
             ))}
           </div>
         </section>
+
+        {skill.replacesOwn === undefined ? null : (
+          <section
+            aria-labelledby="skill-replaces-own"
+            className="flex items-start justify-between gap-4"
+          >
+            <div>
+              <h2 id="skill-replaces-own" className="text-sm font-semibold">
+                <T>Hide agents' own skill with this name</T>
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                <ReplaceOwnHint />
+              </p>
+            </div>
+            <Switch
+              aria-labelledby="skill-replaces-own"
+              checked={skill.replacesOwn}
+              disabled={locked}
+              onCheckedChange={(replacesOwn) =>
+                void change(
+                  send(skillsEnvironment.setReplacesOwn, {
+                    name,
+                    replacesOwn,
+                    expectedRevision: revision,
+                  }),
+                )
+              }
+            />
+          </section>
+        )}
 
         <section
           aria-label={gt`Retire`}

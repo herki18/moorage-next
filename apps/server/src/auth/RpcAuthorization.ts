@@ -83,6 +83,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.moorageSkillsProposalGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageSkillsResolve]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageSkillsForThread]: AuthOrchestrationReadScope,
+  // From folders of the server's person, for someone who may add what is in them.
+  [WS_METHODS.moorageSkillsLocalList]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageSkillsLocalRead]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: AuthOrchestrationReadScope,
