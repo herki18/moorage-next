@@ -743,7 +743,15 @@ export function skillNextMessageText(
   const count = projects.length;
   if (count === 0) return resolve(msg("No project gets it yet."));
   if (count > NAMED_PROJECTS)
-    return resolve(msg`${{ count }} projects get it with their next message.`);
+    return resolve(
+      msg`${plural(
+        { count },
+        {
+          one: part`${{ count }} project gets it with its next message.`,
+          other: part`${{ count }} projects get it with their next message.`,
+        },
+      )}`,
+    );
   const names = projects.map(({ name }) => name).join(", ");
   return resolve(
     msg`${plural(
