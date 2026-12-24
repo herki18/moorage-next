@@ -75,7 +75,7 @@ and desktop app.
 - Items named in an agent's questions and plans, and in another item's description, rules and notes,
   show as the same chips, on the phone too. An item opened from another one leads back to it.
   Holding a chip on a touch screen tells its status and title. The phone shows an item's notes.
-  (Story 10469, Story 10470, Story 10471)
+  (Story 10469, Story 10470, Story 10471, [#95](https://github.com/herki18/moorage-next/pull/95))
 
 ## Artifacts
 
