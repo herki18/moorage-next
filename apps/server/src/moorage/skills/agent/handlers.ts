@@ -26,6 +26,7 @@ import * as ProductStore from "../../products/ProductStore.ts";
 import * as SkillMaterializer from "../SkillMaterializer.ts";
 import * as SkillSource from "../SkillSource.ts";
 import * as SkillStore from "../SkillStore.ts";
+import { skillNote, withoutSkillNote } from "../skillsText.ts";
 import * as ThreadSkills from "../ThreadSkills.ts";
 import { MoorageSkillsToolkit } from "./tools.ts";
 
@@ -208,6 +209,7 @@ const make = Effect.gen(function* () {
             folder: yield* folderOf(skill),
             files: skill.files.map(({ path, executable }) => ({ path, executable })),
             skillMd: skill.files.find((file) => file.path === "SKILL.md")?.text ?? "",
+            note: skillNote(Option.isSome(store)),
           };
         }
         const path = normalizeSkillPath(input.path);
@@ -247,7 +249,12 @@ const make = Effect.gen(function* () {
           };
         }
 
-        const { baseRevision, scope, changes, note } = input;
+        const { baseRevision, scope, note } = input;
+        const changes = input.changes?.map((change) =>
+          change.path === "SKILL.md" && "text" in change
+            ? { ...change, text: withoutSkillNote(change.text) }
+            : change,
+        );
         if (changes === undefined) return yield* invalidRequest("Pass the changes to suggest.");
         const { projects, sees } = yield* current();
         const suggestion = { name, changes, ...(note === undefined ? {} : { note }) };

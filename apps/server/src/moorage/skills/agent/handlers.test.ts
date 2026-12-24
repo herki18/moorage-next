@@ -24,6 +24,7 @@ import * as SkillsDatabase from "../SkillsDatabase.ts";
 import * as SkillSource from "../SkillSource.ts";
 import * as SkillStore from "../SkillStore.ts";
 import * as ThreadSkills from "../ThreadSkills.ts";
+import { withSkillNote } from "../skillsText.ts";
 import * as SkillHandlers from "./handlers.ts";
 import { MoorageSkillsToolkit } from "./tools.ts";
 
@@ -282,11 +283,14 @@ it.layer(layerThreads)("Skills tools", (it) => {
   it.effect("suggest a new skill for the thread's own Project unless another scope is named", () =>
     Effect.gen(function* () {
       const { call, otherProject, project, store } = yield* makeSetup;
-      const changes = [{ path: "SKILL.md", text: skillMd("smoke") }];
+      // Written from a skill on disk, with Moorage's note still under it.
+      const changes = [{ path: "SKILL.md", text: withSkillNote(skillMd("smoke"), true) }];
 
       const suggested = yield* call("skill_propose", { name: "moorage:smoke", changes });
       assert.deepInclude(suggested, { status: "pending", skillName: "smoke", scope: project });
       const [proposal] = (yield* store.listProposals()).proposals;
+      const { files } = yield* store.getProposal(proposal!.id);
+      assert.strictEqual(files[0]?.text, skillMd("smoke"));
       assert.deepStrictEqual(proposal?.actor, {
         type: "agent",
         name: "codex in “Fix skills”",

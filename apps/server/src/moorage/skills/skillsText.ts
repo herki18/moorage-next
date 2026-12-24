@@ -7,11 +7,27 @@ export const MANAGED_SKILL_PREFIX = "moorage:";
 
 type Skills = McpProviderSessionMoorageSkills["skills"];
 
-/** Small models see no good moment by themselves, and bend the work to make a wrong check pass. */
-const WRONG_SKILL =
-  "If a skill contradicts itself or its script fails, say so in your reply; don't bend the work to make its check pass.";
-const WHEN_TO_PROPOSE =
-  "Suggest a change or a new skill with `skill_propose` when the user corrects you with a rule that will hold next time, when a skill is wrong, or when they describe steps they repeat: first finish the task, then suggest it once and say so in one sentence. Not for a wish about this one task.";
+const NOTE_START = "Note from Moorage, not part of the skill:";
+/**
+ * Goes with a skill where an agent reads it. In the instructions, far from the moment, agents passed
+ * over it: they lost rules they were told, and bent the work to make a wrong check pass.
+ */
+export const skillNote = (propose: boolean): string =>
+  `${NOTE_START} if this skill contradicts itself or the project, or its script fails for that reason, don't change the project to make it pass. Say in your reply what is wrong with the skill${
+    propose
+      ? ", and suggest the fix with `skill_propose`. When the user gives you a rule that holds from now on and belongs here, finish the task, then suggest that too, once"
+      : ""
+  }.`;
+
+/** For what agents read on disk. */
+export const withSkillNote = (skillMd: string, propose: boolean): string =>
+  `${skillMd.trimEnd()}\n\n---\n${skillNote(propose)}\n`;
+
+/** An agent can send back the text it read on disk. */
+export const withoutSkillNote = (skillMd: string): string => {
+  const at = skillMd.lastIndexOf(`\n---\n${NOTE_START}`);
+  return at === -1 ? skillMd : `${skillMd.slice(0, at).trimEnd()}\n`;
+};
 
 /**
  * Sent each turn to every agent but Claude. Empty for a thread without skills, unless it had some.
@@ -46,7 +62,7 @@ Written for this project by its people. This is the current list and replaces an
       : ", also under `.agents/skills/moorage-*`."
   }${
     alsoChanged === "" ? "" : ` Changed, so read again if you did before: ${alsoChanged}.`
-  } ${WRONG_SKILL}${input.propose ? ` ${WHEN_TO_PROPOSE}` : ""}`;
+  }${input.propose ? " Suggest a change or a new skill with `skill_propose`." : ""}`;
   return `${head}\n${lines.length === 0 ? "" : `\n${lines.join("\n")}\n`}\n${foot}`;
 }
 
@@ -98,7 +114,7 @@ const CLAUDE_TOOLS = ["skill_list", "skill_read", "skill_propose"];
 export const claudeSkillsRule = (propose: boolean): string =>
   `## Managed skills
 
-Skills named \`moorage:<name>\` are written for this project by its people. Their files are read-only copies; \`skill_read\` reads one. ${WRONG_SKILL}${propose ? ` ${WHEN_TO_PROPOSE}` : ""} Load the tools with ToolSearch \`select:${CLAUDE_TOOLS.slice(
+Skills named \`moorage:<name>\` are written for this project by its people. Their files are read-only copies; \`skill_read\` reads one.${propose ? " Suggest a change or a new skill with `skill_propose`." : ""} Load the tools with ToolSearch \`select:${CLAUDE_TOOLS.slice(
     0,
     propose ? 3 : 2,
   )
