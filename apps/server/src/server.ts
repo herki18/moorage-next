@@ -1,6 +1,5 @@
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
-import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
 import * as Random from "effect/Random";
 import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
 import * as AssetSigner from "./assets/AssetSigner.ts";
@@ -19,7 +18,8 @@ import * as NodeHttp from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentHttpApi, type RepositoryIdentity } from "@t3tools/contracts";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -33,16 +33,19 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
+import * as AgentWorkers from "./moorage/agentWorkers.ts";
+import * as Turns from "./moorage/turns/Turns.ts";
 import * as AutomaticUpdates from "./moorage/AutomaticUpdates.ts";
 import * as AgentMemoryNotices from "./moorage/agentMemory/AgentMemoryNotices.ts";
 import * as ServerConfig from "./config.ts";
-import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import {
@@ -51,10 +54,7 @@ import {
   keepIdleConnections,
   rejectRequestsUntilServing,
 } from "./httpResponseErrorGuard.ts";
-import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { claimLoopback, needsLoopbackClaim } from "./loopbackClaim.ts";
-import { fixPath } from "./os-jank.ts";
-import { prependBuildServiceBinToPath } from "./moorage/buildServiceRuntime.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -420,7 +420,6 @@ const layerRelayClient = Layer.unwrap(
 
 // NodeServices and NodeHttpServer each output Node's own spawner and file system, so each is
 // followed by these.
-const layerSpawner = SpawnWorker.layerServer.pipe(Layer.provide(NodeServices.layer));
 const layerFileSystem = AsarSafeFileSystem.layer.pipe(Layer.provide(NodeServices.layer));
 
 const layerHttpServer = Layer.unwrap(
@@ -470,7 +469,7 @@ const layerHttpServer = Layer.unwrap(
       : layerListen;
     return PrivateNetworkListener.layer(() => httpServer!).pipe(
       Layer.provideMerge(layerServe),
-      Layer.merge(layerSpawner),
+      Layer.merge(SpawnWorker.layerServer),
       Layer.merge(layerFileSystem),
     );
   }),
@@ -483,7 +482,7 @@ const layerHttpServer = Layer.unwrap(
 const layerPlatformServices = DocumentText.layer.pipe(
   Layer.provideMerge(ProcessLauncher.layerServer),
   Layer.provideMerge(
-    Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, layerSpawner, layerFileSystem),
+    Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, SpawnWorker.layerServer, layerFileSystem),
   ),
 );
 
@@ -827,6 +826,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(MoorageWorkPullRequests.start).pipe(Layer.provide(layerPullRequestService)),
   Layer.effectDiscard(MoorageWorkBranchMerges.start),
   KeepAwake.layer,
+  AgentWorkers.layer,
+  Turns.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -1167,12 +1168,11 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ServerHttp.layerHttpCompression),
 );
 
-const layerMakeServer = Layer.unwrap(
+/** `serverStartup.ts` provides the ownership and prepares the environment these services copy. */
+export const layerApplication = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
-    // Before anything opens the database: one server per T3 home.
-    const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
-    yield* ServerOwnership.claimServerOwnerMachine(config.serverRuntimeStatePath);
+    const ownership = yield* ServerOwnership.ServerOwnership;
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);
@@ -1182,17 +1182,6 @@ const layerMakeServer = Layer.unwrap(
     const cloudLinkParked = yield* Deferred.make<void>();
     const routesReady = yield* Deferred.make<void>();
     const layerLauncher = ServiceLauncherClient.layer;
-
-    // fixPath rewrites PATH, so pin the launcher the shell chose before it does.
-    const invokedAs = (yield* resolveLauncherPath) ?? (yield* HostProcess.InvokedAs);
-    // Before fixPath: its login shell probe inherits PATH.
-    yield* pointServicePathAtRuntime(config.baseDir, packageJson.version);
-    yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
-    const hostEnvironment = yield* HostProcess.Environment;
-    const hostPlatform = yield* HostProcess.Platform;
-    yield* Effect.promise(() =>
-      prependBuildServiceBinToPath(hostEnvironment, config.baseDir, { platform: hostPlatform }),
-    );
 
     const layerHttpListening = Layer.effectDiscard(
       Effect.gen(function* () {
@@ -1324,8 +1313,10 @@ const layerMakeServer = Layer.unwrap(
                 CloudLink.shouldRetryCloudLink(error) &&
                 error._tag !== "CloudLinkEndpointUnavailableError",
             });
-            const recoverManagedTunnel = (config: RelayManagedEndpointRuntimeConfig) =>
-              runManagedTunnelRecovery(config).pipe(
+            const recoverManagedTunnel = (
+              request: CloudManagedEndpointRuntime.CloudManagedEndpointRecoveryRequest,
+            ) =>
+              runManagedTunnelRecovery(request.config, request).pipe(
                 Effect.tap((recovered) =>
                   recovered ? Effect.logInfo("T3 Connect managed tunnel recovered") : Effect.void,
                 ),
@@ -1562,14 +1553,6 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(AgentScopeLive.layer),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
-      Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
     );
   }),
-).pipe(Layer.provide(ProcessRunner.layer));
-
-export const runServer = Layer.launch(
-  // For the layers above whose spawner requirement is not met by one of them.
-  layerMakeServer.pipe(
-    Layer.provide(ProcessLauncher.layerServer.pipe(Layer.provide(layerSpawner))),
-  ),
 );

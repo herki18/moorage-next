@@ -1,5 +1,5 @@
 import { oneRepositorySpelling, repositoryKey } from "@t3tools/client-runtime/moorage-repositories";
-import { repositoryGroupingKeyOf, type RepositoryIdentity } from "@t3tools/contracts";
+import { repositoryGroupingKeyOf, type RepositoryIdentity } from "@t3tools/contracts/environment";
 
 export { repositoryKey };
 

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { linkedEnvironmentsToOffer } from "@t3tools/client-runtime/linked-thread";
-import { AuthAccessReadScope, EnvironmentId } from "@t3tools/contracts";
+import { AuthAccessReadScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { Link2Icon } from "lucide-react";

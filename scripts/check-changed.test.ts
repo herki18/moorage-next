@@ -248,6 +248,8 @@ function launcherFixture() {
           encoding: "utf8",
           env: {
             ...env,
+            // Never in this computer's real line.
+            TURN_HOME: NodePath.join(root, ".git", "turn"),
             TEMP: NodeOS.tmpdir(),
             RECORDS: records,
             FAIL_STEP: failStep,

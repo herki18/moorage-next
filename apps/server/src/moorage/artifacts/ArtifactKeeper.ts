@@ -1,4 +1,4 @@
-import type { MoorageArtifactMaker } from "@t3tools/contracts";
+import type { MoorageArtifactMaker } from "@t3tools/contracts/moorageArtifacts";
 import { type DrainableWorker, makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";

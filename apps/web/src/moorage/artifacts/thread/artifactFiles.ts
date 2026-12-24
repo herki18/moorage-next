@@ -1,5 +1,6 @@
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, type MoorageArtifact } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageArtifact } from "@t3tools/contracts/moorageArtifacts";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { artifactsEnvironment } from "../data";

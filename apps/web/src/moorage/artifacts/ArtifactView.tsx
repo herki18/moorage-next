@@ -1,6 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { repositoryKey } from "@t3tools/client-runtime/moorage-repositories";
-import type { EnvironmentId, MoorageArtifact } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageArtifact } from "@t3tools/contracts/moorageArtifacts";
 import { useNavigate } from "@tanstack/react-router";
 import {
   MessageSquareIcon,

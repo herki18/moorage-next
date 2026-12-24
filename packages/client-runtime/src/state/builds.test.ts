@@ -1,4 +1,8 @@
-import { BUILD_LOG_TAIL_BYTES, type BuildItem, type BuildsPageSnapshot } from "@t3tools/contracts";
+import {
+  BUILD_LOG_TAIL_BYTES,
+  type BuildItem,
+  type BuildsPageSnapshot,
+} from "@t3tools/contracts/builds";
 import { describe, expect, it } from "vite-plus/test";
 
 import { applyBuildLogChunk, applyBuildsPageEvent, splitBuildLogBlocks } from "./builds.ts";

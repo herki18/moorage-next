@@ -1,18 +1,20 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   IssueTrackerKind,
-  ProjectId,
   type IssueDetail,
   type IssueListInput,
   type IssueListResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 import type { WorkspaceEnvironment } from "@t3tools/client-runtime/state/workspace";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { Profiler } from "react";
+import { Profiler, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { SidebarProvider } from "~/components/ui/sidebar";
 import { act, fakeTimers, render } from "../../../test/render";
 
 const selectedIssue = {
@@ -40,6 +42,7 @@ const state = vi.hoisted(() => ({
     | null,
   search: null as Record<string, string> | null,
   listError: null as string | null,
+  sidebar: false,
   reload: vi.fn(),
 }));
 const environmentId = EnvironmentId.make("env-1");
@@ -50,6 +53,12 @@ vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
   useNavigate: (() => state.navigate) as never,
   useSearch: (() => state.search ?? selectedIssue) as never,
+}));
+// The search is in the app sidebar, which these tests don't draw.
+vi.mock(import("~/moorage/sidebar/PageSidebar"), async (original) => ({
+  ...(await original()),
+  PageSidebar: (({ children }: { children: ReactNode }) =>
+    state.sidebar ? children : null) as never,
 }));
 vi.mock(import("~/state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
@@ -102,6 +111,7 @@ vi.mock(import("~/state/issues"), async (original) => {
       answers: useAtomValue(answers),
       readAnswers: () => state.registry.get(answers),
       isPending: false,
+      awaitingFirstAnswer: false,
       error: state.listError,
       refresh: () => {},
       reload: state.reload,
@@ -150,6 +160,7 @@ function setup() {
   state.detailAtomFactory = null;
   state.search = null;
   state.listError = null;
+  state.sidebar = false;
   const registry = AtomRegistry.make();
   state.registry = registry;
   useRightPanelStore.setState({ byThreadKey: {}, userActionRevisionByThreadKey: {} });
@@ -250,6 +261,32 @@ describe("IssuesPage selection", () => {
     await screen.rerender(ui());
     await expect.element(row).toHaveAttribute("aria-current", "true");
     expect(panelOpen()).toBe(true);
+  });
+
+  it("does not add a history entry for every character typed into the search", async () => {
+    using setupState = setup();
+    setupState.registry.set(answers, [[environmentId, issuePage("7", "Selected issue", "next")]]);
+    const ui = () => (
+      <RegistryContext value={setupState.registry}>
+        <SidebarProvider>
+          <IssuesPage />
+        </SidebarProvider>
+      </RegistryContext>
+    );
+    state.sidebar = true;
+    state.search = selectedIssue;
+    await using screen = await render(ui());
+    const input = screen.getByRole("searchbox", { name: "Search issues" });
+
+    for (const q of ["a", "ab", "abc"]) {
+      await input.fill(q);
+      state.search = { ...selectedIssue, q };
+      await screen.rerender(ui());
+    }
+
+    const edits = state.navigate.mock.calls.map(([options]) => options);
+    expect(edits.at(-1)?.search).toMatchObject({ q: "abc", key: "7" });
+    expect(edits.filter((options) => options.replace !== true).length).toBeLessThanOrEqual(1);
   });
 
   it("copies the open issue link on Cmd/Ctrl+Shift+C with feedback", async () => {

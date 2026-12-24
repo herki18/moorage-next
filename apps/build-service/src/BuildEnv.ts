@@ -6,8 +6,6 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import type { BuildTool } from "@t3tools/build-service-client/protocol";
-
 export const OWNER_REQUESTER = "you";
 const INSIDE_BUILD_ENV = "MOORAGE_BUILD_INSIDE";
 const GIT_TIMEOUT = Duration.seconds(2);
@@ -25,27 +23,29 @@ const DOTNET_VALUED_GLOBAL_FLAGS = new Set([
   "--os",
 ]);
 
+const NO_FLAGS: ReadonlySet<string> = new Set();
+
 const nonEmptyString = (raw: string | undefined): string | undefined => {
   if (raw === undefined) return undefined;
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : undefined;
 };
 
-export const extractRequester = (env: Readonly<Record<string, string>>): string => {
+export const extractRequester = (env: Readonly<Record<string, string | undefined>>): string => {
   const raw = env.T3CODE_THREAD_ID?.trim();
   return raw && raw.length > 0 ? raw : OWNER_REQUESTER;
 };
 
 // Keep caller env intact so queued builds match direct builds; only set the nested-build marker
-// and, for dotnet, disable MSBuild node reuse and shared compilation so queued builds never start
+// and, for everything that may run dotnet, disable MSBuild node reuse and shared compilation so queued builds never start
 // long-lived MSBuild/VBCSCompiler daemons that an IDE build might later share and lose mid-compile.
 export const prepareBuildEnv = (
-  tool: BuildTool,
+  tool: string,
   rawEnv: Readonly<Record<string, string>>,
 ): Record<string, string> => ({
   ...rawEnv,
   [INSIDE_BUILD_ENV]: "1",
-  ...(tool === "dotnet"
+  ...(tool !== "cargo"
     ? {
         MSBUILDDISABLENODEREUSE: "1",
         UseSharedCompilation: "false",
@@ -147,20 +147,46 @@ const findDotnetProjectRoot = Effect.fnUntraced(function* (
   return nearestProjectDir ?? canonicalCwd;
 });
 
+// Helper shared under BuildQueue.submit's span.
+const findCheckoutRoot = Effect.fnUntraced(function* (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  canonicalCwd: string,
+) {
+  let current = canonicalCwd;
+  while (true) {
+    if (yield* fs.exists(path.join(current, ".git")).pipe(Effect.orElseSucceed(() => false))) {
+      return current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return canonicalCwd;
+    current = parent;
+  }
+});
+
 export const findProjectRoot = Effect.fn("BuildEnv.findProjectRoot")(function* (input: {
   readonly fs: FileSystem.FileSystem;
   readonly path: Path.Path;
-  readonly tool: BuildTool;
+  readonly tool: string;
   readonly canonicalCwd: string;
 }) {
-  if (input.tool === "cargo") {
-    return yield* findCargoProjectRoot(input.fs, input.path, input.canonicalCwd);
+  switch (input.tool) {
+    case "cargo":
+      return yield* findCargoProjectRoot(input.fs, input.path, input.canonicalCwd);
+    case "dotnet":
+      return yield* findDotnetProjectRoot(input.fs, input.path, input.canonicalCwd);
+    default:
+      return yield* findCheckoutRoot(input.fs, input.path, input.canonicalCwd);
   }
-  return yield* findDotnetProjectRoot(input.fs, input.path, input.canonicalCwd);
 });
 
-export const extractSubcommand = (tool: BuildTool, args: ReadonlyArray<string>): string => {
-  const valued = tool === "cargo" ? CARGO_VALUED_GLOBAL_FLAGS : DOTNET_VALUED_GLOBAL_FLAGS;
+export const extractSubcommand = (tool: string, args: ReadonlyArray<string>): string => {
+  const valued =
+    tool === "cargo"
+      ? CARGO_VALUED_GLOBAL_FLAGS
+      : tool === "dotnet"
+        ? DOTNET_VALUED_GLOBAL_FLAGS
+        : NO_FLAGS;
   let i = 0;
   while (i < args.length) {
     const arg = args[i]!;
@@ -318,12 +344,15 @@ const extractDotnetOutputArg = (args: ReadonlyArray<string>): string | undefined
 export const resolveBuildFolders = Effect.fn("BuildEnv.resolveBuildFolders")(function* (input: {
   readonly fs: FileSystem.FileSystem;
   readonly path: Path.Path;
-  readonly tool: BuildTool;
+  readonly tool: string;
+  readonly lockFolder: boolean;
   readonly canonicalCwd: string;
   readonly projectRoot: string;
   readonly args: ReadonlyArray<string>;
   readonly env: Readonly<Record<string, string>>;
 }) {
+  const isBuiltIn = input.tool === "cargo" || input.tool === "dotnet";
+  if (!isBuiltIn && !input.lockFolder) return [];
   const canonicalProjectRoot = yield* canonicalizePath(input.fs, input.path, input.projectRoot);
   const folders = new Set<string>([canonicalProjectRoot]);
 
@@ -343,7 +372,7 @@ export const resolveBuildFolders = Effect.fn("BuildEnv.resolveBuildFolders")(fun
         input.path.join(canonicalProjectRoot, "target");
     }
     folders.add(yield* canonicalizePath(input.fs, input.path, rawTargetDir));
-  } else {
+  } else if (input.tool === "dotnet") {
     const outputArg = extractDotnetOutputArg(input.args);
     if (outputArg !== undefined) {
       const rawOutput = input.path.resolve(input.canonicalCwd, outputArg);
@@ -512,12 +541,18 @@ export const resolveProjectIdentity = Effect.fn("BuildEnv.resolveProjectIdentity
 );
 
 export const formatEstimateKey = (input: {
-  readonly tool: BuildTool;
+  readonly tool: string;
   readonly subcommand: string;
   readonly projectIdentity: string;
   readonly relativeProjectPath: string;
 }): string =>
   JSON.stringify([input.tool, input.subcommand, input.projectIdentity, input.relativeProjectPath]);
 
-export const formatBuildCommand = (tool: BuildTool, args: ReadonlyArray<string>): string =>
-  args.length === 0 ? tool : `${tool} ${args.join(" ")}`;
+export const formatBuildCommand = (
+  tool: string,
+  args: ReadonlyArray<string>,
+  name?: string,
+): string => {
+  const command = args.length === 0 ? tool : `${tool} ${args.join(" ")}`;
+  return name === undefined ? command : `${name}: ${command}`;
+};

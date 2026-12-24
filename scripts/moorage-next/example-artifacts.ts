@@ -1,5 +1,5 @@
 /** What the dev version's Artifacts page starts with, besides what the example threads make. */
-import type { MoorageNoteNode } from "@t3tools/contracts";
+import type { MoorageNoteNode } from "@t3tools/contracts/moorageArtifacts";
 
 interface Uploaded {
   readonly type: "file";
