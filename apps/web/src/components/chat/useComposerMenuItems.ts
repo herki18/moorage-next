@@ -1,4 +1,5 @@
 import { useArtifactMenuItems } from "../../moorage/artifacts/thread/findArtifacts";
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { msg, useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -267,7 +268,7 @@ export function useComposerMenuItems({
         ...workspaceEntries.entries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,
-          path: entry.path,
+          path: projectPanelPath(entry.path),
           pathKind: entry.kind,
           searchTarget: workspaceEntries.searchedTarget,
           label: basenameOfPath(entry.path).normalize("NFC"),
