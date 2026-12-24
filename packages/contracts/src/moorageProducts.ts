@@ -65,7 +65,10 @@ export function isMoorageCheckoutOf(
   key: string | null,
   folder: {
     readonly isScratch?: boolean | undefined;
-    readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
+    readonly repositoryIdentity?:
+      | Pick<RepositoryIdentity, "canonicalKey" | "origin">
+      | null
+      | undefined;
   },
   spelling: (key: string) => string,
 ): boolean {

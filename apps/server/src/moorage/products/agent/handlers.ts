@@ -6,7 +6,6 @@ import {
   type MoorageProject,
 } from "@t3tools/contracts/moorageProducts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import type { Project } from "@t3tools/contracts/project";
 import type { ProjectCloneSnapshot } from "@t3tools/contracts/projectClone";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -16,7 +15,7 @@ import { assertNotLinked } from "../../../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { assertFullAccess, loadCaller, MAX_WAIT_TIMEOUT_MS } from "../../../mcp/threadAccess.ts";
-import { ProjectToolkit } from "../../../mcp/toolkits/project/tools.ts";
+import { type ProjectListRow, ProjectToolkit } from "../../../mcp/toolkits/project/tools.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -33,20 +32,23 @@ const PAGE = 100;
  */
 const CLONE_WAIT = MAX_WAIT_TIMEOUT_MS;
 
+/** A link sends every field, so a fork keeps its `origin`; only a list shown to an agent is shortened. */
+type Folder = Pick<ProjectListRow, "id" | "title" | "workspaceRoot" | "repositoryIdentity">;
+
 /** What one computer holds: every T3 Code project there, or why they could not be read. */
 type Folders =
-  | { readonly projects: ReadonlyArray<Project>; readonly unread?: undefined }
+  | { readonly projects: ReadonlyArray<Folder>; readonly unread?: undefined }
   | { readonly projects?: undefined; readonly unread: string };
 
 interface Page {
-  readonly projects: ReadonlyArray<Project>;
+  readonly projects: ReadonlyArray<Folder>;
   readonly nextCursor: number | null;
 }
 
 const readAll = Effect.fn("ProjectCheckoutTools.readAll")(function* <E, R>(
   page: (cursor: number) => Effect.Effect<Page, E, R>,
 ) {
-  const projects: Array<Project> = [];
+  const projects: Array<Folder> = [];
   for (let cursor: number | null = 0; cursor !== null;) {
     const read: Page = yield* page(cursor);
     projects.push(...read.projects);
