@@ -14,7 +14,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { useDeferredValue, useState } from "react";
 
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
-import { slashCommandCatalogAtom } from "../../state/server";
+import { slashCommandCatalogAtom } from "../../state/slashCommandCatalog";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { SettingsGroup } from "./SettingsGroup";
@@ -104,8 +104,9 @@ export function SlashCommandsSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const overrides = useClientSettings((settings) => settings.slashMenuCommands);
   const showSkills = useClientSettings((settings) => settings.showSkillsInSlashMenu);
-  const { providers, isPending } = useAtomValue(slashCommandCatalogAtom);
-  const rows = buildSlashCommandRows(providers, overrides, m);
+  const catalog = useAtomValue(slashCommandCatalogAtom);
+  const { isPending } = catalog;
+  const rows = buildSlashCommandRows(catalog, overrides, m);
   const [query, setQuery] = useState("");
   const shownQuery = useDeferredValue(query);
 

@@ -15,7 +15,7 @@ const skill = (name: string, enabled = true) => ({ name, path: `/skills/${name}`
 const provider = (
   instanceId: ProviderInstanceId,
   skills: ReturnType<typeof skill>[],
-): ServerProvider => ({ instanceId, skills }) as unknown as ServerProvider;
+): ServerProvider => ({ instanceId, enabled: true, skills }) as unknown as ServerProvider;
 
 const settings = {
   ...DEFAULT_SERVER_SETTINGS,
@@ -87,6 +87,47 @@ describe("listAgentTools", () => {
     expect(
       resolveAgentTools(settings, projectId, overrides).servers.map((server) => server.name),
     ).toEqual(["github", "tracker"]);
+  });
+
+  it("lists a managed skill once, whatever copies of it the agents' scans found", () => {
+    const managed = (name: string) => ({
+      name,
+      description: `About ${name}`,
+      scope: { kind: "shared" as const },
+      mode: "listed" as const,
+      effectiveRev: 1,
+      headRev: 1,
+      stalePin: false,
+      digest: "0".repeat(64),
+      hasScripts: false,
+      sourceTarget: { kind: "everywhere" as const },
+    });
+    const at = (name: string, path: string) => ({ name, path, enabled: true });
+    const listed = listAgentTools({
+      settings,
+      projectId,
+      overrides: undefined,
+      providers: [
+        provider(claude, [
+          at("moorage:audit", "/state/moorage/skills/claude/12/skills/audit/SKILL.md"),
+        ]),
+        provider(codex, [
+          at("lint", "/state/moorage/skills/bundles/ab/SKILL.md"),
+          at("lint", "/worktree/.agents/skills/moorage-lint/SKILL.md"),
+          at("moorage-notes", "/worktree/.agents/skills/moorage-notes/SKILL.md"),
+          at("moorage-lint", "/other/.agents/skills/moorage-lint/SKILL.md"),
+          at("audit", "/repo/.agents/skills/audit/SKILL.md"),
+        ]),
+      ],
+      moorageSkills: [managed("lint"), managed("audit")],
+    });
+    expect(listed.skills.map((skill) => [skill.name, skill.providers])).toEqual([
+      ["audit", [codex]],
+      ["moorage-lint", [codex]],
+      ["moorage-notes", [codex]],
+      ["moorage:audit", [claude, codex]],
+      ["moorage:lint", [claude, codex]],
+    ]);
   });
 });
 

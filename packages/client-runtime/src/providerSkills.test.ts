@@ -1,9 +1,11 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { MoorageThreadSkills } from "@t3tools/contracts/moorageSkills";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { mSource } from "gt-i18n";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -12,7 +14,9 @@ import {
   filterSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
+  mergeMoorageSkillsIntoProviderSkills,
   providerSkillInstructions,
+  resolveProviderSkillSourceKind,
   isProviderWorkspaceSnapshotScanning,
   resolveProviderMentionSkillsForCwd,
   resolveProviderSkillsForCwd,
@@ -20,6 +24,7 @@ import {
   resolveProvidersForCwd,
   setSlashMenuCommandsShown,
 } from "./providerSkills.ts";
+import { buildSlashCommandRows } from "./slashCommandSettings.ts";
 
 const provider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -161,6 +166,40 @@ describe("slash menu visibility", () => {
     const shown = setSlashMenuCommandsShown({}, ["btw"], true);
     expect(names(shown)).toEqual(["side", "btw", "PDF", "review"]);
     expect(setSlashMenuCommandsShown(shown, ["btw"], false)).toEqual({});
+  });
+});
+
+describe("buildSlashCommandRows", () => {
+  const listing = (
+    driver: string,
+    commands: ReadonlyArray<string>,
+    skills: ReadonlyArray<string>,
+  ): ServerProvider => ({
+    ...provider,
+    instanceId: ProviderInstanceId.make(driver),
+    driver: ProviderDriverKind.make(driver),
+    slashCommands: commands.map((name) => ({ name })),
+    skills: skills.map((name) => ({ name, path: `/${name}/SKILL.md`, enabled: true })),
+    workspaceSnapshots: [],
+  });
+  const keys = (rows: ReadonlyArray<{ readonly key: string }>) => rows.map((row) => row.key);
+
+  it("gives every name one row, also changed names no provider reports", () => {
+    const rows = buildSlashCommandRows(
+      {
+        providers: [
+          // Listed as a command until its folder is scanned, then as a synced skill.
+          listing("claudeAgent", ["docx"], []),
+          listing("claudeAgent", ["review"], ["anthropic-skills:docx"]),
+          listing("codex", ["btw"], ["review", "imagegen"]),
+        ],
+        managedSkills: [],
+      },
+      { deploy: false, btw: true },
+      mSource,
+    );
+    expect(keys(rows.commands)).toEqual(["deploy", "review"]);
+    expect(keys(rows.skills)).toEqual(["docx", "imagegen"]);
   });
 });
 
@@ -382,5 +421,50 @@ describe("provider workspace snapshot refresh atom", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(isProviderWorkspaceSnapshotScanning(registry.get(atom))).toBe(false);
     unmount();
+  });
+});
+
+describe("mergeMoorageSkillsIntoProviderSkills", () => {
+  const managed = {
+    skills: [
+      {
+        name: "deploy",
+        description: "Managed",
+        scope: { kind: "shared" },
+        mode: "listed",
+        effectiveRev: 2,
+        headRev: 2,
+        stalePin: false,
+        digest: "0".repeat(64),
+        hasScripts: false,
+        sourceTarget: { kind: "everywhere" },
+      },
+    ],
+  } satisfies Pick<MoorageThreadSkills, "skills">;
+  const skill = (name: string, path: string) => ({ name, path, enabled: true });
+
+  it("keeps a person's own skills beside the managed ones, without the managed copies", () => {
+    const own = [
+      skill("deploy", "/home/me/.claude/skills/deploy/SKILL.md"),
+      skill("moorage-deploy", "/home/me/.claude/skills/moorage-deploy/SKILL.md"),
+      skill("notes", "/home/me/moorage/skills/notes/SKILL.md"),
+    ];
+    const merged = mergeMoorageSkillsIntoProviderSkills(
+      [
+        ...own,
+        skill("deploy", "/work/repo/.agents/skills/moorage-deploy/SKILL.md"),
+        skill("deploy", "/data/userdata/moorage/skills/bundles/d2c93fadff45f502/SKILL.md"),
+        skill("deploy", "C:\\data\\moorage\\skills\\bundles\\a251c93fadff45f5-r\\SKILL.md"),
+        skill("moorage:deploy", "/cache/plugin/skills/deploy/SKILL.md"),
+      ],
+      managed,
+    );
+    expect(merged.slice(1)).toEqual(own);
+    expect(merged.map(resolveProviderSkillSourceKind)).toEqual([
+      "moorage",
+      "other",
+      "other",
+      "other",
+    ]);
   });
 });

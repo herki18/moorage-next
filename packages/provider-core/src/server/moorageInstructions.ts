@@ -12,10 +12,16 @@ export const ProductInstructions = Schema.Struct({
   /** The version of the text. 0 is a text the thread got before and that has ended since. */
   version: Schema.Number,
   text: Schema.String,
+  /** The server's own words about the thread's managed skills, sent as they are. */
+  managedSkills: Schema.optional(Schema.Literal(true)),
 });
 export type ProductInstructions = typeof ProductInstructions.Type;
 
-const TAGS = { product: "product_instructions", project: "project_instructions" } as const;
+const TAGS = {
+  product: "product_instructions",
+  project: "project_instructions",
+  managedSkills: "managed_skills",
+} as const;
 const LABEL_MAX_BYTES = 200;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -33,11 +39,24 @@ const label = (text: string): string => {
 // replacement is as long as what it replaces, so the length people see is the length sent.
 const withoutOurTags = (text: string): string =>
   text.replaceAll(
-    /<(?=\/?(?:product_instructions|project_instructions|runtime_info|user_request)\b)/gi,
+    /<(?=\/?(?:product_instructions|project_instructions|managed_skills|runtime_info|user_request)\b)/gi,
     "(",
   );
 
+/** Travels with the instructions, so every provider resends and hides it as it does those. */
+export const managedSkillsText = (text: string): ProductInstructions => ({
+  kind: "project",
+  slug: "",
+  name: "",
+  version: 1,
+  text,
+  managedSkills: true,
+});
+
 const section = (instructions: ProductInstructions): string => {
+  if (instructions.managedSkills === true) {
+    return `<${TAGS.managedSkills}>\n${withoutOurTags(instructions.text)}\n</${TAGS.managedSkills}>`;
+  }
   const tag = TAGS[instructions.kind];
   const name = label(
     instructions.repository === undefined

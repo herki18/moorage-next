@@ -348,11 +348,14 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
+  mergeMoorageSkillsIntoProviderSkills,
   providerSkillHasFile,
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
+import { managedSkillOfPath, skillsPageOf } from "../../moorage/skills/agentSkills";
+import { useThreadSkills } from "../../moorage/skills/data";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Kbd } from "../ui/kbd";
 import { fillPendingSecretRequest } from "./SecretRequestCard";
@@ -1388,6 +1391,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const selectedProviderSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SKILLS;
+  const threadSkills = useThreadSkills(
+    environmentId,
+    routeKind === "server" && activeThreadId !== null
+      ? { threadId: activeThreadId }
+      : activeProjectId !== null
+        ? { projectId: activeProjectId }
+        : null,
+  );
+  const effectiveProviderSkills = mergeMoorageSkillsIntoProviderSkills(
+    selectedProviderSkills,
+    threadSkills.data,
+  );
   const selectedProviderSlashCommands = selectedProviderStatus
     ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SLASH_COMMANDS;
@@ -1602,12 +1617,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderSkills:
       composerTrigger &&
       (activePendingProgress?.customAnswer ?? prompt)[composerTrigger.rangeStart] === ":"
-        ? selectedProviderSkills.filter(providerSkillHasFile)
-        : selectedProviderSkills,
+        ? effectiveProviderSkills.filter(providerSkillHasFile)
+        : effectiveProviderSkills,
     selectedProviderSlashCommands,
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
     slashMenuCommands: settings.slashMenuCommands,
-    workspaceSkillsScanning,
+    workspaceSkillsScanning: workspaceSkillsScanning || threadSkills.loading,
     questionAttachmentTarget,
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
   });
@@ -1853,7 +1868,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const saveComposerImageEditStable = useStableCallback(saveComposerImageEdit);
   // Stable after the callbacks it reads, so the compiler can cache the actions every chip reads.
   const expandImageStable = useStableCallback(expandComposerImage);
-  const composerContextActions = { ...composerContextActionsBase, expandImage: expandImageStable };
+  const openMentionStable = useStableCallback((path: string) => {
+    const skill = managedSkillOfPath(path);
+    if (skill !== null)
+      return void navigate(skillsPageOf(threadSkills.data?.projects ?? [], skill));
+    useRightPanelStore.getState().openFile(routeThreadRef, path);
+  });
+  const composerContextActions = {
+    ...composerContextActionsBase,
+    openMention: openMentionStable,
+    expandImage: expandImageStable,
+  };
   const buildContextClipboardFragmentStable = useStableCallback(buildContextClipboardFragment);
   const {
     loadThreadTranscript,
@@ -5207,7 +5232,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   {prompt.trim() ? (
                     <CollapsedComposerPromptPreview
                       prompt={prompt}
-                      skills={selectedProviderSkills}
+                      skills={effectiveProviderSkills}
                       contextRecords={composerContextRecords}
                       theme={resolvedTheme}
                     />
@@ -5396,7 +5421,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     contextRecords={composerContextRecords}
                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
                     importContextFragment={importContextFragmentStable}
-                    skills={selectedProviderSkills}
+                    skills={effectiveProviderSkills}
                     className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                     onChange={onPromptChangeStable}
                     onCommandKeyDown={onComposerCommandKeyStable}

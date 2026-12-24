@@ -29,7 +29,7 @@ import {
   saveMobilePreferences,
   slashMenuCommandsAtom,
 } from "../../state/preferences";
-import { slashCommandCatalogAtom } from "../../state/server";
+import { slashCommandCatalogAtom } from "../../state/slashCommandCatalog";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
@@ -112,8 +112,9 @@ export function SettingsSlashCommandsRouteScreen() {
   const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
   const overrides = useAtomValue(slashMenuCommandsAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
-  const { providers, isPending } = useAtomValue(slashCommandCatalogAtom);
-  const rows = buildSlashCommandRows(providers, overrides, m);
+  const catalog = useAtomValue(slashCommandCatalogAtom);
+  const { isPending } = catalog;
+  const rows = buildSlashCommandRows(catalog, overrides, m);
   const [query, setQuery] = useState("");
   const shownQuery = useDeferredValue(query);
   const search = {

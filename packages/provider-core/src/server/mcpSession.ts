@@ -27,6 +27,24 @@ export function parseMcpToolExposureMode(
   return trimmed === "deferred" || trimmed === "deferred-proxy" ? trimmed : undefined;
 }
 
+/** Moorage Next: the managed skills a thread's agent works with. */
+export interface McpProviderSessionMoorageSkills {
+  readonly skills: ReadonlyArray<{
+    readonly name: string;
+    readonly description: string;
+    readonly mode: "listed" | "on_request";
+    readonly rev: number;
+  }>;
+  /** For Claude and Pi, a Claude plugin with skills at `skills/<name>`. Another set is another folder. */
+  readonly pluginDir?: string | undefined;
+  /** The names in it. */
+  readonly inPlugin: ReadonlyArray<string>;
+  /** A skill the thread had is gone, or was for a while: its conversation can say otherwise. */
+  readonly ended: boolean;
+  /** The names of those the thread had in another version, which its agent may have read. */
+  readonly changed: ReadonlyArray<string>;
+}
+
 /**
  * The user's tools for one thread, resolved from settings and the thread's overrides when the
  * session is prepared. Adapters add the servers next to `t3-code` and hide
@@ -84,6 +102,8 @@ export interface McpProviderSessionConfig {
   ) => Effect.Effect<McpProviderSessionConfig>;
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
+  /** Not part of `tools`: a changed set must not count as a changed tool. */
+  readonly moorageSkills?: McpProviderSessionMoorageSkills | undefined;
   readonly mcpProject?:
     | { readonly id: ProjectId; readonly servers: ReadonlySet<string> }
     | undefined;

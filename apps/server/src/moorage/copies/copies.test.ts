@@ -138,7 +138,11 @@ const serve = Effect.fn(function* (descriptor: ReturnType<typeof descriptorOf>) 
 const serveLaptop = serve(laptop);
 
 /** The server that keeps Products, with one source whose state the test sets. */
-const startLinux = Effect.fn(function* (first: string, descriptor = linux) {
+const startLinux = Effect.fn(function* (
+  first: string,
+  descriptor = linux,
+  more: ReadonlyArray<CopySender.CopySource> = [],
+) {
   const state = { body: first, blobs: new Map<string, Uint8Array>(), broken: false };
   const changed = yield* PubSub.unbounded<void>();
   const linking = yield* layerLinkingEnvironment(descriptor).pipe(Layer.build);
@@ -153,6 +157,7 @@ const startLinux = Effect.fn(function* (first: string, descriptor = linux) {
       ),
       blob: (digest) => Effect.sync(() => state.blobs.get(digest) ?? null),
     },
+    ...more,
   ]).pipe(
     Effect.provide(
       yield* Layer.build(
@@ -172,6 +177,7 @@ const startLinux = Effect.fn(function* (first: string, descriptor = linux) {
       linking,
       SqlClient.SqlClient,
     )`UPDATE peer_environment_links SET expires_at = linked_at`,
+    states: sender.sent.pipe(Effect.map(({ computers }) => computers[0]?.copies ?? [])),
     breakSource: () => {
       state.broken = true;
     },
@@ -604,6 +610,37 @@ it.effect("refuses a copy its threads could not read, and keeps the one before",
       yield* a.sendDue;
       assert.deepInclude(yield* a.state, { current: false, problem: { reason: "older" } });
       assert.strictEqual(yield* b.held, `{"a":[]}`);
+    }),
+  ),
+);
+
+it.effect("a computer that is back says so for every kind, also one that did not change", () =>
+  run(
+    Effect.gen(function* () {
+      const kinds = { moorageCopies: [KIND, "skills"] };
+      const b = yield* serve(descriptorOf("environment-laptop", "Laptop", kinds));
+      const a = yield* startLinux(`{"a":[]}`, linux, [
+        {
+          kind: "skills",
+          changes: Stream.empty,
+          body: Effect.succeed({ body: `{"skills":[],"repositories":{}}`, blobs: [] }),
+          blob: () => Effect.succeed(null),
+        },
+      ]);
+      yield* linkTo(a.links, b, "full-access");
+      yield* a.sendDue;
+      const back = yield* Ref.get(b.descriptor);
+      yield* Ref.set(b.descriptor, descriptorOf("environment-other", "Other"));
+      yield* TestClock.adjust("15 minutes");
+      yield* a.write(`{"b":[]}`);
+      yield* a.sendDue;
+      const reasons = Effect.map(a.states, (copies) =>
+        copies.map(({ problem }) => problem?.reason),
+      );
+      assert.deepEqual(yield* reasons, ["unreachable", "unreachable"]);
+      yield* Ref.set(b.descriptor, back);
+      yield* a.sendDue;
+      assert.deepEqual(yield* reasons, [undefined, undefined]);
     }),
   ),
 );

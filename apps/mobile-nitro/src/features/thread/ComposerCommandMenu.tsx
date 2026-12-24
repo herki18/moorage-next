@@ -24,7 +24,6 @@ import {
   providerSkillSearchText,
   type ProviderSkillSourceKind,
   resolveProviderSkillSourceKind,
-  resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
@@ -288,6 +287,7 @@ function slashItems(input: {
   readonly trigger: ComposerTrigger;
   readonly atPromptStart: boolean;
   readonly provider: ServerProvider | null;
+  readonly skills: ReadonlyArray<ServerProviderSkill>;
   readonly cwd: string | null;
   readonly hasThread: boolean;
   readonly local: LocalCommands;
@@ -308,8 +308,7 @@ function slashItems(input: {
         },
       ]
     : [];
-  const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
-  const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
+  const visibleSkills = getProviderSkillsForSlashMenu(input.skills, true);
   const local = (
     command: "side" | "btw" | "clear" | "fork" | "usage-limits" | "secret",
     description: string,
@@ -380,15 +379,12 @@ function slashItems(input: {
 /** `$`: apps/mobile's skill ranking, 20 at most. */
 function skillItems(
   trigger: ComposerTrigger,
-  provider: ServerProvider | null,
-  cwd: string | null,
+  offered: ReadonlyArray<ServerProviderSkill>,
   expandsSkillText: boolean,
 ) {
-  const skills = dedupeProviderSkillsByName(
-    (provider ? resolveProviderSkillsForCwd(provider, cwd) : []).filter(
-      isProviderSkillUserInvocable,
-    ),
-  ).filter((skill) => !expandsSkillText || providerSkillHasFile(skill));
+  const skills = dedupeProviderSkillsByName(offered.filter(isProviderSkillUserInvocable)).filter(
+    (skill) => !expandsSkillText || providerSkillHasFile(skill),
+  );
   const query = providerSkillSearchText(
     normalizeSearchQuery(trigger.query, { trimLeadingPattern: /^\p{Sc}+/u }),
   );
@@ -641,7 +637,10 @@ function usePullRequestSearch(input: {
   };
 }
 
+/** The product's name, so not translated. */
+const MANAGED_BADGE = "Moorage";
 const SKILL_SOURCE_SYMBOL: Record<ProviderSkillSourceKind, string> = {
+  moorage: "star.fill",
   app: "square.grid.2x2",
   repo: "folder",
   project: "folder",
@@ -761,6 +760,22 @@ function Row(props: {
           {item.description}
         </Text>
       )}
+      {item.type === "skill" && resolveProviderSkillSourceKind(item.skill) === "moorage" ? (
+        <View
+          style={{ background: theme.subtle, cornerRadius: 9 }}
+          layout={{
+            flexShrink: 0,
+            paddingLeft: 7,
+            paddingRight: 7,
+            paddingTop: 2,
+            paddingBottom: 2,
+          }}
+        >
+          <Text fontSize={10} fontWeight="semibold" color={theme.muted}>
+            {MANAGED_BADGE}
+          </Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -771,6 +786,7 @@ function MenuPopover(props: {
   readonly trigger: ComposerTrigger;
   readonly atPromptStart: boolean;
   readonly provider: ServerProvider | null;
+  readonly skills: ReadonlyArray<ServerProviderSkill>;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly options: ReadonlyArray<ModelOption>;
   readonly cwd: string | null;
@@ -851,6 +867,7 @@ function MenuPopover(props: {
           trigger,
           atPromptStart: props.atPromptStart,
           provider: props.provider,
+          skills: props.skills,
           cwd: props.cwd,
           hasThread: props.hasThread,
           local: props.local,
@@ -859,7 +876,7 @@ function MenuPopover(props: {
           resolve: m,
         })
       : trigger.kind === "skill"
-        ? skillItems(trigger, props.provider, props.cwd, props.expandsSkillText)
+        ? skillItems(trigger, props.skills, props.expandsSkillText)
         : trigger.kind === "pull-request"
           ? pullRequestSearch.entries.map((entry): CommandItem => ({
               id: `pr:${entry.projectId}:${threadPullRequestKeyOf(entry)}`,
@@ -1100,6 +1117,8 @@ export const ComposerCommandMenu = memo(
     readonly local: LocalCommands;
     readonly project: ReturnType<typeof useComposerWorkspace>["project"];
     readonly cwd: string | null;
+    /** The provider's in this checkout and the managed ones. Must keep its identity across renders. */
+    readonly skills: ReadonlyArray<ServerProviderSkill>;
     /** Must keep its identity across renders. */
     readonly onEdit: ComposerMenuEdit;
     /** Must keep its identity across renders. */
@@ -1142,6 +1161,7 @@ export const ComposerCommandMenu = memo(
         trigger={props.trigger}
         atPromptStart={props.atPromptStart}
         provider={provider}
+        skills={props.skills}
         providers={providers}
         options={picks.options}
         cwd={cwd}
@@ -1179,6 +1199,7 @@ export const ComposerCommandMenu = memo(
       previous.local === next.local &&
       previous.project === next.project &&
       previous.cwd === next.cwd &&
+      previous.skills === next.skills &&
       previous.threadRef.environmentId === next.threadRef.environmentId &&
       previous.threadRef.threadId === next.threadRef.threadId
     );

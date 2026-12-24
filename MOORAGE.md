@@ -417,6 +417,32 @@ fork's file.
     Muse Code's `adapter.test.ts` check the rules arrive only with the capability.
   - `evals/mcp-tool-use/run.ts` lists the tools and sends the rules for a case whose world sets
     `workAccess`; the cases are in `cases/work.ndjson`.
+- Managed skills (`apps/server/src/moorage/skills/`, `apps/web/src/moorage/skills/`,
+  `packages/client-runtime/src/moorageSkills.ts`, the rules for a skill's files in
+  `packages/shared/src/moorageSkillBundle.ts`, which the server and the editor both use).
+  - `SkillSource` is where a server gets finished sets from: its own store, or the copy another server
+    sent. `ThreadSkills` finds a thread's Projects the way the instructions do, so both always belong to
+    the same Projects, and remembers what each turn was given in `moorage.sqlite`, which every server
+    has. Clients ask the thread's own server (`moorage.skills.forThread`) and never match repositories.
+  - Claude gets the skills as a plugin and no list, since it keeps the prompt a conversation started
+    with. It announces new skills by itself, but neither ended nor changed ones, so a note goes beside
+    the next message. Other agents get a list with version numbers each turn, as one more entry in
+    `productInstructions`.
+  - The set is its own field on the MCP session, not part of `tools`: there, every published skill would
+    look like changed settings and block threads whose background work still runs.
+  - `worktreeStaging.ts` puts links into `.agents/skills` of linked worktrees. A branch can turn that
+    folder into a link that leads anywhere, and people keep `moorage-*` folders of their own, so it
+    removes only links into our `bundles` folder and checks the place again right before each step.
+    Windows needs special rights for such links and copies could be taken for a person's folder, so
+    nothing is put there.
+  - Skills and Work Items know their owner by its short name (slug). A removed Project's goes only to
+    its own repository again, and a Product added again under its old name has its own back.
+  - The evals for the tools (`evals/mcp-tool-use/cases/skills.ndjson`) have only had dry runs.
+  - A linked computer reads its skills from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`):
+    each skill is in it once and repositories point to it, and one blob holds one version's files. It
+    takes a copy only whole and with exactly the files the home published. It does not check the rules
+    for a skill again: with other rules than the home's, one refused skill would hold back every later
+    change, also switching a skill off.
 - A thread's Work Items show in T3 Code's Linked items, drawn by
   `apps/web/src/moorage/panel/ThreadWorkItems.tsx`. T3 Code's files hold a line or two each:
   `ChatView.tsx` (Linked items is offered when the thread holds an item), `CommandPalette.tsx`
@@ -462,6 +488,9 @@ Moorage Next keeps its own data beside T3 Code's, in the same state folder (`use
   `apps/server/src/moorage/products/migrations`. Only a server that keeps Products has it.
 - `moorage-work.sqlite`, the Work Items, Milestones and Goals, with numbered steps of its own in
   `apps/server/src/moorage/work/migrations`. Only a server that keeps Products has it.
+- `moorage-skills.sqlite`, the managed skill bundles (file blobs stored inline so update backups
+  cover them atomically), revisions, bindings, and AI proposals, with numbered steps in
+  `apps/server/src/moorage/skills/migrations`. Only a server that keeps Products has it.
 
 - `moorage.sqlite`, with numbered steps of its own in `apps/server/src/moorage/migrations`. T3 Code
   skips its migrator once its own newest step is reached, so a step of ours in its list would not run

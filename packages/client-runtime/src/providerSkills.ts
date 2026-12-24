@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageResolvedSkill } from "@t3tools/contracts/moorageSkills";
 import type { ProjectReadFileResult } from "@t3tools/contracts/project";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
@@ -29,7 +30,14 @@ export function providerSkillHasFile(skill: Pick<ServerProviderSkill, "path">): 
   return !/^[a-z][a-z\d+.-]*:\/\//i.test(skill.path);
 }
 
-export type ProviderSkillSourceKind = "app" | "repo" | "project" | "personal" | "system" | "other";
+export type ProviderSkillSourceKind =
+  | "moorage"
+  | "app"
+  | "repo"
+  | "project"
+  | "personal"
+  | "system"
+  | "other";
 
 function normalizePathSeparators(pathValue: string): string {
   return pathValue.replaceAll("\\", "/");
@@ -193,15 +201,25 @@ export function filterSlashMenuItems<
   });
 }
 
+/** Where a server keeps managed skills. An agent that follows the link lists them by this path. */
+const MANAGED_SKILL_STORE = /\/moorage\/skills\/(?:bundles|claude)\/[0-9a-f]{16,}(?:-r)?\//;
+
 export function resolveProviderSkillSourceKind(
-  skill: Pick<ServerProviderSkill, "path" | "scope">,
+  skill: Pick<ServerProviderSkill, "path" | "scope"> & { readonly name?: string | undefined },
 ): ProviderSkillSourceKind {
   const normalizedPath = normalizePathSeparators(skill.path);
+  const normalizedScope = skill.scope?.trim().toLowerCase();
+  if (
+    normalizedScope === "moorage" ||
+    skill.name?.toLowerCase().startsWith("moorage:") ||
+    MANAGED_SKILL_STORE.test(normalizedPath)
+  ) {
+    return "moorage";
+  }
   if (normalizedPath.includes("/.codex/plugins/") || normalizedPath.includes("/.agents/plugins/")) {
     return "app";
   }
 
-  const normalizedScope = skill.scope?.trim().toLowerCase();
   switch (normalizedScope) {
     case "repo":
     case "repository":
@@ -221,6 +239,50 @@ export function resolveProviderSkillSourceKind(
     default:
       return "other";
   }
+}
+
+/** The link to a managed skill in a thread's folder, or the copy of it that Windows gets. */
+const STAGED_SKILL = /\/\.agents\/skills\/moorage-([a-z0-9-]+)\/SKILL\.md$/i;
+
+/**
+ * An agent's skills with the managed ones its thread gets, for the `$` and `/` menus. A managed one
+ * is `moorage:<name>`, so it never stands for a person's own skill of the same name; only its own
+ * copies are left out.
+ */
+export function mergeMoorageSkillsIntoProviderSkills<Skill extends ProviderMentionSkill>(
+  providerSkills: ReadonlyArray<Skill>,
+  managed:
+    | {
+        readonly skills: ReadonlyArray<
+          Pick<MoorageResolvedSkill, "name" | "description" | "mode" | "effectiveRev">
+        >;
+      }
+    | null
+    | undefined,
+): Array<Skill | ServerProviderSkill> {
+  if (!managed) return [...providerSkills];
+  const names = new Set<string>(managed.skills.map((skill) => skill.name));
+  const own = providerSkills.filter((skill) => {
+    const path = normalizePathSeparators(skill.path ?? "");
+    if (MANAGED_SKILL_STORE.test(path)) return false;
+    const staged = STAGED_SKILL.exec(path)?.[1];
+    if (staged !== undefined && staged === skill.name) return !names.has(skill.name);
+    return !(skill.name.startsWith("moorage:") && names.has(skill.name.slice("moorage:".length)));
+  });
+  return [
+    ...managed.skills.map((skill): ServerProviderSkill => ({
+      name: `moorage:${skill.name}`,
+      displayName: `moorage:${skill.name}`,
+      description: skill.description,
+      shortDescription: skill.description,
+      path: `moorage://skills/${skill.name}@v${skill.effectiveRev}`,
+      scope: "moorage",
+      enabled: true,
+      userInvocable: true,
+      ...(skill.mode === "on_request" ? { userInvocationOnly: true } : {}),
+    })),
+    ...own,
+  ];
 }
 
 function resolveProviderWorkspaceSnapshot(

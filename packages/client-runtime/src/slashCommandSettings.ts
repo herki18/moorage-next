@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ServerProvider, ServerProviderSkill } from "@t3tools/contracts/server";
+import type { MoorageSkillsList } from "@t3tools/contracts/moorageSkills";
+import type { ServerConfig, ServerProvider, ServerProviderSkill } from "@t3tools/contracts/server";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -9,6 +10,7 @@ import { getProviderClient } from "./providerClients.ts";
 import {
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
+  mergeMoorageSkillsIntoProviderSkills,
   providerSkillSearchText,
   slashMenuCommandKey,
 } from "./providerSkills.ts";
@@ -21,6 +23,12 @@ export interface SlashCommandRow {
   readonly label: string;
   readonly description: string | undefined;
   readonly providers: ReadonlyArray<string>;
+}
+
+export interface SlashCommandCatalog {
+  readonly providers: ReadonlyArray<ServerProvider>;
+  /** The skills a server keeps for its threads, which the menus add to every provider's own. */
+  readonly managedSkills: MoorageSkillsList["skills"];
 }
 
 export interface SlashCommandRows {
@@ -80,11 +88,18 @@ function providerLabel(provider: ServerProvider): string {
  * be undone.
  */
 export function buildSlashCommandRows(
-  providers: ReadonlyArray<ServerProvider>,
+  { providers, managedSkills }: SlashCommandCatalog,
   overrides: Readonly<Record<string, boolean>>,
   resolve: M,
 ): SlashCommandRows {
   const rows = new Map<string, MergedRow>();
+  const managed = {
+    skills: managedSkills.map((skill) => ({
+      ...skill,
+      mode: "listed" as const,
+      effectiveRev: skill.headRev,
+    })),
+  };
 
   for (const provider of providers) {
     if (!provider.enabled) continue;
@@ -102,16 +117,17 @@ export function buildSlashCommandRows(
       if (!row.providers.includes(label)) row.providers.push(label);
     };
     for (const catalog of [provider, ...(provider.workspaceSnapshots ?? [])]) {
+      const skills = mergeMoorageSkillsIntoProviderSkills(catalog.skills, managed);
       const commands = getProviderSlashCommandsForSlashMenu(
         catalog.slashCommands,
-        catalog.skills,
+        skills,
         provider.driver,
       );
       const commandKeys = new Set(commands.map((command) => slashMenuCommandKey(command.name)));
       for (const command of commands) {
         add(command.name, command.description ?? command.input?.hint);
       }
-      for (const skill of getProviderSkillsForSlashMenu(catalog.skills, true)) {
+      for (const skill of getProviderSkillsForSlashMenu(skills, true)) {
         if (commandKeys.has(slashMenuCommandKey(skill.name))) continue;
         add(skill.name, skill.shortDescription ?? skill.description, skill);
       }
@@ -157,21 +173,34 @@ export function slashCommandRowSource(row: SlashCommandRow): string {
   ].join(" · ");
 }
 
+interface EnvironmentTarget {
+  readonly environmentId: EnvironmentId;
+  readonly input: Record<string, never>;
+}
+
+const NO_MANAGED_SKILLS: Pick<MoorageSkillsList, "skills"> = { skills: [] };
+
 /**
  * Full command and skill lists across environments. One that has not answered, such as an offline
  * machine, falls back to the names its config holds; `isPending` clears at the first answer.
  */
-export function createSlashCommandCatalogAtom<E>(input: {
+export function createSlashCommandCatalogAtom<E, SkillsError>(input: {
   readonly catalogValueAtom: Atom.Atom<{ readonly entries: ReadonlyMap<EnvironmentId, unknown> }>;
-  readonly providerCatalogs: (target: {
-    readonly environmentId: EnvironmentId;
-    readonly input: Record<string, never>;
-  }) => Atom.Atom<AsyncResult.AsyncResult<ReadonlyArray<ServerProvider>, E>>;
-  readonly providersValueAtom: (
-    environmentId: EnvironmentId,
-  ) => Atom.Atom<ReadonlyArray<ServerProvider> | null>;
+  readonly configValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+  readonly providerCatalogs: (
+    target: EnvironmentTarget,
+  ) => Atom.Atom<AsyncResult.AsyncResult<ReadonlyArray<ServerProvider>, E>>;
+  readonly managedSkills: (
+    target: EnvironmentTarget,
+  ) => Atom.Atom<AsyncResult.AsyncResult<MoorageSkillsList, SkillsError>>;
 }) {
-  return Atom.make((get) => {
+  const keepsSkillsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(input.configValueAtom(environmentId))?.environment.capabilities.moorageSkills === true,
+    ).pipe(Atom.withLabel(`slash-command-catalog:keeps-skills:${environmentId}`)),
+  );
+  return Atom.make((get): SlashCommandCatalog & { readonly isPending: boolean } => {
     const catalogs = [...get(input.catalogValueAtom).entries.keys()].map((environmentId) => ({
       environmentId,
       result: get(input.providerCatalogs({ environmentId, input: {} })),
@@ -180,7 +209,18 @@ export function createSlashCommandCatalogAtom<E>(input: {
       isPending:
         catalogs.length > 0 && catalogs.every(({ result }) => AsyncResult.isInitial(result)),
       providers: catalogs.flatMap(({ environmentId, result }) =>
-        AsyncResult.getOrElse(result, () => get(input.providersValueAtom(environmentId)) ?? []),
+        AsyncResult.getOrElse(
+          result,
+          () => get(input.configValueAtom(environmentId))?.providers ?? [],
+        ),
+      ),
+      managedSkills: catalogs.flatMap(({ environmentId }) =>
+        get(keepsSkillsAtom(environmentId))
+          ? AsyncResult.getOrElse(
+              get(input.managedSkills({ environmentId, input: {} })),
+              () => NO_MANAGED_SKILLS,
+            ).skills
+          : [],
       ),
     };
   }).pipe(Atom.withLabel("slash-command-catalog"));

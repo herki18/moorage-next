@@ -5,7 +5,6 @@ import {
   createOutdatedServerUpdateCommand,
 } from "@t3tools/client-runtime/state/outdatedServerUpdate";
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
-import { createSlashCommandCatalogAtom } from "@t3tools/client-runtime/slashCommandSettings";
 import {
   createEnvironmentSessionAtoms,
   sessionDeniesScope,
@@ -38,12 +37,6 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
 export const serverUpdateNoticeAtom = createServerUpdateNoticeAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   updateSummaryValueAtom: serverEnvironment.updateSummaryValueAtom,
-});
-
-export const slashCommandCatalogAtom = createSlashCommandCatalogAtom({
-  catalogValueAtom: environmentCatalog.catalogValueAtom,
-  providerCatalogs: serverEnvironment.providerCatalogs,
-  providersValueAtom: serverEnvironment.providersValueAtom,
 });
 
 export const describeOutdatedServer = createOutdatedServerDescriptionCommand(connectionAtomRuntime);

@@ -16,7 +16,7 @@ import { Fragment, useState } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
-import { slashCommandCatalogAtom } from "../../state/server.ts";
+import { slashCommandCatalogAtom } from "../../state/slashCommandCatalog.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -79,10 +79,11 @@ export function SlashCommandsScreen() {
   const size = useTextRoles();
   const m = useMessages();
   const overrides = useAtomValue(preferencesAtom, (preferences) => preferences.slashMenuCommands);
-  const { providers, isPending } = useAtomValue(slashCommandCatalogAtom);
+  const catalog = useAtomValue(slashCommandCatalogAtom);
+  const { isPending } = catalog;
   const [query, setQuery] = useState("");
 
-  const rows = buildSlashCommandRows(providers, overrides, m);
+  const rows = buildSlashCommandRows(catalog, overrides, m);
   const sections = [
     { key: "own", title: "T3 Code", rows: filterSlashCommandRows(rows.own, query) },
     {

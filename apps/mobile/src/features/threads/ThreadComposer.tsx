@@ -141,6 +141,7 @@ import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
+import { useThreadSkills } from "../../moorage/skillsServer";
 import { watchShownPage } from "./threadForkNavigation";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
@@ -470,6 +471,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     undefined,
     props.selectedThread.projectId,
   );
+  const moorageSkills = useThreadSkills(
+    props.environmentId,
+    props.isDraft
+      ? { projectId: props.selectedThread.projectId }
+      : { threadId: props.selectedThread.id },
+  );
   const supportsPastedSecretFiles = useAtomValue(
     serverEnvironment.configValueAtom(props.environmentId),
     (config) => config?.pastedSecretFiles === true,
@@ -518,6 +525,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     pullRequestRepository: project?.repositoryIdentity?.displayName ?? null,
     threadPullRequests: props.selectedThread.pullRequests,
     selectedProviderStatus,
+    moorageSkills,
     hasThread: !props.isDraft,
     hasCompactableConversation: props.hasCompactableConversation,
     onChangeDraftMessage: props.onChangeDraftMessage,

@@ -98,7 +98,12 @@ const notKept = (cause: ReceivedCopies.CopiesUnavailableError) =>
   Effect.logWarning("Could not keep a copy from a linked server", { cause }).pipe(
     Effect.as(refusal(503, "storage_unavailable")),
   );
-const REJECTED_STATUS = { link_ended: 401, digest_mismatch: 400, not_asked: 409 } as const;
+const REJECTED_STATUS = {
+  link_ended: 401,
+  digest_mismatch: 400,
+  unknown_kind: 400,
+  not_asked: 409,
+} as const;
 const rejected = ({ reason }: ReceivedCopies.CopyRejectedError) =>
   Effect.succeed(refusal(REJECTED_STATUS[reason], reason));
 
@@ -112,10 +117,10 @@ const copyRoute = HttpRouter.add(
       const copy = yield* decodeRequest(text.value).pipe(Effect.option);
       if (Option.isNone(copy)) return refusal(400, "invalid_request");
       const { kind, body } = copy.value;
-      const decode = RECEIVED_COPIES.get(kind);
-      if (decode === undefined) return refusal(400, "unknown_kind");
+      const reader = RECEIVED_COPIES.get(kind);
+      if (reader === undefined) return refusal(400, "unknown_kind");
       // A copy no thread here could use must not take the place of one they can.
-      if (body !== undefined && Option.isNone(yield* decode(body).pipe(Effect.option)))
+      if (body !== undefined && Option.isNone(yield* reader.read(body).pipe(Effect.option)))
         return refusal(400, "unknown_kind");
       return yield* copies.offer(copy.value, client.sessionId).pipe(
         Effect.map((given) => HttpServerResponse.jsonUnsafe(given, { headers: NO_STORE })),
