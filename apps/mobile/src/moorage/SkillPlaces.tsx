@@ -337,7 +337,7 @@ export function SkillPlaces({
                           tintColorClassName="accent-warning-foreground"
                         />
                         <Text className="text-2xs font-t3-semibold text-warning-foreground">
-                          {gt`Not the newest: ${{ version: skill.headRev }}`}
+                          {gt`Newer version: ${{ version: skill.headRev }}`}
                         </Text>
                       </View>
                     ) : null}

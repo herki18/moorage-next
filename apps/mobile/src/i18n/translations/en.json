@@ -7865,7 +7865,7 @@
   "54fbade71174eae4": ["Version for ", ["place"]],
   "365634393eb7346e": "Here",
   "f77d1c5ce4c0fcd4": ["Version ", ["version"], " is not used: retired"],
-  "8c07560ceb41bf69": ["Not the newest: ", ["version"]],
+  "8ae946cd2bb2be38": ["Newer version: ", ["version"]],
   "dc83b3c54b9ad856": "Use the newest",
   "0abe24ec3be27c7c": "Same as above",
   "86909dc9933efcee": "Remove setting",
