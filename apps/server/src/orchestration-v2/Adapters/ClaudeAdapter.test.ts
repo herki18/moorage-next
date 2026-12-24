@@ -4791,6 +4791,74 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  // Claude Code sends the system prompt it recorded with a conversation's first request until it
+  // compacts, so a new process with another prompt changes nothing.
+  it.effect(
+    "sends changed Product instructions once, beside a message, and hands them over after a compaction",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const start = (request: string, version: number, text: string) =>
+          h.startTurn(request, {
+            runtimePolicy: {
+              productInstructions: [{ kind: "project", slug: "app", name: "App", version, text }],
+            },
+          });
+        const turn = (request: string, version: number, text: string) =>
+          Effect.andThen(start(request, version, text), h.finishTurn("Understood."));
+        const sent = () =>
+          h.claude.offers().map((offer) => {
+            const said = JSON.stringify(offer);
+            return said.includes("Use tabs.")
+              ? "tabs"
+              : said.includes("Use spaces.")
+                ? "spaces"
+                : "";
+          });
+        yield* turn("Request 1", 1, "Use tabs.");
+        const options = h.claude.latestOptions();
+        assert.include(JSON.stringify(options?.systemPrompt), "Use tabs.");
+        yield* turn("Request 2", 1, "Use tabs.");
+        yield* turn("Request 3", 2, "Use spaces.");
+        yield* turn("Request 4", 2, "Use spaces.");
+        assert.deepEqual(sent(), ["", "", "spaces", ""]);
+        assert.strictEqual(h.claude.latestOptions(), options);
+
+        const afterCompaction = options?.hooks?.SessionStart?.[0];
+        assert.equal(afterCompaction?.matcher, "compact");
+        const told = yield* Effect.promise(() =>
+          afterCompaction!.hooks[0]!({} as never, undefined, {
+            signal: new AbortController().signal,
+          }),
+        );
+        assert.include(JSON.stringify(told), "Use spaces.");
+
+        yield* start("Request 5", 2, "Use spaces.");
+        yield* h.claude.emitAndWait(
+          F.compactBoundary({ trigger: "auto", pre_tokens: 1500, post_tokens: 400 }),
+        );
+        yield* h.finishTurn();
+        yield* turn("Request 6", 2, "Use spaces.");
+        // The process started with this text, but the conversation holds the later one now.
+        yield* turn("Request 7", 3, "Use tabs.");
+        assert.deepEqual(sent().slice(4), ["", "", "tabs"]);
+
+        // Claude may have read what an interrupted turn carried.
+        yield* start("Request 8", 4, "Use spaces.");
+        const running = yield* h.harness.awaitEventOf(
+          "provider_turn.updated",
+          ({ providerTurn }) => providerTurn.ordinal === 8,
+        );
+        yield* h.runtime.interruptTurn({
+          providerThread: h.providerThread,
+          providerTurnId: running.providerTurn.id,
+        });
+        yield* h.awaitTerminal(8);
+        yield* turn("Request 9", 5, "Use tabs.");
+        assert.deepEqual(sent().slice(7), ["spaces", "tabs"]);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #63514 a renewed GH_TOKEN must not fail as a model/setting change
   it.effect("keeps background shell work when the repository's GitHub token is renewed", () =>
     Effect.gen(function* () {

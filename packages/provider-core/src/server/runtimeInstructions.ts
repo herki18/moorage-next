@@ -1,6 +1,7 @@
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 
 import { buildQueueInstructions } from "./moorageBuildQueueInstructions.ts";
+import { buildProductInstructions } from "./moorageInstructions.ts";
 import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
 
 /** Omit feedback instructions when the tool is disabled. */
@@ -25,8 +26,10 @@ export function buildRuntimeInstructions(runtime: {
   readonly reasoningEffort?: string | undefined;
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
-  /** Adds the folder list of a multi-folder thread. */
-  readonly runtimePolicy?: Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace"> | undefined;
+  /** Adds the folder list of a multi-folder thread, and its Product's and Projects' instructions. */
+  readonly runtimePolicy?:
+    | Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace" | "productInstructions">
+    | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -45,7 +48,13 @@ export function buildRuntimeInstructions(runtime: {
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  return [
+    linked + feedback,
+    workspace,
+    buildProductInstructions(runtime.runtimePolicy?.productInstructions),
+  ]
+    .filter((part) => part !== "")
+    .join("\n\n");
 }
 
 const isUnnamedSetting = (value: string) => /^(auto|default)$/i.test(value);

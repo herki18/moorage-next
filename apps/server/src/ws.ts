@@ -187,6 +187,7 @@ import * as ThreadManagementService from "./orchestration-v2/ThreadManagementSer
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import { makeArtifactRpcHandlers } from "./moorage/artifacts/artifactRpc.ts";
+import { makeInstructionRpcHandlers } from "./moorage/products/instructionRpc.ts";
 import { makeProductRpcHandlers } from "./moorage/products/productRpc.ts";
 import { makeSkillRpcHandlers } from "./moorage/skills/skillRpc.ts";
 import * as MoorageSkillStore from "./moorage/skills/SkillStore.ts";
@@ -3753,6 +3754,7 @@ const layerWsRpc = (
 
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* makeArtifactRpcHandlers),
+          ...(yield* makeInstructionRpcHandlers),
           ...(yield* makeProductRpcHandlers),
           ...(yield* makeSkillRpcHandlers),
           ...(yield* makeMemoryRpcHandlers(currentSession.scopes)),

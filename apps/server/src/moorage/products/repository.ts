@@ -1,3 +1,4 @@
+import { type RepositoryIdentity, repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
 import { parseGitRemoteRepository } from "@t3tools/shared/git";
 import { builtInSourceControlDefinitions } from "@t3tools/source-control-definitions/registry";
 
@@ -18,6 +19,15 @@ export function repositoryKey(written: string): string | null {
   const key = builtInSourceControlDefinitions.repositoryKeyFromRemote(remote);
   return builtInSourceControlDefinitions.canonicalRepositoryKey(key.toLowerCase());
 }
+
+/**
+ * The same key for a checkout, as `isCheckoutOf` on the web decides it: a fork's checkout belongs to
+ * the fork, and not to the repository it was forked from.
+ */
+export const checkoutKey = (identity: RepositoryIdentity): string =>
+  builtInSourceControlDefinitions.canonicalRepositoryKey(
+    repositoryGroupingKeyOf(identity).toLowerCase(),
+  );
 
 /** How the settings show it: `github.com/Owner/name`, as `repositoryLabel` on the web does. */
 export function repositoryLabel(written: string): string {

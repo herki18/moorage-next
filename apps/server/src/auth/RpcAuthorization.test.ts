@@ -113,6 +113,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.moorageSkillsRetire,
       WS_METHODS.moorageSkillsUnretire,
       WS_METHODS.moorageSkillsProposalReject,
+      WS_METHODS.moorageInstructionsSave,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }

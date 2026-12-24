@@ -518,7 +518,10 @@ function providerThreadLoadKey(input: {
   return JSON.stringify({
     providerThread: providerThreadRuntimeKey(input.providerThread),
     modelSelection: modelSelection ?? null,
-    runtimePolicy: input.runtimePolicy ?? null,
+    // Every turn carries its instructions itself, so changed ones need no new load.
+    runtimePolicy: input.runtimePolicy
+      ? { ...input.runtimePolicy, productInstructions: undefined }
+      : null,
     // Redacted values serialize as a placeholder, so a changed token needs its own digest.
     environment: ProviderAdapter.runtimePolicyEnvironmentKey(input.runtimePolicy),
   });

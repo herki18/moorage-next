@@ -49,6 +49,7 @@
     "./modelSelection": "./src/modelSelection.ts",
     "./moorageArtifacts": "./src/moorageArtifacts.ts",
     "./moorageMemory": "./src/moorageMemory.ts",
+    "./moorageInstructions": "./src/moorageInstructions.ts",
     "./moorageProducts": "./src/moorageProducts.ts",
     "./moorageSkills": "./src/moorageSkills.ts",
     "./moorageStorage": "./src/moorageStorage.ts",

@@ -307,6 +307,29 @@ fork's file.
   the phone connected to it and a Windows desktop app that also connects to it show the same list.
   While the home is away, the last list read stays on screen and changes are refused; an app never
   takes another server's list instead. Settings > Products names the home.
+- Instructions of a Product and a Project. People write them, every version stays
+  (`apps/server/src/moorage/products/InstructionStore.ts`, in the Products database), and every
+  provider's threads get them. They have nothing to do with `AGENTS.md` or `CLAUDE.md`, which each
+  agent reads by itself. `RuntimePolicy.ts` asks `moorage/instructions/ThreadInstructions.ts` once a
+  turn, by the repository of the thread's folders, and puts them on the policy as
+  `productInstructions`; `provider-core`'s `moorageInstructions.ts` turns them into text.
+  - The server remembers what each thread got (`thread_instructions` in `moorage.sqlite`). When a text
+    ends, the conversation still holds it, so the thread is told that it ended, and stays told.
+  - `buildRuntimeInstructions` carries the text to ACP, Cursor, OpenCode and Muse Code, which need no
+    lines of their own as long as they hand it their whole `runtimePolicy`. Codex gets entries of
+    their own, each under its 4,000 bytes, which is where the limit people see comes from. Pi gets a
+    command before a turn. Other providers' own subagents than Claude's get none.
+  - Claude Code records the system prompt with a conversation's first request and sends that record
+    until it compacts, so a new process with another prompt changes nothing. Claude therefore gets
+    the first text in its system prompt and each later one beside a message, tracked with the app
+    notes' digests. A `SessionStart` hook for `compact` hands over the newest text, as a compaction
+    builds the prompt from what the process started with. `SubagentStart` does it for its subagents.
+  - A turn that is only a slash command goes without a text that changed since the last message, on
+    Claude and the ACP agents alike; the next message brings it.
+  - `isT3RuntimeBlock` in `orchestrationInstructions.ts` must know every section that
+    `buildRuntimeInstructions` writes, or a replayed prompt shows it as the person's words.
+  - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without
+    that line; each edit then costs Codex a needless `thread/resume`.
 - Work Items, Milestones and Goals, a part of their own, kept on the server that keeps Products
   (the same rule, `products/home.ts`) and apart from it: a Work failure leaves Products and
   Artifacts on. Ours alone: `apps/server/src/moorage/work/`, `packages/contracts/src/moorageWork.ts`,
@@ -407,7 +430,7 @@ service runs `t3 serve`), `T3CODE_*` environment variables and ids.
 
 Moorage Next keeps its own data beside T3 Code's, in the same state folder (`userdata`):
 
-- `moorage-products.sqlite`, the Products and Projects, with numbered steps of its own in
+- `moorage-products.sqlite`, the Products and Projects and their instructions, with numbered steps of its own in
   `apps/server/src/moorage/products/migrations`. Only a server that keeps Products has it.
 - `moorage-work.sqlite`, the Work Items, Milestones and Goals, with numbered steps of its own in
   `apps/server/src/moorage/work/migrations`. Only a server that keeps Products has it.
