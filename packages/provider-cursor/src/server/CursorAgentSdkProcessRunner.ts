@@ -89,6 +89,8 @@ function workerExitError(method: string, exitCode: number | undefined, stderr: s
 
 interface SpawnedCursorWorker {
   readonly scope: Scope.Scope;
+  /** The provider session of each open agent, also after the worker died under them. */
+  readonly providerSessions: Map<number, string>;
   /** Routes worker-side protocol logs to the session that produced them. */
   readonly protocolLoggers: Map<string, CursorAgentSdk.CursorAgentSdkProtocolLogger>;
   readonly sessionProtocolLoggers: Map<number, CursorAgentSdk.CursorAgentSdkProtocolLogger>;
@@ -175,12 +177,14 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
           ...launch.env,
           ELECTRON_RUN_AS_NODE: "1",
         };
+        const providerSessions = new Map<number, string>();
         const wrapped = yield* agentScope.wrap({
           command: launch.command,
           args: launch.args,
           name: "cursor-sdk",
           env,
           shared: true,
+          serves: () => [...providerSessions.values()],
         });
 
         const handle = yield* Scope.provide(
@@ -190,7 +194,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
                 stdin: { stream: "pipe", endOnDone: false },
                 stdout: "pipe",
                 stderr: "pipe",
-                env,
+                env: { ...env, ...wrapped.env },
                 killSignal: "SIGTERM",
                 forceKillAfter: WORKER_EXIT_TIMEOUT,
               }),
@@ -654,6 +658,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
 
         return {
           scope: workerScope,
+          providerSessions,
           protocolLoggers,
           sessionProtocolLoggers,
           nextId,
@@ -786,6 +791,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
         const lease = yield* acquireWorker;
         const { worker } = lease;
         const sessionId = worker.nextId();
+        worker.providerSessions.set(sessionId, input.providerSessionId);
         if (protocolLogger !== undefined) {
           worker.protocolLoggers.set(input.providerSessionId, protocolLogger);
           worker.sessionProtocolLoggers.set(sessionId, protocolLogger);
@@ -795,7 +801,8 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
         let opened = false;
         let sessionClosed = false;
         let handedOff = false;
-        const forgetLogger = Effect.sync(() => {
+        const forgetSession = Effect.sync(() => {
+          if (worker.isAlive()) worker.providerSessions.delete(sessionId);
           worker.closeBackgroundShellSession(sessionId);
           worker.sessionProtocolLoggers.delete(sessionId);
           if (worker.protocolLoggers.get(input.providerSessionId) === protocolLogger) {
@@ -818,7 +825,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
         }).pipe(Effect.ensuring(Deferred.succeed(sessionClosedDone, undefined)));
         const release = (closeInWorker: boolean) =>
           (closeInWorker ? closeWorkerSession : Effect.void).pipe(
-            Effect.ensuring(forgetLogger),
+            Effect.ensuring(forgetSession),
             Effect.ensuring(releaseWorker(lease)),
           );
         return yield* Effect.gen(function* () {

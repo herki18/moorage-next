@@ -42,8 +42,11 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as AgentWorkers from "./moorage/agentWorkers.ts";
+import * as AgentFolder from "./moorage/storage/AgentFolder.ts";
+import * as Storage from "./moorage/storage/Storage.ts";
 import * as Turns from "./moorage/turns/Turns.ts";
 import * as AutomaticUpdates from "./moorage/AutomaticUpdates.ts";
+import * as AgentMemory from "./moorage/agentMemory/AgentMemory.ts";
 import * as AgentMemoryNotices from "./moorage/agentMemory/AgentMemoryNotices.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
@@ -816,7 +819,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
-  StorageCleanup.layer.pipe(
+  Storage.layer.pipe(
+    Layer.provideMerge(StorageCleanup.layer),
     Layer.provide(Layer.merge(ProjectionStoreV2.layer, ThreadCommandExecutor.layer)),
   ),
   DatabaseStorage.layer.pipe(
@@ -828,7 +832,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(MoorageWorkBranchMerges.start),
   KeepAwake.layer,
   AgentWorkers.layer,
-  Turns.layer,
+  AgentMemory.layer.pipe(Layer.provideMerge(Turns.layer)),
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -850,7 +854,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(layerPullRequestService),
     Layer.provide(ProjectionStoreV2.layer),
   ),
-  AgentMemoryNotices.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+  AgentMemoryNotices.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
+    ),
+  ),
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
@@ -914,7 +922,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(SecretResolver.layer),
   // Above the settings it writes when a theme is applied.
   Layer.provideMerge(Layer.mergeAll(EnvironmentTheme.layer, HomeWidgets.layer, BuildService.layer)),
-  Layer.provideMerge(layerServerSettings),
+  Layer.provideMerge(AgentFolder.layer.pipe(Layer.provideMerge(layerServerSettings))),
   Layer.provideMerge(layerSourceControlProviderRegistry),
   Layer.provideMerge(layerGit),
   Layer.provideMerge(layerVcs),

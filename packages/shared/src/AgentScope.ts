@@ -1,3 +1,4 @@
+import type { AgentMemorySetting } from "@t3tools/contracts/moorageMemory";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
@@ -11,19 +12,63 @@ export interface AgentProcess {
   readonly registeredAt: number;
 }
 
-/** Processes the kernel ended for memory while the agent that started them carried on. */
+/** Processes that were ended for memory. The agent that started them carried on, unless `agentEnded`. */
 export interface AgentMemoryKill {
   readonly unit: string;
   /** What launched the scope, such as `claude` or `codex`. */
   readonly agent: string;
   /** Undefined for a process several threads share. */
   readonly threadId: string | undefined;
+  /** For such a process: the provider sessions it serves, or the instance if it serves all of that. */
+  readonly serves?: ReadonlyArray<string> | undefined;
   readonly count: number;
   /** All such kills in this scope so far. */
   readonly total: number;
   /** Whose memory was full: this agent's, that of all its server's agents together, or the whole computer's. */
   readonly reached: "agent" | "all-agents" | "computer";
   readonly limitBytes: number | undefined;
+  /** What the system calls the program it ended, such as `node`, where it tells. */
+  readonly program?: string | undefined;
+  /** The agent itself was ended, not just a command of it. */
+  readonly agentEnded?: boolean | undefined;
+  /** Only a command was ended, but its agent has exited by itself since: nobody is left to tell. */
+  readonly agentExited?: boolean | undefined;
+}
+
+export interface AgentMemoryFigures {
+  /** Memory that can't be dropped: without the file cache, where the system tells them apart. */
+  readonly usedBytes: number;
+  /** Moved out to disk. Undefined where the system doesn't tell. */
+  readonly swapBytes: number | undefined;
+  /** The limit the system holds it to now, whatever the setting says. Undefined for none. */
+  readonly limitBytes: number | undefined;
+}
+
+export interface AgentMemoryUse {
+  /** All that shares the limit for all agents, so the owner's terminals where they do. */
+  readonly all: AgentMemoryFigures;
+  /** One for each running agent process, with everything it started. */
+  readonly agents: ReadonlyArray<
+    AgentMemoryFigures & {
+      readonly unit: string;
+      /** What launched it, such as `claude` or `codex`. */
+      readonly agent: string;
+      /** Undefined for a process several threads share. */
+      readonly threadId: string | undefined;
+    }
+  >;
+}
+
+/** On systems that can hold agents to a memory limit. */
+export interface AgentMemoryControl {
+  /**
+   * Makes these limits count, also for agents that run. Until the first call the defaults do, but
+   * nothing that already has a limit gets another one.
+   * Succeeds with false when the system refused some of it; `use` then tells what counts.
+   */
+  readonly applyLimits: (setting: AgentMemorySetting) => Effect.Effect<boolean>;
+  /** Read afresh at each call. Undefined where this computer turned out not to support limits. */
+  readonly use: Effect.Effect<AgentMemoryUse | undefined>;
 }
 
 export interface AgentScopeShape {
@@ -42,11 +87,16 @@ export interface AgentScopeShape {
     readonly survivesRestart?: boolean | undefined;
     /** Serves several threads, so none of them can force-stop it or be charged its memory. */
     readonly shared?: boolean | undefined;
+    /** What `AgentMemoryKill.serves` is to say. Asked when it happens, as sessions come and go. */
+    readonly serves?: (() => ReadonlyArray<string>) | undefined;
   }) => Effect.Effect<AgentScopeCommand>;
-  /** Whether the thread's own agent was killed for memory; a command it outlived does not count. */
-  readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
-  /** Linux only. */
+  /**
+   * Whether the thread's own agent was killed for memory; a command it outlived does not count.
+   * With a provider session, also whether the process that session shared with others was.
+   */
+  readonly oomKilled: (threadId: string, providerSessionId?: string) => Effect.Effect<boolean>;
   readonly memoryKills?: Stream.Stream<AgentMemoryKill>;
+  readonly memory?: AgentMemoryControl;
   /**
    * Reaps processes left after the owning agent exits, including setsid
    * descendants outside its process group. `sigkill` says the agent died of a SIGKILL
@@ -159,6 +209,29 @@ export interface AgentScopeCommand {
   readonly unit?: string | undefined;
   /** The POSIX shell that runs the launch script; hosts without /bin/sh resolve another. */
   readonly shell?: string | undefined;
+  /**
+   * Windows only: what this one start needs beside its environment, to join its job at once. Every
+   * start takes it from its own launch, never from an environment that others use too.
+   */
+  readonly env?: Readonly<Record<string, string>> | undefined;
+}
+
+/** The environment options of a start, with what its launch needs. */
+export function launchEnvironment(
+  launch: Pick<AgentScopeCommand, "env">,
+  options: {
+    readonly env?: NodeJS.ProcessEnv | undefined;
+    readonly extendEnv?: boolean | undefined;
+  },
+) {
+  const { env, extendEnv } = options;
+  if (launch.env === undefined) {
+    return {
+      ...(env === undefined ? {} : { env }),
+      ...(extendEnv === undefined ? {} : { extendEnv }),
+    };
+  }
+  return { env: { ...env, ...launch.env }, extendEnv: extendEnv ?? env === undefined };
 }
 
 export const AgentScope = Context.Reference<AgentScopeShape>("@t3tools/shared/AgentScope", {

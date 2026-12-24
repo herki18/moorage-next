@@ -73,8 +73,11 @@ export function resolveLinkedThreadOpen(input: {
 export type LinkedEnvironmentConnection =
   /** This client paired with the linked environment and saved it. */
   | { readonly type: "connected" }
-  /** No address the linking environment knows answers from this device. */
-  | { readonly type: "unreachable"; readonly label: string }
+  /**
+   * No address the linking environment knows answers from this device. `offline` when it does not
+   * answer the linking environment either, so nothing on it can be read through the link.
+   */
+  | { readonly type: "unreachable"; readonly label: string; readonly offline: boolean }
   /** The user pairs with a code of their own, in the add-environment flow, with this filled in. */
   | { readonly type: "manual"; readonly label: string; readonly host: string | null };
 
@@ -111,35 +114,45 @@ export async function connectLinkedEnvironment(options: {
     if (host !== null) break;
   }
   if (pairing.type === "unsupported") {
+    // A machine that is asleep cannot make a code either, so asking for one helps nobody.
+    if (pairing.reason === "unreachable" && host === null) {
+      return { type: "unreachable", label, offline: true };
+    }
     return { type: "manual", label, host: host ?? urls[0] ?? null };
   }
-  if (host === null) return { type: "unreachable", label };
+  if (host === null) return { type: "unreachable", label, offline: false };
   return (await options.pair({ host, pairingCode: pairing.credential }))
     ? { type: "connected" }
     : { type: "manual", label, host };
 }
 
-/**
- * The machines `viaEnvironmentId` links to with full access that this device can add in one step:
- * only full access lets a link hand out a client pairing. Machines saved here, removed here, or
- * set aside by the user are left out.
- */
-export function linkedEnvironmentsToOffer(input: {
+/** A linked machine this device has not added. */
+export interface MissingLinkedEnvironment {
+  readonly link: PeerLinkSummary;
+  /** Only full access lets a link hand out a client pairing; other links can still be read. */
+  readonly canAdd: boolean;
+  /** Offer it unasked. Once removed or set aside here, it is only listed. */
+  readonly offered: boolean;
+}
+
+/** The machines `viaEnvironmentId` links to that this device has not added. */
+export function missingLinkedEnvironments(input: {
   readonly viaEnvironmentId: EnvironmentId;
   readonly links: ReadonlyArray<PeerLinkSummary>;
   readonly saved: ReadonlySet<EnvironmentId> | ReadonlyMap<EnvironmentId, unknown>;
   readonly removed: ReadonlySet<EnvironmentId>;
   readonly dismissed: ReadonlySet<EnvironmentId>;
-}): ReadonlyArray<PeerLinkSummary> {
-  return input.links.filter(
-    (link) =>
-      link.access === "full-access" &&
-      link.status !== "expired" &&
-      link.environmentId !== input.viaEnvironmentId &&
-      !input.saved.has(link.environmentId) &&
-      !input.removed.has(link.environmentId) &&
-      !input.dismissed.has(link.environmentId),
-  );
+}): ReadonlyArray<MissingLinkedEnvironment> {
+  return input.links.flatMap((link) => {
+    const id = link.environmentId;
+    if (link.status === "expired" || id === input.viaEnvironmentId || input.saved.has(id)) {
+      return [];
+    }
+    const canAdd = link.access === "full-access";
+    return [
+      { link, canAdd, offered: canAdd && !input.removed.has(id) && !input.dismissed.has(id) },
+    ];
+  });
 }
 
 const hasStringField = <K extends string>(value: unknown, key: K): value is Record<K, string> =>

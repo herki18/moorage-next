@@ -31,12 +31,9 @@ export function selectGitHubBaseRepository(input: {
   const repositories = new Map<string, { readonly owner: string; readonly name: string }>();
   for (const remote of parseFetchRemotes(input.remotes)) {
     const [normalizedHost, owner, name, ...rest] = normalizeGitRemoteUrl(remote.url).split("/");
-    const remoteHost =
-      normalizedHost && isSshRemoteUrl(remote.url)
-        ? (apiHostForSshAlias(normalizedHost) ?? normalizedHost)
-        : normalizedHost;
-    if (remoteHost !== host || !owner || !name || rest.length > 0) return null;
-    repositories.set(remote.name, { owner, name });
+    // A mirror or backup elsewhere says nothing about which repository on this host is the default.
+    if ((gitHubApiHostForRemote(remote.url) ?? normalizedHost) !== host) continue;
+    if (owner && name && rest.length === 0) repositories.set(remote.name, { owner, name });
   }
   const marks = input.resolved
     .split("\n")
@@ -105,7 +102,7 @@ export function resolveGitHubRepository(input: {
 
 /**
  * The repositories on `host` the remotes name, as `owner/name (remote)`, when they name more than
- * one and `gh repo set-default` chose none. gh then picks one by remote name without asking.
+ * one and `gh repo set-default` did not choose exactly one. gh then picks by remote name.
  */
 export function unchosenGitHubRepositories(input: {
   readonly remotes: string;
@@ -115,11 +112,11 @@ export function unchosenGitHubRepositories(input: {
   const remotes = parseFetchRemotes(input.remotes).filter(
     (remote) => gitHubApiHostForRemote(remote.url) === input.host,
   );
-  const chosen = input.resolved
-    .split("\n")
-    .some((line) =>
-      remotes.some((remote) => line.trim().startsWith(`remote.${remote.name}.gh-resolved `)),
-    );
+  const marked = remotes.filter((remote) =>
+    input.resolved
+      .split("\n")
+      .some((line) => line.trim().startsWith(`remote.${remote.name}.gh-resolved `)),
+  );
   const named = new Map<string, string>();
   for (const remote of remotes) {
     const [owner, name, ...rest] = normalizeGitRemoteUrl(remote.url).split("/").slice(1);
@@ -128,7 +125,7 @@ export function unchosenGitHubRepositories(input: {
       named.set(key, `${owner}/${name} (${remote.name})`);
     }
   }
-  return chosen || named.size < 2 ? [] : [...named.values()];
+  return marked.length === 1 || named.size < 2 ? [] : [...named.values()];
 }
 
 export function parseGitHubRepositorySelector(

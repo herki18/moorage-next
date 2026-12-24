@@ -23,6 +23,7 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { clonesSetting } from "@t3tools/shared/agentFolder";
 import {
   type NewThreadLink,
   type PromptLinkRepository,
@@ -244,7 +245,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
         remoteUrl,
         destinationPath: getCloneDestinationPath(
           settings.ghqCloneLayout
-            ? getAddProjectInitialQuery(settings.addProjectBaseDirectory)
+            ? getAddProjectInitialQuery(clonesSetting(settings))
             : newProjectsRoot,
           getCloneDirectoryPath(remoteUrl, settings.ghqCloneLayout === true),
         ),

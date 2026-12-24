@@ -1,7 +1,7 @@
 import { useGT, plural, part } from "gt-react-native";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
-import { linkedEnvironmentsToOffer } from "@t3tools/client-runtime/linked-thread";
+import { missingLinkedEnvironments } from "@t3tools/client-runtime/linked-thread";
 import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
 import { useFocusEffect } from "@react-navigation/native";
 import { AuthAccessReadScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
@@ -77,13 +77,13 @@ export function LinkedEnvironmentsSection(props: {
   // Asked for here, a machine removed on this device or answered "Not now" is added all the same.
   const addable = mayPair
     ? new Set(
-        linkedEnvironmentsToOffer({
+        missingLinkedEnvironments({
           viaEnvironmentId: props.environmentId,
           links: links.data.links,
           saved,
           removed: NOTHING_SET_ASIDE,
           dismissed: NOTHING_SET_ASIDE,
-        }).map((link) => link.environmentId),
+        }).flatMap(({ link, canAdd }) => (canAdd ? [link.environmentId] : [])),
       )
     : NOTHING_SET_ASIDE;
   return (
@@ -142,7 +142,10 @@ export function LinkedEnvironmentsSection(props: {
               {unreachable !== null || showAdd || showRead ? (
                 <View className="mt-2 gap-2">
                   {unreachable === null ? null : (
-                    <LinkedEnvironmentUnreachable label={unreachable.label} />
+                    <LinkedEnvironmentUnreachable
+                      label={unreachable.label}
+                      offline={unreachable.offline}
+                    />
                   )}
                   <View className="flex-row flex-wrap gap-2">
                     {showAdd ? (

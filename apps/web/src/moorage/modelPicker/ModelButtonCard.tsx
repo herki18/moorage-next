@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useAtomValue } from "@effect/atom-react";
-import { accountUsageForInstance } from "@t3tools/shared/moorageAccountUsage";
+import { accountUsageReader } from "@t3tools/shared/moorageAccountUsage";
 import { T, useGT } from "gt-react";
 import { type ComponentPropsWithRef, type ReactElement, useState } from "react";
 
@@ -17,7 +17,7 @@ import { CLOSE_GRACE_MS, OPEN_DELAY_MS } from "../../components/ui/shared-toolti
 import { LimitWindows } from "../../components/usage/UsageLimits";
 import { cn } from "../../lib/utils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
-import { serverEnvironment } from "../../state/server";
+import { environmentPresentations } from "../../state/presentation";
 
 interface ModelButtonCardProps {
   readonly environmentId: EnvironmentId | null;
@@ -74,18 +74,15 @@ function ModelButtonCardTrigger({
 
 function ModelButtonCardBody(props: ModelButtonCardProps) {
   const gt = useGT();
-  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
-  const machine = config?.environment.label;
+  const { environmentId } = props;
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const machine = environmentId
+    ? presentations.get(environmentId)?.serverConfig?.environment.label
+    : undefined;
   // The card mounts on open, so its numbers are as of opening.
   const [now] = useState(() => Date.now());
-  const usage = config
-    ? accountUsageForInstance({
-        instanceId: props.instanceId,
-        model: props.model,
-        providers: config.providers,
-        sources: config.usageLimitSources ?? [],
-        now,
-      })
+  const usage = environmentId
+    ? accountUsageReader({ presentations, environmentId, now })(props.instanceId, props.model)
     : null;
   const title = props.detail ? `${props.modelLabel} · ${props.detail}` : props.modelLabel;
   const firstOut = usage?.tightest && usage.windows.length > 1 ? usage.tightest.label : null;

@@ -65,9 +65,16 @@ export function LinkedEnvironmentThreadsScreen() {
         threads.map((thread, index) => {
           const first = index === 0;
           const last = index === threads.length - 1;
-          const subtitle = [thread.projectTitle, thread.working ? m(msg("Working")) : null].filter(
-            (part): part is string => Boolean(part),
-          );
+          const subtitle = [
+            thread.projectTitle,
+            thread.working
+              ? m(msg("Working"))
+              : thread.shelf === undefined
+                ? null
+                : thread.shelf === "settled"
+                  ? m(msg({ context: "thread status" })`Settled`)
+                  : m(msg({ context: "thread status" })`Snoozed`),
+          ].filter((part): part is string => Boolean(part));
           return (
             <View key={thread.id} layout={{ paddingBottom: last ? SETTINGS_SECTION_GAP : 0 }}>
               <View

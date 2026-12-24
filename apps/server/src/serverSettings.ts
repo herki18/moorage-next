@@ -180,6 +180,8 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  /** New clones are offered to go into the folder for what agents make. */
+  readonly canAddProjects?: boolean;
   /** Others are not told which folders outside the app's projects have limits. */
   readonly canWriteSettings?: boolean;
 }
@@ -201,6 +203,8 @@ export function redactServerSettingsForClient(
       );
   return redactMcpServerSecrets({
     ...shaped,
+    agentFolder:
+      client.canWriteSettings === true || client.canAddProjects === true ? shaped.agentFolder : "",
     turnLimits:
       shaped.turnLimits === null || client.canWriteSettings === true
         ? shaped.turnLimits

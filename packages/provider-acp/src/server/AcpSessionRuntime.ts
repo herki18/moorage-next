@@ -26,6 +26,7 @@ import {
   AgentScopeThreadId,
   createScopeStopper,
   exitSignalFromCause,
+  launchEnvironment,
 } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -531,8 +532,10 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     .spawn(
       ChildProcess.make(scopedSpawnCommand.command, scopedSpawnCommand.args, {
         ...(options.spawn.cwd ? { cwd: options.spawn.cwd } : {}),
-        ...(options.spawn.env ? { env: options.spawn.env } : {}),
-        extendEnv: spawnExtendsEnv(options.spawn),
+        ...launchEnvironment(scopedLaunch, {
+          env: options.spawn.env,
+          extendEnv: spawnExtendsEnv(options.spawn),
+        }),
         shell: scopedSpawnCommand.shell,
         // Without it, closing the runtime waits forever on an agent that ignores SIGTERM.
         forceKillAfter: "5 seconds",

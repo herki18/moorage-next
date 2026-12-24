@@ -656,6 +656,7 @@ export class MoorageWorkRejectedError extends Schema.TaggedError<MoorageWorkReje
       "area-not-in-list",
       "tag-not-in-vocabulary",
       "move-not-allowed",
+      "open-under-it",
       "line-missing",
       "acceptance-cover-missing",
       "parent-requirement-missing",
@@ -688,6 +689,8 @@ export class MoorageWorkRejectedError extends Schema.TaggedError<MoorageWorkReje
         return `The product has no tag called ${named}.`;
       case "move-not-allowed":
         return `It can't move to ${named} from where it is.`;
+      case "open-under-it":
+        return `It can't be Done while these are open under it: ${named}.`;
       case "line-missing":
         return `It has no acceptance line ${named}.`;
       case "acceptance-cover-missing":

@@ -112,6 +112,8 @@ Open a delegated task or thread link on a linked machine to follow it live (read
 
 To list a linked machine's threads, even one this device cannot reach, click **Browse threads** on its row in **Settings → Environments → Linked environments** or on its link in the Environments map. The list is read through the machine that holds the link, and each thread opens read-only.
 
+A linked machine that is not on this device yet also shows up next to your threads, in the sidebar on web and desktop and on Home on mobile. Tap its name to browse its threads, or **Add** to put the machine on this device. **Not now** keeps it there as a single row, so you can add it later. A machine you removed from this device comes back the same way.
+
 ### Continue a thread on another machine
 
 A thread can move to a linked machine with its conversation and its code: commits you have not pushed, uncommitted edits and new files. Choose **Continue on another machine** from the thread's menu or the command palette (the thread's long-press menu on mobile), then pick the machine. The thread has to be idle.

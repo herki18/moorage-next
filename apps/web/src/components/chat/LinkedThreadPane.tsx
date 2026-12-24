@@ -5,6 +5,7 @@ import { EyeIcon, PlugIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { SubagentPaneHeader } from "./SideThreadPane";
 
+import { useUnreachableCopy } from "../../hooks/useAddLinkedEnvironment";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type LinkedThreadSurface, linkedThreadTitle } from "../../linkedThreadSurface";
 import { useEnvironmentLabel } from "../../state/environments";
@@ -109,6 +110,7 @@ export function LinkedThread(props: {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pairing starts a network exchange with another machine, once when a moved thread opens
   useEffect(() => autoConnect(), []);
+  const unreachableCopy = useUnreachableCopy();
   const connect = async () => {
     const outcome = await connection.connect();
     if (outcome.type === "connected") {
@@ -132,8 +134,7 @@ export function LinkedThread(props: {
             id: "unreachable",
             variant: "warning",
             icon: <PlugIcon />,
-            title: gt`${{ label: connectState.label }} is not reachable from this device`,
-            description: gt`Join a network it is on, such as its Tailscale network, and try again. You can keep reading here.`,
+            ...unreachableCopy(connectState),
           }
         : connectState.phase === "manual"
           ? {

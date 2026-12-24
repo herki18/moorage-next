@@ -19,6 +19,7 @@ import { openCatalogRoute } from "../../mcp/StdioCatalog.ts";
 import { connectStdio, StdioRoutes } from "../../mcp/StdioMcp.ts";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
+import { windowsLaunchEnvironment } from "../../process/windowsLaunches.ts";
 import { claudeLocalSettingsDirectory } from "../../provider/Drivers/ClaudeHome.ts";
 import { claudeManagedSettingsPaths } from "../../provider/Drivers/ClaudeSkills.ts";
 import type { ClaudeAgentSdkQueryOptions } from "./ClaudeAdapterSupport.ts";
@@ -209,7 +210,7 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
           platform === "win32"
             ? SpawnWorker.spawnPiped(command.command, command.args, {
                 cwd,
-                env: environment,
+                env: { ...environment, ...(unit ? windowsLaunchEnvironment(unit) : {}) },
                 shell: command.shell,
                 windowsHide: true,
               })

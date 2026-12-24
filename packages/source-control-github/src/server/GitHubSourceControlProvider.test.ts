@@ -618,15 +618,22 @@ describe("GitHubSourceControlProvider writes", () => {
     }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer)));
   });
 
-  it.effect(
-    "opens no pull request while the remotes name several repositories and none is the default",
-    () => {
+  it.effect.each([
+    { defaults: "none", resolved: "" },
+    {
+      defaults: "both",
+      resolved: "remote.origin.gh-resolved base\nremote.upstream.gh-resolved base",
+    },
+  ])(
+    "opens no pull request while the remotes name several repositories and $defaults is the default",
+    ({ resolved }) => {
       const requests: Array<GitHubRest.GitHubRestInput> = [];
       const { layer } = harness({
         remotes: remotesOutput(
           ["origin", "git@github.com:me/web.git"],
           ["upstream", "git@github.com:acme/web.git"],
         ),
+        resolved,
         api: {
           rest: (input) =>
             Effect.sync(() => {

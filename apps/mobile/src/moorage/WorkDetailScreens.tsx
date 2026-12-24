@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import type { WorkRow } from "@t3tools/client-runtime/moorage-sample-work";
+import { countUnder, rowsUnder, type WorkRow } from "@t3tools/client-runtime/moorage-sample-work";
 import { useState, type ReactNode } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +26,13 @@ import {
 
 const KIND = { story: "Story", bug: "Bug", feature: "Feature", epic: "Epic" };
 const DONE_FROM: ReadonlyArray<WorkRow["state"]> = ["landed", "on_dev", "released"];
+
+/** An Epic or Feature is accepted, and everything under it is finished, as on the web. */
+function allUnderDone(row: WorkRow, items: ReadonlyArray<WorkRow>) {
+  if (row.state !== "accepted" || (row.kind !== "feature" && row.kind !== "epic")) return false;
+  const { done, total } = countUnder(rowsUnder(row, items));
+  return total > 0 && done === total;
+}
 
 /** Shows what a change said when it was not kept. */
 const told = (problem: string | null) => {
@@ -286,6 +293,14 @@ export function WorkItemScreen({
           <Decide row={row} />
         ) : DONE_FROM.includes(row.state) ? (
           <Check row={row} />
+        ) : allUnderDone(row, project.items) ? (
+          <Button
+            label="Mark done"
+            icon="checkmark"
+            tone="primary"
+            fullWidth
+            onPress={() => void markItemDone(row).then(told)}
+          />
         ) : row.kind === "feature" || row.kind === "epic" ? null : row.state === "accepted" ? (
           <Button
             label="Start"

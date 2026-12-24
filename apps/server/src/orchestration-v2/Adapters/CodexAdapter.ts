@@ -101,7 +101,13 @@ import {
 } from "@t3tools/contracts/settings";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
-import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
+import {
+  trackAgentProcess,
+  AgentScope,
+  createScopeStopper,
+  exitSignalFromCause,
+  launchEnvironment,
+} from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   COMPUTER_USE_TOOL_SOURCE,
@@ -904,7 +910,12 @@ const codexTurnPermissions = Effect.fnUntraced(function* (
     runtimePolicy.sandboxPolicy === undefined
       ? runtimeModeDefaults.sandboxPolicy
       : yield* decodeTurnSandboxPolicy(runtimePolicy.sandboxPolicy);
-  const extraRoots = runtimePolicy.workspace?.extraRoots ?? [];
+  const { TEMP, TMPDIR } = ProviderAdapter.runtimePolicyEnvironment(runtimePolicy);
+  // Codex by itself only allows the folder for temporary files that it was started with.
+  const extraRoots = [
+    ...(runtimePolicy.workspace?.extraRoots ?? []),
+    ...[TMPDIR, TEMP].filter((folder) => folder !== undefined),
+  ];
   const sandboxPolicy =
     baseSandboxPolicy?.type === "workspaceWrite" && extraRoots.length > 0
       ? {
@@ -2126,7 +2137,9 @@ export const makeCodexAppServerSpawnCommand = Effect.fn(
   readonly env?: NodeJS.ProcessEnv | undefined;
   readonly extendEnv?: boolean | undefined;
   readonly threadId?: string | undefined;
+  readonly providerSessionId?: string | undefined;
 }) {
+  const { providerSessionId } = input;
   const launch = yield* (yield* AgentScope).wrap({
     command: input.command,
     args: input.args,
@@ -2134,6 +2147,7 @@ export const makeCodexAppServerSpawnCommand = Effect.fn(
     threadId: input.threadId,
     env: input.env,
     shared: true,
+    ...(providerSessionId === undefined ? {} : { serves: () => [providerSessionId] }),
   });
   const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, {
     ...(input.env === undefined ? {} : { env: input.env }),
@@ -2141,8 +2155,7 @@ export const makeCodexAppServerSpawnCommand = Effect.fn(
   });
   const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
     ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-    ...(input.env === undefined ? {} : { env: input.env }),
-    ...(input.extendEnv === undefined ? {} : { extendEnv: input.extendEnv }),
+    ...launchEnvironment(launch, input),
     shell: spawnCommand.shell,
     forceKillAfter: CODEX_APP_SERVER_FORCE_KILL_AFTER,
   });
@@ -2422,9 +2435,11 @@ export const openCodexAppServerClient: (
     args,
     env: environment,
     threadId: input.threadId,
+    providerSessionId: input.providerSessionId,
   }).pipe(Effect.provideService(AgentScope, agentScope));
   // Finalizers run in reverse order: reap detached work after terminating the app-server.
-  if (unit !== undefined) yield* Scope.addFinalizer(scope, agentScope.stop(unit));
+  const stopper = createScopeStopper(agentScope, unit);
+  yield* Scope.addFinalizer(scope, stopper.stop());
   const handle = yield* spawner.spawn(command).pipe(
     Effect.provideService(Scope.Scope, scope),
     Effect.mapError(
@@ -2437,7 +2452,17 @@ export const openCodexAppServerClient: (
     ),
   );
   yield* trackAgentProcess(agentScope, scope, handle.pid, "codex");
-  if (unit !== undefined) yield* agentScope.hold(unit, handle.pid);
+  if (unit !== undefined) {
+    yield* agentScope.hold(unit, handle.pid);
+    yield* handle.exitCode.pipe(
+      Effect.matchEffect({
+        onFailure: (cause) => stopper.stop(exitSignalFromCause(cause) === "SIGKILL"),
+        onSuccess: () => stopper.stop(false),
+      }),
+      Effect.forkIn(scope),
+    );
+  }
+  yield* Scope.addFinalizer(scope, Effect.sync(stopper.beginTeardown));
   // Its shells carry each thread's T3CODE_THREAD_ID, so port discovery reads listeners' threads.
   yield* Effect.acquireRelease(Effect.sync(portDiscovery.trackAgent), (release) =>
     Effect.sync(release),
