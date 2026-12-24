@@ -58,6 +58,7 @@ import {
 import { SplitEmptyDetail } from "./navigation/SplitEmptyDetail.tsx";
 import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
 import type { BuildsRoutes, RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
+import { watchFoundCheckouts } from "./moorage/products.ts";
 import { buildsTabStatusAtom } from "./state/builds.ts";
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
@@ -199,10 +200,12 @@ export function App() {
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
     const stopAgentRowLayout = installAgentThreadRowLayout();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
+    const stopFoundCheckouts = watchFoundCheckouts();
     const stopIdleThreadPages = installIdleThreadPages();
     const stopStoreUpdateChecks = installStoreUpdateChecks();
     return () => {
       stopMovedThreadDrafts();
+      stopFoundCheckouts();
       stopIdleThreadPages();
       stopStoreUpdateChecks();
       stopDraftFlush();

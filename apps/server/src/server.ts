@@ -183,7 +183,10 @@ import * as MoorageCopyHttp from "./moorage/copies/copyHttp.ts";
 import * as MoorageCopiesLayer from "./moorage/copies/layer.ts";
 import * as MoorageInstructionsLayer from "./moorage/instructions/layer.ts";
 import * as MoorageProductsLayer from "./moorage/products/layer.ts";
+import * as MoorageCheckoutSetup from "./moorage/products/CheckoutSetup.ts";
+import * as UnfinishedClones from "./moorage/products/UnfinishedClones.ts";
 import * as MoorageSkillsLayer from "./moorage/skills/layer.ts";
+import * as ThreadFolders from "./moorage/threadFolders/ThreadFolders.ts";
 import * as MoorageWorkLayer from "./moorage/work/layer.ts";
 import * as MoorageWorkBranchMerges from "./moorage/work/WorkBranchMerges.ts";
 import * as MoorageWorkPullRequests from "./moorage/work/WorkPullRequests.ts";
@@ -573,6 +576,7 @@ const layerSourceControlRepositoryService = SourceControlRepositoryService.layer
 
 const layerProjectCloneTracker = ProjectCloneTracker.layer.pipe(
   Layer.provide(layerSourceControlRepositoryService),
+  Layer.provide(UnfinishedClones.layer.pipe(Layer.provide(GitVcsDriver.layer))),
 );
 
 const layerKnownWorkspaces = KnownWorkspaces.layer.pipe(
@@ -908,7 +912,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
-  Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(layerTaskFolders, LayoutCommandApprovalWrites.layer, ThreadFolders.layer),
+  ),
   Layer.provideMerge(
     Layer.mergeAll(
       MoorageLayer.layer.pipe(
@@ -919,6 +925,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         MoorageWorkLayer.layer,
         MoorageSkillsLayer.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
       ).pipe(Layer.provideMerge(MoorageProductsLayer.layer)),
+      MoorageCheckoutSetup.layer.pipe(Layer.provide(T3ProjectFileLoader.layer)),
       MoorageInstructionsLayer.layer,
       MoorageCopiesLayer.layerReceived,
     ),

@@ -66,6 +66,8 @@ import {
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
 import { useBranches, usePaginatedBranches } from "../../state/queries";
+import { useProjectClone } from "../../state/projectClones";
+import { useCodeArrived } from "../../moorage/codeArrived";
 import { vcsEnvironment } from "../../state/vcs";
 import { type QueuedThreadMessage } from "../../state/thread-outbox";
 import {
@@ -152,6 +154,8 @@ type NewTaskFlowContextValue = {
   readonly workspaceMode: WorkspaceMode;
   readonly isGitRepo: boolean;
   readonly isGitRepoKnown: boolean;
+  /** The project is being cloned: it has no branches yet, and the server picks a worktree's base. */
+  readonly cloning: boolean;
   /** The project tracks a Git folder, so a worktree is possible without a Git project folder. */
   readonly tracksGitRepositories: boolean;
   /** The project's tracked Git folders; null while they load. */
@@ -192,7 +196,8 @@ type NewTaskFlowContextValue = {
   readonly selectedModelOption: ModelOption | null;
   readonly selectedProviderStatus: ServerProvider | null;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
-  readonly setProject: (project: EnvironmentProject) => void;
+  /** Returns the draft's key. */
+  readonly setProject: (project: EnvironmentProject) => string;
   /** The flow's project, read when a continuation resumes after an await. */
   readonly getSelectedProjectKey: () => string | null;
   /**
@@ -410,7 +415,19 @@ export function NewTaskFlowProvider(
     environmentId: selectedProject?.environmentId ?? null,
     cwd: selectedProject?.workspaceRoot || null,
   });
-  const knownIsGitRepo = projectGitStatus.data?.isRepo ?? projectBranches.data?.isRepo ?? null;
+  const projectCloneState = useProjectClone(
+    selectedProject && {
+      environmentId: selectedProject.environmentId,
+      projectId: selectedProject.id,
+    },
+  );
+  const projectClone = projectCloneState === "pending" ? null : projectCloneState;
+  const cloning = projectClone?.phase === "running";
+  const codeArrived = useCodeArrived(selectedProject);
+  const readIsGitRepo = projectGitStatus.data?.isRepo ?? projectBranches.data?.isRepo ?? null;
+  // A clone's folder is read as no repository until it is moved into place.
+  const knownIsGitRepo =
+    (projectClone !== null || codeArrived) && readIsGitRepo === false ? null : readIsGitRepo;
   const isGitRepo = knownIsGitRepo ?? true;
   const {
     choices: worktreeRepositoryChoices,
@@ -621,11 +638,13 @@ export function NewTaskFlowProvider(
   };
 
   const setProject = (project: EnvironmentProject) => {
+    const draftKey = carryDraftContentTo(project);
     updateFlow({
-      draftKey: carryDraftContentTo(project),
+      draftKey,
       environmentId: project.environmentId,
       projectKey: scopedProjectKey(project.environmentId, project.id),
     });
+    return draftKey;
   };
 
   const selectEnvironment = (environmentId: EnvironmentId) => {
@@ -828,7 +847,7 @@ export function NewTaskFlowProvider(
       ...(repositories === undefined
         ? {}
         : { repositories: repositories.map((repository) => repository.path) }),
-      ...(isGitRepo ? {} : { startsFromRepositoryDefaults: true }),
+      ...(isGitRepo && !cloning ? {} : { startsFromRepositoryDefaults: true }),
     };
   };
 
@@ -997,6 +1016,7 @@ export function NewTaskFlowProvider(
     workspaceMode,
     isGitRepo,
     isGitRepoKnown: knownIsGitRepo !== null,
+    cloning,
     tracksGitRepositories,
     worktreeRepositoryChoices,
     refreshWorktreeRepositoryChoices,

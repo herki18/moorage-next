@@ -17,6 +17,7 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@t3tools/contracts/providerPolicy";
+import { cloneBlocksSend } from "@t3tools/client-runtime/moorage-project-start";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -218,7 +219,7 @@ export function NewTaskDraftScreen(props: {
     selectedProject.id === props.initialProjectRef.projectId &&
     selectedProject.environmentId === props.initialProjectRef.environmentId;
   const cloneBlocksStart =
-    awaitingKnownClone || (projectClone !== null && projectClone.phase !== "done");
+    awaitingKnownClone || cloneBlocksSend(projectClone, flow.workspaceMode === "worktree");
   const cancelProjectClone = useAtomCommand(sourceControlEnvironment.cancelProjectClone, {
     reportFailure: false,
   });
@@ -594,7 +595,8 @@ export function NewTaskDraftScreen(props: {
     m,
   );
   const showBranchLoading =
-    environmentConnected && flow.branchesLoading && flow.availableBranches.length === 0;
+    flow.cloning ||
+    (environmentConnected && flow.branchesLoading && flow.availableBranches.length === 0);
 
   const {
     onPickDraftMedia: handlePickMedia,
@@ -644,7 +646,7 @@ export function NewTaskDraftScreen(props: {
       !modelSelection ||
       (initialMessageText.length === 0 && draft.attachments.length === 0) ||
       flow.submitting ||
-      (workspaceMode === "worktree" && flow.isGitRepo && !selectedBranchName)
+      (workspaceMode === "worktree" && flow.isGitRepo && !flow.cloning && !selectedBranchName)
     ) {
       return null;
     }
@@ -748,6 +750,7 @@ export function NewTaskDraftScreen(props: {
         : flow.submitting
           ? gt`Starting the thread…`
           : flow.workspaceMode === "worktree" &&
+              !flow.cloning &&
               (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
             ? gt`Choose a base branch before creating a worktree.`
             : null
@@ -989,7 +992,7 @@ export function NewTaskDraftScreen(props: {
                 : gt`Branch: ${{ branch: selectedBranchLabel }}`
             }
             chevronDirection="right"
-            disabled={isComposerInteractionLocked || !flow.isGitRepo}
+            disabled={isComposerInteractionLocked || !flow.isGitRepo || flow.cloning}
             icon="arrow.triangle.branch"
             label={showBranchLoading ? gt`Loading branches…` : selectedBranchLabel}
             maxWidth="100%"

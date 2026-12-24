@@ -1,3 +1,4 @@
+import { setupScriptFailed } from "@t3tools/client-runtime/state/moorage-thread-folders";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 
@@ -7,7 +8,11 @@ import {
   type WorktreeSetupSnapshot,
   type WorktreeSetupStage,
 } from "@t3tools/contracts/worktreeSetup";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import {
+  worktreeReadyLabel,
+  worktreeSetupAftermath,
+  worktreeSetupAgentStarted,
+} from "@t3tools/client-runtime/worktree-setup";
 import { formatDuration, formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,6 +29,8 @@ export interface WorktreeSetupCardProps {
   turnStarted: boolean;
   onCancel: () => void;
   onWorkLocally: (() => void) | null;
+  /** Moorage Next: the agent starts in the folder although its setup script failed. */
+  onStartAnyway?: (() => void) | null;
 }
 
 function Elapsed({
@@ -97,6 +104,7 @@ export function WorktreeSetupCard(
 function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsControl) {
   const { snapshot, detailsOpen } = props;
   const gt = useGT();
+  const m = useMessages();
   const running = snapshot.phase === "running";
   const failed =
     snapshot.phase === "failed" || snapshot.stages.some((stage) => stage.status === "failed");
@@ -108,7 +116,7 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
         ? gt`Worktree setup failed`
         : failed
           ? gt`Setup script failed`
-          : gt`Worktree ready`;
+          : worktreeReadyLabel(snapshot, m);
 
   return (
     <View accessibilityLabel={gt`Worktree setup`} className="py-1">
@@ -195,12 +203,14 @@ export function WorktreeSetupFoldChip(props: WorktreeSetupCardProps & SetupDetai
 function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsControl) {
   const { snapshot } = props;
   const gt = useGT();
+  const m = useMessages();
   const label =
     snapshot.phase === "failed"
       ? gt`Worktree setup failed`
       : snapshot.phase === "cancelled"
         ? gt`Worktree setup cancelled`
-        : gt`Worktree ready, setup script failed`;
+        : worktreeReadyLabel(snapshot, m);
+  const failed = worktreeSetupAftermath(snapshot) === "failed";
   return (
     <Pressable
       accessibilityRole="button"
@@ -210,9 +220,20 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsCon
       style={{ columnGap: 8 }}
     >
       <View className="w-6 items-center">
-        <SymbolView name="xmark" size={14} tintColorClassName="accent-danger-foreground" />
+        <SymbolView
+          name={failed ? "xmark" : "exclamationmark.triangle"}
+          size={14}
+          tintColorClassName={failed ? "accent-danger-foreground" : "accent-warning-foreground"}
+        />
       </View>
-      <Text numberOfLines={1} className="flex-1 text-sm text-danger-foreground">
+      <Text
+        numberOfLines={1}
+        className={
+          failed
+            ? "flex-1 text-sm text-danger-foreground"
+            : "flex-1 text-sm text-warning-foreground"
+        }
+      >
         {label}
       </Text>
       <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={false} />
@@ -287,6 +308,7 @@ export function WorktreeSetupDetails({
   turnStarted,
   onCancel,
   onWorkLocally,
+  onStartAnyway,
   onClose,
 }: WorktreeSetupCardProps & { readonly onClose: () => void }) {
   const gt = useGT();
@@ -344,6 +366,19 @@ export function WorktreeSetupDetails({
                 }}
               />
             ) : null}
+          </View>
+        ) : null}
+        {onStartAnyway && setupScriptFailed(snapshot) ? (
+          <View className="mt-3 flex-row items-center justify-end gap-4 border-t border-border pt-1">
+            <Button
+              label={gt`Start anyway`}
+              tone="secondary"
+              icon="play"
+              onPress={() => {
+                onClose();
+                onStartAnyway();
+              }}
+            />
           </View>
         ) : null}
       </ScrollView>

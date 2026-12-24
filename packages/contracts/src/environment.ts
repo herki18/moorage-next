@@ -286,6 +286,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   cloudMintKeyManifests: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps artifacts and answers `moorage.artifacts.*`. */
   moorageArtifacts: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: says what deleting a worktree loses, and answers `moorage.threadFolders.*`. */
+  moorageThreadFolders: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the Products and Projects every app shows, at `moorage.products.*`. */
   moorageProducts: Schema.optionalKey(Schema.Boolean),
   /**
@@ -360,7 +362,9 @@ export const RepositoryIdentity = Schema.Struct({
 });
 export type RepositoryIdentity = typeof RepositoryIdentity.Type;
 
-export function repositoryGroupingKeyOf(identity: RepositoryIdentity): string {
+export function repositoryGroupingKeyOf(
+  identity: Pick<RepositoryIdentity, "canonicalKey" | "origin">,
+): string {
   return identity.origin?.canonicalKey ?? identity.canonicalKey;
 }
 

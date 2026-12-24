@@ -1,3 +1,4 @@
+import type { projectClone } from "../moorage/products/firstStart";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   executeAtomQuery,
@@ -53,6 +54,8 @@ export interface AddProjectToMachineInput {
   readonly remoteUrl: string;
   readonly destinationPath: string;
   readonly files: ReadonlyArray<string>;
+  /** Moorage Next: a Project's own branch, setup and name for the clone. */
+  readonly clone?: ReturnType<typeof projectClone>;
 }
 
 function failureMessage(result: Parameters<typeof squashAtomCommandFailure>[0], m: M): string {
@@ -174,6 +177,7 @@ export async function addProjectToMachine(
         remoteUrl: input.remoteUrl,
         destinationPath: input.destinationPath,
         ...(input.subdirectory ? { subdirectory: input.subdirectory } : {}),
+        ...input.clone,
       },
     },
     { label: "Add project to machine", reportFailure: false },

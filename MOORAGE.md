@@ -301,13 +301,77 @@ fork's file.
   this exception to "one file per address".
 - Products and Projects, a part of their own. Ours alone: `apps/server/src/moorage/products/`,
   `packages/contracts/src/moorageProducts.ts`, `packages/client-runtime/src/moorageProducts.ts`,
-  `packages/client-runtime/src/state/moorageProducts.ts`, `apps/web/src/moorage/products/` and
-  `apps/mobile/src/moorage/`. Nothing else reads its tables, so it can move to a program of its own.
+  `packages/client-runtime/src/state/moorageProducts.ts`, `apps/web/src/moorage/products/`,
+  `apps/mobile/src/moorage/` and `apps/mobile-nitro/src/moorage/products.ts`, which only reads the
+  Projects to get their code. Nothing else reads its tables, so it can move to a program of its own.
   T3 Code's files hold a line or two each: `server.ts` (its layer, beside the artifacts' one and
   apart from it), `ws.ts`, `auth/RpcAuthorization.ts`, `environment/ServerEnvironment.ts` (the
   capabilities `moorageProducts` and `moorageExampleWork`), and in `packages/contracts/src` `rpc.ts`,
   `environment.ts`, `clientRpcPermissions.ts` and `index.ts`; `rpc/client.ts` and `package.json`
   in `packages/client-runtime`.
+- Agents and Projects' code. `products/agent/` holds `project_checkouts` and `project_get_code`,
+  registered in `mcp/McpHttpServer.ts` like the Work tools, listed in `evals/mcp-tool-use/run.ts`
+  and counted in `provider/agentContextBudget.json`. A clone, the app's or an agent's, goes through
+  `products/CheckoutClone.ts`, which `ws.ts` calls for `projectCloneStart` and Retry, so both get the
+  same folder, branch and setup. Another computer is reached only through a peer link: the server
+  that keeps Products asks the linked environment's own `project_get_code` with the Project's
+  repository, branch and setup (`code`), since only it knows them, then keeps the default. A linked
+  environment clones the `code` it is sent even when it keeps Products of its own, and refuses
+  `code` from anyone but a peer link. Whether a folder is a Project's checkout is decided once,
+  `isMoorageCheckoutOf` in contracts, for the apps and the server alike; the code folder's setting
+  is read by `codeFolderSetting` there too, and the folders a clone goes in below it by
+  `codeFolderBelow`.
+- A folder of its own for each thread in a Project is T3 Code's own worktree, and what turns it on is
+  T3 Code's own Workspace setting (`defaultThreadEnvMode`), so every app, agent and schedule reads the
+  same thing and nothing of ours decides it. A folder that becomes a Project's code gets New worktree
+  saved on it, unless a workspace was chosen on it or for its whole computer: a clone in
+  `products/CheckoutClone.ts`, any other folder in `adoptCheckout` (client-runtime's
+  `moorageProjectStart.ts`), which every app's `watchFoundCheckouts` calls for the folders that were
+  there before the Project was; a choice in their `t3.json` stays. Turning
+  it off is choosing Current checkout there. Don't add a switch of ours beside it.
+- What a thread's worktree needs that T3 Code does not do. Ours alone:
+  `apps/server/src/moorage/threadFolders/`, `packages/contracts/src/moorageThreadFolders.ts`,
+  `packages/client-runtime/src/state/moorageThreadFolders.ts` and `apps/web/src/moorage/threadFolders/`.
+  What deleting the folder loses is read in one place, `threadFolderWork.ts`, with the clean-up's own
+  checks (`StorageCleanup.checks`), so the question never says less than the clean-up knows. Branches
+  and stashes stay in the Project's folder, but a submodule keeps a repository inside the worktree,
+  and that goes. The app reads it once more after the agent has stopped, right before it deletes. When
+  the fetch T3 Code asks for fails, `lastFetched` gives the launch the remote branch as it was last
+  seen; don't fetch there, as a helper's worktree starts from its parent's commit.
+- The branch a new thread starts from is the Project's, never the one its folder happens to be on: an
+  agent that works in the folder itself can leave it on any branch. The composer and
+  `defaultWorktreeStrategy` in `mcp/toolkits/project/handlers.ts` both take `origin/HEAD` first.
+- That folder's own branch (`threadFolders/mainFolder.ts`). The app compares it with the Project's
+  delivery branch and offers to put it back. Putting back only switches and moves forward: it asks
+  T3 Code's `assertCheckoutIdle`, refuses anything `threadFolderWork.ts` finds unsaved, and never lets
+  Git replace an ignored file (`--no-overwrite-ignore`), which is also why submodules stay as they are. Nothing puts a folder back by itself.
+  Nothing is said where threads work in the folder itself, for a worktree of another checkout, or for
+  a branch the computer has never seen: those would be false alarms (`moorageMainFolder.ts`).
+  The phone apps list such Projects per computer (`createMisplacedProjects`), not per Project, as they
+  have no Project settings.
+- A Project's folders take its name (`hasFolderName` and `renameCheckouts` in client-runtime's
+  `moorageProjectStart.ts`) unless a person gave them one.
+- Clones (`products/UnfinishedClones.ts`, used by `ProjectCloneTracker.ts`). Git clones into a hidden
+  folder beside the destination, which is then moved into place whole. So whatever is in a Project's
+  folder is somebody's, and no Retry, Remove or crashed Git may empty it: never call T3 Code's
+  `discardClone` for one. Unfinished clones are kept over a restart, without passwords or tokens, and
+  come back as failed, never by themselves, because a retry runs with the rights of whoever asks for
+  it. A thread's Try again also retries the clone it waits for (`CheckoutClone.resumeForThread`).
+- Getting a Project's code for a new thread is one piece of code for the web and both phone apps,
+  `packages/client-runtime/src/moorageProjectStart.ts`: which Projects have no code, what the clone is
+  started with, joining one that runs, the computer's default and why it was refused. The phones'
+  picker adds `state/moorageProjectStart.ts`. The draft must start in a new worktree
+  (`cloneBlocksSend`): the server keeps a first message during a clone for nothing else. T3 Code's files
+  hold a few lines each: `NewTaskRouteScreen.tsx`, `NewTaskDraftScreen.tsx` and
+  `new-task-flow-provider.tsx` in `apps/mobile`, and `NewChatProjectScreen.tsx`, `NewChatScreen.tsx`,
+  `newChatContext.ts` and `preferences.logic.ts` in `apps/mobile-nitro`. A folder being cloned reads as
+  no repository, which would turn the draft back to the current checkout, so both take it as one, and
+  read its branches again when the clone is done or gone (`createCodeArrivedAtom`).
+- Where a new thread starts under a Product or Project is decided in `products/firstStart.ts` alone
+  (`startInProject`, `startInFolder`, `startThreadIn`). T3 Code's sidebar, palette and shortcuts ask
+  it first and keep their own rules for All. The branch a Project names is made its clone's
+  `origin/HEAD`, which is what T3 Code, the phones and agents take as the default branch, with
+  `remote.origin.followRemoteHEAD` set to `never` so that T3 Code's refresh leaves it.
 - Where Products live. Every app shows the list of one server, its home: the app's primary server
   when that one keeps Products (also while it restarts), else the one it used before while that is
   still in the app, else, once no server is still connecting, the first that keeps them and is not

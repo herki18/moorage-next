@@ -1,7 +1,10 @@
+import { setupScriptFailed } from "@t3tools/client-runtime/state/moorage-thread-folders";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type HeldWorktreeSetup,
   resolveVisibleWorktreeSetup,
+  worktreeReadyLabel,
+  worktreeSetupAftermath,
   worktreeSetupAgentStarted,
 } from "@t3tools/client-runtime/worktree-setup";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -36,6 +39,8 @@ export interface WorktreeSetupCardProps {
   readonly turnStarted: boolean;
   readonly onCancel: () => void;
   readonly onWorkLocally: (() => void) | null;
+  /** Moorage Next: the agent starts in the folder although its setup script failed. */
+  readonly onStartAnyway?: (() => void) | null;
 }
 
 const NO_SETUP = Atom.make(AsyncResult.initial<WorktreeSetupSnapshot | null>());
@@ -227,7 +232,7 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps) {
         ? m(msg("Worktree setup failed"))
         : failed
           ? m(msg("Setup script failed"))
-          : m(msg("Worktree ready"));
+          : worktreeReadyLabel(snapshot, m);
 
   return (
     <View layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 4, paddingBottom: 4 }}>
@@ -327,7 +332,9 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
       ? m(msg("Worktree setup failed"))
       : snapshot.phase === "cancelled"
         ? m(msg("Worktree setup cancelled"))
-        : m(msg("Worktree ready, setup script failed"));
+        : worktreeReadyLabel(snapshot, m);
+  const failed = worktreeSetupAftermath(snapshot) === "failed";
+  const color = failed ? theme.danger : theme.warningForeground;
 
   return (
     <Pressable
@@ -343,15 +350,9 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
       }}
     >
       <View layout={{ width: 20, alignItems: "center" }}>
-        <Icon name="xmark" size={14} color={theme.danger} />
+        <Icon name={failed ? "xmark" : "exclamationmark.triangle"} size={14} color={color} />
       </View>
-      <Text
-        fontSize={14}
-        color={theme.danger}
-        numberOfLines={1}
-        iosRenderer="label"
-        layout={{ flex: 1 }}
-      >
+      <Text fontSize={14} color={color} numberOfLines={1} iosRenderer="label" layout={{ flex: 1 }}>
         {label}
       </Text>
       <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={false} />
@@ -400,7 +401,7 @@ export function WorktreePreparingHeader() {
 }
 
 function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: () => void }) {
-  const { snapshot, turnStarted, onCancel, onWorkLocally, onClose } = props;
+  const { snapshot, turnStarted, onCancel, onWorkLocally, onStartAnyway, onClose } = props;
   const theme = useTheme();
   const m = useMessages();
   const canCancel = snapshot.phase === "running" && !turnStarted;
@@ -457,6 +458,22 @@ function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: (
                 }}
               />
             ) : null}
+          </View>
+        </View>
+      ) : null}
+      {onStartAnyway && setupScriptFailed(snapshot) ? (
+        <View layout={{ marginTop: 12, gap: 12 }}>
+          <View layout={{ height: 1 }} style={{ background: theme.border }} />
+          <View layout={{ flexDirection: "row", justifyContent: "flex-end", gap: 12 }}>
+            <Button
+              label={m(msg("Start anyway"))}
+              tone="secondary"
+              compact
+              onPress={() => {
+                onClose();
+                onStartAnyway();
+              }}
+            />
           </View>
         </View>
       ) : null}

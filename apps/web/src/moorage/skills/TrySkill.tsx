@@ -1,3 +1,4 @@
+import { checkoutsOf } from "@t3tools/client-runtime/moorage-project-start";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   askToEditSkillPrompt,
@@ -18,7 +19,7 @@ import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import type { ProjectEntry, WorkScope } from "../products/data";
-import { checkoutsOf, defaultCheckout } from "../products/scope";
+import { defaultCheckout } from "../products/scope";
 import { useProducts } from "../products/store";
 import { readThreadSkillsOnce, useSkillsHome } from "./data";
 
@@ -31,7 +32,7 @@ function useStartCheckouts(projects: ReadonlyArray<ProjectEntry>, activeScope: W
     .toSorted((left, right) => Number(shown.has(right.slug)) - Number(shown.has(left.slug)))
     .flatMap((project) => {
       const own = checkoutsOf([project], folders);
-      const usual = defaultCheckout(own, primaryEnvironmentId);
+      const usual = defaultCheckout(own, primaryEnvironmentId, [project]);
       return usual ? [usual, ...own.filter((checkout) => checkout !== usual)] : own;
     });
 }

@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { SidebarChromeFooter, SidebarChromeHeader } from "~/components/sidebar/SidebarChrome";
@@ -14,6 +14,7 @@ import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import { FirstStartDialog } from "../products/FirstStartDialog";
 import { setFirstStart, useFirstStart } from "../products/firstStart";
+import { watchFoundCheckouts } from "../products/foundCheckouts";
 import { useCutTooltip } from "./cutTooltip";
 import { usePageSidebarName } from "./pages";
 
@@ -32,6 +33,8 @@ function setSlot(next: HTMLElement | null) {
  */
 export function PageSidebarSwitch({ children }: { readonly children: ReactNode }) {
   const starting = useFirstStart();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens to the Products and folders for as long as the app is open
+  useEffect(watchFoundCheckouts, []);
   const own = usePageSidebarName() !== null;
   return (
     <>
@@ -45,9 +48,10 @@ export function PageSidebarSwitch({ children }: { readonly children: ReactNode }
           <SidebarChromeFooter isElectron={isElectron} />
         </>
       ) : null}
-      {starting ? (
+      {starting && starting.projects.length > 0 ? (
         <FirstStartDialog
-          projects={starting}
+          {...starting}
+          waiting={starting.open}
           open
           onOpenChange={(open) => (open ? undefined : setFirstStart(null))}
         />

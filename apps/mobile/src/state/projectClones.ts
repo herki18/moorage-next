@@ -36,7 +36,7 @@ export const environmentProjectCloneListAtom = Atom.family((environmentId: Envir
   }).pipe(Atom.withLabel(`mobile-project-clone-list:${environmentId}`)),
 );
 
-const projectCloneAtom = Atom.family((key: string) => {
+export const projectCloneAtom = Atom.family((key: string) => {
   const ref = parseScopedProjectKey(key);
   return Atom.make((get): ProjectCloneState => {
     if (ref === null) return null;
