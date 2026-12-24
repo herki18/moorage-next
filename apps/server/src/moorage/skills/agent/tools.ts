@@ -189,7 +189,7 @@ const DecideTool = Tool.make("skill_decide", {
     proposalId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
     decision: Schema.Literals(["publish", "reject"]),
     words: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)).annotate({
-      description: "The person's own words, copied exactly from their message.",
+      description: "The person's own whole sentence, copied exactly from their message.",
     }),
   }),
   success: Schema.Struct({

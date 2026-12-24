@@ -7,6 +7,7 @@ import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import * as SkillLinks from "./github/SkillLinks.ts";
+import * as PersonWords from "./PersonWords.ts";
 import { layerCopied } from "./skillCopy.ts";
 import * as SkillMaterializer from "./SkillMaterializer.ts";
 import * as SkillsDatabase from "./SkillsDatabase.ts";
@@ -53,5 +54,5 @@ const layerLinked = Layer.unwrap(
  */
 export const layer = ThreadSkills.layer.pipe(
   Layer.provide(MoorageDatabase.layer.pipe(Layer.catchCause(() => Layer.empty))),
-  Layer.provideMerge(Layer.merge(layerHome, layerLinked)),
+  Layer.provideMerge(Layer.mergeAll(layerHome, layerLinked, PersonWords.layer)),
 );

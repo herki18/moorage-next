@@ -4,7 +4,6 @@ import {
   type MoorageResolvedSkill,
   type MoorageSkillFile,
   MOORAGE_SKILL_MAX_FILE_BYTES,
-  type MoorageSkillFileChange,
   MoorageSkillInvalidBundleError,
   MoorageSkillNotFoundError,
   type MoorageSkillProposal,
@@ -17,7 +16,7 @@ import {
 } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import { normalizeSkillPath } from "@t3tools/shared/moorageSkillBundle";
+import { normalizeSkillPath, skillTextOf } from "@t3tools/shared/moorageSkillBundle";
 import { newSkillRisks } from "@t3tools/shared/moorageSkillRisks";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -30,12 +29,12 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
 import * as ProductStore from "../../products/ProductStore.ts";
+import * as PersonWords from "../PersonWords.ts";
 import * as SkillMaterializer from "../SkillMaterializer.ts";
 import * as SkillSource from "../SkillSource.ts";
 import * as SkillStore from "../SkillStore.ts";
 import { skillNote, withoutSkillNote } from "../skillsText.ts";
 import * as ThreadSkills from "../ThreadSkills.ts";
-import { personSaid } from "./personSaid.ts";
 import { MoorageSkillsToolkit } from "./tools.ts";
 
 const NAME_MAX = 120;
@@ -64,13 +63,25 @@ const invalidRequest = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
 const WAITS_FOR_A_YES =
-  "Waits for the person. Say in a few words what it changes and ask whether to publish it. When they answer yes or no here, pass that on with skill_decide.";
+  "Waits for the person. Say in your reply what it changes and ask whether to publish it, not with a question tool. When they answer yes or no here, pass that on with skill_decide.";
 const WAITS_FOR_A_CLICK =
-  "It can run, download or install something, or changes what agents may do, so only the person can publish it: with “Look at it” above the message box of this chat, or on the Skills page. Tell them so.";
+  "It can run, download or install something, brings a file that can't be read here, or changes what agents may do, so only the person can publish it: with “Look at it” above the message box of this chat, or on the Skills page. Tell them so.";
+
+/** Files that are only looked at. Any other that is not text could be a program under any name. */
+const ONLY_SHOWN = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|heic|tiff?|woff2?|ttf|otf|eot)$/i;
 
 /** What a typed yes is too little for: the person must have had the files on screen. */
-const needsClick = ({ proposal, files, baseFiles }: MoorageSkillProposalDetail): boolean =>
-  proposal.warnings.length > 0 || newSkillRisks(baseFiles, files).commands.length > 0;
+const needsClick = ({ proposal, files, baseFiles }: MoorageSkillProposalDetail): boolean => {
+  const known = new Set(baseFiles.flatMap(({ binary }) => binary?.digest ?? []));
+  return (
+    proposal.warnings.length > 0 ||
+    files.some(
+      ({ path, binary }) =>
+        binary !== undefined && !known.has(binary.digest) && !ONLY_SHOWN.test(path),
+    ) ||
+    newSkillRisks(baseFiles, files).commands.length > 0
+  );
+};
 
 const newerVersion = (rev: number) =>
   `Version ${rev} is newer. To suggest a change, first read it with rev: ${rev}, and keep what it says.`;
@@ -106,6 +117,7 @@ const make = Effect.gen(function* () {
   const products = yield* Effect.serviceOption(ProductStore.ProductStore);
   const providers = yield* Effect.serviceOption(ProviderInstanceRegistry.ProviderInstanceRegistry);
   const checkouts = yield* Effect.serviceOption(ProjectService.ProjectService);
+  const personWords = yield* Effect.serviceOption(PersonWords.PersonWords);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -318,10 +330,9 @@ const make = Effect.gen(function* () {
           Effect.fnUntraced(function* (change) {
             if ("copyOf" in change) {
               const { copyOf, ...rest } = change;
-              return {
-                ...rest,
-                data: yield* fileOfThread(copyOf),
-              } satisfies MoorageSkillFileChange;
+              const data = yield* fileOfThread(copyOf);
+              const text = change.path === "SKILL.md" ? skillTextOf(data) : null;
+              return text === null ? { ...rest, data } : { ...rest, text: withoutSkillNote(text) };
             }
             return change.path === "SKILL.md" && "text" in change
               ? { ...change, text: withoutSkillNote(change.text) }
@@ -388,13 +399,12 @@ const make = Effect.gen(function* () {
           return yield* invalidRequest(`This suggestion is already ${status}.`);
         if (decision === "publish" && needsClick(suggested))
           return yield* invalidRequest(WAITS_FOR_A_CLICK);
-        const said = yield* personSaid({ threadId, words, since: proposal.createdAt }).pipe(
-          Effect.tapError((cause) => Effect.logWarning("Could not read a thread.", { cause })),
-          Effect.mapError(() => new MoorageSkillUnavailableError({ operation: "query" })),
-        );
+        const said = Option.isNone(personWords)
+          ? null
+          : yield* personWords.value.said({ threadId, words, since: proposal.createdAt });
         if (said === null)
           return yield* invalidRequest(
-            "The person has not written that here since the suggestion was made. Show them what it changes, ask, and end your turn. Never answer for them.",
+            "The person has not typed that sentence here since the suggestion was made. Pass their whole sentence. If there is none, say what it changes, ask in your reply and not with a question tool, and end your turn. Never answer for them.",
           );
         const by: MoorageWorkActor = {
           type: "person",

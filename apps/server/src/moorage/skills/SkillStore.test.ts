@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageSkillBinding } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -31,7 +32,7 @@ const skillMd = (name: string, description: string, extraFrontmatter = "", body 
 const makeLayer = () => {
   const products = ProductStore.layer.pipe(Layer.provide(ProductsDatabase.layerMemory));
   const skills = SkillStore.layer.pipe(
-    Layer.provide(SkillsDatabase.layerMemory),
+    Layer.provideMerge(SkillsDatabase.layerMemory),
     Layer.provide(products),
   );
   return Layer.mergeAll(products, skills, ProductsDatabase.layerMemory).pipe(
@@ -720,6 +721,11 @@ describe("SkillStore", () => {
   it.effect("keeps a picture byte for byte, and lets one go that only a suggestion had", () =>
     Effect.gen(function* () {
       const store = yield* SkillStore.SkillStore;
+      const restarted = Effect.scoped(
+        Effect.map(Layer.build(Layer.fresh(SkillStore.layer)), (context) =>
+          Context.get(context, SkillStore.SkillStore),
+        ),
+      );
       const picture = new Uint8Array([137, 80, 78, 71, 0, 255]);
       const other = new Uint8Array([137, 80, 78, 71, 0, 1]);
       const encoder = new TextEncoder();
@@ -769,6 +775,19 @@ describe("SkillStore", () => {
         .pipe(Effect.flip);
       assert.deepInclude(hidden, { path: "notes.bin", reason: "file-not-found" });
 
+      // As an app that knows only text goes back to version 1.
+      const emptied = yield* store
+        .publish(
+          {
+            name: "brand",
+            expectedHeadRev: 2,
+            changes: [{ path: "assets/logo.png", text: "", executable: false }],
+          },
+          PERSON,
+        )
+        .pipe(Effect.flip);
+      assert.deepInclude(emptied, { path: "assets/logo.png", reason: "binary-content" });
+
       const suggest = () =>
         store.propose(
           { name: "brand", baseRevision: 2, changes: [{ path: "assets/new.png", data: other }] },
@@ -779,13 +798,18 @@ describe("SkillStore", () => {
       assert.strictEqual(baseFiles.length, 2);
       const { digest } = files.find(({ path }) => path === "assets/new.png")!.binary!;
       assert.deepStrictEqual(yield* store.fileContent(digest), other);
+      yield* restarted;
       yield* store.rejectProposal({ proposalId: rejected.id }, PERSON);
+      // Somebody may have the suggestion open in the editor.
+      assert.deepStrictEqual(yield* store.fileContent(digest), other);
+      yield* restarted;
       assert.strictEqual(
         (yield* store.fileContent(digest).pipe(Effect.flip))._tag,
         "MoorageSkillInvalidBundleError",
       );
       const { id } = yield* suggest();
       yield* store.approveProposal({ proposalId: id, note: "yes, publish it" }, PERSON);
+      yield* restarted;
       assert.deepStrictEqual(yield* store.fileContent(digest), other);
       assert.deepStrictEqual(yield* store.fileContent(logo.binary!.digest), picture);
       const [newest, second] = (yield* store.get("brand")).revisions;

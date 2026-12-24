@@ -17,6 +17,9 @@ import {
 } from "./data";
 import { SuggestionDialog } from "./SuggestionReview";
 
+/** It also stays while an agent waits for an answer, which may be about the suggestion. */
+export const SKILL_SUGGESTIONS_BANNER_ID = "skill-suggestions";
+
 /** The suggestions whose notice a person closed, by id, until the app is loaded again. */
 const closedNoticesAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
 
@@ -57,6 +60,8 @@ export function useSkillSuggestionBanner(
     thread !== undefined && thread.environmentId === environmentId && thread.threadId === threadId;
   const waiting = suggestions.filter(isFromHere);
   const reviewing = opened !== null && isFromHere(opened) ? opened : null;
+  // Another thread is open now: its window does not wait for the way back.
+  if (opened !== null && reviewing === null) setOpened(null);
   const shown = waiting.some(({ id }) => !closed.has(id)) ? waiting : [];
   // While its window is open the notice stays, also when somebody else decides: the window says so.
   const listed = shown.length === 0 && reviewing !== null ? [reviewing] : shown;
@@ -77,7 +82,7 @@ export function useSkillSuggestionBanner(
     </Button>
   );
   return {
-    id: `skill-suggestions:${environmentId}:${threadId}`,
+    id: SKILL_SUGGESTIONS_BANNER_ID,
     variant: "info",
     icon: <BookOpenIcon />,
     title:

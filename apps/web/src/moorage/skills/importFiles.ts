@@ -72,7 +72,12 @@ export async function readSkillImport(entries: ReadonlyArray<ImportEntry>): Prom
   const seen = new Set<string>();
   const beside = new Set<string>();
   let totalBytes = 0;
-  for (const { path: written, file } of own) {
+  // SKILL.md first, so its name and description are there however much of the rest is read.
+  const inOrder = own.toSorted(
+    (left, right) =>
+      Number(right.path === folder + SKILL_MD) - Number(left.path === folder + SKILL_MD),
+  );
+  for (const { path: written, file } of inOrder) {
     // The skill can't be kept then, and says so; the rest of a huge folder is not read for that.
     if (files.length > MOORAGE_SKILL_MAX_FILES || totalBytes > MOORAGE_SKILL_MAX_BUNDLE_BYTES)
       break;

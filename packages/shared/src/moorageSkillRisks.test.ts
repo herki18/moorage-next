@@ -42,4 +42,19 @@ describe("newSkillRisks", () => {
   ])("leaves out %s", (line) => {
     expect(newSkillRisks([], [file(line)]).commands).toEqual([]);
   });
+
+  // Patterns that go back over a long line took minutes for this, in the server too.
+  it("gets through very long odd lines", () => {
+    const size = 256 * 1024;
+    const odd = [
+      `http://a${".".repeat(size)}`,
+      `chmod ${"7".repeat(size)}`,
+      "chmod 7".repeat(size / 7),
+      "npm -npm ".repeat(size / 9),
+      `npm${" ".repeat(size)}`,
+      "| ".repeat(size / 2),
+    ];
+    const { addresses } = newSkillRisks([], [file(odd.join("\n"))]);
+    expect(addresses).toEqual([{ address: "http://a", path: "SKILL.md" }]);
+  });
 });

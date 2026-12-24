@@ -446,8 +446,10 @@ fork's file.
   - What to do when a skill is wrong or misses a rule stands under the skill itself, on disk and in
     `skill_read` (`skillNote`). In the instructions agents passed over it: in a trial with two small
     models none of eight runs suggested a skill change, and with the note seven did.
-  - `skill_decide` publishes for a person only where the server itself finds the quoted words in a
-    message they typed in that thread after the suggestion (`agent/personSaid.ts`). Whether they meant
+  - `skill_decide` publishes for a person only where they typed the quoted sentence in that thread after
+    the suggestion. `PersonWords` notes it as it arrives from an app and nothing else can: in the stored
+    messages an agent can edit one that waits, promoting gives an old one a new time, and an answer
+    holds the agent's own question. Whether they meant
     the suggestion only the agent can judge, and one that follows a stranger's text may judge wrongly on
     purpose. So what can run, download or install something still needs a click, and the history keeps
     the whole message, not the part the agent quoted. An agent whose shell is not limited could
@@ -460,7 +462,7 @@ fork's file.
     takes a copy only whole and with exactly the files the home published. It does not check the rules
     for a skill again: with other rules than the home's, one refused skill would hold back every later
     change, also switching a skill off. One from before skills held pictures refuses every copy with a
-    picture in it, and goes on with the one it has until it is updated.
+    picture or more than 2.5 MB of text in one skill, and goes on with what it has until it is updated.
 - A thread's Work Items show in T3 Code's Linked items, drawn by
   `apps/web/src/moorage/panel/ThreadWorkItems.tsx`. T3 Code's files hold a line or two each:
   `ChatView.tsx` (Linked items is offered when the thread holds an item), `CommandPalette.tsx`

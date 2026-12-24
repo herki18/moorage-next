@@ -197,7 +197,11 @@ export function ImportSkillDialog({
   const files = read === null ? [] : filesWithHead(read.files, { name, description });
   const complete = name !== "" && description !== "";
   const check = read === null ? null : checkSkillBundle(name, files);
-  const blocked = complete && check?.problem ? skillBundleProblemText(check.problem, m) : null;
+  const reason = check?.problem?.reason;
+  // Nothing typed here helps against these.
+  const tooLarge = reason === "too-many-files" || reason === "bundle-too-large";
+  const blocked =
+    check?.problem && (complete || tooLarge) ? skillBundleProblemText(check.problem, m) : null;
 
   const take = async (reading: Promise<ReadonlyArray<ImportEntry> | null>) => {
     taken.current = reading;

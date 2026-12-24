@@ -613,8 +613,9 @@ const make = Effect.gen(function* () {
       { discard: true },
     );
 
-  /** Files that only a suggestion had go with it. */
-  const dropUnusedBinaries = sql`
+  // What only a decided suggestion had. Not with the decision: a person may have the suggestion open in
+  // the editor, and their draft then only names the content.
+  yield* sql`
     DELETE FROM skill_blobs
     WHERE is_binary = 1
       AND digest NOT IN (SELECT blob_digest FROM skill_revision_files)
@@ -622,7 +623,9 @@ const make = Effect.gen(function* () {
         SELECT 1 FROM skill_proposals
         WHERE files_json IS NOT NULL AND instr(files_json, skill_blobs.digest) > 0
       )
-  `;
+  `.pipe(
+    Effect.catch((cause) => Effect.logWarning("Could not clear unused skill files.", { cause })),
+  );
 
   const summaries = Effect.fnUntraced(function* (name?: string) {
     const rows = yield* sql<SummaryRow>`
@@ -831,7 +834,7 @@ const make = Effect.gen(function* () {
         resolution_note = ${input.note ?? ""},
         published_rev = ${input.publishedRev ?? null}
       WHERE status = 'pending' AND ${where}
-    `.pipe(Effect.andThen(dropUnusedBinaries));
+    `;
 
   const ofThread = ({ thread }: MoorageWorkActor) =>
     thread === undefined
@@ -1101,6 +1104,25 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** An app from before skills held pictures sees one as empty text, and would bring it back as that. */
+  const refuseEmptiedBinaries = Effect.fnUntraced(function* (input: MoorageSkillPublishInput) {
+    const emptied = input.changes.flatMap((change) =>
+      "text" in change && change.text === "" ? [change.path] : [],
+    );
+    if (emptied.length === 0) return;
+    const [lost] = yield* sql<{ readonly path: string }>`
+      SELECT rf.path FROM skill_revision_files rf
+      JOIN skill_blobs b ON b.digest = rf.blob_digest
+      WHERE rf.skill_name = ${input.name} AND b.is_binary = 1 AND rf.path IN ${sql.in(emptied)}
+      LIMIT 1
+    `;
+    if (lost !== undefined)
+      return yield* new MoorageSkillInvalidBundleError({
+        path: lost.path,
+        reason: "binary-content",
+      });
+  });
+
   const publish = Effect.fn("SkillStore.publish")(function* (
     input: MoorageSkillPublishInput,
     by: MoorageWorkActor,
@@ -1133,6 +1155,7 @@ const make = Effect.gen(function* () {
             actualRevision: skill.head_rev,
           });
         }
+        yield* refuseEmptiedBinaries(input);
         const base = yield* readFiles(input.name, input.expectedHeadRev);
         const bundle = yield* validateSkillBundle({
           skillName: input.name,

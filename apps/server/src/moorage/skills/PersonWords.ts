@@ -1,0 +1,85 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+const KEPT_THREADS = 200;
+const KEPT_MESSAGES = 20;
+
+const plain = (text: string) =>
+  text
+    .normalize("NFKC")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+const sentencesOf = (text: string): ReadonlyArray<string> =>
+  text
+    .split(/[.!?\u2026\r\n]+/)
+    .map(plain)
+    .filter((sentence) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(sentence));
+
+/** Whole sentences only: "publish it" is not what "don't publish it" says. */
+export function saysSentences(message: string, words: string): boolean {
+  // What a person quotes from the agent is not theirs.
+  const said = sentencesOf(message.replace(/^\s*>.*$/gm, ""));
+  const quoted = sentencesOf(words);
+  return (
+    quoted.length > 0 &&
+    said.some((_, start) => quoted.every((sentence, at) => said[start + at] === sentence))
+  );
+}
+
+/**
+ * What people typed in the apps, noted as it arrives. The stored messages can't tell: there an agent
+ * can edit a waiting message, a promoted one gets a new time, and an answer holds the agent's own
+ * question. It lasts until the server stops, and then a person has to say it again.
+ */
+export class PersonWords extends Context.Service<
+  PersonWords,
+  {
+    /** For commands that come from an app, and from nowhere else. */
+    readonly hear: (command: OrchestrationV2Command) => Effect.Effect<void>;
+    /** The newest message in the thread after `since` with these sentences, or null. */
+    readonly said: (input: {
+      readonly threadId: ThreadId;
+      readonly words: string;
+      readonly since: number;
+    }) => Effect.Effect<string | null>;
+  }
+>()("t3/moorage/skills/PersonWords") {}
+
+export const layer = Layer.sync(PersonWords, () => {
+  const byThread = new Map<
+    ThreadId,
+    ReadonlyArray<{ readonly text: string; readonly at: number }>
+  >();
+  return PersonWords.of({
+    hear: Effect.fnUntraced(function* (command) {
+      const typed =
+        command.type === "queued-run.edit" ||
+        // The text of a guest's message is theirs, passed on by the person who shares the thread.
+        (command.type === "message.dispatch" && command.guestMessageId === undefined);
+      if (!typed) return;
+      const { threadId, text } = command;
+      const at = yield* Clock.currentTimeMillis;
+      const kept = [...(byThread.get(threadId) ?? []), { text, at }].slice(-KEPT_MESSAGES);
+      byThread.delete(threadId);
+      byThread.set(threadId, kept);
+      const [oldest] = byThread.keys();
+      if (byThread.size > KEPT_THREADS && oldest !== undefined) byThread.delete(oldest);
+    }),
+    said: Effect.fn("PersonWords.said")(({ threadId, words, since }) =>
+      Effect.sync(
+        () =>
+          byThread
+            .get(threadId)
+            ?.findLast(({ text, at }) => at > since && saysSentences(text, words))?.text ?? null,
+      ),
+    ),
+  });
+});
