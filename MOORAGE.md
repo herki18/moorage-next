@@ -424,6 +424,7 @@ fork's file.
     sent. `ThreadSkills` finds a thread's Projects the way the instructions do, so both always belong to
     the same Projects, and remembers what each turn was given in `moorage.sqlite`, which every server
     has. Clients ask the thread's own server (`moorage.skills.forThread`) and never match repositories.
+    Only "Save as a skill" does, since a thread list can't ask that for every row's menu.
   - Claude gets the skills as a plugin and no list, since it keeps the prompt a conversation started
     with. It announces new skills by itself, but neither ended nor changed ones, so a note goes beside
     the next message. Other agents get a list with version numbers each turn, as one more entry in

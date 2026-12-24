@@ -57,7 +57,7 @@ import { useSkillDraft } from "./skillDraft";
 import { SkillRevisionsTab } from "./SkillRevisionsTab";
 import { SkillScopeTab } from "./SkillScopeTab";
 import { SkillWorkspaceNotices, useOfferUndo } from "./SkillWorkspaceNotices";
-import { TrySkill } from "./TrySkill";
+import { ChangeWithAgent, TrySkill } from "./TrySkill";
 
 type WorkspaceTab = "edit" | "scope" | "versions";
 
@@ -385,6 +385,7 @@ function LoadedSkillWorkspace({
                   <MenuSeparator />
                 </>
               ) : null}
+              {canEdit ? <ChangeWithAgent skill={skill} activeScope={activeScope} /> : null}
               <MenuItem
                 onClick={() => void downloadSkillZip(skill.name, `v${skill.headRev}`, headFiles)}
               >
