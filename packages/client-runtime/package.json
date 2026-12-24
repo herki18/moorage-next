@@ -13,6 +13,7 @@
     "./state/moorage-artifacts": "./src/state/moorageArtifacts.ts",
     "./state/moorage-lines": "./src/state/moorageLines.ts",
     "./state/moorage-memory": "./src/state/moorageMemory.ts",
+    "./state/moorage-instructions": "./src/state/moorageInstructions.ts",
     "./state/moorage-products": "./src/state/moorageProducts.ts",
     "./state/moorage-skills": "./src/state/moorageSkills.ts",
     "./state/moorage-storage": "./src/state/moorageStorage.ts",

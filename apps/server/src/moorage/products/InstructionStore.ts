@@ -1,14 +1,19 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type MoorageInstructions,
   MOORAGE_INSTRUCTIONS_MAX_BYTES,
   type MoorageInstructionsChange,
+  type MoorageInstructionsDecideInput,
   MoorageInstructionsChangedError,
   MoorageInstructionsNotFoundError,
   type MoorageInstructionsOwner,
   type MoorageInstructionsSaveInput,
+  type MoorageInstructionsSuggestion,
+  MoorageInstructionsSuggestionGoneError,
   MoorageInstructionsTooLongError,
   type MoorageInstructionsVersionInput,
   type MoorageInstructionsVersionText,
+  type MoorageInstructionsWaiting,
   moorageInstructionsBytes,
   moorageInstructionsText,
 } from "@t3tools/contracts/moorageInstructions";
@@ -45,6 +50,31 @@ export class InstructionStore extends Context.Service<
       MoorageInstructions,
       ReadError | MoorageInstructionsChangedError | MoorageInstructionsTooLongError
     >;
+    /**
+     * Keeps an agent's new text until a person decides on it, instead of an earlier one of its
+     * thread. Refused when they changed since the agent read them. Null when they say this already.
+     */
+    readonly suggest: (
+      input: {
+        readonly owner: MoorageInstructionsOwner;
+        readonly text: string;
+        readonly reason: string;
+        readonly base: number;
+        readonly threadId: ThreadId;
+      },
+      by: MoorageWorkActor,
+    ) => Effect.Effect<
+      MoorageInstructionsSuggestion | null,
+      ReadError | MoorageInstructionsChangedError | MoorageInstructionsTooLongError
+    >;
+    /** A person's yes or no. A yes makes the text the newest version, in the agent's name. */
+    readonly decide: (
+      input: MoorageInstructionsDecideInput,
+    ) => Effect.Effect<
+      MoorageInstructions,
+      ReadError | MoorageInstructionsChangedError | MoorageInstructionsSuggestionGoneError
+    >;
+    readonly waiting: Effect.Effect<MoorageInstructionsWaiting, MoorageProductsUnavailableError>;
     /** The state on subscribing, then one event after each change. */
     readonly changes: Stream.Stream<MoorageInstructionsChange, MoorageProductsUnavailableError>;
     /**
@@ -52,6 +82,10 @@ export class InstructionStore extends Context.Service<
      * Project has the repository or nothing is written. `key` is spelled as `repositoryKey` does.
      */
     readonly forRepository: (
+      key: string,
+    ) => Effect.Effect<ReadonlyArray<ProductInstructions>, MoorageProductsUnavailableError>;
+    /** The same with those that have no text, which is version 0 or a later, empty one. */
+    readonly ownersOf: (
       key: string,
     ) => Effect.Effect<ReadonlyArray<ProductInstructions>, MoorageProductsUnavailableError>;
   }
@@ -64,9 +98,29 @@ interface VersionRow {
   readonly at: number;
 }
 
+interface SuggestionRow {
+  readonly id: number;
+  readonly owner_kind: "product" | "project";
+  readonly owner_slug: string;
+  readonly base: number;
+  readonly text: string;
+  readonly reason: string;
+  readonly by_json: string;
+  readonly at: number;
+}
+
 const ActorJson = Schema.fromJsonString(MoorageWorkActor);
 const encodeActor = Schema.encodeSync(ActorJson);
 const decodeActor = Schema.decodeSync(ActorJson);
+
+const suggestionOf = (row: SuggestionRow): MoorageInstructionsSuggestion => ({
+  id: row.id,
+  base: row.base,
+  text: row.text,
+  reason: row.reason,
+  by: decodeActor(row.by_json),
+  at: row.at,
+});
 
 const unavailable = (operation: "read" | "write") => (cause: SqlError.SqlError) =>
   new MoorageProductsUnavailableError({ operation, cause });
@@ -101,6 +155,11 @@ const make = Effect.gen(function* () {
       WHERE owner_kind = ${owner.kind} AND owner_slug = ${owner.slug}
       ORDER BY version DESC
     `;
+    const suggestions = yield* sql<SuggestionRow>`
+      SELECT * FROM instruction_suggestions
+      WHERE owner_kind = ${owner.kind} AND owner_slug = ${owner.slug} AND state = 'waiting'
+      ORDER BY id
+    `;
     return {
       owner,
       text: rows[0]?.text ?? "",
@@ -111,6 +170,7 @@ const make = Effect.gen(function* () {
         at: row.at,
         empty: row.text === "",
       })),
+      suggestions: suggestions.map(suggestionOf),
     } satisfies MoorageInstructions;
   });
 
@@ -125,48 +185,162 @@ const make = Effect.gen(function* () {
     SELECT revision FROM instructions_state
   `.pipe(Effect.map(([row]) => row!.revision));
 
-  const save = Effect.fn("InstructionStore.save")(function* (
-    input: MoorageInstructionsSaveInput,
-    by: MoorageWorkActor,
-  ) {
-    const { owner } = input;
-    const text = moorageInstructionsText(input.text);
-    const bytes = moorageInstructionsBytes(text);
-    if (bytes > MOORAGE_INSTRUCTIONS_MAX_BYTES)
-      return yield* new MoorageInstructionsTooLongError({ bytes });
-    const at = yield* Clock.currentTimeMillis;
-    return yield* sql
+  /** Commits, then tells the apps unless the body changed nothing. */
+  const committing = <A, E>(
+    body: Effect.Effect<{ readonly value: A; readonly changed: boolean }, E | SqlError.SqlError>,
+  ) =>
+    sql
       .withTransaction(
         Effect.gen(function* () {
-          yield* requireOwner(owner);
-          const current = (yield* newest(owner)) ?? { version: 0, text: "" };
-          if (current.version !== input.expectedVersion)
-            return yield* new MoorageInstructionsChangedError({ owner, version: current.version });
-          if (current.text === text) return { saved: yield* read(owner), change: null };
-          yield* sql`
-            INSERT INTO instructions ${sql.insert({
-              owner_kind: owner.kind,
-              owner_slug: owner.slug,
-              version: current.version + 1,
-              text,
-              by_json: encodeActor(by),
-              at,
-            })}
-          `;
+          const done = yield* body;
+          if (!done.changed) return { value: done.value, change: null };
           const [change] = yield* sql<{ readonly revision: number }>`
             UPDATE instructions_state SET revision = revision + 1 RETURNING revision
           `;
-          return { saved: yield* read(owner), change: { revision: change!.revision } };
+          return { value: done.value, change: { revision: change!.revision } };
         }),
       )
       .pipe(
         Effect.tap(({ change }) =>
           change === null ? Effect.void : PubSub.publish(changed, change),
         ),
-        Effect.map(({ saved }) => saved),
+        Effect.map(({ value }) => value),
         Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(unavailable("write")(cause))),
         Effect.uninterruptible,
       );
+
+  const checkedText = Effect.fnUntraced(function* (written: string) {
+    const text = moorageInstructionsText(written);
+    const bytes = moorageInstructionsBytes(text);
+    return bytes > MOORAGE_INSTRUCTIONS_MAX_BYTES
+      ? yield* new MoorageInstructionsTooLongError({ bytes })
+      : text;
+  });
+
+  /** The newest version, once it is known to be the one a change was made from. */
+  const newestAt = Effect.fnUntraced(function* (owner: MoorageInstructionsOwner, version: number) {
+    yield* requireOwner(owner);
+    const current = (yield* newest(owner)) ?? { version: 0, text: "" };
+    if (current.version !== version)
+      return yield* new MoorageInstructionsChangedError({ owner, version: current.version });
+    return current;
+  });
+
+  const add = (
+    owner: MoorageInstructionsOwner,
+    entry: { readonly version: number; readonly text: string; readonly by: MoorageWorkActor },
+  ) =>
+    Effect.flatMap(
+      Clock.currentTimeMillis,
+      (at) => sql`
+        INSERT INTO instructions ${sql.insert({
+          owner_kind: owner.kind,
+          owner_slug: owner.slug,
+          version: entry.version,
+          text: entry.text,
+          by_json: encodeActor(entry.by),
+          at,
+        })}
+      `,
+    );
+
+  const save = Effect.fn("InstructionStore.save")(function* (
+    { owner, text: written, expectedVersion }: MoorageInstructionsSaveInput,
+    by: MoorageWorkActor,
+  ) {
+    const text = yield* checkedText(written);
+    return yield* committing(
+      Effect.gen(function* () {
+        const current = yield* newestAt(owner, expectedVersion);
+        const news = current.text !== text;
+        if (news) yield* add(owner, { version: current.version + 1, text, by });
+        return { value: yield* read(owner), changed: news };
+      }),
+    );
+  });
+
+  const suggest: InstructionStore["Service"]["suggest"] = Effect.fn("InstructionStore.suggest")(
+    function* ({ owner, text: written, reason, base, threadId }, by) {
+      const text = yield* checkedText(written);
+      const at = yield* Clock.currentTimeMillis;
+      return yield* committing(
+        Effect.gen(function* () {
+          const current = yield* newestAt(owner, base);
+          if (current.text === text) return { value: null, changed: false };
+          yield* sql`
+            DELETE FROM instruction_suggestions
+            WHERE owner_kind = ${owner.kind} AND owner_slug = ${owner.slug}
+              AND thread_id = ${threadId} AND state = 'waiting'
+          `;
+          const [row] = yield* sql<SuggestionRow>`
+            INSERT INTO instruction_suggestions ${sql.insert({
+              owner_kind: owner.kind,
+              owner_slug: owner.slug,
+              base,
+              text,
+              reason,
+              by_json: encodeActor(by),
+              thread_id: threadId,
+              at,
+            })} RETURNING *
+          `;
+          return { value: suggestionOf(row!), changed: true };
+        }),
+      );
+    },
+  );
+
+  const decide = Effect.fn("InstructionStore.decide")(function* ({
+    suggestion,
+    decision,
+    expectedVersion,
+  }: MoorageInstructionsDecideInput) {
+    const at = yield* Clock.currentTimeMillis;
+    return yield* committing(
+      Effect.gen(function* () {
+        const [row] = yield* sql<SuggestionRow>`
+          UPDATE instruction_suggestions
+          SET state = ${decision === "approve" ? "approved" : "rejected"}, decided_at = ${at}
+          WHERE id = ${suggestion} AND state = 'waiting' RETURNING *
+        `;
+        if (row === undefined)
+          return yield* new MoorageInstructionsSuggestionGoneError({ suggestion });
+        const owner = { kind: row.owner_kind, slug: row.owner_slug };
+        if (decision === "approve") {
+          const current = yield* newestAt(owner, expectedVersion);
+          const { text, by } = suggestionOf(row);
+          if (current.text !== text) yield* add(owner, { version: current.version + 1, text, by });
+        }
+        return { value: yield* read(owner), changed: true };
+      }),
+    );
+  });
+
+  const ownersOf = Effect.fnUntraced(function* (key: string) {
+    const [project] = yield* sql<{
+      readonly slug: string;
+      readonly name: string;
+      readonly repository: string;
+      readonly product_slug: string;
+      readonly product_name: string;
+    }>`
+      SELECT p.slug, p.name, p.repository, d.slug AS product_slug, d.name AS product_name
+      FROM projects p JOIN products d ON d.slug = p.product_slug
+      WHERE p.repository_key = ${key}
+    `;
+    if (project === undefined) return [];
+    const owners = [
+      { kind: "product", slug: project.product_slug, name: project.product_name },
+      {
+        kind: "project",
+        slug: project.slug,
+        name: project.name,
+        repository: project.repository,
+      },
+    ] as const;
+    return yield* Effect.forEach(owners, (owner) =>
+      Effect.map(newest(owner), (row) => ({ ...owner, ...(row ?? { version: 0, text: "" }) })),
+    );
   });
 
   return InstructionStore.of({
@@ -193,38 +367,24 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.mapError(unavailable("read"))),
     ),
     forRepository: Effect.fn("InstructionStore.forRepository")((key) =>
-      reading(
-        Effect.gen(function* () {
-          const [project] = yield* sql<{
-            readonly slug: string;
-            readonly name: string;
-            readonly repository: string;
-            readonly product_slug: string;
-            readonly product_name: string;
-          }>`
-            SELECT p.slug, p.name, p.repository, d.slug AS product_slug, d.name AS product_name
-            FROM projects p JOIN products d ON d.slug = p.product_slug
-            WHERE p.repository_key = ${key}
-          `;
-          if (project === undefined) return [];
-          const owners = [
-            { kind: "product", slug: project.product_slug, name: project.product_name },
-            {
-              kind: "project",
-              slug: project.slug,
-              name: project.name,
-              repository: project.repository,
-            },
-          ] as const;
-          const found = yield* Effect.forEach(owners, (owner) =>
-            Effect.map(newest(owner), (row) =>
-              row === undefined || row.text === "" ? [] : [{ ...owner, ...row }],
-            ),
-          );
-          return found.flat();
-        }),
-      ),
+      reading(Effect.map(ownersOf(key), (owners) => owners.filter((owner) => owner.text !== ""))),
     ),
+    ownersOf: Effect.fn("InstructionStore.ownersOf")((key) => reading(ownersOf(key))),
+    suggest,
+    decide,
+    waiting: reading(
+      Effect.map(
+        sql<{
+          readonly kind: "product" | "project";
+          readonly slug: string;
+          readonly count: number;
+        }>`
+          SELECT owner_kind AS kind, owner_slug AS slug, COUNT(*) AS count
+          FROM instruction_suggestions WHERE state = 'waiting' GROUP BY owner_kind, owner_slug
+        `,
+        (owners) => ({ owners }),
+      ),
+    ).pipe(Effect.withSpan("InstructionStore.waiting")),
   });
 });
 

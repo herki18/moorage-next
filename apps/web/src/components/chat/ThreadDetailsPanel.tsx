@@ -16,6 +16,7 @@ import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadArtifactsBlock } from "../../moorage/artifacts/thread/ThreadArtifactsBlock";
 import { ThreadSkillsBlock } from "../../moorage/skills/ThreadSkillsBlock";
+import { ThreadInstructionsBlock } from "../../moorage/products/ThreadInstructionsBlock";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
@@ -323,6 +324,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           skills:
             density !== "essential" && !props.draftId && visible.skills ? (
               <ThreadSkillsBlock threadRef={activeThreadRef} />
+            ) : null,
+          instructions:
+            density !== "essential" && !props.draftId && visible.instructions ? (
+              <ThreadInstructionsBlock threadRef={activeThreadRef} />
             ) : null,
           servers:
             density === "full" && !props.draftId && visible.servers ? (

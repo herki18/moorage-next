@@ -18,6 +18,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "~/components/settings/settingsLayout";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -40,6 +41,8 @@ import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { toastManager } from "~/components/ui/toast";
 import { AddProjectDialog } from "./AddProjectDialog";
+import { InstructionsSection } from "./InstructionsSection";
+import { useWaitingSuggestions } from "./instructions";
 import { CrumbIcon } from "./Crumbs";
 import type { ProductEntry, ProjectEntry } from "./data";
 import { repositoryLabel, shortRepository } from "./repository";
@@ -59,6 +62,8 @@ import {
 /** The fields Settings search finds, by its ids, and whose page each is on. */
 const FOUND_FIELDS: ReadonlyMap<string, { owner: "product" | "project"; words: string }> = new Map([
   ["product-areas", { owner: "product", words: "areas" }],
+  ["product-instructions", { owner: "product", words: "instructions" }],
+  ["project-instructions", { owner: "project", words: "instructions" }],
   ["project-repository", { owner: "project", words: "repository" }],
   ["project-delivery-branch", { owner: "project", words: "delivery branch" }],
   ["project-setup-command", { owner: "project", words: "setup command" }],
@@ -186,12 +191,15 @@ function ChoiceRow({
   label,
   detail,
   fullDetail = detail,
+  waiting,
   onClick,
 }: {
   readonly icon: ReactNode;
   readonly label: string;
   readonly detail: string;
   readonly fullDetail?: string;
+  /** What waits for a person in there. */
+  readonly waiting?: string | undefined;
   readonly onClick: () => void;
 }) {
   return (
@@ -221,6 +229,7 @@ function ChoiceRow({
           {detail}
         </SharedTooltipTrigger>
       </span>
+      {waiting === undefined ? null : <Badge variant="decision">{waiting}</Badge>}
       <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
     </button>
   );
@@ -315,6 +324,11 @@ function ProjectFields({ project }: { readonly project: ProjectEntry }) {
           }
         />
       </SettingsSection>
+      <InstructionsSection
+        kind="project"
+        slug={project.slug}
+        description="What agents should know and follow in every thread of this project, whichever model runs it. The product's instructions apply too; where the two differ, these win."
+      />
       <SettingsSection title="How work is done">
         <SettingsRow
           title="Delivery branch"
@@ -464,6 +478,7 @@ function ProductFields({
 }) {
   const [adding, setAdding] = useState(false);
   const mayChange = useMayChangeProducts();
+  const suggestions = useWaitingSuggestions();
   return (
     <>
       <SettingsSection
@@ -486,11 +501,17 @@ function ProductFields({
               label={project.name}
               detail={shortRepository(project.repository)}
               fullDetail={project.repository}
+              waiting={counted(suggestions.onProject(project.slug), "suggestion")[0]}
               onClick={() => onPickProject(project.slug)}
             />
           ))
         )}
       </SettingsSection>
+      <InstructionsSection
+        kind="product"
+        slug={product.slug}
+        description="What agents should know and follow in every project of this product, whichever model runs them. A project can have its own; where the two differ, the project's win."
+      />
       <SettingsSection title="Name and areas">
         <SettingsRow
           title="Name"
@@ -658,6 +679,7 @@ function KeptOn({
 
 export function ProductsSettings() {
   const state = useProductsState();
+  const suggestions = useWaitingSuggestions();
   const mayChange = useMayChangeProducts();
   const { products, home } = state;
   const search = useSearch({ from: "/_chat/settings/products" });
@@ -782,6 +804,7 @@ export function ProductsSettings() {
               label={entry.name}
               detail={counted(entry.projects.length, "project")[0] ?? "No projects yet"}
               fullDetail={entry.projects.map((member) => member.name).join(" · ")}
+              waiting={counted(suggestions.onProduct(entry), "suggestion")[0]}
               onClick={() => pick(entry.slug)}
             />
           ))}
