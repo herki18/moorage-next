@@ -4870,14 +4870,15 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
             makeMcpSession(h.threadId, {
               moorageSkills: {
                 skills: [{ name, description: "", mode: "listed", rev: 1 }],
-                native: [name],
+                inPlugin: [name],
+                changed: [],
                 pluginDir: `/skills/${name}`,
                 ended: false,
               },
             }),
           );
         const plugin = () => JSON.stringify(h.claude.latestOptions()?.plugins);
-        const kept = Effect.map(h.runtime.keptMoorageSkills!, (found) => found?.skills?.native);
+        const kept = Effect.map(h.runtime.keptMoorageSkills!, (found) => found?.skills?.inPlugin);
         yield* give("first");
         yield* h.startTurn("Request 1");
         yield* h.claude.emitAndWait(wakeTaskStarted);

@@ -12,27 +12,18 @@ const skill = (name: string, mode: "listed" | "on_request" = "listed") => ({
 });
 
 describe("withPickedSkills", () => {
-  const picked = (text: string, plugin = false, from = 0) =>
-    withPickedSkills(text, { active: ["alpha", "beta"], native: ["alpha"], plugin, from });
-
-  it("names a skill as the agent lists it, and asks for one it does not list", () => {
-    assert.strictEqual(picked("Use $moorage:alpha."), "Use $alpha.");
-    assert.strictEqual(picked("Use $moorage:alpha.", true), "Use $moorage:alpha.");
-    for (const plugin of [true, false]) {
-      const text = picked("€moorage:beta, then ship", plugin);
-      assert.isTrue(text.startsWith("€moorage:beta, then ship\n\n"));
-      assert.include(text, "`beta`");
-      assert.include(text, "`skill_read`");
+  it("leaves the message as typed, and asks to read what the agent has not loaded", () => {
+    const loaded = new Set(["alpha"]);
+    const picked = (text: string, from?: number) => withPickedSkills(text, { loaded, from });
+    for (const text of ["Use $moorage:alpha.", "$review and $beta", "$moorage: is a prefix"]) {
+      assert.strictEqual(picked(text), text);
     }
-  });
-
-  it("leaves other skills and earlier history as written", () => {
-    assert.strictEqual(picked("$review and $moorage:gone"), "$review and $moorage:gone");
-    const history = "Earlier: $moorage:beta $moorage:alpha\n";
-    assert.strictEqual(
-      picked(`${history}Now $moorage:alpha`, false, history.length),
-      `${history}Now $alpha`,
-    );
+    const text = picked("€moorage:beta, then $moorage:alpha");
+    assert.isTrue(text.startsWith("€moorage:beta, then $moorage:alpha\n\n"));
+    assert.include(text, "`beta` here");
+    assert.include(text, "`skill_read`");
+    const history = "Earlier: $moorage:beta\n";
+    assert.strictEqual(picked(`${history}Go on`, history.length), `${history}Go on`);
   });
 });
 
@@ -51,17 +42,18 @@ describe("the skills text", () => {
   it("is empty without skills, and says so once a thread had some", () => {
     assert.strictEqual(skillsIndex({ skills: [], propose: true, ended: false }), "");
     assert.include(skillsIndex({ skills: [], propose: true, ended: true }), "no managed skills");
-    assert.strictEqual(claudeSkillsNote({ skills: [skill("alpha")], ended: false }), "");
-    assert.include(claudeSkillsNote({ skills: [skill("alpha")], ended: true }), "`moorage:alpha`");
+    const skills = [skill("alpha")];
+    assert.strictEqual(claudeSkillsNote({ skills, ended: false, changed: [] }), "");
+    assert.include(claudeSkillsNote({ skills, ended: true, changed: [] }), "`moorage:alpha`");
   });
 
   it("does not offer a skill that waits to be asked for", () => {
-    const text = skillsIndex({
-      skills: [skill("alpha"), skill("beta", "on_request")],
-      propose: false,
-    });
+    const skills = [skill("alpha"), skill("beta", "on_request")];
+    const text = skillsIndex({ skills, propose: false });
     assert.include(text, "`alpha`");
     assert.notInclude(text, "beta");
     assert.notInclude(text, "skill_propose");
+    // But one that was picked before and has another version now.
+    assert.include(skillsIndex({ skills, propose: false, changed: ["beta"] }), "`beta` (v1)");
   });
 });

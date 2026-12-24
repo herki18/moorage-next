@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
@@ -33,6 +34,7 @@ const skill = (
       executable: false,
     },
     { path: "scripts/run.sh", text: "#!/bin/sh\necho ok\n", executable: true },
+    { path: "agents/openai.yaml", text: "interface:\n  display_name: Own\n", executable: false },
   ];
   FILES.set(name, files);
   return {
@@ -52,7 +54,24 @@ const skill = (
   };
 };
 
+/** Runs once, before the next `git ls-files`. */
+const beforeListing: { run: Effect.Effect<void, PlatformError.PlatformError> } = {
+  run: Effect.void,
+};
+const layerSpawner = Layer.effect(
+  ChildProcessSpawner.ChildProcessSpawner,
+  Effect.map(ChildProcessSpawner.ChildProcessSpawner, (real) =>
+    ChildProcessSpawner.make((command) => {
+      const isListing = command._tag === "StandardCommand" && command.args[0] === "ls-files";
+      const { run } = beforeListing;
+      if (isListing) beforeListing.run = Effect.void;
+      return Effect.andThen(isListing ? Effect.orDie(run) : Effect.void, real.spawn(command));
+    }),
+  ),
+).pipe(Layer.provide(NodeServices.layer));
+
 const layer = SkillMaterializer.layer.pipe(
+  Layer.provide(layerSpawner),
   Layer.provide(
     Layer.succeed(
       SkillSource.SkillSource,
@@ -109,17 +128,33 @@ const setup = Effect.gen(function* () {
   yield* git(at("repo"), "commit", "-q", "-m", "first");
   const worktree = (name: string) =>
     git(at("repo"), "worktree", "add", "-q", "-b", name, at(name)).pipe(Effect.as(at(name)));
-  const stage = (
+  /** Answers the entries that lead into the server's own folder afterwards. */
+  const stage = Effect.fnUntraced(function* (
     folder: string,
     skills: ReadonlyArray<MoorageResolvedSkill>,
     projectRoot = at("repo"),
-  ) =>
-    materializer
-      .prepare({ skills, check: true, place: { kind: "worktree", worktree: folder, projectRoot } })
-      .pipe(Effect.map(({ native }) => native));
+  ) {
+    yield* materializer.prepare({
+      skills,
+      check: true,
+      place: { kind: "worktree", worktree: folder, projectRoot },
+    });
+    const inSkills = path.join(folder, ".agents/skills");
+    const names = yield* fileSystem.readDirectory(inSkills).pipe(Effect.orElseSucceed(() => []));
+    return (yield* Effect.filter(names, (name) =>
+      fileSystem.readLink(path.join(inSkills, name)).pipe(
+        Effect.map((target) => target.startsWith(stateDir)),
+        Effect.orElseSucceed(() => false),
+      ),
+    )).toSorted();
+  });
   const plugin = (skills: ReadonlyArray<MoorageResolvedSkill>, check = true) =>
     materializer.prepare({ skills, check, place: { kind: "plugin" } });
-  return { fileSystem, path, at, git, write, worktree, stage, plugin };
+  const whileGitLists = (run: Effect.Effect<void, PlatformError.PlatformError>) =>
+    Effect.sync(() => {
+      beforeListing.run = run;
+    });
+  return { fileSystem, path, at, git, write, worktree, stage, plugin, whileGitLists };
 });
 
 describe("SkillMaterializer in a worktree", () => {
@@ -136,7 +171,7 @@ describe("SkillMaterializer in a worktree", () => {
       yield* fileSystem.symlink(at("repo"), inSkills("moorage-link"));
 
       const all = [skill("alpha"), skill("beta"), skill("tracked"), skill("mine")];
-      assert.deepEqual(yield* stage(folder, all), ["alpha", "beta"]);
+      assert.deepEqual(yield* stage(folder, all), ["moorage-alpha", "moorage-beta"]);
       assert.include(yield* fileSystem.readFileString(inSkills("moorage-alpha/SKILL.md")), "alpha");
       assert.deepEqual((yield* git(folder, "status", "--porcelain")).trim().split("\n"), [
         "?? .agents/skills/moorage-mine/",
@@ -156,9 +191,9 @@ describe("SkillMaterializer in a worktree", () => {
       yield* untouched;
 
       yield* git(folder, "clean", "-fdxq", "-e", "moorage-notes", "-e", "moorage-mine");
-      assert.deepEqual(yield* stage(folder, all), ["alpha", "beta"]);
+      assert.deepEqual(yield* stage(folder, all), ["moorage-alpha", "moorage-beta"]);
       yield* fileSystem.symlink(at("repo"), inSkills("moorage-link"));
-      assert.deepEqual(yield* stage(folder, [skill("beta")]), ["beta"]);
+      assert.deepEqual(yield* stage(folder, [skill("beta")]), ["moorage-beta"]);
       assert.deepEqual(yield* stage(folder, []), []);
       assert.notInclude(yield* fileSystem.readDirectory(inSkills()), "moorage-beta");
       yield* untouched;
@@ -187,6 +222,96 @@ describe("SkillMaterializer in a worktree", () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
+  it.live("removes nothing behind a link that appears while Git answers", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, write, worktree, stage, at, whileGitLists } = yield* setup;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const folder = yield* worktree("swapped");
+      const skillsFolder = path.join(folder, ".agents/skills");
+      const outside = at("outside", "moorage-skills.sqlite");
+      yield* write(outside, "a person's database");
+      yield* fileSystem.makeDirectory(skillsFolder, { recursive: true });
+      yield* fileSystem.symlink(
+        path.join(stateDir, "moorage/skills/bundles/x"),
+        path.join(skillsFolder, "moorage-skills.sqlite"),
+      );
+      yield* whileGitLists(
+        Effect.andThen(
+          fileSystem.rename(skillsFolder, path.join(folder, ".agents/away")),
+          fileSystem.symlink(at("outside"), skillsFolder),
+        ),
+      );
+      yield* stage(folder, [skill("alpha")]);
+      assert.strictEqual(yield* fileSystem.readLink(skillsFolder), at("outside"));
+      assert.strictEqual(yield* fileSystem.readFileString(outside), "a person's database");
+      assert.deepEqual(yield* fileSystem.readDirectory(at("outside")), ["moorage-skills.sqlite"]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.live("puts nothing in a repository inside the worktree, such as a submodule", () =>
+    Effect.gen(function* () {
+      const { path, git, write, worktree, stage, at } = yield* setup;
+      const nested = yield* worktree("with-repository");
+      yield* write(at("lib", "team", "SKILL.md"), "team");
+      yield* git(at("lib"), "init", "-q", "-b", "main");
+      yield* git(at("lib"), "add", ".");
+      yield* git(at("lib"), "commit", "-q", "-m", "x");
+      const local = ["-c", "protocol.file.allow=always", "submodule"] as const;
+      yield* git(at("repo"), ...local, "--quiet", "add", at("lib"), ".agents/skills");
+      yield* git(at("repo"), "commit", "-q", "-m", "submodule");
+      const folder = yield* worktree("with-submodule");
+      yield* git(folder, ...local, "--quiet", "update", "--init");
+      assert.deepEqual(yield* stage(folder, [skill("alpha")]), []);
+      yield* write(path.join(nested, ".agents/notes.md"), "notes");
+      yield* git(path.join(nested, ".agents"), "init", "-q");
+      assert.deepEqual(yield* stage(nested, [skill("alpha")]), []);
+      assert.strictEqual(yield* git(folder, "status", "--porcelain"), "");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.live("replaces a link that a server left when it went, and no link of a live one", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, write, worktree, stage, at } = yield* setup;
+      const folder = yield* worktree("shared");
+      const entry = (name: string) => path.join(folder, ".agents/skills", name);
+      const theirs = at("other/moorage/skills/bundles/ab");
+      yield* write(path.join(theirs, "SKILL.md"), "theirs");
+      yield* fileSystem.makeDirectory(entry(""), { recursive: true });
+      yield* fileSystem.symlink(theirs, entry("moorage-alpha"));
+      yield* fileSystem.symlink(at("gone/moorage/skills/bundles/ab"), entry("moorage-beta"));
+      yield* fileSystem.symlink(at("gone/moorage/skills/bundles/ab"), entry("moorage-off"));
+      yield* fileSystem.symlink(at("gone/of/a/person"), entry("moorage-own"));
+      const all = [skill("alpha"), skill("beta")];
+      assert.deepEqual(yield* stage(folder, all), ["moorage-beta"]);
+      yield* fileSystem.remove(at("other"), { recursive: true });
+      assert.deepEqual(yield* stage(folder, all), ["moorage-alpha", "moorage-beta"]);
+      assert.deepEqual((yield* fileSystem.readDirectory(entry(""))).toSorted(), [
+        "moorage-alpha",
+        "moorage-beta",
+        "moorage-own",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.live("keeps a person's exclude rules, and writes to no exclude file linked in", () =>
+    Effect.gen(function* () {
+      const { fileSystem, git, write, worktree, stage, at } = yield* setup;
+      const folder = yield* worktree("excluded");
+      const file = at("repo", ".git/info/exclude");
+      yield* write(file, ".agents/skills/moorage-private");
+      yield* write(at("excluded", ".agents/skills/moorage-private/secret.md"), "x");
+      assert.deepEqual(yield* stage(folder, [skill("alpha")]), ["moorage-alpha"]);
+      assert.strictEqual(yield* git(folder, "status", "--porcelain"), "");
+      yield* stage(folder, []);
+
+      yield* write(at("home", "ignore"), "*.log\n");
+      yield* fileSystem.remove(file);
+      yield* fileSystem.symlink(at("home", "ignore"), file);
+      assert.deepEqual(yield* stage(folder, [skill("alpha")]), []);
+      assert.strictEqual(yield* fileSystem.readFileString(at("home", "ignore")), "*.log\n");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
   it.live("leaves a repository's main checkout and a project's own folder alone", () =>
     Effect.gen(function* () {
       const { fileSystem, path, worktree, stage, at } = yield* setup;
@@ -209,11 +334,11 @@ describe("SkillMaterializer on disk", () => {
   it.live("gives Claude every skill once, and one to be asked for only by name", () =>
     Effect.gen(function* () {
       const { fileSystem, path, plugin, at } = yield* setup;
-      const { native, pluginDir } = yield* plugin([
+      const { inPlugin, pluginDir } = yield* plugin([
         skill("alpha"),
         skill("release", { mode: "on_request" }),
       ]);
-      assert.deepEqual(native, ["alpha", "release"]);
+      assert.deepEqual(inPlugin, ["alpha", "release"]);
       const found = yield* discoverClaudeSkills({ homePath: at() }, undefined, {}, pluginDir);
       assert.deepEqual(
         found.map(({ name, userInvocationOnly }) => [name, userInvocationOnly === true]),
@@ -236,8 +361,8 @@ describe("SkillMaterializer on disk", () => {
     Effect.gen(function* () {
       const { fileSystem, path, plugin } = yield* setup;
       const set = [skill("alpha"), skill("broken", { digest: "0".repeat(64) })];
-      const { native, pluginDir } = yield* plugin(set);
-      assert.deepEqual(native, ["alpha"]);
+      const { inPlugin, pluginDir } = yield* plugin(set);
+      assert.deepEqual(inPlugin, ["alpha"]);
       const script = path.join(pluginDir!, "skills/alpha/scripts/run.sh");
       const original = yield* fileSystem.readFileString(script);
 

@@ -6,6 +6,7 @@ import * as Path from "effect/Path";
 
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { GITS_OWN } from "./measureWorker.ts";
+import { PATHS_WITHOUT_OURS } from "../skills/worktreeStaging.ts";
 
 /** So that Git doesn't write an index an agent may be about to write, nor ask for a password. */
 const READ_ONLY = { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
@@ -95,6 +96,8 @@ export const countLocalWork = Effect.fn("storage.countLocalWork")(function* (inp
     "--untracked-files=normal",
     "--ignored=traditional",
     "--ignore-submodules=none",
+    "--",
+    ...PATHS_WITHOUT_OURS,
   ]).pipe(Effect.option);
   // Of a clone everything goes with it, of a worktree only what no branch has.
   const countAhead =

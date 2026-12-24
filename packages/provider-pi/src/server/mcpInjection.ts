@@ -300,7 +300,7 @@ export function buildPiRpcLaunch(input: {
   }
   const managedSkills = hasT3Mcp && input.disableTools !== true && input.mcpSession?.moorageSkills;
   if (managedSkills && managedSkills.pluginDir !== undefined) {
-    for (const name of managedSkills.native) {
+    for (const name of managedSkills.inPlugin) {
       args.push("--skill", `${managedSkills.pluginDir}/skills/${name}`);
     }
   }

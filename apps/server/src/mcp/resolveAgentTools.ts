@@ -67,9 +67,13 @@ export function agentTools(
 const byName = (left: { readonly name: string }, right: { readonly name: string }) =>
   left.name.localeCompare(right.name);
 
-/** Where Moorage Next puts managed skills: agents' scans find its copies there. */
-const MANAGED_COPY =
-  /[\\/](?:\.agents[\\/]skills[\\/]moorage-|moorage[\\/]skills[\\/](?:bundles|claude)[\\/])/;
+/** Whether an agent's scan found Moorage Next's copy: in its own folders, or linked in a worktree. */
+const isManagedCopy = (
+  { name, path }: { readonly name: string; readonly path: string },
+  managed: ReadonlySet<string>,
+) =>
+  /[\\/]moorage[\\/]skills[\\/](?:bundles|claude)[\\/]/.test(path) ||
+  (managed.has(name) && path.split(/[\\/]/).includes(`moorage-${name}`));
 
 /**
  * What a thread's sessions get, for a client to show. Skills come from the
@@ -108,10 +112,11 @@ export function listAgentTools(input: {
     string,
     { name: string; description?: string; providers: ProviderInstanceId[] }
   >();
+  const managed = new Set((input.moorageSkills ?? []).map(({ name }) => name));
   for (const provider of input.providers) {
     const workspace = provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === input.cwd);
     for (const skill of workspace?.skills ?? provider.skills) {
-      if (!skill.enabled || MANAGED_COPY.test(skill.path)) continue;
+      if (!skill.enabled || isManagedCopy(skill, managed)) continue;
       const key = skill.name.toLowerCase();
       const entry = skills.get(key) ?? {
         name: skill.name,

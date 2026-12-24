@@ -27,6 +27,7 @@ export function skillsIndex(input: {
   readonly skills: Skills;
   readonly propose: boolean;
   readonly ended?: boolean;
+  readonly changed?: ReadonlyArray<string>;
   /** For an agent that finds the tools through a search. */
   readonly toolSearch?: boolean;
 }): string {
@@ -37,16 +38,22 @@ export function skillsIndex(input: {
   }
   const lines = input.skills
     .filter((skill) => skill.mode === "listed")
-    .map((skill) => `- \`${skill.name}\`: ${oneLine(skill.description)}`)
+    .map((skill) => `- \`${skill.name}\` (v${skill.rev}): ${oneLine(skill.description)}`)
     .toSorted();
   const head = `## Managed skills
 
-Written for this project by its people. This is the current list and replaces any earlier one. Before work that one fits, read it with \`skill_read\`, unless its text is already here, and follow it.${
+Written for this project by its people. This is the current list and replaces any earlier one. Before work that one fits, read it with \`skill_read\` and follow it. Once is enough until its version here changes: then read it again.${
     input.toolSearch === true ? " When `skill_read` is not listed, find it with `tool_search`." : ""
-  } In a message, \`$moorage:name\` or \`$name\` picks one.`;
+  } In a message, \`$moorage:name\` picks one.`;
+  // Not in the list, but a message may have picked one before.
+  const alsoChanged = input.skills
+    .filter((skill) => skill.mode === "on_request" && input.changed?.includes(skill.name))
+    .slice(0, 10)
+    .map((skill) => `\`${skill.name}\` (v${skill.rev})`)
+    .join(", ");
   const foot = `Their files are read-only copies, also under \`.agents/skills/moorage-*\`.${
-    input.propose ? " Suggest a change or a new skill with `skill_propose`." : ""
-  }`;
+    alsoChanged === "" ? "" : ` Changed, so read again if you did before: ${alsoChanged}.`
+  }${input.propose ? " Suggest a change or a new skill with `skill_propose`." : ""}`;
   let list = "";
   for (const [index, line] of lines.entries()) {
     const more = `\n- and ${lines.length - index} more: call \`skill_list\``;
@@ -62,19 +69,30 @@ Written for this project by its people. This is the current list and replaces an
 }
 
 /**
- * Claude gets the skills from its plugin, and Claude Code tells a running conversation of a new or
- * changed one by itself. It never says that one is gone.
+ * Claude gets the skills from its plugin, and Claude Code tells a running conversation of a new one or
+ * a new description by itself. It never says that a skill is gone, or that only its text changed.
  */
 export function claudeSkillsNote({
   skills,
   ended,
-}: Pick<McpProviderSessionMoorageSkills, "skills" | "ended">): string {
-  if (!ended) return "";
-  if (skills.length === 0) {
-    return "This conversation has no managed skills any more. Don't use a `moorage:` skill named earlier.";
-  }
-  const names = skills.map(({ name }) => `\`${MANAGED_SKILL_PREFIX}${name}\``).join(", ");
-  return `The managed skills of this conversation are now ${names}. Any other \`moorage:\` skill named earlier has ended: don't use it.`;
+  changed,
+}: Pick<McpProviderSessionMoorageSkills, "skills" | "ended" | "changed">): string {
+  const named = ({ name }: { readonly name: string }) => `\`${MANAGED_SKILL_PREFIX}${name}\``;
+  const newer = skills
+    .filter(({ name }) => changed.includes(name))
+    .map((skill) => `${named(skill)} (now version ${skill.rev})`);
+  return [
+    !ended
+      ? ""
+      : skills.length === 0
+        ? "This conversation has no managed skills any more. Don't use a `moorage:` skill named earlier."
+        : `The managed skills of this conversation are now ${skills.map(named).join(", ")}. Any other \`moorage:\` skill named earlier has ended: don't use it.`,
+    newer.length === 0
+      ? ""
+      : `Changed since you could have read it: ${newer.join(", ")}. What you read of it before is out of date, and so is its folder. Load it again before you use it.`,
+  ]
+    .filter((part) => part !== "")
+    .join(" ");
 }
 
 const CLAUDE_TOOLS = ["skill_list", "skill_read", "skill_propose"];
@@ -90,35 +108,25 @@ Skills named \`moorage:<name>\` are written for this project by its people. Thei
     .join(",")}\`.`;
 
 /**
- * `$moorage:<name>` as the agent understands it: Claude's plugin has that name, others list the bare
- * one, and an agent that does not list the skill is asked to read it.
+ * Asks the agent to read the managed skills a message picks. `$moorage:<name>` stays as typed: under
+ * the bare name an agent can find another skill, one of the repository or the person.
  */
 export function withPickedSkills(
   text: string,
   input: {
-    readonly active: Iterable<string>;
-    readonly native: Iterable<string>;
-    readonly plugin: boolean;
+    /** What the agent loads by that very name, as Claude does from its plugin. */
+    readonly loaded: ReadonlySet<string>;
     /** Where the user's own words start; earlier text is history. */
     readonly from?: number | undefined;
   },
 ): string {
-  const active = new Set(input.active);
-  const native = new Set(input.native);
-  const from = input.from ?? 0;
-  const toRead = new Set<string>();
-  const written = text
-    .slice(from)
-    .replace(SKILL_MENTION_PATTERN, (match, before: string, mention: string) => {
-      if (!mention.startsWith(MANAGED_SKILL_PREFIX)) return match;
-      const name = mention.slice(MANAGED_SKILL_PREFIX.length);
-      if (native.has(name)) {
-        return input.plugin ? match : match.slice(0, -mention.length) + name;
-      }
-      if (active.has(name)) toRead.add(name);
-      return match;
-    });
-  if (toRead.size === 0) return text.slice(0, from) + written;
-  const names = [...toRead].map((name) => `\`${name}\``).join(", ");
-  return `${text.slice(0, from)}${written}\n\nThe user picked the managed skill${toRead.size === 1 ? "" : "s"} ${names} here. Before anything else, read ${toRead.size === 1 ? "it" : "each"} with \`skill_read\` and follow it.`;
+  const picked = new Set<string>();
+  for (const [, , mention = ""] of text.slice(input.from ?? 0).matchAll(SKILL_MENTION_PATTERN)) {
+    if (!mention.startsWith(MANAGED_SKILL_PREFIX)) continue;
+    const name = mention.slice(MANAGED_SKILL_PREFIX.length);
+    if (!input.loaded.has(name)) picked.add(name);
+  }
+  if (picked.size === 0) return text;
+  const names = [...picked].map((name) => `\`${name}\``).join(", ");
+  return `${text}\n\nThe user picked the managed skill${picked.size === 1 ? "" : "s"} ${names} here. Before anything else, read ${picked.size === 1 ? "it" : "each"} with \`skill_read\` and follow it.`;
 }

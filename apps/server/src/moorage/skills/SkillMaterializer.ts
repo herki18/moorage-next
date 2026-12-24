@@ -44,7 +44,7 @@ class SkillMaterializationError extends Schema.TaggedError<SkillMaterializationE
 
 interface PreparedSkills {
   /** The skills the agent finds by itself. */
-  readonly native: ReadonlyArray<string>;
+  readonly inPlugin: ReadonlyArray<string>;
   /** A Claude plugin with every skill at `skills/<name>`. Another set is another folder. */
   readonly pluginDir: string | undefined;
 }
@@ -53,7 +53,7 @@ interface PreparedSkills {
 export class SkillMaterializer extends Context.Service<
   SkillMaterializer,
   {
-    /** A skill that can't be put on disk is logged and left out of `native`; the others go on. */
+    /** A skill that can't be put on disk is logged and left out; the others go on. */
     readonly prepare: (input: {
       readonly skills: ReadonlyArray<MoorageResolvedSkill>;
       /** Compares what is on disk with the version it should be. Once per session is enough. */
@@ -74,9 +74,11 @@ export class SkillMaterializer extends Context.Service<
 /** Windows shells and interpreters stop at 260 characters, so folder names are short. */
 const shortName = (digest: string) => digest.slice(0, 16);
 
+const CODEX_SETTINGS = "agents/openai.yaml";
+
 /** Offered only when a person picks it: Claude, Pi and Cursor read the first, Codex the second. */
 const onRequest = (files: ReadonlyArray<MoorageSkillFile>): ReadonlyArray<MoorageSkillFile> => [
-  ...files.map((file) =>
+  ...files.flatMap((file) =>
     file.path === "SKILL.md"
       ? {
           ...file,
@@ -86,10 +88,12 @@ const onRequest = (files: ReadonlyArray<MoorageSkillFile>): ReadonlyArray<Moorag
               `${open}${fields.replaceAll(/^disable-model-invocation[ \t]*:.*(?:\r?\n|$)/gm, "").trimEnd()}\ndisable-model-invocation: true${close}`,
           ),
         }
-      : file,
+      : file.path === CODEX_SETTINGS
+        ? []
+        : file,
   ),
   {
-    path: "agents/openai.yaml",
+    path: CODEX_SETTINGS,
     text: "policy:\n  allow_implicit_invocation: false\n",
     executable: false,
   },
@@ -330,7 +334,7 @@ const make = Effect.gen(function* () {
     check,
     place,
   }: Parameters<SkillMaterializer["Service"]["prepare"]>[0]) {
-    const none: PreparedSkills = { native: [], pluginDir: undefined };
+    const none: PreparedSkills = { inPlugin: [], pluginDir: undefined };
     if (place.kind === "none") return none;
     const ready = yield* Effect.forEach(
       skills,
@@ -351,7 +355,8 @@ const make = Effect.gen(function* () {
     const entries = ready.flatMap(Option.toArray);
     const folders = new Map(entries.map(({ skill, folder }) => [skill.name, folder] as const));
     if (place.kind === "worktree") {
-      return { ...none, native: yield* stage({ ...place, skills: folders }) };
+      yield* stage({ ...place, skills: folders });
+      return none;
     }
     if (entries.length === 0) return none;
     // A version number alone changes nothing in the folder.
@@ -359,7 +364,7 @@ const make = Effect.gen(function* () {
       entries.map(({ skill }) => ({ ...skill, effectiveRev: 0 })),
     );
     return yield* plugin(digest, folders, check).pipe(
-      Effect.map((pluginDir) => ({ native: [...folders.keys()], pluginDir })),
+      Effect.map((pluginDir) => ({ inPlugin: [...folders.keys()], pluginDir })),
       Effect.catch((cause) =>
         Effect.logWarning("Could not put a skill plugin on disk.", { cause }).pipe(Effect.as(none)),
       ),
