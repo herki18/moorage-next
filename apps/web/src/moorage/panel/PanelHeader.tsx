@@ -7,6 +7,7 @@ import {
   Maximize2Icon,
   PanelRightIcon,
   SquareIcon,
+  Undo2Icon,
   XIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { cn } from "~/lib/utils";
 import type { OpenMode } from "./openMode";
 
 const MODES: Record<OpenMode, { readonly label: string; readonly icon: LucideIcon }> = {
@@ -83,6 +85,12 @@ function BackButton({ onClick }: { readonly onClick: () => void }) {
   );
 }
 
+/** What was open before, when what is open was reached through it. */
+export interface CameFrom {
+  readonly name: string;
+  readonly onBack: () => void;
+}
+
 /** The top line of what is open: where it belongs, its neighbours in the list, its size and the way out. */
 export function PanelHeader({
   project,
@@ -93,6 +101,7 @@ export function PanelHeader({
   onNext,
   mode,
   covers,
+  cameFrom,
   onMode,
   onClose,
   actions,
@@ -110,19 +119,36 @@ export function PanelHeader({
   readonly mode: OpenMode | null;
   /** It stands in the place of the list, so its way out is back to it. */
   readonly covers: boolean;
+  readonly cameFrom?: CameFrom | undefined;
   readonly onMode: (mode: OpenMode) => void;
   readonly onClose: () => void;
   /** What only this kind of thing has, before its size. */
   readonly actions?: ReactNode;
 }) {
+  // The way back takes the room these have on a phone.
+  const roomy = cameFrom && "hidden @lg/item:inline";
   return (
     <div className="flex min-h-11 shrink-0 items-center gap-1 pr-2 pl-4 @lg/item:pl-5">
       {covers ? <BackButton onClick={onClose} /> : null}
+      {cameFrom ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className={covers ? "shrink-0" : "-ml-2 shrink-0"}
+          aria-label={`Back to ${cameFrom.name}`}
+          onClick={cameFrom.onBack}
+        >
+          <Undo2Icon />
+          {cameFrom.name}
+        </Button>
+      ) : null}
       <p className="flex min-w-0 flex-1 gap-1 text-xs text-muted-foreground">
         {project ? (
           <>
-            <span className="min-w-0 truncate">{project}</span>
-            <span aria-hidden>›</span>
+            <span className={cn("min-w-0 truncate", roomy)}>{project}</span>
+            <span aria-hidden className={roomy}>
+              ›
+            </span>
           </>
         ) : null}
         <span className="shrink-0">{name}</span>
@@ -138,7 +164,9 @@ export function PanelHeader({
           >
             <ArrowUpIcon />
           </Button>
-          <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+          <span
+            className={cn("text-xs whitespace-nowrap text-muted-foreground tabular-nums", roomy)}
+          >
             {position.at} of {position.of}
           </span>
           <Button

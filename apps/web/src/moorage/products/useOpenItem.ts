@@ -1,4 +1,4 @@
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
 import type { ProjectSearch } from "./projectSearch";
 
@@ -9,9 +9,10 @@ import type { ProjectSearch } from "./projectSearch";
 export function useOpenItem(slug: string, address: ProjectSearch, field: "item" | "artifact") {
   const navigate = useNavigate();
   const router = useRouter();
+  const from = useLocation({ select: ({ state }) => state.moorageItemFrom });
   const go = (
     number: number | undefined,
-    how: { replace: boolean; depth: number | undefined },
+    how: { replace: boolean; depth: number | undefined; from?: number | undefined },
     also: ProjectSearch = {},
   ) =>
     void navigate({
@@ -19,7 +20,10 @@ export function useOpenItem(slug: string, address: ProjectSearch, field: "item" 
       params: { projectSlug: slug },
       search: { ...address, ...also, [field]: number },
       replace: how.replace,
-      state: how.depth === undefined ? {} : { moorageItemDepth: how.depth },
+      state: {
+        ...(how.depth === undefined ? {} : { moorageItemDepth: how.depth }),
+        ...(how.from === undefined ? {} : { moorageItemFrom: how.from }),
+      },
     });
   const depth = () => router.state.location.state.moorageItemDepth;
   const isOpen = address[field] !== undefined;
@@ -30,8 +34,15 @@ export function useOpenItem(slug: string, address: ProjectSearch, field: "item" 
     /** From within an item, where Back returns to that item. */
     follow: (row: { readonly number: number }) => {
       const steps = depth();
-      go(row.number, { replace: false, depth: steps === undefined ? undefined : steps + 1 });
+      go(row.number, {
+        replace: false,
+        depth: steps === undefined ? undefined : steps + 1,
+        from: address[field],
+      });
     },
+    /** The number of the item followed to get here, and the way back to it. */
+    from,
+    back: () => router.history.back(),
     close: () => {
       const steps = depth();
       // Opened from this page: going back keeps a later Back from opening it again.
