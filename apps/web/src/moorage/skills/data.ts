@@ -3,6 +3,7 @@ import { skillErrorMessage } from "@t3tools/client-runtime/moorage-skills";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
+  type MoorageSkillBinary,
   type MoorageSkillDetail,
   MoorageSkillNotFoundError,
   type MoorageSkillProposal,
@@ -18,7 +19,7 @@ import { msg, useMessages } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useEnvironmentQuery } from "~/state/query";
+import { environmentQueryDataAtom, useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import {
   keepsSkillsAtom,
@@ -27,6 +28,7 @@ import {
   skillsServerAtom,
   useProductsState,
 } from "../products/store";
+import { unsentData } from "./skillContent";
 
 const isNotFound = Schema.is(MoorageSkillNotFoundError);
 
@@ -45,10 +47,11 @@ export function useSkillsHome() {
 
 function useSkillsQuery<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>> | null) {
   const m = useMessages();
-  const { data, error, failure, refresh } = useEnvironmentQuery(atom);
+  const { data, error, failure, isPending, refresh } = useEnvironmentQuery(atom);
   return {
     data,
     loading: atom !== null && data === null && error === null,
+    refreshing: isPending,
     error: failure === null ? error : skillErrorMessage(failure, m),
     failure,
     refresh,
@@ -85,16 +88,57 @@ export function useSkillRevision(name: string | null, rev: number | null) {
   return { revision: data, loading, error, refresh };
 }
 
+/** The content of a file that is not text, from memory while it is not on the server yet. Null reads nothing. */
+export function useSkillFileData(binary: MoorageSkillBinary | null) {
+  const { environmentId } = useSkillsHome();
+  const unsent = binary === null ? undefined : unsentData(binary);
+  const { data, error } = useSkillsQuery(
+    environmentId === null || binary === null || unsent !== undefined
+      ? null
+      : skillsEnvironment.file({ environmentId, input: { digest: binary.digest } }),
+  );
+  return { data: unsent ?? data?.data ?? null, error };
+}
+
+export async function readSkillFileOnce(binary: MoorageSkillBinary): Promise<Uint8Array | null> {
+  const unsent = unsentData(binary);
+  if (unsent !== undefined) return unsent;
+  const environmentId = appAtomRegistry.get(skillsServerAtom);
+  if (environmentId === null) return null;
+  const result = await executeAtomQuery(
+    appAtomRegistry,
+    skillsEnvironment.file({ environmentId, input: { digest: binary.digest } }),
+    { reportFailure: false, reportDefect: false },
+  );
+  return result._tag === "Success" ? result.value.data : null;
+}
+
 /** Every suggestion that waits for a person. Their files come with `useSkillSuggestion`. */
 export function useSkillSuggestions() {
   const { environmentId } = useSkillsHome();
-  const { data, loading, error, refresh } = useSkillsQuery(
+  const { data, loading, refreshing, error, refresh } = useSkillsQuery(
     environmentId === null
       ? null
       : skillsEnvironment.proposals({ environmentId, input: { status: "pending" } }),
   );
-  return { suggestions: data?.proposals ?? NO_SUGGESTIONS, loading, error, retry: refresh };
+  return {
+    suggestions: data?.proposals ?? NO_SUGGESTIONS,
+    loading,
+    refreshing,
+    error,
+    retry: refresh,
+  };
 }
+
+const waitingSuggestionsAtom = Atom.make((get) => {
+  const environmentId = get(skillsServerAtom);
+  if (environmentId === null) return NO_SUGGESTIONS;
+  const waiting = skillsEnvironment.proposals({ environmentId, input: { status: "pending" } });
+  return get(environmentQueryDataAtom(waiting))?.proposals ?? NO_SUGGESTIONS;
+});
+
+/** The same without its state: the chat redraws only when a suggestion comes, changes or goes. */
+export const useWaitingSkillSuggestions = () => useAtomValue(waitingSuggestionsAtom);
 
 export function useSkillSuggestion(proposalId: string) {
   const { environmentId } = useSkillsHome();

@@ -192,6 +192,7 @@ import { makeArtifactRpcHandlers } from "./moorage/artifacts/artifactRpc.ts";
 import { connectionCopySender, makeCopyRpcHandlers } from "./moorage/copies/copyRpc.ts";
 import { makeInstructionRpcHandlers } from "./moorage/products/instructionRpc.ts";
 import { makeProductRpcHandlers } from "./moorage/products/productRpc.ts";
+import * as PersonWords from "./moorage/skills/PersonWords.ts";
 import { makeThreadFolderRpcHandlers } from "./moorage/threadFolders/threadFolderRpc.ts";
 import { makeSkillRpcHandlers } from "./moorage/skills/skillRpc.ts";
 import * as MoorageThreadSkills from "./moorage/skills/ThreadSkills.ts";
@@ -3316,6 +3317,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
       const cloneContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof CheckoutClone.resumeForThread>>>();
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+      const personWords = yield* Effect.serviceOption(PersonWords.PersonWords);
       const analytics = yield* AnalyticsService.AnalyticsService;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         const usage = commandFeatureUsage(command);
@@ -3353,6 +3355,9 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
               : {}),
           }).pipe(
+            Effect.andThen(
+              Option.isNone(personWords) ? Effect.void : personWords.value.hear(command),
+            ),
             Effect.andThen(
               startup
                 .enqueueCommand(

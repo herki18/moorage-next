@@ -202,11 +202,16 @@ function VersionRow({
             },
           )}`,
           formatBytes(entry.totalBytes),
-          ...(entry.reviewedBy === null
+          ...(entry.reviewedBy === null || entry.reviewNote
             ? []
             : [gt`approved by ${{ person: skillActorLabel(entry.reviewedBy, m) }}`]),
         ].join(" · ")}
       </Text>
+      {entry.reviewedBy !== null && entry.reviewNote ? (
+        <Text className="text-xs text-foreground-muted" numberOfLines={open ? undefined : 2}>
+          {gt`Approved by ${{ person: skillActorLabel(entry.reviewedBy, m) }}: “${{ words: entry.reviewNote }}”`}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }

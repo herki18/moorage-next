@@ -9228,10 +9228,6 @@
   "d84a4a063259fc92": "Agent",
   "c7dac138f0c330c2": "Umiejętność musi mieć plik SKILL.md.",
   "b3aa8e72baee5e77": "Pliku SKILL.md nie można usunąć.",
-  "bce36fa557baae4a": "Umiejętność może mieć najwyżej 64 pliki.",
-  "7d40123d66157928": "Plik może mieć najwyżej 256 KB.",
-  "0997346cd900873d": "Umiejętność może mieć najwyżej 1 MB.",
-  "ace7260bb4dc1a48": "Umiejętność może zawierać tylko pliki tekstowe.",
   "2f580a8b976bca78": "Jeden z plików ma taką samą nazwę jak folder innego pliku.",
   "408eeaf1c6e3d331": "Nazwy dwóch plików różnią się tylko wielkością liter.",
   "08b99216ec850ea3": "SKILL.md musi zaczynać się od bloku między dwoma wierszami ---.",
@@ -9499,5 +9495,51 @@
   "affaa9baf4210546": "Domyślne",
   "47977483ea9844e9": "Uruchom mimo to",
   "759333b0fc522a8f": "Worktree gotowy, z ostatniego pobrania",
-  "4ac2edf1d0b8f803": ["Nie udało się zaktualizować go do najnowszej wersji. ", ["problem"]]
+  "4ac2edf1d0b8f803": ["Nie udało się zaktualizować go do najnowszej wersji. ", ["problem"]],
+  "1282fb7b934e2add": "Umiejętność może mieć najwyżej 250 plików.",
+  "f74356daef6098b3": "Plik może mieć najwyżej 1 MB.",
+  "046e52acc11ce303": "Umiejętność może mieć najwyżej 5 MB.",
+  "c462cee7f096277e": "Ten plik czytają agenci, więc musi być tekstowy.",
+  "4cba7bb8e52aae13": ["Jeszcze ", ["count"]],
+  "d95731bd7766eaa4": "Nowe wiersze, które coś pobierają lub instalują",
+  "c0f852eb48cd256b": "Nowe adresy internetowe",
+  "18441e5e543f99b6": "W plikach może być ich więcej. Lista kończy się tutaj.",
+  "d7c8210b804904f1": [["count", "plural", { "few": ["Pokaż jeszcze ", ["count"], " pliki"], "many": ["Pokaż jeszcze ", ["count"], " plików"], "one": ["Pokaż jeszcze ", ["count"], " plik"], "other": ["Pokaż jeszcze ", ["count"], " pliku"] }]],
+  "ecb5eb6a1dd30ad7": ["Propozycja nowej umiejętności: ", ["name"]],
+  "742c24212b5b9ba1": ["Propozycja zmiany umiejętności ", ["name"]],
+  "09b73a72c65cfc16": [
+    ["count", "plural", { "few": [["count"], " propozycje umiejętności czekają na Twoją decyzję"], "many": [["count"], " propozycji umiejętności czeka na Twoją decyzję"], "one": [["count"], " propozycja umiejętności czeka na Twoją decyzję"], "other": [["count"], " propozycji umiejętności czeka na Twoją decyzję"] }]
+  ],
+  "7baa313d5a2ffb5f": "Czeka na Twoją decyzję",
+  "26452faf9c560302": ["Jeszcze ", ["count"]],
+  "f136d24bde87058b": ["Zatwierdzenie: ", ["person"], ", „", ["words"], "”"],
+  "5222d9c25433f4f0": "Zawartość jest taka sama.",
+  "9af41779502534ed": "Tekst",
+  "b24e9eac66fb84fc": "Przed",
+  "507f3c5c643ec067": "Po",
+  "24d40925e6fdf184": "Obraz",
+  "b81295fea9233ab2": "Wideo",
+  "49e6829e0b44c180": "Audio",
+  "dabe4882bf7d2780": "Czcionka",
+  "51e81f3498050b5e": "Dokument",
+  "d11e7e7945d53843": "Arkusz kalkulacyjny",
+  "3e967d55c1aae74d": "Prezentacja",
+  "b2eb9d6b9208a206": "Archiwum",
+  "574335bcc444e091": "Program",
+  "448e9359e079b341": "Plik nietekstowy",
+  "bcceb7be28aa33a1": [
+    ["count", "plural", { "few": [["count"], " projekty dostaną ją z następną wiadomością."], "many": [["count"], " projektów dostanie ją z następną wiadomością."], "one": [["count"], " projekt dostanie ją z następną wiadomością."], "other": [["count"], " projektu dostanie ją z następną wiadomością."] }]
+  ],
+  "79ebf1afbf7e23d6": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " projekty dostaną ją z następną wiadomością: ", ["names"]],
+        "many": [["count"], " projektów dostanie ją z następną wiadomością: ", ["names"]],
+        "one": [["count"], " projekt dostanie ją z następną wiadomością: ", ["names"]],
+        "other": [["count"], " projektu dostanie ją z następną wiadomością: ", ["names"]]
+      }
+    ]
+  ]
 }

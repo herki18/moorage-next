@@ -28,6 +28,7 @@ import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ENVIRONMENT_RECONNECT_WARNING_GRACE_MS } from "../ChatView.logic";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { useSkillSuggestionBanner } from "~/moorage/skills/SkillSuggestionBanner";
 import { useHeldMessageBanner } from "~/moorage/updates/HeldMessageBanner";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import {
@@ -171,6 +172,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   const versionMismatchInstallation = serverConfig?.environment.capabilities.serverInstallation;
   const versionMismatchDesktopAppUpdate = supportsDesktopAppUpdate(serverConfig);
   const heldMessageBanner = useHeldMessageBanner(activeThreadEnvironmentId, activeThreadId);
+  const skillSuggestionBanner = useSkillSuggestionBanner(activeThreadEnvironmentId, activeThreadId);
   const serverUpdateState = useAtomValue(
     serverEnvironment.updateStateAtom(serverUpdateEnvironmentId),
   );
@@ -313,6 +315,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       });
     }
     if (heldMessageBanner) items.push(heldMessageBanner);
+    if (skillSuggestionBanner) items.push(skillSuggestionBanner);
     if (autoBalanceUpdateBanner) items.push(autoBalanceUpdateBanner);
     return items;
   })() as ComposerBannerStackItem[];

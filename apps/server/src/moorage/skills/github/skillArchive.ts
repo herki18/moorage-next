@@ -4,10 +4,11 @@ import {
   MOORAGE_SKILL_MAX_BUNDLE_BYTES,
   MOORAGE_SKILL_MAX_FILE_BYTES,
   MOORAGE_SKILL_MAX_FILES,
-  type MoorageSkillFile,
 } from "@t3tools/contracts/moorageSkills";
 import { normalizeSkillPath, normalizeSkillText } from "@t3tools/shared/moorageSkillBundle";
 import * as Yauzl from "yauzl";
+
+import { skillFileOf, type SkillFileWithContent } from "../bundleValidation.ts";
 
 const MAX_ENTRIES = 50_000;
 const MAX_SKILLS = 200;
@@ -15,7 +16,9 @@ const MAX_FOLDER_LENGTH = 512;
 /** The longest folder and the longest file name in it. */
 const MAX_PATH_LENGTH = 768;
 const MAX_FOLDER_DEPTH = 12;
-const MAX_UNPACKED_BYTES = 16 * 1024 * 1024;
+const MAX_UNPACKED_BYTES = 64 * 1024 * 1024;
+/** The text of every skill found is sent to the person who looks at the link. */
+const MAX_TEXT_BYTES = 16 * 1024 * 1024;
 
 const UNIX = 3;
 const FILE_TYPE = 0o170000;
@@ -26,7 +29,7 @@ const LFS_POINTER = "version https://git-lfs.github.com/spec/";
 export interface SkillFolder {
   /** In the repository; empty for the top. */
   readonly path: string;
-  readonly files: ReadonlyArray<MoorageSkillFile>;
+  readonly files: ReadonlyArray<SkillFileWithContent>;
   readonly leftOut: ReadonlyArray<string>;
   /** Set when the skill is over a limit; `files` then holds only a part. */
   readonly tooLarge: "file-too-large" | "bundle-too-large" | "too-many-files" | null;
@@ -54,26 +57,20 @@ function archiveFileOf(entry: Yauzl.Entry, name: string): ArchiveFile {
   };
 }
 
-async function readText(stream: NodeStream.Readable) {
+async function readContent(stream: NodeStream.Readable) {
   const chunks: Array<Buffer> = [];
   let bytes = 0;
   // Leaving the loop early destroys the stream, so nothing past the limit is unpacked.
   for await (const chunk of stream as AsyncIterable<Buffer>) {
     bytes += chunk.byteLength;
-    if (chunk.includes(0)) return { kind: "binary", bytes } as const;
     if (bytes > MOORAGE_SKILL_MAX_FILE_BYTES) return { kind: "too-large", bytes } as const;
     chunks.push(chunk);
   }
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      Buffer.concat(chunks),
-    );
-    // Git LFS keeps the file itself elsewhere.
-    if (text.startsWith(LFS_POINTER)) return { kind: "binary", bytes } as const;
-    return { kind: "text", text, bytes } as const;
-  } catch {
-    return { kind: "binary", bytes } as const;
-  }
+  const data = new Uint8Array(Buffer.concat(chunks));
+  // Git LFS keeps the file itself elsewhere.
+  return data.byteLength < 1024 && Buffer.from(data).toString("latin1").startsWith(LFS_POINTER)
+    ? ({ kind: "elsewhere", bytes } as const)
+    : ({ kind: "file", data, bytes } as const);
 }
 
 /** A folder a skill can't hold is named once, not file by file. */
@@ -155,10 +152,11 @@ export async function readSkillArchive(
     }
 
     let unpacked = 0;
+    let texts = 0;
     const skills: Array<SkillFolder> = [];
     for (const folder of wanted) {
       const own = filesByFolder.get(folder)!;
-      const kept: Array<MoorageSkillFile> = [];
+      const kept: Array<SkillFileWithContent> = [];
       const leftOut = new Set(nestedIn.get(folder));
       let tooLarge: SkillFolder["tooLarge"] = null;
       let bundleBytes = 0;
@@ -176,10 +174,10 @@ export async function readSkillArchive(
         }
         if (tooLarge !== null) continue;
         signal.throwIfAborted();
-        const content = await readText(await zip.openReadStreamPromise(file.entry));
+        const content = await readContent(await zip.openReadStreamPromise(file.entry));
         unpacked += content.bytes;
         if (unpacked > MAX_UNPACKED_BYTES) return null;
-        if (content.kind === "binary") {
+        if (content.kind === "elsewhere") {
           leftOut.add(path);
           continue;
         }
@@ -190,12 +188,12 @@ export async function readSkillArchive(
         bundleBytes += content.bytes;
         if (bundleBytes > MOORAGE_SKILL_MAX_BUNDLE_BYTES) tooLarge = "bundle-too-large";
         else if (kept.length === MOORAGE_SKILL_MAX_FILES) tooLarge = "too-many-files";
-        else
-          kept.push({
-            path,
-            text: normalizeSkillText(path, content.text),
-            executable: file.executable,
-          });
+        else {
+          const kind = skillFileOf({ path, data: content.data, executable: file.executable });
+          if (kind.binary === undefined) texts += content.bytes;
+          if (texts > MAX_TEXT_BYTES) return null;
+          kept.push({ ...kind, text: normalizeSkillText(path, kind.text) });
+        }
       }
       skills.push({ path: folder, files: kept, leftOut: [...leftOut].toSorted(), tooLarge });
     }

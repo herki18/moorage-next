@@ -106,7 +106,7 @@ export function claudeSkillsNote(
     .join(" ");
 }
 
-const CLAUDE_TOOLS = ["skill_list", "skill_read", "skill_propose"];
+const CLAUDE_TOOLS = ["skill_list", "skill_read", "skill_propose", "skill_decide"];
 
 /** For Claude's system prompt, which defers MCP tools behind ToolSearch. */
 export const claudeSkillsRule = (propose: boolean): string =>
@@ -114,7 +114,7 @@ export const claudeSkillsRule = (propose: boolean): string =>
 
 Skills named \`moorage:<name>\` are written for this project by its people. Their files are read-only copies; \`skill_read\` reads one.${propose ? " Suggest a change or a new skill with `skill_propose`." : ""} Load the tools with ToolSearch \`select:${CLAUDE_TOOLS.slice(
     0,
-    propose ? 3 : 2,
+    propose ? 4 : 2,
   )
     .map((tool) => `mcp__t3-code__${tool}`)
     .join(",")}\`.`;

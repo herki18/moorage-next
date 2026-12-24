@@ -3,12 +3,14 @@ import {
   type MoorageResolvedSkill,
   type MoorageResolvedSkillSet,
   type MoorageSkillActivationMode,
+  MoorageSkillBinary,
   type MoorageSkillBinding,
   type MoorageSkillBindingTarget,
   type MoorageSkillCreateInput,
   type MoorageSkillDetail,
   type MoorageSkillFile,
   type MoorageSkillFileChange,
+  type MoorageSkillFileInput,
   MoorageSkillInvalidBundleError,
   type MoorageSkillLifecycleInput,
   MoorageSkillNameTakenError,
@@ -59,6 +61,8 @@ import {
   applyBundleChanges,
   computeResolvedSetDigest,
   proposalWarnings,
+  skillFileOf,
+  type SkillFileWithContent,
   validateSkillBundle,
   type ValidatedSkillBundle,
 } from "./bundleValidation.ts";
@@ -84,7 +88,8 @@ export type SkillProposeInput = {
   | { readonly baseRevision?: undefined; readonly scope: MoorageSkillScope }
 );
 
-export interface SkillCreateInput extends MoorageSkillCreateInput {
+export interface SkillCreateInput extends Omit<MoorageSkillCreateInput, "files"> {
+  readonly files: ReadonlyArray<MoorageSkillFileInput | SkillFileWithContent>;
   /** Where it was added from; its first version is the one taken there. */
   readonly source?: Omit<MoorageSkillSource, "takenRev"> | undefined;
 }
@@ -92,7 +97,7 @@ export interface SkillCreateInput extends MoorageSkillCreateInput {
 export interface SkillProposeFromSourceInput {
   readonly name: string;
   /** All files of the newer version. */
-  readonly files: ReadonlyArray<MoorageSkillFile>;
+  readonly files: ReadonlyArray<SkillFileWithContent>;
   readonly commit: string;
   readonly changedHere: boolean;
   /** The version `changedHere` was decided for. */
@@ -126,6 +131,10 @@ export class SkillStore extends Context.Service<
       MoorageSkillRevisionDetail,
       MoorageSkillNotFoundError | MoorageSkillScopeViolationError | MoorageSkillUnavailableError
     >;
+    /** A file that is not text, from any version or waiting suggestion. */
+    readonly fileContent: (
+      digest: string,
+    ) => Effect.Effect<Uint8Array, MoorageSkillInvalidBundleError | MoorageSkillUnavailableError>;
     readonly create: (
       input: MoorageSkillCreateInput,
       by: MoorageWorkActor,
@@ -229,6 +238,7 @@ const FilesJson = codec(
       path: Schema.String,
       text: Schema.String,
       executable: Schema.Boolean,
+      binary: Schema.optionalKey(MoorageSkillBinary),
     }),
   ),
 );
@@ -279,6 +289,8 @@ interface RevisionRow {
   readonly created_at: number;
   readonly reviewed_at: number | null;
   readonly reviewed_by_json: string | null;
+  /** Read only with the whole history. */
+  readonly review_note?: string | null;
 }
 
 interface BindingRow {
@@ -401,6 +413,7 @@ const revisionSummaryOf = (row: RevisionRow): MoorageSkillRevisionSummary => ({
   createdAt: row.created_at,
   reviewedAt: row.reviewed_at,
   reviewedBy: row.reviewed_by_json === null ? null : ActorJson.read(row.reviewed_by_json),
+  ...(row.review_note ? { reviewNote: row.review_note } : {}),
 });
 
 const proposalOf = (row: ProposalRow): MoorageSkillProposal => ({
@@ -560,9 +573,13 @@ const make = Effect.gen(function* () {
     sql<{
       readonly path: string;
       readonly executable: number;
-      readonly content: Uint8Array;
+      /** Null for one that is not text. */
+      readonly content: Uint8Array | null;
+      readonly digest: string;
+      readonly bytes: number;
     }>`
-      SELECT rf.path, rf.executable, b.content
+      SELECT rf.path, rf.executable, b.digest, b.byte_length AS bytes,
+        CASE WHEN b.is_binary = 0 THEN b.content END AS content
       FROM skill_revision_files rf
       JOIN skill_blobs b ON b.digest = rf.blob_digest
       WHERE rf.skill_name = ${name} AND rf.rev = ${rev}
@@ -571,11 +588,44 @@ const make = Effect.gen(function* () {
       Effect.map((rows) =>
         rows.map((row): MoorageSkillFile => ({
           path: row.path,
-          text: textDecoder.decode(row.content),
+          text: row.content === null ? "" : textDecoder.decode(row.content),
           executable: row.executable === 1,
+          ...(row.content === null ? { binary: { digest: row.digest, bytes: row.bytes } } : {}),
         })),
       ),
     );
+
+  const storedBinary = (digest: string) =>
+    sql<{ readonly content: Uint8Array }>`
+      SELECT content FROM skill_blobs WHERE digest = ${digest} AND is_binary = 1
+    `.pipe(Effect.map(([row]) => row?.content ?? null));
+
+  const keepBlobs = (bundle: ValidatedSkillBundle, only: "binaries" | "all") =>
+    Effect.forEach(
+      bundle.files,
+      ({ blobDigest, bytes, binary }) =>
+        bytes === null || (only === "binaries" && binary === undefined)
+          ? Effect.void
+          : sql`
+              INSERT OR IGNORE INTO skill_blobs (digest, content, byte_length, is_binary)
+              VALUES (${blobDigest}, ${bytes}, ${bytes.byteLength}, ${binary === undefined ? 0 : 1})
+            `,
+      { discard: true },
+    );
+
+  // What only a decided suggestion had. Not with the decision: a person may have the suggestion open in
+  // the editor, and their draft then only names the content.
+  yield* sql`
+    DELETE FROM skill_blobs
+    WHERE is_binary = 1
+      AND digest NOT IN (SELECT blob_digest FROM skill_revision_files)
+      AND NOT EXISTS (
+        SELECT 1 FROM skill_proposals
+        WHERE files_json IS NOT NULL AND instr(files_json, skill_blobs.digest) > 0
+      )
+  `.pipe(
+    Effect.catch((cause) => Effect.logWarning("Could not clear unused skill files.", { cause })),
+  );
 
   const summaries = Effect.fnUntraced(function* (name?: string) {
     const rows = yield* sql<SummaryRow>`
@@ -633,11 +683,8 @@ const make = Effect.gen(function* () {
         reviewed_by_json: ActorJson.write(input.reviewedBy),
       })}
     `;
+    yield* keepBlobs(bundle, "all");
     for (const file of bundle.files) {
-      yield* sql`
-        INSERT OR IGNORE INTO skill_blobs (digest, content, byte_length)
-        VALUES (${file.blobDigest}, ${file.bytes}, ${file.bytes.byteLength})
-      `;
       yield* sql`
         INSERT INTO skill_revision_files ${sql.insert({
           skill_name: skillName,
@@ -815,6 +862,7 @@ const make = Effect.gen(function* () {
   }) {
     const { name, bundle, by, now, base, fromSource } = input;
     yield* decide(sameOrigin(name, by, fromSource !== null), { status: "withdrawn", by, now });
+    yield* keepBlobs(bundle, "binaries");
     const [waiting] = yield* sql<{ readonly skill: number; readonly thread: number }>`
       SELECT
         COUNT(CASE WHEN skill_name = ${name} THEN 1 END) AS skill,
@@ -893,7 +941,11 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const skill = yield* summary(name);
         const revisions = yield* sql<RevisionRow>`
-          SELECT * FROM skill_revisions WHERE skill_name = ${name} ORDER BY rev DESC
+          SELECT r.*, p.resolution_note AS review_note
+          FROM skill_revisions r
+          LEFT JOIN skill_proposals p ON p.skill_name = r.skill_name AND p.published_rev = r.rev
+          WHERE r.skill_name = ${name}
+          ORDER BY r.rev DESC
         `;
         const waiting = yield* proposalRows([
           sql`p.skill_name = ${name}`,
@@ -938,6 +990,29 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  const fileContent = Effect.fn("SkillStore.fileContent")(function* (digest: string) {
+    const content = yield* storedBinary(digest).pipe(mapSqlErrors);
+    return (
+      content ??
+      (yield* new MoorageSkillInvalidBundleError({ path: ".", reason: "file-not-found" }))
+    );
+  });
+
+  /** What an app sent as a whole skill, with the content it only named. */
+  const receivedFile = Effect.fnUntraced(function* (
+    file: MoorageSkillFileInput | SkillFileWithContent,
+  ) {
+    if ("data" in file) return skillFileOf(file);
+    if (file.binary === undefined || "content" in file) return file;
+    const data = yield* storedBinary(file.binary.digest).pipe(mapSqlErrors);
+    if (data === null)
+      return yield* new MoorageSkillInvalidBundleError({
+        path: file.path,
+        reason: "file-not-found",
+      });
+    return skillFileOf({ path: file.path, data, executable: file.executable });
+  });
+
   const createMany = Effect.fn("SkillStore.createMany")(function* (
     inputs: ReadonlyArray<SkillCreateInput>,
     by: MoorageWorkActor,
@@ -948,8 +1023,8 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* requirePerson(input.name, by);
         yield* checkPlaceExists(input.name, input.scope, hierarchy);
-        const bundle = yield* validateSkillBundle({ skillName: input.name, files: input.files });
-        return { input, bundle };
+        const files = yield* Effect.forEach(input.files, receivedFile);
+        return { input, bundle: yield* validateSkillBundle({ skillName: input.name, files }) };
       }),
     );
     return yield* committing(
@@ -1029,6 +1104,25 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** An app from before skills held pictures sees one as empty text, and would bring it back as that. */
+  const refuseEmptiedBinaries = Effect.fnUntraced(function* (input: MoorageSkillPublishInput) {
+    const emptied = input.changes.flatMap((change) =>
+      "text" in change && change.text === "" ? [change.path] : [],
+    );
+    if (emptied.length === 0) return;
+    const [lost] = yield* sql<{ readonly path: string }>`
+      SELECT rf.path FROM skill_revision_files rf
+      JOIN skill_blobs b ON b.digest = rf.blob_digest
+      WHERE rf.skill_name = ${input.name} AND b.is_binary = 1 AND rf.path IN ${sql.in(emptied)}
+      LIMIT 1
+    `;
+    if (lost !== undefined)
+      return yield* new MoorageSkillInvalidBundleError({
+        path: lost.path,
+        reason: "binary-content",
+      });
+  });
+
   const publish = Effect.fn("SkillStore.publish")(function* (
     input: MoorageSkillPublishInput,
     by: MoorageWorkActor,
@@ -1061,10 +1155,11 @@ const make = Effect.gen(function* () {
             actualRevision: skill.head_rev,
           });
         }
+        yield* refuseEmptiedBinaries(input);
         const base = yield* readFiles(input.name, input.expectedHeadRev);
         const bundle = yield* validateSkillBundle({
           skillName: input.name,
-          files: yield* applyBundleChanges(base, input.changes),
+          files: yield* applyBundleChanges(base, input.changes, storedBinary),
         });
         // Before the conflict: sending the same again after a lost answer is no conflict.
         const isNewVersion = bundle.digest !== skill.head_digest;
@@ -1096,7 +1191,7 @@ const make = Effect.gen(function* () {
         }
         const value: MoorageSkillPublishResult = {
           skill: yield* summary(input.name),
-          files: bundle.files.map(({ path, text, executable }) => ({ path, text, executable })),
+          files: bundle.files.map(({ bytes: _, blobDigest: __, ...file }) => file),
           changed: isNewVersion,
         };
         return { value, notify: isNewVersion };
@@ -1328,7 +1423,7 @@ const make = Effect.gen(function* () {
         const files = skill === null ? [] : yield* readFiles(name, skill.head_rev);
         const bundle = yield* validateSkillBundle({
           skillName: name,
-          files: yield* applyBundleChanges(files, input.changes),
+          files: yield* applyBundleChanges(files, input.changes, storedBinary),
         });
         if (skill !== null && bundle.digest === skill.head_digest) {
           return yield* new MoorageSkillScopeViolationError({
@@ -1580,6 +1675,7 @@ const make = Effect.gen(function* () {
     changes,
     get,
     getRevision,
+    fileContent,
     create,
     createMany,
     publish,

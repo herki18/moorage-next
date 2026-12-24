@@ -15,7 +15,7 @@ import type {
 } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { DownloadIcon, RotateCcwIcon, TerminalIcon } from "lucide-react";
+import { DownloadIcon, PencilIcon, RotateCcwIcon, TerminalIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -219,9 +219,11 @@ function VersionRow({
       <span className="truncate" dir="auto">
         {skillActorLabel(entry.actor, m)}
       </span>
-      {entry.reviewedBy && !sameActor(entry.reviewedBy, entry.actor) ? (
-        <span className="truncate" dir="auto">
-          {gt`Approved by ${{ person: skillActorLabel(entry.reviewedBy, m) }}`}
+      {entry.reviewedBy && (entry.reviewNote || !sameActor(entry.reviewedBy, entry.actor)) ? (
+        <span dir="auto" className={cn("wrap-anywhere", !selected && "line-clamp-2")}>
+          {entry.reviewNote
+            ? gt`Approved by ${{ person: skillActorLabel(entry.reviewedBy, m) }}: “${{ words: entry.reviewNote }}”`
+            : gt`Approved by ${{ person: skillActorLabel(entry.reviewedBy, m) }}`}
         </span>
       ) : null}
       <span className="tabular-nums">
@@ -243,11 +245,14 @@ export function SkillRevisionsTab({
   detail,
   mayChange,
   onEditSuggestion,
+  editor,
 }: {
   readonly environmentId: EnvironmentId;
   readonly detail: MoorageSkillDetail;
   readonly mayChange: boolean;
   readonly onEditSuggestion: (suggestion: MoorageSkillProposalDetail) => void;
+  /** The way to the editor, for who may use it: a skill opens here when a suggestion waits. */
+  readonly editor: { readonly hasDraft: boolean; readonly open: () => void } | null;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -316,9 +321,17 @@ export function SkillRevisionsTab({
       <div className="mx-auto flex max-w-6xl flex-col gap-6 p-5">
         {proposals.length === 0 ? null : (
           <section aria-labelledby="skill-suggestions" className="flex flex-col gap-3">
-            <h2 id="skill-suggestions" className="text-sm font-semibold">
-              <T>Suggestions</T>
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="skill-suggestions" className="text-sm font-semibold">
+                <T>Suggestions</T>
+              </h2>
+              {editor === null ? null : (
+                <Button size="xs" variant="outline" onClick={editor.open}>
+                  <PencilIcon />
+                  {editor.hasDraft ? gt`Go on with your draft` : gt`Open the editor`}
+                </Button>
+              )}
+            </div>
             {proposals.map((proposal) => (
               <div key={proposal.id} className="rounded-lg border border-decision/30 bg-card p-4">
                 <SuggestionReview

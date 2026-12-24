@@ -1,12 +1,12 @@
 import { diffSkillFiles, type SkillFileDiff } from "@t3tools/client-runtime/moorage-skills";
-import type { MoorageSkillFile } from "@t3tools/contracts/moorageSkills";
+import type { MoorageSkillBinary, MoorageSkillFile } from "@t3tools/contracts/moorageSkills";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import { part, plural, useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../components/ui/AppSymbol";
 import { AppText as Text } from "../components/ui/AppText";
-import { Button } from "../components/ui/Button";
 import {
   type NativeReviewDiffRow,
   resolveNativeReviewDiffView,
@@ -20,7 +20,9 @@ import { useAppearancePreferences } from "../features/settings/appearance/Appear
 import { useAppearanceCodeSurface } from "../features/settings/appearance/useAppearanceCodeSurface";
 import { cn } from "../lib/cn";
 import { resolveHighlightLanguage } from "../lib/highlightLanguage";
+import { SkillBinaryFile } from "./SkillBinaryFile";
 import { type SkillDiffLine as Line, skillDiffLines } from "./skillDiffLines";
+import { FILES_AT_ONCE, ShowMoreFiles, ShowMoreLines } from "./SkillShowMore";
 
 const NO_IDS: ReadonlyArray<string> = [];
 const NO_TARGETS = new Map<string, never>();
@@ -145,22 +147,39 @@ function FileLines({
           lines={lines.slice(index * PART_LINES, (index + 1) * PART_LINES)}
         />
       ))}
-      {left > 0 ? (
-        <View className="items-center border-t border-border-subtle py-2">
-          <Button
-            size="compact"
-            tone="text"
-            label={gt`${plural(
-              { count: left },
-              {
-                one: part`Show ${{ count: left }} more line`,
-                other: part`Show ${{ count: left }} more lines`,
-              },
-            )}`}
-            onPress={onMore}
-          />
-        </View>
-      ) : null}
+      <ShowMoreLines left={left} onPress={onMore} />
+    </View>
+  );
+}
+
+/** A file that is not text, on one side or on both: what it was and what it becomes. */
+function BinarySides({
+  diff: { path, before, after },
+  binary,
+}: {
+  readonly diff: SkillFileDiff;
+  readonly binary: NonNullable<SkillFileDiff["binary"]>;
+}) {
+  const gt = useGT();
+  if (binary.before?.digest === binary.after?.digest)
+    return (
+      <View className="p-3">
+        <Text className="text-xs text-foreground-muted">{gt`The content is the same.`}</Text>
+      </View>
+    );
+  const compared = before !== null && after !== null;
+  const side = (content: MoorageSkillBinary | null, text: string | null, name: string) =>
+    content !== null ? (
+      <SkillBinaryFile path={path} binary={content} {...(compared ? { side: name } : {})} />
+    ) : text !== null ? (
+      <Text className="text-xs text-foreground-muted">
+        {[name, gt`Text`, formatBytes(new TextEncoder().encode(text).byteLength)].join(" · ")}
+      </Text>
+    ) : null;
+  return (
+    <View className="gap-3 p-3">
+      {side(binary.before, before, gt({ context: "a file, before the change" })`Before`)}
+      {side(binary.after, after, gt({ context: "a file, after the change" })`After`)}
     </View>
   );
 }
@@ -225,7 +244,8 @@ function FileDiffRow({
           tintColorClassName="accent-icon-muted"
         />
       </Pressable>
-      {open ? (
+      {open && diff.binary !== undefined ? <BinarySides diff={diff} binary={diff.binary} /> : null}
+      {open && (diff.binary === undefined || skillDiffLines(diff).length > 0) ? (
         <FileLines diff={diff} parts={parts} onMore={() => onChange({ open, parts: parts + 1 })} />
       ) : null}
     </View>
@@ -270,6 +290,7 @@ export function SkillFileDiffs({
   show,
 }: Pick<ReturnType<typeof useSkillFileDiffs>, "files" | "show">) {
   const gt = useGT();
+  const [listed, setListed] = useState(FILES_AT_ONCE);
   if (files.length === 0)
     return <Text className="text-xs text-foreground-muted">{gt`Nothing is different.`}</Text>;
   return (
@@ -283,7 +304,7 @@ export function SkillFileDiffs({
           },
         )}`}
       </Text>
-      {files.map(({ diff, shown }) => (
+      {files.slice(0, listed).map(({ diff, shown }) => (
         <FileDiffRow
           key={diff.path}
           diff={diff}
@@ -291,6 +312,10 @@ export function SkillFileDiffs({
           onChange={(next) => show(diff.path, next)}
         />
       ))}
+      <ShowMoreFiles
+        left={files.length - listed}
+        onPress={() => setListed((count) => count + FILES_AT_ONCE)}
+      />
     </View>
   );
 }

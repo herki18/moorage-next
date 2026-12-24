@@ -1,6 +1,9 @@
+import { sameSkillContent } from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillFile } from "@t3tools/contracts/moorageSkills";
 import { sortSkillFiles } from "@t3tools/shared/moorageSkillBundle";
 import { diffArrays } from "diff";
+
+import type { SkillContent } from "./skillContent";
 
 interface Edit {
   readonly start: number;
@@ -102,11 +105,25 @@ export const sameSkillFile = (
   left === right ||
   (left !== undefined &&
     right !== undefined &&
-    left.text === right.text &&
+    sameSkillContent(left, right) &&
     left.executable === right.executable);
 
 const byPath = (files: ReadonlyArray<MoorageSkillFile>) =>
   new Map(files.map((file) => [file.path, file]));
+
+/** Content that is not text can't be combined: one side's stands whole. */
+function mergeContent(
+  was: SkillContent | undefined,
+  my: SkillContent,
+  their: SkillContent,
+): { readonly content: SkillContent; readonly clashes: boolean } {
+  if (was !== undefined && sameSkillContent(my, was)) return { content: their, clashes: false };
+  if (sameSkillContent(my, their) || (was !== undefined && sameSkillContent(their, was)))
+    return { content: my, clashes: false };
+  if (my.binary !== undefined || their.binary !== undefined) return { content: my, clashes: true };
+  const { text, clashes } = mergeText(was?.text ?? "", my.text, their.text);
+  return { content: { text }, clashes };
+}
 
 /** Both sides' changes to a skill. In `clashes` mine stands, as it is or removed. */
 export function mergeSkillFiles(
@@ -126,7 +143,10 @@ export function mergeSkillFiles(
     const was = baseFiles.get(path);
     const my = myFiles.get(path);
     const their = theirFiles.get(path);
-    if (sameSkillFile(my, their) || sameSkillFile(their, was)) {
+    if (sameSkillFile(my, their)) {
+      // Theirs is on the server, also where mine still holds the content that was sent.
+      if (their !== undefined) files.push(their);
+    } else if (sameSkillFile(their, was)) {
       if (my !== undefined) files.push(my);
     } else if (sameSkillFile(my, was)) {
       if (their !== undefined) files.push(their);
@@ -134,28 +154,31 @@ export function mergeSkillFiles(
       if (my !== undefined) files.push(my);
       clashes.push(path);
     } else {
-      const merged = mergeText(was?.text ?? "", my.text, their.text);
-      if (merged.clashes) clashes.push(path);
+      const { content, clashes: clash } = mergeContent(was, my, their);
+      if (clash) clashes.push(path);
       const executable = my.executable === was?.executable ? their.executable : my.executable;
-      files.push({ path, text: merged.text, executable });
+      const { text, binary } = content;
+      files.push({ path, text, executable, ...(binary === undefined ? {} : { binary }) });
     }
   }
   return { files: sortSkillFiles(files), clashes: clashes.toSorted() };
 }
 
-/** New names both sides gave to the same file: a merge keeps both, so the text is there twice. */
+/** New names both sides gave to the same file: a merge keeps both, so it is there twice. */
 export function renamedTwice(
   base: ReadonlyArray<MoorageSkillFile>,
   mine: ReadonlyArray<MoorageSkillFile>,
   theirs: ReadonlyArray<MoorageSkillFile>,
 ): ReadonlyArray<string> {
   const known = byPath(base);
-  const renamed = (files: ReadonlyArray<MoorageSkillFile>, text: string) =>
-    files.filter((file) => !known.has(file.path) && file.text === text).map(({ path }) => path);
+  const renamed = (files: ReadonlyArray<MoorageSkillFile>, was: MoorageSkillFile) =>
+    files
+      .filter((file) => !known.has(file.path) && sameSkillContent(file, was))
+      .map(({ path }) => path);
   const gone = base.filter(({ path }) => !byPath(mine).has(path) && !byPath(theirs).has(path));
-  return gone.flatMap(({ text }) => {
-    const [here] = renamed(mine, text);
-    const [there] = renamed(theirs, text);
+  return gone.flatMap((was) => {
+    const [here] = renamed(mine, was);
+    const [there] = renamed(theirs, was);
     return here === undefined || there === undefined || here === there ? [] : [here, there];
   });
 }

@@ -10,6 +10,7 @@ import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerConfig from "../../../config.ts";
+import { copyDigest } from "../../copies/copyDigest.ts";
 import * as SkillsDatabase from "../SkillsDatabase.ts";
 import * as SkillStore from "../SkillStore.ts";
 import { parseSkillLink } from "./skillLink.ts";
@@ -105,6 +106,9 @@ const makeSetup = Effect.gen(function* () {
   return { github, links, store };
 });
 
+const LOGO = new Uint8Array([137, 80, 0, 1]);
+const LOGO_DIGEST = copyDigest(LOGO);
+
 const addLint = (links: SkillLinks.SkillLinks["Service"]) =>
   links.add(
     { link: "acme/skills", commit: FIRST, paths: ["skills/lint"], scope: { kind: "shared" } },
@@ -175,7 +179,7 @@ describe("SkillLinks", () => {
           { path: "README.md", content: "Skills" },
           { path: "skills/lint/SKILL.md", content: skillMd("lint") },
           { path: "skills/lint/scripts/run.sh", content: "#!/bin/sh\n", mode: EXECUTABLE },
-          { path: "skills/lint/references/logo.png", content: new Uint8Array([137, 80, 0, 1]) },
+          { path: "skills/lint/references/logo.png", content: LOGO },
           { path: "skills/lint/references/passwd", content: "/etc/passwd", mode: SYMLINK },
           { path: "skills/lint/assets/a.txt", content: "a" },
           { path: "skills/lint/.claude/a.json", content: "{}" },
@@ -183,7 +187,7 @@ describe("SkillLinks", () => {
           { path: "skills/taken/SKILL.md", content: skillMd("taken") },
           { path: "skills/headless/SKILL.md", content: "No frontmatter" },
           { path: "skills/huge/SKILL.md", content: skillMd("huge") },
-          { path: "skills/huge/references/all.md", content: "x".repeat(256 * 1024 + 1) },
+          { path: "skills/huge/references/all.md", content: "x".repeat(1024 * 1024 + 1) },
           { path: ".agents/skills/lint/SKILL.md", content: skillMd("lint") },
         ]);
 
@@ -205,13 +209,17 @@ describe("SkillLinks", () => {
         assert.deepStrictEqual(lint.files, [
           { path: "SKILL.md", text: skillMd("lint"), executable: false },
           { path: "scripts/run.sh", text: "#!/bin/sh\n", executable: true },
+          {
+            path: "references/logo.png",
+            text: "",
+            executable: false,
+            binary: { digest: LOGO_DIGEST, bytes: LOGO.byteLength },
+          },
           { path: "assets/a.txt", text: "a", executable: false },
         ]);
-        assert.deepStrictEqual(lint.leftOut, [
-          ".claude/",
-          "references/logo.png",
-          "references/passwd",
-        ]);
+        assert.deepStrictEqual(lint.leftOut, [".claude/", "references/passwd"]);
+        yield* addLint(links);
+        assert.deepStrictEqual(yield* store.fileContent(LOGO_DIGEST), LOGO);
         for (const { headers } of github.requests) assert.notProperty(headers, "authorization");
       }),
   );

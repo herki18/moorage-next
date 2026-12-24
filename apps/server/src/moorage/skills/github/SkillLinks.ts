@@ -71,10 +71,11 @@ const isTooLarge = (reason: MoorageSkillInvalidBundleReason) =>
   reason === "too-many-files" || reason === "file-too-large" || reason === "bundle-too-large";
 
 const skillMdOf = (files: ReadonlyArray<MoorageSkillFile>) =>
-  files.find((file) => file.path === "SKILL.md")?.text;
+  files.find((file) => file.path === "SKILL.md" && file.binary === undefined)?.text;
 
 function entryOf(folder: SkillFolder, taken: ReadonlySet<string>): MoorageSkillLinkEntry {
-  const { path, files, leftOut } = folder;
+  const { path, leftOut } = folder;
+  const files = folder.files.map(({ content: _, ...file }): MoorageSkillFile => file);
   const skillMd = skillMdOf(files);
   const head = skillMd === undefined ? null : readSkillFrontmatter(skillMd);
   const written = head?.problem === null ? head.fields.name : undefined;
@@ -160,7 +161,8 @@ const make = Effect.gen(function* () {
           const folder = folders.find((each) => each.path === path);
           if (folder === undefined)
             return yield* new MoorageSkillLinkError({ reason: "not-found" });
-          const { name, files, problem, detail } = entryOf(folder, new Set());
+          const { files } = folder;
+          const { name, problem, detail } = entryOf(folder, new Set());
           if (folder.tooLarge !== null)
             return yield* new MoorageSkillInvalidBundleError({
               path: path || ".",
