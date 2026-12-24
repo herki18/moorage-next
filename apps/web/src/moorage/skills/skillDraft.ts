@@ -3,6 +3,7 @@ import type { SkillFileDiff } from "@t3tools/client-runtime/moorage-skills";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   MOORAGE_SKILL_MAX_FILES,
+  MoorageSkillBinary,
   type MoorageSkillDetail,
   type MoorageSkillFile,
   type MoorageSkillPublishInput,
@@ -20,9 +21,12 @@ import { msg, type Msg } from "gt-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { publishSkill, readSkillDetailOnce } from "./data";
+import { type SkillContent, skillChangeInput, unsentData } from "./skillContent";
 import { mergeSkillFiles, sameSkillFile } from "./skillDraftMerge";
 
 const STORE_PAUSE = 300;
+/** A large draft is written less often: 2 million characters every 4 seconds. */
+const STORED_PER_MS = 500;
 const isConflict = Schema.is(MoorageSkillRevisionConflictError);
 
 type Files = ReadonlyArray<MoorageSkillFile>;
@@ -46,6 +50,10 @@ export interface SkillDraftState {
   readonly other: PublishedVersion | null;
   /** Files with lines that this draft and `base` both changed: a person has to choose. */
   readonly clashes: ReadonlyArray<string>;
+  /** Files with content that only this page has: a reload loses it. */
+  readonly unsent: ReadonlyArray<string>;
+  /** Files whose content a reload lost. A person has to know before the rest is published. */
+  readonly lost: ReadonlyArray<string>;
   readonly publishable: boolean;
   /** Whether a reload brings the draft back; "other-tab" also where this one has no edits. */
   readonly kept: "yes" | "other-tab" | "no-room";
@@ -65,7 +73,7 @@ export type SkillUndo = () => SkillUndo | null;
 
 export type SkillPathOutcome = { readonly path: string } | { readonly problem: string | Msg };
 
-type Content = Pick<MoorageSkillFile, "text" | "executable"> | null;
+type Content = (Omit<MoorageSkillFile, "path"> & { readonly unsent?: boolean }) | null;
 interface StoredChange {
   readonly path: string;
   readonly was: Content;
@@ -76,10 +84,17 @@ interface StoredDraft {
   readonly rev: number;
   readonly changes: ReadonlyArray<StoredChange>;
   readonly clashes: ReadonlyArray<string>;
+  readonly lost?: ReadonlyArray<string>;
 }
 
 const StoredContent = Schema.NullOr(
-  Schema.Struct({ text: Schema.String, executable: Schema.Boolean }),
+  Schema.Struct({
+    text: Schema.String,
+    executable: Schema.Boolean,
+    binary: Schema.optionalKey(MoorageSkillBinary),
+    /** Not text, and never sent: only its name and size are kept here. */
+    unsent: Schema.optionalKey(Schema.Boolean),
+  }),
 );
 const isStoredDraft = Schema.is(
   Schema.Struct({
@@ -89,6 +104,7 @@ const isStoredDraft = Schema.is(
       Schema.Struct({ path: Schema.String, was: StoredContent, now: StoredContent }),
     ),
     clashes: Schema.Array(Schema.String),
+    lost: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
 );
 
@@ -138,8 +154,13 @@ const publishedOf = ({ skill, headFiles, revisions }: MoorageSkillDetail): Publi
   actor: revisions.find(({ rev }) => rev === skill.headRev)?.actor ?? null,
 });
 
-const contentOf = (file: MoorageSkillFile | undefined): Content =>
-  file === undefined ? null : { text: file.text, executable: file.executable };
+function contentOf(file: MoorageSkillFile | undefined): Content {
+  if (file === undefined) return null;
+  const { path: _path, ...content } = file;
+  return file.binary !== undefined && unsentData(file.binary) !== undefined
+    ? { ...content, unsent: true }
+    : content;
+}
 
 function changesToStore(base: Files, files: Files): ReadonlyArray<StoredChange> {
   const was = new Map(base.map((file) => [file.path, file]));
@@ -157,7 +178,10 @@ function withStored(files: Files, changes: ReadonlyArray<StoredChange>, side: "w
   for (const change of changes) {
     const content = change[side];
     if (content === null) byPath.delete(change.path);
-    else byPath.set(change.path, { path: change.path, ...content });
+    else {
+      const { unsent: _unsent, ...kept } = content;
+      byPath.set(change.path, { path: change.path, ...kept });
+    }
   }
   return sortSkillFiles([...byPath.values()]);
 }
@@ -184,11 +208,14 @@ export class SkillDraft {
   #files: Files;
   #other: PublishedVersion | null = null;
   #clashes: ReadonlyArray<string> = [];
+  #lost: ReadonlyArray<string> = [];
   #publishing = false;
   /** Sent from this draft without an answer: a newer version with the files of one is its own. */
   #unanswered: ReadonlyArray<Files> = [];
   #kept: SkillDraftState["kept"] = "yes";
   #stored: string | null = null;
+  /** The draft as opened without its lost files, which the tab it is from may still have. */
+  #openedAs: string | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #replaced = 0;
   #state: SkillDraftState;
@@ -237,12 +264,13 @@ export class SkillDraft {
     this.#edit(path, (file) => ({ ...file, executable }));
   }
 
-  addFile(rawPath: string, text: string, executable: boolean): SkillPathOutcome {
+  addFile(rawPath: string, content: SkillContent, executable: boolean): SkillPathOutcome {
     if (this.#files.length >= MOORAGE_SKILL_MAX_FILES)
-      return { problem: msg("A skill can have at most 64 files.") };
+      return { problem: msg("A skill can have at most 250 files.") };
     const checked = this.#freePath(rawPath, null);
     if ("problem" in checked) return checked;
-    this.#files = sortSkillFiles([...this.#files, { path: checked.path, text, executable }]);
+    this.#files = sortSkillFiles([...this.#files, { path: checked.path, ...content, executable }]);
+    this.#foundAgain(checked.path);
     this.#edited();
     return checked;
   }
@@ -254,9 +282,25 @@ export class SkillDraft {
     this.#files = sortSkillFiles(
       this.#files.map((file) => (file.path === from ? { ...file, path } : file)),
     );
+    this.#foundAgain(path);
     this.#edited();
     return checked;
   }
+
+  replaceFile(path: string, content: SkillContent): SkillUndo {
+    return this.#undoableFile(path, () => {
+      const file = fileAt(this.#files, path);
+      if (file === undefined) return;
+      this.#setFile(path, { path, ...content, executable: file.executable });
+      this.#foundAgain(path);
+    });
+  }
+
+  /** The person knows that these files are gone and goes on with the rest. */
+  readonly goOnWithoutLost = (): void => {
+    this.#lost = [];
+    this.#edited();
+  };
 
   deleteFile(path: string): SkillUndo {
     return this.#undoableFile(path, () => {
@@ -274,7 +318,12 @@ export class SkillDraft {
       const other = this.#other;
       if (other === null) return;
       const merged = mergeSkillFiles(this.#base.files, this.#files, other.files);
-      this.#restart(other, merged.files, [...new Set([...this.#clashes, ...merged.clashes])]);
+      this.#restart(
+        other,
+        merged.files,
+        [...new Set([...this.#clashes, ...merged.clashes])],
+        this.#lost,
+      );
     });
 
   choose(path: string, side: "mine" | "theirs"): SkillUndo {
@@ -313,6 +362,7 @@ export class SkillDraft {
       const text = normalizeSkillText(file.path, file.text);
       return text === file.text ? file : { ...file, text };
     });
+    if (this.#lost.length > 0) return { state: "unchanged" };
     const sent = this.#files;
     const from = this.#base;
     const changes = skillFileChanges(this.#base.files, sent);
@@ -325,7 +375,7 @@ export class SkillDraft {
     const result = await this.#send({
       name: this.#name,
       expectedHeadRev: from.rev,
-      changes,
+      changes: changes.map(skillChangeInput),
       ...(trimmedNote ? { note: trimmedNote } : {}),
       ...(onlyFor === undefined ? {} : { onlyFor }),
     });
@@ -391,10 +441,20 @@ export class SkillDraft {
     return { path };
   }
 
-  #restart(base: SkillVersion, files: Files, clashes: ReadonlyArray<string> = []): void {
+  #foundAgain(path: string): void {
+    this.#lost = this.#lost.filter((lost) => lost !== path);
+  }
+
+  #restart(
+    base: SkillVersion,
+    files: Files,
+    clashes: ReadonlyArray<string> = [],
+    lost: ReadonlyArray<string> = [],
+  ): void {
     this.#base = base;
     this.#files = files;
     this.#clashes = clashes;
+    this.#lost = lost;
     this.#other = null;
     this.#unanswered = [];
     if (!this.#publishing) this.#meet();
@@ -407,7 +467,12 @@ export class SkillDraft {
 
   /** For what changes the whole draft: Undo brings it back on the version it was made from. */
   #undoable(change: () => void): SkillUndo {
-    const before = { base: this.#base, files: this.#files, clashes: this.#clashes };
+    const before = {
+      base: this.#base,
+      files: this.#files,
+      clashes: this.#clashes,
+      lost: this.#lost,
+    };
     change();
     const after = { base: this.#base, files: this.#files };
     this.#replaced += 1;
@@ -415,7 +480,9 @@ export class SkillDraft {
     return () => {
       const typedOver = this.#base === after.base ? after.files : this.#base.files;
       const merged = mergeSkillFiles(typedOver, before.files, this.#files);
-      const back = this.#undoable(() => this.#restart(before.base, merged.files, before.clashes));
+      const back = this.#undoable(() =>
+        this.#restart(before.base, merged.files, before.clashes, before.lost),
+      );
       return merged.clashes.length === 0 ? null : back;
     };
   }
@@ -426,6 +493,7 @@ export class SkillDraft {
       file: fileAt(this.#files, path),
       published: fileAt(this.#base.files, path),
       clashed: this.#clashes.includes(path),
+      lost: this.#lost.includes(path),
     };
     change();
     const after = fileAt(this.#files, path);
@@ -435,6 +503,7 @@ export class SkillDraft {
       const typed = !sameSkillFile(fileAt(this.#files, path), after);
       const back = this.#undoableFile(path, () => {
         this.#setFile(path, before.file);
+        if (before.lost && !this.#lost.includes(path)) this.#lost = [...this.#lost, path];
         const published = fileAt(this.#base.files, path);
         const newer = published !== undefined && !sameSkillFile(published, before.published);
         if ((before.clashed || newer) && !this.#clashes.includes(path))
@@ -495,7 +564,10 @@ export class SkillDraft {
   }
 
   #edited(): void {
-    this.#timer ??= setTimeout(() => this.store(), STORE_PAUSE);
+    this.#timer ??= setTimeout(
+      () => this.store(),
+      STORE_PAUSE + (this.#stored?.length ?? 0) / STORED_PER_MS,
+    );
     this.#show();
   }
 
@@ -511,27 +583,49 @@ export class SkillDraft {
     const raw = this.#readStored();
     const draft = parseStored(raw);
     this.#stored = raw;
+    this.#openedAs = null;
     if (draft === null) return;
     const { files } = this.#latest;
+    const gone = draft.changes.flatMap(({ path, now }) => (now?.unsent ? [path] : []));
     this.#restart(
       { rev: draft.rev, files: withStored(files, draft.changes, "was") },
-      withStored(files, draft.changes, "now"),
+      withStored(
+        files,
+        draft.changes.map((change) =>
+          change.now?.unsent ? { ...change, now: change.was } : change,
+        ),
+        "now",
+      ),
       draft.clashes,
+      [...new Set([...(draft.lost ?? []), ...gone])],
     );
+    if (gone.length > 0) this.#openedAs = this.#toStore();
+  }
+
+  /** What a reload needs; null where the draft is the same as its version. */
+  #toStore(): string | null {
+    const changes = changesToStore(this.#base.files, this.#files);
+    const [clashes, lost] = [this.#clashes, this.#lost];
+    if (changes.length === 0 && clashes.length === 0 && lost.length === 0) return null;
+    const draft: StoredDraft = {
+      version: 2,
+      rev: this.#base.rev,
+      changes,
+      clashes,
+      ...(lost.length === 0 ? {} : { lost }),
+    };
+    return JSON.stringify(draft);
   }
 
   #write(): SkillDraftState["kept"] {
-    const changes = changesToStore(this.#base.files, this.#files);
     const now = this.#readStored();
     if (now !== null && now !== this.#stored && parseStored(now) !== null) return "other-tab";
-    const clashes = this.#clashes;
-    if (changes.length === 0 && clashes.length === 0) {
+    const next = this.#toStore();
+    if (next === null) {
       this.#removeStored();
       return "yes";
     }
-    const draft: StoredDraft = { version: 2, rev: this.#base.rev, changes, clashes };
-    const next = JSON.stringify(draft);
-    if (next === now) return "yes";
+    if (next === now || (now !== null && next === this.#openedAs)) return "yes";
     try {
       if (this.#storage === null) return "no-room";
       this.#storage.setItem(this.#storeKey, next);
@@ -566,7 +660,16 @@ export class SkillDraft {
       publishing: this.#publishing,
       other: this.#other,
       clashes: this.#clashes,
-      publishable: dirty && !this.#publishing && this.#other === null && this.#clashes.length === 0,
+      unsent: changes.flatMap(({ path, binary }) =>
+        binary?.after && unsentData(binary.after) !== undefined ? [path] : [],
+      ),
+      lost: this.#lost,
+      publishable:
+        dirty &&
+        !this.#publishing &&
+        this.#other === null &&
+        this.#clashes.length === 0 &&
+        this.#lost.length === 0,
       kept: this.#kept,
       replaced: this.#replaced,
     };

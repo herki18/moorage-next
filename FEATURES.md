@@ -144,16 +144,24 @@ and desktop app.
 
 ## Skills
 
-- Skills for agents, written once and kept with every version: a text, reference files and scripts.
+- Skills for agents, written once and kept with every version: a text, reference files, scripts,
+  pictures and any other files, up to 5 MB together.
   Each belongs to everything (shared), a Product or a Project, and is on, only on request, or off for
   Everywhere, a Product or a Project. A Project can stay on an older version.
-  (Story 10241, [#100](https://github.com/herki18/moorage-next/pull/100))
+  (Story 10241, [#100](https://github.com/herki18/moorage-next/pull/100); Stories 10660 and 10661,
+  [#109](https://github.com/herki18/moorage-next/pull/109))
 - Every thread gets its Project's skills whichever agent runs it, and hears when one it has read
   changed. Nothing is committed to the repository. A repository that is no Project gets none.
   (Story 10242, [#100](https://github.com/herki18/moorage-next/pull/100))
 - Agents read skills and suggest new ones or changes. A person sees what would change, what can run
-  and who asked, and approves or rejects; no agent can approve.
+  and who asked, and approves or rejects; no agent can approve on its own.
   (Story 10243, [#100](https://github.com/herki18/moorage-next/pull/100))
+- A yes in the chat publishes what the agent there just suggested, and the skill's history keeps your
+  words. What can run commands needs a click instead: a notice in that chat opens the suggestion.
+  (Story 10662, [#109](https://github.com/herki18/moorage-next/pull/109))
+- The menu shows how many suggestions wait, a skill opens on its suggestion, and new web addresses,
+  downloads and installs in it stand at the top, with how many projects it reaches.
+  (Story 10640, [#109](https://github.com/herki18/moorage-next/pull/109))
 - The Skills page edits all files of a skill, keeps unpublished drafts, compares and restores
   versions, and takes in folders and zips.
   (Story 10244, [#100](https://github.com/herki18/moorage-next/pull/100))

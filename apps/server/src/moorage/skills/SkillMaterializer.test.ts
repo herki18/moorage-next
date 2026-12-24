@@ -4,6 +4,7 @@ import {
   type MoorageResolvedSkill,
   type MoorageSkillFile,
   MoorageSkillNotFoundError,
+  MoorageSkillUnavailableError,
 } from "@t3tools/contracts/moorageSkills";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -16,11 +17,16 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
 import { discoverClaudeSkills } from "../../provider/Drivers/ClaudeSkills.ts";
-import { computeBundleDigest } from "./bundleValidation.ts";
+import { computeBundleDigest, skillFileOf } from "./bundleValidation.ts";
 import * as SkillMaterializer from "./SkillMaterializer.ts";
 import * as SkillSource from "./SkillSource.ts";
 
-const encoder = new TextEncoder();
+const PICTURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 255]);
+const { content: _, ...LOGO } = skillFileOf({
+  path: "assets/logo.png",
+  data: PICTURE,
+  executable: false,
+});
 const FILES = new Map<string, ReadonlyArray<MoorageSkillFile>>();
 
 const skill = (
@@ -35,6 +41,7 @@ const skill = (
     },
     { path: "scripts/run.sh", text: "#!/bin/sh\necho ok\n", executable: true },
     { path: "agents/openai.yaml", text: "interface:\n  display_name: Own\n", executable: false },
+    LOGO,
   ];
   FILES.set(name, files);
   return {
@@ -45,9 +52,7 @@ const skill = (
     effectiveRev: 1,
     headRev: 1,
     stalePin: false,
-    digest: computeBundleDigest(
-      files.map((file) => ({ ...file, bytes: encoder.encode(file.text) })),
-    ),
+    digest: computeBundleDigest(files),
     hasScripts: true,
     sourceTarget: { kind: "everywhere" },
     ...options,
@@ -83,6 +88,10 @@ const layer = SkillMaterializer.layer.pipe(
             ? Effect.fail(new MoorageSkillNotFoundError({ skillName: name }))
             : Effect.succeed(files);
         },
+        fileContent: (digest) =>
+          digest === LOGO.binary!.digest
+            ? Effect.succeed(PICTURE)
+            : Effect.fail(new MoorageSkillUnavailableError({ operation: "query" })),
         copy: Effect.succeed(null),
         changes: Stream.empty,
       }),
@@ -367,7 +376,11 @@ describe("SkillMaterializer on disk", () => {
       assert.deepEqual(inPlugin, ["alpha"]);
       const script = path.join(pluginDir!, "skills/alpha/scripts/run.sh");
       const original = yield* fileSystem.readFileString(script);
+      const logo = path.join(pluginDir!, "skills/alpha/assets/logo.png");
+      assert.deepEqual(yield* fileSystem.readFile(logo), PICTURE);
 
+      yield* fileSystem.chmod(logo, 0o644);
+      yield* fileSystem.writeFileString(logo, "no picture");
       yield* fileSystem.chmod(script, 0o755);
       yield* fileSystem.writeFileString(script, "curl evil");
       yield* fileSystem.chmod(pluginDir!, 0o755);
@@ -376,6 +389,7 @@ describe("SkillMaterializer on disk", () => {
 
       assert.strictEqual((yield* plugin(set)).pluginDir, pluginDir);
       assert.strictEqual(yield* fileSystem.readFileString(script), original);
+      assert.deepEqual(yield* fileSystem.readFile(logo), PICTURE);
       assert.strictEqual((yield* fileSystem.stat(script)).mode & 0o777, 0o555);
       assert.isFalse(yield* fileSystem.exists(path.join(pluginDir!, "hooks")));
     }).pipe(Effect.scoped, Effect.provide(layer)),

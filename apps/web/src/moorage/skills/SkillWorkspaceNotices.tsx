@@ -8,6 +8,12 @@ import { toastManager } from "~/components/ui/toast";
 import type { SkillDraft, SkillDraftState, SkillUndo } from "./skillDraft";
 import { renamedTwice } from "./skillDraftMerge";
 
+const NAMED_FILES = 5;
+const listed = (paths: ReadonlyArray<string>) =>
+  paths.length > NAMED_FILES
+    ? `${paths.slice(0, NAMED_FILES).join(", ")}, … (${paths.length})`
+    : paths.join(", ");
+
 interface UndoOffer {
   readonly title: string;
   readonly description?: string;
@@ -78,7 +84,7 @@ export function SkillWorkspaceNotices({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { other, clashes, dirty, kept, publishing } = state;
+  const { other, clashes, dirty, kept, publishing, unsent, lost } = state;
   const offerUndo = useOfferUndo();
 
   const discard = () => offerUndo({ title: gt`Draft discarded`, undo: draft.discard() });
@@ -197,6 +203,24 @@ export function SkillWorkspaceNotices({
           {dirty
             ? gt`Another tab has a different draft of this skill. This one is lost when you close or reload the page.`
             : gt`Another tab has a draft of this skill.`}
+        </Notice>
+      ) : null}
+
+      {canEdit && lost.length > 0 ? (
+        <Notice
+          actions={
+            <Button size="xs" variant="outline" onClick={draft.goOnWithoutLost}>
+              {gt`Go on without them`}
+            </Button>
+          }
+        >
+          {gt`These files of your draft are gone, because a browser does not keep pictures and other files that are not text when the page closes or reloads: ${{ files: listed(lost) }}. Add them again before you publish, or go on without them.`}
+        </Notice>
+      ) : null}
+
+      {canEdit && unsent.length > 0 && kept !== "no-room" ? (
+        <Notice>
+          {gt`Publish before you close or reload the page. These files are lost otherwise: ${{ files: listed(unsent) }}`}
         </Notice>
       ) : null}
 

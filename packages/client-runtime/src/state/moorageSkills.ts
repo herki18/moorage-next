@@ -101,6 +101,14 @@ export function createMoorageSkillsEnvironmentAtoms<R, E>(
     isFinal: () => true,
   });
 
+  /** A picture or other file that is not text, by its digest. */
+  const file = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:moorage-skills:file",
+    tag: WS_METHODS.moorageSkillsFile,
+    isFinal: () => true,
+    staleTimeMs: Infinity,
+  });
+
   const proposals = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:moorage-skills:proposals",
     tag: WS_METHODS.moorageSkillsProposalsList,
@@ -139,6 +147,7 @@ export function createMoorageSkillsEnvironmentAtoms<R, E>(
     list,
     get,
     revision,
+    file,
     proposals,
     proposal,
     forThread,

@@ -7,6 +7,7 @@ import {
 import { isLikelyExecutableScript, normalizeSkillPath } from "@t3tools/shared/moorageSkillBundle";
 
 import { readSkillZip } from "./bundleHelpers";
+import { skillContentOf } from "./skillContent";
 
 /** Something chosen for import, before it is known whether a skill can hold it. */
 export interface ImportEntry {
@@ -19,14 +20,7 @@ export interface ImportEntry {
   } | null;
 }
 
-export type LeftOutReason =
-  | "outside"
-  | "name"
-  | "second"
-  | "not-text"
-  | "too-large"
-  | "unreadable"
-  | "twice";
+export type LeftOutReason = "outside" | "name" | "second" | "too-large" | "unreadable" | "twice";
 
 export interface LeftOutFile {
   readonly path: string;
@@ -49,16 +43,6 @@ export type SkillImport =
 const NOT_OF_THE_SKILL =
   /(?:^|\/)(?:\.git|node_modules|__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(?:\/|$)/;
 const SKILL_MD = "SKILL.md";
-const utf8 = new TextDecoder("utf-8", { fatal: true });
-
-function textOf(bytes: Uint8Array): string | null {
-  if (bytes.includes(0)) return null;
-  try {
-    return utf8.decode(bytes);
-  } catch {
-    return null;
-  }
-}
 
 /** What stands beside the skill's folder, named once however much is in it. */
 function besideFolder(path: string, folder: string): string {
@@ -88,7 +72,12 @@ export async function readSkillImport(entries: ReadonlyArray<ImportEntry>): Prom
   const seen = new Set<string>();
   const beside = new Set<string>();
   let totalBytes = 0;
-  for (const { path: written, file } of own) {
+  // SKILL.md first, so its name and description are there however much of the rest is read.
+  const inOrder = own.toSorted(
+    (left, right) =>
+      Number(right.path === folder + SKILL_MD) - Number(left.path === folder + SKILL_MD),
+  );
+  for (const { path: written, file } of inOrder) {
     // The skill can't be kept then, and says so; the rest of a huge folder is not read for that.
     if (files.length > MOORAGE_SKILL_MAX_FILES || totalBytes > MOORAGE_SKILL_MAX_BUNDLE_BYTES)
       break;
@@ -105,16 +94,17 @@ export async function readSkillImport(entries: ReadonlyArray<ImportEntry>): Prom
     else if (file.size > MOORAGE_SKILL_MAX_FILE_BYTES) leave("too-large");
     else {
       const bytes = await file.read().catch(() => null);
-      const text = bytes === null ? null : textOf(bytes);
       if (bytes === null) leave("unreadable");
-      else if (text === null) leave("not-text");
       else {
+        const content = skillContentOf(kept, bytes);
         seen.add(kept.toLowerCase());
         totalBytes += bytes.byteLength;
         files.push({
           path: kept,
-          text,
-          executable: file.executable || isLikelyExecutableScript(kept, text),
+          ...content,
+          executable:
+            file.executable ||
+            (content.binary === undefined && isLikelyExecutableScript(kept, content.text)),
         });
       }
     }

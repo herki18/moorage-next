@@ -10,7 +10,7 @@ import {
 import { checkSkillBundle, isSkillScript } from "@t3tools/shared/moorageSkillBundle";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { FileArchiveIcon, FolderUpIcon, UploadIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -24,6 +24,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Switch } from "~/components/ui/switch";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { formatBytes } from "~/lib/formatBytes";
 import { cn } from "~/lib/utils";
 import { send, skillsEnvironment } from "../products/store";
@@ -38,6 +39,7 @@ import {
   type LeftOutReason,
 } from "./importFiles";
 import type { AddSkillDialogProps } from "./NewSkillDialog";
+import { skillContentBytes, skillFileInput } from "./skillContent";
 import {
   Problem,
   scopeOfPage,
@@ -53,8 +55,7 @@ const LEFT_OUT: Record<LeftOutReason, string> = {
   outside: msg("outside the skill's folder"),
   name: msg("its name starts with a dot, or some computers do not allow it"),
   second: msg("a skill has only one SKILL.md, at its top"),
-  "not-text": msg("not a text file"),
-  "too-large": msg("larger than 256 KB"),
+  "too-large": msg("larger than 1 MB"),
   unreadable: msg("could not be read"),
   twice: msg("the same name twice, apart from capitals"),
 };
@@ -119,6 +120,34 @@ function filesWithHead(
   });
 }
 
+/** Typing a name or a description draws the dialog again, and a skill can have hundreds of these. */
+const FileListRow = memo(function FileListRow({
+  file,
+  onExecutable,
+}: {
+  readonly file: MoorageSkillFile;
+  readonly onExecutable: (path: string, executable: boolean) => void;
+}) {
+  return (
+    <li className="flex min-h-8 items-center gap-3 px-3 py-1 text-xs">
+      <span className="min-w-0 flex-1 font-mono wrap-anywhere">{file.path}</span>
+      {isSkillScript(file) ? (
+        <label className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
+          <T context="a file agents can run">Executable</T>
+          <Switch
+            size="sm"
+            checked={file.executable}
+            onCheckedChange={(checked) => onExecutable(file.path, checked)}
+          />
+        </label>
+      ) : null}
+      <span className="shrink-0 text-muted-foreground tabular-nums">
+        {formatBytes(skillContentBytes(file))}
+      </span>
+    </li>
+  );
+});
+
 function FileList({
   files,
   onExecutable,
@@ -133,22 +162,7 @@ function FileList({
       className="max-h-44 divide-y overflow-y-auto rounded-lg border"
     >
       {files.map((file) => (
-        <li key={file.path} className="flex min-h-8 items-center gap-3 px-3 py-1 text-xs">
-          <span className="min-w-0 flex-1 font-mono wrap-anywhere">{file.path}</span>
-          {isSkillScript(file) ? (
-            <label className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
-              <T context="a file agents can run">Executable</T>
-              <Switch
-                size="sm"
-                checked={file.executable}
-                onCheckedChange={(checked) => onExecutable(file.path, checked)}
-              />
-            </label>
-          ) : null}
-          <span className="shrink-0 text-muted-foreground tabular-nums">
-            {formatBytes(new Blob([file.text]).size)}
-          </span>
-        </li>
+        <FileListRow key={file.path} file={file} onExecutable={onExecutable} />
       ))}
     </ul>
   );
@@ -183,7 +197,11 @@ export function ImportSkillDialog({
   const files = read === null ? [] : filesWithHead(read.files, { name, description });
   const complete = name !== "" && description !== "";
   const check = read === null ? null : checkSkillBundle(name, files);
-  const blocked = complete && check?.problem ? skillBundleProblemText(check.problem, m) : null;
+  const reason = check?.problem?.reason;
+  // Nothing typed here helps against these.
+  const tooLarge = reason === "too-many-files" || reason === "bundle-too-large";
+  const blocked =
+    check?.problem && (complete || tooLarge) ? skillBundleProblemText(check.problem, m) : null;
 
   const take = async (reading: Promise<ReadonlyArray<ImportEntry> | null>) => {
     taken.current = reading;
@@ -211,6 +229,14 @@ export function ImportSkillDialog({
       description: head?.description ?? "",
     });
   };
+  const setExecutable = useStableCallback(
+    (path: string, executable: boolean) =>
+      read &&
+      setRead({
+        ...read,
+        files: read.files.map((file) => (file.path === path ? { ...file, executable } : file)),
+      }),
+  );
   const clear = () => {
     taken.current = null;
     setBusy(null);
@@ -226,7 +252,7 @@ export function ImportSkillDialog({
       name,
       scope: place.scope,
       initialMode: place.mode,
-      files,
+      files: files.map(skillFileInput),
     });
     setBusy(null);
     if ("problem" in sent) return setProblem(skillProblem(sent, m));
@@ -247,7 +273,7 @@ export function ImportSkillDialog({
           <DialogDescription>
             <T>
               Choose the folder of a skill, or a zip of it. It has a SKILL.md at its top, and at
-              most 64 text files and 1 MB.
+              most 250 files and 5 MB.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -355,17 +381,7 @@ export function ImportSkillDialog({
                       },
                     )}, ${{ size: formatBytes(check?.totalBytes ?? 0) }}`}
                   </p>
-                  <FileList
-                    files={files}
-                    onExecutable={(path, executable) =>
-                      setRead({
-                        ...read,
-                        files: read.files.map((file) =>
-                          file.path === path ? { ...file, executable } : file,
-                        ),
-                      })
-                    }
-                  />
+                  <FileList files={files} onExecutable={setExecutable} />
                 </div>
                 <LeftOutFiles
                   files={read.leftOut.map(({ reason, ...file }) => ({

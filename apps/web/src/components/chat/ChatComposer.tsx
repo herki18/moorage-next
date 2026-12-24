@@ -422,6 +422,7 @@ import {
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
+import { SKILL_SUGGESTIONS_BANNER_ID } from "~/moorage/skills/SkillSuggestionBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -3672,6 +3673,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ? bannerItems.filter(
         (item) =>
           item.id === HELD_COMPOSER_SEND_BANNER_ID ||
+          item.id === SKILL_SUGGESTIONS_BANNER_ID ||
           (item.group === "environment" &&
             (item.variant === "error" || item.variant === "warning")),
       )

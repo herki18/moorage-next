@@ -153,6 +153,41 @@ it.effect("a linked computer gives the same versions, and gets only what changed
   }).pipe(Effect.scoped),
 );
 
+it.effect("a picture arrives as it was, and a copy that does not name it is refused", () =>
+  Effect.gen(function* () {
+    const { skills, copies, sessionId, source, home, send, create } = yield* setup;
+    yield* create("lint", "Lint it.");
+    const picture = new Uint8Array([137, 80, 78, 71, 0, 255]);
+    yield* skills.publish(
+      { name: "lint", expectedHeadRev: 1, changes: [{ path: "logo.png", data: picture }] },
+      PERSON,
+    );
+    const { body, blobs } = yield* home.body;
+    const request = { kind: SKILLS_COPY, digest: copyDigest(body), from: FROM, body };
+    const withoutPicture = blobs.filter((digest) => digest !== copyDigest(picture));
+    assert.strictEqual(withoutPicture.length, blobs.length - 1);
+    assert.deepInclude(
+      yield* copies.offer({ ...request, blobs: withoutPicture }, sessionId).pipe(
+        Effect.flatMap(() =>
+          Effect.forEach(withoutPicture, (digest) =>
+            Effect.flatMap(home.blob(digest), (bytes) =>
+              copies.keepBlob(digest, bytes!, sessionId),
+            ),
+          ),
+        ),
+        Effect.andThen(copies.offer({ ...request, blobs: withoutPicture }, sessionId)),
+        Effect.flip,
+      ),
+      { reason: "unknown_kind" },
+    );
+
+    yield* send;
+    const lint = (yield* source.forRepository(APP))!.skills.find(({ name }) => name === "lint")!;
+    const logo = (yield* source.files(lint)).find(({ path }) => path === "logo.png")!;
+    assert.deepEqual(yield* source.fileContent(logo.binary!.digest), picture);
+  }).pipe(Effect.scoped),
+);
+
 it.effect("a copy with a broken skill is refused, and the one in use stays whole", () =>
   Effect.gen(function* () {
     const { copies, sessions, sessionId, home, source, send, given, create } = yield* setup;
@@ -196,9 +231,7 @@ it.effect(
       );
       const offerFiles = Effect.fnUntraced(function* (files: ReadonlyArray<MoorageSkillFile>) {
         const bytes = yield* encodeSkillFiles(files);
-        const published = computeBundleDigest(
-          files.map((file) => ({ ...file, bytes: new TextEncoder().encode(file.text) })),
-        );
+        const published = computeBundleDigest(files);
         const body = good.body
           .replaceAll(good.blobs[0]!, copyDigest(bytes))
           .replaceAll(digest, published);

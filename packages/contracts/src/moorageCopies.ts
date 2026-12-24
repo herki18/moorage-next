@@ -20,8 +20,8 @@ export const MOORAGE_COPY_BLOBS_ROUTE = `${MOORAGE_COPIES_ROUTE}/blobs`;
 
 /** Of one copy's request: its text with the JSON escapes, and the digests of its blobs. */
 export const MOORAGE_COPY_MAX_BYTES = 8 * 1024 * 1024;
-/** Room for 1 MB of text whose every character needs an escape in JSON. */
-export const MOORAGE_COPY_MAX_BLOB_BYTES = 2.5 * 1024 * 1024;
+/** Room for a skill's 5 MB of text whose every character needs an escape in JSON. */
+export const MOORAGE_COPY_MAX_BLOB_BYTES = 11 * 1024 * 1024;
 /** Far above what anyone keeps: one too many would stop the whole copy. */
 export const MOORAGE_COPY_MAX_BLOBS = 10_000;
 

@@ -1,22 +1,55 @@
 import { boundedZip } from "@t3tools/client-runtime/zip/bounded-zip";
 import type { MoorageSkillFile } from "@t3tools/contracts/moorageSkills";
+import { getMessages, msg } from "gt-react";
 
-/** A skill holds 1 MB; a zipped repository folder can have more beside it. */
+import { toastManager } from "~/components/ui/toast";
+import { readSkillFileOnce } from "./data";
+
+/** A skill holds 5 MB; a zipped repository folder can have more beside it. */
 const ZIP_MAX_BYTES = 20 * 1024 * 1024;
 const EXECUTABLE_BITS = 0o111;
 
 const loadJsZip = async () => (await import("jszip")).default;
 
+/** Null when the content of a file could not be read: a zip without it would look whole. */
 export async function buildSkillZip(
   skillName: string,
   files: ReadonlyArray<MoorageSkillFile>,
-): Promise<ArrayBuffer> {
+): Promise<ArrayBuffer | null> {
   const zip = new (await loadJsZip())();
-  for (const file of files)
-    zip.file(`${skillName}/${file.path}`, file.text, {
-      unixPermissions: file.executable ? 0o755 : 0o644,
-    });
+  const contents = await Promise.all(
+    files.map(({ text, binary }) => (binary === undefined ? text : readSkillFileOnce(binary))),
+  );
+  for (const [index, { path, executable }] of files.entries()) {
+    const content = contents[index];
+    if (content === null || content === undefined) return null;
+    zip.file(`${skillName}/${path}`, content, { unixPermissions: executable ? 0o755 : 0o644 });
+  }
   return zip.generateAsync({ type: "arraybuffer", platform: "UNIX", compression: "DEFLATE" });
+}
+
+function saveAs(name: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+}
+
+async function sayNotSaved(): Promise<void> {
+  const m = await getMessages();
+  toastManager.add({
+    type: "error",
+    title: m(msg("The download did not work")),
+    description: m(msg("A file of the skill could not be read. Try again in a moment.")),
+  });
+}
+
+export async function downloadSkillFile({ path, text, binary }: MoorageSkillFile): Promise<void> {
+  const content = binary === undefined ? text : await readSkillFileOnce(binary);
+  if (content === null) return sayNotSaved();
+  saveAs(path.slice(path.lastIndexOf("/") + 1), new Blob([content as BlobPart]));
 }
 
 /** Saves `<name>-<label>.zip`; the label says which version it is, such as `v3` or `draft`. */
@@ -25,13 +58,9 @@ export async function downloadSkillZip(
   label: string,
   files: ReadonlyArray<MoorageSkillFile>,
 ): Promise<void> {
-  const blob = new Blob([await buildSkillZip(skillName, files)], { type: "application/zip" });
-  const url = URL.createObjectURL(blob);
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `${skillName}-${label}.zip`;
-  anchor.click();
+  const zip = await buildSkillZip(skillName, files);
+  if (zip === null) return sayNotSaved();
+  saveAs(`${skillName}-${label}.zip`, new Blob([zip], { type: "application/zip" }));
 }
 
 export interface SkillZipFile {

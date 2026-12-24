@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../config.ts";
 import { forkParked } from "../../serverActivation.ts";
-import { computeBundleDigest, computeResolvedSetDigest } from "./bundleValidation.ts";
+import { computeBundleDigest, computeResolvedSetDigest, skillFileOf } from "./bundleValidation.ts";
 import { withSkillNote } from "./skillsText.ts";
 import * as SkillSource from "./SkillSource.ts";
 import * as worktreeStaging from "./worktreeStaging.ts";
@@ -111,7 +111,6 @@ const make = Effect.gen(function* () {
   const pluginsRoot = path.join(root, "claude");
   const lock = yield* KeyedLock.make<string>();
   const stage = yield* worktreeStaging.make(bundlesRoot);
-  const encoder = new TextEncoder();
   const used = new Set<string>();
 
   const isLink = (target: string) =>
@@ -168,26 +167,25 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.onExit(() => Effect.andThen(discard(fresh), discard(old))));
   });
 
-  const digestOf = (files: ReadonlyArray<MoorageSkillFile>) =>
-    computeBundleDigest(files.map((file) => ({ ...file, bytes: encoder.encode(file.text) })));
-
   /** The digest of a folder as it is now; null for one that holds a link or can't be read. */
   const digestOnDisk = Effect.fnUntraced(
     function* (folder: string, files: ReadonlyArray<MoorageSkillFile>) {
       // Windows has no executable bit, so there the files say which ones should have it.
       const executable = new Set(files.flatMap((file) => (file.executable ? [file.path] : [])));
-      const found: Array<Parameters<typeof computeBundleDigest>[0][number]> = [];
+      const found: Array<MoorageSkillFile> = [];
       for (const name of yield* fileSystem.readDirectory(folder, { recursive: true })) {
         const entry = path.join(folder, name);
         if (yield* isLink(entry)) return null;
         const info = yield* fileSystem.stat(entry);
         if (info.type === "Directory") continue;
         const filePath = name.replaceAll("\\", "/");
-        found.push({
-          path: filePath,
-          bytes: yield* fileSystem.readFile(entry),
-          executable: isWindows ? executable.has(filePath) : (info.mode & 0o111) !== 0,
-        });
+        found.push(
+          skillFileOf({
+            path: filePath,
+            data: yield* fileSystem.readFile(entry),
+            executable: isWindows ? executable.has(filePath) : (info.mode & 0o111) !== 0,
+          }),
+        );
       }
       return computeBundleDigest(found);
     },
@@ -206,7 +204,11 @@ const make = Effect.gen(function* () {
         yield* fileSystem.makeDirectory(parent, { recursive: true });
         for (let at = parent; at !== folder; at = path.dirname(at)) folders.add(at);
       }
-      yield* fileSystem.writeFileString(target, file.text);
+      yield* file.binary === undefined
+        ? fileSystem.writeFileString(target, file.text)
+        : Effect.flatMap(source.fileContent(file.binary.digest), (content) =>
+            fileSystem.writeFile(target, content),
+          );
       yield* makeReadOnly(target, file.executable ? 0o555 : 0o444);
     }
     yield* Effect.forEach(folders, (entry) => makeReadOnly(entry, 0o555), { discard: true });
@@ -230,7 +232,7 @@ const make = Effect.gen(function* () {
           return target;
         }
         const files = yield* input.files;
-        if ((yield* digestOnDisk(target, files)) !== digestOf(files)) {
+        if ((yield* digestOnDisk(target, files)) !== computeBundleDigest(files)) {
           yield* put(target, (folder) => writeFiles(folder, files));
         }
         const now = yield* Clock.currentTimeMillis;
@@ -248,7 +250,7 @@ const make = Effect.gen(function* () {
     if (files.some((file) => normalizeSkillPath(file.path) !== file.path)) {
       return yield* new SkillMaterializationError({ skillName, reason: "path" });
     }
-    if (digestOf(files) !== digest) {
+    if (computeBundleDigest(files) !== digest) {
       return yield* new SkillMaterializationError({ skillName, reason: "digest" });
     }
     return files;
