@@ -24,8 +24,10 @@ and desktop app.
   [#2](https://github.com/herki18/moorage-next/pull/2))
 - A pull request is never opened on a repository picked only by a remote's name. When a checkout's
   remotes name a fork and its original and no default is set, opening one is refused with how to
-  choose, instead of going to the original. (Bug 10005,
-  [#35](https://github.com/herki18/moorage-next/pull/35))
+  choose, instead of going to the original. The default counts whatever other remotes the checkout
+  has, and two defaults are refused too. (Bug 10005,
+  [#35](https://github.com/herki18/moorage-next/pull/35),
+  [#89](https://github.com/herki18/moorage-next/pull/89))
 
 ## Work
 
@@ -36,6 +38,11 @@ and desktop app.
 - A pull request linked to a Work Item is followed on its forge, wherever it was merged. Once it
   merges, a Story or Bug whose acceptance lines all have landings in it moves to Merged by itself,
   ready to be marked Done. (Bug 10007, [#37](https://github.com/herki18/moorage-next/pull/37))
+- Work merged straight into the Project's branch counts too. When the Project names a branch its
+  repository does not have, the repository's own default branch counts instead. (Bug 10197,
+  Bug 10461, [#46](https://github.com/herki18/moorage-next/pull/46))
+- Merged work that does not work goes back to In progress with your reason, on the web, on the phone
+  or by an agent you ask, and is Merged again once new work lands. (Bug 10463)
 - A Work Item says what is happening, what it needs from you and the proof for each acceptance line,
   and shows where its thread and pull request are. (moorage#7012,
   [#2](https://github.com/herki18/moorage-next/pull/2))
@@ -51,12 +58,16 @@ and desktop app.
 - A thread holds its Work Items, and each item shows its threads. (moorage#7034,
   [#14](https://github.com/herki18/moorage-next/pull/14))
 - Agents read, file and update Work Items, and accept, reject or mark one Done when you ask.
-  Accepting is one click, with no words needed. (moorage#7037, Story 10001,
+  Accepting is one click, with no words needed. An agent that takes on an item nobody accepted is
+  told to get your yes before it builds. (moorage#7037, Story 10001, Bug 10462,
   [#16](https://github.com/herki18/moorage-next/pull/16),
   [#31](https://github.com/herki18/moorage-next/pull/31))
 - An agent plans an Epic or a Feature with the items under it. You or an agent can move a Story or
   Bug under another Feature, or a Feature under an Epic, after it is filed. (Story 10000,
   [#30](https://github.com/herki18/moorage-next/pull/30))
+- A Feature or Epic is marked Done on the web, on the phone or by an agent once everything under it
+  is finished. Before that it is refused, and the message names what is still open. (Bug 10472,
+  [#89](https://github.com/herki18/moorage-next/pull/89))
 - Every agent with the Work tools gets the rules, and names items like Bug 233 so they show as
   chips. (moorage#7042, [#22](https://github.com/herki18/moorage-next/pull/22))
 - A Work Item or artifact named in a thread shows as a chip, and one click opens it on the right.

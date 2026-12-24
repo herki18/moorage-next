@@ -434,6 +434,30 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
 }
 
 export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
+  return [...limitAccountRows(presentations).values()];
+}
+
+/** The row `collectLimitAccounts` keeps for each instance's own login. */
+export function limitAccountsByInstance(
+  presentations: LimitPresentations,
+  environmentId: EnvironmentId,
+): ReadonlyMap<ProviderInstanceId, LimitAccount> {
+  const rows = limitAccountRows(presentations);
+  const resolveKey = limitAccountKeyResolver(presentations);
+  const byInstance = new Map<ProviderInstanceId, LimitAccount>();
+  for (const provider of presentations.get(environmentId)?.serverConfig?.providers ?? []) {
+    const row = rows.get(nativeRowKey(resolveKey, environmentId, provider));
+    if (row) {
+      byInstance.set(provider.instanceId, {
+        ...row,
+        limits: withOrderedWindows(row.driver, row.limits),
+      });
+    }
+  }
+  return byInstance;
+}
+
+function limitAccountRows(presentations: LimitPresentations): ReadonlyMap<string, LimitAccount> {
   const accounts = new Map<string, LimitAccount>();
   const creditSources = new Map<string, LimitAccount>();
   const hubRedeems = new Map<string, LimitAccount>();
@@ -564,7 +588,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       }
     }
   }
-  return [...accounts.values()];
+  return accounts;
 }
 
 /** Hub accounts whose read failed and that no other report shows as a row, with their names. */
@@ -798,7 +822,12 @@ function poolKey(driver: ServerProvider["driver"], window: ServerProviderUsageWi
     : `${window.kind}:${window.id}`;
 }
 
-function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, now: number) {
+/** A window as its account can spend it: a used-up weekly limit also blocks the session one. */
+export function poolMember<Account extends Pick<LimitAccount, "driver" | "limits">>(
+  account: Account,
+  reported: ServerProviderUsageWindow,
+  now: number,
+) {
   const spentWeekly =
     reported.kind === "session"
       ? account.limits.windows.find(

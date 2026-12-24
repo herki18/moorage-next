@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { workMentionsIn } from "@t3tools/client-runtime/moorage-work-mentions";
+import {
+  workMentionsIn,
+  type WrittenWorkMention,
+} from "@t3tools/client-runtime/moorage-work-mentions";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageWorkSummary } from "@t3tools/contracts/moorageWork";
 import * as Option from "effect/Option";
@@ -20,11 +23,15 @@ const KIND_ICON = {
   task: "square-check",
 } as const satisfies Record<MoorageWorkSummary["kind"], SelectableMarkdownWorkItem["icon"]>;
 
-const colorOf = (state: MoorageWorkSummary["state"]) =>
-  state === "to_do" || state === "dropped" ? STATE_COLOR.proposed : STATE_COLOR[state];
+const colorOf = ({ kind, state }: MoorageWorkSummary) =>
+  // A Task waits for nobody: to do, dropped or merged, it is grey, as on web.
+  state === "to_do" || state === "dropped" || (kind === "task" && state === "landed")
+    ? STATE_COLOR.rejected
+    : STATE_COLOR[state];
 
 interface Named {
   readonly source: string;
+  readonly before: string;
   readonly label: string;
   readonly icon: SelectableMarkdownWorkItem["icon"];
   readonly color: string;
@@ -38,7 +45,10 @@ const noneAtom = Atom.make(NONE);
 const byNumberCache = new WeakMap<object, ReadonlyMap<number, MoorageWorkSummary>>();
 
 const namedAtom = Atom.family((key: string) => {
-  const [environmentId = "", ...written] = key.split("\n");
+  const [environmentId, mentions] = JSON.parse(key) as [
+    EnvironmentId,
+    ReadonlyArray<WrittenWorkMention>,
+  ];
   return Atom.make((get): ReadonlyArray<Named> => {
     // Work's numbers are its own server's: a thread on another server names other things.
     const home = get(workHomeAtom);
@@ -50,19 +60,20 @@ const namedAtom = Atom.family((key: string) => {
     let byNumber = byNumberCache.get(list);
     if (byNumber === undefined)
       byNumberCache.set(list, (byNumber = new Map(list.items.map((item) => [item.number, item]))));
-    const named = workMentionsIn(written.join("\n")).flatMap((mention): Named[] => {
+    const named = mentions.flatMap((mention): Named[] => {
       const item = byNumber.get(mention.number);
       if (item === undefined || item.archived) return [];
       if (mention.kind !== null && mention.kind !== item.kind) return [];
       const opened = item.kind === "task" ? byNumber.get(item.parent ?? -1) : item;
-      if (opened === undefined) return [];
+      if (opened === undefined || opened.archived) return [];
       return [
         {
           source: mention.written,
+          before: mention.before,
           // As written, so the pill reads as the sentence does.
           label: mention.written,
           icon: KIND_ICON[item.kind],
-          color: colorOf(item.state),
+          color: colorOf(item),
           opens: { slug: opened.project, number: opened.number },
         },
       ];
@@ -73,8 +84,10 @@ const namedAtom = Atom.family((key: string) => {
       before.every(
         (entry, index) =>
           entry.source === named[index]!.source &&
+          entry.before === named[index]!.before &&
           entry.color === named[index]!.color &&
-          entry.opens.number === named[index]!.opens.number,
+          entry.opens.number === named[index]!.opens.number &&
+          entry.opens.slug === named[index]!.opens.slug,
       )
       ? before
       : named;
@@ -82,19 +95,22 @@ const namedAtom = Atom.family((key: string) => {
 });
 
 /**
- * The Work Items a message names that exist on its thread's server, as pills. A name that ends the
- * text is left as text: while a reply streams in, "Bug 2" may still become "Bug 23".
+ * The Work Items a message names that exist on its thread's server, as pills. While a reply streams
+ * in, a name that ends the text is left as text: "Bug 2" may still become "Bug 23".
  */
 export function useWorkMentions(
   environmentId: EnvironmentId | undefined,
   markdown: string,
+  streaming: boolean,
 ): ReadonlyArray<SelectableMarkdownWorkItem> | undefined {
-  const written = workMentionsIn(markdown.trimEnd())
-    .filter((mention) => !markdown.trimEnd().endsWith(mention.written))
-    .map((mention) => mention.written)
-    .sort();
+  const text = markdown.trimEnd();
+  const mentions = workMentionsIn(text).filter(
+    ({ written }) => !streaming || !text.endsWith(written),
+  );
   const named = useAtomValue(
-    environmentId && written.length ? namedAtom([environmentId, ...written].join("\n")) : noneAtom,
+    environmentId && mentions.length
+      ? namedAtom(JSON.stringify([environmentId, mentions]))
+      : noneAtom,
   );
   const navigation = useNavigation();
   return useMemo(

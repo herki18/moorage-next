@@ -40,6 +40,7 @@ export const MOORAGE_RPC_AGGREGATES = {
   [WS_METHODS.moorageWorkUpdate]: "moorage",
   [WS_METHODS.moorageWorkDecide]: "moorage",
   [WS_METHODS.moorageWorkMarkDone]: "moorage",
+  [WS_METHODS.moorageWorkSendBack]: "moorage",
   [WS_METHODS.moorageWorkRecordLanding]: "moorage",
   [WS_METHODS.moorageWorkRecordMerged]: "moorage",
   [WS_METHODS.moorageWorkAddNote]: "moorage",

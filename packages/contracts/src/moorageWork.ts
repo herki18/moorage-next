@@ -20,6 +20,7 @@ export const MOORAGE_WORK_WS_METHODS = {
   moorageWorkUpdate: "moorage.work.update",
   moorageWorkDecide: "moorage.work.decide",
   moorageWorkMarkDone: "moorage.work.markDone",
+  moorageWorkSendBack: "moorage.work.sendBack",
   moorageWorkRecordLanding: "moorage.work.recordLanding",
   moorageWorkRecordMerged: "moorage.work.recordMerged",
   moorageWorkAddNote: "moorage.work.addNote",
@@ -125,7 +126,7 @@ export const MoorageWorkLanding = Schema.Struct({
   revision: PositiveInt,
   /** The Task it came from, by number. */
   task: Schema.NullOr(MoorageWorkNumber),
-  /** `for_review` once its line was reworded after it. */
+  /** `for_review` once its line was reworded, or its item was sent back, after it. */
   standing: Schema.Literals(["current", "for_review"]),
   by: MoorageWorkActor,
   at: Time,
@@ -529,6 +530,15 @@ export const MoorageWorkMarkDoneInput = Schema.Struct({
 });
 export type MoorageWorkMarkDoneInput = typeof MoorageWorkMarkDoneInput.Type;
 
+/** Takes a merged Story or Bug that does not work back to In progress; it needs new landings. */
+export const MoorageWorkSendBackInput = Schema.Struct({
+  number: MoorageWorkNumber,
+  expectedRevision: PositiveInt,
+  /** What does not work, in the person's words. */
+  words: Words,
+});
+export type MoorageWorkSendBackInput = typeof MoorageWorkSendBackInput.Type;
+
 export const MoorageWorkRecordLandingInput = Schema.Struct({
   number: MoorageWorkNumber,
   line: PositiveInt,
@@ -646,6 +656,7 @@ export class MoorageWorkRejectedError extends Schema.TaggedError<MoorageWorkReje
       "area-not-in-list",
       "tag-not-in-vocabulary",
       "move-not-allowed",
+      "open-under-it",
       "line-missing",
       "acceptance-cover-missing",
       "parent-requirement-missing",
@@ -678,6 +689,8 @@ export class MoorageWorkRejectedError extends Schema.TaggedError<MoorageWorkReje
         return `The product has no tag called ${named}.`;
       case "move-not-allowed":
         return `It can't move to ${named} from where it is.`;
+      case "open-under-it":
+        return `It can't be Done while these are open under it: ${named}.`;
       case "line-missing":
         return `It has no acceptance line ${named}.`;
       case "acceptance-cover-missing":
@@ -761,6 +774,7 @@ export const MoorageWorkRpcs = [
   change(MOORAGE_WORK_WS_METHODS.moorageWorkUpdate, MoorageWorkUpdateInput, MoorageWorkItem),
   change(MOORAGE_WORK_WS_METHODS.moorageWorkDecide, MoorageWorkDecideInput, MoorageWorkItem),
   change(MOORAGE_WORK_WS_METHODS.moorageWorkMarkDone, MoorageWorkMarkDoneInput, MoorageWorkItem),
+  change(MOORAGE_WORK_WS_METHODS.moorageWorkSendBack, MoorageWorkSendBackInput, MoorageWorkItem),
   change(
     MOORAGE_WORK_WS_METHODS.moorageWorkRecordLanding,
     MoorageWorkRecordLandingInput,

@@ -1,100 +1,230 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
+  ServerProviderUsageLimits,
   ServerProviderUsageWindow,
-  UsageLimitSourceSnapshots,
   UsageLimitsReport,
 } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 
-import { collectProviderUsageLimits, remainingPercent } from "./usageLimits.ts";
+import {
+  collectProviderUsageLimits,
+  instanceHubs,
+  type LimitPresentations,
+  limitAccountsByInstance,
+  planUsageWindows,
+  poolMember,
+  remainingPercent,
+  windowLimitsModel,
+} from "./usageLimits.ts";
 
 /** Below this share left, an account warns before it runs out. */
-const LOW_USAGE_REMAINING_PERCENT = 10;
+const LOW_USAGE_REMAINING_PERCENT = 20;
 
 export type AccountUsageLevel = "ok" | "low" | "out";
 
 export interface AccountUsage {
+  readonly provider: ServerProvider;
   readonly account: UsageLimitsReport["accounts"][number];
-  /** The windows that limit the model: the account-wide ones and those for that model. */
+  /** Every limit of the account, as the Usage page shows them. */
+  readonly limits: ServerProviderUsageLimits;
+  /** Those that limit the model, or with no model the ones every model shares. */
   readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
-  /** The window with the least left, which runs out first. */
+  /** The windows that can stop it, without a cap that only covers spending beyond the plan. */
+  readonly deciding: ReadonlyArray<ServerProviderUsageWindow>;
+  /**
+   * The limit that stops the model first, or when used up the one it waits for. Null when nothing
+   * limits it, or when its limits have reset since they were read.
+   */
   readonly tightest: ServerProviderUsageWindow | null;
   readonly level: AccountUsageLevel;
 }
 
-// Claude names a model's own weekly allowance `seven_day_<model>` instead of listing model ids;
-// the server's `windowLimitsModel` reads it the same way.
-const CLAUDE_SCOPED_WINDOW_PREFIX = "seven_day_";
-const scopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+type Driver = ServerProvider["driver"];
+type Windows = ReadonlyArray<ServerProviderUsageWindow>;
 
-function usageWindowAppliesToModel(
-  driver: ServerProvider["driver"],
-  window: ServerProviderUsageWindow,
-  model: string | null,
-): boolean {
-  if (driver === "claudeAgent" && window.id.startsWith(CLAUDE_SCOPED_WINDOW_PREFIX)) {
-    const scope = window.id.slice(CLAUDE_SCOPED_WINDOW_PREFIX.length);
-    return model !== null && scopeToken(model).includes(scope);
-  }
+const resetTime = (window: ServerProviderUsageWindow) => {
+  const at = Date.parse(window.resetsAt ?? "");
+  return Number.isFinite(at) ? at : Number.POSITIVE_INFINITY;
+};
+
+export const hasReset = (window: ServerProviderUsageWindow, now: number) =>
+  resetTime(window) <= now;
+
+export function usageLevel(window: ServerProviderUsageWindow | null): AccountUsageLevel {
+  if (window === null) return "ok";
+  const left = remainingPercent(window);
+  if (window.usedPercent >= 100) return "out";
+  return left < LOW_USAGE_REMAINING_PERCENT ? "low" : "ok";
+}
+
+function appliesToModel(driver: Driver, window: ServerProviderUsageWindow, model: string | null) {
+  if (driver === "claudeAgent" && !windowLimitsModel(window, model)) return false;
   if (model === null) return window.modelIds === undefined && window.providerIds === undefined;
+  if (driver === "opencode" && window.id.startsWith("go_") && !model.startsWith("opencode-go/")) {
+    return false;
+  }
   return (
     (window.modelIds === undefined || window.modelIds.includes(model)) &&
     (window.providerIds === undefined || window.providerIds.includes(model.split("/")[0] ?? ""))
   );
 }
 
-function hasReset(window: ServerProviderUsageWindow, now: number): boolean {
-  if (window.resetsAt === undefined) return false;
-  const at = Date.parse(window.resetsAt);
-  return Number.isFinite(at) && at <= now;
-}
-
-export function usageLevel(window: ServerProviderUsageWindow | null): AccountUsageLevel {
-  if (window === null) return "ok";
-  const left = remainingPercent(window);
-  if (left <= 0) return "out";
-  return left < LOW_USAGE_REMAINING_PERCENT ? "low" : "ok";
-}
-
 /**
- * The limits of the account an instance spends, as the Usage page reports them, narrowed to what
- * limits one model, or with a null model to the limits every model shares. Null when the provider
- * reports no limits.
+ * The allowances a model can draw on, in the order it draws on them; it stops when all are used
+ * up. Decides the same as `exhaustedUsageWindow`, which answers only whether it has stopped.
  */
-export function accountUsageForInstance(input: {
-  readonly instanceId: ProviderInstanceId;
-  readonly model: string | null;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly sources: UsageLimitSourceSnapshots;
-  readonly now: number;
-}): AccountUsage | null {
-  const report = collectProviderUsageLimits(
-    input.instanceId,
-    input.providers,
-    input.sources,
-    input.now,
-    input.model,
+function allowances(provider: ServerProvider, driver: Driver, all: Windows, model: string | null) {
+  const windows = planUsageWindows(driver, all).filter((window) =>
+    appliesToModel(driver, window, model),
   );
-  const account =
-    report?.accounts.find((candidate) => candidate.instanceId === input.instanceId) ??
-    (report?.accounts.length === 1 ? report.accounts[0] : undefined);
-  if (!account || account.limits.unavailable || account.limits.windows.length === 0) return null;
-  return accountUsageForModel(account, input.model, input.now);
+  const only = (...ids: ReadonlyArray<string>) => windows.filter(({ id }) => ids.includes(id));
+  switch (driver) {
+    case "claudeAgent": {
+      // The monthly cap covers extra usage beyond a plan's own windows.
+      const plan = all.some(({ id }) => id === "five_hour" || id === "seven_day");
+      return [plan ? windows.filter(({ id }) => id !== "monthly_spend") : windows];
+    }
+    case "cursor": {
+      const [auto, api] = [only("autoPercentUsed"), only("apiPercentUsed")];
+      if (auto.length === 0 || api.length === 0) return [only("totalPercentUsed")];
+      return model === null || /^(auto|default|grok|composer)/.test(model) ? [auto, api] : [api];
+    }
+    case "antigravity": {
+      const poolOf = (id: string) => /^(gemini|3p)-/.exec(id)?.[1];
+      const pool = (name: string) => windows.filter(({ id }) => (poolOf(id) ?? name) === name);
+      if (model === null) {
+        const names = new Set(windows.flatMap(({ id }) => poolOf(id) ?? []));
+        return names.size === 0 ? [windows] : [...names].map(pool);
+      }
+      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
+      const family = /^(gemini|claude|gpt)-/.exec(slug)?.[1];
+      return [family === undefined ? windows : pool(family === "gemini" ? "gemini" : "3p")];
+    }
+    default:
+      return [windows];
+  }
 }
 
-/** One account's limits narrowed to one model, without collecting the account again. */
-export function accountUsageForModel(
+/** The window an allowance stops at first, or once used up the last one it waits for. */
+function tightestOf(windows: Windows, now: number): ServerProviderUsageWindow | null {
+  let tightest: ServerProviderUsageWindow | null = null;
+  for (const window of windows) {
+    if (hasReset(window, now)) continue;
+    const more =
+      tightest === null
+        ? 1
+        : Math.min(100, window.usedPercent) - Math.min(100, tightest.usedPercent);
+    if (more > 0 || (more === 0 && tightest && resetTime(window) > resetTime(tightest))) {
+      tightest = window;
+    }
+  }
+  return tightest;
+}
+
+function tightestAllowance(pools: ReadonlyArray<Windows>, model: string | null, now: number) {
+  const known = pools.filter((pool) => pool.length > 0).map((pool) => tightestOf(pool, now));
+  const usable = known.filter((window) => usageLevel(window) !== "out");
+  if (usable.length === 0) {
+    return known.reduce(
+      (first, window) => (first && window && resetTime(window) < resetTime(first) ? window : first),
+      known[0] ?? null,
+    );
+  }
+  // A model draws on them in turn; an account is as good as its fullest one.
+  return model === null
+    ? usable.reduce((best, window) =>
+        best && (!window || window.usedPercent < best.usedPercent) ? window : best,
+      )
+    : usable[0]!;
+}
+
+/** Reads each instance's own account, by the same rows and numbers as the Usage page. */
+export function accountUsageReader(input: {
+  readonly presentations: LimitPresentations;
+  readonly environmentId: EnvironmentId;
+  readonly now: number;
+}) {
+  const { presentations, environmentId, now } = input;
+  const config = presentations.get(environmentId)?.serverConfig;
+  const providers = config?.providers ?? [];
+  const sources = config?.usageLimitSources ?? [];
+  const rows = limitAccountsByInstance(presentations, environmentId);
+
+  const accountOf = (provider: ServerProvider, model: string | null) => {
+    if (instanceHubs(provider, sources).length > 0) {
+      // Which of a hub's accounts answers is known only when it has one.
+      const report = collectProviderUsageLimits(
+        provider.instanceId,
+        providers,
+        sources,
+        now,
+        model,
+      );
+      return report?.accounts.length === 1 ? report.accounts[0] : undefined;
+    }
+    const row = rows.get(provider.instanceId);
+    if (!row) return undefined;
+    const plan = row.plan ?? provider.auth.label;
+    return {
+      id: provider.instanceId,
+      driver: provider.driver,
+      label: provider.displayName?.trim() || String(provider.driver),
+      instanceId: provider.instanceId,
+      resetCreditInput:
+        row.redeem?.environmentId === environmentId
+          ? row.redeem.input
+          : { instanceId: provider.instanceId },
+      ...(plan ? { plan } : {}),
+      ...(provider.displayName ? { displayName: provider.displayName } : {}),
+      ...(provider.accentColor ? { accentColor: provider.accentColor } : {}),
+      ...(provider.auth.email ? { email: provider.auth.email } : {}),
+      limits: row.limits,
+    } satisfies AccountUsage["account"];
+  };
+
+  /** Null when the instance's account reports no limits. */
+  return (instanceId: ProviderInstanceId, model: string | null): AccountUsage | null => {
+    const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+    const account = provider && accountOf(provider, model);
+    if (!account || account.limits.unavailable || account.limits.windows.length === 0) return null;
+    return narrow(provider, account, model, now);
+  };
+}
+
+function narrow(
+  provider: ServerProvider,
   account: AccountUsage["account"],
   model: string | null,
   now: number,
 ): AccountUsage {
-  const windows = account.limits.windows.filter((window) =>
-    usageWindowAppliesToModel(account.driver, window, model),
-  );
-  let tightest: ServerProviderUsageWindow | null = null;
-  for (const window of windows) {
-    if (hasReset(window, now)) continue;
-    if (tightest === null || window.usedPercent > tightest.usedPercent) tightest = window;
-  }
-  return { account, windows, tightest, level: usageLevel(tightest) };
+  const { driver } = account;
+  const all = account.limits.windows;
+  const pools = allowances(provider, driver, all, model);
+  const tightest = tightestAllowance(pools, model, now);
+  // A limit of an allowance the model never draws on doesn't concern it.
+  const drawn = new Set(pools.flat());
+  const pooled = new Set(allowances(provider, driver, all, null).flat());
+  const live = all.filter((window) => !hasReset(window, now));
+  const asShown = (window: ServerProviderUsageWindow) =>
+    poolMember({ driver, limits: { ...account.limits, windows: live } }, window, now).window;
+  const deciding = all.filter((window) => drawn.has(window)).map(asShown);
+  return {
+    provider,
+    account,
+    limits: { ...account.limits, windows: all.map(asShown) },
+    windows: all
+      .filter(
+        (window) =>
+          appliesToModel(driver, window, model) && (drawn.has(window) || !pooled.has(window)),
+      )
+      .map(asShown),
+    deciding,
+    tightest,
+    level: usageLevel(tightest),
+  };
 }
+
+/** One account's limits narrowed to one model, without reading the account again. */
+export const accountUsageForModel = (usage: AccountUsage, model: string | null, now: number) =>
+  narrow(usage.provider, usage.account, model, now);

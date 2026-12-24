@@ -20,6 +20,7 @@ import {
   usageLimitDisplayPercent,
   resetCountdown,
 } from "@t3tools/shared/usageLimits";
+import { hasReset, usageLevel } from "@t3tools/shared/moorageAccountUsage";
 import { formatDuration, limitsNotice, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { type ReactNode, use, useContext, useRef, useState } from "react";
@@ -62,15 +63,28 @@ function WindowRow(props: {
   readonly window: ServerProviderUsageWindow;
   readonly color: string | null;
   readonly now: number;
+  /** Warn at the model picker's levels, which its account marks use too. */
+  readonly pickerLevels?: boolean | undefined;
 }) {
   const { window, now } = props;
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const remaining = remainingPercent(window);
-  const displayed = usageLimitDisplayPercent(remaining, showUsed);
+  const reset = props.pickerLevels === true && hasReset(window, now);
+  const displayed = reset ? 0 : usageLimitDisplayPercent(remaining, showUsed);
+  const level = props.pickerLevels
+    ? reset
+      ? "ok"
+      : usageLevel(window)
+    : remaining <= 10
+      ? "out"
+      : remaining <= 30
+        ? "low"
+        : "ok";
   const timeLeft = paceRemainingPercent(window, now);
   const tick = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
   const pace = paceOf(window, now);
   const m = useMessages();
+  const gt = useGT();
   const resetsIn = resetLabels(window, now, m)?.full;
   const [barWidth, setBarWidth] = useState(0);
   const tickX =
@@ -84,15 +98,15 @@ function WindowRow(props: {
     >
       <View
         className={
-          remaining <= 10
+          level === "out"
             ? "h-full rounded-full bg-red-500"
-            : remaining <= 30
+            : level === "low"
               ? "h-full rounded-full bg-amber-500"
               : "h-full rounded-full bg-foreground"
         }
         style={[
           { flex: displayed },
-          remaining > 30 && props.color ? { backgroundColor: props.color } : null,
+          level === "ok" && props.color ? { backgroundColor: props.color } : null,
         ]}
       />
       <View style={{ flex: 100 - displayed }} />
@@ -103,7 +117,9 @@ function WindowRow(props: {
       <View className="flex-row items-baseline justify-between gap-3">
         <Text className="text-sm text-foreground">{window.label}</Text>
         <Text className="text-sm font-t3-medium tabular-nums text-foreground">
-          {showUsed ? (
+          {reset ? (
+            gt({ context: "a usage limit whose reset time has passed" })`Has reset`
+          ) : showUsed ? (
             <T>
               <Var>{displayed}</Var>% used
             </T>
@@ -192,6 +208,7 @@ export function AccountLimits(props: {
   readonly now: number;
   readonly first: boolean;
   readonly dense?: boolean;
+  readonly pickerLevels?: boolean;
   readonly trailing?: ReactNode;
   readonly footer?: ReactNode;
 }) {
@@ -229,7 +246,13 @@ export function AccountLimits(props: {
       ) : (
         <View className="gap-3">
           {limits.windows.map((window) => (
-            <WindowRow key={window.id} window={window} color={color} now={now} />
+            <WindowRow
+              key={window.id}
+              window={window}
+              color={color}
+              now={now}
+              pickerLevels={props.pickerLevels}
+            />
           ))}
         </View>
       )}

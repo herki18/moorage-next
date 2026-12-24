@@ -269,13 +269,34 @@ const DecideTool = Tool.make("work_decide", {
 
 const MarkDoneTool = Tool.make("work_mark_done", {
   description:
-    "Mark a Work Item Done when the person asks you to, from the revision you last read. A Story or Bug must be Merged, On dev or Released first: it moves to Merged by itself once every acceptance line's landing is on the project's branch. An Epic or Feature must be accepted.",
+    "Mark a Work Item Done when the person asks you to, from the revision you last read. A Story or Bug must be Merged, On dev or Released first: it moves to Merged by itself once every acceptance line's landing is on the project's branch. An Epic or Feature must be accepted, with everything under it Done or Rejected.",
   parameters: Schema.Struct({ ...NumberParameter, expectedRevision: PositiveInt }),
   success: WorkItemRef,
   failure: WorkToolFailure,
   dependencies,
 })
   .annotate(Tool.Title, "Mark Done")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+
+const SendBackTool = Tool.make("work_send_back", {
+  description:
+    "Send a Merged Story or Bug back to In progress when the person says it does not work, from the revision you last read. Its landings stop counting: after the fix, record one for every line again.",
+  parameters: Schema.Struct({
+    ...NumberParameter,
+    expectedRevision: PositiveInt,
+    words: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)).annotate({
+      description: "What does not work, in the person's words.",
+    }),
+  }),
+  success: WorkItemRef,
+  failure: WorkToolFailure,
+  dependencies,
+})
+  .annotate(Tool.Title, "Send back")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, false)
@@ -339,9 +360,14 @@ const LinkPullRequestTool = Tool.make("work_link_pull_request", {
 
 const AttachTool = Tool.make("work_attach", {
   description:
-    "Add a Work Item you start working on to this thread, as worked on here, so it shows in the thread's Linked items. A Ready Story or Bug then shows In progress. Call it also for an item you filed here.",
+    "Add a Work Item you start working on to this thread, as worked on here, so it shows in the thread's Linked items. A Ready Story or Bug then shows In progress. Call it also for an item you filed here. `next` says what to do first when it is still Proposed.",
   parameters: Schema.Struct(NumberParameter),
-  success: Schema.Struct({ number: MoorageWorkNumber, how: MoorageWorkThreadHow }),
+  success: Schema.Struct({
+    number: MoorageWorkNumber,
+    how: MoorageWorkThreadHow,
+    state: MoorageWorkState,
+    next: Schema.optionalKey(Schema.String),
+  }),
   failure: WorkToolFailure,
   dependencies,
 })
@@ -360,6 +386,7 @@ export const WorkToolkit = Toolkit.make(
   UpdateTool,
   DecideTool,
   MarkDoneTool,
+  SendBackTool,
   NoteTool,
   RecordLandingTool,
   LinkPullRequestTool,

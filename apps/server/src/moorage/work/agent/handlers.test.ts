@@ -87,6 +87,7 @@ describe("Work tools", () => {
       "work_update",
       "work_decide",
       "work_mark_done",
+      "work_send_back",
       "work_note",
       "work_record_landing",
       "work_link_pull_request",
@@ -146,9 +147,14 @@ describe("Work tools", () => {
         { project: "wayfarer-app", kind: "story", title: "Trips can be shared" },
         { type: "person", name: null },
       );
+      const proposed = yield* call("work_attach", { number: story.number });
+      assert.deepInclude(proposed, { how: "worked_on", state: "proposed" });
+      assert.match(proposed.next ?? "", /ask them before you build/);
+      yield* call("work_decide", { number: story.number, expectedRevision: 1, decision: "accept" });
       assert.deepStrictEqual(yield* call("work_attach", { number: story.number }), {
         number: story.number,
         how: "worked_on",
+        state: "in_progress",
       });
     }),
   );
@@ -231,10 +237,26 @@ describe("Work tools", () => {
         decision: "accept",
       });
       assert.strictEqual(accepted.state, "accepted");
-      const done = yield* call("work_mark_done", {
+      const story = yield* call("work_file", {
+        project,
+        kind: "story",
+        title: "A link ends on its date",
+        parent: feature.number,
+      });
+      const markDone = call("work_mark_done", {
         number: feature.number,
         expectedRevision: accepted.revision,
       });
+      assert.deepInclude(yield* Effect.flip(markDone), {
+        reason: "open-under-it",
+        named: `Story ${story.number}`,
+      });
+      yield* call("work_decide", {
+        number: story.number,
+        expectedRevision: story.revision,
+        decision: "reject",
+      });
+      const done = yield* markDone;
       assert.strictEqual(done.state, "done");
       const { item } = yield* store.get(feature.number);
       assert.deepInclude(item.decisions[0]?.by, { type: "agent", client: "codex" });
