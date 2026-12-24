@@ -55,7 +55,7 @@ const reasonOf = ({ reached, limitBytes }: Pick<AgentMemoryKill, "reached" | "li
 };
 
 function memoryKillNotice(
-  kill: Pick<AgentMemoryKill, "count" | "reached" | "limitBytes">,
+  kill: Pick<AgentMemoryKill, "count" | "reached" | "limitBytes" | "program">,
   otherThreads: boolean,
   platform: NodeJS.Platform,
 ): Notice {
@@ -63,13 +63,17 @@ function memoryKillNotice(
   const reason = reasonOf(kill);
   const what = many ? `${kill.count} processes` : "A command";
   const whose = otherThreads ? " started by this thread or by another one at work beside it" : "";
-  const stop =
-    platform === "win32"
-      ? "failed because Windows refused more memory"
-      : `${many ? "were" : "was"} stopped to free memory`;
-  const detail = `${reason} ${what}${whose} ${stop}. The agent carries on.`;
-  const sign =
-    platform === "win32" ? ADVICE_WINDOWS : 'An exit code of 137 or "Killed" comes from this.';
+  // Windows refuses at a limit; only a computer about to run out has a program ended.
+  const isRefusal = platform === "win32" && kill.reached !== "computer";
+  const most =
+    platform === "win32" && kill.program !== undefined
+      ? ` \`${kill.program}\` held the most memory.`
+      : "";
+  const stop = isRefusal
+    ? "failed because Windows refused more memory"
+    : `${many ? "were" : "was"} stopped to free memory`;
+  const detail = `${reason} ${what}${whose} ${stop}.${most} The agent carries on.`;
+  const sign = isRefusal ? ADVICE_WINDOWS : 'An exit code of 137 or "Killed" comes from this.';
   return {
     summary: many
       ? `${kill.count} processes were stopped for using too much memory`

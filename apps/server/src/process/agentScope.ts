@@ -26,6 +26,7 @@ import * as AgentMemoryKills from "../moorage/agentMemory/agentMemoryKills.ts";
 import {
   agentMemoryLimits,
   memoryLimitProperties,
+  memoryToKeepFree,
 } from "../moorage/agentMemory/agentMemoryLimits.ts";
 import * as LinuxAgentMemory from "../moorage/agentMemory/linuxAgentMemory.ts";
 import * as WindowsMemoryKills from "../moorage/agentMemory/windowsMemoryKills.ts";
@@ -182,6 +183,10 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
   const memoryKills = yield* WindowsMemoryKills.make({
     events: () => opened?.jobs?.events() ?? [],
     open: openWindowsProgram,
+    freeBytes: () => opened?.jobs?.freeBytes(),
+    keepFreeBytes: () => memoryToKeepFree(totalMemoryBytes()),
+    programs: () => opened?.jobs?.programs() ?? [],
+    end: (unit, pid) => opened?.jobs?.end(unit, pid) ?? false,
   });
   /** Agents by unit, from their launch until they stop. */
   const launched = new Map<
@@ -267,6 +272,7 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
         const { all, units } = jobs.memory();
         return {
           all: { ...all, swapBytes: undefined },
+          notHeld: jobs.notHeld(),
           agents: units.flatMap(({ unit, ...memory }) => {
             const agent = launched.get(unit);
             if (agent === undefined) return [];
