@@ -5,7 +5,7 @@ import {
   makeQueuedRunsAtom,
   queuedRunEditBlockedReason,
 } from "@t3tools/client-runtime/queued-run-edit";
-import { composerModelMentionsToPlainText } from "@t3tools/client-runtime/composer-model-mentions";
+import { modelMentionsToPlainText } from "@t3tools/client-runtime/moorage-delegation";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -339,7 +339,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           text: withoutVoiceReferences(text, context, attachments),
         });
         const title =
-          composerModelMentionsToPlainText(
+          modelMentionsToPlainText(
             controls.displayText,
             (source) => mentionedModels.find((model) => model.source === source)?.label,
           ) || (attachments.length > 0 ? gt`Attachments` : gt`Queued message`);

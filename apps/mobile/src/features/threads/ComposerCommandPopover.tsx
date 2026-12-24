@@ -1,3 +1,4 @@
+import type { DelegateChoice } from "@t3tools/client-runtime/moorage-delegation-text";
 import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
@@ -21,6 +22,7 @@ import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
+import { DelegateRow } from "../../moorage/delegate/DelegateRow";
 import type { ModelOption } from "../../lib/modelOptions";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 export type ComposerCommandItem =
@@ -81,7 +83,8 @@ export type ComposerCommandItem =
       readonly option: ModelOption;
       readonly label: string;
       readonly description: string;
-    };
+    }
+  | (DelegateChoice & { readonly type: "delegate" });
 
 interface ComposerCommandPopoverProps {
   readonly items: ReadonlyArray<ComposerCommandItem>;
@@ -131,6 +134,7 @@ function itemIcon(item: ComposerCommandItem, m: M): AppSymbolName | null {
       return SKILL_SOURCE_SYMBOL_BY_KIND[resolveProviderSkillSourceKind(item.skill)];
     case "path":
     case "model":
+    case "delegate":
       return null;
     case "thread":
       return "text.bubble";
@@ -192,6 +196,9 @@ const CommandRow = memo(function CommandRow(props: {
   const iconName = itemIcon(props.item, m);
   const isMoorageSkill =
     props.item.type === "skill" && resolveProviderSkillSourceKind(props.item.skill) === "moorage";
+  if (props.item.type === "delegate") {
+    return <DelegateRow choice={props.item} onPress={props.onPress} isLast={props.isLast} />;
+  }
 
   return (
     <Pressable

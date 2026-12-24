@@ -1,7 +1,6 @@
-import {
-  collectComposerModelMentions,
-  formatComposerModelMention,
-} from "@t3tools/client-runtime/composer-model-mentions";
+import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { collectModelMentionsAndDelegations } from "@t3tools/client-runtime/moorage-delegation";
+import type { DelegationChip } from "@t3tools/client-runtime/moorage-delegation-text";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 
 import { type MarkdownLinkEntry, markdownLinkPill } from "../markdown/markdownDocument.ts";
@@ -19,6 +18,8 @@ export interface MentionModel {
   readonly label: string;
   readonly providerLabel: string;
   readonly driver: string;
+  /** Set where the mention hands work over with `/delegate`; the label then says it all. */
+  readonly delegation?: Pick<DelegationChip, "title" | "accountName" | "providerName">;
 }
 
 const SKILL_SIGN = /\p{Sc}[A-Za-z0-9]/u;
@@ -51,7 +52,9 @@ export function mentionCandidates(text: string): {
 
 /** The sorted sources of the model mentions in `text`. */
 export function mentionedModelSources(text: string): ReadonlyArray<string> {
-  return [...new Set(collectComposerModelMentions(text).map((mention) => mention.source))].sort();
+  return [
+    ...new Set(collectModelMentionsAndDelegations(text).map((mention) => mention.source)),
+  ].sort();
 }
 
 /** The skills `text` may name, so one message's pattern does not carry the provider's whole list. */

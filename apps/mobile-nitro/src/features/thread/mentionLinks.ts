@@ -3,6 +3,11 @@ import {
   mergeMoorageSkillsIntoProviderSkills,
   resolveProviderMentionSkillsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
+import {
+  delegationAccount,
+  delegationChipLabel,
+  delegationChips,
+} from "@t3tools/client-runtime/moorage-delegation-text";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
@@ -10,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import { useMemo } from "react";
 
+import { useMessages } from "../../i18n/messages.ts";
 import { threadSkillsAtom } from "../../moorage/threadSkills.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import {
@@ -92,10 +98,17 @@ const modelMentionsAtom = Atom.family((key: string) => {
   const environmentId = EnvironmentId.make(environment);
   const wanted = new Set(sources);
   return Atom.make((get): ReadonlyArray<MentionModel> => {
-    const models = mentionModels(
-      get(serverEnvironment.providersValueAtom(environmentId)) ?? [],
-      wanted,
-    );
+    const providers = get(serverEnvironment.providersValueAtom(environmentId)) ?? [];
+    const models: ReadonlyArray<MentionModel> = [
+      ...mentionModels(providers, wanted),
+      ...delegationChips(providers, wanted).map((delegation) => ({
+        source: delegation.source,
+        label: delegation.title,
+        providerLabel: delegation.accountName ?? delegation.providerName,
+        driver: delegation.driver,
+        delegation,
+      })),
+    ];
     const previous = Option.getOrUndefined(get.self<ReadonlyArray<MentionModel>>());
     return previous?.length === models.length &&
       previous.every((model, index) => {
@@ -112,15 +125,36 @@ const modelMentionsAtom = Atom.family((key: string) => {
   }).pipe(Atom.withLabel("nitro:model-mentions"));
 });
 
+/** Names the account in the chip of a `/delegate`, in the app's language. */
+function useNamedDelegations(models: ReadonlyArray<MentionModel>): ReadonlyArray<MentionModel> {
+  const m = useMessages();
+  return useMemo(
+    () =>
+      models.some(({ delegation }) => delegation)
+        ? models.map((model) =>
+            model.delegation
+              ? {
+                  ...model,
+                  label: delegationChipLabel(model.delegation, m),
+                  providerLabel: delegationAccount(model.delegation, m),
+                }
+              : model,
+          )
+        : models,
+    [models, m],
+  );
+}
+
 /** The models `text` names, as the environment's providers label them. */
 export function useMentionedModels(
   environmentId: EnvironmentId,
   text: string,
 ): ReadonlyArray<MentionModel> {
   const sources = useMemo(() => mentionedModelSources(text), [text]);
-  return useAtomValue(
+  const models = useAtomValue(
     sources.length > 0 ? modelMentionsAtom([environmentId, ...sources].join("\n")) : noModelsAtom,
   );
+  return useNamedDelegations(models);
 }
 
 export function hasMentionCandidates(text: string): boolean {
@@ -153,9 +187,10 @@ export function useMentionLinks(
   const threadSkills = useAtomValue(
     candidates.skills ? mentionSkillsAtom(JSON.stringify([environmentId, threadId])) : noSkillsAtom,
   );
-  const models = useAtomValue(
+  const found = useAtomValue(
     sources.length > 0 ? modelMentionsAtom([environmentId, ...sources].join("\n")) : noModelsAtom,
   );
+  const models = useNamedDelegations(found);
   const { regular, medium } = typography.nativeUiFonts;
   return useMemo(() => {
     const skills = mentionedSkills(text, threadSkills);

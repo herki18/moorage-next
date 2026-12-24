@@ -121,6 +121,9 @@ describe("decodePreferences", () => {
       },
       threadRowLayoutSetAt: "2026-11-30T10:00:00.000Z",
       slashMenuCommands: { side: false, btw: true },
+      recentDelegations: {
+        "env-1": [{ count: 5, instanceId: "work", model: "claude-opus-5-6", effort: "high" }],
+      },
       connectionTracesEnabled: false,
       threadListWorkingShelfExpanded: true,
       threadListCollapsedProjectFolders: ["repo:github.com/t3/code"],

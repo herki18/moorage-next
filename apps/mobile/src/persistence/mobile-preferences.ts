@@ -1,3 +1,7 @@
+import {
+  decodeRecentDelegations,
+  type RecentDelegationsByMachine,
+} from "@t3tools/client-runtime/moorage-delegation";
 import { ThreadSwipePreferences } from "@t3tools/client-runtime/state/thread-list";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { IssueInvolvement, IssueListSort, IssueListState } from "@t3tools/contracts/issue";
@@ -180,6 +184,8 @@ export interface Preferences {
   readonly streamingHapticsEnabled?: boolean;
   /** `/` menu commands turned on or off, holding only differences from the default. */
   readonly slashMenuCommands?: Readonly<Record<string, boolean>>;
+  /** What `/delegate` was last used with, by machine. */
+  readonly recentDelegations?: RecentDelegationsByMachine;
   /** Unset means on: attached images scale down to 2000px on the longest edge unless turned off. */
   readonly resizeImageAttachments?: boolean;
   /** The client `language` setting: a locale code or "system". Unset means English. */
@@ -310,6 +316,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     reviewDefaultSection?: ReviewDefaultSection;
     streamingHapticsEnabled?: boolean;
     slashMenuCommands?: Readonly<Record<string, boolean>>;
+    recentDelegations?: RecentDelegationsByMachine;
     resizeImageAttachments?: boolean;
     language?: string;
     microphones?: ReadonlyArray<MicrophoneEntry>;
@@ -500,6 +507,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
         (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
       ),
     );
+  }
+  if (parsed.recentDelegations !== undefined) {
+    preferences.recentDelegations = decodeRecentDelegations(parsed.recentDelegations);
   }
   if (typeof parsed.resizeImageAttachments === "boolean") {
     preferences.resizeImageAttachments = parsed.resizeImageAttachments;

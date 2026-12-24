@@ -190,6 +190,7 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { makeAskedTarget } from "../moorage/delegation/askedTarget.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -1908,6 +1909,24 @@ const make = Effect.gen(function* () {
   });
 
   const loadProviders = providerRegistry.getProviders;
+  const askedTarget = makeAskedTarget({
+    loadProviders,
+    refreshLimits: providerRegistry.refreshUsageLimits(),
+    inFolder: withWorkspaceModels,
+    canRun: (provider, projectId) =>
+      loadOrchestrationCapableInstanceIds().pipe(
+        Effect.flatMap((capable) =>
+          providerConstraints(provider, capable.has(provider.instanceId)).length > 0
+            ? Effect.succeed(false)
+            : threadManagement.isProviderInstanceEnabledForProject({
+                projectId,
+                instanceId: provider.instanceId,
+              }),
+        ),
+      ),
+    hasModel: (provider, model) =>
+      provider.models.length === 0 || advertisedModel(provider, model) !== undefined,
+  });
 
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
@@ -3415,11 +3434,19 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const cwd = yield* parentWorkspaceCwd(parent);
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: yield* askedTarget({
+          target: input.target,
+          parent,
+          cwd,
+          request: parentRun.id,
+          helper: key,
+          isReplay: isRetryOfAcceptedDelegation,
+        }),
         providers,
-        cwd: yield* parentWorkspaceCwd(parent),
+        cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
@@ -3862,7 +3889,14 @@ const make = Effect.gen(function* () {
                 parent,
                 target:
                   committedThread === null
-                    ? request.target
+                    ? yield* askedTarget({
+                        target: request.target,
+                        parent,
+                        cwd,
+                        request: parentRun.id,
+                        helper: commandId,
+                        isReplay: isRetryOfAcceptedCreation,
+                      })
                     : {
                         ...request.target,
                         providerInstanceId: committedThread.modelSelection.instanceId,

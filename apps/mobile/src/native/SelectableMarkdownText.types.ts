@@ -1,3 +1,4 @@
+import type { DelegationChip } from "@t3tools/client-runtime/moorage-delegation-text";
 export interface NativeMarkdownTextStyle {
   readonly selectionColor?: string;
   readonly selectionHandleColor?: string;
@@ -29,6 +30,8 @@ export interface SelectableMarkdownSkill {
 }
 
 export interface SelectableMarkdownModel {
+  /** Set where the mention hands work over with `/delegate`; the label then says it all. */
+  readonly delegation?: Pick<DelegationChip, "title" | "accountName" | "providerName">;
   readonly source: string;
   readonly label: string;
   readonly providerLabel: string;
