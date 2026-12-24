@@ -5,22 +5,37 @@ import type { ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
-import type { SkillDraft, SkillDraftState } from "./skillDraft";
+import type { SkillDraft, SkillDraftState, SkillUndo } from "./skillDraft";
+import { renamedTwice } from "./skillDraftMerge";
 
-/** Says what was taken off the screen, and puts it back. */
-export function offerUndo(title: string, undoLabel: string, undo: () => void): void {
-  const toastId = toastManager.add({
-    type: "info",
-    title,
-    data: { hideCopyButton: true },
-    actionProps: {
-      children: undoLabel,
-      onClick: () => {
-        toastManager.close(toastId);
-        undo();
+interface UndoOffer {
+  readonly title: string;
+  readonly description?: string;
+  readonly undo: SkillUndo;
+}
+
+/** Says what was taken off the screen, and puts it back, also what an Undo itself replaced. */
+export function useOfferUndo() {
+  const gt = useGT();
+  const undoLabel = gt`Undo`;
+  const replacedTitle = gt`What you typed since was replaced`;
+  const offer = ({ title, description, undo }: UndoOffer): void => {
+    const toastId = toastManager.add({
+      type: "info",
+      title,
+      description,
+      data: { hideCopyButton: true },
+      actionProps: {
+        children: undoLabel,
+        onClick: () => {
+          toastManager.close(toastId);
+          const back = undo();
+          if (back !== null) offer({ title: replacedTitle, undo: back });
+        },
       },
-    },
-  });
+    });
+  };
+  return offer;
 }
 
 function Notice({
@@ -48,6 +63,7 @@ export function SkillWorkspaceNotices({
   canEdit,
   awayServer,
   headRev,
+  onRetryRead,
   onCompare,
 }: {
   readonly draft: SkillDraft;
@@ -56,17 +72,33 @@ export function SkillWorkspaceNotices({
   /** The name of the server when it can't be reached. */
   readonly awayServer: string | null;
   readonly headRev: number;
+  /** Set when the skill could not be read again and is shown as it was before. */
+  readonly onRetryRead: (() => void) | null;
   readonly onCompare: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const { other, clashes, dirty, kept, publishing } = state;
-  const undoLabel = gt`Undo`;
+  const offerUndo = useOfferUndo();
 
-  const discard = () => offerUndo(gt`Draft discarded`, undoLabel, draft.discard());
+  const discard = () => offerUndo({ title: gt`Draft discarded`, undo: draft.discard() });
+  const combine = (theirs: NonNullable<SkillDraftState["other"]>) => {
+    const twice = renamedTwice(state.base.files, state.files, theirs.files);
+    const undo = draft.combine();
+    if (draft.read().clashes.length > 0) onCompare();
+    offerUndo({
+      title: gt`Your draft now has the changes of version ${{ version: theirs.rev }}`,
+      ...(twice.length === 0
+        ? {}
+        : {
+            description: gt`Both renamed the same file, so it is there twice: ${{ files: twice.join(", ") }}`,
+          }),
+      undo,
+    });
+  };
   const openOtherTabs = () => {
     const undo = draft.openOtherTabs();
-    if (dirty) offerUndo(gt`Opened the draft of the other tab`, undoLabel, undo);
+    if (dirty) offerUndo({ title: gt`Opened the draft of the other tab`, undo });
   };
 
   return (
@@ -77,6 +109,18 @@ export function SkillWorkspaceNotices({
             <Var>{awayServer}</Var> is not connected. This is the skill as it was read last, and
             nothing can be published now.
           </T>
+        </Notice>
+      ) : null}
+
+      {awayServer === null && onRetryRead !== null ? (
+        <Notice
+          actions={
+            <Button size="xs" variant="outline" onClick={onRetryRead}>
+              {gt`Try again`}
+            </Button>
+          }
+        >
+          {gt`The skill could not be read again. This may be out of date.`}
         </Notice>
       ) : null}
 
@@ -104,27 +148,15 @@ export function SkillWorkspaceNotices({
                 size="xs"
                 variant="outline"
                 onClick={() =>
-                  offerUndo(
-                    gt`Now at version ${{ version: other.rev }}, without your draft`,
-                    undoLabel,
-                    draft.discard(),
-                  )
+                  offerUndo({
+                    title: gt`Now at version ${{ version: other.rev }}, without your draft`,
+                    undo: draft.discard(),
+                  })
                 }
               >
                 {gt`Take version ${{ version: other.rev }}`}
               </Button>
-              <Button
-                size="xs"
-                onClick={() => {
-                  const undo = draft.combine();
-                  if (draft.read().clashes.length > 0) onCompare();
-                  offerUndo(
-                    gt`Your draft now has the changes of version ${{ version: other.rev }}`,
-                    undoLabel,
-                    undo,
-                  );
-                }}
-              >
+              <Button size="xs" onClick={() => combine(other)}>
                 {gt`Combine with mine`}
               </Button>
             </>

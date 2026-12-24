@@ -8,7 +8,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildSkillZip, readSkillZip } from "./bundleHelpers";
-import { SkillDraft, type SkillDraftDependencies } from "./skillDraft";
+import { SkillDraft, type SkillDraftDependencies, skillDraftOf } from "./skillDraft";
 import { mergeText } from "./skillDraftMerge";
 
 const ENVIRONMENT = EnvironmentId.make("env-test");
@@ -278,6 +278,147 @@ describe("SkillDraft", () => {
     type(draft, "one\n\ntwo, later\n");
     undoDiscard();
     expect(bodyOf(draft)).toBe("one, mine\n\ntwo, later\n");
+  });
+
+  describe("Undo", () => {
+    const from = detailOf(3, skillMd("one\n\ntwo\n"), NOTES);
+    const theirs = detailOf(4, skillMd("one, theirs\n\ntwo\n"), NOTES);
+    /** Publishes what it is sent as version `rev`. */
+    const opened = (rev: number) => {
+      const draft: SkillDraft = browser().open(from, {
+        publish: async () => {
+          const { skill } = detailOf(rev);
+          return { value: { skill, files: draft.read().files, changed: true } };
+        },
+      });
+      return draft;
+    };
+
+    it("of combining after a publish leaves the other person's change to be combined", async () => {
+      const draft = opened(5);
+      type(draft, "one\n\ntwo, mine\n");
+      draft.follow(theirs);
+      const undo = draft.combine();
+      await draft.publish();
+      undo();
+      expect(bodyOf(draft)).toBe("one\n\ntwo, mine\n");
+      expect(draft.read()).toMatchObject({
+        base: { rev: 3 },
+        other: { rev: 5 },
+        publishable: false,
+      });
+      draft.combine();
+      expect(bodyOf(draft)).toBe("one, theirs\n\ntwo, mine\n");
+    });
+
+    it("while a publish is under way does the same", async () => {
+      const draft = opened(5);
+      type(draft, "one\n\ntwo, mine\n");
+      draft.follow(theirs);
+      const undo = draft.combine();
+      const { files } = draft.read();
+      const publishing = draft.publish();
+      undo();
+      await publishing;
+      draft.follow(detailOf(5, ...files));
+      expect(draft.read()).toMatchObject({
+        base: { rev: 3 },
+        other: { rev: 5 },
+        publishable: false,
+      });
+      expect(bodyOf(draft)).toBe("one\n\ntwo, mine\n");
+    });
+
+    it("of opening a suggestion after its publish does not revert it", async () => {
+      const draft = opened(4);
+      type(draft, "one, mine\n\ntwo\n");
+      const undo = draft.open([skillMd("one\n\ntwo, suggested\n"), NOTES], {
+        rev: 3,
+        files: from.headFiles,
+      });
+      await draft.publish();
+      undo();
+      expect(draft.read()).toMatchObject({ other: { rev: 4 }, publishable: false });
+      draft.combine();
+      expect(bodyOf(draft)).toBe("one, mine\n\ntwo, suggested\n");
+    });
+
+    it("of a discard brings the text back beside a newer version of the same lines", () => {
+      const draft = opened(5);
+      type(draft, "one, mine\n\ntwo\n");
+      const undo = draft.discard();
+      draft.follow(theirs);
+      expect(undo()).toBeNull();
+      expect(bodyOf(draft)).toBe("one, mine\n\ntwo\n");
+      expect(draft.read()).toMatchObject({ other: { rev: 4 }, publishable: false });
+    });
+
+    it("gives a way back to what was typed since in the same lines", () => {
+      const draft = opened(4);
+      type(draft, "one, mine\n\ntwo\n");
+      const undo = draft.discard();
+      type(draft, "one, later\n\ntwo\n");
+      const back = undo();
+      expect(bodyOf(draft)).toBe("one, mine\n\ntwo\n");
+      back?.();
+      expect(bodyOf(draft)).toBe("one, later\n\ntwo\n");
+    });
+
+    it("of deleting a file still works after a publish, and asks when someone changed it", async () => {
+      const draft = opened(4);
+      const undo = draft.deleteFile(NOTES.path);
+      await draft.publish();
+      undo();
+      expect(bodyOf(draft, NOTES.path)).toBe(NOTES.text);
+      expect(draft.read()).toMatchObject({ base: { rev: 4 }, clashes: [], publishable: true });
+
+      const other = opened(5);
+      const undoOther = other.deleteFile(NOTES.path);
+      other.follow(detailOf(4, skillMd("one\n\ntwo\n"), { ...NOTES, text: "Their notes\n" }));
+      other.combine();
+      other.choose(NOTES.path, "theirs");
+      undoOther();
+      expect(other.read()).toMatchObject({ clashes: [NOTES.path], publishable: false });
+    });
+
+    it("still reaches the skill after it was closed and opened again", () => {
+      const first = skillDraftOf(ENVIRONMENT, from);
+      const close = first.subscribe(() => undefined);
+      type(first, "one, mine\n\ntwo\n");
+      const undo = first.discard();
+      close();
+      const again = skillDraftOf(ENVIRONMENT, from);
+      undo();
+      expect(bodyOf(again)).toBe("one, mine\n\ntwo\n");
+    });
+  });
+
+  it("knows its own version when an answer was lost and more was typed", async () => {
+    const answers: Array<MoorageSkillPublishInput> = [];
+    const draft: SkillDraft = browser().open(detailOf(1, skillMd("one\n")), {
+      publish: async (input) => {
+        answers.push(input);
+        if (answers.length === 1) return { problem: "Connection lost" };
+        if (input.expectedHeadRev === 1)
+          return {
+            problem: "Conflict",
+            error: new MoorageSkillRevisionConflictError({
+              skillName: NAME,
+              expectedRevision: 1,
+              actualRevision: 2,
+            }),
+          };
+        const { skill } = detailOf(3);
+        return { value: { skill, files: draft.read().files, changed: true } };
+      },
+      readDetail: async () => detailOf(2, skillMd("first\n")),
+    });
+    type(draft, "first\n");
+    expect(await draft.publish()).toMatchObject({ state: "failed" });
+    type(draft, "first and more\n");
+    expect(await draft.publish()).toEqual({ state: "published", rev: 3 });
+    expect(draft.read()).toMatchObject({ dirty: false, other: null });
+    expect(bodyOf(draft)).toBe("first and more\n");
   });
 });
 

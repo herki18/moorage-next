@@ -77,7 +77,7 @@ import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { cn } from "~/lib/utils";
 import { SkillBundleDiffView } from "./bundleDiff";
 import type { SkillDraft, SkillDraftState, SkillPathOutcome } from "./skillDraft";
-import { offerUndo } from "./SkillWorkspaceNotices";
+import { useOfferUndo } from "./SkillWorkspaceNotices";
 
 const SKILL_MD = "SKILL.md";
 const MARKDOWN_VIEW_STORAGE_KEY = "moorage:skill-markdown-view";
@@ -203,6 +203,17 @@ function EditableSkillFile({
   );
 }
 
+/** The skill's own file that a link in the file at `from` leads to. */
+function linkedPath(link: HTMLAnchorElement, from: string): string | null {
+  const url = URL.parse(link.getAttribute("href") ?? "", `skill://files/${from}`);
+  if (url?.protocol !== "skill:") return null;
+  try {
+    return decodeURIComponent(url.pathname.slice(1));
+  } catch {
+    return null;
+  }
+}
+
 type FileFolder = "references" | "scripts";
 
 function FilePathDialog({
@@ -220,6 +231,7 @@ function FilePathDialog({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const formId = useId();
   const inputId = useId();
   const [path, setPath] = useState(initial);
   const [problem, setProblem] = useState<string | null>(null);
@@ -239,7 +251,14 @@ function FilePathDialog({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <div className="flex flex-col gap-2">
+          <form
+            id={formId}
+            className="flex flex-col gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit();
+            }}
+          >
             <Label htmlFor={inputId}>{gt`Folder and name`}</Label>
             <Input
               id={inputId}
@@ -251,24 +270,19 @@ function FilePathDialog({
                 setPath(event.target.value);
                 setProblem(null);
               }}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                submit();
-              }}
             />
             {problem !== null ? (
               <p role="alert" className="text-xs text-destructive-foreground">
                 {problem}
               </p>
             ) : null}
-          </div>
+          </form>
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>
             {gt`Cancel`}
           </Button>
-          <Button size="sm" disabled={empty} onClick={submit}>
+          <Button size="sm" type="submit" form={formId} disabled={empty}>
             {submitLabel}
           </Button>
         </DialogFooter>
@@ -393,6 +407,7 @@ function DraftComparison({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const offerUndo = useOfferUndo();
   const version = state.other ?? state.base;
   const choosing = state.other === null && state.clashes.length > 0;
   return (
@@ -423,11 +438,10 @@ function DraftComparison({
                       size="xs"
                       variant="outline"
                       onClick={() =>
-                        offerUndo(
-                          gt`Took ${{ file: path }} from version ${{ version: version.rev }}`,
-                          gt`Undo`,
-                          draft.choose(path, "theirs"),
-                        )
+                        offerUndo({
+                          title: gt`Took ${{ file: path }} from version ${{ version: version.rev }}`,
+                          undo: draft.choose(path, "theirs"),
+                        })
                       }
                     >
                       {gt`Take version ${{ version: version.rev }}`}
@@ -468,6 +482,7 @@ export function SkillBundleEditor({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const offerUndo = useOfferUndo();
   const narrow = useMediaQuery("max-md");
   const { resolvedTheme } = useTheme();
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
@@ -530,7 +545,7 @@ export function SkillBundleEditor({
   };
 
   const deleteFile = (path: string) => {
-    offerUndo(gt`Deleted ${{ file: path }}`, gt`Undo`, draft.deleteFile(path));
+    offerUndo({ title: gt`Deleted ${{ file: path }}`, undo: draft.deleteFile(path) });
     if (activePath === path) setSelectedPath("SKILL.md");
   };
 
@@ -554,7 +569,8 @@ export function SkillBundleEditor({
       onKeyDown={(event) => {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
           event.preventDefault();
-          onPublish();
+          // React also passes on keys from the windows for adding and renaming a file.
+          if (event.currentTarget.contains(event.target as Node)) onPublish();
         }
       }}
     >
@@ -880,21 +896,34 @@ export function SkillBundleEditor({
           {showingComparison ? (
             <DraftComparison draft={draft} state={state} onClose={() => onComparing(false)} />
           ) : activeFile === undefined ? null : showingRendered ? (
-            <ChunkedMarkdown
-              {...splitMarkdown(activeFile.text, undefined, { math, mathHtmlBlocks: true })}
-              cwd=""
-              relativePath={activePath}
-              threadRef={syntheticThreadRef}
-              workspaceMutationId={null}
-              onTaskListChange={
-                canEdit
-                  ? ({ markerOffset, checked }) => {
-                      const next = setMarkdownTaskChecked(activeFile.text, markerOffset, checked);
-                      if (next !== activeFile.text) draft.updateFile(activePath, next);
-                    }
-                  : undefined
-              }
-            />
+            <div
+              className="contents"
+              onClickCapture={(event) => {
+                const link = (event.target as Element).closest("a");
+                const path = link === null ? null : linkedPath(link, activePath);
+                if (path === null || path === activePath) return;
+                if (!files.some((file) => file.path === path)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                select(path);
+              }}
+            >
+              <ChunkedMarkdown
+                {...splitMarkdown(activeFile.text, undefined, { math, mathHtmlBlocks: true })}
+                cwd=""
+                relativePath={activePath}
+                threadRef={syntheticThreadRef}
+                workspaceMutationId={null}
+                onTaskListChange={
+                  canEdit
+                    ? ({ markerOffset, checked }) => {
+                        const next = setMarkdownTaskChecked(activeFile.text, markerOffset, checked);
+                        if (next !== activeFile.text) draft.updateFile(activePath, next);
+                      }
+                    : undefined
+                }
+              />
+            </div>
           ) : !canEdit ? (
             <ReadOnlySourcePreview
               key={`${skillName}:${activePath}:${state.replaced}`}

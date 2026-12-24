@@ -56,23 +56,29 @@ import { SkillBundleEditor } from "./SkillBundleEditor";
 import { useSkillDraft } from "./skillDraft";
 import { SkillRevisionsTab } from "./SkillRevisionsTab";
 import { SkillScopeTab } from "./SkillScopeTab";
-import { offerUndo, SkillWorkspaceNotices } from "./SkillWorkspaceNotices";
+import { SkillWorkspaceNotices, useOfferUndo } from "./SkillWorkspaceNotices";
 import { TrySkill } from "./TrySkill";
 
 type WorkspaceTab = "edit" | "scope" | "versions";
 
 function PublishWithNoteDialog({
   skillName,
+  note,
+  mayPublish,
+  onNote,
   onClose,
   onPublish,
 }: {
   readonly skillName: string;
+  readonly note: string;
+  readonly mayPublish: boolean;
+  readonly onNote: (note: string) => void;
   readonly onClose: () => void;
-  readonly onPublish: (note: string) => void;
+  readonly onPublish: () => void;
 }) {
   const gt = useGT();
+  const formId = useId();
   const inputId = useId();
-  const [note, setNote] = useState("");
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogPopup className="max-w-md">
@@ -81,26 +87,33 @@ function PublishWithNoteDialog({
           <DialogDescription>{gt`The note is shown in the list of versions.`}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div className="flex flex-col gap-1.5">
+          <form
+            id={formId}
+            className="flex flex-col gap-1.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (mayPublish) onPublish();
+            }}
+          >
             <Label htmlFor={inputId}>{gt`What changed?`}</Label>
             <Input
               id={inputId}
               autoFocus
               value={note}
-              onChange={(event) => setNote(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                onPublish(note);
-              }}
+              onChange={(event) => onNote(event.target.value)}
             />
-          </div>
+            {mayPublish ? null : (
+              <p role="status" className="text-xs text-muted-foreground">
+                {gt`This can't be published right now. Close this window to see why; your note is kept.`}
+              </p>
+            )}
+          </form>
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>
             {gt`Cancel`}
           </Button>
-          <Button size="sm" onClick={() => onPublish(note)}>
+          <Button size="sm" type="submit" form={formId} disabled={!mayPublish}>
             {gt({ context: "verb, makes a new version of a skill" })`Publish`}
           </Button>
         </DialogFooter>
@@ -187,11 +200,13 @@ function LoadedSkillWorkspace({
   environmentId,
   detail,
   activeScope,
+  onRetryRead,
   onBack,
 }: {
   readonly environmentId: EnvironmentId;
   readonly detail: MoorageSkillDetail;
   readonly activeScope: WorkScope;
+  readonly onRetryRead: (() => void) | null;
   readonly onBack: () => void;
 }) {
   const { skill, headFiles, proposals } = detail;
@@ -199,6 +214,7 @@ function LoadedSkillWorkspace({
   const m = useMessages();
   const products = useProducts();
   const { home } = useSkillsHome();
+  const offerUndo = useOfferUndo();
   const mayChange = useMayChangeSkills();
   const retired = skill.retiredAt !== null;
   const canEdit = mayChange && !retired;
@@ -208,6 +224,7 @@ function LoadedSkillWorkspace({
   const [tab, setTab] = useState<WorkspaceTab>("edit");
   const [comparing, setComparing] = useState(false);
   const [writingNote, setWritingNote] = useState(false);
+  const [note, setNote] = useState("");
 
   // Someone who can't edit sees what is in use, never a draft left behind.
   const files = canEdit ? state.files : headFiles;
@@ -215,7 +232,7 @@ function LoadedSkillWorkspace({
   const pinStatus = skillHasStaleOrBrokenPin(skill);
   const mayPublish = canEdit && home.connected && state.publishable;
 
-  const publish = async (note?: string) => {
+  const publish = async (withNote?: string) => {
     setWritingNote(false);
     if (!mayPublish) return;
     const title = gt`${{ skill: skill.name }} was not published`;
@@ -227,13 +244,14 @@ function LoadedSkillWorkspace({
       });
       return;
     }
-    const result = await draft.publish(note);
-    if (result.state === "published")
+    const result = await draft.publish(withNote);
+    if (result.state === "published") {
+      setNote("");
       toastManager.add({
         type: "success",
         title: gt`Published ${{ skill: skill.name }} version ${{ version: result.rev }}`,
       });
-    else if (result.state === "changed-elsewhere")
+    } else if (result.state === "changed-elsewhere")
       toastManager.add({
         type: "warning",
         title,
@@ -264,7 +282,7 @@ function LoadedSkillWorkspace({
     });
     setTab("edit");
     setComparing(false);
-    if (hadDraft) offerUndo(gt`The suggestion replaced your draft`, gt`Undo`, undo);
+    if (hadDraft) offerUndo({ title: gt`The suggestion replaced your draft`, undo });
   };
 
   const sectionTabs = (
@@ -359,7 +377,7 @@ function LoadedSkillWorkspace({
                   <MenuItem
                     variant="destructive"
                     disabled={state.publishing}
-                    onClick={() => offerUndo(gt`Draft discarded`, gt`Undo`, draft.discard())}
+                    onClick={() => offerUndo({ title: gt`Draft discarded`, undo: draft.discard() })}
                   >
                     <RotateCcwIcon />
                     <MenuItemLabel>{gt`Discard draft`}</MenuItemLabel>
@@ -401,6 +419,7 @@ function LoadedSkillWorkspace({
         canEdit={canEdit}
         awayServer={home.connected ? null : (home.server?.label ?? null)}
         headRev={skill.headRev}
+        onRetryRead={onRetryRead}
         onCompare={compare}
       />
 
@@ -433,8 +452,11 @@ function LoadedSkillWorkspace({
       {writingNote ? (
         <PublishWithNoteDialog
           skillName={skill.name}
+          note={note}
+          mayPublish={mayPublish}
+          onNote={setNote}
           onClose={() => setWritingNote(false)}
-          onPublish={(note) => void publish(note)}
+          onPublish={() => void publish(note)}
         />
       ) : null}
     </article>
@@ -462,6 +484,7 @@ export function SkillWorkspace({
         environmentId={environmentId}
         detail={detail}
         activeScope={activeScope}
+        onRetryRead={error === null ? null : refresh}
         onBack={onBack}
       />
     );
