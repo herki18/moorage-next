@@ -19,7 +19,7 @@ import { msg, useMessages } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useEnvironmentQuery } from "~/state/query";
+import { environmentQueryDataAtom, useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import {
   keepsSkillsAtom,
@@ -47,10 +47,11 @@ export function useSkillsHome() {
 
 function useSkillsQuery<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>> | null) {
   const m = useMessages();
-  const { data, error, failure, refresh } = useEnvironmentQuery(atom);
+  const { data, error, failure, isPending, refresh } = useEnvironmentQuery(atom);
   return {
     data,
     loading: atom !== null && data === null && error === null,
+    refreshing: isPending,
     error: failure === null ? error : skillErrorMessage(failure, m),
     failure,
     refresh,
@@ -115,13 +116,29 @@ export async function readSkillFileOnce(binary: MoorageSkillBinary): Promise<Uin
 /** Every suggestion that waits for a person. Their files come with `useSkillSuggestion`. */
 export function useSkillSuggestions() {
   const { environmentId } = useSkillsHome();
-  const { data, loading, error, refresh } = useSkillsQuery(
+  const { data, loading, refreshing, error, refresh } = useSkillsQuery(
     environmentId === null
       ? null
       : skillsEnvironment.proposals({ environmentId, input: { status: "pending" } }),
   );
-  return { suggestions: data?.proposals ?? NO_SUGGESTIONS, loading, error, retry: refresh };
+  return {
+    suggestions: data?.proposals ?? NO_SUGGESTIONS,
+    loading,
+    refreshing,
+    error,
+    retry: refresh,
+  };
 }
+
+const waitingSuggestionsAtom = Atom.make((get) => {
+  const environmentId = get(skillsServerAtom);
+  if (environmentId === null) return NO_SUGGESTIONS;
+  const waiting = skillsEnvironment.proposals({ environmentId, input: { status: "pending" } });
+  return get(environmentQueryDataAtom(waiting))?.proposals ?? NO_SUGGESTIONS;
+});
+
+/** The same without its state: the chat redraws only when a suggestion comes, changes or goes. */
+export const useWaitingSkillSuggestions = () => useAtomValue(waitingSuggestionsAtom);
 
 export function useSkillSuggestion(proposalId: string) {
   const { environmentId } = useSkillsHome();

@@ -25,6 +25,7 @@ import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { useVisibleThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { KIND_ICON } from "../shared/look";
+import { SkillSuggestionCount } from "../skills/SkillSuggestionCount";
 import { CrumbButton } from "./Crumbs";
 import { issueSearchInScope, pullRequestSearchInScope, workflowSearchInScope } from "./pageAddress";
 import {
@@ -204,6 +205,7 @@ export function PageCrumb({
             >
               <Icon />
               <MenuItemLabel>{entry.label}</MenuItemLabel>
+              {entry.key === "skills" ? <SkillSuggestionCount /> : null}
               {entry.key === page ? (
                 <span className="ms-auto">
                   <CheckIcon aria-hidden className="size-4" />
