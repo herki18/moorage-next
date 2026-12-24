@@ -1,0 +1,153 @@
+import type { McpProviderSessionMoorageSkills } from "@t3tools/provider-core/server/mcpSession";
+import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
+
+/** Codex cuts an entry over 4,000 bytes without saying so, and ours adds its tags. */
+const SKILLS_INDEX_MAX_BYTES = 3_499;
+const DESCRIPTION_MAX_LENGTH = 160;
+/** In a message a managed skill is `$moorage:<name>`, as its Claude plugin has it. */
+export const MANAGED_SKILL_PREFIX = "moorage:";
+
+type Skills = McpProviderSessionMoorageSkills["skills"];
+
+const encoder = new TextEncoder();
+const byteLength = (text: string) => encoder.encode(text).byteLength;
+
+const oneLine = (text: string) => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length <= DESCRIPTION_MAX_LENGTH
+    ? line
+    : `${line.slice(0, DESCRIPTION_MAX_LENGTH - 1).trimEnd()}…`;
+};
+
+/**
+ * Sent each turn to every agent but Claude. Empty for a thread without skills, unless it had some.
+ * A skill that waits to be asked for is not in it: the message that picks it says how to read it.
+ */
+export function skillsIndex(input: {
+  readonly skills: Skills;
+  readonly propose: boolean;
+  readonly ended?: boolean;
+  readonly changed?: ReadonlyArray<string>;
+  /** For an agent that finds the tools through a search. */
+  readonly toolSearch?: boolean;
+  /** Nothing is put into worktrees there, and a shell does not run `.sh` files by itself. */
+  readonly windows?: boolean;
+}): string {
+  if (input.skills.length === 0) {
+    return input.ended === true
+      ? "This thread has no managed skills any more. Don't follow one that was listed or read earlier."
+      : "";
+  }
+  const lines = input.skills
+    .filter((skill) => skill.mode === "listed")
+    .map((skill) => `- \`${skill.name}\` (v${skill.rev}): ${oneLine(skill.description)}`)
+    .toSorted();
+  const head = `## Managed skills
+
+Written for this project by its people. This is the current list and replaces any earlier one. Before work that one fits, read it with \`skill_read\` and follow it. Once is enough until its version here changes: then read it again.${
+    input.toolSearch === true ? " When `skill_read` is not listed, find it with `tool_search`." : ""
+  } In a message, \`$moorage:name\` picks one.`;
+  // Not in the list, but a message may have picked one before.
+  const alsoChanged = input.skills
+    .filter((skill) => skill.mode === "on_request" && input.changed?.includes(skill.name))
+    .slice(0, 10)
+    .map((skill) => `\`${skill.name}\` (v${skill.rev})`)
+    .join(", ");
+  const foot = `Their files are read-only copies${
+    input.windows === true
+      ? ". Run their `.sh` files with Git Bash, by a path with forward slashes."
+      : ", also under `.agents/skills/moorage-*`."
+  }${
+    alsoChanged === "" ? "" : ` Changed, so read again if you did before: ${alsoChanged}.`
+  }${input.propose ? " Suggest a change or a new skill with `skill_propose`." : ""}`;
+  let list = "";
+  for (const [index, line] of lines.entries()) {
+    const more = `\n- and ${lines.length - index} more: call \`skill_list\``;
+    const last = index === lines.length - 1;
+    const next = `${list}\n${line}`;
+    if (byteLength(`${head}\n${next}${last ? "" : more}\n\n${foot}`) > SKILLS_INDEX_MAX_BYTES) {
+      list += more;
+      break;
+    }
+    list = next;
+  }
+  return `${head}\n${list === "" ? "" : `${list}\n`}\n${foot}`;
+}
+
+/**
+ * Claude gets the skills from its plugin, and Claude Code tells a running conversation of a new one or
+ * a new description by itself. It never says that a skill is gone, or that only its text changed.
+ */
+export function claudeSkillsNote(
+  { skills, ended, changed }: Pick<McpProviderSessionMoorageSkills, "skills" | "ended" | "changed">,
+  /** What a process goes on with that may not be replaced yet. Its plugin stays as it is. */
+  held?: Skills,
+): string {
+  const named = ({ name }: { readonly name: string }) => `\`${MANAGED_SKILL_PREFIX}${name}\``;
+  const versioned = (skill: Skills[number]) => `${named(skill)} (now version ${skill.rev})`;
+  const heldRev = new Map(held?.map(({ name, rev }) => [name, rev]));
+  const stale = skills.filter(({ name, rev }) => (heldRev.get(name) ?? rev) !== rev).map(versioned);
+  const added =
+    held === undefined
+      ? []
+      : skills
+          .filter(({ name, mode }) => mode === "listed" && !heldRev.has(name))
+          .map((skill) => `${named(skill)} (${oneLine(skill.description)})`);
+  const newer = skills
+    .filter(({ name, rev }) => changed.includes(name) && (heldRev.get(name) ?? rev) === rev)
+    .map(versioned);
+  return [
+    !ended
+      ? ""
+      : skills.length === 0
+        ? "This conversation has no managed skills any more. Don't use a `moorage:` skill named earlier."
+        : `The managed skills of this conversation are now ${skills.map(named).join(", ")}. Any other \`moorage:\` skill named earlier has ended: don't use it.`,
+    newer.length === 0
+      ? ""
+      : `Changed since you could have read it: ${newer.join(", ")}. What you read of it before is out of date, and so is its folder. Load it again before you use it.`,
+    stale.length === 0
+      ? ""
+      : `Changed, but loading it still gives you the old version: ${stale.join(", ")}. Read it with \`skill_read\` instead before you use it.`,
+    added.length === 0
+      ? ""
+      : `New, and for now only there through \`skill_read\`: ${added.join(", ")}.`,
+  ]
+    .filter((part) => part !== "")
+    .join(" ");
+}
+
+const CLAUDE_TOOLS = ["skill_list", "skill_read", "skill_propose"];
+
+/** For Claude's system prompt, which defers MCP tools behind ToolSearch. */
+export const claudeSkillsRule = (propose: boolean): string =>
+  `## Managed skills
+
+Skills named \`moorage:<name>\` are written for this project by its people. Their files are read-only copies; \`skill_read\` reads one.${
+    propose ? " Suggest a change or a new skill with `skill_propose`." : ""
+  } Load the tools with ToolSearch \`select:${CLAUDE_TOOLS.slice(0, propose ? 3 : 2)
+    .map((tool) => `mcp__t3-code__${tool}`)
+    .join(",")}\`.`;
+
+/**
+ * Asks the agent to read the managed skills a message picks. `$moorage:<name>` stays as typed: under
+ * the bare name an agent can find another skill, one of the repository or the person.
+ */
+export function withPickedSkills(
+  text: string,
+  input: {
+    /** What the agent loads by that very name, as Claude does from its plugin. */
+    readonly loaded: ReadonlySet<string>;
+    /** Where the user's own words start; earlier text is history. */
+    readonly from?: number | undefined;
+  },
+): string {
+  const picked = new Set<string>();
+  for (const [, , mention = ""] of text.slice(input.from ?? 0).matchAll(SKILL_MENTION_PATTERN)) {
+    if (!mention.startsWith(MANAGED_SKILL_PREFIX)) continue;
+    const name = mention.slice(MANAGED_SKILL_PREFIX.length);
+    if (!input.loaded.has(name)) picked.add(name);
+  }
+  if (picked.size === 0) return text;
+  const names = [...picked].map((name) => `\`${name}\``).join(", ");
+  return `${text}\n\nThe user picked the managed skill${picked.size === 1 ? "" : "s"} ${names} here. Before anything else, read ${picked.size === 1 ? "it" : "each"} with \`skill_read\` and follow it.`;
+}

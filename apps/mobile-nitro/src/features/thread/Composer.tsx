@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/composer-model-mentions";
 import {
   isProviderSkillUserInvocable,
+  mergeMoorageSkillsIntoProviderSkills,
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
@@ -196,6 +197,7 @@ import {
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { UsageBar } from "../../moorage/accountUsage.tsx";
+import { useThreadSkills } from "../../moorage/threadSkills.ts";
 import { useSelectedAccount } from "../../moorage/useAccountUsage.ts";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
@@ -742,14 +744,28 @@ export const Composer = memo(function Composer(props: {
   const local = useComposerLocalCommands(props.threadRef, props.run !== undefined, picks);
   const { project, cwd } = useComposerWorkspace(props.threadRef, props.run !== undefined, picks);
   // What the draft's `$skill` and `model:` mentions chip as.
+  const threadSkills = useThreadSkills(
+    props.threadRef.environmentId,
+    props.run === undefined
+      ? { projectId: picks.projectId ?? undefined }
+      : { threadId: props.threadRef.threadId },
+  );
+  const skills = useMemo(
+    () =>
+      mergeMoorageSkillsIntoProviderSkills(
+        local.provider ? resolveProviderSkillsForCwd(local.provider, cwd) : [],
+        threadSkills,
+      ),
+    [local.provider, cwd, threadSkills],
+  );
   const skillLabels = useMemo(
     () =>
       new Map(
-        (local.provider ? resolveProviderSkillsForCwd(local.provider, cwd) : [])
+        skills
           .filter(isProviderSkillUserInvocable)
           .map((skill) => [skill.name, skill.displayName?.trim() || skill.name] as const),
       ),
-    [local.provider, cwd],
+    [skills],
   );
   const modelLabels = useMemo(
     () =>
@@ -1929,6 +1945,7 @@ export const Composer = memo(function Composer(props: {
         local={local}
         project={project}
         cwd={cwd}
+        skills={skills}
         onEdit={menuEdit}
         onExpandSkill={menuExpandSkill}
         onAddSecret={canAddSecret ? addSecret : null}
@@ -2059,7 +2076,7 @@ export const Composer = memo(function Composer(props: {
                 if (text !== draftRef.current) replaceDraft(text);
               }}
               onPreview={(id) => {
-                if (editable) previewDraftAttachments(attachments, id);
+                if (editable) void previewDraftAttachments(attachments, id);
               }}
               onPreviewQueued={(attachment) => {
                 if (editable) openAttachment(navigation, props.threadRef, attachment);
@@ -2188,7 +2205,7 @@ export const Composer = memo(function Composer(props: {
                         }
                       : {})}
                     onPreview={(id) => {
-                      if (editable) previewDraftAttachments(attachments, id);
+                      if (editable) void previewDraftAttachments(attachments, id);
                     }}
                   />
                 ) : null}

@@ -298,6 +298,12 @@ export function buildPiRpcLaunch(input: {
   ) {
     args.push("--extension", input.extensionPath);
   }
+  const managedSkills = hasT3Mcp && input.disableTools !== true && input.mcpSession?.moorageSkills;
+  if (managedSkills && managedSkills.pluginDir !== undefined) {
+    for (const name of managedSkills.inPlugin) {
+      args.push("--skill", `${managedSkills.pluginDir}/skills/${name}`);
+    }
+  }
   const environment = { ...input.environment };
   // MCP credentials belong to this T3 session; discard inherited server/parent credentials.
   delete environment[T3_MCP_URL_ENV];

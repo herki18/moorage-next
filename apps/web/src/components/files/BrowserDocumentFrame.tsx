@@ -366,7 +366,11 @@ export function HtmlRenderDocument(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onContentHeight?: (
     displayHeight: number,
-    measured: { readonly width: number | undefined; readonly height: number },
+    measured: {
+      readonly width: number | undefined;
+      readonly height: number;
+      readonly pageWidth: number | undefined;
+    },
   ) => void;
   /** The frame still has an estimated height, so the page stays hidden until it reports its own. */
   readonly awaitingHeight?: boolean;

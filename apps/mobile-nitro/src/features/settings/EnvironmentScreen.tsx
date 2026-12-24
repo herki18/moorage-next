@@ -16,6 +16,7 @@ import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { ProvidersSection, RoutesSection, ServerUpdateSection } from "./EnvironmentSections.tsx";
+import { ServerUpdateSection as HeldUpdateSection } from "../../moorage/ServerUpdateSection.tsx";
 import { ConnectionEnvironmentRow, setEnvironmentPinned } from "./EnvironmentRows.tsx";
 
 /** apps/mobile's environment detail page: connection, routes, T3 Code updates and providers. */
@@ -87,13 +88,16 @@ export function EnvironmentScreen() {
           title={m(msg("Sharing & access"))}
           subtitle={m(msg("Pairing links and the clients that can connect."))}
           chevron
-          onPress={() => navigation.push("Access", { environmentId })}
+          onPress={() => navigation.push("AccessEnvironment", { environmentId })}
         />
       </GroupedSection>
       {outdated ? (
         <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />
       ) : null}
       {permissionNotice === null ? null : <Note>{permissionNotice}</Note>}
+      {presentation.serverConfig !== null && !outdated ? (
+        <HeldUpdateSection environmentId={environmentId} />
+      ) : null}
       {presentation.serverConfig !== null && !outdated ? (
         <ServerUpdateSection environmentId={environmentId} connected={connected} outdated={false} />
       ) : null}

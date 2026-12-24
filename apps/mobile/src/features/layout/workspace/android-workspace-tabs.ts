@@ -18,6 +18,7 @@ const WORKSPACE_ROUTES = new Set([
   "Issue",
   "WorkItem",
   "Milestone",
+  "Skill",
 ]);
 
 /** The Settings tab resets over Home alone so stale chat and PR history is dropped. */

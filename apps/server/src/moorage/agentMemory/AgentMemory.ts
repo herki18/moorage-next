@@ -82,11 +82,12 @@ export const make = Effect.gen(function* () {
    */
   const knownSetting = Effect.all([
     settings.getSettings,
-    ServerSettings.readServerSettingsFileFailure,
+    ServerSettings.readServerSettingsFileReport,
   ]).pipe(
-    Effect.map(([{ agentMemory }, failure]) =>
-      Option.isNone(failure) || managedBy("agentMemory") !== null ? agentMemory : undefined,
-    ),
+    Effect.map(([{ agentMemory }, report]) => {
+      const isRejected = Option.isSome(report) && report.value._tag === "Rejected";
+      return isRejected && managedBy("agentMemory") === null ? undefined : agentMemory;
+    }),
     Effect.orElseSucceed(() => undefined),
     Effect.provideContext(context),
   );

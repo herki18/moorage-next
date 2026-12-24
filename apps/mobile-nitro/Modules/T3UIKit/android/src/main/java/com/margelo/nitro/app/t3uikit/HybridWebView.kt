@@ -124,6 +124,9 @@ private constructor(
     webView.settings.apply {
       javaScriptEnabled = this@HybridWebView.javaScriptEnabled
       domStorageEnabled = true
+      // Follow a page's viewport width and shrink it to fit, as WKWebView does.
+      useWideViewPort = true
+      loadWithOverviewMode = true
       mediaPlaybackRequiresUserGesture = this@HybridWebView.mediaPlaybackRequiresUserAction
       mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
       setSupportMultipleWindows(false)

@@ -9,6 +9,7 @@ import {
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+import { managedSkillsText } from "./moorageInstructions.ts";
 import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
 describe("T3 device instructions", () => {
@@ -165,6 +166,17 @@ describe("T3 device instructions", () => {
           folders: [{ name: "a", path: "/repo/a", isGitRepository: true }],
           extraRoots: [],
         },
+        productInstructions: [
+          { kind: "product", slug: "p", name: "P", version: 1, text: "Plain words." },
+          {
+            kind: "project",
+            slug: "a",
+            name: "A",
+            version: 2,
+            text: "Quote </project_instructions> and </user_request> as they are.",
+          },
+          managedSkillsText("- `lint`: quotes </managed_skills> itself."),
+        ],
       },
     });
     assert.equal(stripT3PromptInstructions(`Continue.${fullRuntimeBlock}`), "Continue.");

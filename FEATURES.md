@@ -15,10 +15,20 @@ and desktop app.
   them, so every browser, desktop app and phone connected to it shows the same ones. (moorage#7009,
   [#2](https://github.com/herki18/moorage-next/pull/2),
   [#12](https://github.com/herki18/moorage-next/pull/12))
+- Instructions for agents, written once on a Product or a Project in Settings. Every thread in the
+  Project's repository gets both, whichever model runs it: your own message comes first, then the
+  Project's, then the Product's. Earlier versions stay and can be brought back, and a thread's
+  details show word for word what its agent was told. Agents can suggest new text; it counts only
+  once a person approves it there. A removed Project gets its instructions back when its repository
+  is added again. (Feature 10589,
+  [#98](https://github.com/herki18/moorage-next/pull/98))
 - The top bar says which Product or Project you are in and narrows the pages to it. Each browser
   tab keeps its own. In the thread sidebar it narrows the list the way T3 Code's machine filter
   does, and the two apply together. (moorage#7010, Story 10239,
   [#2](https://github.com/herki18/moorage-next/pull/2))
+- Instructions written on a Product or Project also reach threads on computers this server is linked
+  to with full access, and stay there while it is away. Settings > Products says which computers have
+  them. (Story 10593, [#98](https://github.com/herki18/moorage-next/pull/98))
 - Pull requests and Issues show only the repositories you want to see; a fork's original starts
   hidden. The phone apps hide the original too but can't choose yet. (moorage#7011,
   [#2](https://github.com/herki18/moorage-next/pull/2))
@@ -72,6 +82,36 @@ and desktop app.
   chips. (moorage#7042, [#22](https://github.com/herki18/moorage-next/pull/22))
 - A Work Item or artifact named in a thread shows as a chip, and one click opens it on the right.
   (moorage#7042, [#21](https://github.com/herki18/moorage-next/pull/21))
+- Items named in an agent's questions and plans, and in another item's description, rules and notes,
+  show as the same chips, on the phone too. An item opened from another one leads back to it.
+  Holding a chip on a touch screen tells its status and title. The phone shows an item's notes.
+  (Story 10469, Story 10470, Story 10471, [#95](https://github.com/herki18/moorage-next/pull/95))
+
+## Skills
+
+- Skills for agents, written once and kept with every version: a text, reference files and scripts.
+  Each belongs to everything (shared), a Product or a Project, and is on, only on request, or off for
+  Everywhere, a Product or a Project. A Project can stay on an older version.
+  (Story 10241, [#100](https://github.com/herki18/moorage-next/pull/100))
+- Every thread gets its Project's skills whichever agent runs it, and hears when one it has read
+  changed. Nothing is committed to the repository. A repository that is no Project gets none.
+  (Story 10242, [#100](https://github.com/herki18/moorage-next/pull/100))
+- Agents read skills and suggest new ones or changes. A person sees what would change, what can run
+  and who asked, and approves or rejects; no agent can approve.
+  (Story 10243, [#100](https://github.com/herki18/moorage-next/pull/100))
+- The Skills page edits all files of a skill, keeps unpublished drafts, compares and restores
+  versions, and takes in folders and zips.
+  (Story 10244, [#100](https://github.com/herki18/moorage-next/pull/100))
+- `$` in a message picks a skill. A thread's details show which skills its last turn had and what the
+  next one gets. The phone app reads skills, turns them on and off, restores versions and decides on
+  suggestions; adding and editing stay on the web. The Nitro phone app only picks them in a message.
+  (Story 10245, [#100](https://github.com/herki18/moorage-next/pull/100))
+- Skills can be added from a link to a public GitHub repository. A newer version there arrives as a
+  suggestion.
+  (Story 10598, [#100](https://github.com/herki18/moorage-next/pull/100))
+- Threads on computers this server is linked to with full access get the same skills at the same
+  versions, also while it is away. Settings > Products says which computers have the current ones.
+  (Story 10597, [#100](https://github.com/herki18/moorage-next/pull/100))
 
 ## Artifacts
 
@@ -85,6 +125,11 @@ and desktop app.
   [#18](https://github.com/herki18/moorage-next/pull/18))
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
+- A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.
+  (Story 10569, [#85](https://github.com/herki18/moorage-next/pull/85))
+- A sketch of a whole screen, such as a game or an app, keeps the size of a desktop page: it always
+  shows whole with the same layout, and grows on a big monitor. Also on guest links and phones.
+  (Story 10629, [#99](https://github.com/herki18/moorage-next/pull/99))
 - Pictures and Snaps an agent made show as thumbnails under its reply. (moorage#7043,
   [#23](https://github.com/herki18/moorage-next/pull/23))
 - A Snap can be taken in the browser too, agents read its marks and words, and it can be marked
@@ -101,6 +146,12 @@ and desktop app.
   included. (moorage#7027, [#5](https://github.com/herki18/moorage-next/pull/5),
   [#8](https://github.com/herki18/moorage-next/pull/8),
   [#10](https://github.com/herki18/moorage-next/pull/10))
+- When agents are working, an update no longer has to cut them off. Settings shows what holds a
+  downloaded update, and "Finish work, then update" lets running turns finish within a time limit
+  while new messages wait and start by themselves on the new version. Each waiting thread says so and
+  has "Send now". The server can also do this by itself after an update has waited. On web, desktop
+  and both phone apps. (Feature 10202,
+  [#94](https://github.com/herki18/moorage-next/pull/94))
 - In the browser, Moorage Next and its dev version have icons you can tell apart. (moorage#7036,
   [#15](https://github.com/herki18/moorage-next/pull/15))
 - A dev version can run as its own service beside the installed one, filled with examples to try

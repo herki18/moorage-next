@@ -1,3 +1,5 @@
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { serverUpdateLine } from "@t3tools/client-runtime/moorage-server-update";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -55,6 +57,7 @@ import {
 import {
   buildBoringProjectFolderScopes,
   buildHomeProjectScopes,
+  homeProjectDisplayNamesByKey,
   homeProjectIconFallbacksByKey,
   resolveHomeProjectFilterScope,
   resolveProjectFolderNewThreadProject,
@@ -79,6 +82,7 @@ import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSear
 import { msg } from "gt-i18n";
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -125,6 +129,8 @@ import {
 } from "../../state/olderSettledShelf.ts";
 import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
+import { useMinuteMs } from "../../moorage/useServerUpdateActions.ts";
+import { serverUpdateNoticeAtom } from "../../state/server.ts";
 import {
   environmentOperateScopesAtom,
   threadShellSyncAtom,
@@ -157,6 +163,7 @@ import {
 } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
+import { reviewPrompt } from "../appStore/reviewPrompt.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import { LinkedMachines } from "./LinkedMachines.tsx";
 import * as Actions from "./threadListActions.ts";
@@ -649,6 +656,10 @@ function ChatsContent() {
   const splitRole = useSplitRole();
   const splitExpanded = useIsSplitExpanded();
   const inSidebar = splitRole === "sidebar" && splitExpanded;
+  // Split views keep the thread open beside the list, so nothing marks the end of reading it.
+  const listAlone = focused && !inSidebar;
+  // Asks the store for its rating sheet when a finished thread closes; drops the ask if covered.
+  useEffect(() => (listAlone ? reviewPrompt.threadListShown() : undefined), [listAlone]);
   const selectedSplitDetail = useSelectedSplitDetail("Chats");
   const openSplitThreadKey =
     splitRole === "sidebar" &&
@@ -685,6 +696,12 @@ function ChatsContent() {
   const operateScopes = useAtomValueWhileVisible(environmentOperateScopesAtom, focused);
   const preferences = useAtomValueWhileVisible(preferencesAtom, focused);
   const connectionStatus = useConnectionStatus();
+  const updateNotice = useAtomValueWhileVisible(serverUpdateNoticeAtom, focused);
+  const minuteMs = useMinuteMs();
+  const updateLine =
+    updateNotice === null
+      ? null
+      : serverUpdateLine(updateNotice.summary, toServerClock(updateNotice.environmentId, minuteMs));
   const changeQuery = useCallback((text: string) => {
     setActiveThreadSearch(text);
     setQuery(text);
@@ -1210,6 +1227,10 @@ function ChatsContent() {
     };
   }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
 
+  const projectDisplayNameByKey = useMemo(
+    () => homeProjectDisplayNamesByKey(projects, projectScopes),
+    [projects, projectScopes],
+  );
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
     [projectScopes],
@@ -1243,6 +1264,7 @@ function ChatsContent() {
       const projectKey = `${environmentId}:${thread.projectId}`;
       return {
         project: projectByKey.get(projectKey) ?? null,
+        projectDisplayName: projectDisplayNameByKey.get(projectKey) ?? null,
         projectIconFallbacks: projectIconFallbacksByKey.get(projectKey),
         canOperate: operate?.canOperate ?? false,
         operateDenied: operate?.denied ?? false,
@@ -1280,6 +1302,7 @@ function ChatsContent() {
     },
     [
       projectByKey,
+      projectDisplayNameByKey,
       projectIconFallbacksByKey,
       operateScopes,
       environmentCount,
@@ -1687,6 +1710,28 @@ function ChatsContent() {
   const showSearchRecents = searchOpen && query === "" && searchHistory.length > 0;
   const openEnvironments = () =>
     openAppLink({ kind: "settings", screen: { name: "Environments" } });
+  const headerStatus =
+    connectionStatus !== null
+      ? {
+          label: connectionStatus.label,
+          progress: connectionStatus.showsProgress,
+          syncing: connectionStatus.syncing,
+          onPress: openEnvironments,
+        }
+      : updateNotice !== null && updateLine !== null
+        ? {
+            label: updateLine,
+            progress: false,
+            syncing: false,
+            symbol: "arrow.up.circle",
+            accent: true,
+            onPress: () =>
+              openAppLink({
+                kind: "settings",
+                screen: { name: "Environment", environmentId: updateNotice.environmentId },
+              }),
+          }
+        : null;
   const openAddEnvironment = () =>
     openAppLink({ kind: "settings", screen: { name: "AddEnvironment" } });
   const emptyState = deriveHomeEmptyState(workspaceState, projects.length, m);
@@ -1828,16 +1873,7 @@ function ChatsContent() {
         title={{
           text: "T3 Code",
           brand: true,
-          ...(connectionStatus === null
-            ? {}
-            : {
-                status: {
-                  label: connectionStatus.label,
-                  progress: connectionStatus.showsProgress,
-                  syncing: connectionStatus.syncing,
-                  onPress: openEnvironments,
-                },
-              }),
+          ...(headerStatus === null ? {} : { status: headerStatus }),
         }}
         search={{
           placeholder: m(msg("Search threads")),

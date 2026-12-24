@@ -12,6 +12,7 @@ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/
 import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import {
   BlocksIcon,
+  BookOpenIcon,
   FolderIcon,
   MessagesSquareIcon,
   PackageIcon,
@@ -452,6 +453,7 @@ const LISTBOX_LABEL_BY_TRIGGER: Record<ComposerTriggerKind, string> = {
 };
 
 const SKILL_SOURCE_ICON_BY_KIND: Record<ProviderSkillSourceKind, LucideIcon> = {
+  moorage: BookOpenIcon,
   app: BlocksIcon,
   repo: FolderIcon,
   project: FolderIcon,
@@ -464,6 +466,10 @@ const SKILL_SOURCE_LABEL_BY_KIND: Record<
   ProviderSkillSourceKind,
   { readonly label: string | Msg; readonly skillLabel: string }
 > = {
+  moorage: {
+    label: msg({ context: "skill source badge" })`Moorage`,
+    skillLabel: msg("Moorage Skill"),
+  },
   app: {
     label: msg({ context: "skill source badge" })`App`,
     skillLabel: msg("App Skill"),
@@ -495,7 +501,7 @@ function SkillSourceBadge(props: { kind: ProviderSkillSourceKind; showSkillSuffi
   const Icon = SKILL_SOURCE_ICON_BY_KIND[props.kind];
   const labels = SKILL_SOURCE_LABEL_BY_KIND[props.kind];
   return (
-    <Badge className="ms-auto" variant="secondary">
+    <Badge className="ms-auto" variant={props.kind === "moorage" ? "info" : "secondary"}>
       <Icon aria-hidden="true" className="text-current" />
       {m(props.showSkillSuffix ? labels.skillLabel : labels.label)}
     </Badge>

@@ -235,6 +235,7 @@ export class HtmlRender extends Context.Service<
         readonly threadId: ThreadId;
         readonly title: string;
         readonly height: number;
+        readonly pageWidth?: number | undefined;
         readonly localImages: boolean;
       },
     ) => Effect.Effect<
@@ -603,7 +604,7 @@ const make = Effect.gen(function* () {
     );
 
   const measure = Effect.fn("HtmlRender.measure")(
-    function* (html: string) {
+    function* (html: string, widths: ReadonlyArray<number>) {
       const executable = yield* previewBrowser.installed;
       if (Option.isNone(executable)) return undefined;
       const heights: Array<readonly [number, number]> = [];
@@ -612,7 +613,7 @@ const make = Effect.gen(function* () {
           executable: executable.value,
           noSandbox,
           html,
-          widths: MEASURE_WIDTHS,
+          widths,
           onHeight: (width, height) => heights.push([width, height]),
           urlFragment: MEASURE_FRAGMENT,
         }).pipe(Effect.provideContext(services)),
@@ -621,7 +622,7 @@ const make = Effect.gen(function* () {
           duration: MEASURE_TIMEOUT,
           orElse: () => {
             // All widths can be ready while the optional text reply is still in flight.
-            if (heights.length === MEASURE_WIDTHS.length) return Effect.succeed("");
+            if (heights.length === widths.length) return Effect.succeed("");
             return Effect.fail(
               new HeadlessChrome.HtmlRenderBrowserError({
                 reason: `measuring took longer than ${MEASURE_TIMEOUT}`,
@@ -703,14 +704,18 @@ const make = Effect.gen(function* () {
     "path" in input ? readPageFile(input.path) : Effect.succeed(input.html);
 
   // The bootstrap goes in first so its head scan never runs over inlined image data.
-  const inline = (html: string, localImages: boolean) =>
-    inlineLocalImages(injectHtmlRenderBootstrap(html), localImages).pipe(
+  const inline = (html: string, localImages: boolean, pageWidth?: number) =>
+    inlineLocalImages(injectHtmlRenderBootstrap(html, pageWidth), localImages).pipe(
       Effect.provideContext(services),
     );
 
-  const prepare = Effect.fn("HtmlRender.prepare")(function* (html: string, localImages: boolean) {
+  const prepare = Effect.fn("HtmlRender.prepare")(function* (
+    html: string,
+    localImages: boolean,
+    pageWidth?: number,
+  ) {
     yield* rejectViewportHeight(html);
-    const inlined = yield* inline(html, localImages);
+    const inlined = yield* inline(html, localImages, pageWidth);
     if (inlined.missing.length > 0) {
       return yield* new HtmlRenderImagesNotFoundError({ paths: inlined.missing });
     }
@@ -722,11 +727,12 @@ const make = Effect.gen(function* () {
       readonly threadId: ThreadId;
       readonly title: string;
       readonly height: number;
+      readonly pageWidth?: number | undefined;
       readonly localImages: boolean;
     },
   ) {
     const source = yield* readSource(input);
-    const html = yield* prepare(source, input.localImages);
+    const html = yield* prepare(source, input.localImages, input.pageWidth);
     // The `-html` id suffix makes the asset route serve it as a sandboxed text/html document.
     const attachmentId = createAttachmentId(input.threadId, "html");
     const filePath =
@@ -743,11 +749,14 @@ const make = Effect.gen(function* () {
       attachmentId,
       title: input.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || "HTML",
       height: clampHtmlRenderHeight(input.height),
+      ...(input.pageWidth === undefined ? {} : { pageWidth: input.pageWidth }),
     };
     return yield* fileSystem.writeFileString(filePath, html).pipe(
       Effect.mapError((cause) => new HtmlRenderStoreError({ cause })),
       Effect.uninterruptible,
-      Effect.andThen(measure(html)),
+      Effect.andThen(
+        measure(html, input.pageWidth === undefined ? MEASURE_WIDTHS : [input.pageWidth]),
+      ),
       Effect.tap((measured) =>
         measured?.text
           ? fileSystem.writeFileString(extractedTextPath(filePath), measured.text).pipe(

@@ -7,6 +7,7 @@ import {
   mcpServerTransportSummary,
 } from "@t3tools/contracts/agentTools";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageResolvedSkill } from "@t3tools/contracts/moorageSkills";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ServerSettings } from "@t3tools/contracts/settings";
@@ -14,6 +15,7 @@ import {
   applyThreadToolOverrides,
   isSkillDisabled,
   isT3McpServer,
+  mcpServerStartsEagerly,
 } from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
@@ -35,7 +37,13 @@ export function resolveAgentTools(
   );
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
     .filter(([, server]) => server.enabled)
-    .map(([name, server]) => ({ name, transport: server.transport }))
+    .map(([name, { transport }]) => ({
+      name,
+      transport,
+      ...(transport.type === "stdio" && mcpServerStartsEagerly(settings, projectId, name)
+        ? { eager: true }
+        : {}),
+    }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
   // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
   const agentServersOff = settings.disabledAgentMcpServers.filter(
@@ -66,6 +74,14 @@ export function agentTools(
 const byName = (left: { readonly name: string }, right: { readonly name: string }) =>
   left.name.localeCompare(right.name);
 
+/** Whether an agent's scan found Moorage Next's copy: in its own folders, or linked in a worktree. */
+const isManagedCopy = (
+  { name, path }: { readonly name: string; readonly path: string },
+  managed: ReadonlySet<string>,
+) =>
+  /[\\/]moorage[\\/]skills[\\/](?:bundles|claude)[\\/]/.test(path) ||
+  (managed.has(name) && path.split(/[\\/]/).includes(`moorage-${name}`));
+
 /**
  * What a thread's sessions get, for a client to show. Skills come from the
  * providers' own scans; one a provider's config already turns off is left out,
@@ -78,6 +94,8 @@ export function listAgentTools(input: {
   readonly providers: ReadonlyArray<ServerProvider>;
   /** The folder the thread's agents work in; its scanned skills replace the machine's, as in the composer. */
   readonly cwd?: string | undefined;
+  /** The managed skills of the thread's Moorage Projects. */
+  readonly moorageSkills?: ReadonlyArray<MoorageResolvedSkill>;
 }): AgentToolsList {
   const project = resolveProjectSettings(input.settings, input.projectId).settings;
   const effective = applyThreadToolOverrides(project, input.overrides);
@@ -101,10 +119,11 @@ export function listAgentTools(input: {
     string,
     { name: string; description?: string; providers: ProviderInstanceId[] }
   >();
+  const managed = new Set((input.moorageSkills ?? []).map(({ name }) => name));
   for (const provider of input.providers) {
     const workspace = provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === input.cwd);
     for (const skill of workspace?.skills ?? provider.skills) {
-      if (!skill.enabled) continue;
+      if (!skill.enabled || isManagedCopy(skill, managed)) continue;
       const key = skill.name.toLowerCase();
       const entry = skills.get(key) ?? {
         name: skill.name,
@@ -114,6 +133,14 @@ export function listAgentTools(input: {
       if (!entry.providers.includes(provider.instanceId)) entry.providers.push(provider.instanceId);
       skills.set(key, entry);
     }
+  }
+  const providers = input.providers.filter(({ enabled }) => enabled);
+  for (const { name, description } of input.moorageSkills ?? []) {
+    skills.set(`moorage:${name}`, {
+      name: `moorage:${name}`,
+      description,
+      providers: providers.map(({ instanceId }) => instanceId),
+    });
   }
   return {
     mcpServers,

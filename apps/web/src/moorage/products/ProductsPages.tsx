@@ -16,6 +16,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { goalAddress, goalRows, goalsOf } from "../goals/goal";
 import { GoalsSidebar } from "../goals/GoalsSidebar";
 import { ArtifactServerSelect, ArtifactsPage } from "../artifacts/ArtifactsPage";
+import { SkillsPage } from "../skills/SkillsPage";
 import { GoalsMain } from "../pages/GoalsPage";
 import { MilestonesMain, MilestonesSidebar } from "../pages/MilestonesPage";
 import { PageTopBar } from "../pages/PageTopBar";
@@ -28,7 +29,7 @@ import { PageItemPanel } from "../panel/PageItemPanel";
 import { useMayChangeWork } from "../panel/workActions";
 import { NewItemDialog } from "../panel/WorkDialogs";
 import { useItemPlace } from "../panel/PagePanel";
-import { keyOfNumber } from "../panel/workItem";
+import { itemName, itemOfNumber, keyOfNumber } from "../panel/workItem";
 import { KIND_ICON } from "../shared/look";
 import { filterWork, type WorkFilter, type WorkKind } from "../shared/workFilter";
 import {
@@ -147,6 +148,7 @@ function ProjectPageFor({
   const panelRef = pagePanelRef(slug);
   const place = useItemPlace(openKey);
   const item = useOpenItem(slug, address, "item");
+  const cameFrom = item.from === undefined ? undefined : itemOfNumber(products, item.from);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- this page's address names the Project, so a link, Back and Forward bring back its scope
   useEffect(() => {
     // A reload is no new choice, so it leaves alone where the next new tab starts.
@@ -185,6 +187,7 @@ function ProjectPageFor({
           )
         : [],
     artifacts: () => [],
+    skills: () => [],
   }[view]();
 
   // Another Goal or Milestone is another place, so the open item doesn't come along.
@@ -229,6 +232,13 @@ function ProjectPageFor({
           <ArtifactServerSelect asked={address.env} onChoose={(env) => show({ view, env })} />
         </PageTopBar>
         <ArtifactsPage slug={slug} address={address} />
+      </SidebarInset>
+    );
+  if (view === "skills")
+    return (
+      <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+        <PageTopBar scope={scope} view={view} onNewThread={newThread} />
+        <SkillsPage scope={scope} address={address} />
       </SidebarInset>
     );
   return (
@@ -331,6 +341,7 @@ function ProjectPageFor({
             openKey={openKey}
             place={place}
             list={listed}
+            cameFrom={cameFrom && { name: itemName(cameFrom), onBack: item.back }}
             onMove={item.choose}
             onOpen={item.follow}
             onOpenMilestone={(entry) =>

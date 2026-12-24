@@ -37,7 +37,7 @@ const dependencies = [
 ];
 
 /** Offered only to a thread on the server that keeps Work: its session holds `work`. */
-const offeredWhereWorkIsKept = (): boolean => {
+export const offeredWhereWorkIsKept = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope =
     fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);

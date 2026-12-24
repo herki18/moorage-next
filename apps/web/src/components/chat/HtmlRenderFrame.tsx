@@ -6,6 +6,7 @@ import {
   HTML_RENDER_FULLSCREEN_PARAM,
   htmlRenderFileName,
   htmlRenderFitHeight,
+  htmlRenderPageScale,
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
@@ -21,6 +22,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { readRenderHeights, rememberRenderHeight, renderHeightKey } from "./htmlRenderHeights";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
+import { ScaledHtmlPage } from "./ScaledHtmlPage";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -58,7 +60,7 @@ export function HtmlRenderFrame(props: {
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
 }) {
   const gt = useGT();
-  const { attachmentId, title } = props.htmlRender;
+  const { attachmentId, title, pageWidth } = props.htmlRender;
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const observeBox = (box: HTMLDivElement) => {
     setWidth(box.clientWidth);
@@ -66,11 +68,14 @@ export function HtmlRenderFrame(props: {
       if (entry) setWidth(entry.contentRect.width);
     });
   };
+  const layoutWidth = pageWidth ?? width;
+  const scale = htmlRenderPageScale(pageWidth, width);
   const [contentHeight, setContentHeight] = useState<number>();
   const [remembered] = useState(readRenderHeights);
   const knownHeight =
-    contentHeight ?? remembered.get(renderHeightKey(props.environmentId, attachmentId, width));
-  const height = htmlRenderFitHeight(props.htmlRender, width, knownHeight);
+    contentHeight ??
+    remembered.get(renderHeightKey(props.environmentId, attachmentId, layoutWidth));
+  const height = htmlRenderFitHeight(props.htmlRender, layoutWidth, knownHeight);
   const fileName = htmlRenderFileName(title);
   const resource = {
     _tag: "attachment" as const,
@@ -101,26 +106,28 @@ export function HtmlRenderFrame(props: {
   }, [expanded, onFullscreenChange]);
 
   return (
-    <div ref={observeBox} className="group/html-render relative" style={{ height }}>
+    <div ref={observeBox} className="group/html-render relative" style={{ height: height * scale }}>
       {src !== null ? (
         <>
-          <HtmlRenderDocument
-            src={src}
-            title={title}
-            threadRef={props.threadRef}
-            className="block size-full"
-            containScroll
-            awaitingHeight={knownHeight === undefined}
-            onContentHeight={(displayHeight, measured) => {
-              // Older published pages only send a height.
-              rememberRenderHeight(
-                renderHeightKey(props.environmentId, attachmentId, measured.width ?? width),
-                measured.height,
-              );
-              setContentHeight(displayHeight);
-            }}
-            onFullscreenChange={onFullscreenChange}
-          />
+          <ScaledHtmlPage pageWidth={pageWidth} height={height} scale={scale}>
+            <HtmlRenderDocument
+              src={src}
+              title={title}
+              threadRef={props.threadRef}
+              className="block size-full"
+              containScroll
+              awaitingHeight={knownHeight === undefined}
+              onContentHeight={(displayHeight, measured) => {
+                // Older published pages only send a height.
+                rememberRenderHeight(
+                  renderHeightKey(props.environmentId, attachmentId, measured.width ?? layoutWidth),
+                  measured.height,
+                );
+                setContentHeight(displayHeight);
+              }}
+              onFullscreenChange={onFullscreenChange}
+            />
+          </ScaledHtmlPage>
           <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
             <SharedTooltipTrigger
               render={

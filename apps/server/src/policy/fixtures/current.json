@@ -15,6 +15,7 @@
     "autoUpdateProviders": { "value": false, "locked": true },
     "automaticGitFetchInterval": { "value": 30000, "locked": true },
     "automaticServerUpdates": { "value": true, "locked": true },
+    "automaticUpdateDrainAfterMinutes": { "value": 60, "locked": true },
     "backgroundActivity": {
       "value": { "schemaVersion": 1, "profile": "balanced", "overrides": {} },
       "locked": true
@@ -149,6 +150,7 @@
       "value": { "total": 4, "kinds": { "typecheck": 2 }, "memory": null, "folders": [] },
       "locked": true
     },
+    "updateDrainLimitMinutes": { "value": 15, "locked": true },
     "usageHistoryRetentionDays": { "value": 92, "locked": true },
     "usageLimitSources": { "value": {}, "locked": true },
     "usageModelAliases": { "value": {}, "locked": true },

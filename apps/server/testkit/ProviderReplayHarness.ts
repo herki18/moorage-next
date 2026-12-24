@@ -50,6 +50,8 @@ import * as ProviderRuntimeRecoveryService from "../src/orchestration-v2/Provide
 import type * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
 import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "../src/orchestration-v2/runtimeLayer.ts";
+import * as UpdateDrainGate from "../src/orchestration-v2/UpdateDrainGate.ts";
+import * as UpdateDrainHold from "../src/moorage/UpdateDrainHold.ts";
 import * as RuntimePolicy from "../src/orchestration-v2/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../src/orchestration-v2/ThreadCommandExecutor.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
@@ -417,6 +419,8 @@ export function layerWithRegistry<Error>(
     WorktreeSetupTracker.layer,
   ).pipe(
     Layer.provideMerge(layerLeaves),
+    Layer.provideMerge(UpdateDrainGate.layer),
+    Layer.provideMerge(UpdateDrainHold.layer),
     Layer.provide(
       CheckpointStore.layer.pipe(
         Layer.provide(VcsDriverRegistry.layer),

@@ -339,7 +339,9 @@ import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
+import { useThreadSkills } from "../moorage/skills/data";
 import {
+  mergeMoorageSkillsIntoProviderSkills,
   resolveProviderMentionSkillsForCwd,
   resolveProvidersForCwd,
 } from "@t3tools/client-runtime/providerSkills";
@@ -1656,6 +1658,7 @@ export default function ChatView(props: ChatViewProps) {
     activeEnvironmentUnavailable,
     activeEnvironmentUnavailableState,
     activeThreadEnvironmentId: activeThread?.environmentId ?? null,
+    activeThreadId: activeThread?.id ?? null,
     serverConfig,
     hasMultipleRegisteredEnvironments: environments.length > 1,
     automaticEnvironment,
@@ -3360,9 +3363,16 @@ export default function ChatView(props: ChatViewProps) {
   };
   const getShortcutContextStable = useStableCallback(getShortcutContext);
   const retainedSkillMentions = useAtomValue(serverEnvironment.skillMentionsAtom(environmentId));
-  const timelineSkills = activeProviderStatus
-    ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)
-    : EMPTY_PROVIDER_SKILLS;
+  const threadSkills = useThreadSkills(
+    environmentId,
+    isServerThread && activeThreadId !== null ? { threadId: activeThreadId } : null,
+  );
+  const timelineSkills = mergeMoorageSkillsIntoProviderSkills(
+    activeProviderStatus
+      ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)
+      : EMPTY_PROVIDER_SKILLS,
+    threadSkills.data,
+  );
   const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
   const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
