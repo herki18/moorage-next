@@ -1,5 +1,4 @@
 import { oneRepositorySpelling, repositoryKey } from "@t3tools/client-runtime/moorage-repositories";
-import { isMoorageCheckoutOf } from "@t3tools/contracts/moorageProducts";
 
 export { repositoryKey };
 
@@ -19,14 +18,6 @@ export function repositoryLabel(written: string): string {
 /** The same for a list, where the host most repositories share would push out what tells them apart. */
 export function shortRepository(written: string): string {
   return repositoryLabel(written).replace(/^github\.com\//i, "");
-}
-
-/** Whether a folder T3 Code knows is a checkout of `key`, as `isMoorageCheckoutOf` decides. */
-export function isCheckoutOf(
-  key: string | null,
-  folder: Parameters<typeof isMoorageCheckoutOf>[1],
-): boolean {
-  return isMoorageCheckoutOf(key, folder, oneRepositorySpelling);
 }
 
 /** Whether a pull request or issue on `host` in `repository` belongs to `key`. */

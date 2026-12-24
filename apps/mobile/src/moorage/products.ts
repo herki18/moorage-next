@@ -1,8 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { chooseProductsHome, productEntriesOf } from "@t3tools/client-runtime/moorage-products";
+import { productEntriesOf } from "@t3tools/client-runtime/moorage-products";
 import { repositoryKey } from "@t3tools/client-runtime/moorage-repositories";
 import type { ProductEntry } from "@t3tools/client-runtime/moorage-sample-work";
-import { createMoorageProductsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-products";
+import {
+  createMoorageProductsEnvironmentAtoms,
+  createPhoneProductsHomeAtom,
+} from "@t3tools/client-runtime/state/moorage-products";
 import { createMoorageWorkEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-work";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageProductsList } from "@t3tools/contracts/moorageProducts";
@@ -21,40 +24,28 @@ import { serverEnvironment } from "../state/server";
  * The Products and Projects of the one server that keeps them, chosen as on the web (see
  * MOORAGE.md). The phone has no server of its own; the one it chose is kept across starts.
  */
-const productsEnvironment = createMoorageProductsEnvironmentAtoms(connectionAtomRuntime);
+export const productsEnvironment = createMoorageProductsEnvironmentAtoms(connectionAtomRuntime);
 /** Work Items, Milestones and Goals, kept on the same server as the Products. */
 export const workEnvironment = createMoorageWorkEnvironmentAtoms(connectionAtomRuntime);
 
-const rememberedHomeAtom = Atom.make<EnvironmentId | null>(null).pipe(Atom.keepAlive);
-const hydratedAtom = Atom.make(false).pipe(Atom.keepAlive);
+const rememberedHomeAtom = Atom.make<EnvironmentId | null | undefined>(undefined).pipe(
+  Atom.keepAlive,
+);
 
 void loadPreferences()
-  .then(({ moorageProductsHome }) => {
-    if (moorageProductsHome !== undefined && appAtomRegistry.get(rememberedHomeAtom) === null)
-      appAtomRegistry.set(rememberedHomeAtom, EnvironmentId.make(moorageProductsHome));
-  })
-  .catch(() => undefined)
-  .finally(() => appAtomRegistry.set(hydratedAtom, true));
+  .then(({ moorageProductsHome }) => moorageProductsHome ?? null)
+  .catch(() => null)
+  .then((home) =>
+    appAtomRegistry.set(rememberedHomeAtom, home === null ? null : EnvironmentId.make(home)),
+  );
 
 const capabilitiesOf = (get: Atom.AtomContext, environmentId: EnvironmentId) =>
   get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities ?? null;
 
-const homeAtom = Atom.make((get) => {
-  if (!get(hydratedAtom)) return { home: null, waiting: true };
-  const servers = [...get(environmentPresentations.presentationsAtom)];
-  return chooseProductsHome(
-    servers.map(([id, presentation]) => {
-      const capabilities = capabilitiesOf(get, id);
-      return {
-        id,
-        keepsProducts: capabilities === null ? null : capabilities.moorageProducts === true,
-        starting: presentation.connection.phase === "connecting",
-        exampleWork: capabilities?.moorageExampleWork === true,
-      };
-    }),
-    null,
-    get(rememberedHomeAtom),
-  );
+const homeAtom = createPhoneProductsHomeAtom({
+  presentationsAtom: environmentPresentations.presentationsAtom,
+  configValueAtom: serverEnvironment.configValueAtom,
+  rememberedAtom: rememberedHomeAtom,
 });
 
 export interface MobileProducts {
@@ -81,7 +72,7 @@ const entriesOf = (list: MoorageProductsList, work: MoorageWorkList | null) => {
 /** The server that keeps Products and Work, once it is known. */
 export const workHomeAtom = Atom.make((get) => get(homeAtom).home);
 
-const productsAtom = Atom.make((get): MobileProducts => {
+export const productsAtom = Atom.make((get): MobileProducts => {
   const { home, waiting } = get(homeAtom);
   if (home === null) return { products: NONE, loading: waiting };
   const result = get(productsEnvironment.list({ environmentId: home, input: {} }));

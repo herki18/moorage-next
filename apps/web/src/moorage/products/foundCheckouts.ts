@@ -1,8 +1,8 @@
+import { checkoutOn, checkoutsOf } from "@t3tools/client-runtime/moorage-project-start";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProjects, subscribeProjects } from "~/state/entities";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { adoptFound } from "./firstStart";
-import { checkoutOn, checkoutsOf } from "./scope";
 import { allProjects, productsStateAtom, readMayChangeProducts } from "./store";
 
 /** Computers a Project's folder was looked for on, so each is asked once while the app is open. */

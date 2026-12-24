@@ -292,8 +292,9 @@ fork's file.
   this exception to "one file per address".
 - Products and Projects, a part of their own. Ours alone: `apps/server/src/moorage/products/`,
   `packages/contracts/src/moorageProducts.ts`, `packages/client-runtime/src/moorageProducts.ts`,
-  `packages/client-runtime/src/state/moorageProducts.ts`, `apps/web/src/moorage/products/` and
-  `apps/mobile/src/moorage/`. Nothing else reads its tables, so it can move to a program of its own.
+  `packages/client-runtime/src/state/moorageProducts.ts`, `apps/web/src/moorage/products/`,
+  `apps/mobile/src/moorage/` and `apps/mobile-nitro/src/moorage/products.ts`, which only reads the
+  Projects to get their code. Nothing else reads its tables, so it can move to a program of its own.
   T3 Code's files hold a line or two each: `server.ts` (its layer, beside the artifacts' one and
   apart from it), `ws.ts`, `auth/RpcAuthorization.ts`, `environment/ServerEnvironment.ts` (the
   capabilities `moorageProducts` and `moorageExampleWork`), and in `packages/contracts/src` `rpc.ts`,
@@ -336,6 +337,15 @@ fork's file.
   `discardClone` for one. Unfinished clones are kept over a restart, without passwords or tokens, and
   come back as failed, never by themselves, because a retry runs with the rights of whoever asks for
   it. A thread's Try again also retries the clone it waits for (`CheckoutClone.resumeForThread`).
+- Getting a Project's code for a new thread is one piece of code for the web and both phone apps,
+  `packages/client-runtime/src/moorageProjectStart.ts`: which Projects have no code, what the clone is
+  started with, joining one that runs, the computer's default and why it was refused. The phones'
+  picker adds `state/moorageProjectStart.ts`. The draft must start in a new worktree
+  (`cloneBlocksSend`): the server keeps a first message during a clone for nothing else. T3 Code's files
+  hold a few lines each: `NewTaskRouteScreen.tsx`, `NewTaskDraftScreen.tsx` and
+  `new-task-flow-provider.tsx` in `apps/mobile`, and `NewChatProjectScreen.tsx`, `NewChatScreen.tsx`,
+  `newChatContext.ts` and `preferences.logic.ts` in `apps/mobile-nitro`. A folder being cloned reads as
+  no repository, which would turn the draft back to the current checkout, so both take it as one.
 - Where a new thread starts under a Product or Project is decided in `products/firstStart.ts` alone
   (`startInProject`, `startInFolder`, `startThreadIn`). T3 Code's sidebar, palette and shortcuts ask
   it first and keep their own rules for All. The branch a Project names is made its clone's

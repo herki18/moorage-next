@@ -39,8 +39,9 @@ and desktop app.
   else the primary one. Under a Product with several Projects it starts in the one in view, else asks
   which; Projects without code are offered there and under All too. With no code yet, the thread
   gets it and shows Cloning; the server keeps its first message and sends it once the code is there,
-  even if the page reloads. New threads start from the Project's branch. The phone apps start
-  threads in a checkout, and don't get a Project's code yet. (Story 10012)
+  even if the page reloads. New threads start from the Project's branch. Both phone apps list the
+  Projects without code where a new task picks its project and get the code the same way, asking for
+  the computer when several are connected. (Story 10012)
 - A Project's settings list each connected computer with its checkouts of the Project and its
   default, with Get the code where it has none. Make default picks another checkout there. Remove
   only forgets a checkout: its folder, files and threads stay, and its threads show under All

@@ -3,6 +3,10 @@ import { projectCloneProgressSummary } from "@t3tools/client-runtime/contract-la
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { codeFolderDestination, codeFolderOf } from "@t3tools/client-runtime/moorage-code-folder";
 import {
+  checkoutFailureOf,
+  checkoutFailureText,
+} from "@t3tools/client-runtime/moorage-project-start";
+import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -73,13 +77,6 @@ type Run =
   | { readonly kind: "cloning"; readonly ref: ScopedProjectRef }
   /** An existing checkout in the folder, added as it is. */
   | { readonly kind: "adopted"; readonly ref: ScopedProjectRef };
-
-function refusalOf(error: unknown): { failure: CheckoutFailure | undefined } {
-  if (typeof error !== "object" || error === null || !("reason" in error)) {
-    return { failure: undefined };
-  }
-  return { failure: error.reason as CheckoutFailure | undefined };
-}
 
 function Choice({
   label,
@@ -176,32 +173,6 @@ function Detail({ text }: { readonly text: string | null }) {
   );
 }
 
-function FailureText({ failure }: { readonly failure: CheckoutFailure | undefined }) {
-  switch (failure) {
-    case "no-access":
-      return (
-        <T>
-          The computer has no access to this repository. Sign in on it with an account that can see
-          the repository, then try again.
-        </T>
-      );
-    case "unreachable":
-      return (
-        <T>The computer can't reach the repository's host. Check its network, then try again.</T>
-      );
-    case "no-space":
-      return <T>There isn't enough room on the computer. Free up some space, then try again.</T>;
-    case "destination-taken":
-      return <T>Something is already in this folder. Choose another folder, then try again.</T>;
-    case "existing-checkout":
-      return (
-        <T>This folder already holds a checkout of this repository. You can use it as it is.</T>
-      );
-    case undefined:
-      return <T>The code could not be fetched.</T>;
-  }
-}
-
 function SetupStep({ setup }: { readonly setup: NonNullable<ProjectCloneSnapshot["setup"]> }) {
   const command = <code className="font-mono text-xs">{setup.command}</code>;
   return (
@@ -294,7 +265,7 @@ export function FirstStartDialog({
   const folder = folderOverride ?? defaultFolder;
   const refusedWith = (error: unknown): Run => ({
     kind: "refused",
-    ...refusalOf(error),
+    failure: checkoutFailureOf(error),
     detail: thrownErrorMessage(error, messages) ?? null,
   });
   const [run, setRun] = useState<Run>(() =>
@@ -641,9 +612,7 @@ export function FirstStartDialog({
             ) : null}
             {run.kind === "refused" ? (
               <Step state="failed">
-                <span>
-                  <FailureText failure={run.failure} />
-                </span>
+                <span>{checkoutFailureText(run.failure, messages)}</span>
                 {run.failure === undefined ? <Detail text={run.detail} /> : null}
               </Step>
             ) : null}
@@ -661,9 +630,7 @@ export function FirstStartDialog({
                 </Step>
               ) : clone?.phase === "failed" ? (
                 <Step state="failed">
-                  <span>
-                    <FailureText failure={clone.failure} />
-                  </span>
+                  <span>{checkoutFailureText(clone.failure, messages)}</span>
                   <Detail text={clone.error} />
                 </Step>
               ) : clone?.phase === "cancelled" ? (

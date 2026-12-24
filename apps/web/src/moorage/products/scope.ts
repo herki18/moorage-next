@@ -6,11 +6,14 @@ import {
   withoutRepositories,
   type RepositoryChoice,
 } from "@t3tools/client-runtime/moorage-repositories";
+import {
+  checkoutOn,
+  checkoutsOf,
+  isForgotten,
+} from "@t3tools/client-runtime/moorage-project-start";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { selectGroupDefaultProject } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
-import { isForgottenMoorageCheckout } from "@t3tools/contracts/moorageProducts";
 import { PULL_REQUEST_LIST_PROJECT_LIMIT } from "@t3tools/contracts/pullRequest";
 
 import type { ChatThreadActionContext } from "~/lib/chatThreadActions";
@@ -30,7 +33,7 @@ import {
   useProjects,
 } from "~/state/entities";
 import type { ProjectEntry, WorkScope } from "./data";
-import { isCheckoutOf, isInRepository, repositoryKey } from "./repository";
+import { isInRepository, repositoryKey } from "./repository";
 import { lastHiddenRepositories, useChosenRepositories } from "./repositoryChoice";
 import {
   allProjects,
@@ -57,30 +60,6 @@ export interface ProjectScope {
 
 const keysOf = (projects: ReadonlyArray<ProjectEntry>) =>
   projects.flatMap((project) => repositoryKey(project.repository) ?? []);
-
-/** Whether a person took the folder off one of these Projects. */
-export function isForgotten(
-  projects: ReadonlyArray<ProjectEntry>,
-  folder: { readonly environmentId: EnvironmentId; readonly id: ProjectId },
-): boolean {
-  return projects.some((project) =>
-    isForgottenMoorageCheckout(project, {
-      environmentId: folder.environmentId,
-      projectId: folder.id,
-    }),
-  );
-}
-
-/** The folders that are checkouts of any of these Projects, less those a person forgot. */
-export function checkoutsOf(
-  projects: ReadonlyArray<ProjectEntry>,
-  folders: ReadonlyArray<EnvironmentProject>,
-): ReadonlyArray<EnvironmentProject> {
-  const keys = keysOf(projects);
-  return folders.filter(
-    (folder) => keys.some((key) => isCheckoutOf(key, folder)) && !isForgotten(projects, folder),
-  );
-}
 
 /** Whether the folder is the Project's code: a checkout, or the one still being cloned for it. */
 export const isCodeOf = (
@@ -205,24 +184,6 @@ function isListed(
 /** The checkouts of one Project, whether or not it is the scope. */
 export function useCheckouts(project: ProjectEntry): ReadonlyArray<EnvironmentProject> {
   return checkoutsOf([project], useProjects());
-}
-
-/** A computer's checkout a new thread starts in: the one the Products server keeps, else the first. */
-export function checkoutOn(
-  environmentId: EnvironmentId | null,
-  checkouts: ReadonlyArray<EnvironmentProject>,
-  projects: ReadonlyArray<ProjectEntry>,
-): EnvironmentProject | undefined {
-  const here = checkouts.filter((checkout) => checkout.environmentId === environmentId);
-  const kept = projects.flatMap((project) => project.defaultCheckouts ?? []);
-  return (
-    here.find((checkout) =>
-      kept.some(
-        (entry) =>
-          entry.environmentId === checkout.environmentId && entry.projectId === checkout.id,
-      ),
-    ) ?? selectGroupDefaultProject(here)
-  );
 }
 
 /** The checkout a new thread starts in: the primary computer's default, else another computer's. */

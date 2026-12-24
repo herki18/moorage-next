@@ -1,3 +1,4 @@
+import { checkoutsOf, isForgotten } from "@t3tools/client-runtime/moorage-project-start";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -21,7 +22,6 @@ import { useEnvironments } from "~/state/environments";
 import type { ProjectEntry } from "./data";
 import { FirstStartDialog } from "./FirstStartDialog";
 import { adoptCheckout } from "./firstStart";
-import { checkoutsOf, isForgotten } from "./scope";
 import {
   bringBackCheckout,
   chooseDefaultCheckout,

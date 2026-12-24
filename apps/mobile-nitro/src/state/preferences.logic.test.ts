@@ -109,6 +109,7 @@ describe("decodePreferences", () => {
       navigationTabOrder: ["threads", "issues", "pullRequests", "usage"],
       hiddenNavigationTabs: ["usage"],
       threadSwipes: { full: "pin", secondary: "copy-thread" },
+      moorageProductsHome: "linux",
       threadRowLayout: {
         top: ["projectIcon", "title:truncate", "time"],
         middle: [],

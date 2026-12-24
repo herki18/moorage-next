@@ -16,6 +16,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { isQueuedThreadCreationSendable } from "../../state/thread-outbox-model";
 import type { ComposerDraft } from "../../state/use-composer-drafts";
 
 const mocks = vi.hoisted(() => ({
@@ -37,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   openScratch: vi.fn(),
   prepareTriage: vi.fn(),
   repositoryChoices: vi.fn(),
+  projectClone: vi.fn(),
   refreshRepositoryChoices: vi.fn(),
   appActive: new Set<() => void>(),
 }));
@@ -56,6 +58,7 @@ vi.mock("../../state/entities", () => ({
 vi.mock("../../state/vcs", () => ({
   vcsEnvironment: { status: mocks.status, listRefs: mocks.refs },
 }));
+vi.mock("../../state/projectClones", () => ({ useProjectClone: mocks.projectClone }));
 vi.mock("../../state/filesystem", () => ({ filesystemEnvironment: {} }));
 vi.mock("../../state/projects", () => ({
   projectEnvironment: { readFile: mocks.readFile, openScratch: {} },
@@ -146,6 +149,7 @@ function setup() {
   vi.useFakeTimers();
   vi.clearAllMocks();
   mocks.appActive.clear();
+  mocks.projectClone.mockReturnValue(null);
   mocks.repositoryChoices.mockReturnValue({
     choices: [],
     tracksGitRepositories: false,
@@ -307,22 +311,48 @@ it("keeps the draft on a project the screen picks as it mounts", async () => {
   });
 });
 
+const codexConfig = {
+  settings: DEFAULT_SERVER_SETTINGS,
+  providers: [
+    {
+      instanceId: "codex",
+      driver: "codex",
+      displayName: "Codex",
+      enabled: true,
+      installed: true,
+      auth: { status: "authenticated" },
+      models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
+    },
+  ],
+};
+
+it("queues a first message for a worktree while its project is still cloned", async () => {
+  using screen = setup();
+  mocks.serverConfig.mockReturnValue(codexConfig);
+  mocks.projectClone.mockReturnValue({ phase: "running" });
+  // The clone's folder is there, but holds no repository yet.
+  screen.checkout("", false);
+  mocks.refs.mockReturnValue(Atom.make(AsyncResult.success({ refs: [], isRepo: false })));
+  await screen.render(true);
+  act(() =>
+    mocks.writeSettings(screen.current.draftKey, {
+      text: "Fix the login",
+      workspaceSelection: { mode: "worktree", branch: null, worktreePath: null },
+    }),
+  );
+  const message = screen.current.buildPendingTaskMessage({
+    commandId: "command-1",
+    messageId: "message-1",
+    threadId: "thread-1",
+    createdAt: "2026-10-26T00:00:00Z",
+  });
+  expect(message?.creation).toMatchObject({ workspaceMode: "worktree", branch: null });
+  expect(isQueuedThreadCreationSendable(message!)).toBe(true);
+});
+
 it.each(["new", "saved"])("blocks a %s draft after its project is removed", async (source) => {
   using screen = setup();
-  mocks.serverConfig.mockReturnValue({
-    settings: DEFAULT_SERVER_SETTINGS,
-    providers: [
-      {
-        instanceId: "codex",
-        driver: "codex",
-        displayName: "Codex",
-        enabled: true,
-        installed: true,
-        auth: { status: "authenticated" },
-        models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
-      },
-    ],
-  });
+  mocks.serverConfig.mockReturnValue(codexConfig);
   const originalProject = screen.projects[0]!;
   const project = screen.projects[1]!;
   const routeDraftId =
