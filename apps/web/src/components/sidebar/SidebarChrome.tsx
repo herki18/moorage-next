@@ -414,8 +414,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       ) : null}
       {isSidebarUtilityPage(pathname) ? <SidebarThreadsItem onOpen={closeMobileSidebar} /> : null}
       <SidebarThreadUndoNotice />
-      <SidebarUpdatePill />
       <SidebarHostPressureWarning />
+      <SidebarUpdatePill />
     </SidebarMenu>
   );
 });
