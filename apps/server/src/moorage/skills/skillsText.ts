@@ -29,6 +29,8 @@ export function skillsIndex(input: {
   readonly ended?: boolean;
   /** For an agent that finds the tools through a search. */
   readonly toolSearch?: boolean;
+  /** Nothing is put into worktrees there, and a shell does not run `.sh` files by itself. */
+  readonly windows?: boolean;
 }): string {
   if (input.skills.length === 0) {
     return input.ended === true
@@ -44,9 +46,11 @@ export function skillsIndex(input: {
 Written for this project by its people. This is the current list and replaces any earlier one. Before work that one fits, read it with \`skill_read\`, unless its text is already here, and follow it.${
     input.toolSearch === true ? " When `skill_read` is not listed, find it with `tool_search`." : ""
   } In a message, \`$moorage:name\` or \`$name\` picks one.`;
-  const foot = `Their files are read-only copies, also under \`.agents/skills/moorage-*\`.${
-    input.propose ? " Suggest a change or a new skill with `skill_propose`." : ""
-  }`;
+  const foot = `Their files are read-only copies${
+    input.windows === true
+      ? ". Run their `.sh` files with Git Bash, by a path with forward slashes."
+      : ", also under `.agents/skills/moorage-*`."
+  }${input.propose ? " Suggest a change or a new skill with `skill_propose`." : ""}`;
   let list = "";
   for (const [index, line] of lines.entries()) {
     const more = `\n- and ${lines.length - index} more: call \`skill_list\``;

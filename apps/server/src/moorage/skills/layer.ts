@@ -1,14 +1,24 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { layerReceived } from "../copies/layer.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import { keepsProducts } from "../products/home.ts";
 import * as SkillLinks from "./github/SkillLinks.ts";
+import { layerCopied } from "./skillCopy.ts";
 import * as SkillMaterializer from "./SkillMaterializer.ts";
 import * as SkillsDatabase from "./SkillsDatabase.ts";
 import * as SkillSource from "./SkillSource.ts";
 import * as SkillStore from "./SkillStore.ts";
 import * as ThreadSkills from "./ThreadSkills.ts";
+
+const withoutIt = Layer.catchCause((cause) =>
+  Layer.effectDiscard(
+    Effect.logError("The Skills storage did not open, so Skills is off until the next start", {
+      cause,
+    }),
+  ),
+);
 
 /** Kept on the same server as Products and apart from the rest of the storage. */
 const layerHome = Layer.unwrap(
@@ -20,15 +30,16 @@ const layerHome = Layer.unwrap(
         )
       : Layer.empty,
   ),
-).pipe(
-  Layer.catchCause((cause) =>
-    Layer.effectDiscard(
-      Effect.logError("The Skills storage did not open, so Skills is off until the next start", {
-        cause,
-      }),
-    ),
+).pipe(withoutIt);
+
+/** Every other server reads them from the copy that one sends. */
+const layerLinked = Layer.unwrap(
+  Effect.map(keepsProducts, (keeps) =>
+    keeps
+      ? Layer.empty
+      : SkillMaterializer.layer.pipe(Layer.provideMerge(layerCopied), Layer.provide(layerReceived)),
   ),
-);
+).pipe(withoutIt);
 
 /**
  * `ThreadSkills` is on every server and says so itself where there are none to give. Without Moorage
@@ -36,5 +47,5 @@ const layerHome = Layer.unwrap(
  */
 export const layer = ThreadSkills.layer.pipe(
   Layer.provide(MoorageDatabase.layer.pipe(Layer.catchCause(() => Layer.empty))),
-  Layer.provideMerge(layerHome),
+  Layer.provideMerge(Layer.merge(layerHome, layerLinked)),
 );

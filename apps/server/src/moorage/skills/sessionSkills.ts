@@ -5,6 +5,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import type { McpProviderSessionMoorageSkills } from "@t3tools/provider-core/server/mcpSession";
 import { managedSkillsText } from "@t3tools/provider-core/server/moorageInstructions";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -43,6 +44,7 @@ export const make = Effect.fnUntraced(function* (options: {
   const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
   const threadSkills = yield* Effect.serviceOption(ThreadSkills.ThreadSkills);
   const materializer = yield* Effect.serviceOption(SkillMaterializer.SkillMaterializer);
+  const windows = (yield* HostProcess.Platform) === "win32";
   const canPropose = Option.isSome(yield* Effect.serviceOption(SkillStore.SkillStore));
   // Only a server that has skills to give, its own or a copy, puts them on disk.
   const canRead = Option.isSome(materializer);
@@ -205,6 +207,7 @@ export const make = Effect.fnUntraced(function* (options: {
                 ...skills,
                 propose: canPropose,
                 toolSearch: runtime.driver === "pi",
+                windows,
               });
       const { runtimePolicy, message, inlineContextLength } = input;
       return {

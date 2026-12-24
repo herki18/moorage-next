@@ -18,6 +18,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import { copyDigest } from "./copyDigest.ts";
 import { refusedByPolicy } from "./copyPolicy.ts";
+import { RECEIVED_COPIES } from "./kinds.ts";
 
 /** What is held here could not be read or kept. It never means that there is no copy. */
 export class CopiesUnavailableError extends Schema.TaggedError<CopiesUnavailableError>()(
@@ -43,7 +44,7 @@ export class CopyFromOtherHomeError extends Schema.TaggedError<CopyFromOtherHome
 
 export class CopyRejectedError extends Schema.TaggedError<CopyRejectedError>()(
   "CopyRejectedError",
-  { reason: Schema.Literals(["link_ended", "digest_mismatch", "not_asked"]) },
+  { reason: Schema.Literals(["link_ended", "digest_mismatch", "unknown_kind", "not_asked"]) },
 ) {
   override get message(): string {
     switch (this.reason) {
@@ -51,6 +52,8 @@ export class CopyRejectedError extends Schema.TaggedError<CopyRejectedError>()(
         return "The link this came over has ended.";
       case "digest_mismatch":
         return "The content does not have the digest it was sent with.";
+      case "unknown_kind":
+        return "Threads here could not use this copy.";
       case "not_asked":
         return "No copy sent here waits for this blob.";
     }
@@ -66,6 +69,8 @@ export class CopyReplacedError extends Schema.TaggedError<CopyReplacedError>()(
     return "A newer copy took the place of the one that was read.";
   }
 }
+
+const isRejected = Schema.is(CopyRejectedError);
 
 export interface ReceivedCopy {
   /** The JSON text as it was sent. */
@@ -123,10 +128,13 @@ interface CopyRow {
   readonly session_id: AuthSessionId;
   readonly digest: string;
   readonly body: string;
+  readonly blobs_json: string;
   readonly confirmed_at: number;
 }
 
-const encodeDigests = Schema.encodeSync(Schema.fromJsonString(Schema.Array(MoorageCopyDigest)));
+const DigestsJson = Schema.fromJsonString(Schema.Array(MoorageCopyDigest));
+const encodeDigests = Schema.encodeSync(DigestsJson);
+const decodeDigests = Schema.decodeEffect(DigestsJson);
 
 const unavailable = (operation: "read" | "write") => (cause: unknown) =>
   new CopiesUnavailableError({ operation, cause });
@@ -225,8 +233,8 @@ const make = Effect.gen(function* () {
     const result = yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          const [held] = yield* sql<Pick<CopyRow, "digest">>`
-            SELECT digest FROM copies_received WHERE kind = ${kind}
+          const [held] = yield* sql<Pick<CopyRow, "digest" | "blobs_json">>`
+            SELECT digest, blobs_json FROM copies_received WHERE kind = ${kind}
           `;
           if (held?.digest === digest) {
             yield* sql`
@@ -248,6 +256,26 @@ const make = Effect.gen(function* () {
             yield* dropUnnamedBlobs(blobs);
             return { answer: { status: "missing" as const, blobs: missing }, changed: false };
           }
+          const checkBlobs = RECEIVED_COPIES.get(kind)?.checkBlobs;
+          if (checkBlobs !== undefined) {
+            yield* checkBlobs({
+              body,
+              named: new Set(blobs),
+              checked: new Set(held === undefined ? [] : yield* decodeDigests(held.blobs_json)),
+              blob: (named) =>
+                sql<{ readonly bytes: Uint8Array }>`
+                  SELECT bytes FROM copy_blobs WHERE digest = ${named}
+                `.pipe(Effect.map(([row]) => row!.bytes)),
+            }).pipe(
+              Effect.catchIf(
+                (cause) => cause._tag !== "SqlError",
+                (cause) =>
+                  Effect.logWarning("Refused a copy from a linked server", { kind, cause }).pipe(
+                    Effect.andThen(Effect.fail(new CopyRejectedError({ reason: "unknown_kind" }))),
+                  ),
+              ),
+            );
+          }
           yield* sql`DELETE FROM copies_received WHERE kind = ${kind}`;
           yield* sql`
             INSERT INTO copies_received ${sql.insert({
@@ -265,7 +293,7 @@ const make = Effect.gen(function* () {
           return { answer: { status: "current" as const }, changed: true };
         }),
       )
-      .pipe(Effect.mapError(unavailable("write")));
+      .pipe(Effect.mapError((cause) => (isRejected(cause) ? cause : unavailable("write")(cause))));
     asked =
       result.answer.status === "missing"
         ? { sessionId, blobs: new Set(result.answer.blobs) }

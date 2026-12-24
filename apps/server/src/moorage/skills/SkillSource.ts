@@ -28,6 +28,8 @@ export class SkillSource extends Context.Service<
       ReadonlyArray<MoorageSkillFile>,
       MoorageSkillUnavailableError | MoorageSkillNotFoundError
     >;
+    /** Set on a linked computer, which has no skills to give while `copy` is null. */
+    readonly linked?: true;
     /** Null at home; where the copy came from on a linked computer. */
     readonly copy: Effect.Effect<{ readonly from: string; readonly confirmedAt: number } | null>;
     /** Once on subscribing, then each time a set may have changed. */
