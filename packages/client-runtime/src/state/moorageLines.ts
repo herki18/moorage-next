@@ -222,7 +222,12 @@ export const looseLines = (
   });
 
 /** Ended on purpose, which is no reason for alarm. */
-const DELIBERATE_ENDS: ReadonlyArray<string> = ["stopped", "removed", "ended-from-outside"];
+const DELIBERATE_ENDS: ReadonlyArray<string> = [
+  "stopped",
+  "removed",
+  "gave-up",
+  "ended-from-outside",
+];
 const isFine = ({ how, outOfMemory }: EndedTurn) => how === "ok" && !outOfMemory;
 const isFailure = (command: EndedTurn) =>
   command.outOfMemory || (command.how !== "ok" && !DELIBERATE_ENDS.includes(command.how));
@@ -235,7 +240,7 @@ function endedLine(
 ): PageLine {
   const [newest] = runs;
   const isBad = isFailure(newest);
-  const hasRun = newest.how !== "removed" && newest.how !== "not-started";
+  const hasRun = !["removed", "not-started", "gave-up"].includes(newest.how);
   const startedAt = ({ ended, took }: EndedTurn) => formatTurnTime(ended - took, nowSeconds);
   const started = hasRun ? startedAt(newest) : NONE;
   const ran = hasRun ? formatTurnSeconds(newest.took) : NONE;

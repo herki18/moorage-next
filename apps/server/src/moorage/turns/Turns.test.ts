@@ -12,6 +12,8 @@ import type { TurnsPage, TurnsPageUpdate } from "@t3tools/contracts/moorageTurns
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { AgentScope, type AgentMemoryKill } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -186,7 +188,7 @@ const seePage = (
 ) =>
   makeTurnRpcHandlers(scopes).pipe(
     Effect.flatMap((handlers) =>
-      handlers[WS_METHODS.moorageTurnsPage]().pipe(
+      handlers[WS_METHODS.moorageTurnsPage]({}).pipe(
         Stream.scan(
           () => ({}) as TurnsPageUpdate,
           (page, update) => ({ ...page, ...update }),
@@ -231,6 +233,60 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("Turns", () => 
     }).pipe(Effect.scoped),
   );
 
+  it.live("still has what was stopped hours ago, and then sends only what ends", () =>
+    Effect.gen(function* () {
+      const { layer, home } = yield* setup();
+      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+      const history = NodePath.join(home, "history.jsonl");
+      const line = (id: string, ended: number, change: object = {}) =>
+        `${JSON.stringify({ version: 1, id, kind: "x", project: "/gone/tool", thread: "thread-2", program: "tsc", ended, waited: 0, took: 3, outOfMemory: false, code: 0, how: "ok", ...change })}\n`;
+      const why = { code: "total-full", used: 4, allowed: 4, running: ["tool"] };
+      const many = (name: string, count: number, change: object) =>
+        Array.from({ length: count }, (_, at) => line(`${name}-${at}`, now - 100, change)).join("");
+      yield* Effect.promise(() =>
+        NodeFSP.writeFile(
+          history,
+          [
+            line("old", now - 90_000, { how: "stopped" }),
+            line("memory", now - 30_000, { how: "out-of-memory", outOfMemory: true, code: 137 }),
+            line("waited", now - 20_000, { how: "gave-up", waited: 60, took: 0, why }),
+            many("failed", 60, { how: "failed", code: 1 }),
+            many("fine", 600, {}),
+          ].join(""),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const handlers = yield* makeTurnRpcHandlers([AuthOrchestrationReadScope]);
+        const first = yield* Deferred.make<void>();
+        const updates = yield* handlers[WS_METHODS.moorageTurnsPage]({ takesChanges: true }).pipe(
+          Stream.tap(({ ended }) =>
+            ended === undefined ? Effect.void : Deferred.succeed(first, undefined),
+          ),
+          Stream.takeUntil(({ endedChanges }) => endedChanges !== undefined),
+          Stream.runCollect,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.await(first);
+        yield* Effect.promise(() => NodeFSP.appendFile(history, line("next", now)));
+        const [whole, ...later] = yield* Fiber.join(updates);
+        const kept = whole?.ended?.map(({ id }) => id) ?? [];
+        expect(kept).toHaveLength(102);
+        expect(kept).not.toContain("old");
+        expect(whole?.ended?.slice(-2)).toMatchObject([
+          { id: "waited", how: "gave-up", waited: 60, why },
+          { id: "memory", outOfMemory: true },
+        ]);
+        expect(JSON.stringify(whole)).not.toContain("thread-2");
+        const last = later.at(-1);
+        expect(last).not.toHaveProperty("ended");
+        expect(last?.endedChanges).toMatchObject({ added: [{ id: "next" }], gone: ["fine-550"] });
+
+        const older = yield* seePage([AuthSettingsWriteScope], ({ ended }) => ended.length > 0);
+        expect(older.ended).toHaveLength(50);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("never shows a command that is gone, whatever its file says", () =>
     Effect.gen(function* () {
       const { layer, home, put, startTurn } = yield* setup();
@@ -268,6 +324,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("Turns", () => 
         expect(yield* readFile).toMatchObject({
           version: 1,
           total: 4,
+          // With these `turn` counts a copy for the project of the agent that made it.
+          known: { one: folderOf("one"), two: folderOf("two"), lonely: folderOf("lonely") },
           kinds: { typecheck: 2, build: 1 },
           projects: [
             { folders: [folderOf("one"), folderOf("two")], off: false, kinds: { typecheck: 1 } },

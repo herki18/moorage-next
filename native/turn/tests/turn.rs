@@ -31,6 +31,7 @@ impl Home {
             .args(args)
             .env("TURN_HOME", &self.0)
             .env("TURN_IDLE_SECONDS", "2")
+            .env_remove("T3CODE_PROJECT_ID")
             .env_remove("TURN_HELD");
         command
             .stdin(Stdio::null())
@@ -226,7 +227,7 @@ fn a_project_is_its_main_folder_and_can_have_less() {
     }
     let main_folder = fs::canonicalize(&main).unwrap();
     home.set(&format!(
-        r#"{{"total":4,"projects":[{{"folders":[{main_folder:?}],"total":1}}]}}"#
+        r#"{{"total":4,"projects":[{{"folders":[{main_folder:?}],"total":1}}],"known":{{"mine":{main_folder:?}}}}}"#
     ));
     let start = |folder: &PathBuf, script: &str| {
         let mut command = home.command(TURN, &["x", "--", "sh", "-c", script]);
@@ -237,6 +238,12 @@ fn a_project_is_its_main_folder_and_can_have_less() {
     let mut second = start(&tree, "exit 5");
     home.wait_for("allowed for this project");
     assert_eq!(start(&home.0, "exit 6").wait().unwrap().code(), Some(6));
+    // In a folder that is no project, an agent works for its own.
+    let mut third = home.command(TURN, &["x", "--", "sh", "-c", "exit 7"]);
+    third.current_dir(&home.0).env("T3CODE_PROJECT_ID", "mine");
+    let mut third = third.spawn().unwrap();
+    sleep(Duration::from_millis(600));
+    assert!(third.try_wait().unwrap().is_none());
     assert!(second.try_wait().unwrap().is_none());
     assert!(
         home.turn(&["stop", &first.id().to_string()])
@@ -245,6 +252,49 @@ fn a_project_is_its_main_folder_and_can_have_less() {
     );
     first.wait().unwrap();
     assert_eq!(second.wait().unwrap().code(), Some(5));
+    assert_eq!(third.wait().unwrap().code(), Some(7));
+}
+
+#[test]
+fn only_what_needs_little_memory_and_processor_time_goes_past_a_full_line() {
+    let home = Home::new("small", r#"{"total":1}"#);
+    let folder = fs::canonicalize(&home.0).unwrap();
+    let past = |program: &str, processor: u64| {
+        format!(
+            r#"{{"kind":"x","project":{folder:?},"program":"{program}","how":"ok","peak":1000,"processor":{processor}}}"#
+        ) + "\n"
+    };
+    let history = home.0.join("history.jsonl");
+    fs::write(
+        &history,
+        past("true", 1_000).repeat(3) + &past("sh", 60_000).repeat(3),
+    )
+    .unwrap();
+    let go = |args: &[&str]| {
+        let mut command = home.command(TURN, &[&["x", "--", "timeout", "60"], args].concat());
+        command.current_dir(&home.0).spawn().unwrap()
+    };
+    let mut first = go(&["sleep", "60"]);
+    home.wait_for("running");
+    let mut busy = go(&["sh", "-c", "exit hunter2"]);
+    assert!(go(&["true"]).wait().unwrap().success());
+    home.wait_for("waiting");
+    // It can't tell any more that it gave up, so another one has to.
+    busy.kill().unwrap();
+    busy.wait().unwrap();
+    home.list();
+    first.kill().unwrap();
+    first.wait().unwrap();
+    let kept = fs::read_to_string(&history).unwrap();
+    let last = kept.lines().last().unwrap();
+    for part in [
+        r#""program":"sh""#,
+        r#""how":"gave-up""#,
+        r#""code":"total-full""#,
+    ] {
+        assert!(last.contains(part), "{last}");
+    }
+    assert!(!kept.contains("hunter2"));
 }
 
 /// Without systemd, or when it refuses, a command runs in its caller's group. Ending that group once

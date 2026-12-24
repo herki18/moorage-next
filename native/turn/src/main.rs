@@ -4,6 +4,7 @@
 
 mod line;
 mod os;
+mod program;
 
 use line::{Answer, Line, Reason, Ticket, Used};
 use serde::{Deserialize, Serialize};
@@ -300,6 +301,7 @@ fn run_in_place(line: Option<&Line>, mut ticket: Ticket, command: &[OsString]) -
         work: 0,
         quiet_since: line::now(),
         looked: Instant::now(),
+        looks: 0,
         used: Used::default(),
     };
     // Known before it exists: should this program be killed now, the next one still finds it.
@@ -386,6 +388,7 @@ struct Watch<'a> {
     work: u64,
     quiet_since: u64,
     looked: Instant,
+    looks: u32,
     /// Read along the way, for a command that ends together with its guard.
     used: Used,
 }
@@ -530,6 +533,10 @@ impl Watch<'_> {
         self.measure(&group);
         // Should that fail, others don't see this command for a while. It goes on.
         let _ = self.line.map(|line| line.keep(self.ticket));
+        self.looks += 1;
+        if self.looks.is_multiple_of(5) {
+            self.line.inspect(|line| line.note_cut_off());
+        }
         let Some((work, waits)) = group.as_deref().and_then(os::group_work) else {
             return;
         };

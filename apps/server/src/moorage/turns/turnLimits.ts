@@ -182,6 +182,22 @@ export const make = Effect.fn("turnLimits.make")(function* (input: {
       return limits.version > NEWEST_VERSION ? "newer" : yield* misfit(limits);
     });
 
+  /** What `turn` needs to know a project by. A limit must not fail for want of it. */
+  const readKnown = projects.listShells().pipe(
+    Effect.flatMap((shells) =>
+      Effect.forEach(
+        shells,
+        ({ id, workspaceRoot }) =>
+          mainFolder(workspaceRoot).pipe(Effect.map(({ folder }) => [id, folder] as const)),
+        { concurrency: 4 },
+      ),
+    ),
+    Effect.map((found): NonNullable<LimitsFile["known"]> =>
+      Object.fromEntries(found.toSorted(([left], [right]) => (left < right ? -1 : 1))),
+    ),
+    Effect.provideContext(context),
+  );
+
   const setOwn = (id: ProjectId, own: ProjectTurnLimits | undefined) =>
     settings.updateProjectSettingsOverrides(
       id,
@@ -300,6 +316,7 @@ export const make = Effect.fn("turnLimits.make")(function* (input: {
       total,
       kinds,
       ...(memory === null ? {} : { memory }),
+      known: yield* readKnown.pipe(Effect.orElseSucceed(() => file.known ?? {})),
       projects: own,
     };
     const text = `${yield* encodeLimitsFile({ ...next, seal: sealOf(next) })}\n`;

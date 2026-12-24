@@ -1,5 +1,6 @@
 import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import { TurnWhy } from "@t3tools/contracts/moorageTurns";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -9,8 +10,11 @@ import * as SchemaGetter from "effect/SchemaGetter";
 import * as Stream from "effect/Stream";
 
 /** The files of the `turn` program (`native/turn/src/line.rs`), which run without a service of their own. */
-const HISTORY_READ_BYTES = 64 * 1024;
-const HISTORY_SHOWN = 50;
+export const HISTORY_NEWEST = 50;
+const HISTORY_FAILED = 50;
+/** Of a day. */
+const HISTORY_STOPPED = 200;
+const DAY_SECONDS = 24 * 60 * 60;
 
 // `turn` leaves nothing out, but older and newer ones may.
 const orNull = <Value extends Schema.Top & Schema.WithoutConstructorDefault>(value: Value) =>
@@ -24,6 +28,8 @@ const LineEntry = Schema.Struct({
   project: Schema.String,
   thread: orNull(Schema.String),
   command: Schema.String,
+  /** What it runs behind `timeout` and the like. An older `turn` doesn't tell. */
+  program: orNull(Schema.String),
   place: Schema.String,
   asked: NonNegativeInt,
   started: orNull(NonNegativeInt),
@@ -52,8 +58,11 @@ const HistoryEntry = Schema.Struct({
   outOfMemory: Schema.Boolean,
   code: Schema.Int,
   how: Schema.String,
+  why: orNull(Schema.Unknown),
 });
-export type HistoryEntry = typeof HistoryEntry.Type;
+export type HistoryEntry = Omit<typeof HistoryEntry.Type, "why"> & {
+  readonly why: TurnWhy | null;
+};
 
 const Limits = {
   total: orNull(NonNegativeInt),
@@ -70,6 +79,8 @@ export const LimitsFile = Schema.Struct({
   writtenBy: Schema.optionalKey(Schema.String),
   /** Made from the limits by whoever wrote them, so that an edit by hand shows. */
   seal: Schema.optionalKey(Schema.String),
+  /** The main folders of all projects, by ID, with which `turn` knows a copy from a project. */
+  known: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   projects: Schema.Array(
     Schema.Struct({
       ...Limits,
@@ -118,21 +129,68 @@ export const readLine = Effect.fnUntraced(function* (commands: string) {
     .toSorted((left, right) => (left.place < right.place ? -1 : 1));
 });
 
-/** The newest first. Only the end of the file: it holds weeks. */
-export const readHistory = Effect.fnUntraced(function* (file: string, size: number) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const offset = Math.max(0, size - HISTORY_READ_BYTES);
-  const text = yield* fileSystem.stream(file, { offset }).pipe(
-    Stream.decodeText,
-    Stream.mkString,
-    Effect.orElseSucceed(() => ""),
+/**
+ * What the page keeps of all that ended, the newest first: beside the newest, what was stopped or
+ * gave up in the last day, and the newest that failed by themselves, which many do.
+ */
+const worthKeeping = (entries: ReadonlyArray<HistoryEntry>, now: number) => {
+  let [newest, failed, stopped] = [HISTORY_NEWEST, HISTORY_FAILED, HISTORY_STOPPED];
+  return entries.filter(({ how, outOfMemory, ended }) => {
+    const isNewest = newest-- > 0;
+    if (!outOfMemory && how === "ok") return isNewest;
+    if (!outOfMemory && (how === "failed" || how === "not-started"))
+      return failed-- > 0 || isNewest;
+    return (now - ended < DAY_SECONDS && stopped-- > 0) || isNewest;
+  });
+};
+
+/** Reads the whole file once, which holds days, and then only what is new in it. */
+export const makeHistoryReader = (file: string) => {
+  let inode: bigint | undefined;
+  let offset = 0;
+  let rest = "";
+  let entries: ReadonlyArray<HistoryEntry> = [];
+  return Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const stat = yield* fileSystem.stat(file);
+    const size = Number(stat.size);
+    // `turn` puts a shorter one in its place when it gets too long.
+    if (inode !== Option.getOrUndefined(stat.ino) || size < offset) {
+      inode = Option.getOrUndefined(stat.ino);
+      offset = 0;
+      rest = "";
+      entries = [];
+    }
+    if (size === offset) return entries;
+    const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+    const start = offset;
+    offset = size;
+    yield* fileSystem.stream(file, { offset: start, bytesToRead: size - start }).pipe(
+      Stream.decodeText,
+      Stream.runForEach((text) =>
+        Effect.sync(() => {
+          const lines = (rest + text).split("\n");
+          rest = lines.pop() ?? "";
+          const added = lines.flatMap((line) =>
+            Option.toArray(decodeHistoryEntry(line)).map((entry): HistoryEntry => ({
+              ...entry,
+              why: Option.getOrNull(decodeWhy(entry.why)),
+            })),
+          );
+          entries = worthKeeping([...added.toReversed(), ...entries], now);
+        }),
+      ),
+    );
+    return entries;
+  }).pipe(
+    Effect.catch(() =>
+      Effect.sync(() => {
+        inode = undefined;
+        return entries;
+      }),
+    ),
   );
-  return text
-    .split("\n")
-    .flatMap((line) => Option.toArray(decodeHistoryEntry(line)))
-    .slice(-HISTORY_SHOWN)
-    .toReversed();
-});
+};
 
 /** `limits` is what `turn` goes by: the usual ones where the file is missing or damaged. */
 export const readLimits = Effect.fnUntraced(function* (file: string) {
@@ -154,8 +212,7 @@ export const readLimits = Effect.fnUntraced(function* (file: string) {
 export type LimitsRead = Effect.Success<ReturnType<typeof readLimits>>;
 
 /** The number of `turn` itself (`Settings::total`) for a computer where nobody set one. */
-export const automaticTotal = (processors: number, memoryBytes: number) =>
-  Math.max(1, Math.min(Math.floor(processors / 4), Math.floor(memoryBytes / 1024 ** 3 / 14)));
+export const automaticTotal = (processors: number) => Math.max(1, Math.floor(processors / 2));
 
 /**
  * The folder `turn` names a project by: worktrees and submodules belong to the main one. Read from

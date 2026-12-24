@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,7 +25,13 @@ const SETTLED: u64 = 30;
 /// Runs of the same program in the same project that show what it usually needs.
 const ENOUGH_RUNS: usize = 3;
 const SMALL: u64 = 1 << 30;
-const HISTORY_BYTES: u64 = 512 * 1024;
+/// In milliseconds. Memory alone doesn't make a command small: a hundred that need little of it keep
+/// the processor from everyone else.
+const SMALL_PROCESSOR: u64 = 30_000;
+/// Some days of a busy computer. A third goes when it is full.
+const HISTORY_BYTES: u64 = 12 << 20;
+/// What a command reads of it before it starts, so that a long history makes none slower.
+const RECENT_BYTES: u64 = 512 * 1024;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(default, rename_all = "camelCase")]
@@ -39,6 +45,8 @@ pub struct Entry {
     pub folder: String,
     pub thread: Option<String>,
     pub command: String,
+    /// The name of what it runs, behind `timeout` and the like.
+    program: String,
     /// The same command from the same caller has the same number.
     same: u64,
     /// The line is sorted by this. It outlives an ID when a place was kept.
@@ -51,7 +59,7 @@ pub struct Entry {
     pub asks: Option<u64>,
     /// What it is expected to use: what it asked for, or less when it always used less so far.
     needs: Option<u64>,
-    /// So little, the last times, that it doesn't count in the total and waits for no memory. The
+    /// So little memory and processor time, the last times, that it doesn't count in the total and waits for no memory. The
     /// owner's limits for its kind and project still hold.
     is_small: bool,
     pub group: Option<String>,
@@ -73,6 +81,8 @@ pub struct Ticket {
     lock_file: Option<File>,
     /// When its files had to be put back.
     put_back: Option<Instant>,
+    /// Its last reason, once it has started.
+    waited_for: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, PartialEq, Clone, Debug)]
@@ -125,6 +135,8 @@ struct Settings {
     /// The most memory all commands may use together, in bytes.
     memory: Option<u64>,
     projects: Vec<Project>,
+    /// The main folders of all projects the server knows, by their IDs.
+    known: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -153,6 +165,13 @@ struct Run {
     how: String,
     out_of_memory: bool,
     peak: Option<u64>,
+    processor: Option<u64>,
+}
+
+/// What a command usually needs.
+struct Usual {
+    memory: u64,
+    processor: u64,
 }
 
 #[derive(Serialize)]
@@ -174,6 +193,8 @@ struct Ended<'a> {
     out_of_memory: bool,
     code: i32,
     how: &'a str,
+    /// What it waited for last. Absent in lines from before 24 December 2026.
+    why: Option<&'a serde_json::Value>,
 }
 
 pub struct Line {
@@ -188,6 +209,7 @@ impl Ticket {
             entry: Entry::new(kind, asks, command),
             lock_file: None,
             put_back: None,
+            waited_for: None,
         }
     }
 }
@@ -210,6 +232,7 @@ impl Entry {
             folder,
             thread,
             command: words.join(" ").chars().take(300).collect(),
+            program: crate::program::name(command),
             same: hasher.finish(),
             place: id.clone(),
             asked: now(),
@@ -228,8 +251,42 @@ impl Entry {
         self.started.is_none() && self.cut_off.is_none()
     }
 
+    /// One of a `turn` from before an update doesn't say.
     fn program(&self) -> &str {
-        self.command.split(' ').next().unwrap_or_default()
+        match &*self.program {
+            "" => self.command.split(' ').next().unwrap_or_default(),
+            program => program,
+        }
+    }
+
+    /// The line that is kept of it.
+    fn ended<'a>(
+        &'a self,
+        code: i32,
+        how: &'a str,
+        used: &Used,
+        why: Option<&'a serde_json::Value>,
+    ) -> Ended<'a> {
+        let ended = now();
+        let started = self.started.unwrap_or(ended);
+        Ended {
+            version: VERSION,
+            id: &self.id,
+            kind: &self.kind,
+            project: &self.project,
+            thread: self.thread.as_deref(),
+            program: self.program(),
+            ended,
+            waited: started.saturating_sub(self.asked),
+            took: ended.saturating_sub(started),
+            asks: self.asks,
+            peak: used.peak,
+            processor: used.processor,
+            out_of_memory: used.out_of_memory,
+            code,
+            how,
+            why,
+        }
     }
 
     /// Whether that changes what its file should say.
@@ -255,11 +312,19 @@ impl Settings {
             .find(|project| project.folders.iter().any(|own| own == folder))
     }
 
+    /// The main folder of the project an agent works for, when it starts something in a folder that
+    /// is no project, as in a copy it made. A person's terminal names none.
+    fn of_agent(&self, folder: &str) -> Option<&String> {
+        let own = self.known.get(&env::var("T3CODE_PROJECT_ID").ok()?)?;
+        let is_known = self.known.values().any(|known| known == folder);
+        (!is_known && self.project(folder).is_none()).then_some(own)
+    }
+
     fn total(&self) -> usize {
         self.total.unwrap_or_else(|| {
-            let cores = thread::available_parallelism().map_or(4, usize::from);
-            let gigabytes = os::computer_memory("MemTotal").unwrap_or(16 << 30) >> 30;
-            (cores / 4).min(gigabytes as usize / 14).max(1)
+            // A command keeps about two threads busy. Memory has its own wait.
+            let threads = thread::available_parallelism().map_or(4, usize::from);
+            (threads / 2).max(1)
         })
     }
 
@@ -572,11 +637,15 @@ impl Line {
     ) -> io::Result<Ticket> {
         let mut entry = Entry::new(kind, asks, command);
         entry.inside = inside;
+        if let Some(project) = self.settings().of_agent(&entry.project) {
+            entry.project = project.clone();
+        }
         if let Some(usual) = self.usual(&entry) {
             // Half as much again, for a run that is a little larger than those before.
-            let needs = usual + usual / 2;
+            let more = |usual: u64| usual + usual / 2;
+            let needs = more(usual.memory);
             entry.needs = entry.asks.map(|asks| asks.min(needs.max(SMALL)));
-            entry.is_small = needs < SMALL;
+            entry.is_small = needs < SMALL && more(usual.processor) < SMALL_PROCESSOR;
         }
         let _gate = self.enter()?;
         let all = self.look()?;
@@ -598,6 +667,7 @@ impl Line {
             entry,
             lock_file: None,
             put_back: None,
+            waited_for: None,
         };
         self.put(&mut ticket)?;
         Ok(ticket)
@@ -664,17 +734,59 @@ impl Line {
                     all.push(entry);
                 }
             } else {
-                let since = *entry.cut_off.get_or_insert_with(now);
+                if entry.cut_off.is_none() {
+                    self.cut_off(&mut entry)?;
+                }
+                let since = entry.cut_off.unwrap_or_default();
                 if now().saturating_sub(since) > KEEP_PLACE || entry.inside.is_some() {
                     self.forget(&entry.id);
                     continue;
                 }
-                self.write(&entry)?;
                 all.push(entry);
             }
         }
         all.sort_by(|a, b| a.place.cmp(&b.place));
         Ok(all)
+    }
+
+    /// Its caller gave up, or was killed, and couldn't say so. Only once, and with the gate.
+    fn cut_off(&self, entry: &mut Entry) -> io::Result<()> {
+        entry.cut_off = Some(now());
+        self.write(entry)?;
+        let _ = self.remember(&entry.ended(143, "gave-up", &Used::default(), entry.why.as_ref()));
+        Ok(())
+    }
+
+    /// For the record of a command nobody else in line would look for. Whoever calls this has
+    /// signals to pass on, so it never waits for the gate.
+    pub fn note_cut_off(&self) {
+        let path = self.state.join("gate");
+        let gate = private().write(true).open(&path);
+        if let Ok(gate) = gate
+            && gate.try_lock().is_ok()
+            && is_same_file(&gate, &path)
+        {
+            self.find_cut_off();
+        }
+    }
+
+    fn find_cut_off(&self) {
+        let files = fs::read_dir(self.state.join("commands"));
+        for path in files
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|file| file.path())
+        {
+            if path.extension() == Some(OsStr::new("json"))
+                && let Some(id) = path.file_stem().and_then(OsStr::to_str)
+                && let Some(mut entry) = self.read(id)
+                && entry.waits()
+                && self.lives(&entry) == Some(false)
+            {
+                let _ = self.cut_off(&mut entry);
+            }
+        }
     }
 
     fn forget(&self, id: &str) {
@@ -707,7 +819,7 @@ impl Line {
             Some(Some(why)) => Ok(Answer::Wait(why)),
             Some(None) => {
                 ticket.entry.started = Some(now());
-                ticket.entry.why = None;
+                ticket.waited_for = ticket.entry.why.take();
                 self.write(&ticket.entry)?;
                 Ok(Answer::Start)
             }
@@ -716,49 +828,28 @@ impl Line {
     }
 
     pub fn finish(&self, ticket: Ticket, code: i32, how: &str, used: &Used) {
-        let Entry {
-            id,
-            kind,
-            project,
-            thread,
-            asked,
-            started,
-            asks,
-            ..
-        } = &ticket.entry;
-        let ended = now();
-        let started = started.unwrap_or(ended);
-        let entry = Ended {
-            version: VERSION,
-            id,
-            kind,
-            project,
-            thread: thread.as_deref(),
-            program: ticket.entry.program(),
-            ended,
-            waited: started.saturating_sub(*asked),
-            took: ended.saturating_sub(started),
-            asks: *asks,
-            peak: used.peak,
-            processor: used.processor,
-            out_of_memory: used.out_of_memory,
-            code,
-            how,
-        };
+        let why = ticket.entry.why.as_ref().or(ticket.waited_for.as_ref());
+        let entry = ticket.entry.ended(code, how, used, why);
         let Ok(_gate) = self.enter() else { return };
         // Only a record: losing a line must not change the command's result.
         let _ = self.remember(&entry);
-        self.forget(id);
+        self.forget(&ticket.entry.id);
+        self.find_cut_off();
     }
 
     /// The most the last runs like this one used. None before there were enough of them, or when
     /// memory ran out in one.
-    fn usual(&self, next: &Entry) -> Option<u64> {
-        let text = fs::read_to_string(self.state.join("history.jsonl")).ok()?;
+    fn usual(&self, next: &Entry) -> Option<Usual> {
+        let mut file = File::open(self.history()).ok()?;
+        let size = file.metadata().ok()?.len();
+        file.seek(SeekFrom::Start(size.saturating_sub(RECENT_BYTES)))
+            .ok()?;
+        let mut text = Vec::new();
+        file.read_to_end(&mut text).ok()?;
+        // The first one may be cut in half, and is no JSON then.
         let runs = text
-            .lines()
-            .rev()
-            .filter_map(|line| serde_json::from_str::<Run>(line).ok());
+            .rsplit(|byte| *byte == b'\n')
+            .filter_map(|line| serde_json::from_slice::<Run>(line).ok());
         let like = runs.filter(|run| {
             run.kind == next.kind && run.project == next.project && run.program == next.program()
         });
@@ -768,18 +859,35 @@ impl Line {
         if last.len() < ENOUGH_RUNS || last.iter().any(|run| run.out_of_memory) {
             return None;
         }
-        last.iter().map(|run| run.peak).max()?
+        Some(Usual {
+            memory: last.iter().map(|run| run.peak).max()??,
+            // One that wasn't measured may have used any amount.
+            processor: last
+                .iter()
+                .map(|run| run.processor.unwrap_or(SMALL_PROCESSOR))
+                .max()?,
+        })
+    }
+
+    fn history(&self) -> PathBuf {
+        self.state.join("history.jsonl")
     }
 
     fn remember(&self, entry: &Ended) -> io::Result<()> {
-        let path = self.state.join("history.jsonl");
+        let path = self.history();
         if fs::metadata(&path).is_ok_and(|file| file.len() > HISTORY_BYTES) {
-            let old = fs::read_to_string(&path)?;
-            let lines: Vec<_> = old.lines().collect();
-            fs::write(&path, lines[lines.len() / 2..].join("\n") + "\n")?;
+            let old = fs::read(&path)?;
+            let third = old.len() / 3;
+            let end = old[third..].iter().position(|byte| *byte == b'\n');
+            let new = path.with_extension("new");
+            let _ = fs::remove_file(&new);
+            let mut file = private().write(true).create_new(true).open(&new)?;
+            file.write_all(&old[third + end.map_or(0, |at| at + 1)..])?;
+            // As a whole, so that nobody reads half of it, and a full disk loses nothing.
+            fs::rename(new, &path)?;
         }
         let mut file = private().append(true).create(true).open(path)?;
-        writeln!(file, "{}", serde_json::to_string(entry)?)
+        file.write_all(format!("{}\n", serde_json::to_string(entry)?).as_bytes())
     }
 
     pub fn stop(&self, id: &str) -> io::Result<()> {
@@ -1031,7 +1139,7 @@ fn is_same_file(open: &File, path: &Path) -> bool {
 }
 
 /// Without the folders in front of a program or script, which hide what it is.
-fn shown(word: &OsStr) -> String {
+pub fn shown(word: &OsStr) -> String {
     let path = Path::new(word);
     let name = path.file_name().filter(|_| path.is_absolute());
     name.unwrap_or(word).to_string_lossy().into_owned()

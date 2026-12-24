@@ -131,7 +131,12 @@ fork's file.
   (`apps/server/src/moorage/turnRuntime.ts`, called in `serverStartup.ts`), because the launcher that
   installs an update may be too old to know it. Its files are the interface: `ID.json`,
   `history.jsonl`, `settings.json` and `off` are read by servers of other versions, so fields are
-  only added. A `turn` under test must run in a systemd scope of its own and with a private
+  only added. A command whose caller was killed while it waited can't write its own line in the
+  history, so the next one that looks, or one that runs, does. `history.jsonl` must hold no arguments, which may be
+  secrets: `program.rs` looks behind `timeout` and the like only where it is sure what a word is.
+  Agents get `T3CODE_PROJECT_ID` through the runtime policy, and `known` in `settings.json` has the
+  folder for it, because only `turn` itself can hold a copy of a project to that project's limits.
+  A `turn` under test must run in a systemd scope of its own and with a private
   `TURN_HOME`: an early one ended the agent that ran its tests.
 - Worker limits (`apps/server/src/moorage/agentWorkers.ts`, the `agentWorkers` setting): variables
   that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
@@ -174,7 +179,8 @@ fork's file.
   file's `version` when adding a field to it: a server leaves a higher one alone, and would drop a
   field it doesn't know. Only a file that has the new field needs the higher version: `memory`, the
   limit for all commands together, makes it 2, so without that limit an older server still keeps it.
-  Such a server drops `memory` from the setting; where it is absent, not null, the file has it. Clones count as one project by
+  Such a server drops `memory` from the setting; where it is absent, not null, the file has it.
+  `known` needs no higher version: the server that knows it writes it again. Clones count as one project by
   `repositoryGroupingKeyOf`: `canonicalKey` alone gives a fork's clones T3 Code's address or the
   fork's, depending on `gh repo set-default`. The older queue's `builds.*` calls stay for older apps,
   and its content is in the `OlderBuildQueue.tsx` files, which go when that queue goes.

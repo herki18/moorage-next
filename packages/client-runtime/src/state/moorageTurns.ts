@@ -9,6 +9,7 @@ import {
   type TurnProject,
   type TurnsCounts,
   type TurnsPage,
+  type TurnsPageUpdate,
   type TurnWhy,
 } from "@t3tools/contracts/moorageTurns";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -58,6 +59,28 @@ function unreachableState(
     : "needs-update";
 }
 
+/** The first update is whole, and what follows only has what changed. */
+export function withTurnsUpdate(current: TurnsPage | null, update: TurnsPageUpdate): TurnsPage {
+  const { commandChanges, endedChanges, ...parts } = update;
+  const next = { ...current, ...parts } as TurnsPage;
+  if (commandChanges === undefined && endedChanges === undefined) return next;
+  const commands = new Map(
+    [...next.commands, ...(commandChanges?.changed ?? [])].map((command) => [command.id, command]),
+  );
+  const gone = new Set(endedChanges?.gone);
+  return {
+    ...next,
+    commands:
+      commandChanges === undefined
+        ? next.commands
+        : commandChanges.order.flatMap((id) => commands.get(id) ?? []),
+    ended:
+      endedChanges === undefined
+        ? next.ended
+        : [...endedChanges.added, ...next.ended.filter(({ id }) => !gone.has(id))],
+  };
+}
+
 export function createTurnsEnvironmentAtoms<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   presentationsAtom: Atom.Atom<Presentations>,
@@ -73,11 +96,7 @@ export function createTurnsEnvironmentAtoms<R, ER>(
     idleTtlMs: 0,
     transform: (updates) =>
       updates.pipe(
-        // The first one is whole, and what follows only has what changed.
-        Stream.scan(
-          () => null as TurnsPage | null,
-          (current, update) => ({ ...current, ...update }) as TurnsPage,
-        ),
+        Stream.scan(() => null as TurnsPage | null, withTurnsUpdate),
         Stream.filter((current): current is TurnsPage => current !== null),
       ),
   });
@@ -115,7 +134,7 @@ export function createTurnsEnvironmentAtoms<R, ER>(
         if (state !== null) return { state };
         const os = presentation?.serverConfig?.environment.platform.os ?? "unknown";
         const current = AsyncResult.getOrElse(
-          get(page({ environmentId, input: {} })),
+          get(page({ environmentId, input: { takesChanges: true } })),
           (): TurnsPage | null => null,
         );
         return current === null ? { state: "loading" } : { state: "ok", page: current, os };
@@ -335,6 +354,8 @@ export function describeTurnEnd({ how, code, outOfMemory }: EndedTurn, resolve: 
       return resolve(msg("Ended because it used more memory than it asked for"));
     case "removed":
       return resolve(msg("Removed before it started"));
+    case "gave-up":
+      return resolve(msg("Never started: the program that asked for it gave up waiting"));
     case "not-started":
       return resolve(msg("Could not be started"));
     case "killed":
@@ -356,6 +377,8 @@ export function describeTurnResult({ how, code, outOfMemory }: EndedTurn, resolv
       return resolve(msg("Stopped"));
     case "removed":
       return resolve(msg("Removed"));
+    case "gave-up":
+      return resolve(msg("Gave up waiting"));
     case "not-started":
       return resolve(msg("Not started"));
     case "killed":
@@ -376,7 +399,8 @@ export function formatTurnTime(seconds: number, nowSeconds: number): string {
 
 /** How long it waited, and what it used of what it asked for. */
 export function describeTurnUse(command: EndedTurn, resolve: M): ReadonlyArray<string> {
-  const { waited, asks, peak, processor } = command;
+  const { waited, asks, peak, processor, why = null } = command;
+  const reason = why === null ? null : describeWhy(why, resolve);
   return [
     waited === 0
       ? resolve(msg("no wait"))
@@ -385,6 +409,7 @@ export function describeTurnUse(command: EndedTurn, resolve: M): ReadonlyArray<s
             context: "a wait that is over",
           })`waited ${{ duration: formatTurnSeconds(waited) }}`,
         ),
+    ...(reason === null ? [] : [resolve(msg`last reason: ${{ why: reason }}`)]),
     ...(peak === null
       ? []
       : [

@@ -1,3 +1,4 @@
+import { AGENT_PROJECT_ENV } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { AgentControlGroups } from "@t3tools/shared/AgentScope";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -16,6 +17,8 @@ const TICKS_PER_SECOND = 100;
 export interface LooseProcess {
   readonly pid: number;
   readonly thread: string | null;
+  /** That of its agent. */
+  readonly projectId: string | null;
   readonly folder: string;
   readonly program: string;
   readonly command: string;
@@ -123,14 +126,14 @@ const describe = Effect.fnUntraced(function* (
   const words = (yield* readText(`/proc/${pid}/cmdline`))
     .split("\0")
     .map((word) => (word.startsWith("/") ? word.slice(word.lastIndexOf("/") + 1) : word));
-  const thread = (yield* readText(`/proc/${pid}/environ`))
-    .split("\0")
-    .find((variable) => variable.startsWith(`${AGENT_THREAD_ENV}=`))
-    ?.slice(AGENT_THREAD_ENV.length + 1);
+  const environment = (yield* readText(`/proc/${pid}/environ`)).split("\0");
+  const valueOf = (name: string) =>
+    environment.find((variable) => variable.startsWith(`${name}=`))?.slice(name.length + 1) || null;
   const bootedAt = Number(/^btime (\d+)$/m.exec(yield* readText("/proc/stat"))?.[1] ?? 0);
   const found = {
     pid,
-    thread: owner ?? (thread || null),
+    thread: owner ?? valueOf(AGENT_THREAD_ENV),
+    projectId: valueOf(AGENT_PROJECT_ENV),
     folder: yield* fileSystem.readLink(`/proc/${pid}/cwd`).pipe(Effect.orElseSucceed(() => "")),
     program: words[0]?.split(" ")[0] || shown.name,
     command: words.join(" ").trim().slice(0, COMMAND_LENGTH) || shown.name,
