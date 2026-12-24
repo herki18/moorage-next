@@ -45,6 +45,12 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
   read-only so there is no second transcript schema to maintain.
 
+- **Copies need full access (Moorage Next).** The server that keeps Products posts what its threads
+  are told to each server it links to ([`copyHttp.ts`](../../apps/server/src/moorage/copies/copyHttp.ts)).
+  Every thread there follows it, full-access ones included, so a narrower link would steer more than
+  it holds. A copy ends with the session that brought it, and only a session that is known to have
+  ended counts: a failed read is an error, never "no copy".
+
 ## Hosted web is a client
 
 The hosted web app stores its connection catalog in the browser and connects directly to each

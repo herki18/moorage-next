@@ -1,5 +1,6 @@
 import { moorageArtifactsPaletteItems, moorageWorkPaletteItem } from "../moorage/panel/palette";
 import { inScope, useProjectScope } from "../moorage/products/scope";
+import { lastScopeSlug, skillsServerAtom } from "../moorage/products/store";
 import { threadWorkCount } from "../moorage/panel/threadWorkCount";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -66,6 +67,7 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   AppWindowIcon,
   ArrowLeftIcon,
+  BookOpenIcon,
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
@@ -493,6 +495,7 @@ function OpenCommandPaletteDialog(props: {
   const gt = useGT();
   const messages = useMessages();
   const router = useRouter();
+  const keepsSkills = useAtomValue(skillsServerAtom) !== null;
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
@@ -2141,6 +2144,23 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
+  if (keepsSkills) {
+    actionItems.push({
+      kind: "action",
+      value: "action:moorage-skills",
+      searchTerms: ["skills", "skill", "prompts", "instructions", "moorage"],
+      title: gt`Open skills`,
+      icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({
+          to: "/products/$projectSlug",
+          params: { projectSlug: lastScopeSlug() },
+          search: { view: "skills" },
+        });
       },
     });
   }

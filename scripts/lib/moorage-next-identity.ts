@@ -33,6 +33,10 @@ const REPLACEMENTS: Readonly<Record<string, ReadonlyArray<readonly [string, stri
     ],
     [`systemctl --user status t3code.service`, `systemctl --user status ${SERVICE_NAME}.service`],
   ],
+  "apps/server/src/cloud/servicePreflight.ts": [
+    [`gui/$(id -u)/com.t3tools.t3code.service`, `gui/$(id -u)/${DESKTOP_APP_ID}.service`],
+    [`systemctl --user stop t3code.service`, `systemctl --user stop ${SERVICE_NAME}.service`],
+  ],
   "apps/server/src/serviceLauncher.ts": [
     [
       `NodePath.win32.join(localAppData, "t3code", unitName)`,

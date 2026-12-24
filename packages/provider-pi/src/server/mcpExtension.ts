@@ -397,6 +397,27 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     },
   });
 
+  let productInstructions = "";
+  pi.registerCommand(piMcpConfig.PRODUCT_INSTRUCTIONS_COMMAND, {
+    description: "Set the instructions of this thread's Product and Projects",
+    handler: async (args) => {
+      productInstructions = decodeURIComponent(args.trim());
+    },
+  });
+  pi.on("before_agent_start", (event) => {
+    if (productInstructions === "") return undefined;
+    const sections = event.systemPromptOptions?.sections;
+    if (
+      sections &&
+      typeof sections === "object" &&
+      event.systemPromptOptions?.forceSystemPrompt === undefined
+    ) {
+      sections.product_instructions = productInstructions;
+      return undefined;
+    }
+    return { systemPrompt: event.systemPrompt + "\n\n" + productInstructions };
+  });
+
   // Off until T3 asks, so the status exists only while background compaction is on.
   let reportsCompactionPoint = false;
   const reportCompactionPoint = (

@@ -4,6 +4,7 @@ import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { chooseProductsHome, productEntriesOf } from "@t3tools/client-runtime/moorage-products";
 import { createMoorageProductsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-products";
+import { createMoorageSkillsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-skills";
 import { createMoorageWorkEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-work";
 import {
   type AtomCommand,
@@ -51,6 +52,10 @@ import { repositoryKey, repositoryLabel } from "./repository";
 const productsEnvironment = createMoorageProductsEnvironmentAtoms(connectionAtomRuntime);
 /** Work Items, Milestones and Goals, kept on the same server as the Products. */
 export const workEnvironment = createMoorageWorkEnvironmentAtoms(connectionAtomRuntime);
+/** Skills, kept on the same server as Products and Work. Only `forThread` asks a thread's own server. */
+export const skillsEnvironment = createMoorageSkillsEnvironmentAtoms(connectionAtomRuntime, {
+  threadShellAtom: (ref) => environmentThreadShells.threadShellAtom(ref),
+});
 
 const HOME_KEY = "moorage:products:home";
 const LAST_PROJECT = "moorage:last-project";
@@ -179,6 +184,14 @@ const keepsWorkAtom = Atom.family((environmentId: EnvironmentId) =>
   }),
 );
 
+/** False for a server from before Skills were kept; unknown while it is away, when the kept copy shows. */
+export const keepsSkillsAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const config = get(serverEnvironment.configValueAtom(environmentId));
+    return config === null || config.environment.capabilities.moorageSkills === true;
+  }),
+);
+
 const productsStateAtom = Atom.make((get): ProductsState => {
   const home = get(homeAtom);
   if (home.server === null)
@@ -241,6 +254,12 @@ const NO_ITEMS: ReadonlyArray<MoorageWorkSummary> = [];
 export const workServerAtom = Atom.make((get) => {
   const { server } = get(homeAtom);
   return server !== null && get(keepsWorkAtom(server.id)) ? server.id : null;
+});
+
+/** The server whose Skills the app shows, or null. */
+export const skillsServerAtom = Atom.make((get) => {
+  const { server } = get(homeAtom);
+  return server !== null && get(keepsSkillsAtom(server.id)) ? server.id : null;
 });
 
 /** Every item Work keeps, Tasks too, which the Projects' rows leave out. */

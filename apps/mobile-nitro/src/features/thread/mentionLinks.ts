@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resolveProviderMentionSkillsForCwd } from "@t3tools/client-runtime/providerSkills";
+import {
+  mergeMoorageSkillsIntoProviderSkills,
+  resolveProviderMentionSkillsForCwd,
+} from "@t3tools/client-runtime/providerSkills";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
@@ -7,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import { useMemo } from "react";
 
+import { threadSkillsAtom } from "../../moorage/threadSkills.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import {
   environmentThreadDetails,
@@ -43,7 +47,7 @@ const decodeThreadKey = Schema.decodeUnknownSync(Schema.Tuple([EnvironmentId, Th
  * them. One atom per thread, and it keeps its value while the names do: provider status pushes
  * and the thread's own activity re-render no message.
  */
-const threadSkillsAtom = Atom.family((key: string) => {
+const mentionSkillsAtom = Atom.family((key: string) => {
   const [environmentId, threadId] = decodeThreadKey(JSON.parse(key));
   const ref = { environmentId, threadId };
   return Atom.make((get): ReadonlyArray<MentionSkill> => {
@@ -52,14 +56,20 @@ const threadSkillsAtom = Atom.family((key: string) => {
     const provider = (get(serverEnvironment.providersValueAtom(environmentId)) ?? []).find(
       (candidate) => candidate.instanceId === instanceId,
     );
-    if (provider === undefined) return NO_SKILLS;
+    const managed = get(threadSkillsAtom(ref.environmentId, { threadId }));
+    if (provider === undefined && managed === null) return NO_SKILLS;
     const cwd =
       get(environmentThreadDetails.worktreePathAtom(ref)) ??
       get(projectAtomOrNone(environmentId, shell?.projectId))?.workspaceRoot;
-    const skills = resolveProviderMentionSkillsForCwd(
-      provider,
-      cwd,
-      get(serverEnvironment.skillMentionsAtom(environmentId)),
+    const skills = mergeMoorageSkillsIntoProviderSkills(
+      provider === undefined
+        ? []
+        : resolveProviderMentionSkillsForCwd(
+            provider,
+            cwd,
+            get(serverEnvironment.skillMentionsAtom(environmentId)),
+          ),
+      managed,
     ).map(({ name, displayName, path }): MentionSkill => ({ name, displayName, path }));
     const previous = Option.getOrUndefined(get.self<ReadonlyArray<MentionSkill>>());
     return previous?.length === skills.length &&
@@ -141,7 +151,7 @@ export function useMentionLinks(
     [candidates.models, text],
   );
   const threadSkills = useAtomValue(
-    candidates.skills ? threadSkillsAtom(JSON.stringify([environmentId, threadId])) : noSkillsAtom,
+    candidates.skills ? mentionSkillsAtom(JSON.stringify([environmentId, threadId])) : noSkillsAtom,
   );
   const models = useAtomValue(
     sources.length > 0 ? modelMentionsAtom([environmentId, ...sources].join("\n")) : noModelsAtom,

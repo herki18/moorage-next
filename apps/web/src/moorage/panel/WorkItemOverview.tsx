@@ -1,12 +1,13 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import type { Proof, SamplePicture, WorkTask } from "@t3tools/client-runtime/moorage-sample-work";
 import { ChevronRightIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { Badge } from "~/components/ui/badge";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
+import { WorkText } from "../mentions/WorkText";
 import type { WorkRowView } from "../products/model";
 import { useProducts } from "../products/store";
 import { STATUS_LOOK, type StatusKey } from "../shared/look";
@@ -93,7 +94,9 @@ function Bullets({ lines }: { readonly lines: ReadonlyArray<string> }) {
   return (
     <ul className="flex list-disc flex-col gap-1.5 pl-4 marker:text-muted-foreground">
       {lines.map((line) => (
-        <li key={line}>{line}</li>
+        <li key={line}>
+          <WorkText>{line}</WorkText>
+        </li>
       ))}
     </ul>
   );
@@ -127,7 +130,10 @@ const PROOF_LABEL = {
   "pull-request": "pull request",
 } as const satisfies Record<Proof["kind"], string>;
 
-/** A promise and its proof. The whole line opens the proof, so it is easy to hit on a phone. */
+/**
+ * A promise and its proof. The button's edge reaches around the whole line, so it is easy to hit on
+ * a phone, and only the items the promise names stand above it.
+ */
 function PromiseLine({
   text,
   proof,
@@ -142,48 +148,55 @@ function PromiseLine({
   readonly mark: "proved" | "not-yet" | "none" | null;
 }) {
   const [shown, setShown] = useState(false);
+  const textId = useId();
   const inPlace = proof?.kind === "picture" || proof?.kind === "test";
-  const body = (
-    <>
-      {mark === null ? null : (
-        <span className="mt-0.75">
-          <StateIcon
-            status={mark === "proved" ? "done" : "not-started"}
-            word={mark === "proved" ? "Proved: " : "Not proved: "}
-          />
-        </span>
-      )}
-      <span className="block min-w-0 flex-1 gap-x-4 @[30rem]/item:flex">
-        <span className="block min-w-0 flex-1 [overflow-wrap:anywhere]">{text}</span>
-        {proof ? (
-          <span className="block shrink-0 text-info-foreground underline-offset-2 group-hover:underline">
-            {inPlace && shown ? "Hide" : "See"} {PROOF_LABEL[proof.kind]}
-          </span>
-        ) : mark === "not-yet" ? (
-          <span aria-hidden className="block shrink-0 text-muted-foreground">
-            Not yet
-          </span>
-        ) : null}
-      </span>
-    </>
-  );
-  if (!proof) return <li className="flex gap-2.5 py-1.5">{body}</li>;
   const see = () => {
-    if (inPlace) return setShown(!shown);
+    if (!proof || inPlace) return setShown(!shown);
     const path = proof.kind === "commit" ? `commit/${proof.id}` : `pull/${proof.number}`;
     if (repository) window.open(`https://${repository}/${path}`, "_blank", "noopener");
   };
   return (
     <li>
-      <button
-        type="button"
-        aria-expanded={inPlace ? shown : undefined}
-        onClick={see}
-        className="group -mx-2 flex w-[calc(100%+1rem)] cursor-pointer gap-2.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-11"
+      <div
+        className={cn(
+          "flex gap-2.5 py-1.5",
+          proof &&
+            "group relative -mx-2 rounded-md px-2 hover:bg-accent/50 pointer-coarse:min-h-11",
+        )}
       >
-        {body}
-      </button>
-      {shown ? (
+        {mark === null ? null : (
+          <span className="mt-0.75">
+            <StateIcon
+              status={mark === "proved" ? "done" : "not-started"}
+              word={mark === "proved" ? "Proved: " : "Not proved: "}
+            />
+          </span>
+        )}
+        <span className="block min-w-0 flex-1 gap-x-4 @[30rem]/item:flex">
+          <span
+            id={textId}
+            className="block min-w-0 flex-1 [overflow-wrap:anywhere] **:data-[slot=context-chip]:relative **:data-[slot=context-chip]:z-1"
+          >
+            <WorkText>{text}</WorkText>
+          </span>
+          {proof ? (
+            <button
+              type="button"
+              aria-expanded={inPlace ? shown : undefined}
+              aria-describedby={textId}
+              onClick={see}
+              className="block shrink-0 cursor-pointer text-left text-info-foreground underline-offset-2 outline-none group-hover:underline after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+            >
+              {inPlace && shown ? "Hide" : "See"} {PROOF_LABEL[proof.kind]}
+            </button>
+          ) : mark === "not-yet" ? (
+            <span aria-hidden className="block shrink-0 text-muted-foreground">
+              Not yet
+            </span>
+          ) : null}
+        </span>
+      </div>
+      {proof && shown ? (
         <div className={cn("pb-2", mark !== null && "pl-6.5")}>
           {proof.kind === "picture" ? <Picture picture={proof.picture} /> : null}
           {proof.kind === "test" ? (
@@ -279,13 +292,19 @@ function Task({ task, row }: { readonly task: WorkTask; readonly row: WorkRowVie
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="flex flex-col gap-2.5 px-3 pt-0.5 pb-3 @[30rem]/item:pl-9.5">
-          {task.what ? <p>{task.what}</p> : null}
+          {task.what ? (
+            <p>
+              <WorkText>{task.what}</WorkText>
+            </p>
+          ) : null}
           {facts.length > 0 ? (
             <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
               {facts.map(([label, value]) => (
                 <div key={label} className="contents">
                   <dt className="text-muted-foreground">{label}</dt>
-                  <dd>{value}</dd>
+                  <dd>
+                    <WorkText>{value}</WorkText>
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -362,16 +381,26 @@ export function WorkItemMain({ row, onOpen }: ItemProps) {
     <>
       {row.kind === "bug" && (detail?.problem || record.picture || record.affects) ? (
         <Section title="What happens">
-          {detail?.problem ? <p>{detail.problem}</p> : null}
+          {detail?.problem ? (
+            <p>
+              <WorkText>{detail.problem}</WorkText>
+            </p>
+          ) : null}
           {record.picture ? <Picture picture={record.picture} /> : null}
           {record.affects ? (
-            <p className="mt-2 text-muted-foreground">Who notices: {record.affects}</p>
+            <p className="mt-2 text-muted-foreground">
+              Who notices: <WorkText>{record.affects}</WorkText>
+            </p>
           ) : null}
         </Section>
       ) : null}
       {detail?.purpose || record.included ? (
         <Section title={row.kind === "bug" ? "What should happen" : "What you get"}>
-          {detail?.purpose ? <p>{detail.purpose}</p> : null}
+          {detail?.purpose ? (
+            <p>
+              <WorkText>{detail.purpose}</WorkText>
+            </p>
+          ) : null}
           {record.included ? (
             <div className="mt-2">
               <Bullets lines={record.included} />
@@ -425,10 +454,15 @@ export function WorkItemFolds({ row, onOpen }: ItemProps) {
         <Fold title={record.ask ? "Why, in your words" : "Why"}>
           {record.ask ? (
             <blockquote>
-              “{record.ask.words}”<footer className="text-muted-foreground">{record.ask.by}</footer>
+              “<WorkText>{record.ask.words}</WorkText>”
+              <footer className="text-muted-foreground">{record.ask.by}</footer>
             </blockquote>
           ) : null}
-          {why ? <p className={record.ask ? "mt-2" : undefined}>{why}</p> : null}
+          {why ? (
+            <p className={record.ask ? "mt-2" : undefined}>
+              <WorkText>{why}</WorkText>
+            </p>
+          ) : null}
         </Fold>
       ) : null}
       {agreed.length > 0 ? (
@@ -451,7 +485,9 @@ export function WorkItemFolds({ row, onOpen }: ItemProps) {
       ) : null}
       {record.approach ? (
         <Fold title={row.kind === "bug" ? "How it is fixed" : "How it is built"}>
-          <p>{record.approach}</p>
+          <p>
+            <WorkText>{record.approach}</WorkText>
+          </p>
         </Fold>
       ) : null}
       {notIncluded.length > 0 ? (

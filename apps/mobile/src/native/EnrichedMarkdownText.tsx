@@ -332,6 +332,23 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         }
       : undefined;
   };
+  // iOS shows no title over its menu, so the first lines, which do nothing, tell what it is.
+  const workContextMenu = (url: string) => {
+    const item = enrichedWorkReference(url, props.workItems);
+    return item
+      ? {
+          title: `${item.source} · ${item.status}`,
+          actions: [
+            ...(Platform.OS === "ios"
+              ? [{ id: "work-name", title: `${item.source} · ${item.status}`, disabled: true }]
+              : []),
+            { id: "work-title", title: item.title, disabled: true },
+            { id: "enriched-open-link", title: gt({ context: "verb, opens a link" })`Open` },
+            { id: "enriched-copy-link", title: gt({ context: "verb" })`Copy` },
+          ],
+        }
+      : undefined;
+  };
   const performMenuAction = (url: string, actionId: string) => {
     if (actionId === "enriched-open-link") onLinkPress(url);
     else if (actionId === "enriched-copy-link") copyTextWithHaptic(url);
@@ -342,7 +359,8 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     Platform.OS === "ios" && (fileContextMenu || props.onLinkPress || props.onImagePress)
       ? Object.fromEntries(
           linkUrls.map((url) => {
-            const menu = modelContextMenu(url) ??
+            const menu = workContextMenu(url) ??
+              modelContextMenu(url) ??
               fileContextMenu?.(url) ?? {
                 title: url,
                 actions: [
@@ -419,7 +437,8 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     const onLinkLongPress =
       Platform.OS === "android" && props.fileContextMenu
         ? ({ url }: { url: string }) => {
-            const menu = modelContextMenu(url) ??
+            const menu = workContextMenu(url) ??
+              modelContextMenu(url) ??
               props.fileContextMenu?.(url) ?? {
                 title: url,
                 actions: [

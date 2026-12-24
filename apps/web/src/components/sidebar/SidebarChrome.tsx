@@ -239,7 +239,8 @@ function SidebarUtilityItem({
   onClick: () => void;
 }) {
   return (
-    <SidebarMenuItem className={cn("shrink-0", className)}>
+    // Shrinks only when the footer row runs out of room.
+    <SidebarMenuItem className={cn("min-w-0 *:max-w-full", className)}>
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton
@@ -413,8 +414,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       ) : null}
       {isSidebarUtilityPage(pathname) ? <SidebarThreadsItem onOpen={closeMobileSidebar} /> : null}
       <SidebarThreadUndoNotice />
-      <SidebarUpdatePill />
       <SidebarHostPressureWarning />
+      <SidebarUpdatePill />
     </SidebarMenu>
   );
 });

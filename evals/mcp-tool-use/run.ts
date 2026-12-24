@@ -90,6 +90,9 @@ import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environme
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { ArtifactCommentToolkit } from "../../apps/server/src/moorage/artifacts/artifactCommentTools.ts";
+import { MoorageSkillsToolkit } from "../../apps/server/src/moorage/skills/agent/tools.ts";
+import { skillsIndex } from "../../apps/server/src/moorage/skills/skillsText.ts";
+import { InstructionsToolkit } from "../../apps/server/src/moorage/instructions/agent/tools.ts";
 import { WorkToolkit } from "../../apps/server/src/moorage/work/agent/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
@@ -355,6 +358,8 @@ const McpToolUseWorld = Schema.StructWithRest(
     agentFeedback: Schema.optional(AgentFeedbackMode),
     /** true: the server keeps Work (Moorage Next). T3 lists the Work tools and sends their rules. */
     workAccess: Schema.optional(Schema.Boolean),
+    /** true: the server keeps Skills (Moorage Next). T3 lists the Skills tools and sends their rules. */
+    skillsAccess: Schema.optional(Schema.Boolean),
     /** Every capture reaches T3 with adb screencap's warning ahead of the PNG: T3 reports 0×0. */
     deviceInvalidCapture: Schema.optional(Schema.Boolean),
     /** Devices another thread's agent-device session holds, by device id: that thread's id. */
@@ -592,6 +597,8 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   HtmlToolkit,
   MessageToolkit,
   WorkToolkit,
+  MoorageSkillsToolkit,
+  InstructionsToolkit,
   ArtifactCommentToolkit,
   SnapToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
@@ -654,7 +661,13 @@ const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedb
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
 // Moorage Next lists its Work tools only on the server that keeps Work.
 const workTools = new Set(
-  Object.values(WorkToolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
+  [WorkToolkit, InstructionsToolkit].flatMap((toolkit) =>
+    Object.values(toolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
+  ),
+);
+// Moorage Next lists its Skills tools only on the server that keeps Skills.
+const skillsTools = new Set(
+  Object.values(MoorageSkillsToolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
 );
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,
@@ -676,11 +689,13 @@ const visibleT3Tools = (options: {
   readonly agentFeedback?: AgentFeedbackMode;
   readonly arm?: Arm;
   readonly workAccess?: boolean;
+  readonly skillsAccess?: boolean;
 }) =>
   t3Tools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
       (options.workAccess === true || !workTools.has(tool.name)) &&
+      (options.skillsAccess === true || !skillsTools.has(tool.name)) &&
       ((options.agentFeedback ?? defaultAgentFeedback) !== "off" ||
         !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
@@ -698,12 +713,15 @@ const claudeQueryOptions = (
   browser = true,
   agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
   work = false,
+  skills = false,
 ) => {
   // Refs whose text follows a capability read its flag; older ones ignore it.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
     readonly deviceToolsAvailable?: boolean;
     readonly browserToolsAvailable?: boolean;
     readonly workToolsAvailable?: boolean;
+    readonly skillsToolsAvailable?: boolean;
+    readonly skillsProposeAvailable?: boolean;
   } = {
     modelSelection: { instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER), model },
     nativeThreadId: "mcp-tool-use-eval",
@@ -714,6 +732,8 @@ const claudeQueryOptions = (
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
     workToolsAvailable: work,
+    skillsToolsAvailable: skills,
+    skillsProposeAvailable: skills,
     // The evals serve every toolkit, the Home Screen widgets behind their flag included.
     homeWidgetsAvailable: true,
   };
@@ -727,8 +747,9 @@ export const t3SystemAppend = (
   browser = true,
   agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
   work = false,
+  skills = false,
 ) => {
-  const { systemPrompt } = claudeQueryOptions(model, device, browser, agentFeedback, work);
+  const { systemPrompt } = claudeQueryOptions(model, device, browser, agentFeedback, work, skills);
   if (isRecord(systemPrompt) && systemPrompt.type === "preset" && systemPrompt.append) {
     return systemPrompt.append;
   }
@@ -822,6 +843,8 @@ export const buildBase = (
     readonly arm?: Arm;
     /** true: the server keeps Work, so the Work tools are listed and their rules sent. */
     readonly workAccess?: boolean;
+    /** true: the server keeps Skills, so the Skills tools are listed and their rules sent. */
+    readonly skillsAccess?: boolean;
   },
 ) => {
   const t3 = visibleT3Tools(options);
@@ -854,6 +877,7 @@ export const buildBase = (
           options.browserAccess,
           options.agentFeedback,
           options.workAccess,
+          options.skillsAccess,
         ),
         options.arm,
       );
@@ -912,6 +936,35 @@ type Base = ReturnType<typeof buildBase> & {
   readonly subagentContext?: string;
 };
 
+const decodeListedSkills = Schema.decodeUnknownOption(
+  Schema.Struct({
+    skills: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        description: Schema.String,
+        mode: Schema.Literals(["listed", "on_request"]),
+        effectiveRev: Schema.Int,
+      }),
+    ),
+  }),
+);
+
+/** Codex gets a line for each skill the case's `skill_list` answers, as T3 sends it each turn. */
+const withSkillsIndex = (base: Base, { setup }: McpToolUseCase): Base => {
+  if (base.codex === undefined || setup.world?.skillsAccess !== true) return base;
+  const listed = decodeListedSkills(setup.mocks?.skill_list);
+  const index = Option.isNone(listed)
+    ? ""
+    : skillsIndex({
+        skills: listed.value.skills.map((skill) => ({ ...skill, rev: skill.effectiveRev })),
+        propose: true,
+      });
+  if (index === "") return base;
+  const text = `<moorage_skills>${index}</moorage_skills>`;
+  const message = { type: "message", role: "developer", content: [{ type: "input_text", text }] };
+  return { ...base, codex: { ...base.codex, input: [...base.codex.input, message] } };
+};
+
 /** Keep the captured harness prompt and tools; replace app-owned context and the real user. */
 const buildCodexBase = (
   template: typeof ResponsesRequest.Type,
@@ -930,6 +983,8 @@ const buildCodexBase = (
     readonly arm?: Arm;
     /** true: the server keeps Work, so the Work tools are listed and their rules sent. */
     readonly workAccess?: boolean;
+    /** true: the server keeps Skills, so the Skills tools are listed and their rules sent. */
+    readonly skillsAccess?: boolean;
   },
 ): Base => {
   const t3 = visibleT3Tools(options);
@@ -3698,6 +3753,7 @@ const main = Effect.gen(function* () {
     forge: boolean,
     agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
     workAccess = false,
+    skillsAccess = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3713,6 +3769,7 @@ const main = Effect.gen(function* () {
               agentFeedback,
               arm: flags.arm,
               workAccess,
+              skillsAccess,
             }),
           ),
         )
@@ -3729,6 +3786,7 @@ const main = Effect.gen(function* () {
               agentFeedback,
               arm: flags.arm,
               workAccess,
+              skillsAccess,
             });
             return role === "native-subagent"
               ? Effect.promise(() =>
@@ -3739,14 +3797,17 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.world?.workAccess === true}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.world?.workAccess === true}:${setup.world?.skillsAccess === true}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}:false`, base]]);
+  const bases = new Map<string, Base>([
+    [`top:true:true:true:${defaultAgentFeedback}:false:false`, base],
+  ]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role, device, browser, forge, feedback, work] = key.split(":") as [
+    const [role, device, browser, forge, feedback, work, skills] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
+      string,
       string,
       string,
       string,
@@ -3762,12 +3823,16 @@ const main = Effect.gen(function* () {
         forge === "true",
         feedback as AgentFeedbackMode,
         work === "true",
+        skills === "true",
       ),
     );
   }
   const baseFor = (testCase: McpToolUseCase) =>
     withOtherMcpServers(
-      inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd),
+      withSkillsIndex(
+        inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd),
+        testCase,
+      ),
       testCase.setup.otherMcpServers,
     );
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
