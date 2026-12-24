@@ -1473,6 +1473,20 @@ export function createServerEnvironmentAtoms<R, E>(
     label: "environment-data:server:update-summary",
     tag: WS_METHODS.serverSubscribeUpdateSummary,
   });
+  const updateSummaryValueAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    environmentId === null
+      ? EMPTY_SERVER_UPDATE_SUMMARY_ATOM
+      : Atom.make((get): ServerUpdateSummary | null =>
+          AsyncResult.getOrElse(get(updateSummaryLive({ environmentId, input: {} })), () => null),
+        ).pipe(Atom.withLabel(`environment-data:server:update-summary-value:${environmentId}`)),
+  );
+  /** Keeps its identity while the threads stay the same, since every thread list reads it. */
+  const updateHeldThreadIdsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(updateSummaryValueAtom(environmentId))?.waitingThreadIds ?? []).pipe(
+      Atom.withEquality(sameData),
+      Atom.withLabel(`environment-data:server:update-held-threads:${environmentId}`),
+    ),
+  );
   const welcome = (target: {
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerLifecycle>;
@@ -1983,13 +1997,8 @@ export function createServerEnvironmentAtoms<R, E>(
           ).pipe(Atom.withLabel(`environment-data:server:update-status-value:${environmentId}`)),
     ),
     updateSummaryLive,
-    updateSummaryValueAtom: Atom.family((environmentId: EnvironmentId | null) =>
-      environmentId === null
-        ? EMPTY_SERVER_UPDATE_SUMMARY_ATOM
-        : Atom.make((get): ServerUpdateSummary | null =>
-            AsyncResult.getOrElse(get(updateSummaryLive({ environmentId, input: {} })), () => null),
-          ).pipe(Atom.withLabel(`environment-data:server:update-summary-value:${environmentId}`)),
-    ),
+    updateSummaryValueAtom,
+    updateHeldThreadIdsAtom,
     startUpdateDrain: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:start-update-drain",
       tag: WS_METHODS.serverStartUpdateDrain,
