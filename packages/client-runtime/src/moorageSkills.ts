@@ -535,3 +535,14 @@ export const projectsSeeingSkill = (
 /** For the agent, so not translated. Without `$`, which would run the skill instead. */
 export const askToEditSkillPrompt = (name: string): string =>
   `Help me change the managed skill \`${name}\`. Read it with skill_read first, then ask me what to change and suggest the new version with skill_propose. Do not carry out the skill itself. What I want: `;
+
+/** For the agent too. It ends without a question, so a person can add to it or send it as it is. */
+export const SAVE_AS_SKILL_PROMPT =
+  "Save what we worked out in this conversation as a managed skill: the steps that worked, with my corrections, and without the detours. First look through skill_list with all: true. If a skill there already covers this, change that one instead of adding another. Say in the first sentence of its description when to use it. Suggest it with skill_propose.";
+
+/** What is already in the message box stays, and asking twice adds nothing. */
+export const withSaveAsSkillPrompt = (draft: string): string => {
+  if (draft.includes(SAVE_AS_SKILL_PROMPT)) return draft;
+  const kept = draft.trimEnd();
+  return kept === "" ? SAVE_AS_SKILL_PROMPT : `${kept}\n\n${SAVE_AS_SKILL_PROMPT}`;
+};

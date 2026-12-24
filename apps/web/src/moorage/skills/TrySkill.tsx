@@ -1,20 +1,84 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  askToEditSkillPrompt,
+  projectsSeeingSkill,
+  skillScopeLabel,
+} from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillSummary } from "@t3tools/contracts/moorageSkills";
-import { useGT } from "gt-react";
-import { PlayIcon } from "lucide-react";
+import { useGT, useMessages } from "gt-react";
+import { PencilIcon, PlayIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { MenuItem, MenuItemLabel } from "~/components/ui/menu";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { toastManager } from "~/components/ui/toast";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import type { WorkScope } from "../products/data";
+import type { ProjectEntry, WorkScope } from "../products/data";
 import { checkoutsOf, defaultCheckout } from "../products/scope";
 import { useProducts } from "../products/store";
-import { readThreadSkillsOnce } from "./data";
+import { readThreadSkillsOnce, useSkillsHome } from "./data";
 import { projectsWithSkill } from "./skillPlaces";
+
+/** The Projects' checkouts to start a thread in, those the page shows first. */
+function useStartCheckouts(projects: ReadonlyArray<ProjectEntry>, activeScope: WorkScope) {
+  const folders = useProjects();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const shown = new Set(activeScope.projects.map(({ slug }) => slug));
+  return projects
+    .toSorted((left, right) => Number(shown.has(right.slug)) - Number(shown.has(left.slug)))
+    .flatMap((project) => {
+      const own = checkoutsOf([project], folders);
+      const usual = defaultCheckout(own, primaryEnvironmentId);
+      return usual ? [usual, ...own.filter((checkout) => checkout !== usual)] : own;
+    });
+}
+
+/**
+ * Opens a new thread that asks an agent to change the skill, on the server that keeps skills, the
+ * only one that takes suggestions. The skill may be off there.
+ */
+export function ChangeWithAgent({
+  skill,
+  activeScope,
+}: {
+  readonly skill: MoorageSkillSummary;
+  readonly activeScope: WorkScope;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const products = useProducts();
+  const { environmentId, home } = useSkillsHome();
+  const { handleNewThread } = useHandleNewThread();
+  const checkout = useStartCheckouts(projectsSeeingSkill(skill, products), activeScope).find(
+    (candidate) => candidate.environmentId === environmentId,
+  );
+
+  const open = () => {
+    if (checkout !== undefined)
+      return void handleNewThread(scopeProjectRef(checkout.environmentId, checkout.id), {
+        prompt: askToEditSkillPrompt(skill.name),
+      });
+    const server = home.server?.label ?? "";
+    toastManager.add({
+      type: "error",
+      title: gt`No project to ask in`,
+      description:
+        skill.scope.kind === "shared"
+          ? gt`An agent can change this skill only in one of your products' projects, checked out on ${{ server }}.`
+          : gt`An agent can change this skill only in a project of ${{ place: skillScopeLabel(skill.scope, products, m) }}, checked out on ${{ server }}.`,
+    });
+  };
+
+  return (
+    <MenuItem onClick={open}>
+      <PencilIcon />
+      <MenuItemLabel>{gt`Change with an agent`}</MenuItemLabel>
+    </MenuItem>
+  );
+}
 
 /**
  * Opens a new thread that names the skill, in a Project whose agents get it. The computer that would
@@ -32,19 +96,10 @@ export function TrySkill({
 }) {
   const gt = useGT();
   const products = useProducts();
-  const folders = useProjects();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { handleNewThread } = useHandleNewThread();
   const [asking, setAsking] = useState(false);
 
-  const shown = new Set(activeScope.projects.map(({ slug }) => slug));
-  const checkouts = projectsWithSkill(skill, products)
-    .toSorted((left, right) => Number(shown.has(right.slug)) - Number(shown.has(left.slug)))
-    .flatMap((project) => {
-      const own = checkoutsOf([project], folders);
-      const usual = defaultCheckout(own, primaryEnvironmentId);
-      return usual ? [usual, ...own.filter((checkout) => checkout !== usual)] : own;
-    });
+  const checkouts = useStartCheckouts(projectsWithSkill(skill, products), activeScope);
 
   const open = async () => {
     setAsking(true);
