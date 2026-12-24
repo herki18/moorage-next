@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Photographs Work and a waiting server update in the built phone app, on an iPhone and an iPad
+# Photographs Work, a waiting server update and /delegate in the built phone app, on an iPhone and an iPad
 # simulator.
 #
 #   scripts/moorage-next/iphone-pictures.sh <folder for the pictures>
@@ -198,6 +198,13 @@ for runtime in sorted(runtimes, key=lambda r: [int(n) for n in re.findall(r"\d+"
   picture "5-milestone"
   open_page "threads/$environment/$thread" "Starts after the update"
   picture_light_and_dark "6-held-message"
+  # On the iPad AXe stops in the middle of typing and leaves a key held down.
+  if [ "$name" = iphone ] && tap "Ask anything"; then
+    axe type "Use /delegate 3 wayfarer" --udid "$udid"
+    sleep 3
+    picture "9-delegate-list"
+    tap '3 × ' && picture "10-delegate-chip"
+  fi
   open_page "settings/environments/$environment" "Finishing work, then updating"
   picture_light_and_dark "7-update"
   scroll_down

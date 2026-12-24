@@ -91,6 +91,7 @@ import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { formatDelegation } from "@t3tools/client-runtime/moorage-delegation";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import {
   detectPastedSecrets,
@@ -312,6 +313,7 @@ import {
 import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import {
   getComposerPromptLengthValidationMessage,
+  getComposerPromptValidationMessage,
   getComposerSubmissionValidationMessage,
   isComposerSubmissionBlocked,
   submitComposerDraft,
@@ -356,6 +358,7 @@ import {
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
+import { rememberDelegation } from "../../moorage/delegate/recentDelegations";
 import { managedSkillOfPath, skillsPageOf } from "../../moorage/skills/agentSkills";
 import { useThreadSkills } from "../../moorage/skills/data";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -1626,7 +1629,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     slashMenuCommands: settings.slashMenuCommands,
     workspaceSkillsScanning: workspaceSkillsScanning || threadSkills.loading,
     questionAttachmentTarget,
-    modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
+    modelMentions: {
+      instanceEntries: providerInstanceEntries,
+      modelOptionsByInstance,
+      own: selectedInstanceId,
+    },
   });
 
   const composerMenuOpen = Boolean(composerTrigger);
@@ -1926,7 +1933,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }
 
   if (composerSubmissionError !== null) {
-    const nextError = getComposerPromptLengthValidationMessage(prompt, m);
+    const nextError = getComposerPromptValidationMessage(prompt, m);
     if (nextError !== composerSubmissionError) {
       setComposerSubmissionError(nextError);
     }
@@ -2769,8 +2776,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         else if (clearCommand()) props.onFreshSession?.();
         return;
       }
-      if (item.command === "side" || item.command === "btw") {
-        if (props.sideChatDisabledReason) return;
+      if (item.command === "side" || item.command === "btw" || item.command === "delegate") {
+        if (item.command !== "delegate" && props.sideChatDisabledReason) return;
         const applied = applyPromptReplacement(
           trigger.rangeStart,
           trigger.rangeEnd,
@@ -2912,9 +2919,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return;
     }
-    if (item.type === "model") {
-      if (trigger.kind !== "path") return;
-      const replacement = `${formatComposerModelMention(item.instanceId, item.model)} `;
+    if (item.type === "model" || item.type === "delegate") {
+      if (trigger.kind !== (item.type === "model" ? "path" : "slash-command")) return;
+      const replacement = `${
+        item.type === "model"
+          ? formatComposerModelMention(item.instanceId, item.model)
+          : formatDelegation(item.delegation)
+      } `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
         trigger.rangeEnd,
@@ -2925,6 +2936,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       });
       if (applied) {
         setComposerHighlightedItemId(null);
+        if (item.type === "delegate") rememberDelegation(environmentId, item.delegation);
       }
       return;
     }

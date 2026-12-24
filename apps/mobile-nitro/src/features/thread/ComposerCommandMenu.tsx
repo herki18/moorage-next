@@ -6,6 +6,12 @@ import {
   matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
+import { formatDelegation } from "@t3tools/client-runtime/moorage-delegation";
+import {
+  DELEGATE_DESCRIPTION,
+  DELEGATE_NO_MATCH,
+  type DelegateChoice,
+} from "@t3tools/client-runtime/moorage-delegation-text";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { pullRequestComposerContext } from "@t3tools/client-runtime/pull-request-agent-tasks";
@@ -107,6 +113,8 @@ import { fileIconName, Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
+import { DelegateRowText } from "../../moorage/DelegateRowText.tsx";
+import { rememberDelegation, useDelegateChoices } from "../../moorage/useDelegateChoices.ts";
 import { useComposerLocalCommands } from "./composerLocalCommands.ts";
 
 // apps/mobile's useComposerPathSearch.
@@ -115,7 +123,10 @@ const PATH_SEARCH_LIMIT = 20;
 const PULL_REQUEST_SEARCH_DEBOUNCE_MS = 180;
 const MAX_LIST_HEIGHT = 180;
 
+type LocalCommand = "side" | "btw" | "clear" | "fork" | "usage-limits" | "secret" | "delegate";
+
 type CommandItem =
+  | (DelegateChoice & { readonly type: "delegate" })
   | {
       readonly id: string;
       readonly type: "model-picker";
@@ -127,7 +138,7 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-      readonly command: "side" | "btw" | "clear" | "fork" | "usage-limits" | "secret";
+      readonly command: LocalCommand;
       readonly label: string;
       readonly description: string;
     }
@@ -310,10 +321,7 @@ function slashItems(input: {
       ]
     : [];
   const visibleSkills = getProviderSkillsForSlashMenu(input.skills, true);
-  const local = (
-    command: "side" | "btw" | "clear" | "fork" | "usage-limits" | "secret",
-    description: string,
-  ) => {
+  const local = (command: LocalCommand, description: string) => {
     if (command.includes(query)) {
       items.push({
         id: `cmd:${command}`,
@@ -324,7 +332,8 @@ function slashItems(input: {
       });
     }
   };
-  // Like /model, /secret works anywhere in a message.
+  // Like /model, /delegate and /secret work anywhere in a message.
+  local("delegate", resolve(DELEGATE_DESCRIPTION));
   if (input.offersSecret) local("secret", resolve(msg("Add a key or password, kept out of chat")));
   // Providers expand commands only at the start of a message, and T3's own run only there too.
   if (input.atPromptStart && input.local.sideChatUnavailableReason === null) {
@@ -485,7 +494,11 @@ function modelItems(
 function replacementFor(item: CommandItem): string {
   switch (item.type) {
     case "command":
-      return item.command === "side" || item.command === "btw" ? `/${item.command} ` : "";
+      return item.command === "side" || item.command === "btw" || item.command === "delegate"
+        ? `/${item.command} `
+        : "";
+    case "delegate":
+      return `${formatDelegation(item.delegation)} `;
     case "thread":
     case "environment":
     case "pull-request":
@@ -657,6 +670,9 @@ function ItemIcon(props: { readonly item: CommandItem; readonly theme: Theme }) 
       <ProviderIcon driver={item.option.driver} iconUrl={item.option.providerIconUrl} size={16} />
     );
   }
+  if (item.type === "delegate") {
+    return <ProviderIcon driver={item.driver} iconUrl={item.iconUrl ?? null} size={16} />;
+  }
   if (item.type === "pull-request") {
     const status = pullRequestStatus(item.pullRequest);
     return <Icon name={status.icon} size={14} color={toneColor(theme, status.tone)} />;
@@ -716,7 +732,9 @@ function Row(props: {
       }}
     >
       <ItemIcon item={item} theme={theme} />
-      {props.slashSkill && item.type === "skill" ? (
+      {item.type === "delegate" ? (
+        <DelegateRowText choice={item} />
+      ) : props.slashSkill && item.type === "skill" ? (
         <View layout={{ flexDirection: "row", flexShrink: 0 }}>
           <Text
             fontSize={16}
@@ -749,7 +767,7 @@ function Row(props: {
           {item.label}
         </Text>
       )}
-      {item.description === "" ? null : (
+      {item.description === "" || item.type === "delegate" ? null : (
         <Text
           fontSize={13}
           color={theme.muted}
@@ -862,8 +880,16 @@ function MenuPopover(props: {
       link.label,
     ]),
   );
-  const items: CommandItem[] =
-    trigger.kind === "slash-command"
+  const delegateItems = useDelegateChoices({
+    trigger,
+    environmentId,
+    own: props.provider?.instanceId ?? null,
+    providers: props.providers,
+    options: props.options,
+  });
+  const items: CommandItem[] = delegateItems
+    ? delegateItems.map((choice): CommandItem => ({ ...choice, type: "delegate" }))
+    : trigger.kind === "slash-command"
       ? slashItems({
           trigger,
           atPromptStart: props.atPromptStart,
@@ -938,15 +964,17 @@ function MenuPopover(props: {
                 };
               }),
             ];
-  const pullRequestNotice =
-    trigger.kind !== "pull-request" || items.length > 0
-      ? null
-      : props.projectId === null || props.repository === null
-        ? m(msg("Pull requests are unavailable for this project."))
-        : pullRequestSearch.pending
-          ? m(msg("Loading…"))
-          : (pullRequestSearch.error ?? m(msg("No matching pull requests.")));
-  if (items.length === 0 && pullRequestNotice === null) return null;
+  const notice =
+    delegateItems?.length === 0
+      ? m(DELEGATE_NO_MATCH)
+      : trigger.kind !== "pull-request" || items.length > 0
+        ? null
+        : props.projectId === null || props.repository === null
+          ? m(msg("Pull requests are unavailable for this project."))
+          : pullRequestSearch.pending
+            ? m(msg("Loading…"))
+            : (pullRequestSearch.error ?? m(msg("No matching pull requests.")));
+  if (items.length === 0 && notice === null) return null;
   const label = groupLabel(trigger.kind, items, m)?.toUpperCase() ?? null;
   // Mentions put their chip in the text and the record it names in the draft's context.
   const attach = (record: ComposerContextRecord) => {
@@ -1007,7 +1035,9 @@ function MenuPopover(props: {
       if (props.onEdit(trigger, "")) props.onAddSecret?.();
       return;
     }
-    props.onEdit(trigger, replacementFor(item));
+    if (props.onEdit(trigger, replacementFor(item)) && item.type === "delegate") {
+      rememberDelegation(environmentId, item.delegation);
+    }
     if (item.type === "model-picker") openModelPicker(props.threadRef);
     if (item.type === "command" && item.command === "clear") {
       setFreshSessionPending(props.draftKey, true);
@@ -1043,7 +1073,7 @@ function MenuPopover(props: {
           {label}
         </Text>
       )}
-      {pullRequestNotice === null ? (
+      {notice === null ? (
         <ScrollView layout={{ flex: undefined, maxHeight: MAX_LIST_HEIGHT }}>
           <ScrollViewContent>
             {items.map((item, index) => (
@@ -1066,7 +1096,7 @@ function MenuPopover(props: {
           color={theme.tertiary}
           layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 10, paddingBottom: 10 }}
         >
-          {pullRequestNotice}
+          {notice}
         </Text>
       )}
     </View>

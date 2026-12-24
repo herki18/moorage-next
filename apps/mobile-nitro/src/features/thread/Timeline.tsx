@@ -85,6 +85,7 @@ import { useScheduledTaskTitle } from "../../state/server.ts";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { DelegationRuns } from "../../moorage/DelegationRuns.tsx";
 import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Shimmer } from "../../ui/Shimmer.tsx";
@@ -774,6 +775,7 @@ const UserMessage = memo(function UserMessage(props: {
   readonly continuesSteer: boolean;
 }) {
   const theme = useTheme();
+  const openAgentThread = useOpenAgentThread();
   const styles = getTimelineThemeStyles(theme);
   const m = useMessages();
   const { threadRef } = useActions();
@@ -947,6 +949,13 @@ const UserMessage = memo(function UserMessage(props: {
           </Text>
           {copied.trim().length > 0 ? <CopyButton text={copied} /> : null}
         </View>
+        <DelegationRuns
+          threadRef={threadRef}
+          message={message}
+          onOpenThread={(threadId, title) =>
+            openAgentThread({ environmentId: threadRef.environmentId, threadId }, title)
+          }
+        />
       </View>
     </View>
   );

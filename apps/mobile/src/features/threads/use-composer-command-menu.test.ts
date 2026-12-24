@@ -44,6 +44,39 @@ describe("detectComposerMenuTrigger", () => {
   });
 });
 
+describe("/delegate", () => {
+  it("is offered inside a message, stays open past spaces and writes the whole choice", () => {
+    const offered = { query: "deleg", atMessageStart: false, hasThread: true };
+    const items = buildComposerSlashCommandItems({
+      ...offered,
+      offersDelegate: true,
+      selectedProviderStatus: null,
+    });
+    expect(items.map((item) => item.label)).toEqual(["/delegate"]);
+
+    const draftMessage = "Use /delegate 5 opus high";
+    const trigger = detectComposerMenuTrigger(draftMessage, draftMessage.length);
+    expect(trigger).toMatchObject({ query: "delegate 5 opus high", rangeStart: 4 });
+    const text = "Use 5 × model:work/claude-opus-5-6 effort:high ";
+    expect(
+      resolveComposerCommandSelection({
+        draftMessage,
+        trigger: trigger!,
+        item: {
+          type: "delegate",
+          id: "delegate:work:claude-opus-5-6",
+          delegation: { count: 5, instanceId: "work", model: "claude-opus-5-6", effort: "high" },
+          label: "5 × Opus 5.6 · High",
+          description: "work",
+          room: null,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          iconUrl: undefined,
+        },
+      }),
+    ).toEqual({ text, cursor: text.length });
+  });
+});
+
 describe("mobile slash commands", () => {
   it("keeps a provider's native /plan", () => {
     const items = buildComposerSlashCommandItems({

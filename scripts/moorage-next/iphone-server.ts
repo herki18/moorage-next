@@ -154,7 +154,8 @@ const prepare = Effect.gen(function* () {
     commandId: commandId(),
     threadId,
     messageId: MessageId.make(crypto.randomUUID()),
-    text: "Look at what a friend sees when the link has ended, too.",
+    // As `/delegate` writes it, so the pictures show its chip.
+    text: "Let 2 × model:devReplay/wayfarer-review look at what a friend sees when the link has ended.",
     attachments: [],
     modelSelection: { instanceId: ProviderInstanceId.make("devReplay"), model: "wayfarer-review" },
     dispatchMode: { type: "start_immediately" },

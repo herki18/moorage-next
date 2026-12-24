@@ -71,6 +71,15 @@ import {
   formatComposerModelMention,
   rankComposerModelMentions,
 } from "@t3tools/client-runtime/composer-model-mentions";
+import {
+  delegateQuery,
+  detectDelegateTrigger,
+  formatDelegation,
+} from "@t3tools/client-runtime/moorage-delegation";
+import {
+  DELEGATE_DESCRIPTION,
+  DELEGATE_NO_MATCH,
+} from "@t3tools/client-runtime/moorage-delegation-text";
 import { useAtomRefresh } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg, useGT, useMessages } from "gt-react-native";
@@ -86,6 +95,7 @@ import {
 import { threadOpens } from "../../state/threadOpens";
 import type { ModelOption } from "../../lib/modelOptions";
 import type { MessageResolver } from "../../i18n/messages";
+import type { DelegateMenu } from "../../moorage/delegate/useDelegateMenu";
 import type { ComposerCommandItem } from "./ComposerCommandPopover";
 import { scoreSlashSkillQuery } from "./composerSlashSkillSearch";
 import { awaitAtomResult, settleAsyncResult } from "@t3tools/client-runtime/state/runtime";
@@ -109,7 +119,7 @@ function composerSelectionAtEnd(draftMessage: string): ComposerEditorSelection {
  * clamped to the draft, and a caret from another owner starts at the end.
  */
 export function detectComposerMenuTrigger(text: string, cursor: number) {
-  const trigger = detectComposerTrigger(text, cursor);
+  const trigger = detectDelegateTrigger(text, cursor) ?? detectComposerTrigger(text, cursor);
   return trigger && !isInsideMarkdownCode(text, cursor) ? trigger : null;
 }
 
@@ -152,6 +162,7 @@ export function buildComposerSlashCommandItems(
     readonly offersFork?: boolean;
     readonly offersSideChat?: boolean;
     readonly offersSecret?: boolean;
+    readonly offersDelegate?: boolean;
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
   },
   resolve: MessageResolver = mSource,
@@ -169,6 +180,16 @@ export function buildComposerSlashCommandItems(
       ]
     : [];
 
+  if (input.offersDelegate && "delegate".includes(query)) {
+    items.push({
+      id: "cmd:delegate",
+      type: "slash-command",
+      command: "delegate",
+      label: "/delegate",
+      description: resolve(DELEGATE_DESCRIPTION),
+    });
+  }
+
   if (input.offersSecret && "secret".includes(query)) {
     items.push({
       id: "cmd:secret",
@@ -179,7 +200,7 @@ export function buildComposerSlashCommandItems(
     });
   }
 
-  // Only the model picker and /secret work inside a message.
+  // Only the model picker, /delegate and /secret work inside a message.
   if (!input.atMessageStart) return items;
   if (input.offersSideChat) {
     for (const [command, description] of [
@@ -301,6 +322,8 @@ export function resolveComposerCommandSelection(input: {
     replacement = `/${item.command.name} `;
   } else if (item.type === "model") {
     replacement = `${formatComposerModelMention(item.option.selection.instanceId, item.option.selection.model)} `;
+  } else if (item.type === "delegate") {
+    replacement = `${formatDelegation(item.delegation)} `;
   }
   return replaceTextRange(draftMessage, trigger.rangeStart, trigger.rangeEnd, replacement);
 }
@@ -334,6 +357,7 @@ export function useComposerCommandMenu({
   offersSideChat = false,
   onAddSecret,
   slashMenuCommands,
+  delegateMenu,
 }: {
   readonly draftMessage: string;
   readonly ownerKey: string | null;
@@ -368,6 +392,8 @@ export function useComposerCommandMenu({
   readonly onAddSecret?: (target: ComposerDraftInsertion) => void;
   /** Saved on/off choices for the `/` menu, by command name. */
   readonly slashMenuCommands: Readonly<Record<string, boolean>>;
+  /** What `/delegate` offers; absent where it is unavailable. */
+  readonly delegateMenu?: DelegateMenu;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -441,8 +467,11 @@ export function useComposerCommandMenu({
     query: trigger?.kind === "pull-request" ? trigger.query : null,
   });
 
-  const items = ((): ComposerCommandItem[] => {
+  const delegating =
+    delegateMenu && trigger?.kind === "slash-command" ? delegateQuery(trigger.query) : null;
+  const items = ((): ReadonlyArray<ComposerCommandItem> => {
     if (!trigger) return [];
+    if (delegateMenu && delegating !== null) return delegateMenu.itemsFor(delegating);
 
     if (trigger.kind === "pull-request") {
       return pullRequestSearch.entries.map((entry) => ({
@@ -480,6 +509,7 @@ export function useComposerCommandMenu({
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
           offersSecret: onAddSecret !== undefined,
+          offersDelegate: delegateMenu !== undefined,
           selectedProviderStatus: selectedProviderStatus
             ? {
                 ...selectedProviderStatus,
@@ -711,6 +741,7 @@ export function useComposerCommandMenu({
         (item.type === "provider-slash-command" ||
           (item.type === "slash-command" &&
             item.command !== "model" &&
+            item.command !== "delegate" &&
             item.command !== "secret")) &&
         !isTriggerAtPromptStart(text, active)
       )
@@ -897,6 +928,7 @@ export function useComposerCommandMenu({
       return;
     }
 
+    if (item.type === "delegate") delegateMenu?.onChosen(item.delegation);
     const result = resolveComposerCommandSelection({ draftMessage: text, trigger: active, item });
     setSelection({ start: result.cursor, end: result.cursor });
     onChangeDraftMessage(result.text);
@@ -915,7 +947,9 @@ export function useComposerCommandMenu({
         ? pullRequestProjectId === null || pullRequestRepository === null
           ? gt`Pull requests are unavailable for this project.`
           : pullRequestSearch.error
-        : null,
+        : delegating !== null
+          ? messages(DELEGATE_NO_MATCH)
+          : null,
     onSelect,
   };
 }
