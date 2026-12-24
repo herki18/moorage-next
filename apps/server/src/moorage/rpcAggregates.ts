@@ -16,6 +16,7 @@ export const MOORAGE_RPC_AGGREGATES = {
   [WS_METHODS.moorageArtifactsResolveComment]: "moorage",
   [WS_METHODS.moorageArtifactsShare]: "moorage",
   [WS_METHODS.moorageArtifactsStopSharing]: "moorage",
+  [WS_METHODS.moorageCopiesSent]: "moorage",
   [WS_METHODS.moorageInstructionsSubscribe]: "moorage",
   [WS_METHODS.moorageInstructionsGet]: "moorage",
   [WS_METHODS.moorageInstructionsVersion]: "moorage",
