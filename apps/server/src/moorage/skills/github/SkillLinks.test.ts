@@ -204,8 +204,8 @@ describe("SkillLinks", () => {
         const lint = content.skills.find((skill) => skill.path === "skills/lint")!;
         assert.deepStrictEqual(lint.files, [
           { path: "SKILL.md", text: skillMd("lint"), executable: false },
-          { path: "assets/a.txt", text: "a", executable: false },
           { path: "scripts/run.sh", text: "#!/bin/sh\n", executable: true },
+          { path: "assets/a.txt", text: "a", executable: false },
         ]);
         assert.deepStrictEqual(lint.leftOut, [
           ".claude/",
