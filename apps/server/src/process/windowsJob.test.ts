@@ -165,7 +165,11 @@ it.skipIf(!isSupported)("ends an agent that is stopped while it starts, and no o
   try {
     jobs.stop("stopped");
     // Its job would come next in line for a handle that was closed too early.
+    const failing = jobs.prepare("next");
+    assert(failing !== undefined);
     const next = await start(jobs, "next");
+    // Another start for the same agent, before the server holds it.
+    failing.settled(false);
     if (stopped.exitCode === null) await once(stopped, "close");
     expect(next.child.exitCode).toBe(null);
     expect(jobs.pids("next")).toContain(next.pid);

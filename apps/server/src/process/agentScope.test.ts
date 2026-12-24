@@ -682,9 +682,15 @@ describe("AgentScope service", () => {
         units.set(allAgentsSlice(stateDir), agents);
         // Kills an earlier server's agents left in the counter are nobody's here.
         count(owned, 5);
-        const launch = Effect.fnUntraced(function* (threadId: string) {
+        const launch = Effect.fnUntraced(function* (threadId: string, session?: string) {
           const unit = unitOf(
-            yield* scope.wrap({ command: "agent", args: [], name: "claude", threadId }),
+            yield* scope.wrap({
+              command: "agent",
+              args: [],
+              name: "claude",
+              threadId,
+              ...(session === undefined ? {} : { shared: true, serves: () => [session] }),
+            }),
           );
           units.set(unit, { ...agents, controlGroup: `${owned}/${unit}` });
           count(`${owned}/${unit}`, 0);
@@ -739,6 +745,18 @@ describe("AgentScope service", () => {
         yield* TestClock.adjust("4 seconds");
         yield* stopUnexplained(scope, outlived);
         expect(yield* scope.oomKilled("outlived")).toBe(false);
+
+        // One that several threads share answers for its session, and only for a while.
+        const shared = yield* launch("starter", "session");
+        const sharedCrashed = yield* launch("other-starter", "other-session");
+        count(owned, 11);
+        yield* vanish(shared, true);
+        yield* vanish(sharedCrashed, true);
+        expect(yield* scope.oomKilled("another", "session")).toBe(true);
+        expect(yield* scope.oomKilled("another", "other-session")).toBe(false);
+        expect(yield* scope.oomKilled("another")).toBe(false);
+        yield* TestClock.adjust("1 minute");
+        expect(yield* scope.oomKilled("another", "session")).toBe(false);
       }),
     ),
   );

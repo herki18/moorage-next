@@ -19,6 +19,8 @@ export interface AgentMemoryKill {
   readonly agent: string;
   /** Undefined for a process several threads share. */
   readonly threadId: string | undefined;
+  /** For such a process: the provider sessions it serves, or the instance if it serves all of that. */
+  readonly serves?: ReadonlyArray<string> | undefined;
   readonly count: number;
   /** All such kills in this scope so far. */
   readonly total: number;
@@ -85,9 +87,14 @@ export interface AgentScopeShape {
     readonly survivesRestart?: boolean | undefined;
     /** Serves several threads, so none of them can force-stop it or be charged its memory. */
     readonly shared?: boolean | undefined;
+    /** What `AgentMemoryKill.serves` is to say. Asked when it happens, as sessions come and go. */
+    readonly serves?: (() => ReadonlyArray<string>) | undefined;
   }) => Effect.Effect<AgentScopeCommand>;
-  /** Whether the thread's own agent was killed for memory; a command it outlived does not count. */
-  readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
+  /**
+   * Whether the thread's own agent was killed for memory; a command it outlived does not count.
+   * With a provider session, also whether the process that session shared with others was.
+   */
+  readonly oomKilled: (threadId: string, providerSessionId?: string) => Effect.Effect<boolean>;
   readonly memoryKills?: Stream.Stream<AgentMemoryKill>;
   readonly memory?: AgentMemoryControl;
   /**

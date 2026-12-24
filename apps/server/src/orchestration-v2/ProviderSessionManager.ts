@@ -1709,6 +1709,7 @@ export const layerWithOptions = (
             workByRun.set(run.id, entry);
           }
           if (workByRun.size === 0) return;
+          const outOfMemory = yield* agentScope.oomKilled(threadId, providerSessionId);
           const now = yield* DateTime.now;
           const events: Array<OrchestrationV2DomainEvent> = [];
           const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
@@ -1736,6 +1737,7 @@ export const layerWithOptions = (
                 type: "provider-runtime.continue",
                 sourceRunId: run.id,
                 cause: "provider_exit",
+                ...(outOfMemory ? { outOfMemory } : {}),
               },
             });
           }

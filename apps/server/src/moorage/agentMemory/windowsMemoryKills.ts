@@ -5,6 +5,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import type { WindowsJobEvent, WindowsProgram } from "../../process/windowsJob.ts";
+import { makeSharedAgentEnds } from "./sharedAgentEnds.ts";
 
 const CHECK_INTERVAL = "250 millis";
 /** An agent that a refusal ended is gone well within this; one still here outlived its command. */
@@ -36,6 +37,7 @@ interface EndedProgram extends Refusal {
 interface Unit {
   readonly agent: string;
   readonly threadId: string | undefined;
+  readonly serves: (() => ReadonlyArray<string>) | undefined;
   /** The agent's own process, or the launcher that waits for it. */
   root: { readonly pid: number; readonly program: WindowsProgram | undefined } | undefined;
   /** Windows reports a process once, so each is kept until it exits. */
@@ -57,6 +59,7 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
   const units = new Map<string, Unit>();
   /** Threads whose agent memory ended, until their next session. */
   const agentsEnded = new Set<string>();
+  const sharedEnds = makeSharedAgentEnds();
   const kills = yield* PubSub.unbounded<AgentMemoryKill>();
 
   const settle = (unit: Unit, pid: number, refusal: Refusal, now: number) => {
@@ -121,12 +124,14 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
     unit.ended = [];
     unit.total += ended.length;
     if (agentsOwn !== undefined && unit.threadId !== undefined) agentsEnded.add(unit.threadId);
+    if (agentsOwn !== undefined) yield* sharedEnds.add(unit.serves);
     const names = new Set(ended.map(({ program }) => program?.name));
     const program = agentsOwn !== undefined || names.size === 1 ? main.program?.name : undefined;
     yield* PubSub.publish(kills, {
       unit: name,
       agent: unit.agent,
       threadId: unit.threadId,
+      ...(unit.serves === undefined ? {} : { serves: unit.serves() }),
       count: ended.length,
       total: unit.total,
       reached: main.reached,
@@ -168,12 +173,19 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
 
   return {
     kills: Stream.fromPubSub(kills),
-    started: (name: string, agent: string, threadId: string | undefined) => {
+    started: (
+      name: string,
+      agent: string,
+      threadId: string | undefined,
+      serves?: () => ReadonlyArray<string>,
+    ) => {
       if (units.has(name)) return;
       if (threadId !== undefined) agentsEnded.delete(threadId);
+      sharedEnds.forget(serves);
       units.set(name, {
         agent,
         threadId,
+        serves,
         root: undefined,
         refused: new Map(),
         ended: [],
@@ -215,6 +227,7 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
       }
       return false;
     }),
+    sharedAgentEnded: sharedEnds.has,
     forgetThread: (threadId: string) => void agentsEnded.delete(threadId),
   };
 });

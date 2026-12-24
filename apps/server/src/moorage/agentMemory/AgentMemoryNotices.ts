@@ -18,14 +18,6 @@ import * as ServerSettings from "../../serverSettings.ts";
 
 const OPENCODE_SERVICE = "opencode-service";
 
-/** Providers that run several threads in one process, by the name their scope carries. */
-const SHARED_PROCESS_DRIVERS: Readonly<Record<string, string>> = {
-  codex: "codex",
-  "cursor-sdk": "cursor",
-  opencode: "opencode",
-  [OPENCODE_SERVICE]: "opencode",
-};
-
 /** Whether an instance of OpenCode uses a service that others started, not a server of its own. */
 const usesService = (instance: ProviderInstanceConfig | undefined) => {
   const config = instance?.config;
@@ -109,14 +101,13 @@ const make = Effect.gen(function* () {
 
   /** The kernel names no command, so with a shared process every thread at work in it is told. */
   const threadsOf = Effect.fnUntraced(function* (
-    kill: Pick<AgentMemoryKill, "threadId" | "agent">,
+    kill: Pick<AgentMemoryKill, "threadId" | "agent" | "serves">,
     runAtWork: (thread: ThreadRecords) => ThreadRecords["runs"][number] | undefined = runningRun,
   ) {
     if (kill.threadId !== undefined) return [yield* readThread(ThreadId.make(kill.threadId))];
-    const driver = SHARED_PROCESS_DRIVERS[kill.agent];
-    if (driver === undefined) return [];
+    const { agent, serves } = kill;
+    if (serves === undefined ? agent !== OPENCODE_SERVICE : serves.length === 0) return [];
     const { providerInstances } = yield* settings.getSettings;
-    const isOnService = kill.agent === OPENCODE_SERVICE;
     const live = yield* projections.listActiveThreads(undefined, true);
     const threads = yield* Effect.forEach(live, ({ id }) => readThread(id));
     return threads.filter((thread) => {
@@ -127,9 +118,10 @@ const make = Effect.gen(function* () {
         thread.providerSessions.some(
           (row) =>
             row.id === session?.providerSessionId &&
-            row.driver === driver &&
-            (driver !== "opencode" ||
-              usesService(providerInstances[row.providerInstanceId]) === isOnService),
+            // The service runs on its own, and doesn't say whom it serves.
+            (serves === undefined
+              ? row.driver === "opencode" && usesService(providerInstances[row.providerInstanceId])
+              : serves.includes(row.id) || serves.includes(row.providerInstanceId)),
         )
       );
     });

@@ -186,7 +186,11 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
   /** Agents by unit, from their launch until they stop. */
   const launched = new Map<
     string,
-    { readonly agent: string; readonly threadId: string | undefined }
+    {
+      readonly agent: string;
+      readonly threadId: string | undefined;
+      readonly serves: (() => ReadonlyArray<string>) | undefined;
+    }
   >();
 
   return {
@@ -199,6 +203,7 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
       env,
       survivesRestart,
       shared,
+      serves,
     }) {
       const unit = unitName(name, "job");
       if (survivesRestart === true) return { command, args, unit };
@@ -207,13 +212,13 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
         setCurrentWindowsWorkers(hostEnvironment, env);
       }
       const owner = threadId === undefined || shared === true ? undefined : threadId;
-      launched.set(unit, { agent: name, threadId: owner });
+      launched.set(unit, { agent: name, threadId: owner, serves });
       const jobs = yield* openJobs;
       if (jobs === undefined) return { command, args, unit };
       // Also for what else the server starts for this agent, until it stops.
       offerWindowsLaunch(unit, () => {
         const launch = jobs.prepare(unit);
-        if (launch !== undefined) memoryKills.started(unit, name, owner);
+        if (launch !== undefined) memoryKills.started(unit, name, owner, serves);
         return launch ?? { jobs: [], settled: () => {} };
       });
       return { command, args, unit, env: windowsLaunchEnvironment(unit) };
@@ -223,7 +228,7 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
       const agent = launched.get(unit);
       if (jobs === undefined || agent === undefined) return;
       // Before the job reports anything about it.
-      memoryKills.started(unit, agent.agent, agent.threadId);
+      memoryKills.started(unit, agent.agent, agent.threadId, agent.serves);
       memoryKills.held(unit, pid);
       const held = jobs.hold(unit, pid, yield* Clock.currentTimeMillis);
       if (held === "not-in-all") {
@@ -242,7 +247,12 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
       launched.delete(unit);
       opened?.jobs?.stop(unit);
     }),
-    oomKilled: memoryKills.agentEnded,
+    oomKilled: Effect.fn("agentScope.oomKilled")(function* (threadId, providerSessionId) {
+      if (providerSessionId !== undefined) {
+        if (yield* memoryKills.sharedAgentEnded(providerSessionId)) return true;
+      }
+      return yield* memoryKills.agentEnded(threadId);
+    }),
     clear: (threadId) => Effect.sync(() => memoryKills.forgetThread(threadId)),
     memoryKills: memoryKills.kills,
     memory: {
@@ -663,7 +673,10 @@ export const make = Effect.gen(function* () {
   };
 
   const oomKilled: AgentScopeShape["oomKilled"] = Effect.fn("agentScope.oomKilled")(
-    function* (threadId) {
+    function* (threadId, providerSessionId) {
+      if (providerSessionId !== undefined) {
+        if (yield* memoryKills.sharedAgentEnded(providerSessionId)) return true;
+      }
       const tracked = scopeByThread.get(threadId);
       if (tracked === undefined) return false;
       if (tracked.oomKilled) return true;
@@ -841,6 +854,7 @@ export const make = Effect.gen(function* () {
       env,
       survivesRestart,
       shared,
+      serves,
     }) {
       const found = yield* resolve(command, env ?? hostEnvironment);
       if (found === null) return { command, args: givenArgs };
@@ -872,6 +886,7 @@ export const make = Effect.gen(function* () {
           name,
           owned ? threadId : undefined,
           survivesRestart === true ? "outer" : "own",
+          serves,
         );
       const systemdScope: AgentSystemdScope = {
         systemdRun: scope.systemdRun,

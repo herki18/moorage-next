@@ -342,6 +342,8 @@ interface Unit {
   readonly job: bigint;
   readonly key: number;
   isHeld: boolean;
+  /** Its agent runs, though the server may still have to hear of it. */
+  hasStarted: boolean;
   /** Starts that may still join. Windows could give a closed job's handle to the next one. */
   launching: number;
   isStopped: boolean;
@@ -412,7 +414,14 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     const key = ++lastKey;
     const job = createJob(limits.one, port, key);
     if (job === undefined) return undefined;
-    const opened: Unit = { job, key, isHeld: false, launching: 0, isStopped: false };
+    const opened: Unit = {
+      job,
+      key,
+      isHeld: false,
+      hasStarted: false,
+      launching: 0,
+      isStopped: false,
+    };
     units.set(unit, opened);
     unitByKey.set(key, unit);
     return opened;
@@ -448,9 +457,10 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
           jobs: [all, opened.job],
           settled: (isStarted) => {
             opened.launching -= 1;
+            if (isStarted) opened.hasStarted = true;
             if (opened.launching > 0) return;
             if (opened.isStopped) close(opened.job);
-            else if (!isStarted && !opened.isHeld) stop(unit);
+            else if (!opened.hasStarted && !opened.isHeld) stop(unit);
           },
         };
       } catch {

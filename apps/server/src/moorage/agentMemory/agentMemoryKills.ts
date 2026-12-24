@@ -5,6 +5,8 @@ import * as PubSub from "effect/PubSub";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { makeSharedAgentEnds } from "./sharedAgentEnds.ts";
+
 const CHECK_INTERVAL = "1 second";
 /** An agent the kernel killed is gone well within this; one still here outlived its command. */
 const AGENT_EXIT_GRACE_MS = 1_500;
@@ -18,6 +20,7 @@ type Whose = "agentEnded" | "agentExited" | "agentAlive";
 interface Unit {
   readonly agent: string;
   readonly threadId: string | undefined;
+  readonly serves: (() => ReadonlyArray<string>) | undefined;
   /** Beside the slice of the agents, whose counter then doesn't have its kills. */
   readonly isOuter: boolean;
   readonly startedAt: number;
@@ -92,6 +95,7 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
   readonly oneLimit: () => number;
 }) {
   const units = new Map<string, Unit>();
+  const sharedEnds = makeSharedAgentEnds();
   const lock = yield* Semaphore.make(1);
   const kills = yield* PubSub.unbounded<AgentMemoryKill>();
   let accounted: number | undefined;
@@ -180,8 +184,10 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
   ) {
     const count = Math.max(1, unit.kills - unit.listed);
     unit.listed = unit.kills;
-    if (whose === "agentEnded") unit.isEndListed = true;
-    else unit.outlived = unit.kills;
+    if (whose === "agentEnded") {
+      unit.isEndListed = true;
+      yield* sharedEnds.add(unit.serves);
+    } else unit.outlived = unit.kills;
     const record = yield* input.explain(name);
     let { reached } = unit;
     // The counters of an agent that is gone went with it.
@@ -196,6 +202,7 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
       unit: name,
       agent: unit.agent,
       threadId: unit.threadId,
+      ...(unit.serves === undefined ? {} : { serves: unit.serves() }),
       count,
       total: unit.kills,
       reached,
@@ -249,7 +256,9 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
       agent: string,
       threadId: string | undefined,
       place: "own" | "outer" = "own",
+      serves?: () => ReadonlyArray<string>,
     ) {
+      sharedEnds.forget(serves);
       // Counts before the first agent can add to them; no slice yet means no kills yet.
       if (accounted === undefined) {
         yield* lock.withPermit(refresh());
@@ -260,6 +269,7 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
       const entry: Unit = {
         agent,
         threadId,
+        serves,
         isOuter: place === "outer",
         startedAt: now,
         seen: false,
@@ -325,6 +335,7 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
           yield* publish(all, name, unit, "agentEnded");
         }),
       ),
+    sharedAgentEnded: sharedEnds.has,
     /** How many kills in the scope are known to be the agent's commands. */
     outlived: (name: string) => units.get(name)?.outlived ?? 0,
     /** Its thread goes on without this scope. Kills that nobody reported yet are reported now. */

@@ -211,7 +211,8 @@ fork's file.
   returns a variable that names the agent's unit, and each provider adds it to the environment of
   that one start (`launchEnvironment`), never to one that others share: the wrong job would end the
   wrong agent. If a merge drops it for a provider, its agents can miss the shared limit, and the
-  server logs that they joined their jobs only after their start.
+  server logs that they joined their jobs only after their start. Muse is such a provider: its SDK
+  starts the program itself, on the server's own thread.
   Windows reports a refusal once in a process's life, so each refused process is remembered until it
   exits.
 - Artifacts, the server's side. Ours alone: `apps/server/src/moorage/`,

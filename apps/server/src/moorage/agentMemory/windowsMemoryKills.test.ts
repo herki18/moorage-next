@@ -105,6 +105,24 @@ it.effect("tells programs that a refusal ended from those that go on, and from t
     expect(told()).toEqual(["leaves: 1 of 1 node at agent, agent gone"]);
     expect(yield* ledger.agentEnded("leaves")).toBe(false);
 
+    // Several threads share it.
+    ledger.started("shared", "codex", undefined, () => ["session"]);
+    ledger.held("shared", 600);
+    refuse("shared", 601);
+    exit("shared", 601, 1);
+    yield* TestClock.adjust("2 seconds");
+    expect(told()).toEqual(["shared: 1 of 1 node at agent, agent goes on"]);
+    expect(yield* ledger.sharedAgentEnded("session")).toBe(false);
+    refuse("shared", 600);
+    exit("shared", 600, 134);
+    yield* ledger.ended("shared");
+    expect(yield* ledger.sharedAgentEnded("session")).toBe(true);
+    ledger.started("next", "codex", undefined, () => ["session"]);
+    expect(yield* ledger.sharedAgentEnded("session")).toBe(false);
+    yield* ledger.ended("next");
+    yield* TestClock.adjust("1 second");
+    expect(told()).toEqual(["shared: 1 of 2 node at agent, agent ended"]);
+
     begin("stopped", 500);
     refuse("stopped", 501);
     for (const unit of ["works", "shim", "leaves", "stopped"]) yield* ledger.ended(unit);
