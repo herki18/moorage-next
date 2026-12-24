@@ -2037,7 +2037,7 @@ export const Composer = memo(function Composer(props: {
                 if (text !== draftRef.current) replaceDraft(text);
               }}
               onPreview={(id) => {
-                if (editable) previewDraftAttachments(attachments, id);
+                if (editable) void previewDraftAttachments(attachments, id);
               }}
               onPreviewQueued={(attachment) => {
                 if (editable) openAttachment(navigation, props.threadRef, attachment);
@@ -2166,7 +2166,7 @@ export const Composer = memo(function Composer(props: {
                         }
                       : {})}
                     onPreview={(id) => {
-                      if (editable) previewDraftAttachments(attachments, id);
+                      if (editable) void previewDraftAttachments(attachments, id);
                     }}
                   />
                 ) : null}
