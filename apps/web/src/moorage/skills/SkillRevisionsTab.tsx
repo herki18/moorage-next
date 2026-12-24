@@ -2,7 +2,8 @@ import {
   placesFixedToHead,
   skillActorLabel,
   skillFileChanges,
-  skillRestoreReachText,
+  skillPublishedText,
+  skillReachText,
   skillTargetLabel,
 } from "@t3tools/client-runtime/moorage-skills";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -114,8 +115,10 @@ function GoBackDialog({
   const checkboxId = useId();
   const [move, setMove] = useState(true);
   const { headRev } = skill;
-  const fixed = placesFixedToHead(skill).map((target) => skillTargetLabel(target, products, m));
-  const reach = skillRestoreReachText(skill, rev, products, m);
+  const fixed = placesFixedToHead(skill, rev).map((target) =>
+    skillTargetLabel(target, products, m),
+  );
+  const reach = skillReachText(skill, products, m, rev);
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogPopup className="max-w-md">
@@ -303,7 +306,7 @@ export function SkillRevisionsTab({
       setComparedWith(null);
       toastManager.add({
         type: "success",
-        title: gt`${{ name }} is now at version ${{ version: sent.value.skill.headRev }}`,
+        title: skillPublishedText(sent.value.skill, products, m),
       });
     }
   };

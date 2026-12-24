@@ -1,7 +1,7 @@
 import {
   placesFixedToHead,
   skillActorLabel,
-  skillRestoreReachText,
+  skillReachText,
   skillTargetLabel,
 } from "@t3tools/client-runtime/moorage-skills";
 import type {
@@ -80,12 +80,14 @@ function OpenVersion({
   };
   const restore = () => {
     const title = gt`Restore version ${{ version: rev }}?`;
-    const reach = skillRestoreReachText(skill, rev, products, m);
+    const reach = skillReachText(skill, products, m, rev);
     const message = [
       gt`Its files become version ${{ next: skill.headRev + 1 }}. The versions in between stay.`,
       ...(reach === null ? [] : [reach]),
     ].join(" ");
-    const fixed = placesFixedToHead(skill).map((target) => skillTargetLabel(target, products, m));
+    const fixed = placesFixedToHead(skill, rev).map((target) =>
+      skillTargetLabel(target, products, m),
+    );
     if (fixed.length === 0) {
       void Dialog.confirm({
         title,

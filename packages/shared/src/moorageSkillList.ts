@@ -12,7 +12,12 @@ const WHEN =
 const encoder = new TextEncoder();
 const byteLength = (text: string) => encoder.encode(text).byteLength;
 const cut = (text: string, length: number) =>
-  text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`;
+  text.length <= length
+    ? text
+    : `${text
+        .slice(0, length - 1)
+        .replace(/\s+\S{0,20}$/, "")
+        .trimEnd()}…`;
 
 /** In one line and at most `length` long. A long one keeps the part that says when to use the skill. */
 export function skillDescriptionForAgents(

@@ -142,7 +142,7 @@ const make = Effect.gen(function* () {
 
   /** The version asked for, or the one the thread has, or else the newest. */
   const version = Effect.fn("SkillTools.version")(function* (name: string, rev?: number) {
-    const { skills, sees } = yield* current();
+    const { projects, skills, sees } = yield* current();
     const active = skills.find((skill) => skill.name === name);
     if (active !== undefined && (rev === undefined || rev === active.effectiveRev)) {
       if (Option.isNone(source)) return yield* elsewhere();
@@ -162,7 +162,10 @@ const make = Effect.gen(function* () {
     if (!sees(skill.scope)) return yield* new MoorageSkillNotFoundError({ skillName: name });
     if (rev === undefined && skill.retiredAt !== null)
       return yield* new MoorageSkillRetiredError({ skillName: name });
-    const revision = yield* store.value.getRevision({ name, rev: rev ?? skill.headRev });
+    // Off here, but what is tried in one Project is not for the others.
+    const usual =
+      skill.trial && !projects.includes(skill.trial.project) ? skill.trial.rev : skill.headRev;
+    const revision = yield* store.value.getRevision({ name, rev: rev ?? usual });
     return { ...revision, headRev: skill.headRev };
   });
 

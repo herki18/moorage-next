@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { oneRepositorySpelling, repositoryKey } from "@t3tools/client-runtime/moorage-repositories";
-import { withSaveAsSkillPrompt } from "@t3tools/client-runtime/moorage-skills";
+import {
+  threadTakesSaveRequest,
+  withSaveAsSkillPrompt,
+} from "@t3tools/client-runtime/moorage-skills";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
@@ -46,10 +49,11 @@ const suggestsAtom = Atom.family((key: string) =>
 
 /** Whether the thread's agent can suggest a skill. A list's rows can't each ask `forThread`. */
 export function useCanSaveAsSkill(
-  thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "latestUserMessageAt">,
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId"> &
+    Parameters<typeof threadTakesSaveRequest>[0],
 ): boolean {
   const suggests = useAtomValue(suggestsAtom(placeKey(thread.environmentId, thread.projectId)));
-  return suggests && thread.latestUserMessageAt !== null;
+  return suggests && threadTakesSaveRequest(thread);
 }
 
 /** Puts the request in the thread's message box, for the person to read and send. */

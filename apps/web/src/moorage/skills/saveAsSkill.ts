@@ -1,4 +1,7 @@
-import { withSaveAsSkillPrompt } from "@t3tools/client-runtime/moorage-skills";
+import {
+  threadTakesSaveRequest,
+  withSaveAsSkillPrompt,
+} from "@t3tools/client-runtime/moorage-skills";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -15,9 +18,10 @@ import { findScope, skillsServerAtom } from "../products/store";
  * suggestions, and only from a Project. Worked out here, since a menu can't wait for `forThread`.
  */
 export function canSaveAsSkill(
-  thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "latestUserMessageAt">,
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId"> &
+    Parameters<typeof threadTakesSaveRequest>[0],
 ): boolean {
-  if (thread.latestUserMessageAt === null) return false;
+  if (!threadTakesSaveRequest(thread)) return false;
   if (appAtomRegistry.get(skillsServerAtom) !== thread.environmentId) return false;
   const folder = readProject(scopeProjectRef(thread.environmentId, thread.projectId));
   const projects = findScope(ALL_SCOPE)?.projects ?? [];

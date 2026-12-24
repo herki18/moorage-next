@@ -628,6 +628,13 @@ describe("SkillStore", () => {
           [product, 5],
           [fixed, null],
         ]);
+
+        // While a trial goes on, the newest version is an even older one elsewhere.
+        yield* pin(product, null);
+        const { headRev } = yield* publish(6, "seven", { onlyFor: tries });
+        yield* pin(fixed, headRev);
+        yield* publish(headRev, "eight", { movePinned: true });
+        assert.deepStrictEqual(yield* given, [headRev + 1, 6, headRev]);
       }).pipe(Effect.provide(makeLayer())),
   );
 

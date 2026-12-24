@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import { msg, part, plural, type M as MessageResolver, type Msg } from "gt-i18n";
 
 import { errorDisplayMessage } from "./errors/translatable.ts";
+import type { EnvironmentThreadShell } from "./state/models.ts";
 import type { ProductEntry, ProjectEntry, WorkScope } from "./moorageSampleWork.ts";
 
 export interface SkillInheritanceDecision {
@@ -525,7 +526,7 @@ export function skillProposalBlock(
   return skill.headRev === proposal.baseRevision
     ? null
     : resolve(
-        msg`The skill has changed since: this was made from version ${{ base: proposal.baseRevision }}, and version ${{ current: skill.headRev }} is in use. Ask the agent to suggest it again.`,
+        msg`The skill has changed since: this was made from version ${{ base: proposal.baseRevision }}, and version ${{ current: skill.headRev }} is the newest now. Ask the agent to suggest it again.`,
       );
 }
 
@@ -647,42 +648,75 @@ export const skillStateLabel = (
         )}`,
       );
 
+/**
+ * The Project a trial is for. Null when it does not get the newest version either: it was removed,
+ * the skill moved away from it or is off there, or it stays at a version of its own.
+ */
+const trialProjectOf = (skill: MoorageSkillSummary, products: ReadonlyArray<ProductEntry>) =>
+  projectsAtNewest(skill, products).find(({ slug }) => slug === skill.trial?.project) ?? null;
+
 /** What a trial means, in one line, or null when there is none. */
-export const skillTrialText = (
-  { headRev, trial }: MoorageSkillSummary,
-  products: ReadonlyArray<ProductEntry>,
-  resolve: MessageResolver,
-): string | null =>
-  trial
-    ? resolve(
-        msg`Version ${{ version: headRev }} is only for ${{ project: placeName({ kind: "project", slug: trial.project }, products) }} for now. Everywhere else it stays at version ${{ old: trial.rev }}.`,
-      )
-    : null;
-
-/** Who gets the version that going back to `rev` makes; null when that is everybody, as always. */
-export const skillRestoreReachText = (
-  { trial }: MoorageSkillSummary,
-  rev: number,
-  products: ReadonlyArray<ProductEntry>,
-  resolve: MessageResolver,
-): string | null =>
-  !trial
-    ? null
-    : trial.rev === rev
-      ? resolve(msg("Then it is the same everywhere again."))
-      : resolve(
-          msg`Only ${{ project: placeName({ kind: "project", slug: trial.project }, products) }} gets it for now.`,
-        );
-
-/** The places that keep the version in use when a newer one comes, also one that goes back. */
-export const placesFixedToHead = (
+export function skillTrialText(
   skill: MoorageSkillSummary,
+  products: ReadonlyArray<ProductEntry>,
+  resolve: MessageResolver,
+): string | null {
+  const { headRev, trial } = skill;
+  if (!trial) return null;
+  const project = trialProjectOf(skill, products);
+  return resolve(
+    project === null
+      ? msg`No project gets version ${{ version: headRev }} yet. Agents stay at version ${{ old: trial.rev }}.`
+      : msg`Version ${{ version: headRev }} is only for ${{ project: project.name }} for now. Everywhere else it stays at version ${{ old: trial.rev }}.`,
+  );
+}
+
+/** Who has the version that was just published. */
+export const skillPublishedText = (
+  skill: MoorageSkillSummary,
+  products: ReadonlyArray<ProductEntry>,
+  resolve: MessageResolver,
+): string =>
+  skillTrialText(skill, products, resolve) ??
+  resolve(msg`${{ name: skill.name }} is now at version ${{ version: skill.headRev }}`);
+
+/**
+ * Who gets the next version, or with `rev` the one that going back to it makes. Null when that is
+ * everybody, as always.
+ */
+export function skillReachText(
+  skill: MoorageSkillSummary,
+  products: ReadonlyArray<ProductEntry>,
+  resolve: MessageResolver,
+  rev?: number,
+): string | null {
+  if (!skill.trial) return null;
+  if (skill.trial.rev === rev) return resolve(msg("Then it is the same everywhere again."));
+  const project = trialProjectOf(skill, products);
+  return resolve(
+    project === null
+      ? msg("No project gets it yet.")
+      : msg`Only ${{ project: project.name }} gets it for now.`,
+  );
+}
+
+/** The places that keep the version in use when going back to `rev` makes a newer one. */
+export const placesFixedToHead = (
+  { bindings, headRev, trial }: MoorageSkillSummary,
+  rev: number,
 ): ReadonlyArray<MoorageSkillBindingTarget> =>
   // An older server would not move them.
-  skill.trial === undefined
+  trial === undefined
     ? []
-    : skill.bindings
-        .filter(({ pinnedRev }) => pinnedRev === skill.headRev)
+    : bindings
+        .filter(
+          ({ pinnedRev, target }) =>
+            pinnedRev === headRev &&
+            // While a trial goes on, "newest" is an even older version in every other place.
+            (trial === null ||
+              trial.rev === rev ||
+              (target.kind === "project" && target.slug === trial.project)),
+        )
         .map(({ target }) => target);
 
 /** For the agent, so not translated. Without `$`, which would run the skill instead. */
@@ -692,6 +726,21 @@ export const askToEditSkillPrompt = (name: string): string =>
 /** For the agent too. It ends without a question, so a person can add to it or send it as it is. */
 export const SAVE_AS_SKILL_PROMPT =
   "Save what we worked out in this conversation as a managed skill: the steps that worked, with my corrections, and without the detours. First look through skill_list with all: true. If a skill there already covers this, change that one instead of adding another. Say in the first sentence of its description when to use it. Suggest it with skill_propose.";
+
+type ThreadToSave = Pick<
+  EnvironmentThreadShell,
+  "latestUserMessageAt" | "hasPendingApprovals" | "hasPendingUserInput" | "lineage"
+>;
+
+/**
+ * Whether the request could be sent in the thread now. While an agent waits for an approval or an
+ * answer, the message box is for that, and a subagent's thread may have none.
+ */
+export const threadTakesSaveRequest = (thread: ThreadToSave): boolean =>
+  thread.latestUserMessageAt !== null &&
+  !thread.hasPendingApprovals &&
+  !thread.hasPendingUserInput &&
+  thread.lineage.relationshipToParent !== "subagent";
 
 /** What is already in the message box stays, and asking twice adds nothing. */
 export const withSaveAsSkillPrompt = (draft: string): string => {

@@ -1,9 +1,15 @@
-import { projectsWithSkill, skillStateOnPage } from "@t3tools/client-runtime/moorage-skills";
+import {
+  placesFixedToHead,
+  projectsWithSkill,
+  skillStateOnPage,
+  skillTrialText,
+} from "@t3tools/client-runtime/moorage-skills";
 import type {
   MoorageResolvedSkill,
   MoorageSkillBinding,
   MoorageSkillSummary,
 } from "@t3tools/contracts/moorageSkills";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { findWorkScope, productScope, type ProductEntry } from "../products/data";
@@ -68,6 +74,18 @@ describe("where a skill is on", () => {
     expect(skillStateOnPage(tried, page("api"), PRODUCTS).rev).toBe(3);
     expect(skillStateOnPage(tried, page("web"), PRODUCTS).rev).toBe(2);
     expect(skillStateOnPage(tried, ALL, PRODUCTS).rev).toBe(2);
+    expect(skillTrialText(tried, PRODUCTS, mSource)).toContain("only for api");
+    const elsewhere = { ...tried, scope: { kind: "product", slug: "lab" } as const };
+    expect(skillTrialText(elsewhere, PRODUCTS, mSource)).toContain("No project gets version 3");
+    const fixed = {
+      ...tried,
+      bindings: skill(
+        { kind: "shared" },
+        { target: { kind: "project", slug: "web" }, mode: "listed", pinnedRev: 3 },
+      ).bindings,
+    };
+    expect(placesFixedToHead(fixed, 1)).toEqual([]);
+    expect(placesFixedToHead(fixed, 2)).toEqual([{ kind: "project", slug: "web" }]);
 
     const asked = skill(
       { kind: "product", slug: "shop" },

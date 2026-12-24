@@ -23,11 +23,9 @@ export const skillNote = (propose: boolean): string =>
 export const withSkillNote = (skillMd: string, propose: boolean): string =>
   `${skillMd.trimEnd()}\n\n---\n${skillNote(propose)}\n`;
 
-/** An agent can send back the text it read on disk. */
-export const withoutSkillNote = (skillMd: string): string => {
-  const at = skillMd.lastIndexOf(`\n---\n${NOTE_START}`);
-  return at === -1 ? skillMd : `${skillMd.slice(0, at).trimEnd()}\n`;
-};
+const NOTE_ON_DISK = new RegExp(`(?:\\r?\\n)+---\\r?\\n${NOTE_START}.*`);
+/** An agent can send back the text it read on disk, with something new under the note. */
+export const withoutSkillNote = (skillMd: string): string => skillMd.replace(NOTE_ON_DISK, "");
 
 /**
  * Sent each turn to every agent but Claude. Empty for a thread without skills, unless it had some.

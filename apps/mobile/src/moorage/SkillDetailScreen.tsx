@@ -347,14 +347,15 @@ export function SkillDetailScreen({ route }: StaticScreenProps<{ readonly name: 
     const retired = skill.retiredAt !== null;
     const scope = skillScopeLabel(skill.scope, products, m);
     const page = findWorkScope(products, workScope.slug) ?? findWorkScope(products, ALL_SCOPE)!;
-    const state = skillStateLabel(skillStateOnPage(skill, page, products), m);
+    const here = skillStateOnPage(skill, page, products);
+    const state = skillStateLabel(here, m);
     return (
       <SkillPageFrame
         {...frame}
         subtitle={
           retired
             ? gt`Retired · ${{ scope }}`
-            : gt`${{ state }} · ${{ scope }} · version ${{ version: skill.headRev }}`
+            : gt`${{ state }} · ${{ scope }} · version ${{ version: here.rev }}`
         }
         action={retired || !mayChange ? null : <AskToEdit detail={detail} />}
       >

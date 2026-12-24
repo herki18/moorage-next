@@ -1080,9 +1080,13 @@ const make = Effect.gen(function* () {
           yield* publishRevision(skill, revision, onlyFor);
           if (input.movePinned) {
             // From above, so a place is compared with what the one above it has now.
+            // While a trial goes on, following the newest gives the others an even older version.
+            const { trial_project } = yield* requireSkill(skill.name);
             const pinned = yield* sql<BindingRow>`
               SELECT * FROM skill_bindings
               WHERE skill_name = ${skill.name} AND pinned_rev = ${skill.head_rev}
+                AND (${trial_project} IS NULL
+                  OR (target_kind = 'project' AND target_slug = ${trial_project}))
               ORDER BY CASE target_kind WHEN 'everywhere' THEN 0 WHEN 'product' THEN 1 ELSE 2 END
             `;
             for (const row of pinned) {
