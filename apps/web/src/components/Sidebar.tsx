@@ -3996,6 +3996,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     <T>Show all projects</T>
                   </button>
                 </>
+              ) : moorageScope !== null && excludedEnvironmentIds.size === 0 ? (
+                gt`No threads in ${{ project: moorageScope.name }} yet`
               ) : hasEnvironmentFilter ? (
                 <>
                   <span>

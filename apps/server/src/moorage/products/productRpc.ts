@@ -16,10 +16,12 @@ import * as Stream from "effect/Stream";
 
 import { keepsProducts } from "./home.ts";
 import * as ProductStore from "./ProductStore.ts";
+import { remoteMainBranch } from "./remoteMainBranch.ts";
 
 /** The handlers of `moorage.products.*`. They answer also where the storage is not open. */
 export const makeProductRpcHandlers = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(ProductStore.ProductStore);
+  const gitContext = yield* Effect.context<Effect.Services<ReturnType<typeof remoteMainBranch>>>();
   const missing = new MoorageProductsUnavailableError({
     operation: (yield* keepsProducts) ? "open" : "elsewhere",
   });
@@ -42,7 +44,16 @@ export const makeProductRpcHandlers = Effect.gen(function* () {
     [WS_METHODS.moorageProductsRemoveProduct]: (input: MoorageRemoveInput) =>
       withStore((service) => service.removeProduct(input)),
     [WS_METHODS.moorageProductsAddProject]: (input: MoorageAddProjectInput) =>
-      withStore((service) => service.addProject(input)),
+      withStore((service) =>
+        (input.branch === undefined
+          ? remoteMainBranch(input.repository).pipe(Effect.provide(gitContext))
+          : Effect.succeed(null)
+        ).pipe(
+          Effect.flatMap((branch) =>
+            service.addProject(branch === null ? input : { ...input, branch }),
+          ),
+        ),
+      ),
     [WS_METHODS.moorageProductsChangeProject]: (input: MoorageChangeProjectInput) =>
       withStore((service) => service.changeProject(input)),
     [WS_METHODS.moorageProductsRemoveProject]: (input: MoorageRemoveInput) =>

@@ -3313,9 +3313,6 @@ export default function ChatView(props: ChatViewProps) {
       ),
     ];
   })() as ComposerBannerStackItem[];
-  // A new thread in a Project that is still being fetched says so before its first message.
-  const draftHeroBannerItems =
-    projectCloneBannerItem === null ? EMPTY_COMPOSER_BANNER_ITEMS : [projectCloneBannerItem];
 
   if (
     terminalUiLaunchContext !== null &&
@@ -4591,11 +4588,9 @@ export default function ChatView(props: ChatViewProps) {
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
                                 bannerItems={
-                                  isDraftHeroState
-                                    ? draftHeroBannerItems
-                                    : composerBannerItems.length === 0
-                                      ? EMPTY_COMPOSER_BANNER_ITEMS
-                                      : composerBannerItems
+                                  isDraftHeroState || composerBannerItems.length === 0
+                                    ? EMPTY_COMPOSER_BANNER_ITEMS
+                                    : composerBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
