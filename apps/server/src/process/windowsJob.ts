@@ -10,6 +10,7 @@ const NTDLL = "t3-ntdll";
 const PROCESS_TERMINATE = 0x0001;
 const PROCESS_SET_QUOTA = 0x0100;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+const SYNCHRONIZE = 0x0010_0000;
 const JOIN_RIGHTS = PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
 const STILL_ACTIVE = 259;
 // PROCESS_BASIC_INFORMATION on 64-bit Windows: InheritedFromUniqueProcessId at 40.
@@ -41,13 +42,11 @@ const PORT_ENTRIES = 256;
 
 const ALL_AGENTS_KEY = 1;
 
-// PROCESS_MEMORY_COUNTERS_EX2 on 64-bit Windows: WorkingSetSize at 16, PrivateUsage, what it has
-// reserved, at 72, PrivateWorkingSetSize at 80. Older versions know only the first 80 bytes.
-const PROCESS_MEMORY_SIZE = 96;
-const OLDER_PROCESS_MEMORY_SIZE = 80;
-const WORKING_SET_OFFSET = 16;
+// PROCESS_MEMORY_COUNTERS_EX on 64-bit Windows: PeakWorkingSetSize at 8, PrivateUsage, what it has
+// reserved, at 72.
+const PROCESS_MEMORY_SIZE = 80;
+const PEAK_WORKING_SET_OFFSET = 8;
 const PRIVATE_USAGE_OFFSET = 72;
-const PRIVATE_WORKING_SET_OFFSET = 80;
 // What GetPackageFullName answers for a program of an installed package when asked for a length.
 const ERROR_INSUFFICIENT_BUFFER = 122;
 // ProcessCommandLineInformation: the text follows a UNICODE_STRING, whose length in bytes is at 0.
@@ -155,11 +154,13 @@ export interface WindowsProgram {
   readonly isLauncher: boolean;
   /** Undefined while it runs. */
   readonly exitCode: () => number | undefined;
+  /** Windows has its memory back too. A large program has an exit code well before that. */
+  readonly isGone: () => boolean;
   readonly close: () => void;
 }
 
 export const openWindowsProgram = (pid: number): WindowsProgram | undefined => {
-  const process = openProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION);
+  const process = openProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE);
   if (process === undefined) return undefined;
   const name = programName(process);
   return {
@@ -171,20 +172,19 @@ export const openWindowsProgram = (pid: number): WindowsProgram | undefined => {
       const value = code.readUInt32LE(0);
       return value === STILL_ACTIVE ? undefined : value;
     },
+    isGone: () => call("WaitForSingleObject", [process, 0]) === 0,
     close: () => close(process),
   };
 };
 
 const memoryOf = (process: bigint) => {
   const memory = Buffer.alloc(PROCESS_MEMORY_SIZE);
-  const read = (size: number) => succeeds("K32GetProcessMemoryInfo", [process, memory, size]);
-  const at = (offset: number) => Number(memory.readBigUInt64LE(offset));
-  if (read(PROCESS_MEMORY_SIZE)) {
-    return { reserved: at(PRIVATE_USAGE_OFFSET), inUse: at(PRIVATE_WORKING_SET_OFFSET) };
+  if (!succeeds("K32GetProcessMemoryInfo", [process, memory, memory.length])) {
+    return { reserved: 0, inUse: 0 };
   }
-  return read(OLDER_PROCESS_MEMORY_SIZE)
-    ? { reserved: at(PRIVATE_USAGE_OFFSET), inUse: at(WORKING_SET_OFFSET) }
-    : { reserved: 0, inUse: 0 };
+  const reserved = Number(memory.readBigUInt64LE(PRIVATE_USAGE_OFFSET));
+  const peak = Number(memory.readBigUInt64LE(PEAK_WORKING_SET_OFFSET));
+  return { reserved, inUse: Math.min(reserved, peak) };
 };
 
 const isPackaged = (process: bigint) =>
@@ -367,7 +367,10 @@ export interface WindowsProgramMemory {
   readonly pid: number;
   /** What a job's limit counts. */
   readonly reserved: number;
-  /** In the computer's memory at this moment, and free once it ends. */
+  /**
+   * Of that, no more than it ever had in the computer's memory: without what it never touched, but
+   * with what Windows moved out, as it does when memory runs low.
+   */
   readonly inUse: number;
 }
 

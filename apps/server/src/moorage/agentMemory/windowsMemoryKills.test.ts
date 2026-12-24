@@ -27,6 +27,7 @@ it.effect("tells programs that a refusal ended from those that go on, and from t
         name: "node",
         isLauncher: false,
         exitCode: () => exitCodes.get(pid),
+        isGone: () => exitCodes.has(pid),
         close: () => void open.delete(pid),
       };
     };
@@ -186,7 +187,8 @@ const smallComputer = Effect.fnUntraced(function* (programs: Record<number, Fake
     open: (pid) => ({
       name: programs[pid]?.name,
       isLauncher: programs[pid]?.isLauncher === true,
-      exitCode: () => (hasExited(pid) ? 137 : undefined),
+      exitCode: () => (exitAt.has(pid) ? 137 : undefined),
+      isGone: () => hasExited(pid),
       close: () => {},
     }),
     freeBytes: () =>
@@ -249,28 +251,37 @@ it.effect("spares the others unless they grow, once an end has freed nothing", (
     const { ledger, computer, running, ended } = yield* smallComputer({
       1: { unit: "a", name: "one", inUse: 3 * GiB },
       2: { unit: "a", name: "two", inUse: 2 * GiB },
-      3: { unit: "a", name: "three", inUse: 2 * GiB },
+      3: { unit: "a", name: "three", inUse: 1.5 * GiB },
     });
     // The owner's programs take all that gets free.
     computer.frees = false;
-    computer.owners = 11 * GiB;
+    computer.owners = 11.5 * GiB;
     ledger.started("a", "claude", "a");
     yield* TestClock.adjust("5 minutes");
     expect(ended).toEqual([1]);
-    running.get(3)!.inUse += GiB;
-    yield* TestClock.adjust("5 minutes");
+    // Together they fill the computer, though none of them grows by much.
+    running.get(2)!.inUse += 0.4 * GiB;
+    yield* TestClock.adjust("1 minute");
+    expect(ended).toEqual([1]);
+    running.get(3)!.inUse += 0.7 * GiB;
+    yield* TestClock.adjust("4 minutes");
     expect(ended).toEqual([1, 3]);
   }),
 );
 
 it.effect("tells the end of an agent behind a launcher as the agent's", () =>
   Effect.gen(function* () {
-    const { ledger, exitAt, events, reports } = yield* smallComputer({
+    const { ledger, running, exitAt, events, reports } = yield* smallComputer({
       1: { unit: "a", name: "cmd", inUse: 0, isLauncher: true },
-      2: { unit: "a", name: "node", inUse: 0, parent: 1 },
+      // As npx.cmd does it, before the program meant.
+      3: { unit: "a", name: "node", inUse: 0, parent: 1 },
     });
     ledger.started("a", "pi", "a");
     ledger.held("a", 1);
+    yield* TestClock.adjust("1 second");
+    exitAt.set(3, 0);
+    yield* TestClock.adjust("1 second");
+    running.set(2, { unit: "a", name: "node", inUse: 0, parent: 1 });
     yield* TestClock.adjust("1 second");
     events.push({
       type: "refused",

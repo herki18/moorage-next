@@ -29,7 +29,6 @@ const LEAST_WORTH_ENDING = 1024 ** 3;
 const STUCK_MS = 30_000;
 /** After an end that freed little: other programs on the computer hold the memory. */
 const PAUSE_MS = 10 * 60_000;
-const PAUSED_LOOK_MS = 1_000;
 const SAME_FAULT_MS = 60 * 60_000;
 
 type Reached = "agent" | "all-agents" | "computer";
@@ -82,20 +81,17 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
   const agentsEnded = new Set<string>();
   const sharedEnds = makeSharedAgentEnds();
   const kills = yield* PubSub.unbounded<AgentMemoryKill>();
-  /** The last one ended here, until it is gone and free memory was read again. */
+  /** The last one ended here, until it is gone. */
   let ending:
     | {
         readonly program: WindowsProgram;
         readonly inUse: number;
         readonly freeBefore: number;
         readonly at: number;
-        isGone: boolean;
       }
     | undefined;
-  /** With what each program used when it began: one that grew much since is ended all the same. */
-  let paused:
-    | { readonly until: number; lookedAt: number; readonly inUse: ReadonlyMap<number, number> }
-    | undefined;
+  /** With what agents' programs used then: they are ended all the same once they grow. */
+  let paused: { readonly until: number; level: ReturnType<typeof levelOf> } | undefined;
   let lastFault = { text: "", at: -Infinity };
 
   // Not the time of day, which can be set back.
@@ -209,59 +205,71 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
     });
   });
 
+  const hasEnded = ({ program }: Unit["own"][number]) => program?.exitCode() !== undefined;
+
   /** The agent's own programs: what the server started and, below shells and `npx`, the first. */
   const followLaunch = (name: string, { own }: Unit) => {
-    for (let last = own.at(-1); last?.program?.isLauncher === true;) {
-      const pid = input.childOf(name, last.pid);
-      if (pid === undefined) return;
-      last = { pid, program: input.open(pid) };
-      own.push(last);
+    for (;;) {
+      // A launcher may run a short helper first. One that ended stays until another follows it.
+      const at = own.findLastIndex((one, index) => index === 0 || !hasEnded(one));
+      const launcher = own[at];
+      if (launcher?.program?.isLauncher !== true) return;
+      const pid = input.childOf(name, launcher.pid);
+      const program = pid === undefined ? undefined : input.open(pid);
+      if (pid === undefined || program === undefined) return;
+      for (const ended of own.splice(at + 1)) ended.program?.close();
+      own.push({ pid, program });
+      if (program.exitCode() !== undefined) return;
     }
   };
 
-  /** Whether another one may be ended, now that the last one is gone. */
-  const hasSettled = Effect.fnUntraced(function* (now: number, freeBytes: number) {
-    if (ending === undefined) return true;
-    const { program, inUse, freeBefore, at } = ending;
-    const isGone = program.exitCode() !== undefined;
-    if (!isGone && now - at < STUCK_MS) return false;
-    if (isGone && !ending.isGone) {
-      // Free memory was read before this, so it is read again in the next round.
-      ending.isGone = true;
-      return false;
-    }
-    program.close();
-    ending = undefined;
-    if (freeBytes >= input.keepFreeBytes() || freeBytes - freeBefore >= inUse / 2) return true;
-    paused = {
-      until: now + PAUSE_MS,
-      lookedAt: now,
-      inUse: new Map(input.programs().map((one) => [one.pid, one.inUse])),
-    };
-    yield* Effect.logWarning(
-      "Ending an agent's program freed little: no more of them for ten minutes, but for one that grows",
-      { freeBytes, freeBefore, programUsed: inUse },
-    );
-    return false;
+  /** The programs that may be ended. */
+  const commands = () =>
+    input
+      .programs()
+      .filter(({ unit, pid }) => !units.get(unit)?.own.some((one) => one.pid === pid));
+
+  const levelOf = (programs: ReadonlyArray<WindowsProgramMemory>) => ({
+    total: programs.reduce((sum, { inUse }) => sum + inUse, 0),
+    each: new Map(programs.map(({ pid, inUse }) => [pid, inUse])),
   });
 
   const keepRoom = Effect.fnUntraced(function* (now: number) {
+    if (ending !== undefined && !ending.program.isGone() && now - ending.at < STUCK_MS) return;
     const freeBytes = input.freeBytes();
-    if (freeBytes === undefined || !(yield* hasSettled(now, freeBytes))) return;
-    if (freeBytes >= input.keepFreeBytes()) return;
-    if (paused !== undefined && now >= paused.until) paused = undefined;
-    if (paused !== undefined) {
-      if (now - paused.lookedAt < PAUSED_LOOK_MS) return;
-      paused.lookedAt = now;
+    if (freeBytes === undefined) return;
+    const isLow = freeBytes < input.keepFreeBytes();
+    if (ending !== undefined) {
+      const { program, inUse, freeBefore } = ending;
+      program.close();
+      ending = undefined;
+      if (isLow && freeBytes - freeBefore < inUse / 2) {
+        paused = { until: now + PAUSE_MS, level: levelOf(commands()) };
+        yield* Effect.logWarning(
+          "Ending an agent's program freed little: no more of them for ten minutes, unless they grow",
+          { freeBytes, freeBefore, programUsed: inUse },
+        );
+        return;
+      }
     }
-    const before = paused?.inUse;
-    const candidates = input
-      .programs()
-      .filter(({ pid, inUse }) => inUse - (before?.get(pid) ?? 0) >= LEAST_WORTH_ENDING)
-      .toSorted((left, right) => right.inUse - left.inUse);
+    if (!isLow) return;
+    if (paused !== undefined && now >= paused.until) paused = undefined;
+    const programs = commands();
+    let before: ReadonlyMap<number, number> | undefined;
+    if (paused !== undefined) {
+      const level = levelOf(programs);
+      // From the least they used since, or what others took meanwhile would hide their growth.
+      if (level.total < paused.level.total) paused.level = level;
+      if (level.total - paused.level.total < LEAST_WORTH_ENDING) return;
+      before = paused.level.each;
+    }
+    const growth = ({ pid, inUse }: WindowsProgramMemory) => inUse - (before?.get(pid) ?? 0);
+    const candidates = programs
+      .filter((one) => one.inUse >= LEAST_WORTH_ENDING && growth(one) > 0)
+      .toSorted((left, right) => growth(right) - growth(left));
     for (const { unit: name, pid, inUse } of candidates) {
       const unit = units.get(name);
-      if (unit === undefined || unit.own.some((one) => one.pid === pid)) continue;
+      if (unit === undefined) continue;
       const program = input.open(pid);
       const programName = program?.name;
       // Behind a launcher that is not known here.
@@ -272,7 +280,7 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
         watched?.close();
         continue;
       }
-      ending = { program: watched, inUse, freeBefore: freeBytes, at: now, isGone: false };
+      ending = { program: watched, inUse, freeBefore: freeBytes, at: now };
       unit.refused.get(pid)?.program?.close();
       unit.refused.set(pid, {
         pid,
