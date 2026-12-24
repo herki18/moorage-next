@@ -3647,6 +3647,18 @@ it.effect("ProviderSessionManagerV2 gives every turn the skills of its Moorage P
       yield* runtime.compactThread!({ ...turn, message });
       assert.lengthOf(told, 3);
       for (const text of told) assert.include(text, "`deploy` (v7): How to deploy.");
+
+      // A thread that joins the running process has them before that is asked for the thread.
+      const joined = ThreadId.make("thread-provider-session-manager-skills-joined");
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId: joined, now })],
+      });
+      yield* manager.open({ ...opened, threadId: joined });
+      const session = yield* (yield* McpProviderSessions.McpProviderSessions).read(joined);
+      assert.deepEqual(
+        session?.moorageSkills?.skills.map(({ name }) => name),
+        ["deploy"],
+      );
     }).pipe(
       Effect.provide(
         layerTest({

@@ -187,6 +187,7 @@ const make = Effect.gen(function* () {
     const leftOut: Array<string> = [];
     let tooLarge: SkillFolder["tooLarge"] = null;
     let bytes = 0;
+    let skillMdIsLink = false;
     const leave = (name: string) => {
       if (leftOut.length < MAX_LEFT_OUT) leftOut.push(name);
     };
@@ -226,6 +227,7 @@ const make = Effect.gen(function* () {
           // A link can lead anywhere on this computer.
           if ((yield* realPath(target)) !== target) {
             leave(relative);
+            skillMdIsLink ||= relative === SKILL_MD;
             continue;
           }
           const inside = yield* fileSystem.readDirectory(target).pipe(Effect.option);
@@ -240,7 +242,7 @@ const make = Effect.gen(function* () {
     );
     yield* walk(real, "");
     const folder: SkillFolder = { path: places[0]!.path, files, leftOut, tooLarge };
-    return { folder, digest: computeBundleDigest(files) };
+    return { folder, skillMdIsLink, digest: computeBundleDigest(files) };
   });
 
   const missing = (folder: string) => new MoorageLocalSkillChangedError({ path: folder });
@@ -266,12 +268,11 @@ const make = Effect.gen(function* () {
         yield* find,
         (found) =>
           // Only what the list shows is kept: all files of all skills can be hundreds of megabytes.
-          Effect.map(readSkill(found), ({ folder, digest }) => {
-            const linked = folder.leftOut.includes(SKILL_MD);
+          Effect.map(readSkill(found), ({ folder, skillMdIsLink, digest }) => {
             const { files, problem, ...entry } = entryOf(folder, names);
             const skill: MoorageLocalSkill = {
               ...entry,
-              ...(linked ? { detail: SKILL_MD_IS_LINK } : {}),
+              ...(skillMdIsLink ? { detail: SKILL_MD_IS_LINK } : {}),
               places: found.places,
               digest,
               fileCount: files.length,
