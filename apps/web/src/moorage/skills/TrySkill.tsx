@@ -75,7 +75,7 @@ export function TrySkill({
   const reason =
     checkouts.length > 0
       ? label
-      : gt`Turn it on for a project you have checked out, under Scope. Then you can try it.`;
+      : gt`Turn it on for a project you have checked out, under “Where it is on”. Then you can try it.`;
   return (
     <SharedTooltipTrigger
       label={reason}
