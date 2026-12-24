@@ -44,10 +44,7 @@ export const MoorageInstructionsVersion = Schema.Struct({
 });
 export type MoorageInstructionsVersion = typeof MoorageInstructionsVersion.Type;
 
-export const MOORAGE_INSTRUCTIONS_REASON_MAX_LENGTH = 1_000;
-export const MoorageInstructionsReason = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(MOORAGE_INSTRUCTIONS_REASON_MAX_LENGTH),
-);
+export const MoorageInstructionsReason = TrimmedNonEmptyString.check(Schema.isMaxLength(1_000));
 
 /** New text an agent wrote. It changes nothing until a person approves it. */
 export const MoorageInstructionsSuggestion = Schema.Struct({
