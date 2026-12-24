@@ -281,6 +281,7 @@ import {
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildQueueSubagentInstructions } from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
 import { MOORAGE_WORK_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@t3tools/provider-core/server/moorageWorkInstructions";
+import { buildProductInstructions } from "@t3tools/provider-core/server/moorageInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   extractStreamedToolField,
@@ -2891,14 +2892,19 @@ const CLAUDE_BROWSER_INSTRUCTIONS = `${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}
 
 // Native subagents start from their task, not this session's system prompt.
 const subagentInstructions =
-  (additionalContext: string): HookCallback =>
+  (additionalContext: () => string): HookCallback =>
   () =>
     Promise.resolve({
       hookSpecificOutput: {
         hookEventName: "SubagentStart",
-        additionalContext,
+        additionalContext: additionalContext(),
       },
     });
+
+/** What the thread's Claude process was last told of its Product and Projects. */
+interface ClaudeToldInstructions {
+  instructions: ProviderAdapter.ProviderAdapterRuntimePolicy["productInstructions"];
+}
 
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
@@ -2910,6 +2916,8 @@ export function makeClaudeQueryOptions(input: {
   readonly cwd: string | null;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
+  /** Read again as each native subagent starts, since a running process can be told new ones. */
+  readonly told?: ClaudeToldInstructions;
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
@@ -3041,6 +3049,15 @@ export function makeClaudeQueryOptions(input: {
   ]
     .filter((text) => text !== "")
     .join("\n\n");
+  // One that ended is news only to a conversation that had it.
+  const subagentContextNow = () =>
+    [
+      subagentContext,
+      buildProductInstructions(input.told?.instructions?.filter(({ version }) => version > 0)),
+    ]
+      .filter((text) => text !== "")
+      .join("\n\n");
+  const hasSubagentContext = subagentContextNow() !== "";
   const environment =
     input.claudeInChrome === true && browserInstructions && input.environment !== undefined
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
@@ -3102,7 +3119,11 @@ export function makeClaudeQueryOptions(input: {
         buildRuntimeInstructions({
           harness: "Claude Code",
           agentFeedback,
-          runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          runtimePolicy: {
+            cwd: input.cwd,
+            workspace: input.workspace,
+            productInstructions: input.told?.instructions,
+          },
         }) +
           CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
@@ -3122,11 +3143,11 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(subagentContext !== "" || input.onStop !== undefined
+    ...(hasSubagentContext || input.onStop !== undefined
       ? {
           hooks: {
-            ...(subagentContext !== ""
-              ? { SubagentStart: [{ hooks: [subagentInstructions(subagentContext)] }] }
+            ...(hasSubagentContext
+              ? { SubagentStart: [{ hooks: [subagentInstructions(subagentContextNow)] }] }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
           },
@@ -3967,6 +3988,27 @@ const withClaudeAppContext = (
   };
 };
 
+// For a process that must go on with an older system prompt. As above, a slash command stays alone.
+const withProductInstructions = (message: SDKUserMessage, instructions: string): SDKUserMessage => {
+  const { content } = message.message;
+  if (
+    instructions === "" ||
+    (!message.client_composed && typeof content === "string" && SLASH_COMMAND_PATTERN.test(content))
+  ) {
+    return message;
+  }
+  return {
+    ...message,
+    message: {
+      ...message.message,
+      content: [
+        { type: "text", text: instructions },
+        ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
+      ],
+    },
+  };
+};
+
 const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input: {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
@@ -4506,6 +4548,8 @@ export function claudeEffectiveQueryPolicyKey(
     readonly sdkSettings?: ClaudeSdkSettings;
     /** Identifies the workspace variables: a process keeps the ones it started with. */
     readonly environmentKey?: string;
+    /** In the system prompt, which a process keeps too. */
+    readonly productInstructions?: string;
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
@@ -4513,6 +4557,9 @@ export function claudeEffectiveQueryPolicyKey(
   return JSON.stringify({
     workspace,
     environment: mcpOverrides.environmentKey ?? "[]",
+    ...(mcpOverrides.productInstructions
+      ? { productInstructions: mcpOverrides.productInstructions }
+      : {}),
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -6294,7 +6341,8 @@ interface ClaudeLiveQueryContext {
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
-  /** Leaves out what may change without ending background work: folders and renewed tokens. */
+  readonly told: ClaudeToldInstructions;
+  /** Leaves out what may change without ending background work: folders, instructions and renewed tokens. */
   readonly backgroundWorkPolicyKey: string;
   readonly mcpToolsFingerprint: string | undefined;
   selection: CompiledClaudeModelSelection;
@@ -16143,7 +16191,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           );
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
-            { ...mcpOverrides, environmentKey },
+            {
+              ...mcpOverrides,
+              environmentKey,
+              productInstructions: buildProductInstructions(
+                turnInput.runtimePolicy.productInstructions,
+              ),
+            },
             turnInput.runtimePolicy.workspace,
           );
           const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(queryPolicy, {
@@ -16178,8 +16232,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             return existing;
           }
-          // A changed folder list or a renewed token alone must not end background work, including a
-          // finished task whose notification has not arrived yet; a later process picks them up.
+          // A changed folder list, changed instructions or a renewed token alone must not end background
+          // work, including a finished task whose notification has not arrived yet; a later process
+          // picks them up. Until then the turn carries changed instructions beside its message.
           const queryPolicyKey =
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
@@ -16414,7 +16469,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          const told: ClaudeToldInstructions = {
+            instructions: turnInput.runtimePolicy.productInstructions,
+          };
           const queryOptions = makeClaudeQueryOptions({
+            told,
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
@@ -16562,6 +16621,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             launchArgSettings,
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
+            told,
             backgroundWorkPolicyKey,
             mcpToolsFingerprint: mcpSession?.tools?.fingerprint,
             selection: compiledSelection,
@@ -16946,6 +17006,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ],
               { concurrency: "unbounded" },
             );
+            const instructionsNow = turnInput.runtimePolicy.productInstructions;
+            const instructionsText = buildProductInstructions(instructionsNow);
+            const offeredMessage =
+              userMessage === null ||
+              turnInput.resume ||
+              instructionsText === buildProductInstructions(querySession.told.instructions)
+                ? userMessage
+                : withProductInstructions(userMessage, instructionsText);
             yield* applySessionTitle(
               querySession.query,
               querySession.nativeThreadId,
@@ -17141,14 +17209,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               if (appContextSent) {
                 context.appContextOffered = claudeAppContextDigests(appContext);
               }
+              if (offeredMessage !== userMessage) {
+                querySession.told.instructions = instructionsNow;
+              }
             };
             const offerUserMessage =
-              userMessage === null
+              offeredMessage === null
                 ? Effect.void
                 : Effect.suspend(() => startUserTurnForWakeReports(context.nativeThreadId)).pipe(
                     Effect.andThen(
                       Effect.uninterruptibleMask((restore) =>
-                        restore(querySession.query.offer(userMessage, commitOffer)).pipe(
+                        restore(querySession.query.offer(offeredMessage, commitOffer)).pipe(
                           Effect.tap(() => Effect.sync(commitOffer)),
                         ),
                       ),

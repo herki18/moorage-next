@@ -4791,6 +4791,36 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("tells a process that keeps background work about changed Product instructions", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const withText = (version: number, text: string) => ({
+        runtimePolicy: {
+          productInstructions: [
+            { kind: "project" as const, slug: "app", name: "App", version, text },
+          ],
+        },
+      });
+      yield* h.startTurn("Request 1", withText(1, "Use tabs."));
+      const originalOpts = h.claude.latestOptions();
+      assert.include(JSON.stringify(originalOpts?.systemPrompt), "Use tabs.");
+      yield* h.claude.emitAndWait(wakeTaskStarted);
+      yield* h.finishTurn();
+
+      for (const request of ["Request 2", "Request 3"]) {
+        yield* h.startTurn(request, withText(2, "Use spaces."));
+        yield* h.finishTurn("Understood.");
+      }
+      assert.strictEqual(h.claude.latestOptions(), originalOpts);
+      assert.isTrue(yield* h.hasPendingBackgroundWork);
+      // Once, beside the first message after the change.
+      assert.deepEqual(
+        h.claude.offers().map((offer) => JSON.stringify(offer).includes("Use spaces.")),
+        [false, true, false],
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #63514 a renewed GH_TOKEN must not fail as a model/setting change
   it.effect("keeps background shell work when the repository's GitHub token is renewed", () =>
     Effect.gen(function* () {

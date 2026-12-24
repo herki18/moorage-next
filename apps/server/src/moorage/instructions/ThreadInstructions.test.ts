@@ -1,0 +1,181 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
+import { MOORAGE_INSTRUCTIONS_MAX_BYTES } from "@t3tools/contracts/moorageInstructions";
+import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as ServerConfig from "../../config.ts";
+import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
+import * as MoorageDatabase from "../MoorageDatabase.ts";
+import * as InstructionStore from "../products/InstructionStore.ts";
+import * as ProductsDatabase from "../products/ProductsDatabase.ts";
+import * as ProductStore from "../products/ProductStore.ts";
+import * as ThreadInstructions from "./ThreadInstructions.ts";
+
+const PERSON: MoorageWorkActor = { type: "person", name: null };
+const remote = (canonicalKey: string): RepositoryIdentity => ({
+  canonicalKey,
+  locator: {
+    source: "git-remote",
+    remoteName: "origin",
+    remoteUrl: `https://${canonicalKey}.git`,
+  },
+});
+const FOLDERS: Record<string, RepositoryIdentity | null> = {
+  "/app": remote("github.com/example/app"),
+  "/app-worktree": remote("github.com/Example/App"),
+  "/api": remote("github.com/example/api"),
+  // Git names the original as this checkout's repository, and `origin` as the fork.
+  "/fork": { ...remote("github.com/upstream/app"), origin: remote("github.com/example/app") },
+  "/other-fork": { ...remote("github.com/example/app"), origin: remote("github.com/me/app") },
+  "/scratch": null,
+};
+
+const layer = Layer.merge(
+  ThreadInstructions.layer.pipe(
+    Layer.provide(MoorageDatabase.layerMemory),
+    Layer.provide(
+      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        resolve: (cwd) =>
+          cwd === "/stalled"
+            ? Effect.fail(
+                new RepositoryIdentityResolver.RepositoryIdentityUnavailableError({ cwd }),
+              )
+            : Effect.succeed(FOLDERS[cwd] ?? null),
+      }),
+    ),
+  ),
+  ProductStore.layer,
+).pipe(
+  Layer.provideMerge(InstructionStore.layer),
+  Layer.provide(ProductsDatabase.layerMemory),
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "moorage-instructions-test-" }).pipe(
+      Layer.provideMerge(NodeServices.layer),
+    ),
+  ),
+);
+
+const PRODUCT = { kind: "product", slug: "wayfarer" } as const;
+const APP = { kind: "project", slug: "app" } as const;
+const API = { kind: "project", slug: "api" } as const;
+
+const setup = Effect.gen(function* () {
+  const products = yield* ProductStore.ProductStore;
+  const store = yield* InstructionStore.InstructionStore;
+  const threads = yield* ThreadInstructions.ThreadInstructions;
+  yield* products.addProduct({ name: "Wayfarer" });
+  yield* products.addProject({ product: "wayfarer", repository: "github.com/example/app" });
+  yield* products.addProject({ product: "wayfarer", repository: "github.com/example/api" });
+  const write = (owner: typeof PRODUCT | typeof APP | typeof API, text: string, from = 0) =>
+    store.save({ owner, text, expectedVersion: from }, PERSON);
+  const id = ThreadId.make("thread:one");
+  const forTurn = (...folders: ReadonlyArray<string>) =>
+    Effect.map(threads.forTurn({ threadId: id, folders }), (found) =>
+      found.map(({ slug, version, text }) => [slug, version, text]),
+    );
+  /** As a turn that starts there. */
+  const turn = Effect.fnUntraced(function* (...folders: ReadonlyArray<string>) {
+    yield* threads.received(id, yield* threads.forTurn({ threadId: id, folders }));
+    return yield* forTurn(...folders);
+  });
+  return { products, store, write, forTurn, turn };
+});
+
+describe("ThreadInstructions", () => {
+  it.effect(
+    "gives a checkout its own Project's text after its Product's, and a fork the fork's",
+    () =>
+      Effect.gen(function* () {
+        const { write, forTurn } = yield* setup;
+        yield* write(PRODUCT, "Plain words.");
+        yield* write(APP, "Tabs.");
+        yield* write(API, "Spaces.");
+        const app = [
+          ["wayfarer", 1, "Plain words."],
+          ["app", 1, "Tabs."],
+        ];
+        assert.deepEqual(yield* forTurn("/app"), app);
+        assert.deepEqual(yield* forTurn("/app-worktree"), app);
+        assert.deepEqual(yield* forTurn("/fork"), app);
+        assert.deepEqual(yield* forTurn("/other-fork"), []);
+        assert.deepEqual(yield* forTurn("/scratch"), []);
+        assert.deepEqual(yield* forTurn("/app", "/scratch", "/api", "/app-worktree"), [
+          ...app,
+          ["api", 1, "Spaces."],
+        ]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "tells a thread that a text it got has ended, and keeps it when Git does not answer",
+    () =>
+      Effect.gen(function* () {
+        const { products, write, forTurn, turn } = yield* setup;
+        yield* write(PRODUCT, "Plain words.");
+        yield* write(APP, "Tabs.");
+        const both = yield* turn("/app");
+        assert.deepEqual(yield* forTurn("/stalled"), both);
+
+        yield* write(APP, "", 1);
+        const ended = [
+          ["wayfarer", 1, "Plain words."],
+          ["app", 0, ""],
+        ];
+        assert.deepEqual(yield* turn("/app"), ended);
+        // Still said on later turns: a compaction can bring the old text back into a summary.
+        assert.deepEqual(yield* turn("/app"), ended);
+        yield* write(APP, "Spaces.", 2);
+        assert.deepEqual((yield* turn("/app"))[1], ["app", 3, "Spaces."]);
+
+        const { products: list } = yield* products.list;
+        yield* products.removeProduct({ slug: "wayfarer", expectedRevision: list[0]!.revision });
+        assert.deepEqual(yield* forTurn("/app"), [
+          ["wayfarer", 0, ""],
+          ["app", 0, ""],
+        ]);
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("InstructionStore", () => {
+  it.effect("keeps every version, and never one over a newer text or over the limit", () =>
+    Effect.gen(function* () {
+      const { store, write } = yield* setup;
+      yield* write(APP, "First.\r\n");
+      yield* write(APP, "Second.", 1);
+      assert.strictEqual(
+        (yield* write(APP, "Mine.", 1).pipe(Effect.flip))._tag,
+        "MoorageInstructionsChangedError",
+      );
+      assert.strictEqual(
+        (yield* write(APP, "é".repeat(MOORAGE_INSTRUCTIONS_MAX_BYTES / 2 + 1), 2).pipe(Effect.flip))
+          ._tag,
+        "MoorageInstructionsTooLongError",
+      );
+      const now = yield* write(APP, "Second.", 2);
+      assert.deepInclude(now, { text: "Second.", version: 2 });
+      assert.deepEqual(
+        now.versions.map(({ version }) => version),
+        [2, 1],
+      );
+      assert.deepEqual(yield* store.version({ owner: APP, version: 1 }), { text: "First." });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("does not give a new Product the text of a removed one that had its name", () =>
+    Effect.gen(function* () {
+      const { products, store, write } = yield* setup;
+      yield* write(PRODUCT, "Old product.");
+      yield* write(APP, "Old project.");
+      yield* products.removeProduct({ slug: "wayfarer", expectedRevision: 1 });
+      yield* products.addProduct({ name: "Wayfarer" });
+      yield* products.addProject({ product: "wayfarer", repository: "github.com/example/app" });
+      for (const owner of [PRODUCT, APP])
+        assert.deepInclude(yield* store.get(owner), { text: "", version: 0, versions: [] });
+    }).pipe(Effect.provide(layer)),
+  );
+});

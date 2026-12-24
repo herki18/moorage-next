@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as ThreadInstructions from "../moorage/instructions/ThreadInstructions.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
@@ -140,6 +141,7 @@ export const layerFromProjectStore: Layer.Layer<
     const projects = yield* ProjectStore.ProjectStoreV2;
     const agentEnvironment = yield* AgentSourceControlEnvironment.AgentSourceControlEnvironment;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+    const threadInstructions = yield* Effect.serviceOption(ThreadInstructions.ThreadInstructions);
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -214,9 +216,16 @@ export const layerFromProjectStore: Layer.Layer<
         const [workspace, environment] = yield* Effect.all([readWorkspace, readEnvironment], {
           concurrency: 2,
         });
+        const productInstructions = Option.isNone(threadInstructions)
+          ? []
+          : yield* threadInstructions.value.forTurn({
+              threadId: input.thread.id,
+              folders: [cwd, ...(workspace?.folders ?? []).map((folder) => folder.path)],
+            });
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          ...(productInstructions.length === 0 ? {} : { productInstructions }),
           ...(Object.keys(environment).length === 0 ? {} : { environment }),
         });
       }),
