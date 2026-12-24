@@ -1,21 +1,29 @@
-/* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { skillHasStaleOrBrokenPin } from "@t3tools/client-runtime/moorage-skills";
+import {
+  skillHasStaleOrBrokenPin,
+  skillScopeLabel,
+  skillSourceLink,
+  skillBundleProblemText,
+} from "@t3tools/client-runtime/moorage-skills";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { MoorageSkillDetail } from "@t3tools/contracts/moorageSkills";
+import type {
+  MoorageSkillDetail,
+  MoorageSkillProposalDetail,
+  MoorageSkillSummary,
+} from "@t3tools/contracts/moorageSkills";
+import { checkSkillBundle } from "@t3tools/shared/moorageSkillBundle";
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowLeftIcon,
   BookOpenIcon,
   DownloadIcon,
-  FileJsonIcon,
+  GitBranchIcon,
   MoreHorizontalIcon,
-  PlayIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
   SendIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
 
-import { openCommandPalette } from "~/commandPaletteBus";
 import { PageEmptyState } from "~/components/PageEmptyState";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -40,80 +48,139 @@ import {
 } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
-import { useHandleNewThread } from "~/hooks/useHandleNewThread";
-import { useProjects } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
 import type { WorkScope } from "../products/data";
-import { checkoutsOf, defaultCheckout } from "../products/scope";
-import { useProducts } from "../products/store";
-import { downloadSkillJson, downloadSkillZip } from "./bundleHelpers";
-import { formatSkillScope, useMayChangeSkills, useSkillDetail } from "./data";
+import { send, skillsEnvironment, useProducts } from "../products/store";
+import { downloadSkillZip } from "./bundleHelpers";
+import { skillProblem, useMayChangeSkills, useSkillDetail, useSkillsHome } from "./data";
 import { SkillBundleEditor } from "./SkillBundleEditor";
 import { useSkillDraft } from "./skillDraft";
 import { SkillRevisionsTab } from "./SkillRevisionsTab";
 import { SkillScopeTab } from "./SkillScopeTab";
+import { offerUndo, SkillWorkspaceNotices } from "./SkillWorkspaceNotices";
+import { TrySkill } from "./TrySkill";
 
-type WorkspaceTab = "edit" | "scope" | "revisions";
+type WorkspaceTab = "edit" | "scope" | "versions";
 
 function PublishWithNoteDialog({
-  open,
   skillName,
-  publishing,
   onClose,
   onPublish,
 }: {
-  readonly open: boolean;
   readonly skillName: string;
-  readonly publishing: boolean;
   readonly onClose: () => void;
   readonly onPublish: (note: string) => void;
 }) {
+  const gt = useGT();
   const inputId = useId();
   const [note, setNote] = useState("");
-  const close = () => {
-    setNote("");
-    onClose();
-  };
-  const submit = () => {
-    onPublish(note);
-    setNote("");
-  };
   return (
-    <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())}>
+    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Publish ${skillName}</DialogTitle>
-          <DialogDescription>Add an optional note describing this revision.</DialogDescription>
+          <DialogTitle>{gt`Publish ${{ skill: skillName }}`}</DialogTitle>
+          <DialogDescription>{gt`The note is shown in the list of versions.`}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={inputId}>Revision note</Label>
+            <Label htmlFor={inputId}>{gt`What changed?`}</Label>
             <Input
               id={inputId}
               autoFocus
               value={note}
-              placeholder="What changed in this revision?"
               onChange={(event) => setNote(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !publishing) {
-                  event.preventDefault();
-                  submit();
-                }
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                onPublish(note);
               }}
             />
           </div>
         </DialogPanel>
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={close}>
-            Cancel
+          <Button variant="outline" size="sm" onClick={onClose}>
+            {gt`Cancel`}
           </Button>
-          <Button size="sm" disabled={publishing} onClick={submit}>
-            {publishing ? "Publishing…" : "Publish"}
+          <Button size="sm" onClick={() => onPublish(note)}>
+            {gt({ context: "verb, makes a new version of a skill" })`Publish`}
           </Button>
         </DialogFooter>
       </DialogPopup>
     </Dialog>
   );
+}
+
+function SkillSourceRow({
+  skill,
+  mayCheck,
+  onFound,
+}: {
+  readonly skill: MoorageSkillSummary;
+  readonly mayCheck: boolean;
+  readonly onFound: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const [checking, setChecking] = useState(false);
+  const { source } = skill;
+  if (source === null) return null;
+  const { label, url } = skillSourceLink(source);
+
+  const check = async () => {
+    setChecking(true);
+    const result = await send(skillsEnvironment.linkCheck, { name: skill.name });
+    setChecking(false);
+    if (!("value" in result)) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not check for a newer version`,
+        description: skillProblem(result, m),
+      });
+      return;
+    }
+    if (result.value.proposal === null) {
+      toastManager.add({ type: "success", title: gt`This is the newest version` });
+      return;
+    }
+    toastManager.add({
+      type: "info",
+      title: gt`There is a newer version`,
+      description: gt`Look at what it changes before you take it.`,
+    });
+    onFound();
+  };
+
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1 text-xs text-muted-foreground">
+      <GitBranchIcon aria-hidden className="size-3.5 shrink-0" />
+      <p className="min-w-0 flex-1">
+        <T>
+          From{" "}
+          <Var>
+            <a
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              dir="ltr"
+              className="break-all text-foreground underline-offset-2 hover:underline"
+            >
+              {label} <span className="font-mono">{source.commit.slice(0, 7)}</span>
+            </a>
+          </Var>
+        </T>
+        {skill.headRev === source.takenRev ? null : <> · {gt`changed here since`}</>}
+      </p>
+      {mayCheck ? (
+        <Button size="xs" variant="ghost" disabled={checking} onClick={() => void check()}>
+          <RefreshCwIcon />
+          {checking ? gt`Checking…` : gt`Check for a newer version`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function TabDot({ label, className }: { readonly label: string; readonly className: string }) {
+  return <span role="img" aria-label={label} className={`size-1.5 rounded-full ${className}`} />;
 }
 
 function LoadedSkillWorkspace({
@@ -127,108 +194,105 @@ function LoadedSkillWorkspace({
   readonly activeScope: WorkScope;
   readonly onBack: () => void;
 }) {
-  const { skill, proposals } = detail;
+  const { skill, headFiles, proposals } = detail;
+  const gt = useGT();
+  const m = useMessages();
   const products = useProducts();
-  const folders = useProjects();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const { handleNewThread, defaultProjectRef } = useHandleNewThread();
+  const { home } = useSkillsHome();
   const mayChange = useMayChangeSkills();
   const retired = skill.retiredAt !== null;
   const canEdit = mayChange && !retired;
+  const mayChangeNow = mayChange && home.connected;
 
-  const { draft, state: draftState } = useSkillDraft(environmentId, detail);
+  const { draft, state } = useSkillDraft(environmentId, detail);
   const [tab, setTab] = useState<WorkspaceTab>("edit");
-  const [noteDialogOpen, setNoteDialogOpen] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const [writingNote, setWritingNote] = useState(false);
 
+  // Someone who can't edit sees what is in use, never a draft left behind.
+  const files = canEdit ? state.files : headFiles;
+  const check = checkSkillBundle(skill.name, files);
   const pinStatus = skillHasStaleOrBrokenPin(skill);
-  const pendingProposalCount = proposals.filter((entry) => entry.status === "pending").length;
-  const scopeLabel = formatSkillScope(skill.scope, products);
+  const mayPublish = canEdit && home.connected && state.publishable;
 
-  const handlePublish = async (note?: string) => {
-    setNoteDialogOpen(false);
-    const result = await draft.publish(note);
-    if (result.ok) {
-      if (result.changed && result.detail) {
-        toastManager.add({
-          type: "success",
-          title: `Published $${skill.name} v${result.detail.skill.headRev}`,
-        });
-      }
-      return;
-    }
-    if (!result.conflict) {
+  const publish = async (note?: string) => {
+    setWritingNote(false);
+    if (!mayPublish) return;
+    const title = gt`${{ skill: skill.name }} was not published`;
+    if (check.problem !== null) {
       toastManager.add({
         type: "error",
-        title: `Could not publish $${skill.name}`,
-        description: result.problem,
+        title,
+        description: skillBundleProblemText(check.problem, m),
       });
-    }
-  };
-
-  const handleTryInNewThread = () => {
-    const prompt = `$moorage:${skill.name} `;
-    const activeCheckouts = checkoutsOf(activeScope.projects, folders);
-    const ownedProjectSlug = skill.scope.kind === "project" ? skill.scope.slug : null;
-    const ownedProject =
-      ownedProjectSlug !== null
-        ? products
-            .flatMap((product) => product.projects)
-            .find((project) => project.slug === ownedProjectSlug)
-        : undefined;
-    const ownedCheckouts = ownedProject ? checkoutsOf([ownedProject], folders) : [];
-    const targetCheckout =
-      defaultCheckout(activeCheckouts, primaryEnvironmentId) ??
-      defaultCheckout(ownedCheckouts, primaryEnvironmentId);
-    const targetRef = targetCheckout
-      ? scopeProjectRef(targetCheckout.environmentId, targetCheckout.id)
-      : defaultProjectRef;
-
-    if (targetRef === null) {
-      openCommandPalette({ open: "new-thread-in" });
       return;
     }
-    if (draftState.dirty) {
+    const result = await draft.publish(note);
+    if (result.state === "published")
       toastManager.add({
-        type: "info",
-        title: `Testing published v${skill.headRev}`,
-        description: "Publish your local edits to test changes in new threads.",
+        type: "success",
+        title: gt`Published ${{ skill: skill.name }} version ${{ version: result.rev }}`,
       });
-    }
-    void handleNewThread(targetRef, { prompt });
+    else if (result.state === "changed-elsewhere")
+      toastManager.add({
+        type: "warning",
+        title,
+        description: gt`Someone published a newer version. Your draft is still here.`,
+      });
+    else if (result.state === "failed")
+      toastManager.add({
+        type: "error",
+        title,
+        description: skillProblem(result, m),
+      });
+  };
+
+  const compare = () => {
+    setTab("edit");
+    setComparing(true);
+  };
+
+  const editSuggestion = ({
+    proposal,
+    files: suggested,
+    baseFiles,
+  }: MoorageSkillProposalDetail) => {
+    const hadDraft = state.dirty;
+    const undo = draft.open(suggested, {
+      rev: proposal.baseRevision ?? skill.headRev,
+      files: baseFiles,
+    });
+    setTab("edit");
+    setComparing(false);
+    if (hadDraft) offerUndo(gt`The suggestion replaced your draft`, gt`Undo`, undo);
   };
 
   const sectionTabs = (
     <ToggleGroup
-      aria-label="Skill workspace section"
+      aria-label={gt`Parts of the skill`}
       value={[tab]}
       onValueChange={([next]) => {
-        if (next === "edit" || next === "scope" || next === "revisions") setTab(next);
+        if (next === "edit" || next === "scope" || next === "versions") setTab(next);
       }}
     >
       <ToggleGroupItem value="edit">
-        <span>Edit</span>
-        {draftState.dirty ? (
-          <span
-            aria-label="Unsaved edits"
-            className="size-1.5 rounded-full bg-warning-foreground"
-          />
+        <span>{canEdit ? gt({ context: "verb, tab" })`Edit` : gt`Files`}</span>
+        {canEdit && state.dirty ? (
+          <TabDot label={gt`Unpublished draft`} className="bg-warning-foreground" />
         ) : null}
       </ToggleGroupItem>
       <ToggleGroupItem value="scope">
-        <span>Scope &amp; Pins</span>
+        <span>{gt`Where it is on`}</span>
         {pinStatus.broken ? (
-          <span aria-label="Broken pin" className="size-1.5 rounded-full bg-destructive" />
+          <TabDot label={gt`Set to a version of a retired skill`} className="bg-destructive" />
         ) : pinStatus.stale ? (
-          <span aria-label="Stale pin" className="size-1.5 rounded-full bg-warning-foreground" />
+          <TabDot label={gt`Set to an older version`} className="bg-warning-foreground" />
         ) : null}
       </ToggleGroupItem>
-      <ToggleGroupItem value="revisions">
-        <span>Revisions</span>
-        {pendingProposalCount > 0 ? (
-          <span
-            aria-label={`${pendingProposalCount} pending proposals`}
-            className="size-1.5 rounded-full bg-decision"
-          />
+      <ToggleGroupItem value="versions">
+        <span>{gt`Versions`}</span>
+        {proposals.length > 0 ? (
+          <TabDot label={gt`Suggestions are waiting`} className="bg-decision" />
         ) : null}
       </ToggleGroupItem>
     </ToggleGroup>
@@ -236,19 +300,17 @@ function LoadedSkillWorkspace({
 
   return (
     <article
-      aria-label={`Skill ${skill.name}`}
+      aria-label={gt`Skill ${{ skill: skill.name }}`}
       className="flex h-full min-h-0 flex-col overflow-hidden bg-background"
     >
       <header className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
         <Button size="sm" variant="ghost" onClick={onBack}>
           <ArrowLeftIcon />
-          <span className="max-sm:sr-only">Back</span>
+          <span className="max-sm:sr-only">{gt({ context: "go to the previous page" })`Back`}</span>
         </Button>
 
         <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-initial">
-          <h2 className="truncate font-mono text-sm font-semibold text-foreground">
-            ${skill.name}
-          </h2>
+          <h2 className="truncate font-mono text-sm font-semibold text-foreground">{skill.name}</h2>
           <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
             v{skill.headRev}
           </span>
@@ -258,7 +320,9 @@ function LoadedSkillWorkspace({
             className="hidden shrink-0 cursor-pointer sm:inline-flex"
           >
             <Badge size="sm" variant={retired ? "warning" : "outline"}>
-              {retired ? "Retired" : scopeLabel}
+              {retired
+                ? gt({ context: "a skill that is no longer in use" })`Retired`
+                : skillScopeLabel(skill.scope, products, m)}
             </Badge>
           </button>
         </div>
@@ -266,64 +330,57 @@ function LoadedSkillWorkspace({
         <div className="mx-auto hidden shrink-0 md:block">{sectionTabs}</div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <Button size="sm" variant="outline" disabled={retired} onClick={handleTryInNewThread}>
-            <PlayIcon />
-            <span className="max-lg:sr-only">Try in new thread</span>
-          </Button>
+          <TrySkill skill={skill} activeScope={activeScope} dirty={canEdit && state.dirty} />
 
-          {canEdit && draftState.dirty && draftState.status !== "changed" ? (
-            <Button
-              size="sm"
-              disabled={draftState.status === "publishing"}
-              onClick={() => void handlePublish()}
-            >
+          {canEdit && (state.dirty || state.publishing) ? (
+            <Button size="sm" disabled={!mayPublish} onClick={() => void publish()}>
               <SendIcon />
-              {draftState.status === "publishing" ? "Publishing…" : "Publish"}
+              {state.publishing
+                ? gt`Publishing…`
+                : gt({ context: "verb, makes a new version of a skill" })`Publish`}
             </Button>
           ) : null}
 
           <Menu>
             <MenuTrigger
               render={
-                <Button size="icon-sm" variant="ghost" aria-label="Skill actions">
+                <Button size="icon-sm" variant="ghost" aria-label={gt`More for this skill`}>
                   <MoreHorizontalIcon />
                 </Button>
               }
             />
             <MenuPopup align="end">
-              {canEdit && draftState.dirty && draftState.status !== "changed" ? (
+              {canEdit && state.dirty ? (
                 <>
-                  <MenuItem onClick={() => setNoteDialogOpen(true)}>
+                  <MenuItem disabled={!mayPublish} onClick={() => setWritingNote(true)}>
                     <SendIcon />
-                    <MenuItemLabel>Publish with note…</MenuItemLabel>
+                    <MenuItemLabel>{gt`Publish with a note…`}</MenuItemLabel>
                   </MenuItem>
-                  <MenuItem variant="destructive" onClick={draft.discard}>
+                  <MenuItem
+                    variant="destructive"
+                    disabled={state.publishing}
+                    onClick={() => offerUndo(gt`Draft discarded`, gt`Undo`, draft.discard())}
+                  >
                     <RotateCcwIcon />
-                    <MenuItemLabel>Discard draft</MenuItemLabel>
+                    <MenuItemLabel>{gt`Discard draft`}</MenuItemLabel>
                   </MenuItem>
                   <MenuSeparator />
                 </>
               ) : null}
               <MenuItem
-                onClick={() => downloadSkillZip(skill.name, skill.headRev, draftState.files)}
+                onClick={() => void downloadSkillZip(skill.name, `v${skill.headRev}`, headFiles)}
               >
                 <DownloadIcon />
-                <MenuItemLabel>Export bundle (.zip)</MenuItemLabel>
+                <MenuItemLabel>
+                  {gt`Export version ${{ version: skill.headRev }} (.zip)`}
+                </MenuItemLabel>
               </MenuItem>
-              <MenuItem
-                onClick={() =>
-                  downloadSkillJson({
-                    name: skill.name,
-                    rev: skill.headRev,
-                    scope: skill.scope,
-                    description: skill.description,
-                    files: draftState.files,
-                  })
-                }
-              >
-                <FileJsonIcon />
-                <MenuItemLabel>Export JSON</MenuItemLabel>
-              </MenuItem>
+              {state.dirty ? (
+                <MenuItem onClick={() => void downloadSkillZip(skill.name, "draft", state.files)}>
+                  <DownloadIcon />
+                  <MenuItemLabel>{gt`Export draft (.zip)`}</MenuItemLabel>
+                </MenuItem>
+              ) : null}
             </MenuPopup>
           </Menu>
         </div>
@@ -333,31 +390,53 @@ function LoadedSkillWorkspace({
         {sectionTabs}
       </div>
 
+      <SkillSourceRow
+        skill={skill}
+        mayCheck={mayChangeNow && !retired}
+        onFound={() => setTab("versions")}
+      />
+      <SkillWorkspaceNotices
+        draft={draft}
+        state={state}
+        canEdit={canEdit}
+        awayServer={home.connected ? null : (home.server?.label ?? null)}
+        headRev={skill.headRev}
+        onCompare={compare}
+      />
+
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {tab === "edit" ? (
           <SkillBundleEditor
             environmentId={environmentId}
             skillName={skill.name}
-            notices={skill.notices}
+            files={files}
+            check={check}
             canEdit={canEdit}
             draft={draft}
-            draftState={draftState}
-            onPublish={() => void handlePublish()}
+            state={state}
+            comparing={comparing}
+            onComparing={setComparing}
+            onPublish={() => void publish()}
           />
         ) : tab === "scope" ? (
-          <SkillScopeTab detail={detail} activeScope={activeScope} mayChange={mayChange} />
+          <SkillScopeTab detail={detail} activeScope={activeScope} mayChange={mayChangeNow} />
         ) : (
-          <SkillRevisionsTab environmentId={environmentId} detail={detail} mayChange={mayChange} />
+          <SkillRevisionsTab
+            environmentId={environmentId}
+            detail={detail}
+            mayChange={mayChangeNow}
+            onEditSuggestion={editSuggestion}
+          />
         )}
       </div>
 
-      <PublishWithNoteDialog
-        open={noteDialogOpen}
-        skillName={skill.name}
-        publishing={draftState.status === "publishing"}
-        onClose={() => setNoteDialogOpen(false)}
-        onPublish={(note) => void handlePublish(note)}
-      />
+      {writingNote ? (
+        <PublishWithNoteDialog
+          skillName={skill.name}
+          onClose={() => setWritingNote(false)}
+          onPublish={(note) => void publish(note)}
+        />
+      ) : null}
     </article>
   );
 }
@@ -373,12 +452,13 @@ export function SkillWorkspace({
   readonly activeScope: WorkScope;
   readonly onBack: () => void;
 }) {
+  const gt = useGT();
   const { detail, loading, notFound, error, refresh } = useSkillDetail(skillName);
 
   if (detail !== null) {
     return (
       <LoadedSkillWorkspace
-        key={skillName}
+        key={`${environmentId}:${skillName}`}
         environmentId={environmentId}
         detail={detail}
         activeScope={activeScope}
@@ -392,35 +472,35 @@ export function SkillWorkspace({
       <header className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
         <Button size="sm" variant="ghost" onClick={onBack}>
           <ArrowLeftIcon />
-          <span>Back</span>
+          <span>{gt({ context: "go to the previous page" })`Back`}</span>
         </Button>
         <span className="truncate font-mono text-sm font-medium text-muted-foreground">
-          ${skillName}
+          {skillName}
         </span>
       </header>
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
         {notFound ? (
           <PageEmptyState
             icon={<BookOpenIcon />}
-            title={`$${skillName} was not found`}
-            description="It may have been removed or belongs to another server."
+            title={gt`There is no skill named ${{ skill: skillName }}`}
+            description={gt`The link may be outdated, or for another server.`}
           >
             <Button size="sm" variant="outline" onClick={onBack}>
-              Back to skills
+              {gt`Back to skills`}
             </Button>
           </PageEmptyState>
         ) : loading ? (
           <p role="status" className="text-sm text-muted-foreground">
-            Loading skill…
+            {gt`Loading skill…`}
           </p>
         ) : (
           <PageEmptyState
             icon={<BookOpenIcon />}
-            title="Could not load skill"
-            description={error ?? "Try again in a moment."}
+            title={gt`Could not load the skill`}
+            description={error ?? gt`Try again in a moment.`}
           >
             <Button size="sm" variant="outline" onClick={refresh}>
-              Retry
+              {gt`Try again`}
             </Button>
           </PageEmptyState>
         )}

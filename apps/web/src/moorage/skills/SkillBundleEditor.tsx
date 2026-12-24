@@ -1,4 +1,3 @@
-/* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import {
   uniformLineEndings,
   type File as FileInstance,
@@ -12,10 +11,16 @@ import {
   type EditorOptions,
 } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
+import { skillBundleProblemText, skillNoticeText } from "@t3tools/client-runtime/moorage-skills";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { MoorageSkillFile, MoorageSkillNotice } from "@t3tools/contracts/moorageSkills";
+import type { MoorageSkillFile } from "@t3tools/contracts/moorageSkills";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
+import {
+  isLikelyExecutableScript,
+  type SkillBundleCheck,
+} from "@t3tools/shared/moorageSkillBundle";
+import { part, plural, useGT, useMessages } from "gt-react";
 import {
   AlertTriangleIcon,
   Code2Icon,
@@ -41,7 +46,6 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -63,7 +67,6 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
-import { toastManager } from "~/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -72,10 +75,10 @@ import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { cn } from "~/lib/utils";
 import { SkillBundleDiffView } from "./bundleDiff";
-import { isLikelyExecutableScript } from "./bundleHelpers";
-import { formatSkillActor } from "./data";
-import type { SkillDraft, SkillDraftState } from "./skillDraft";
+import type { SkillDraft, SkillDraftState, SkillPathOutcome } from "./skillDraft";
+import { offerUndo } from "./SkillWorkspaceNotices";
 
+const SKILL_MD = "SKILL.md";
 const MARKDOWN_VIEW_STORAGE_KEY = "moorage:skill-markdown-view";
 
 type MarkdownViewMode = "source" | "rendered";
@@ -199,87 +202,61 @@ function EditableSkillFile({
   );
 }
 
-interface AddFileDialogState {
-  readonly kind: "references" | "scripts";
-}
+type FileFolder = "references" | "scripts";
 
-function AddBundleFileDialog({
-  target,
+function FilePathDialog({
+  title,
+  initial,
+  submitLabel,
+  onSubmit,
   onClose,
-  onAdd,
 }: {
-  readonly target: AddFileDialogState | null;
+  readonly title: string;
+  readonly initial: string;
+  readonly submitLabel: string;
+  readonly onSubmit: (path: string) => SkillPathOutcome;
   readonly onClose: () => void;
-  readonly onAdd: (
-    path: string,
-    text: string,
-    executable: boolean,
-  ) =>
-    | { readonly ok: true; readonly path: string }
-    | { readonly ok: false; readonly reason: string };
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const inputId = useId();
-  const [name, setName] = useState("");
+  const [path, setPath] = useState(initial);
   const [problem, setProblem] = useState<string | null>(null);
-
-  if (target === null) return null;
-  const prefix = `${target.kind}/`;
-  const isScript = target.kind === "scripts";
-
-  const close = () => {
-    setName("");
-    setProblem(null);
-    onClose();
-  };
+  const empty = path.trim() === "" || path.trim().endsWith("/");
 
   const submit = () => {
-    const trimmed = name.trim().replace(/^\/+/, "");
-    if (trimmed === "") return;
-    const fullPath = trimmed.startsWith(prefix) ? trimmed : `${prefix}${trimmed}`;
-    const starter = isScript
-      ? "#!/usr/bin/env bash\nset -euo pipefail\n\n"
-      : `# ${trimmed.replace(/\.[^.]+$/, "")}\n\n`;
-    const executable = isScript ? isLikelyExecutableScript(fullPath, starter) : false;
-    const result = onAdd(fullPath, starter, executable);
-    if (!result.ok) {
-      setProblem(result.reason);
-      return;
-    }
-    close();
+    if (empty) return;
+    const result = onSubmit(path.trim());
+    if ("problem" in result) setProblem(m(result.problem));
+    else onClose();
   };
 
   return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : close())}>
+    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{isScript ? "Add script" : "Add reference"}</DialogTitle>
-          <DialogDescription>
-            {isScript
-              ? "Scripts live under scripts/ and can be marked executable (+x)."
-              : "Reference docs live under references/ and are loaded on demand."}
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-2">
-            <Label htmlFor={inputId}>Path under {prefix}</Label>
+            <Label htmlFor={inputId}>{gt`Folder and name`}</Label>
             <Input
               id={inputId}
               font="mono"
               autoFocus
-              value={name}
-              placeholder={isScript ? "verify.sh" : "checklist.md"}
+              value={path}
+              aria-invalid={problem !== null}
               onChange={(event) => {
-                setName(event.target.value);
+                setPath(event.target.value);
                 setProblem(null);
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  submit();
-                }
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                submit();
               }}
             />
-            {problem ? (
+            {problem !== null ? (
               <p role="alert" className="text-xs text-destructive-foreground">
                 {problem}
               </p>
@@ -287,99 +264,11 @@ function AddBundleFileDialog({
           </div>
         </DialogPanel>
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={close}>
-            Cancel
+          <Button variant="outline" size="sm" onClick={onClose}>
+            {gt`Cancel`}
           </Button>
-          <Button size="sm" disabled={name.trim() === ""} onClick={submit}>
-            Add file
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
-}
-
-function RenameBundleFileDialog({
-  path,
-  onClose,
-  onRename,
-}: {
-  readonly path: string | null;
-  readonly onClose: () => void;
-  readonly onRename: (
-    oldPath: string,
-    newPath: string,
-  ) =>
-    | { readonly ok: true; readonly path: string }
-    | { readonly ok: false; readonly reason: string };
-}) {
-  const inputId = useId();
-  const [nextPath, setNextPath] = useState(path ?? "");
-  const [prevPath, setPrevPath] = useState(path);
-  const [problem, setProblem] = useState<string | null>(null);
-  if (path !== prevPath) {
-    setPrevPath(path);
-    setNextPath(path ?? "");
-    setProblem(null);
-  }
-
-  if (path === null) return null;
-
-  const close = () => {
-    setProblem(null);
-    onClose();
-  };
-
-  const submit = () => {
-    const trimmed = nextPath.trim();
-    if (trimmed === "") return;
-    const result = onRename(path, trimmed);
-    if (!result.ok) {
-      setProblem(result.reason);
-      return;
-    }
-    close();
-  };
-
-  return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : close())}>
-      <DialogPopup className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Rename file</DialogTitle>
-          <DialogDescription>Keep files under references/ or scripts/.</DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={inputId}>New path</Label>
-            <Input
-              id={inputId}
-              font="mono"
-              autoFocus
-              value={nextPath}
-              onChange={(event) => {
-                setNextPath(event.target.value);
-                setProblem(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  submit();
-                }
-              }}
-            />
-            {problem ? (
-              <p role="alert" className="text-xs text-destructive-foreground">
-                {problem}
-              </p>
-            ) : null}
-          </div>
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="outline" size="sm" onClick={close}>
-            Cancel
-          </Button>
-          <Button size="sm" disabled={nextPath.trim() === ""} onClick={submit}>
-            Rename
+          <Button size="sm" disabled={empty} onClick={submit}>
+            {submitLabel}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -408,6 +297,7 @@ function FileRailRow({
   readonly onToggleExecutable?: () => void;
   readonly onDelete?: () => void;
 }) {
+  const gt = useGT();
   const isScript = file.path.startsWith("scripts/");
   const isSkillMd = file.path === "SKILL.md";
   return (
@@ -440,17 +330,22 @@ function FileRailRow({
         ) : null}
         {dirty ? (
           <span
-            aria-label="Unsaved changes"
+            role="img"
+            aria-label={gt`Changed in the draft`}
             className="size-1.5 shrink-0 rounded-full bg-warning-foreground"
           />
         ) : null}
       </button>
       {canEdit && !isSkillMd ? (
-        <div className="shrink-0 pr-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        <div className="shrink-0 pr-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
           <Menu>
             <MenuTrigger
               render={
-                <Button size="icon-micro" variant="ghost" aria-label={`Actions for ${file.path}`}>
+                <Button
+                  size="icon-micro"
+                  variant="ghost"
+                  aria-label={gt`More for ${{ file: file.path }}`}
+                >
                   <MoreHorizontalIcon />
                 </Button>
               }
@@ -459,21 +354,23 @@ function FileRailRow({
               {onRename ? (
                 <MenuItem onClick={onRename}>
                   <PencilIcon />
-                  <MenuItemLabel>Rename</MenuItemLabel>
+                  <MenuItemLabel>{gt({
+                    context: "verb, gives a file another name",
+                  })`Rename`}</MenuItemLabel>
                 </MenuItem>
               ) : null}
               {isScript && onToggleExecutable ? (
                 <MenuItem onClick={onToggleExecutable}>
                   <TerminalIcon />
                   <MenuItemLabel>
-                    {file.executable ? "Remove +x executable" : "Mark +x executable"}
+                    {file.executable ? gt`Make not executable` : gt`Make executable`}
                   </MenuItemLabel>
                 </MenuItem>
               ) : null}
               {onDelete ? (
                 <MenuItem variant="destructive" onClick={onDelete}>
                   <Trash2Icon />
-                  <MenuItemLabel>Delete</MenuItemLabel>
+                  <MenuItemLabel>{gt({ context: "verb, removes a file" })`Delete`}</MenuItemLabel>
                 </MenuItem>
               ) : null}
             </MenuPopup>
@@ -484,23 +381,92 @@ function FileRailRow({
   );
 }
 
+/** The draft against its version, or against the newer one; first the files a person has to choose. */
+function DraftComparison({
+  draft,
+  state,
+  onClose,
+}: {
+  readonly draft: SkillDraft;
+  readonly state: SkillDraftState;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const version = state.other ?? state.base;
+  const choosing = state.other === null && state.clashes.length > 0;
+  return (
+    <ScrollArea className="min-h-0 flex-1">
+      <div className="flex flex-col gap-3 p-4">
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <p>
+            {choosing
+              ? gt`Both changed the same lines in these files. Keep yours, take version ${{ version: version.rev }}, or edit the file first and then keep it.`
+              : gt`What your draft changes compared with version ${{ version: version.rev }}.`}
+          </p>
+          <Button size="xs" variant="outline" onClick={onClose}>
+            {gt`Back to the editor`}
+          </Button>
+        </div>
+        <SkillBundleDiffView
+          oldFiles={version.files}
+          newFiles={state.files}
+          {...(choosing
+            ? {
+                paths: state.clashes,
+                renderActions: (path: string) => (
+                  <>
+                    <Button size="xs" variant="outline" onClick={() => draft.choose(path, "mine")}>
+                      {gt`Keep mine`}
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        offerUndo(
+                          gt`Took ${{ file: path }} from version ${{ version: version.rev }}`,
+                          gt`Undo`,
+                          draft.choose(path, "theirs"),
+                        )
+                      }
+                    >
+                      {gt`Take version ${{ version: version.rev }}`}
+                    </Button>
+                  </>
+                ),
+              }
+            : {})}
+        />
+      </div>
+    </ScrollArea>
+  );
+}
+
 export function SkillBundleEditor({
   environmentId,
   skillName,
-  notices,
+  files,
+  check,
   canEdit,
   draft,
-  draftState,
+  state,
+  comparing,
+  onComparing,
   onPublish,
 }: {
   readonly environmentId: EnvironmentId;
   readonly skillName: string;
-  readonly notices: ReadonlyArray<MoorageSkillNotice>;
+  /** The draft's, or for someone who can't edit the version's in use. */
+  readonly files: ReadonlyArray<MoorageSkillFile>;
+  readonly check: SkillBundleCheck;
   readonly canEdit: boolean;
   readonly draft: SkillDraft;
-  readonly draftState: SkillDraftState;
+  readonly state: SkillDraftState;
+  readonly comparing: boolean;
+  readonly onComparing: (comparing: boolean) => void;
   readonly onPublish: () => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const narrow = useMediaQuery("max-md");
   const { resolvedTheme } = useTheme();
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
@@ -512,23 +478,23 @@ export function SkillBundleEditor({
   const [markdownViewPref, setMarkdownViewPref] = useState<MarkdownViewMode | null>(
     readMarkdownViewPreference,
   );
-  const [addingFile, setAddingFile] = useState<AddFileDialogState | null>(null);
+  const [addingTo, setAddingTo] = useState<FileFolder | null>(null);
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
-  const [comparingConflict, setComparingConflict] = useState(false);
 
   const activeFile =
-    draftState.files.find((file) => file.path === selectedPath) ??
-    draftState.files.find((file) => file.path === "SKILL.md") ??
-    draftState.files[0];
+    files.find((file) => file.path === selectedPath) ??
+    files.find((file) => file.path === "SKILL.md") ??
+    files[0];
   const activePath = activeFile?.path ?? "SKILL.md";
 
-  const skillMdFile = draftState.files.find((file) => file.path === "SKILL.md");
-  const referenceFiles = draftState.files.filter((file) => file.path.startsWith("references/"));
-  const scriptFiles = draftState.files.filter((file) => file.path.startsWith("scripts/"));
+  const skillMdFile = files.find((file) => file.path === "SKILL.md");
+  const referenceFiles = files.filter((file) => file.path.startsWith("references/"));
+  const scriptFiles = files.filter((file) => file.path.startsWith("scripts/"));
 
   const markdownView: MarkdownViewMode = markdownViewPref ?? (canEdit ? "source" : "rendered");
-  const showingRendered = activePath === "SKILL.md" && markdownView === "rendered";
-  const showingConflictDiff = comparingConflict && draftState.other !== null;
+  const isMarkdown = /\.(?:md|markdown)$/i.test(activePath);
+  const showingRendered = isMarkdown && markdownView === "rendered";
+  const showingComparison = comparing && canEdit && (state.dirty || state.other !== null);
 
   const setMarkdownView = (next: MarkdownViewMode) => {
     setMarkdownViewPref(next);
@@ -536,40 +502,32 @@ export function SkillBundleEditor({
   };
 
   const isDirtyPath = (path: string) =>
-    draftState.changedPaths.has(path) || draftState.addedPaths.has(path);
+    canEdit && state.changes.some((change) => change.path === path);
 
-  const handleAddFile = (path: string, text: string, executable: boolean) => {
-    const result = draft.addFile(path, text, executable);
-    if (result.ok) setSelectedPath(result.path);
+  const select = (path: string) => {
+    onComparing(false);
+    setSelectedPath(path);
+  };
+
+  const addFile = (path: string) => {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    const text = path.startsWith("scripts/")
+      ? "#!/usr/bin/env bash\nset -euo pipefail\n\n"
+      : `# ${name.replace(/\.[^.]+$/, "")}\n\n`;
+    const result = draft.addFile(path, text, isLikelyExecutableScript(path, text));
+    if ("path" in result) select(result.path);
     return result;
   };
 
-  const handleRenameFile = (oldPath: string, newPath: string) => {
-    const result = draft.renameFile(oldPath, newPath);
-    if (result.ok && activePath === oldPath) setSelectedPath(result.path);
+  const renameFile = (from: string, to: string) => {
+    const result = draft.renameFile(from, to);
+    if ("path" in result && activePath === from) setSelectedPath(result.path);
     return result;
   };
 
-  const handleDeleteFile = (path: string) => {
-    const result = draft.deleteFile(path);
-    if (result.ok && activePath === path) setSelectedPath("SKILL.md");
-  };
-
-  const handleRebase = () => {
-    const { conflictedPaths } = draft.rebase();
-    setComparingConflict(false);
-    if (conflictedPaths.length > 0) {
-      toastManager.add({
-        type: "info",
-        title: "Rebased with local edits kept",
-        description: `Review ${conflictedPaths.join(", ")} before publishing.`,
-      });
-    } else {
-      toastManager.add({
-        type: "success",
-        title: "Rebased cleanly onto latest revision",
-      });
-    }
+  const deleteFile = (path: string) => {
+    offerUndo(gt`Deleted ${{ file: path }}`, gt`Undo`, draft.deleteFile(path));
+    if (activePath === path) setSelectedPath("SKILL.md");
   };
 
   const syntheticThreadRef = {
@@ -577,9 +535,14 @@ export function SkillBundleEditor({
     threadId: ThreadId.make(`moorage-skill:${skillName}`),
   };
 
-  const noticeSummaryVariant = notices.some((notice) => notice.severity === "warning")
-    ? "warning"
-    : "info";
+  const { problem, notices } = check;
+  const noticeCount = notices.length + (problem === null ? 0 : 1);
+  const noticeVariant =
+    problem !== null
+      ? "error"
+      : notices.some((notice) => notice.severity === "warning")
+        ? "warning"
+        : "info";
 
   return (
     <div
@@ -587,69 +550,14 @@ export function SkillBundleEditor({
       onKeyDown={(event) => {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
           event.preventDefault();
-          if (canEdit && draftState.dirty && draftState.status !== "changed") {
-            onPublish();
-          }
+          onPublish();
         }
       }}
     >
-      {draftState.status === "changed" && draftState.other !== null ? (
-        <div
-          role="status"
-          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/30 bg-warning-surface px-3 py-1.5 text-xs"
-        >
-          <span className="font-medium text-warning-foreground">
-            v{draftState.other.headRev} published by {formatSkillActor(draftState.other.actor)}
-          </span>
-          <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            <Button
-              size="xs"
-              variant={showingConflictDiff ? "secondary" : "outline"}
-              onClick={() => setComparingConflict((current) => !current)}
-            >
-              <GitCompareArrowsIcon />
-              {showingConflictDiff ? "Editor" : "Compare"}
-            </Button>
-            <Button size="xs" variant="outline" onClick={handleRebase}>
-              Rebase
-            </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                setComparingConflict(false);
-                draft.takeOther();
-              }}
-            >
-              Take latest
-            </Button>
-            <Button
-              size="xs"
-              variant="warning-outline"
-              onClick={() => {
-                setComparingConflict(false);
-                draft.keepMine();
-              }}
-            >
-              Keep mine
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      {draftState.problem !== null ? (
-        <div
-          role="alert"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-destructive/30 bg-destructive/8 px-3 py-1.5 text-xs text-destructive-foreground"
-        >
-          <span>{draftState.problem}</span>
-        </div>
-      ) : null}
-
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {!narrow ? (
           <aside
-            aria-label="Skill bundle files"
+            aria-label={gt`Files of the skill`}
             className="flex w-56 shrink-0 flex-col border-r bg-muted/15"
           >
             <ScrollArea className="min-h-0 flex-1">
@@ -657,14 +565,11 @@ export function SkillBundleEditor({
                 {skillMdFile ? (
                   <FileRailRow
                     file={skillMdFile}
-                    label="SKILL.md"
+                    label={skillMdFile.path}
                     active={activePath === "SKILL.md"}
                     dirty={isDirtyPath("SKILL.md")}
                     canEdit={canEdit}
-                    onSelect={() => {
-                      setComparingConflict(false);
-                      setSelectedPath("SKILL.md");
-                    }}
+                    onSelect={() => select("SKILL.md")}
                   />
                 ) : null}
 
@@ -677,15 +582,15 @@ export function SkillBundleEditor({
                       <Button
                         size="micro"
                         variant="ghost-muted"
-                        onClick={() => setAddingFile({ kind: "references" })}
+                        onClick={() => setAddingTo("references")}
                       >
                         <PlusIcon />
-                        Reference
+                        {gt`Reference`}
                       </Button>
                     ) : null}
                   </div>
                   {referenceFiles.length === 0 ? (
-                    <p className="px-2 py-1 text-xs text-muted-foreground/70">No references</p>
+                    <p className="px-2 py-1 text-xs text-muted-foreground/70">{gt`No references`}</p>
                   ) : (
                     referenceFiles.map((file) => (
                       <FileRailRow
@@ -695,12 +600,9 @@ export function SkillBundleEditor({
                         active={activePath === file.path}
                         dirty={isDirtyPath(file.path)}
                         canEdit={canEdit}
-                        onSelect={() => {
-                          setComparingConflict(false);
-                          setSelectedPath(file.path);
-                        }}
+                        onSelect={() => select(file.path)}
                         onRename={() => setRenamingPath(file.path)}
-                        onDelete={() => handleDeleteFile(file.path)}
+                        onDelete={() => deleteFile(file.path)}
                       />
                     ))
                   )}
@@ -715,15 +617,15 @@ export function SkillBundleEditor({
                       <Button
                         size="micro"
                         variant="ghost-muted"
-                        onClick={() => setAddingFile({ kind: "scripts" })}
+                        onClick={() => setAddingTo("scripts")}
                       >
                         <PlusIcon />
-                        Script
+                        {gt`Script`}
                       </Button>
                     ) : null}
                   </div>
                   {scriptFiles.length === 0 ? (
-                    <p className="px-2 py-1 text-xs text-muted-foreground/70">No scripts</p>
+                    <p className="px-2 py-1 text-xs text-muted-foreground/70">{gt`No scripts`}</p>
                   ) : (
                     scriptFiles.map((file) => (
                       <FileRailRow
@@ -733,13 +635,10 @@ export function SkillBundleEditor({
                         active={activePath === file.path}
                         dirty={isDirtyPath(file.path)}
                         canEdit={canEdit}
-                        onSelect={() => {
-                          setComparingConflict(false);
-                          setSelectedPath(file.path);
-                        }}
+                        onSelect={() => select(file.path)}
                         onRename={() => setRenamingPath(file.path)}
                         onToggleExecutable={() => draft.setExecutable(file.path, !file.executable)}
-                        onDelete={() => handleDeleteFile(file.path)}
+                        onDelete={() => deleteFile(file.path)}
                       />
                     ))
                   )}
@@ -757,20 +656,17 @@ export function SkillBundleEditor({
                   <Select
                     value={activePath}
                     onValueChange={(next) => {
-                      if (next !== null) {
-                        setComparingConflict(false);
-                        setSelectedPath(next);
-                      }
+                      if (next !== null) select(next);
                     }}
                   >
-                    <SelectTrigger size="xs" aria-label="Active file">
+                    <SelectTrigger size="xs" aria-label={gt`Shown file`}>
                       <SelectValue>
                         <span className="font-mono text-xs">{activePath}</span>
                       </SelectValue>
                     </SelectTrigger>
                     <SelectPopup alignItemWithTrigger={false}>
-                      <SelectItem value="SKILL.md">
-                        <span className="font-mono text-xs">SKILL.md</span>
+                      <SelectItem value={SKILL_MD}>
+                        <span className="font-mono text-xs">{SKILL_MD}</span>
                       </SelectItem>
                       {referenceFiles.length > 0 ? (
                         <SelectGroup>
@@ -802,32 +698,33 @@ export function SkillBundleEditor({
                   <Menu>
                     <MenuTrigger
                       render={
-                        <Button size="icon-xs" variant="ghost" aria-label="Manage files">
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          aria-label={gt`Add, rename or delete files`}
+                        >
                           <PlusIcon />
                         </Button>
                       }
                     />
                     <MenuPopup align="start">
-                      <MenuItem onClick={() => setAddingFile({ kind: "references" })}>
+                      <MenuItem onClick={() => setAddingTo("references")}>
                         <FileCode2Icon />
-                        <MenuItemLabel>Add reference</MenuItemLabel>
+                        <MenuItemLabel>{gt`Add reference`}</MenuItemLabel>
                       </MenuItem>
-                      <MenuItem onClick={() => setAddingFile({ kind: "scripts" })}>
+                      <MenuItem onClick={() => setAddingTo("scripts")}>
                         <TerminalIcon />
-                        <MenuItemLabel>Add script</MenuItemLabel>
+                        <MenuItemLabel>{gt`Add script`}</MenuItemLabel>
                       </MenuItem>
                       {activePath !== "SKILL.md" ? (
                         <>
                           <MenuItem onClick={() => setRenamingPath(activePath)}>
                             <PencilIcon />
-                            <MenuItemLabel>Rename {activePath}</MenuItemLabel>
+                            <MenuItemLabel>{gt`Rename ${{ file: activePath }}`}</MenuItemLabel>
                           </MenuItem>
-                          <MenuItem
-                            variant="destructive"
-                            onClick={() => handleDeleteFile(activePath)}
-                          >
+                          <MenuItem variant="destructive" onClick={() => deleteFile(activePath)}>
                             <Trash2Icon />
-                            <MenuItemLabel>Delete {activePath}</MenuItemLabel>
+                            <MenuItemLabel>{gt`Delete ${{ file: activePath }}`}</MenuItemLabel>
                           </MenuItem>
                         </>
                       ) : null}
@@ -841,14 +738,16 @@ export function SkillBundleEditor({
                   {activePath}
                 </span>
                 {isDirtyPath(activePath) ? (
-                  <span className="text-2xs text-warning-foreground">Modified</span>
+                  <span className="text-2xs text-warning-foreground">
+                    {gt({ context: "a file that differs from the published one" })`Changed`}
+                  </span>
                 ) : null}
               </div>
             )}
 
-            {activeFile && activePath.startsWith("scripts/") && !showingConflictDiff ? (
+            {activeFile && activePath.startsWith("scripts/") && !showingComparison ? (
               <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="font-mono">+x</span>
+                <span>{gt({ context: "a file that can be run" })`Executable`}</span>
                 <Switch
                   size="sm"
                   disabled={!canEdit}
@@ -858,30 +757,51 @@ export function SkillBundleEditor({
               </label>
             ) : null}
 
-            {notices.length > 0 ? (
+            {canEdit && state.dirty ? (
+              <Button
+                size="xs"
+                variant={showingComparison ? "secondary" : "ghost-muted"}
+                aria-pressed={showingComparison}
+                onClick={() => onComparing(!showingComparison)}
+              >
+                <GitCompareArrowsIcon />
+                {gt`Compare`}
+              </Button>
+            ) : null}
+
+            {noticeCount > 0 ? (
               <Popover>
                 <PopoverTrigger
                   render={
                     <button type="button" className="inline-flex shrink-0 cursor-pointer">
-                      <Badge size="sm" variant={noticeSummaryVariant}>
+                      <Badge size="sm" variant={noticeVariant}>
                         <AlertTriangleIcon />
-                        {notices.length} {notices.length === 1 ? "notice" : "notices"}
+                        {gt`${plural({ count: noticeCount }, { one: part`${{ count: noticeCount }} notice`, other: part`${{ count: noticeCount }} notices` })}`}
                       </Badge>
                     </button>
                   }
                 />
                 <PopoverPopup align="end" width="md" padding="compact">
                   <div className="flex flex-col gap-2 text-xs">
-                    <p className="font-medium text-foreground">Portability notices</p>
+                    {problem !== null ? (
+                      <div className="flex flex-col gap-0.5 rounded-md border border-destructive/30 bg-destructive/8 px-2.5 py-1.5">
+                        <span className="font-medium text-destructive-foreground">
+                          {gt`This can't be published yet`}
+                        </span>
+                        <span className="text-foreground">
+                          {skillBundleProblemText(problem, m)}
+                        </span>
+                      </div>
+                    ) : null}
                     {notices.map((notice) => (
                       <div
                         key={`${notice.code}:${notice.path}`}
                         className="flex flex-col gap-0.5 rounded-md border bg-muted/30 px-2.5 py-1.5"
                       >
-                        <span className="font-mono text-2xs text-muted-foreground">
+                        <span className="font-mono text-2xs break-all text-muted-foreground">
                           {notice.path}
                         </span>
-                        <span className="text-foreground">{notice.message}</span>
+                        <span className="text-foreground">{skillNoticeText(notice, m)}</span>
                       </div>
                     ))}
                   </div>
@@ -889,11 +809,11 @@ export function SkillBundleEditor({
               </Popover>
             ) : null}
 
-            {!showingConflictDiff && !showingRendered ? (
+            {!showingComparison && !showingRendered ? (
               <Button
                 size="icon-xs"
                 variant={wordWrap ? "secondary" : "ghost-muted"}
-                aria-label={wordWrap ? "Disable word wrap" : "Enable word wrap"}
+                aria-label={wordWrap ? gt`Do not wrap long lines` : gt`Wrap long lines`}
                 aria-pressed={wordWrap}
                 onClick={() => setWordWrapOverride(!wordWrap)}
               >
@@ -901,63 +821,47 @@ export function SkillBundleEditor({
               </Button>
             ) : null}
 
-            {activePath === "SKILL.md" && !showingConflictDiff ? (
+            {isMarkdown && !showingComparison ? (
               <ToggleGroup
-                aria-label="SKILL.md view"
+                aria-label={gt`How the file is shown`}
                 value={[markdownView]}
                 onValueChange={([next]) => {
                   if (next === "source" || next === "rendered") setMarkdownView(next);
                 }}
               >
-                <ToggleGroupItem value="source" aria-label="Source">
+                <ToggleGroupItem value="source" aria-label={gt`Source`}>
                   <Code2Icon />
-                  <span className="max-sm:sr-only">Source</span>
+                  <span className="max-sm:sr-only">{gt`Source`}</span>
                 </ToggleGroupItem>
-                <ToggleGroupItem value="rendered" aria-label="Rendered">
+                <ToggleGroupItem value="rendered" aria-label={gt`Rendered`}>
                   <EyeIcon />
-                  <span className="max-sm:sr-only">Rendered</span>
+                  <span className="max-sm:sr-only">{gt`Rendered`}</span>
                 </ToggleGroupItem>
               </ToggleGroup>
             ) : null}
           </div>
 
-          {showingConflictDiff && draftState.other !== null ? (
-            <ScrollArea className="min-h-0 flex-1">
-              <div className="mx-auto flex max-w-5xl flex-col gap-3 p-4">
-                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span>
-                    Showing differences from latest published v{draftState.other.headRev} to your
-                    local draft.
-                  </span>
-                  <Button size="xs" variant="outline" onClick={() => setComparingConflict(false)}>
-                    Back to editor
-                  </Button>
-                </div>
-                <SkillBundleDiffView
-                  oldFiles={draftState.other.files}
-                  newFiles={draftState.files}
-                />
-              </div>
-            </ScrollArea>
+          {showingComparison ? (
+            <DraftComparison draft={draft} state={state} onClose={() => onComparing(false)} />
           ) : activeFile === undefined ? null : showingRendered ? (
             <ChunkedMarkdown
               {...splitMarkdown(activeFile.text, undefined, { math, mathHtmlBlocks: true })}
               cwd=""
-              relativePath="SKILL.md"
+              relativePath={activePath}
               threadRef={syntheticThreadRef}
               workspaceMutationId={null}
               onTaskListChange={
                 canEdit
                   ? ({ markerOffset, checked }) => {
                       const next = setMarkdownTaskChecked(activeFile.text, markerOffset, checked);
-                      if (next !== activeFile.text) draft.updateFile("SKILL.md", next);
+                      if (next !== activeFile.text) draft.updateFile(activePath, next);
                     }
                   : undefined
               }
             />
           ) : !canEdit ? (
             <ReadOnlySourcePreview
-              key={`${skillName}:${activePath}:${draftState.replaced}`}
+              key={`${skillName}:${activePath}:${state.replaced}`}
               name={activePath}
               text={activeFile.text}
               cacheKey={projectFileCacheKey(`skill:${skillName}`, activePath, activeFile.text)}
@@ -966,7 +870,7 @@ export function SkillBundleEditor({
           ) : (
             <DiffWorkerPoolProvider>
               <EditableSkillFile
-                key={`${skillName}:${activePath}:${draftState.replaced}:${resolvedTheme}`}
+                key={`${skillName}:${activePath}:${state.replaced}:${resolvedTheme}`}
                 skillName={skillName}
                 filePath={activePath}
                 contents={activeFile.text}
@@ -979,16 +883,24 @@ export function SkillBundleEditor({
         </div>
       </div>
 
-      <AddBundleFileDialog
-        target={addingFile}
-        onClose={() => setAddingFile(null)}
-        onAdd={handleAddFile}
-      />
-      <RenameBundleFileDialog
-        path={renamingPath}
-        onClose={() => setRenamingPath(null)}
-        onRename={handleRenameFile}
-      />
+      {addingTo !== null ? (
+        <FilePathDialog
+          title={addingTo === "scripts" ? gt`Add script` : gt`Add reference`}
+          initial={`${addingTo}/`}
+          submitLabel={gt({ context: "verb, adds a file" })`Add`}
+          onSubmit={addFile}
+          onClose={() => setAddingTo(null)}
+        />
+      ) : null}
+      {renamingPath !== null ? (
+        <FilePathDialog
+          title={gt`Rename file`}
+          initial={renamingPath}
+          submitLabel={gt({ context: "verb, gives a file another name" })`Rename`}
+          onSubmit={(path) => renameFile(renamingPath, path)}
+          onClose={() => setRenamingPath(null)}
+        />
+      ) : null}
     </div>
   );
 }

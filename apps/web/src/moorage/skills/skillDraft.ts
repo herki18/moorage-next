@@ -1,193 +1,93 @@
+import { diffSkillFiles, skillFileChanges } from "@t3tools/client-runtime/moorage-skills";
+import type { SkillFileDiff } from "@t3tools/client-runtime/moorage-skills";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   MOORAGE_SKILL_MAX_FILES,
   type MoorageSkillDetail,
   type MoorageSkillFile,
-  type MoorageSkillFileChange,
   type MoorageSkillPublishInput,
   type MoorageSkillPublishResult,
   MoorageSkillRevisionConflictError,
 } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
+import {
+  normalizeSkillPath,
+  normalizeSkillText,
+  sortSkillFiles,
+} from "@t3tools/shared/moorageSkillBundle";
 import * as Schema from "effect/Schema";
+import { msg, type Msg } from "gt-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { formatSkillError, publishSkill, readSkillDetailOnce } from "./data";
+import { publishSkill, readSkillDetailOnce } from "./data";
+import { mergeSkillFiles, sameSkillFile } from "./skillDraftMerge";
 
-const WINDOWS_RESERVED_NAME = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
-const isRevisionConflict = Schema.is(MoorageSkillRevisionConflictError);
+const STORE_PAUSE = 300;
+const isConflict = Schema.is(MoorageSkillRevisionConflictError);
 
-const compareAscii = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+type Files = ReadonlyArray<MoorageSkillFile>;
 
-export function validateSkillFilePath(rawPath: string): string | null {
-  const normalized = rawPath.normalize("NFC");
-  if (
-    normalized.length === 0 ||
-    normalized.includes("\\") ||
-    normalized.includes("\0") ||
-    normalized.includes(":") ||
-    normalized.startsWith("/") ||
-    normalized.endsWith("/")
-  ) {
-    return null;
-  }
-  const segments = normalized.split("/");
-  for (const segment of segments) {
-    if (
-      segment.length === 0 ||
-      segment === "." ||
-      segment === ".." ||
-      segment.endsWith(".") ||
-      segment.endsWith(" ") ||
-      /[\u0000-\u001f\u007f]/.test(segment) ||
-      WINDOWS_RESERVED_NAME.test(segment)
-    ) {
-      return null;
-    }
-  }
-  if (normalized === "SKILL.md") return normalized;
-  if (
-    (normalized.startsWith("references/") || normalized.startsWith("scripts/")) &&
-    segments.length >= 2
-  ) {
-    return normalized;
-  }
-  return null;
+interface SkillVersion {
+  readonly rev: number;
+  readonly files: Files;
 }
-
-function sortSkillFiles(files: ReadonlyArray<MoorageSkillFile>): ReadonlyArray<MoorageSkillFile> {
-  return files
-    .map((file) => ({ path: file.path, text: file.text, executable: file.executable }))
-    .toSorted((left, right) => compareAscii(left.path, right.path));
-}
-
-function sameFile(
-  left: MoorageSkillFile | undefined,
-  right: MoorageSkillFile | undefined,
-): boolean {
-  if (left === undefined || right === undefined) return left === right;
-  return (
-    left.path === right.path && left.text === right.text && left.executable === right.executable
-  );
-}
-
-function sameSkillFiles(
-  left: ReadonlyArray<MoorageSkillFile>,
-  right: ReadonlyArray<MoorageSkillFile>,
-): boolean {
-  if (left.length !== right.length) return false;
-  const sortedLeft = sortSkillFiles(left);
-  const sortedRight = sortSkillFiles(right);
-  return sortedLeft.every((file, index) => sameFile(file, sortedRight[index]));
-}
-
-export function computeBundleDiffChanges(
-  baseFiles: ReadonlyArray<MoorageSkillFile>,
-  workingFiles: ReadonlyArray<MoorageSkillFile>,
-): ReadonlyArray<MoorageSkillFileChange> {
-  const baseByPath = new Map(baseFiles.map((file) => [file.path, file]));
-  const workingByPath = new Map(workingFiles.map((file) => [file.path, file]));
-  const changes: Array<MoorageSkillFileChange> = [];
-
-  for (const [path] of baseByPath) {
-    if (path === "SKILL.md") continue;
-    if (!workingByPath.has(path)) {
-      changes.push({ path, delete: true });
-    }
-  }
-
-  for (const file of sortSkillFiles(workingFiles)) {
-    const previous = baseByPath.get(file.path);
-    if (!sameFile(previous, file)) {
-      changes.push({
-        path: file.path,
-        text: file.text,
-        executable: file.executable,
-      });
-    }
-  }
-
-  return changes;
-}
-
-/**
- * 3-way file-level rebase against a newer published bundle.
- * Files touched on only one side are adopted cleanly; files changed differently on both sides
- * keep the user's local copy and are reported in `conflictedPaths`.
- */
-export function rebaseSkillFiles(
-  baseFiles: ReadonlyArray<MoorageSkillFile>,
-  localFiles: ReadonlyArray<MoorageSkillFile>,
-  remoteFiles: ReadonlyArray<MoorageSkillFile>,
-): {
-  readonly files: ReadonlyArray<MoorageSkillFile>;
-  readonly conflictedPaths: ReadonlyArray<string>;
-} {
-  const baseByPath = new Map(baseFiles.map((file) => [file.path, file]));
-  const localByPath = new Map(localFiles.map((file) => [file.path, file]));
-  const remoteByPath = new Map(remoteFiles.map((file) => [file.path, file]));
-  const allPaths = [
-    ...new Set([...baseByPath.keys(), ...localByPath.keys(), ...remoteByPath.keys()]),
-  ].toSorted(compareAscii);
-
-  const merged: Array<MoorageSkillFile> = [];
-  const conflictedPaths: Array<string> = [];
-
-  for (const path of allPaths) {
-    const base = baseByPath.get(path);
-    const local = localByPath.get(path);
-    const remote = remoteByPath.get(path);
-
-    if (sameFile(local, remote)) {
-      if (local !== undefined) merged.push(local);
-      continue;
-    }
-    if (sameFile(local, base)) {
-      if (remote !== undefined) merged.push(remote);
-      continue;
-    }
-    if (sameFile(remote, base)) {
-      if (local !== undefined) merged.push(local);
-      continue;
-    }
-    conflictedPaths.push(path);
-    if (local !== undefined) merged.push(local);
-    else if (remote !== undefined && path === "SKILL.md") merged.push(remote);
-  }
-
-  return { files: sortSkillFiles(merged), conflictedPaths };
-}
-
-export interface SkillRemoteSnapshot {
-  readonly revision: number;
-  readonly headRev: number;
-  readonly files: ReadonlyArray<MoorageSkillFile>;
+interface PublishedVersion extends SkillVersion {
   readonly actor: MoorageWorkActor | null;
-  readonly note: string;
 }
 
 export interface SkillDraftState {
-  readonly status: "clean" | "dirty" | "publishing" | "changed" | "error";
-  readonly baseRevision: number;
-  readonly baseHeadRev: number;
-  readonly baseFiles: ReadonlyArray<MoorageSkillFile>;
-  readonly files: ReadonlyArray<MoorageSkillFile>;
-  readonly other: SkillRemoteSnapshot | null;
+  /** The version the draft was made from. */
+  readonly base: SkillVersion;
+  readonly files: Files;
+  readonly changes: ReadonlyArray<SkillFileDiff>;
   readonly dirty: boolean;
-  readonly changedPaths: ReadonlySet<string>;
-  readonly addedPaths: ReadonlySet<string>;
-  readonly deletedPaths: ReadonlySet<string>;
-  readonly problem: string | null;
+  readonly publishing: boolean;
+  /** A newer version that is not in the draft yet. */
+  readonly other: PublishedVersion | null;
+  /** Files with lines that this draft and `base` both changed: a person has to choose. */
+  readonly clashes: ReadonlyArray<string>;
+  readonly publishable: boolean;
+  /** Whether a reload brings the draft back; "other-tab" also where this one has no edits. */
+  readonly kept: "yes" | "other-tab" | "no-room";
+  /** Goes up when the text on screen has to give way to another one. */
   readonly replaced: number;
 }
 
-interface StoredSkillDraft {
-  readonly version: 1;
-  readonly baseRevision: number;
-  readonly baseHeadRev: number;
-  readonly baseFiles: ReadonlyArray<MoorageSkillFile>;
-  readonly files: ReadonlyArray<MoorageSkillFile>;
+export type SkillPublishOutcome =
+  | { readonly state: "published"; readonly rev: number }
+  | { readonly state: "unchanged" }
+  | { readonly state: "changed-elsewhere" }
+  /** `error` is undefined when nothing was sent, and `problem` says why. */
+  | { readonly state: "failed"; readonly error: unknown; readonly problem: string };
+
+export type SkillPathOutcome = { readonly path: string } | { readonly problem: string | Msg };
+
+type Content = Pick<MoorageSkillFile, "text" | "executable"> | null;
+interface StoredChange {
+  readonly path: string;
+  readonly was: Content;
+  readonly now: Content;
 }
+interface StoredDraft {
+  readonly version: 2;
+  readonly rev: number;
+  readonly changes: ReadonlyArray<StoredChange>;
+  readonly clashes: ReadonlyArray<string>;
+}
+
+const StoredContent = Schema.NullOr(
+  Schema.Struct({ text: Schema.String, executable: Schema.Boolean }),
+);
+const isStoredDraft = Schema.is(
+  Schema.Struct({
+    version: Schema.Literal(2),
+    rev: Schema.Number,
+    changes: Schema.Array(
+      Schema.Struct({ path: Schema.String, was: StoredContent, now: StoredContent }),
+    ),
+    clashes: Schema.Array(Schema.String),
+  }),
+);
 
 export interface SkillDraftDependencies {
   readonly storage?: Storage | null;
@@ -197,117 +97,94 @@ export interface SkillDraftDependencies {
     | { readonly value: MoorageSkillPublishResult }
     | { readonly problem: string; readonly error?: unknown }
   >;
-  readonly readDetail?: (
-    environmentId: EnvironmentId,
-    name: string,
-  ) => Promise<MoorageSkillDetail | null>;
+  readonly readDetail?: () => Promise<MoorageSkillDetail | null>;
 }
 
-function skillDraftStorageKey(environmentId: EnvironmentId, skillName: string): string {
-  return `moorage:skill-draft:${environmentId}:${skillName}`;
-}
-
-export function hasStoredSkillDraft(environmentId: EnvironmentId, skillName: string): boolean {
+function browserStorage(): Storage | null {
   try {
-    return (
-      globalThis.localStorage?.getItem(skillDraftStorageKey(environmentId, skillName)) !== null
-    );
-  } catch {
-    return false;
-  }
-}
-
-function remoteFromDetail(detail: MoorageSkillDetail): SkillRemoteSnapshot {
-  const headRevision = detail.revisions.find((entry) => entry.rev === detail.skill.headRev);
-  return {
-    revision: detail.skill.revision,
-    headRev: detail.skill.headRev,
-    files: sortSkillFiles(detail.headFiles),
-    actor: headRevision?.actor ?? null,
-    note: headRevision?.note ?? "",
-  };
-}
-
-function computePathSets(
-  baseFiles: ReadonlyArray<MoorageSkillFile>,
-  workingFiles: ReadonlyArray<MoorageSkillFile>,
-) {
-  const baseByPath = new Map(baseFiles.map((file) => [file.path, file]));
-  const workingByPath = new Map(workingFiles.map((file) => [file.path, file]));
-  const changedPaths = new Set<string>();
-  const addedPaths = new Set<string>();
-  const deletedPaths = new Set<string>();
-
-  for (const [path] of baseByPath) {
-    if (!workingByPath.has(path)) deletedPaths.add(path);
-  }
-  for (const file of workingFiles) {
-    const previous = baseByPath.get(file.path);
-    if (previous === undefined) addedPaths.add(file.path);
-    else if (!sameFile(previous, file)) changedPaths.add(file.path);
-  }
-  return {
-    changedPaths,
-    addedPaths,
-    deletedPaths,
-    dirty: changedPaths.size > 0 || addedPaths.size > 0 || deletedPaths.size > 0,
-  };
-}
-
-function isValidStoredFile(value: unknown): value is MoorageSkillFile {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.path === "string" &&
-    typeof candidate.text === "string" &&
-    typeof candidate.executable === "boolean"
-  );
-}
-
-function parseStoredDraft(raw: string | null): StoredSkillDraft | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (
-      parsed.version !== 1 ||
-      typeof parsed.baseRevision !== "number" ||
-      typeof parsed.baseHeadRev !== "number" ||
-      !Array.isArray(parsed.baseFiles) ||
-      !Array.isArray(parsed.files)
-    ) {
-      return null;
-    }
-    if (!parsed.baseFiles.every(isValidStoredFile) || !parsed.files.every(isValidStoredFile)) {
-      return null;
-    }
-    return {
-      version: 1,
-      baseRevision: parsed.baseRevision,
-      baseHeadRev: parsed.baseHeadRev,
-      baseFiles: sortSkillFiles(parsed.baseFiles),
-      files: sortSkillFiles(parsed.files),
-    };
+    return globalThis.localStorage ?? null;
   } catch {
     return null;
   }
 }
 
+const storeKeyOf = (environmentId: EnvironmentId, name: string) =>
+  `moorage:skill-draft:${environmentId}:${name}`;
+
+export function hasStoredSkillDraft(environmentId: EnvironmentId, name: string): boolean {
+  try {
+    return (browserStorage()?.getItem(storeKeyOf(environmentId, name)) ?? null) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function parseStored(raw: string | null): StoredDraft | null {
+  if (raw === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isStoredDraft(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+const publishedOf = ({ skill, headFiles, revisions }: MoorageSkillDetail): PublishedVersion => ({
+  rev: skill.headRev,
+  files: sortSkillFiles(headFiles),
+  actor: revisions.find(({ rev }) => rev === skill.headRev)?.actor ?? null,
+});
+
+const contentOf = (file: MoorageSkillFile | undefined): Content =>
+  file === undefined ? null : { text: file.text, executable: file.executable };
+
+function changesToStore(base: Files, files: Files): ReadonlyArray<StoredChange> {
+  const was = new Map(base.map((file) => [file.path, file]));
+  const now = new Map(files.map((file) => [file.path, file]));
+  return diffSkillFiles(base, files).map(({ path }) => ({
+    path,
+    was: contentOf(was.get(path)),
+    now: contentOf(now.get(path)),
+  }));
+}
+
+/** `files` with one side of the stored changes put over them. */
+function withStored(files: Files, changes: ReadonlyArray<StoredChange>, side: "was" | "now") {
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  for (const change of changes) {
+    const content = change[side];
+    if (content === null) byPath.delete(change.path);
+    else byPath.set(change.path, { path: change.path, ...content });
+  }
+  return sortSkillFiles([...byPath.values()]);
+}
+
+const sameFiles = (left: Files, right: Files) => diffSkillFiles(left, right).length === 0;
+
+/**
+ * One skill while it is edited, outside the page so that it stays when the page closes. What
+ * differs from its version is also kept in this browser, under one key that all tabs share: a tab
+ * writes or removes only what it wrote or read there itself.
+ */
 export class SkillDraft {
-  readonly #environmentId: EnvironmentId;
-  readonly #skillName: string;
+  readonly #name: string;
   readonly #storeKey: string;
   readonly #storage: Storage | null;
-  readonly #publishFn: NonNullable<SkillDraftDependencies["publish"]>;
-  readonly #readDetailFn: NonNullable<SkillDraftDependencies["readDetail"]>;
+  readonly #send: NonNullable<SkillDraftDependencies["publish"]>;
+  readonly #readDetail: NonNullable<SkillDraftDependencies["readDetail"]>;
   readonly #listeners = new Set<() => void>();
 
-  #baseRevision: number;
-  #baseHeadRev: number;
-  #baseFiles: ReadonlyArray<MoorageSkillFile>;
-  #files: ReadonlyArray<MoorageSkillFile>;
-  #other: SkillRemoteSnapshot | null = null;
+  #latest: PublishedVersion;
+  #base: SkillVersion;
+  #files: Files;
+  #other: PublishedVersion | null = null;
+  #clashes: ReadonlyArray<string> = [];
   #publishing = false;
-  #problem: string | null = null;
+  /** Sent, and its answer not seen: a new version with these files is this draft's own. */
+  #sent: Files | null = null;
+  #kept: SkillDraftState["kept"] = "yes";
+  #stored: string | null = null;
+  #timer: ReturnType<typeof setTimeout> | undefined;
   #replaced = 0;
   #state: SkillDraftState;
 
@@ -316,41 +193,16 @@ export class SkillDraft {
     detail: MoorageSkillDetail,
     deps: SkillDraftDependencies = {},
   ) {
-    this.#environmentId = environmentId;
-    this.#skillName = detail.skill.name;
-    this.#storeKey = skillDraftStorageKey(environmentId, detail.skill.name);
-    this.#storage = deps.storage === undefined ? (globalThis.localStorage ?? null) : deps.storage;
-    this.#publishFn = deps.publish ?? publishSkill;
-    this.#readDetailFn = deps.readDetail ?? readSkillDetailOnce;
-
-    const remote = remoteFromDetail(detail);
-    const stored = this.#readStored();
-    if (stored !== null && !sameSkillFiles(stored.baseFiles, stored.files)) {
-      this.#baseRevision = stored.baseRevision;
-      this.#baseHeadRev = stored.baseHeadRev;
-      this.#baseFiles = stored.baseFiles;
-      this.#files = stored.files;
-      if (remote.headRev > stored.baseHeadRev) {
-        if (sameSkillFiles(stored.files, remote.files)) {
-          this.#baseRevision = remote.revision;
-          this.#baseHeadRev = remote.headRev;
-          this.#baseFiles = remote.files;
-          this.#files = remote.files;
-          this.#removeStored();
-        } else {
-          this.#other = remote;
-        }
-      } else if (remote.headRev === stored.baseHeadRev && remote.revision > stored.baseRevision) {
-        this.#baseRevision = remote.revision;
-        this.store();
-      }
-    } else {
-      if (stored !== null) this.#removeStored();
-      this.#baseRevision = remote.revision;
-      this.#baseHeadRev = remote.headRev;
-      this.#baseFiles = remote.files;
-      this.#files = remote.files;
-    }
+    const name = detail.skill.name;
+    this.#name = name;
+    this.#storeKey = storeKeyOf(environmentId, name);
+    this.#storage = deps.storage === undefined ? browserStorage() : deps.storage;
+    this.#send = deps.publish ?? publishSkill;
+    this.#readDetail = deps.readDetail ?? (() => readSkillDetailOnce(environmentId, name));
+    this.#latest = publishedOf(detail);
+    this.#base = this.#latest;
+    this.#files = this.#latest.files;
+    this.#openStored();
     this.#state = this.#buildState();
   }
 
@@ -362,385 +214,350 @@ export class SkillDraft {
     return () => {
       this.#listeners.delete(listener);
       if (this.#listeners.size > 0) return;
-      if (this.#state.dirty) this.store();
+      this.store();
       this.#letGo();
     };
   };
 
+  /** The skill as the server was read last. */
   follow(detail: MoorageSkillDetail): void {
-    if (this.#publishing) return;
-    const remote = remoteFromDetail(detail);
-    const seenHead = this.#other?.headRev ?? this.#baseHeadRev;
-
-    if (remote.headRev === seenHead) {
-      if (this.#other !== null && remote.revision > this.#other.revision) {
-        this.#other = { ...this.#other, revision: remote.revision };
-        this.#emit();
-      } else if (this.#other === null && remote.revision > this.#baseRevision) {
-        this.#baseRevision = remote.revision;
-        if (this.#state.dirty) this.store();
-        this.#emit();
-      }
-      return;
-    }
-
-    if (remote.headRev < seenHead) return;
-
-    if (!this.#state.dirty && this.#other === null) {
-      const filesChanged = !sameSkillFiles(this.#files, remote.files);
-      this.#baseRevision = remote.revision;
-      this.#baseHeadRev = remote.headRev;
-      this.#baseFiles = remote.files;
-      this.#files = remote.files;
-      this.#problem = null;
-      if (filesChanged) this.#replaced += 1;
-      this.#removeStored();
-      this.#emit();
-      return;
-    }
-
-    if (sameSkillFiles(this.#files, remote.files)) {
-      this.#baseRevision = remote.revision;
-      this.#baseHeadRev = remote.headRev;
-      this.#baseFiles = remote.files;
-      this.#files = remote.files;
-      this.#other = null;
-      this.#problem = null;
-      this.#removeStored();
-      this.#emit();
-      return;
-    }
-
-    this.#other = remote;
-    this.#problem = null;
-    this.store();
-    this.#emit();
+    const published = publishedOf(detail);
+    if (published.rev < this.#latest.rev) return;
+    this.#latest = published;
+    if (!this.#publishing) this.#meet();
   }
 
   updateFile(path: string, text: string): void {
-    const existing = this.#files.find((file) => file.path === path);
-    if (!existing || existing.text === text) return;
-    this.#files = sortSkillFiles(
-      this.#files.map((file) => (file.path === path ? { ...file, text } : file)),
-    );
-    this.#problem = null;
-    this.#syncStorage();
-    this.#emit();
+    this.#edit(path, (file) => ({ ...file, text }));
   }
 
   setExecutable(path: string, executable: boolean): void {
-    if (!path.startsWith("scripts/")) return;
-    const existing = this.#files.find((file) => file.path === path);
-    if (!existing || existing.executable === executable) return;
-    this.#files = sortSkillFiles(
-      this.#files.map((file) => (file.path === path ? { ...file, executable } : file)),
-    );
-    this.#problem = null;
-    this.#syncStorage();
-    this.#emit();
+    if (path.startsWith("scripts/")) this.#edit(path, (file) => ({ ...file, executable }));
   }
 
-  addFile(
-    rawPath: string,
-    text = "",
-    executable = false,
-  ):
-    | { readonly ok: true; readonly path: string }
-    | { readonly ok: false; readonly reason: string } {
-    const path = validateSkillFilePath(rawPath);
-    if (path === null || path === "SKILL.md") {
-      return { ok: false, reason: "Path must be under references/ or scripts/." };
-    }
-    if (this.#files.length >= MOORAGE_SKILL_MAX_FILES) {
-      return { ok: false, reason: `Maximum of ${MOORAGE_SKILL_MAX_FILES} files per skill.` };
-    }
-    const folded = path.toLowerCase();
-    if (this.#files.some((file) => file.path.toLowerCase() === folded)) {
-      return { ok: false, reason: `A file already exists at ${path}.` };
-    }
-    const isExecutable = path.startsWith("scripts/") ? executable : false;
-    this.#files = sortSkillFiles([...this.#files, { path, text, executable: isExecutable }]);
-    this.#problem = null;
-    this.#syncStorage();
-    this.#emit();
-    return { ok: true, path };
+  addFile(rawPath: string, text: string, executable: boolean): SkillPathOutcome {
+    if (this.#files.length >= MOORAGE_SKILL_MAX_FILES)
+      return { problem: msg("A skill can have at most 64 files.") };
+    const checked = this.#freePath(rawPath, null);
+    if ("problem" in checked) return checked;
+    this.#files = sortSkillFiles([...this.#files, { path: checked.path, text, executable }]);
+    this.#edited();
+    return checked;
   }
 
-  deleteFile(
-    path: string,
-  ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
-    if (path === "SKILL.md") {
-      return { ok: false, reason: "SKILL.md cannot be deleted." };
-    }
-    if (!this.#files.some((file) => file.path === path)) {
-      return { ok: false, reason: "File not found." };
-    }
-    this.#files = this.#files.filter((file) => file.path !== path);
-    this.#problem = null;
-    this.#syncStorage();
-    this.#emit();
-    return { ok: true };
-  }
-
-  renameFile(
-    oldPath: string,
-    rawNewPath: string,
-  ):
-    | { readonly ok: true; readonly path: string }
-    | { readonly ok: false; readonly reason: string } {
-    if (oldPath === "SKILL.md") {
-      return { ok: false, reason: "SKILL.md cannot be renamed." };
-    }
-    const newPath = validateSkillFilePath(rawNewPath);
-    if (newPath === null || newPath === "SKILL.md") {
-      return { ok: false, reason: "Path must be under references/ or scripts/." };
-    }
-    const existing = this.#files.find((file) => file.path === oldPath);
-    if (!existing) {
-      return { ok: false, reason: "File not found." };
-    }
-    if (oldPath === newPath) return { ok: true, path: newPath };
-    const folded = newPath.toLowerCase();
-    if (this.#files.some((file) => file.path !== oldPath && file.path.toLowerCase() === folded)) {
-      return { ok: false, reason: `A file already exists at ${newPath}.` };
-    }
+  renameFile(from: string, rawPath: string): SkillPathOutcome {
+    const checked = this.#freePath(rawPath, from);
+    if ("problem" in checked) return checked;
+    const { path } = checked;
     this.#files = sortSkillFiles(
       this.#files.map((file) =>
-        file.path === oldPath
-          ? {
-              path: newPath,
-              text: file.text,
-              executable: newPath.startsWith("scripts/") ? file.executable : false,
-            }
+        file.path === from
+          ? { ...file, path, executable: file.executable && path.startsWith("scripts/") }
           : file,
       ),
     );
-    this.#problem = null;
-    this.#syncStorage();
-    this.#emit();
-    return { ok: true, path: newPath };
+    this.#edited();
+    return checked;
   }
 
-  readonly discard = (): void => {
-    const target = this.#other;
-    if (target !== null) {
-      this.#baseRevision = target.revision;
-      this.#baseHeadRev = target.headRev;
-      this.#baseFiles = target.files;
+  /** This and all below that take text off the screen answer with what puts it back. */
+  deleteFile(path: string): () => void {
+    return this.#undoable(() => {
+      this.#files = this.#files.filter((file) => file.path !== path || path === "SKILL.md");
+    });
+  }
+
+  /** Back to the newest version. */
+  readonly discard = (): (() => void) =>
+    this.#undoable(() => {
+      this.#base = this.#latest;
+      this.#files = this.#latest.files;
       this.#other = null;
-    }
-    this.#files = sortSkillFiles(this.#baseFiles);
-    this.#problem = null;
-    this.#replaced += 1;
-    this.#removeStored();
-    this.#emit();
+      this.#clashes = [];
+    });
+
+  /** Puts the newer version's changes under the ones made here. */
+  readonly combine = (): (() => void) =>
+    this.#undoable(() => {
+      const other = this.#other;
+      if (other === null) return;
+      const merged = mergeSkillFiles(this.#base.files, this.#files, other.files);
+      this.#base = other;
+      this.#files = merged.files;
+      this.#other = null;
+      this.#clashes = [...new Set([...this.#clashes, ...merged.clashes])];
+    });
+
+  choose(path: string, side: "mine" | "theirs"): () => void {
+    return this.#undoable(() => {
+      this.#clashes = this.#clashes.filter((clash) => clash !== path);
+      if (side === "mine") return;
+      this.#files = sortSkillFiles([
+        ...this.#files.filter((file) => file.path !== path),
+        ...this.#base.files.filter((file) => file.path === path),
+      ]);
+    });
+  }
+
+  /** Goes on with files made from another version, such as a suggestion's. */
+  open(files: Files, base: SkillVersion): () => void {
+    return this.#undoable(() => {
+      this.#base = { rev: base.rev, files: sortSkillFiles(base.files) };
+      this.#files = sortSkillFiles(files);
+      this.#other = null;
+      this.#clashes = [];
+      this.#meet();
+    });
+  }
+
+  readonly openOtherTabs = (): (() => void) => {
+    const undo = this.#undoable(() => this.#openStored());
+    return () => {
+      // The stored draft is the other tab's again, so this one must not write over it.
+      this.#stored = null;
+      undo();
+    };
   };
 
-  readonly keepMine = (): void => {
-    if (this.#other === null) return;
-    this.#baseRevision = this.#other.revision;
-    this.#baseHeadRev = this.#other.headRev;
-    this.#baseFiles = this.#other.files;
-    this.#other = null;
-    this.#problem = null;
-    this.#syncStorage();
-    this.#emit();
+  readonly keepThisTabs = (): void => {
+    this.#stored = this.#readStored();
+    this.store();
   };
 
-  readonly takeOther = (): void => {
-    if (this.#other === null) return;
-    this.#baseRevision = this.#other.revision;
-    this.#baseHeadRev = this.#other.headRev;
-    this.#baseFiles = this.#other.files;
-    this.#files = sortSkillFiles(this.#other.files);
-    this.#other = null;
-    this.#problem = null;
-    this.#replaced += 1;
-    this.#removeStored();
-    this.#emit();
-  };
-
-  readonly rebase = (): { readonly conflictedPaths: ReadonlyArray<string> } => {
-    if (this.#other === null) return { conflictedPaths: [] };
-    const merged = rebaseSkillFiles(this.#baseFiles, this.#files, this.#other.files);
-    this.#baseRevision = this.#other.revision;
-    this.#baseHeadRev = this.#other.headRev;
-    this.#baseFiles = this.#other.files;
-    this.#files = merged.files;
-    this.#other = null;
-    this.#problem = null;
-    this.#replaced += 1;
-    this.#syncStorage();
-    this.#emit();
-    return { conflictedPaths: merged.conflictedPaths };
-  };
-
-  readonly publish = async (
-    note?: string,
-  ): Promise<
-    | { readonly ok: true; readonly changed: boolean; readonly detail?: MoorageSkillDetail }
-    | { readonly ok: false; readonly problem: string; readonly conflict?: boolean }
-  > => {
-    if (this.#publishing) {
-      return { ok: false, problem: "Publish is already in progress." };
-    }
-    if (this.#other !== null) {
-      return {
-        ok: false,
-        conflict: true,
-        problem: `v${this.#other.headRev} was published elsewhere. Resolve the conflict before publishing.`,
-      };
-    }
-    const changes = computeBundleDiffChanges(this.#baseFiles, this.#files);
-    if (changes.length === 0) {
-      this.#removeStored();
-      this.#problem = null;
-      this.#emit();
-      return { ok: true, changed: false };
-    }
+  readonly publish = async (note?: string): Promise<SkillPublishOutcome> => {
+    if (this.#publishing) return { state: "unchanged" };
+    if (this.#other !== null || this.#clashes.length > 0) return { state: "changed-elsewhere" };
+    // As the server keeps it, or its answer would differ from what was sent on every line.
+    this.#files = this.#files.map((file) => {
+      const text = normalizeSkillText(file.path, file.text);
+      return text === file.text ? file : { ...file, text };
+    });
+    const sent = this.#files;
+    const changes = skillFileChanges(this.#base.files, sent);
+    if (changes.length === 0) return { state: "unchanged" };
 
     this.#publishing = true;
-    this.#problem = null;
-    this.#emit();
-
+    this.#sent = sent;
+    this.#show();
     const trimmedNote = note?.trim();
-    const sent = await this.#publishFn({
-      name: this.#skillName,
-      expectedRevision: this.#baseRevision,
+    const result = await this.#send({
+      name: this.#name,
+      expectedHeadRev: this.#base.rev,
       changes,
       ...(trimmedNote ? { note: trimmedNote } : {}),
     });
 
-    if ("value" in sent) {
-      const remote = remoteFromDetail(sent.value.detail);
+    if ("value" in result) {
       this.#publishing = false;
-      this.#baseRevision = remote.revision;
-      this.#baseHeadRev = remote.headRev;
-      this.#baseFiles = remote.files;
-      this.#files = remote.files;
-      this.#other = null;
-      this.#problem = null;
-      this.#removeStored();
-      this.#emit();
-      return { ok: true, changed: sent.value.changed, detail: sent.value.detail };
+      const { skill, files, changed } = result.value;
+      const published = { rev: skill.headRev, files: sortSkillFiles(files), actor: null };
+      if (published.rev > this.#latest.rev) this.#latest = published;
+      this.#settle(published);
+      this.#meet();
+      this.#edited();
+      return changed ? { state: "published", rev: skill.headRev } : { state: "unchanged" };
     }
 
-    if (isRevisionConflict(sent.error)) {
-      const latest = await this.#readDetailFn(this.#environmentId, this.#skillName);
-      this.#publishing = false;
-      if (latest !== null) {
-        const remote = remoteFromDetail(latest);
-        if (remote.headRev > this.#baseHeadRev && !sameSkillFiles(this.#files, remote.files)) {
-          this.#other = remote;
-          this.#problem = null;
-          this.store();
-          this.#emit();
-          return {
-            ok: false,
-            conflict: true,
-            problem: `v${remote.headRev} was published elsewhere. Compare and resolve before publishing.`,
-          };
-        }
-        if (remote.headRev === this.#baseHeadRev) {
-          this.#baseRevision = remote.revision;
-          this.store();
-          this.#problem = "Metadata changed while saving. Click Publish again to retry.";
-          this.#emit();
-          return { ok: false, problem: this.#problem };
-        }
-      }
+    if (isConflict(result.error)) {
+      const now = await this.#readDetail();
+      if (now !== null && now.skill.headRev >= this.#latest.rev) this.#latest = publishedOf(now);
     }
-
     this.#publishing = false;
-    const problem = formatSkillError(sent.error, sent.problem);
-    this.#problem = problem;
-    this.store();
-    this.#emit();
-    return { ok: false, problem };
+    this.#meet();
+    this.#edited();
+    if (this.#other !== null) return { state: "changed-elsewhere" };
+    // An earlier publish got through and only its answer was lost.
+    if (this.#sent === null) return { state: "published", rev: this.#base.rev };
+    return { state: "failed", error: result.error, problem: result.problem };
   };
 
+  /** Keeps the draft in this browser now instead of after a pause. */
   store(): void {
-    if (!this.#storage) return;
-    if (sameSkillFiles(this.#baseFiles, this.#files) && this.#other === null) {
-      this.#removeStored();
-      return;
-    }
-    const payload: StoredSkillDraft = {
-      version: 1,
-      baseRevision: this.#baseRevision,
-      baseHeadRev: this.#baseHeadRev,
-      baseFiles: this.#baseFiles,
-      files: this.#files,
-    };
-    try {
-      this.#storage.setItem(this.#storeKey, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors; draft remains live in memory.
-    }
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    const kept = this.#write();
+    if (kept === this.#kept) return;
+    this.#kept = kept;
+    this.#show();
   }
 
-  #readStored(): StoredSkillDraft | null {
-    if (!this.#storage) return null;
+  #edit(path: string, change: (file: MoorageSkillFile) => MoorageSkillFile): void {
+    const file = this.#files.find((entry) => entry.path === path);
+    if (file === undefined) return;
+    const next = change(file);
+    if (sameSkillFile(file, next)) return;
+    this.#files = this.#files.map((entry) => (entry === file ? next : entry));
+    this.#edited();
+  }
+
+  #freePath(rawPath: string, from: string | null): SkillPathOutcome {
+    const path = normalizeSkillPath(rawPath);
+    if (path === null || path === "SKILL.md" || from === "SKILL.md")
+      return {
+        problem: msg("Files go in references/ or scripts/, with names every computer accepts."),
+      };
+    const folded = path.toLowerCase();
+    if (this.#files.some((file) => file.path !== from && file.path.toLowerCase() === folded))
+      return { problem: msg`There already is a file named ${{ path }}.` };
+    return { path };
+  }
+
+  #undoable(change: () => void): () => void {
+    const before = {
+      base: this.#base,
+      files: this.#files,
+      other: this.#other,
+      clashes: this.#clashes,
+    };
+    change();
+    const after = { base: this.#base, files: this.#files };
+    this.#replaced += 1;
+    this.#edited();
+    return () => {
+      // What was typed since stays, over what comes back.
+      this.#files = mergeSkillFiles(after.files, this.#files, before.files).files;
+      if (this.#base === after.base) {
+        this.#base = before.base;
+        this.#other = before.other;
+        this.#clashes = before.clashes;
+        this.#meet();
+      }
+      this.#replaced += 1;
+      this.#edited();
+    };
+  }
+
+  /** Brings the draft up to the newest version where nobody has to choose. */
+  #meet(): void {
+    const latest = this.#latest;
+    if (latest.rev < this.#base.rev || latest.rev === this.#other?.rev) return;
+    if (latest.rev === this.#base.rev) {
+      if (latest === this.#base || sameFiles(latest.files, this.#base.files)) return;
+      // The draft was opened over an older version than its own, read while offline.
+      const changes = changesToStore(this.#base.files, this.#files);
+      const changed = new Set(changes.map(({ path }) => path));
+      this.#base = {
+        rev: latest.rev,
+        files: withStored(latest.files, changes, "was"),
+      };
+      this.#files = sortSkillFiles([
+        ...this.#files.filter(({ path }) => changed.has(path)),
+        ...latest.files.filter(({ path }) => !changed.has(path)),
+      ]);
+      this.#replaced += 1;
+      this.#edited();
+      return;
+    }
+    if (this.#sent !== null && sameFiles(this.#sent, latest.files)) this.#settle(latest);
+    else if (sameFiles(this.#files, latest.files) || sameFiles(this.#files, this.#base.files)) {
+      if (!sameFiles(this.#files, latest.files)) this.#replaced += 1;
+      this.#base = latest;
+      this.#files = latest.files;
+      this.#other = null;
+      this.#clashes = [];
+    } else this.#other = latest;
+    this.#edited();
+  }
+
+  /** The sent files became `published`; what was typed since is still a draft. */
+  #settle(published: SkillVersion): void {
+    const sent = this.#sent ?? this.#files;
+    const merged = mergeSkillFiles(sent, this.#files, published.files);
+    if (!sameFiles(merged.files, this.#files)) this.#replaced += 1;
+    this.#base = published;
+    this.#files = merged.files;
+    this.#clashes = merged.clashes;
+    this.#other = null;
+    this.#sent = null;
+  }
+
+  #edited(): void {
+    this.#timer ??= setTimeout(() => this.store(), STORE_PAUSE);
+    this.#show();
+  }
+
+  #readStored(): string | null {
     try {
-      return parseStoredDraft(this.#storage.getItem(this.#storeKey));
+      return this.#storage?.getItem(this.#storeKey) ?? null;
     } catch {
       return null;
     }
   }
 
-  #removeStored(): void {
+  #openStored(): void {
+    const raw = this.#readStored();
+    const draft = parseStored(raw);
+    this.#stored = raw;
+    if (draft === null) return;
+    const { files } = this.#latest;
+    this.#base = { rev: draft.rev, files: withStored(files, draft.changes, "was") };
+    this.#files = withStored(files, draft.changes, "now");
+    this.#clashes = draft.clashes;
+    this.#other = null;
+    this.#meet();
+  }
+
+  #write(): SkillDraftState["kept"] {
+    const changes = changesToStore(this.#base.files, this.#files);
+    const now = this.#readStored();
+    if (now !== null && now !== this.#stored && parseStored(now) !== null) return "other-tab";
+    const clashes = this.#clashes;
+    if (changes.length === 0 && clashes.length === 0) {
+      this.#removeStored();
+      return "yes";
+    }
+    const draft: StoredDraft = { version: 2, rev: this.#base.rev, changes, clashes };
+    const next = JSON.stringify(draft);
+    if (next === now) return "yes";
     try {
-      this.#storage?.removeItem(this.#storeKey);
+      if (this.#storage === null) return "no-room";
+      this.#storage.setItem(this.#storeKey, next);
+      this.#stored = next;
+      return "yes";
     } catch {
-      // Ignore storage failures.
+      // Older text would come back after a reload as if it were the newest.
+      this.#removeStored();
+      return "no-room";
     }
   }
 
-  #syncStorage(): void {
-    if (sameSkillFiles(this.#baseFiles, this.#files) && this.#other === null) {
-      this.#removeStored();
-    } else {
-      this.store();
+  #removeStored(): void {
+    this.#stored = null;
+    try {
+      this.#storage?.removeItem(this.#storeKey);
+    } catch {
+      // Storage that can't be written can't be cleaned either.
     }
   }
 
   #buildState(): SkillDraftState {
-    const sets = computePathSets(this.#baseFiles, this.#files);
-    const status: SkillDraftState["status"] = this.#publishing
-      ? "publishing"
-      : this.#other !== null
-        ? "changed"
-        : this.#problem !== null
-          ? "error"
-          : sets.dirty
-            ? "dirty"
-            : "clean";
+    const changes = diffSkillFiles(this.#base.files, this.#files);
+    const dirty = changes.length > 0;
+    // Typed until it was the same as theirs: nothing is left to choose.
+    this.#clashes = this.#clashes.filter((clash) => changes.some(({ path }) => path === clash));
     return {
-      status,
-      baseRevision: this.#baseRevision,
-      baseHeadRev: this.#baseHeadRev,
-      baseFiles: this.#baseFiles,
+      base: this.#base,
       files: this.#files,
+      changes,
+      dirty,
+      publishing: this.#publishing,
       other: this.#other,
-      dirty: sets.dirty,
-      changedPaths: sets.changedPaths,
-      addedPaths: sets.addedPaths,
-      deletedPaths: sets.deletedPaths,
-      problem: this.#problem,
+      clashes: this.#clashes,
+      publishable: dirty && !this.#publishing && this.#other === null && this.#clashes.length === 0,
+      kept: this.#kept,
       replaced: this.#replaced,
     };
   }
 
-  #emit(): void {
+  #show(): void {
     this.#state = this.#buildState();
     for (const listener of this.#listeners) listener();
     this.#letGo();
   }
 
   #letGo(): void {
-    if (this.#listeners.size === 0 && !this.#publishing && !this.#state.dirty && !this.#other) {
-      drafts.delete(this.#storeKey);
-    }
+    const idle = this.#listeners.size === 0 && !this.#publishing && this.#timer === undefined;
+    if (idle && !this.#state.dirty && this.#other === null) drafts.delete(this.#storeKey);
   }
 }
 
@@ -749,20 +566,24 @@ const drafts = new Map<string, SkillDraft>();
 globalThis.window?.addEventListener("pagehide", () => {
   for (const draft of drafts.values()) draft.store();
 });
+globalThis.window?.addEventListener("storage", ({ key }) => {
+  if (key !== null) drafts.get(key)?.store();
+});
 
 function draftOf(environmentId: EnvironmentId, detail: MoorageSkillDetail): SkillDraft {
-  const key = skillDraftStorageKey(environmentId, detail.skill.name);
-  const existing = drafts.get(key);
-  if (existing) return existing;
-  const created = new SkillDraft(environmentId, detail);
-  drafts.set(key, created);
-  return created;
+  const key = storeKeyOf(environmentId, detail.skill.name);
+  const known = drafts.get(key);
+  if (known) return known;
+  const draft = new SkillDraft(environmentId, detail);
+  drafts.set(key, draft);
+  return draft;
 }
 
+/** One per skill and server: key its reader by both. */
 export function useSkillDraft(environmentId: EnvironmentId, detail: MoorageSkillDetail) {
   const [draft] = useState(() => draftOf(environmentId, detail));
   const state = useSyncExternalStore(draft.subscribe, draft.read);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the external multi-file draft store synced with server updates
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the draft, which lives outside React, what the server holds now
   useEffect(() => draft.follow(detail), [draft, detail]);
   return { draft, state };
 }

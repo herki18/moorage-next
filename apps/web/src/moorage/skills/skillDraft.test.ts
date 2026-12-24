@@ -1,310 +1,293 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  MoorageSkillRevisionConflictError,
   type MoorageSkillDetail,
   type MoorageSkillFile,
   type MoorageSkillPublishInput,
-  type MoorageSkillPublishResult,
+  MoorageSkillRevisionConflictError,
 } from "@t3tools/contracts/moorageSkills";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildSkillZipBytes, parseSkillFrontmatter, syncFrontmatterName } from "./bundleHelpers";
-import {
-  computeBundleDiffChanges,
-  rebaseSkillFiles,
-  SkillDraft,
-  validateSkillFilePath,
-} from "./skillDraft";
+import { buildSkillZip, readSkillZip } from "./bundleHelpers";
+import { SkillDraft, type SkillDraftDependencies } from "./skillDraft";
+import { mergeText } from "./skillDraftMerge";
 
-function createMemoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear() {
-      map.clear();
-    },
-    getItem(key: string) {
-      return map.get(key) ?? null;
-    },
-    key(index: number) {
-      return [...map.keys()][index] ?? null;
-    },
-    removeItem(key: string) {
-      map.delete(key);
-    },
-    setItem(key: string, value: string) {
-      map.set(key, value);
-    },
-  };
-}
+const ENVIRONMENT = EnvironmentId.make("env-test");
+const NAME = "release-checklist";
+const HEAD = `---\nname: ${NAME}\ndescription: Release checklist\n---\n`;
 
-const ENV_ID = EnvironmentId.make("env-test");
-const DIGEST = "a".repeat(64);
-
-function makeDetail(input: {
-  readonly name?: string;
-  readonly revision?: number;
-  readonly headRev?: number;
-  readonly files: ReadonlyArray<MoorageSkillFile>;
-  readonly actorName?: string;
-}): MoorageSkillDetail {
-  const name = input.name ?? "release-checklist";
-  const revision = input.revision ?? 1;
-  const headRev = input.headRev ?? 1;
-  return {
-    skill: {
-      name,
-      description: "Release checklist skill",
-      scope: { kind: "shared" },
-      headRev,
-      headDigest: DIGEST,
-      revision,
-      fileCount: input.files.length,
-      totalBytes: input.files.reduce((sum, file) => sum + file.text.length, 0),
-      hasScripts: input.files.some((file) => file.path.startsWith("scripts/")),
-      retiredAt: null,
-      createdAt: 1000,
-      updatedAt: 2000,
-      bindings: [],
-      pendingProposalCount: 0,
-      notices: [],
-    },
-    revisions: [
-      {
-        rev: headRev,
-        digest: DIGEST,
-        description: "Release checklist skill",
-        fileCount: input.files.length,
-        totalBytes: input.files.reduce((sum, file) => sum + file.text.length, 0),
-        hasScripts: input.files.some((file) => file.path.startsWith("scripts/")),
-        actor: { type: "person", name: input.actorName ?? "Alice" },
-        note: `Publish v${headRev}`,
-        createdAt: 2000,
-        reviewedAt: 2000,
-        reviewedBy: { type: "person", name: input.actorName ?? "Alice" },
-      },
-    ],
-    headFiles: [...input.files],
-    proposals: [],
-  };
-}
-
-const BASE_SKILL_MD: MoorageSkillFile = {
+const skillMd = (body: string): MoorageSkillFile => ({
   path: "SKILL.md",
-  text: "---\nname: release-checklist\ndescription: Release checklist\n---\n\n# Steps\n",
+  text: `${HEAD}${body}`,
   executable: false,
-};
-
-const BASE_REF: MoorageSkillFile = {
-  path: "references/notes.md",
-  text: "# Notes\n",
-  executable: false,
-};
-
-const BASE_SCRIPT: MoorageSkillFile = {
+});
+const NOTES: MoorageSkillFile = { path: "references/notes.md", text: "Notes\n", executable: false };
+const SCRIPT: MoorageSkillFile = {
   path: "scripts/check.sh",
   text: "#!/usr/bin/env bash\necho ok\n",
   executable: true,
 };
 
-describe("skillDraft pure helpers", () => {
-  it("validates bundle paths strictly", () => {
-    expect(validateSkillFilePath("SKILL.md")).toBe("SKILL.md");
-    expect(validateSkillFilePath("references/guide.md")).toBe("references/guide.md");
-    expect(validateSkillFilePath("scripts/sub/run.sh")).toBe("scripts/sub/run.sh");
-    expect(validateSkillFilePath("../escape.md")).toBeNull();
-    expect(validateSkillFilePath("other/file.txt")).toBeNull();
-    expect(validateSkillFilePath("references/")).toBeNull();
-    expect(validateSkillFilePath("scripts/CON.sh")).toBeNull();
-  });
+function detailOf(headRev: number, ...files: ReadonlyArray<MoorageSkillFile>): MoorageSkillDetail {
+  const digest = "a".repeat(64);
+  const actor = { type: "person", name: `Author of ${headRev}` } as const;
+  const facts = {
+    description: "Release checklist",
+    fileCount: files.length,
+    totalBytes: 1,
+    hasScripts: false,
+    createdAt: 1,
+  };
+  return {
+    skill: {
+      ...facts,
+      name: NAME,
+      scope: { kind: "shared" },
+      headRev,
+      headDigest: digest,
+      revision: headRev,
+      retiredAt: null,
+      updatedAt: 1,
+      bindings: [],
+      pendingProposalCount: 0,
+      notices: [],
+      source: null,
+    },
+    revisions: [
+      { ...facts, rev: headRev, digest, actor, note: "", reviewedAt: null, reviewedBy: null },
+    ],
+    headFiles: files,
+    proposals: [],
+  };
+}
 
-  it("computes minimal bundle changes including adds, edits, chmod, and deletes", () => {
-    const base = [BASE_SKILL_MD, BASE_REF, BASE_SCRIPT];
-    const next: ReadonlyArray<MoorageSkillFile> = [
-      BASE_SKILL_MD,
-      { ...BASE_SCRIPT, executable: false },
-      { path: "references/extra.md", text: "Extra", executable: false },
-    ];
-    const changes = computeBundleDiffChanges(base, next);
-    expect(changes).toEqual([
-      { path: "references/notes.md", delete: true },
-      { path: "references/extra.md", text: "Extra", executable: false },
-      { path: "scripts/check.sh", text: BASE_SCRIPT.text, executable: false },
-    ]);
-  });
+/** One browser's storage, shared by the tabs of a test; `room` counts characters. */
+function browser(room = Infinity) {
+  const kept = new Map<string, string>();
+  const storage: Storage = {
+    get length() {
+      return kept.size;
+    },
+    clear: () => kept.clear(),
+    getItem: (key) => kept.get(key) ?? null,
+    key: (index) => [...kept.keys()][index] ?? null,
+    removeItem: (key) => void kept.delete(key),
+    setItem: (key, value) => {
+      if (value.length > room) throw new DOMException("full", "QuotaExceededError");
+      kept.set(key, value);
+    },
+  };
+  const open = (detail: MoorageSkillDetail, deps: SkillDraftDependencies = {}) =>
+    new SkillDraft(ENVIRONMENT, detail, { storage, ...deps });
+  return { open };
+}
 
-  it("rebases non-overlapping file edits cleanly and flags overlapping edits", () => {
-    const base = [BASE_SKILL_MD, BASE_REF, BASE_SCRIPT];
-    const local: ReadonlyArray<MoorageSkillFile> = [
-      { ...BASE_SKILL_MD, text: `${BASE_SKILL_MD.text}local edit\n` },
-      BASE_REF,
-      { ...BASE_SCRIPT, text: `${BASE_SCRIPT.text}# local\n` },
-    ];
-    const remote: ReadonlyArray<MoorageSkillFile> = [
-      BASE_SKILL_MD,
-      { ...BASE_REF, text: "# Remote notes\n" },
-      { ...BASE_SCRIPT, text: `${BASE_SCRIPT.text}# remote\n` },
-    ];
+const bodyOf = (draft: SkillDraft, path = "SKILL.md") =>
+  draft
+    .read()
+    .files.find((file) => file.path === path)
+    ?.text.replace(HEAD, "");
+const type = (draft: SkillDraft, body: string) => draft.updateFile("SKILL.md", `${HEAD}${body}`);
 
-    const rebased = rebaseSkillFiles(base, local, remote);
-    expect(rebased.conflictedPaths).toEqual(["scripts/check.sh"]);
-    expect(rebased.files).toEqual([
-      { ...BASE_SKILL_MD, text: `${BASE_SKILL_MD.text}local edit\n` },
-      { ...BASE_REF, text: "# Remote notes\n" },
-      { ...BASE_SCRIPT, text: `${BASE_SCRIPT.text}# local\n` },
-    ]);
-  });
-
-  it("parses and syncs SKILL.md frontmatter and builds valid zip archives", () => {
-    const parsed = parseSkillFrontmatter(BASE_SKILL_MD.text);
-    expect(parsed).toEqual({ name: "release-checklist", description: "Release checklist" });
-    const synced = syncFrontmatterName(BASE_SKILL_MD.text, "deploy-checklist");
-    expect(parseSkillFrontmatter(synced).name).toBe("deploy-checklist");
-
-    const zip = buildSkillZipBytes("release-checklist", [BASE_SKILL_MD, BASE_SCRIPT]);
-    expect(zip[0]).toBe(0x50);
-    expect(zip[1]).toBe(0x4b);
-    expect(zip[2]).toBe(0x03);
-    expect(zip[3]).toBe(0x04);
+describe("mergeText", () => {
+  it.each([
+    ["changes apart from each other", "a\nb\nc\n", "A\nb\nc\n", "a\nb\nC\n", "A\nb\nC\n", false],
+    ["the same change", "a\nb\n", "A\nb\n", "A\nb\n", "A\nb\n", false],
+    ["the same line, and one apart", "a\nb\nc\n", "1\nb\nc\n", "2\nb\nC\n", "1\nb\nC\n", true],
+    ["removed here, changed there", "a\nb\nc\n", "a\nc\n", "a\nB\nc\n", "a\nc\n", true],
+    ["a last line without its end", "a\nb\nc", "a\nb\nc\nd", "A\nb\nc", "A\nb\nc\nd", false],
+  ])("%s", (_name, base, mine, theirs, text, clashes) => {
+    expect(mergeText(base, mine, theirs)).toEqual({ text, clashes });
   });
 });
 
 describe("SkillDraft", () => {
-  it("persists local edits across reload and supports add/rename/delete/+x", () => {
-    const storage = createMemoryStorage();
-    const detail = makeDetail({ files: [BASE_SKILL_MD, BASE_SCRIPT] });
-    const draft = new SkillDraft(ENV_ID, detail, { storage });
-
-    expect(draft.read().status).toBe("clean");
-    draft.updateFile("SKILL.md", `${BASE_SKILL_MD.text}Step 1\n`);
-    expect(draft.addFile("references/checklist.md", "# Check").ok).toBe(true);
-    expect(draft.renameFile("references/checklist.md", "references/pre-release.md").ok).toBe(true);
-    draft.setExecutable("scripts/check.sh", false);
-    expect(draft.deleteFile("SKILL.md").ok).toBe(false);
-
-    expect(draft.read().dirty).toBe(true);
-    expect(draft.read().status).toBe("dirty");
-
-    const restored = new SkillDraft(ENV_ID, detail, { storage });
-    expect(restored.read().dirty).toBe(true);
-    expect(restored.read().files.map((file) => file.path)).toEqual([
-      "SKILL.md",
-      "references/pre-release.md",
-      "scripts/check.sh",
-    ]);
-    expect(restored.read().files.find((file) => file.path === "scripts/check.sh")?.executable).toBe(
-      false,
-    );
-  });
-
-  it("fast-forwards metadata-only revision bumps without flagging a false conflict", () => {
-    const storage = createMemoryStorage();
-    const detailV1 = makeDetail({ revision: 1, headRev: 1, files: [BASE_SKILL_MD] });
-    const draft = new SkillDraft(ENV_ID, detailV1, { storage });
-    draft.updateFile("SKILL.md", `${BASE_SKILL_MD.text}Draft line\n`);
-
-    const detailBindingUpdated = makeDetail({ revision: 2, headRev: 1, files: [BASE_SKILL_MD] });
-    draft.follow(detailBindingUpdated);
-
-    expect(draft.read().status).toBe("dirty");
-    expect(draft.read().baseRevision).toBe(2);
-    expect(draft.read().other).toBeNull();
-  });
-
-  it("detects external publish conflicts and resolves via keepMine, takeOther, and rebase", () => {
-    const storage = createMemoryStorage();
-    const detailV1 = makeDetail({ revision: 1, headRev: 1, files: [BASE_SKILL_MD, BASE_REF] });
-    const detailV2 = makeDetail({
-      revision: 2,
-      headRev: 2,
-      actorName: "Bob",
-      files: [BASE_SKILL_MD, { ...BASE_REF, text: "# Updated by Bob\n" }],
-    });
-
-    const draftRebase = new SkillDraft(ENV_ID, detailV1, { storage });
-    draftRebase.updateFile("SKILL.md", `${BASE_SKILL_MD.text}Local addition\n`);
-    draftRebase.follow(detailV2);
-    expect(draftRebase.read().status).toBe("changed");
-    expect(draftRebase.read().other?.headRev).toBe(2);
-
-    const { conflictedPaths } = draftRebase.rebase();
-    expect(conflictedPaths).toEqual([]);
-    expect(draftRebase.read().status).toBe("dirty");
-    expect(draftRebase.read().baseHeadRev).toBe(2);
-    expect(draftRebase.read().files.find((file) => file.path === "references/notes.md")?.text).toBe(
-      "# Updated by Bob\n",
-    );
-    expect(draftRebase.read().files.find((file) => file.path === "SKILL.md")?.text).toContain(
-      "Local addition",
-    );
-
-    const draftTakeOther = new SkillDraft(ENV_ID, detailV1, { storage: createMemoryStorage() });
-    draftTakeOther.updateFile("SKILL.md", `${BASE_SKILL_MD.text}Discard me\n`);
-    draftTakeOther.follow(detailV2);
-    draftTakeOther.takeOther();
-    expect(draftTakeOther.read().status).toBe("clean");
-    expect(draftTakeOther.read().files).toEqual(detailV2.headFiles);
-
-    const draftKeepMine = new SkillDraft(ENV_ID, detailV1, { storage: createMemoryStorage() });
-    draftKeepMine.updateFile("SKILL.md", `${BASE_SKILL_MD.text}Keep me\n`);
-    draftKeepMine.follow(detailV2);
-    draftKeepMine.keepMine();
-    expect(draftKeepMine.read().status).toBe("dirty");
-    expect(draftKeepMine.read().baseHeadRev).toBe(2);
-    expect(
-      draftKeepMine.read().files.find((file) => file.path === "references/notes.md")?.text,
-    ).toBe(BASE_REF.text);
-  });
-
-  it("publishes changes and transitions to changed if server reports a revision conflict", async () => {
-    const storage = createMemoryStorage();
-    const detailV1 = makeDetail({ revision: 1, headRev: 1, files: [BASE_SKILL_MD] });
-    const detailV2 = makeDetail({
-      revision: 2,
-      headRev: 2,
-      actorName: "Carol",
-      files: [{ ...BASE_SKILL_MD, text: `${BASE_SKILL_MD.text}Carol line\n` }],
-    });
-
-    const sentInputs: Array<MoorageSkillPublishInput> = [];
-    const draft = new SkillDraft(ENV_ID, detailV1, {
-      storage,
-      publish: async (input) => {
-        sentInputs.push(input);
-        if (input.expectedRevision === 1) {
-          return {
-            problem: "Conflict",
-            error: new MoorageSkillRevisionConflictError({
-              skillName: "release-checklist",
-              expectedRevision: 1,
-              actualRevision: 2,
-            }),
-          };
-        }
-        const detailV3 = makeDetail({
-          revision: 3,
-          headRev: 3,
-          files: [{ ...BASE_SKILL_MD, text: `${BASE_SKILL_MD.text}My line\n` }],
-        });
-        return { value: { detail: detailV3, changed: true } satisfies MoorageSkillPublishResult };
+  it("keeps what was typed while a publish was under way", async () => {
+    const { open } = browser();
+    const answer = Promise.withResolvers<void>();
+    const draft = open(detailOf(1, skillMd("one\n")), {
+      publish: async () => {
+        await answer.promise;
+        const { skill } = detailOf(2);
+        return { value: { skill, files: [skillMd("two\n")], changed: true } };
       },
-      readDetail: async () => detailV2,
     });
+    type(draft, "two\n");
+    const publishing = draft.publish();
+    type(draft, "two\nand more\n");
+    answer.resolve();
 
-    draft.updateFile("SKILL.md", `${BASE_SKILL_MD.text}My line\n`);
-    const firstAttempt = await draft.publish("Attempt 1");
-    expect(firstAttempt.ok).toBe(false);
-    expect(draft.read().status).toBe("changed");
-    expect(draft.read().other?.headRev).toBe(2);
-
-    draft.keepMine();
-    const secondAttempt = await draft.publish("Force mine");
-    expect(secondAttempt.ok).toBe(true);
-    expect(draft.read().status).toBe("clean");
-    expect(draft.read().baseHeadRev).toBe(3);
-    expect(sentInputs).toHaveLength(2);
-    expect(sentInputs[1]?.expectedRevision).toBe(2);
+    expect(await publishing).toEqual({ state: "published", rev: 2 });
+    expect(bodyOf(draft)).toBe("two\nand more\n");
+    expect(draft.read()).toMatchObject({ base: { rev: 2 }, dirty: true, publishable: true });
+    draft.store();
+    expect(bodyOf(open(detailOf(2, skillMd("two\n"))))).toBe("two\nand more\n");
   });
+
+  it("asks nothing when the server only changed the line endings of what was sent", async () => {
+    const answer = Promise.withResolvers<void>();
+    const draft = browser().open(detailOf(1, skillMd("one\n")), {
+      publish: async () => {
+        await answer.promise;
+        const { skill } = detailOf(2);
+        return { value: { skill, files: [skillMd("two\nthree\n")], changed: true } };
+      },
+    });
+    type(draft, "two\r\nthree\r\n");
+    const publishing = draft.publish();
+    type(draft, "two\r\nthree\r\nfour\r\n");
+    answer.resolve();
+    await publishing;
+    expect(draft.read()).toMatchObject({ clashes: [], publishable: true });
+    expect(bodyOf(draft)).toContain("four");
+  });
+
+  it("leaves another tab's draft alone when a tab without edits closes or follows", () => {
+    const { open } = browser();
+    const published = detailOf(1, skillMd("one\n"));
+    const clean = open(published);
+    const editing = open(published);
+    type(editing, "an hour of work\n");
+    editing.store();
+    clean.store();
+    expect(clean.read().kept).toBe("other-tab");
+    clean.follow(detailOf(2, skillMd("one\n"), NOTES));
+    clean.store();
+
+    expect(bodyOf(open(published))).toBe("an hour of work\n");
+  });
+
+  it("does not write an older tab's text over a newer draft, and says so", () => {
+    const { open } = browser();
+    const published = detailOf(1, skillMd("one\n"));
+    const older = open(published);
+    type(older, "early edit\n");
+    older.store();
+    const newer = open(published);
+    type(newer, "an hour of work\n");
+    newer.store();
+    type(older, "early edit, and more\n");
+    older.store();
+
+    expect(older.read().kept).toBe("other-tab");
+    expect(newer.read().kept).toBe("yes");
+    expect(bodyOf(open(published))).toBe("an hour of work\n");
+
+    const undo = older.openOtherTabs();
+    expect(bodyOf(older)).toBe("an hour of work\n");
+    undo();
+    older.store();
+    expect(bodyOf(older)).toBe("early edit, and more\n");
+    expect(bodyOf(open(published))).toBe("an hour of work\n");
+    older.keepThisTabs();
+    expect(bodyOf(open(published))).toBe("early edit, and more\n");
+  });
+
+  it("combines what both sides changed, and asks where they changed the same lines", async () => {
+    const sent: Array<MoorageSkillPublishInput> = [];
+    const { open } = browser();
+    const published = detailOf(1, skillMd("one\n\ntwo\n\nthree\n"), NOTES);
+    const draft = open(published, {
+      publish: async (input) => {
+        sent.push(input);
+        return { problem: "not sent in this test" };
+      },
+    });
+    type(draft, "one, mine\n\ntwo\n\nthree\n");
+    const theirs = [
+      skillMd("one, theirs\n\ntwo\n\nthree, theirs\n"),
+      { ...NOTES, text: "Their notes\n" },
+    ];
+    draft.follow(detailOf(2, ...theirs));
+    expect(draft.read()).toMatchObject({ publishable: false, other: { rev: 2 } });
+
+    draft.combine();
+    expect(draft.read()).toMatchObject({ clashes: ["SKILL.md"], publishable: false });
+    expect(bodyOf(draft)).toBe("one, mine\n\ntwo\n\nthree, theirs\n");
+    expect(bodyOf(draft, NOTES.path)).toBe("Their notes\n");
+    expect(await draft.publish()).toEqual({ state: "changed-elsewhere" });
+    draft.store();
+    expect(open(detailOf(2, ...theirs)).read().clashes).toEqual(["SKILL.md"]);
+
+    const undo = draft.choose("SKILL.md", "theirs");
+    expect(draft.read()).toMatchObject({ dirty: false, clashes: [] });
+    undo();
+    draft.choose("SKILL.md", "mine");
+    await draft.publish();
+    expect(sent).toMatchObject([{ expectedHeadRev: 2, changes: [{ path: "SKILL.md" }] }]);
+  });
+
+  it("shows a newer version when the server refuses a publish because of it", async () => {
+    const latest = detailOf(2, skillMd("theirs\n"));
+    const draft = browser().open(detailOf(1, skillMd("one\n")), {
+      publish: async () => ({
+        problem: "Conflict",
+        error: new MoorageSkillRevisionConflictError({
+          skillName: NAME,
+          expectedRevision: 1,
+          actualRevision: 2,
+        }),
+      }),
+      readDetail: async () => latest,
+    });
+    type(draft, "mine\n");
+    expect(await draft.publish()).toEqual({ state: "changed-elsewhere" });
+    expect(draft.read()).toMatchObject({ other: { rev: 2 }, dirty: true });
+    expect(bodyOf(draft)).toBe("mine\n");
+  });
+
+  it("opens a stored draft over a newer version, with files added, renamed and removed", () => {
+    const { open } = browser();
+    const draft = open(detailOf(1, skillMd("one\n"), NOTES, SCRIPT));
+    draft.addFile("references/new.md", "New\n", false);
+    draft.renameFile(SCRIPT.path, "scripts/verify.sh");
+    draft.deleteFile(NOTES.path);
+    draft.store();
+
+    const reopened = open(detailOf(2, skillMd("theirs\n"), NOTES, SCRIPT));
+    expect(reopened.read().other?.rev).toBe(2);
+    reopened.combine();
+    expect(reopened.read().clashes).toEqual([]);
+    expect(reopened.read().files).toEqual([
+      skillMd("theirs\n"),
+      { path: "references/new.md", text: "New\n", executable: false },
+      { ...SCRIPT, path: "scripts/verify.sh" },
+    ]);
+  });
+
+  it("does not bring older text back when the browser has no room for the newer", () => {
+    const { open } = browser(600);
+    const published = detailOf(1, skillMd("one\n"));
+    const draft = open(published);
+    type(draft, "short\n");
+    draft.store();
+    expect(draft.read().kept).toBe("yes");
+    type(draft, "long\n".repeat(200));
+    draft.store();
+    expect(draft.read().kept).toBe("no-room");
+    expect(open(published).read().dirty).toBe(false);
+  });
+
+  it("puts back what was discarded, under what was typed since", () => {
+    const draft = browser().open(detailOf(1, skillMd("one\n\ntwo\n"), NOTES));
+    type(draft, "one, mine\n\ntwo\n");
+    const undoDelete = draft.deleteFile(NOTES.path);
+    undoDelete();
+    expect(bodyOf(draft, NOTES.path)).toBe(NOTES.text);
+    const undoDiscard = draft.discard();
+    expect(draft.read().dirty).toBe(false);
+    type(draft, "one\n\ntwo, later\n");
+    undoDiscard();
+    expect(bodyOf(draft)).toBe("one, mine\n\ntwo, later\n");
+  });
+});
+
+it("reads back the zip it exports, with what is executable", async () => {
+  const zip = await buildSkillZip(NAME, [skillMd("one\n"), SCRIPT]);
+  const files = await readSkillZip(new Blob([zip]));
+  const text = new TextDecoder();
+  expect(files?.map((file) => ({ ...file, bytes: text.decode(file.bytes) }))).toEqual([
+    { path: `${NAME}/SKILL.md`, bytes: skillMd("one\n").text, executable: false },
+    { path: `${NAME}/scripts/check.sh`, bytes: SCRIPT.text, executable: true },
+  ]);
+  expect(await readSkillZip(new Blob(["not a zip"]))).toBeNull();
 });
