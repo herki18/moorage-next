@@ -342,8 +342,9 @@ fork's file.
   (`CopySender.ts`); the other server only looks a repository up (`ReceivedCopies.ts`) and never
   learns Products, so two versions can't resolve them differently. It pushes because only the linking
   side holds an address and a token. A kind of copy is a `CopySource` listed in `copies/layer.ts` and
-  a name in `copies/kinds.ts`, which the capability `moorageCopies` lists: a server that does not
-  name a kind is never asked. A receiver takes copies from one home at a time and holds them only
+  a reader in `copies/kinds.ts`, whose names the capability `moorageCopies` lists: a server that does
+  not name a kind is never asked, and one whose reader fails on a text refuses it, so a changed format
+  shows as "needs a newer version" instead of failing in its threads. A receiver takes copies from one home at a time and holds them only
   while that link is live. Digests decide what is sent, never version numbers, so a home restored
   from a backup is still right. No tool of an agent reaches any of it.
 - Work Items, Milestones and Goals, a part of their own, kept on the server that keeps Products
@@ -458,7 +459,9 @@ Products and Projects have to be added again; nothing else is lost with them. If
 An older release that finds steps it does not know leaves the storage alone: the server runs, the
 artifact calls answer that the storage did not open, and the log says why. The next release that knows
 the steps reads the events it missed and keeps what T3 Code still holds. A file T3 Code deleted in
-between is gone.
+between is gone. Going back by hand to a release from before the copies on linked computers (step 7)
+does this on every server, linked or not: artifacts, their comments, snaps and what threads were told
+are off until the server is updated again. An update that is undone by itself puts the old file back.
 
 ## GitHub Actions
 
