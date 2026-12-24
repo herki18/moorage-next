@@ -46,6 +46,8 @@ export function createMoorageInstructionsEnvironmentAtoms<R, E>(
     ofThread: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:moorage-instructions:of-thread",
       tag: WS_METHODS.moorageInstructionsOfThread,
+      // A confirmed copy is no change, but its age is shown.
+      refreshIntervalMs: 30_000,
       refreshTrigger: ({ environmentId }) => changedRevision(environmentId),
     }),
     save: createEnvironmentRpcCommand(runtime, {

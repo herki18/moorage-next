@@ -54,9 +54,16 @@ function useCopyState(copy: MoorageSentCopy) {
     case "link-ended":
       return gt`Its link has ended. Link it again.`;
     case "too-large":
-      return gt`The copy is too large to send.`;
-    case "unreachable":
+      return gt`What you write here is too large to send. Shorten or remove some of it.`;
+    case "unreadable":
+      return gt`Has not got the newest: it could not be read here. This server's log says why.`;
     case "failed":
+      if (confirmed === null)
+        return gt`Answered, but has no copy: it could not take it. This server's log says why.`;
+      return current
+        ? gt`Up to date, confirmed ${{ age: confirmed }}. The last check failed; this server's log says why.`
+        : gt`Answered, but could not take the newest. It has what was newest ${{ age: confirmed }}. This server's log says why.`;
+    case "unreachable":
       if (confirmed === null) return gt`Has no copy yet. It gets one once it answers.`;
       return current
         ? gt`Up to date, confirmed ${{ age: confirmed }}. It did not answer since.`

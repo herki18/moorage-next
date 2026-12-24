@@ -86,7 +86,8 @@ function InstructionsDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const { received, next, at, kept, copy } = thread;
+  const { received, next, at, kept, unreadable, copy } = thread;
+  const nothing = received.length === 0 && next === null;
   const had = new Map(received.map((entry) => [keyOf(entry), entry.version]));
   const coming = next?.filter((entry) => had.get(keyOf(entry)) !== entry.version) ?? [];
   return (
@@ -101,6 +102,10 @@ function InstructionsDialog({
                 <ArtifactAge at={new Date(at).toISOString()} full />, word for word. Your own
                 messages come first, then the project's instructions, then the product's.
               </>
+            ) : unreadable ? (
+              "The instructions kept on this server could not be read. Its log says why."
+            ) : nothing && copy !== undefined ? (
+              `${copy.from} has no instructions for this repository.`
             ) : kept ? (
               "This thread's agent has not been told these yet."
             ) : (
@@ -109,7 +114,7 @@ function InstructionsDialog({
             {copy === undefined ? null : (
               <>
                 {" "}
-                They come from {copy.from}, confirmed{" "}
+                {nothing ? "Confirmed" : `They come from ${copy.from}, confirmed`}{" "}
                 <ArtifactAge at={new Date(copy.confirmedAt).toISOString()} full />.
               </>
             )}
@@ -164,10 +169,12 @@ export function ThreadInstructionsBlock({ threadRef }: { readonly threadRef: Sco
       : null,
   );
   if (data === null) return null;
-  const { received, next, kept } = data;
+  const { received, next, kept, unreadable, copy } = data;
   const elsewhere = !kept && received.length === 0;
-  // Nothing to say where nobody uses Products, or where nothing is written.
-  if (elsewhere ? home.server === null || products.length === 0 : !received.length && !next)
+  const nothing = received.length === 0 && next === null;
+  // Nothing to say where nobody uses Products, or where nothing is written. A copy says how old it
+  // is all the same: nothing written may only mean that it is behind.
+  if (elsewhere ? home.server === null || products.length === 0 : nothing && copy === undefined)
     return null;
   const names = live(next ?? received).map(({ name }) => name);
   return (
@@ -181,12 +188,16 @@ export function ThreadInstructionsBlock({ threadRef }: { readonly threadRef: Sco
         <span className="shrink-0">Instructions</span>
         <span className="min-w-0 flex-1 truncate text-right text-xs font-normal text-muted-foreground">
           {elsewhere
-            ? "None on this server"
-            : next === null
-              ? names.join(", ") || "Ended"
-              : received.length === 0
-                ? "With your next message"
-                : "Changed since"}
+            ? unreadable
+              ? "Could not be read"
+              : "None on this server"
+            : nothing
+              ? "None for this repository"
+              : next === null
+                ? names.join(", ") || "Ended"
+                : received.length === 0
+                  ? "With your next message"
+                  : "Changed since"}
         </span>
         <ChevronRightIcon aria-hidden className={THREAD_DETAILS_PANEL_CHEVRON_CLASS} />
       </ThreadDetailsControl>
