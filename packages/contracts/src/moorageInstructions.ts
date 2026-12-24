@@ -85,11 +85,7 @@ export const MoorageThreadInstruction = Schema.Struct({
 });
 export type MoorageThreadInstruction = typeof MoorageThreadInstruction.Type;
 
-export const MoorageInstructionsOfThreadInput = Schema.Struct({
-  threadId: ThreadId,
-  /** Unused by the server; an app keys its answer on it, to ask again once a turn has started. */
-  turn: Schema.optionalKey(Schema.String),
-});
+export const MoorageInstructionsOfThreadInput = Schema.Struct({ threadId: ThreadId });
 export type MoorageInstructionsOfThreadInput = typeof MoorageInstructionsOfThreadInput.Type;
 
 export const MoorageThreadInstructions = Schema.Struct({
@@ -99,6 +95,8 @@ export const MoorageThreadInstructions = Schema.Struct({
   received: Schema.Array(MoorageThreadInstruction),
   /** Epoch milliseconds of the turn that got it first; null before any did. */
   at: Schema.NullOr(NonNegativeInt),
+  /** `received` is what the thread it was forked from got, as it has had no turn of its own yet. */
+  forked: Schema.Boolean,
   /** What its next turn gets, where that differs. */
   next: Schema.NullOr(Schema.Array(MoorageThreadInstruction)),
 });
@@ -106,7 +104,10 @@ export type MoorageThreadInstructions = typeof MoorageThreadInstructions.Type;
 
 export const MoorageInstructionsSubscribeInput = Schema.Struct({});
 
-/** Sent once on subscribing and after each change; what shows instructions then reads them again. */
+/**
+ * Sent once on subscribing, after each change and when a thread was told something new; what shows
+ * instructions then reads them again. Each number is higher than the one before.
+ */
 export const MoorageInstructionsChange = Schema.Struct({ revision: NonNegativeInt });
 export type MoorageInstructionsChange = typeof MoorageInstructionsChange.Type;
 
@@ -149,7 +150,7 @@ export const MoorageInstructionsRpcs = [
   Rpc.make(MOORAGE_INSTRUCTIONS_WS_METHODS.moorageInstructionsOfThread, {
     payload: MoorageInstructionsOfThreadInput,
     success: MoorageThreadInstructions,
-    error: EnvironmentAuthorizationError,
+    error: Schema.Union([MoorageProductsUnavailableError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(MOORAGE_INSTRUCTIONS_WS_METHODS.moorageInstructionsSubscribe, {
     payload: MoorageInstructionsSubscribeInput,

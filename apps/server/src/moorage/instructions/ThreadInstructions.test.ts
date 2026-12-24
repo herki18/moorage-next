@@ -88,7 +88,9 @@ const setup = Effect.gen(function* () {
   });
   const ofThread = (...folders: ReadonlyArray<string>) =>
     threads.ofThread({ threadId: id, folders });
-  return { products, store, write, forTurn, forkTurn, ofThread, turn };
+  const ofFork = (...folders: ReadonlyArray<string>) =>
+    threads.ofThread({ threadId: ThreadId.make("thread:fork"), forkedFrom: id, folders });
+  return { products, store, write, forTurn, forkTurn, ofFork, ofThread, turn };
 });
 
 describe("ThreadInstructions", () => {
@@ -120,7 +122,7 @@ describe("ThreadInstructions", () => {
     "tells a thread that a text it got has ended, and keeps it when Git does not answer",
     () =>
       Effect.gen(function* () {
-        const { products, write, forTurn, forkTurn, ofThread, turn } = yield* setup;
+        const { products, write, forTurn, forkTurn, ofFork, ofThread, turn } = yield* setup;
         yield* write(PRODUCT, "Plain words.");
         yield* write(APP, "Tabs.");
         const both = yield* turn("/app");
@@ -143,6 +145,8 @@ describe("ThreadInstructions", () => {
         assert.deepEqual((yield* ofThread("/app")).next?.[1]?.text, "Tabs.");
         yield* write(APP, "Spaces.", 4);
         assert.isNull((yield* ofThread("/app")).next);
+        // A fork that has not run yet holds what its parent was told.
+        assert.deepInclude(yield* ofFork("/app"), { forked: true, next: null });
 
         const { products: list } = yield* products.list;
         yield* products.removeProduct({ slug: "wayfarer", expectedRevision: list[0]!.revision });

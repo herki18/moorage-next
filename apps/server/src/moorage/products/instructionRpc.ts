@@ -7,7 +7,9 @@ import {
 } from "@t3tools/contracts/moorageInstructions";
 import { MoorageProductsUnavailableError } from "@t3tools/contracts/moorageProducts";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
+import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -29,9 +31,8 @@ export const makeInstructionRpcHandlers = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
-  const missing = new MoorageProductsUnavailableError({
-    operation: (yield* keepsProducts) ? "open" : "elsewhere",
-  });
+  const keeps = yield* keepsProducts;
+  const missing = new MoorageProductsUnavailableError({ operation: keeps ? "open" : "elsewhere" });
   const withStore = <A, E, R>(
     use: (service: InstructionStore.InstructionStore["Service"]) => Effect.Effect<A, E, R>,
   ) =>
@@ -40,38 +41,61 @@ export const makeInstructionRpcHandlers = Effect.gen(function* () {
       onSome: use,
     });
 
-  const none: MoorageThreadInstructions = { kept: false, received: [], at: null, next: null };
+  const nothing: MoorageThreadInstructions = {
+    kept: keeps,
+    received: [],
+    at: null,
+    forked: false,
+    next: null,
+  };
   /** Where RuntimePolicy looks for the thread's next turn. */
   const ofThread = Effect.fn("moorage.instructions.ofThread")(
     function* ({ threadId }: MoorageInstructionsOfThreadInput) {
-      if (Option.isNone(threadInstructions)) return none;
+      if (Option.isNone(threadInstructions)) return nothing;
       const thread = yield* threads.getThreadShell(threadId);
-      if (thread === null) return none;
+      // A provider starts its own subagents, so nobody sends them a next message.
+      if (thread === null || isProviderNativeSubagentThread(thread))
+        return { ...nothing, kept: true };
       const root =
         thread.worktreePath ??
         Option.getOrUndefined(yield* projects.get(thread.projectId))?.workspaceRoot;
       const { folders } = yield* workspaceFolders
         .forThread({ projectId: thread.projectId, worktreePath: thread.worktreePath })
         .pipe(Effect.orElseSucceed(() => ({ folders: [] })));
-      return yield* threadInstructions.value.ofThread({
+      const found = yield* threadInstructions.value.ofThread({
         threadId,
         forkedFrom: ThreadInstructions.forkedFrom(thread),
         folders: [...(root === undefined ? [] : [root]), ...folders.map(({ path }) => path)],
       });
+      return { ...found, kept: found.kept || keeps };
     },
-    Effect.catch((cause) =>
-      Effect.logWarning("Could not read a thread's instructions.", { cause }).pipe(Effect.as(none)),
-    ),
+    Effect.mapError((cause) => new MoorageProductsUnavailableError({ operation: "read", cause })),
   );
+
+  let lastRevision = 0;
+  const nextRevision = Effect.map(Clock.currentTimeMillis, (now) => {
+    lastRevision = Math.max(lastRevision + 1, now);
+    return { revision: lastRevision };
+  });
+  const told = Option.match(threadInstructions, {
+    onNone: () => Stream.empty,
+    onSome: ({ changes }) => changes,
+  });
 
   return {
     [WS_METHODS.moorageInstructionsOfThread]: ofThread,
-    // Without a store nothing changes. An error would make an app that shows a thread ask on.
+    // It goes on without a store: an error would make an app that shows a thread ask on and on.
     [WS_METHODS.moorageInstructionsSubscribe]: () =>
-      Option.match(store, {
-        onNone: () => Stream.concat(Stream.make({ revision: 0 }), Stream.never),
-        onSome: (service) => service.changes,
-      }),
+      Stream.concat(
+        Stream.merge(
+          Option.match(store, {
+            onNone: () => Stream.make(undefined),
+            onSome: ({ changes }) => changes,
+          }),
+          told,
+        ),
+        Stream.never,
+      ).pipe(Stream.mapEffect(() => nextRevision)),
     [WS_METHODS.moorageInstructionsGet]: (input: MoorageInstructionsGetInput) =>
       withStore((service) => service.get(input.owner)),
     [WS_METHODS.moorageInstructionsVersion]: (input: MoorageInstructionsVersionInput) =>

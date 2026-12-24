@@ -1,5 +1,4 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { useAtomValue } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   MoorageThreadInstruction,
@@ -25,15 +24,21 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { useEnvironmentQuery } from "~/state/query";
-import { environmentThreadShells } from "~/state/threads";
 import { ArtifactAge } from "../artifacts/ArtifactAge";
 import { InstructionsText } from "./InstructionsText";
 import { instructionsEnvironment, useAnswersInstructions } from "./instructions";
 import { useProductsState } from "./store";
 
-const live = (entries: ReadonlyArray<MoorageThreadInstruction>) =>
-  entries.filter(({ version }) => version > 0);
 const keyOf = ({ kind, slug }: MoorageThreadInstruction) => `${kind}:${slug}`;
+/** What the agent reads of it. A version of its own can say the same. */
+const wordsOf = ({ name, repository, version, text }: MoorageThreadInstruction) =>
+  JSON.stringify([name, repository, version > 0, text]);
+
+/** What the next message brings that the thread does not have. */
+function comingOf({ received, next }: MoorageThreadInstructions) {
+  const has = new Map(received.map((entry) => [keyOf(entry), wordsOf(entry)]));
+  return (next ?? []).filter((entry) => has.get(keyOf(entry)) !== wordsOf(entry));
+}
 
 function Entry({ entry }: { readonly entry: MoorageThreadInstruction }) {
   const { products } = useProductsState();
@@ -86,9 +91,8 @@ function InstructionsDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const { received, next, at, kept } = thread;
-  const had = new Map(received.map((entry) => [keyOf(entry), entry.version]));
-  const coming = next?.filter((entry) => had.get(keyOf(entry)) !== entry.version) ?? [];
+  const { received, at, kept, forked } = thread;
+  const coming = comingOf(thread);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-2xl">
@@ -97,7 +101,9 @@ function InstructionsDialog({
           <DialogDescription>
             {received.length > 0 && at !== null ? (
               <>
-                What this thread's agent was told{" "}
+                {forked
+                  ? "What the thread this one was forked from was told"
+                  : "What this thread's agent was told"}{" "}
                 <ArtifactAge at={new Date(at).toISOString()} full />, word for word. Your own
                 messages come first, then the project's instructions, then the product's.
               </>
@@ -147,22 +153,21 @@ export function ThreadInstructionsBlock({ threadRef }: { readonly threadRef: Sco
   const [open, setOpen] = useState(false);
   const { home, products } = useProductsState();
   const answers = useAnswersInstructions(environmentId) === true;
-  const turn = useAtomValue(environmentThreadShells.threadShellAtom(threadRef))?.latestRun?.runId;
   const { data } = useEnvironmentQuery(
-    answers
-      ? instructionsEnvironment.ofThread({
-          environmentId,
-          input: { threadId, ...(turn === undefined ? {} : { turn }) },
-        })
-      : null,
+    answers ? instructionsEnvironment.ofThread({ environmentId, input: { threadId } }) : null,
   );
   if (data === null) return null;
-  const { received, next, kept } = data;
+  const { received, kept } = data;
+  const coming = comingOf(data);
   const elsewhere = !kept && received.length === 0;
   // Nothing to say where nobody uses Products, or where nothing is written.
-  if (elsewhere ? home.server === null || products.length === 0 : !received.length && !next)
+  if (
+    elsewhere
+      ? home.server === null || products.length === 0
+      : received.length === 0 && coming.length === 0
+  )
     return null;
-  const names = live(next ?? received).map(({ name }) => name);
+  const names = received.filter(({ version }) => version > 0).map(({ name }) => name);
   return (
     <ThreadDetailsSection
       headingId="thread-details-instructions-heading"
@@ -175,7 +180,7 @@ export function ThreadInstructionsBlock({ threadRef }: { readonly threadRef: Sco
         <span className="min-w-0 flex-1 truncate text-right text-xs font-normal text-muted-foreground">
           {elsewhere
             ? "None on this server"
-            : next === null
+            : coming.length === 0
               ? names.join(", ") || "Ended"
               : received.length === 0
                 ? "With your next message"

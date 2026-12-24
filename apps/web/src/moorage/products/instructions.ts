@@ -44,7 +44,7 @@ export function useInstructions(owner: MoorageInstructionsOwner) {
       ? null
       : instructionsEnvironment.get({ environmentId, input: { owner } }),
   );
-  return { ...read, tooOld };
+  return { ...read, environmentId, tooOld };
 }
 
 export function useInstructionsVersion(owner: MoorageInstructionsOwner, version: number | null) {

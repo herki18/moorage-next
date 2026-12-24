@@ -10,7 +10,10 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import type * as SqlError from "effect/sql/SqlError";
+import * as Stream from "effect/Stream";
 
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
@@ -35,12 +38,16 @@ export class ThreadInstructions extends Context.Service<
      */
     readonly forTurn: (input: ThreadPlace) => Effect.Effect<ReadonlyArray<ProductInstructions>>;
     /** What the thread's last turn worked with, and what its next one gets where that differs. */
-    readonly ofThread: (input: ThreadPlace) => Effect.Effect<MoorageThreadInstructions>;
+    readonly ofThread: (
+      input: ThreadPlace,
+    ) => Effect.Effect<MoorageThreadInstructions, SqlError.SqlError | Schema.SchemaError>;
     /** Remembers what a turn that starts was given. */
     readonly received: (
       threadId: ThreadId,
       instructions: ReadonlyArray<ProductInstructions>,
     ) => Effect.Effect<void>;
+    /** Each time a thread was told something new. */
+    readonly changes: Stream.Stream<void>;
   }
 >()("t3/moorage/instructions/ThreadInstructions") {}
 
@@ -61,6 +68,7 @@ const make = Effect.gen(function* () {
   // Each is missing where its storage is not kept or did not open; threads go on without it.
   const store = yield* Effect.serviceOption(InstructionStore.InstructionStore);
   const database = yield* Effect.serviceOption(MoorageDatabase.MoorageDatabase);
+  const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
 
   const latest = Effect.fnUntraced(function* (threadId: ThreadId) {
     if (Option.isNone(database)) return undefined;
@@ -78,10 +86,13 @@ const make = Effect.gen(function* () {
 
   /** What the thread's conversation holds: its own, or what a new fork starts with. */
   const held = Effect.fnUntraced(function* (threadId: ThreadId, forkedFrom: ThreadId | undefined) {
-    const row =
-      (yield* latest(threadId)) ??
-      (forkedFrom === undefined ? undefined : yield* latest(forkedFrom));
-    return row === undefined ? [] : yield* decodeReceived(row.received_json);
+    const own = yield* latest(threadId);
+    const row = own ?? (forkedFrom === undefined ? undefined : yield* latest(forkedFrom));
+    return {
+      received: row === undefined ? [] : yield* decodeReceived(row.received_json),
+      at: row?.at ?? null,
+      forked: own === undefined && row !== undefined,
+    };
   });
 
   const current = Effect.fnUntraced(function* (
@@ -103,6 +114,7 @@ const make = Effect.gen(function* () {
   const forTurn: ThreadInstructions["Service"]["forTurn"] = Effect.fn("ThreadInstructions.forTurn")(
     function* ({ threadId, forkedFrom, folders }) {
       const before = yield* held(threadId, forkedFrom).pipe(
+        Effect.map(({ received }) => received),
         Effect.catch((cause) =>
           Effect.logWarning("Could not read the instructions a thread has.", { cause }).pipe(
             Effect.as([]),
@@ -128,29 +140,28 @@ const make = Effect.gen(function* () {
   return ThreadInstructions.of({
     forTurn,
     ofThread: Effect.fn("ThreadInstructions.ofThread")(function* (place) {
-      const row = yield* latest(place.threadId).pipe(Effect.orElseSucceed(() => undefined));
-      const received =
-        row === undefined
-          ? []
-          : yield* decodeReceived(row.received_json).pipe(Effect.orElseSucceed(() => []));
+      const before = yield* held(place.threadId, place.forkedFrom);
       const next = yield* forTurn(place);
       return {
         kept: Option.isSome(store),
-        received,
-        at: row?.at ?? null,
-        next: buildProductInstructions(next) === buildProductInstructions(received) ? null : next,
+        ...before,
+        next:
+          buildProductInstructions(next) === buildProductInstructions(before.received)
+            ? null
+            : next,
       };
     }),
+    changes: Stream.fromPubSub(changed),
     received: Effect.fn("ThreadInstructions.received")(
       function* (threadId, instructions) {
         if (Option.isNone(database)) return;
         const { sql } = database.value;
         const json = encodeReceived(instructions);
         const at = yield* Clock.currentTimeMillis;
-        yield* sql.withTransaction(
+        const news = yield* sql.withTransaction(
           Effect.gen(function* () {
             const row = yield* latest(threadId);
-            if ((row?.received_json ?? "[]") === json) return;
+            if ((row?.received_json ?? "[]") === json) return false;
             yield* sql`
               INSERT INTO thread_instructions ${sql.insert({
                 thread_id: threadId,
@@ -159,8 +170,10 @@ const make = Effect.gen(function* () {
                 at,
               })}
             `;
+            return true;
           }),
         );
+        if (news) yield* PubSub.publish(changed, undefined);
       },
       Effect.catch((cause) =>
         Effect.logWarning("Could not record the instructions a thread got.", { cause }),
