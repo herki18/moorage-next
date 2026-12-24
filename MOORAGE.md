@@ -315,6 +315,9 @@ fork's file.
   `productInstructions`; `provider-core`'s `moorageInstructions.ts` turns them into text.
   - The server remembers what each thread got (`thread_instructions` in `moorage.sqlite`). When a text
     ends, the conversation still holds it, so the thread is told that it ended, and stays told.
+  - A removed Project's instructions stay for its repository. Its slug is what they hang on, so no
+    other Project gets that slug (`removed_slugs`), and adding the repository again gives it back. A
+    Product has nothing but its name to know it by, so its own go with it.
   - Settings > Products edits them (`InstructionsSection.tsx`), and a thread's details show what it was
     told (`ThreadInstructionsBlock.tsx`), both in `apps/web/src/moorage/products`. The Products list
     leaves them out and no app keeps them on its device, since people may write there what should not

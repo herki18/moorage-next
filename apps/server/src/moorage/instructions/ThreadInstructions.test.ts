@@ -298,25 +298,39 @@ describe("InstructionStore", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("does not give a new Product the text of a removed one that had its name", () =>
+  it.effect("keeps a removed Project's text for its repository alone, and no Product's", () =>
     Effect.gen(function* () {
-      const { products, store, write } = yield* setup;
+      const { products, store, write, turn } = yield* setup;
       yield* write(PRODUCT, "Old product.");
       yield* write(APP, "Old project.");
+      yield* write(APP, "Newer project.", 1);
       yield* store.suggest(
-        { owner: APP, text: "x", reason: "y", base: 1, threadId: ThreadId.make("a") },
+        { owner: APP, text: "x", reason: "y", base: 2, threadId: ThreadId.make("a") },
         AGENT,
       );
+      yield* turn("/app");
       yield* products.removeProduct({ slug: "wayfarer", expectedRevision: 1 });
+      assert.deepEqual(yield* turn("/app"), [
+        ["wayfarer", 0, ""],
+        ["app", 0, ""],
+      ]);
+
       yield* products.addProduct({ name: "Wayfarer" });
-      yield* products.addProject({ product: "wayfarer", repository: "github.com/example/app" });
-      for (const owner of [PRODUCT, APP])
-        assert.deepInclude(yield* store.get(owner), {
-          text: "",
-          version: 0,
-          versions: [],
-          suggestions: [],
-        });
+      const add = (repository: string) => products.addProject({ product: "wayfarer", repository });
+      const other = yield* add("github.com/another/app");
+      assert.notStrictEqual(other.slug, "app");
+      const none = { text: "", version: 0, versions: [], suggestions: [] };
+      assert.deepInclude(yield* store.get({ kind: "project", slug: other.slug }), none);
+      assert.deepInclude(yield* store.get(PRODUCT), none);
+
+      assert.strictEqual((yield* add("git@github.com:Example/App.git")).slug, "app");
+      const back = yield* store.get(APP);
+      assert.deepInclude(back, { text: "Newer project.", version: 2, suggestions: [] });
+      assert.lengthOf(back.versions, 2);
+      assert.deepEqual(yield* turn("/app"), [
+        ["app", 2, "Newer project."],
+        ["wayfarer", 0, ""],
+      ]);
     }).pipe(Effect.provide(layer)),
   );
 });
