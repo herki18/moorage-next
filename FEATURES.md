@@ -125,6 +125,18 @@ and desktop app.
   page offers to change it with an agent.
   (Story 10644, [#104](https://github.com/herki18/moorage-next/pull/104))
 
+## Subagents
+
+- `/delegate 5 opus high` in a message hands work to subagents: a list offers each account and model
+  with the room it has left, and the choice becomes a chip with how many, which model, effort and
+  account. Pressing the chip changes them, and agents start exactly that. (Story 10650)
+- Subagents can run on any account of a provider: the server spreads them over the accounts with
+  room, keeps the thread's own for last, and starts none when all are used up. (Story 10651)
+- A line under such a message says how many subagents started, still work and finished, opens the
+  list of them, and warns when fewer started or one ran on another model or effort. (Story 10652)
+- The phone apps have the same list, chip and line. Changing a chip there means typing it again,
+  and it has not been tried on a phone yet. (Story 10653)
+
 ## Artifacts
 
 - Each server's Artifacts page keeps the pages, pictures, recordings, websites, files and notes made

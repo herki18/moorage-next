@@ -51,14 +51,19 @@ export function ContextChipPopover(props: {
   kind: ContextChipKind;
   icon: ReactNode;
   label: string;
+  /** Said quietly after the label. */
+  detail?: string | undefined;
   copyMarkdown?: string | undefined;
   accessibleLabel: string;
   /** Overrides the kind's accent color. */
   accent?: string | undefined;
   onPreload?: (() => void) | undefined;
+  /** Puts the focus elsewhere than back on the chip when the popover closes. */
+  onReturnFocus?: (() => void) | undefined;
   children: ReactNode;
 }) {
   const gt = useGT();
+  const { onReturnFocus } = props;
   return (
     <Popover>
       <PopoverTrigger
@@ -79,9 +84,34 @@ export function ContextChipPopover(props: {
         }
       >
         {props.icon}
-        <ContextChipLabel>{props.label}</ContextChipLabel>
+        {props.detail ? (
+          <>
+            {/* The detail gives way first; shrinking both would cut the label by a hair. */}
+            <ContextChipLabel className="max-w-[calc(100%-1.2em)] shrink-0">
+              {props.label}
+            </ContextChipLabel>
+            <ContextChipLabel className="ms-[0.2em] font-normal opacity-70">
+              {props.detail}
+            </ContextChipLabel>
+          </>
+        ) : (
+          <ContextChipLabel>{props.label}</ContextChipLabel>
+        )}
       </PopoverTrigger>
-      <PopoverPopup side="top" width="lg" padding="compact">
+      <PopoverPopup
+        side="top"
+        width="lg"
+        padding="compact"
+        finalFocus={
+          onReturnFocus &&
+          ((closeType) => {
+            // A press outside has already chosen where the focus goes.
+            if (closeType !== "keyboard") return true;
+            onReturnFocus();
+            return false;
+          })
+        }
+      >
         <PopoverTitle className="sr-only">{props.accessibleLabel}</PopoverTitle>
         {props.children}
       </PopoverPopup>

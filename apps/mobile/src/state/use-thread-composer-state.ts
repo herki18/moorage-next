@@ -110,6 +110,8 @@ import {
   useComposerDraft,
   useComposerDraftSettings,
 } from "./use-composer-drafts";
+import { startsWithDelegateCommand } from "@t3tools/client-runtime/moorage-delegation";
+import { DELEGATE_UNFINISHED } from "@t3tools/client-runtime/moorage-delegation-text";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
@@ -610,6 +612,10 @@ export function useThreadComposerState(input: {
       );
       return;
     }
+    if (startsWithDelegateCommand(text)) {
+      Dialog.alert(resolve(msg("Queued message not updated")), resolve(DELEGATE_UNFINISHED));
+      return;
+    }
     // A queued message stays in its thread, so saving `/side` would send it to main.
     if (parseSideChatCommand(text)) {
       Dialog.alert(
@@ -777,6 +783,11 @@ export function useThreadComposerState(input: {
     const contextBlockReason = composerContextSendBlockReason(draft.context, resolve);
     if (contextBlockReason) {
       Dialog.alert(resolve(msg("Too much context")), contextBlockReason);
+      return null;
+    }
+
+    if (startsWithDelegateCommand(text)) {
+      Dialog.alert(resolve(msg("Message not sent")), resolve(DELEGATE_UNFINISHED));
       return null;
     }
 

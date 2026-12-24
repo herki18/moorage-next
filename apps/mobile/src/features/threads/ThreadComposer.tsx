@@ -8,6 +8,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useDelegateMenu } from "../../moorage/delegate/useDelegateMenu";
 import { saveMobilePreferences, slashMenuCommandsAtom } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
@@ -509,6 +510,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     const prefix = before !== undefined && !/\s/u.test(before) ? " " : "";
     insertComposerDraftText(composerDraftKey, `${prefix}${reference} `, target);
   };
+  const delegateMenu = useDelegateMenu({
+    draftMessage,
+    environmentId: props.environmentId,
+    own: currentModelSelection.instanceId,
+    providers: props.serverConfig?.providers,
+    modelOptions: mentionModelOptions,
+  });
   const composerMenu = useComposerCommandMenu({
     projects,
     draftMessage: draftMessage,
@@ -539,6 +547,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onForkLatest: props.onForkLatest,
     offersSideChat: props.offersSideChat === true,
     slashMenuCommands: useAtomValue(slashMenuCommandsAtom),
+    delegateMenu,
     ...(canAddSecret ? { onAddSecret: openAddSecret } : {}),
   });
   const lockedProviderInstanceId = props.canSwitchProvider
@@ -667,7 +676,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     !isEditorLocked &&
     composerMenu.trigger !== null &&
     composerMenu.trigger !== undefined &&
-    (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request");
+    (composerMenu.items.length > 0 ||
+      composerMenu.trigger.kind === "pull-request" ||
+      composerMenu.error !== null);
   const dictationError =
     voiceInput.state.phase === "error" &&
     (!showsCommandMenu || voiceInput.state.errorCode !== "no-speech") ? (

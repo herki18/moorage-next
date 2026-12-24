@@ -1,4 +1,9 @@
+import {
+  DELEGATE_DESCRIPTION,
+  DELEGATE_NO_MATCH,
+} from "@t3tools/client-runtime/moorage-delegation-text";
 import { useArtifactMenuItems } from "../../moorage/artifacts/thread/findArtifacts";
+import { useDelegateMenuItems } from "../../moorage/delegate/useDelegateMenuItems";
 import { msg, useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -119,6 +124,8 @@ export function useComposerMenuItems({
   readonly modelMentions: {
     readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
     readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
+    /** The account the thread itself runs on. */
+    readonly own: ProviderInstanceId;
   };
 }) {
   const gt = useGT();
@@ -128,6 +135,12 @@ export function useComposerMenuItems({
   const composerTriggerKind = composerTrigger?.kind ?? null;
   const pathTriggerQuery = composerTrigger?.kind === "path" ? composerTrigger.query : "";
   const artifactItems = useArtifactMenuItems(environmentId, activeThreadId, pathTriggerQuery);
+  const delegateItems = useDelegateMenuItems({
+    trigger: composerTrigger,
+    environmentId,
+    own: modelMentions.own,
+    models: modelMentions,
+  });
   const pullRequestTriggerQuery =
     composerTrigger?.kind === "pull-request" ? composerTrigger.query : "";
   const pullRequestTextQuery =
@@ -281,6 +294,7 @@ export function useComposerMenuItems({
         })),
       ];
     }
+    if (delegateItems) return delegateItems;
     if (composerTrigger.kind === "slash-command") {
       const builtInSlashCommandItems = [
         {
@@ -289,6 +303,13 @@ export function useComposerMenuItems({
           command: "model",
           label: "/model",
           description: messages(MODEL_COMMAND_DESCRIPTION),
+        },
+        {
+          id: "slash:delegate",
+          type: "slash-command",
+          command: "delegate",
+          label: "/delegate",
+          description: messages(DELEGATE_DESCRIPTION),
         },
         ...(secretAvailable
           ? ([
@@ -475,6 +496,7 @@ export function useComposerMenuItems({
   const isLoading =
     (composerTriggerKind === "path" && workspaceEntries.isPending) ||
     ((composerTriggerKind === "skill" || composerTriggerKind === "slash-command") &&
+      delegateItems === null &&
       workspaceSkillsScanning) ||
     (composerTriggerKind === "pull-request" &&
       pullRequestProjectId !== null &&
@@ -484,6 +506,7 @@ export function useComposerMenuItems({
         pullRequestTriggerNumber !== debouncedPullRequestNumber ||
         exactPullRequestLookup.isPending));
   const emptyState = (() => {
+    if (delegateItems) return messages(DELEGATE_NO_MATCH);
     if (composerTriggerKind === "skill") {
       return gt`No skills found. Try / to browse provider commands.`;
     }
