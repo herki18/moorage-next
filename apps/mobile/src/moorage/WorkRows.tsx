@@ -14,7 +14,7 @@ import { STATE_COLOR } from "./work";
 const KIND = { story: "Story", bug: "Bug", feature: "Feature", epic: "Epic" };
 const PRIORITY = { p0: "Urgent", p1: "High", p2: "Medium", p3: "Low" };
 
-function ago(hours: number) {
+export function ago(hours: number) {
   return hours < 24 ? `${hours}h` : `${Math.round(hours / 24)}d`;
 }
 

@@ -319,6 +319,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 text={activeQuestion.question}
                 cwd={cwd}
                 threadRef={threadRef}
+                moorageMentions
                 lineBreaks
                 className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
               />
@@ -393,6 +394,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         text={option.preview}
                         cwd={cwd}
                         threadRef={threadRef}
+                        moorageMentions
                         lineBreaks
                         className="ps-9 pe-2 pb-1.5 text-xs text-foreground/70 sm:ps-8"
                       />
