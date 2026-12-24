@@ -281,6 +281,26 @@ function describeWhy(why: TurnWhy, resolve: M): string | null {
   }
 }
 
+/** The same in a few words, for a narrow column. */
+export function describeTurnWaitShortly(why: TurnWhy | null, resolve: M): string {
+  const { used = 0, allowed = 0, needs = 0 } = why ?? {};
+  switch (why?.code) {
+    case "kind-full":
+    case "total-full":
+    case "project-full":
+      return resolve(msg`${{ used }} of ${{ allowed }} running`);
+    case "needs-memory":
+    case "memory-full":
+      return resolve(msg`needs ${{ size: formatBuildBytes(needs) }}`);
+    case "behind-older":
+      return resolve(msg("after an older one"));
+    case "held":
+      return resolve(msg("limit is 0"));
+    default:
+      return resolve(msg("in line"));
+  }
+}
+
 export function describeTurnWait(position: number, why: TurnWhy | null, resolve: M): string {
   // One started by a `turn` from before this page gives no reason either.
   const reason = why === null ? null : describeWhy(why, resolve);
@@ -314,33 +334,47 @@ export function describeTurnEnd({ how, code, outOfMemory }: EndedTurn, resolve: 
   }
 }
 
+/** A failure in one or two words, and other ends too. */
+export function describeTurnResult({ how, code, outOfMemory }: EndedTurn, resolve: M): string {
+  if (outOfMemory || how === "out-of-memory") return resolve(msg("Out of memory"));
+  switch (how) {
+    case "ok":
+      return resolve(msg("OK"));
+    case "failed":
+      return resolve(msg`Exit code ${{ code }}`);
+    case "stopped":
+      return resolve(msg("Stopped"));
+    case "removed":
+      return resolve(msg("Removed"));
+    case "not-started":
+      return resolve(msg("Not started"));
+    case "killed":
+      return resolve(msg("Killed"));
+    default:
+      return resolve(msg("Ended"));
+  }
+}
+
 const dayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 /** The time alone for one of today. */
-function formatTurnTime(seconds: number, nowSeconds: number): string {
+export function formatTurnTime(seconds: number, nowSeconds: number): string {
   const [day, today] = [seconds, nowSeconds].map((at) => dayFormat.format(at * 1000));
   const time = timeFormat.format(seconds * 1000);
   return day === today ? time : `${day}, ${time}`;
 }
 
-/** When it started, how long it waited and ran, and what it used of what it asked for. */
-export function describeTurnUse(
-  command: EndedTurn,
-  nowSeconds: number,
-  resolve: M,
-): ReadonlyArray<string> {
-  const { ended, waited, took, asks, peak, processor } = command;
-  if (command.how === "removed") {
-    return [resolve(msg`waited ${{ duration: formatTurnSeconds(waited) }}`)];
-  }
-  const ran = formatTurnSeconds(took);
+/** How long it waited, and what it used of what it asked for. */
+export function describeTurnUse(command: EndedTurn, resolve: M): ReadonlyArray<string> {
+  const { waited, asks, peak, processor } = command;
   return [
-    ...(command.how === "not-started"
-      ? []
-      : [resolve(msg`started ${{ time: formatTurnTime(ended - took, nowSeconds) }}`)]),
     waited === 0
-      ? resolve(msg`no wait, ran ${{ ran }}`)
-      : resolve(msg`waited ${{ waited: formatTurnSeconds(waited) }}, ran ${{ ran }}`),
+      ? resolve(msg("no wait"))
+      : resolve(
+          msg({
+            context: "a wait that is over",
+          })`waited ${{ duration: formatTurnSeconds(waited) }}`,
+        ),
     ...(peak === null
       ? []
       : [
@@ -395,13 +429,6 @@ export function describeAgentMemoryEnd(
   }[end.reached];
   return `${what} ${resolve(why)}`;
 }
-
-/** Commands that ended and what the system ended for memory, the newest first. */
-export const endedOnComputer = ({ ended, memoryEnds }: TurnsPage) =>
-  [
-    ...ended.map((command) => ({ type: "command" as const, at: command.ended, command })),
-    ...memoryEnds.map((end) => ({ type: "memory" as const, at: end.ended, end })),
-  ].sort((left, right) => right.at - left.at);
 
 export function describeTurnsState(
   state: "offline" | "needs-update" | "not-installed",

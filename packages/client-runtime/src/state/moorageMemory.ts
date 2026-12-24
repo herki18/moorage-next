@@ -20,7 +20,6 @@ import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import { formatBuildBytes } from "./builds.ts";
-import { describeLimitsKeptBy } from "./moorageTurns.ts";
 import {
   type AtomCommandResult,
   createEnvironmentRpcCommand,
@@ -85,6 +84,7 @@ export interface MemoryLimitRow {
   readonly chosen: MemoryLimitChoice;
   readonly choices: ReadonlyArray<MemoryLimitChoice>;
   /** Why nobody can change it here. */
+  /** Null where it can be changed here, and empty where the page says why above all limits. */
   readonly fixedBy: string | null;
 }
 
@@ -184,7 +184,8 @@ export function memoryLimitRows(
         resolve(msg("No limit")),
       ),
       fixedBy:
-        managedText(buildsManagedBy, resolve) ?? describeLimitsKeptBy(turns.limitsKeptBy, resolve),
+        // The page says it once, above all limits.
+        managedText(buildsManagedBy, resolve) ?? (turns.limitsKeptBy === null ? null : ""),
     });
   }
   return rows;
@@ -229,12 +230,17 @@ export function memoryNotes({ agents, swap }: AgentMemoryPage, resolve: M) {
 export const agentsShown = (each: ReadonlyArray<AgentMemoryRow>, showsAll: boolean) =>
   showsAll ? each : each.slice(0, AGENTS_SHOWN);
 
-export function describeAgentMemoryRow({ used, swap, limit }: AgentMemoryRow, resolve: M): string {
+/** Where there is little room, the limit is left out: it stands above, and is the same for each. */
+export function describeAgentMemoryRow(
+  { used, swap, limit }: AgentMemoryRow,
+  resolve: M,
+  showsLimit = true,
+): string {
   const size = formatBuildBytes(used);
   const share =
     used === 0
       ? resolve(msg("less than 0.1 GB"))
-      : limit === null
+      : limit === null || !showsLimit
         ? size
         : resolve(msg`${{ used: size }} of ${{ total: formatBuildBytes(limit) }}`);
   return swap === null || swap === 0

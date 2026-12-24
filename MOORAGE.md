@@ -160,7 +160,10 @@ fork's file.
   several threads share gets them in `agentVariables.ts`, through `agentWorkers.ts`.
 - The Builds page (`apps/server/src/moorage/turns/`, `packages/contracts/src/moorageTurns.ts`,
   `packages/client-runtime/src/state/moorageTurns.ts`; `BuildsPage.tsx` on web,
-  `BuildsRouteScreen.tsx` and `BuildsScreen.tsx` on the phones). The server watches `turn`'s files and
+  `BuildsRouteScreen.tsx` and `BuildsScreen.tsx` on the phones). What a line of its lists says, their
+  order and what is folded are in `moorageLines.ts`, once for all apps; a `PageLines.tsx` per app only
+  draws them. The mark on Storage asks for a brief page, which looks at the disks and measures
+  nothing. The server watches `turn`'s files and
   starts no program to look; it reads nothing while nobody has the page or the button's count open.
   The `turnLimits` setting and each project's `turnLimits` override are the authority, and the server
   writes them to `~/.config/turn/settings.json`. That file is one per computer and names its owner in

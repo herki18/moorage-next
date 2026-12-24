@@ -392,7 +392,7 @@ describe("Storage", () => {
       const first = (scope: typeof AuthOrchestrationReadScope | typeof AuthSettingsWriteScope) =>
         handlers(scope).pipe(
           Effect.flatMap((all) =>
-            all[WS_METHODS.moorageStoragePage]().pipe(
+            all[WS_METHODS.moorageStoragePage]({}).pipe(
               Stream.takeUntil(({ entries }) => entries.length > 0),
               Stream.runCollect,
             ),

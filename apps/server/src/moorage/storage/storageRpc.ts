@@ -15,8 +15,8 @@ export const makeStorageRpcHandlers = Effect.fnUntraced(function* (
 ) {
   const storage = yield* Storage.Storage;
   return {
-    [WS_METHODS.moorageStoragePage]: () =>
-      storage.page({ showsFolders: scopes.includes(AuthSettingsWriteScope) }),
+    [WS_METHODS.moorageStoragePage]: ({ isBrief = false }: { readonly isBrief?: boolean }) =>
+      storage.page({ showsFolders: scopes.includes(AuthSettingsWriteScope), isBrief }),
     [WS_METHODS.moorageStorageAsk]: (input: StorageAskInput) => storage.ask(input),
     [WS_METHODS.moorageStorageRemove]: (input: StorageRemoveInput) => storage.remove(input),
     [WS_METHODS.moorageStorageSetFolder]: (input: StorageSetFolderInput) =>

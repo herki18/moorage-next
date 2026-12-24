@@ -1,11 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { formatBuildBytes } from "@t3tools/client-runtime/state/builds";
+import { searchLines, storageLine } from "@t3tools/client-runtime/state/moorage-lines";
 import {
   askAboutStorage,
   describeStorageDisk,
-  describeStorageEntry,
-  describeStorageProgress,
-  describeStorageSize,
+  describeStorageFilter,
   describeTemporaryDays,
   describeStorageAsides,
   describeTemporaryProblem,
@@ -15,8 +13,6 @@ import {
   STORAGE_SHOWN,
   storageFailureText,
   type StorageFilter,
-  storageMarks,
-  storageTotal,
   TEMPORARY_DAYS,
 } from "@t3tools/client-runtime/state/moorage-storage";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -29,9 +25,10 @@ import type {
 import type { ClientServerSettingsPatch } from "@t3tools/contracts/settings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { msg } from "gt-i18n";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { copyText } from "../../platform/native.ts";
 import { storageEnvironment } from "../../state/builds.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -40,6 +37,16 @@ import { GroupedSection } from "../../ui/Grouped.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { alert, confirmAlert } from "../../ui/uikit.ts";
 import { ActionRow, ChoiceRow, FieldRow, Note, TextBlock, ToggleRow } from "./controls.tsx";
+import {
+  LineRows,
+  LineSearch,
+  NoMatches,
+  ShowMore,
+  useOpenLines,
+  useThreadTitles,
+} from "./PageLines.tsx";
+
+const NO_ENTRIES: ReadonlyArray<StorageEntry> = [];
 
 function report(result: Parameters<typeof storageFailureText>[0], title: string) {
   const description = storageFailureText(result, mNow);
@@ -189,6 +196,16 @@ function SettingsPart(props: {
   );
 }
 
+/** Seconds, so that "measured" and "last used" go on while the page is open. */
+function useNowSeconds() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  return now / 1000;
+}
+
 /** What agents left on the disks of a computer, and where new things go. */
 export function StoragePart({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const m = useMessages();
@@ -198,7 +215,13 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
   const [settingsChoice, setSettingsChoice] = useState<boolean | null>(null);
   const [shownCount, setShownCount] = useState(STORAGE_SHOWN);
   const [askingId, setAskingId] = useState<string | null>(null);
-  const [now] = useState(() => Date.now() / 1000);
+  const now = useNowSeconds();
+  const [query, setQuery] = useState("");
+  const open = useOpenLines();
+  const entriesInView = view.state === "ok" ? view.entries : NO_ENTRIES;
+  const byId = new Map(entriesInView.map((entry) => [entry.id, entry]));
+  const allLines = filterStorage(entriesInView, filter).map((entry) => storageLine(entry, now, m));
+  const titles = useThreadTitles(environmentId, allLines);
   if (view.state !== "ok") {
     return (
       <GroupedSection>
@@ -209,10 +232,9 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
     );
   }
   const { overview } = view;
-  const entries = filterStorage(view.entries, filter);
-  const progress = describeStorageProgress(view.entries, filter, m);
-  const together = m(msg`Together ${{ size: formatBuildBytes(storageTotal(entries)) }}`);
-  const shown = entries.slice(0, shownCount);
+  const { meaning, sum } = describeStorageFilter(view.entries, filter, m);
+  const lines = searchLines(allLines, query, titles);
+  const shown = lines.slice(0, shownCount);
   const showsSettings = settingsChoice ?? overview.temporary.problem !== null;
   const handleAsk = async (entry: StorageEntry, part: StorageRemovePart) => {
     setAskingId(entry.id);
@@ -221,12 +243,12 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
   };
   return (
     <>
-      <GroupedSection title={m(msg("Room on the disks"))}>
+      <GroupedSection title={m(STORAGE_COPY.disks)}>
         {overview.disks.map((disk) => (
           <TextBlock
             key={disk.id}
             {...(disk.path === undefined ? {} : { title: disk.path })}
-            lines={[describeStorageDisk(disk, m)]}
+            lines={[describeStorageDisk(disk, m), disk.isMain ? m(STORAGE_COPY.holdsFolder) : null]}
           />
         ))}
       </GroupedSection>
@@ -250,62 +272,74 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
         <Note>{m(STORAGE_COPY.viewer)}</Note>
       )}
       <SegmentedControl
-        options={STORAGE_FILTERS.map(({ value, label }) => ({ value, label: m(label) }))}
+        options={STORAGE_FILTERS.map(({ value, label }) => ({
+          value,
+          label: `${m(label)} ${filterStorage(view.entries, value).length}`,
+        }))}
         selected={filter}
-        onSelect={setFilter}
+        onSelect={(value) => {
+          setFilter(value);
+          setShownCount(STORAGE_SHOWN);
+        }}
       />
-      <Note>
-        {overview.isSearching
-          ? m(STORAGE_COPY.searching)
-          : [progress, together].filter((part) => part !== null).join(" · ")}
-      </Note>
-      {shown.length === 0 && !overview.isSearching && progress === null ? (
-        <Note>{m(STORAGE_COPY.nothing)}</Note>
-      ) : null}
-      {shown.map((entry) => {
-        const { title, details } = describeStorageEntry(entry, m);
-        const isBusy = askingId !== null || entry.now === "removing";
-        return (
-          <GroupedSection key={entry.id}>
-            <TextBlock
-              title={`${title} · ${describeStorageSize(entry, m)}`}
-              lines={[
-                details,
-                entry.path,
-                storageMarks(entry, now, m)
-                  .map(({ text }) => text)
-                  .join(" · "),
-              ]}
-            />
-            {canChange && entry.canRemoveBuilds ? (
-              <ActionRow
-                icon="hammer"
-                title={m(msg("Remove builds…"))}
-                disabled={isBusy}
-                onPress={() => void handleAsk(entry, "builds")}
-              />
-            ) : null}
-            {canChange && entry.canRemove ? (
-              <ActionRow
-                icon="trash"
-                title={m(msg("Remove…"))}
-                destructive
-                disabled={isBusy}
-                onPress={() => void handleAsk(entry, "all")}
-              />
-            ) : null}
-          </GroupedSection>
-        );
-      })}
-      {entries.length > shown.length ? (
+      <LineSearch
+        label={m(msg("Find a folder, project or branch"))}
+        value={query}
+        onChange={setQuery}
+      />
+      <Note>{`${meaning}\n${overview.isSearching ? m(STORAGE_COPY.searching) : sum}`}</Note>
+      {shown.length > 0 ? (
         <GroupedSection>
-          <ActionRow
-            icon="chevron.down"
-            title={m(msg("Show more"))}
-            onPress={() => setShownCount(shownCount + STORAGE_SHOWN)}
+          <LineRows
+            environmentId={environmentId}
+            titles={titles}
+            open={open}
+            lines={shown}
+            renderMore={(line) => {
+              const entry = byId.get(line.key);
+              if (entry === undefined) return null;
+              const { path } = entry;
+              const isBusy = askingId !== null || entry.now === "removing";
+              return (
+                <>
+                  {path === undefined ? null : (
+                    <ActionRow
+                      icon="doc.on.doc"
+                      title={m(msg("Copy path"))}
+                      onPress={() => copyText(path)}
+                    />
+                  )}
+                  {canChange && entry.canRemoveBuilds ? (
+                    <ActionRow
+                      icon="hammer"
+                      title={m(msg("Remove builds…"))}
+                      disabled={isBusy}
+                      onPress={() => void handleAsk(entry, "builds")}
+                    />
+                  ) : null}
+                  {canChange && entry.canRemove ? (
+                    <ActionRow
+                      icon="trash"
+                      title={m(msg("Remove…"))}
+                      destructive
+                      disabled={isBusy}
+                      onPress={() => void handleAsk(entry, "all")}
+                    />
+                  ) : null}
+                </>
+              );
+            }}
+          />
+          <ShowMore
+            count={lines.length - shown.length}
+            onShow={() => setShownCount(shownCount + 2 * STORAGE_SHOWN)}
           />
         </GroupedSection>
-      ) : null}
+      ) : query.trim() !== "" ? (
+        <NoMatches query={query} />
+      ) : overview.isSearching ? null : (
+        <Note>{m(STORAGE_COPY.nothing)}</Note>
+      )}
     </>
   );
 }

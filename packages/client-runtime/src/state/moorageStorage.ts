@@ -75,7 +75,27 @@ export function createStorageEnvironmentAtoms<R, ER>(
         Stream.filter((current): current is Storage => current !== null),
       ),
   });
+  const brief = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:moorage-storage:brief",
+    tag: WS_METHODS.moorageStoragePage,
+    idleTtlMs: 0,
+  });
   return {
+    /** Only the disks and the folder, for which nothing is measured. Null where that isn't known. */
+    brief: Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get): StorageOverview | null => {
+        const presentation = get(presentationsAtom).get(environmentId);
+        const isThere =
+          presentation?.connection.phase === "connected" &&
+          presentation.serverConfig?.environment.capabilities.moorageStorage === true;
+        if (!isThere) return null;
+        const update = AsyncResult.getOrElse(
+          get(brief({ environmentId, input: { isBrief: true } })),
+          () => null,
+        );
+        return update?.overview ?? null;
+      }).pipe(Atom.withLabel(`moorage-storage-brief:${environmentId}`)),
+    ),
     view: Atom.family((environmentId: EnvironmentId) =>
       Atom.make((get): StorageView => {
         const presentation = get(presentationsAtom).get(environmentId);
@@ -112,8 +132,8 @@ export function createStorageEnvironmentAtoms<R, ER>(
 
 export const STORAGE_FILTERS = [
   { value: "all", label: msg("All") },
-  { value: "done", label: msg("Finished and committed") },
-  { value: "temporary", label: msg("Temporary files") },
+  { value: "done", label: msg({ context: "folders nobody works in any more" })`Finished` },
+  { value: "temporary", label: msg({ context: "folders with temporary files" })`Temporary` },
 ] as const;
 export type StorageFilter = (typeof STORAGE_FILTERS)[number]["value"];
 
@@ -132,27 +152,42 @@ export const filterStorage = (entries: ReadonlyArray<StorageEntry>, filter: Stor
     ? entries
     : entries.filter((entry) => (filter === "done" ? isDone(entry) : entry.kind === filter));
 
-/** Null once every folder is measured. Before that, the sum and the finished ones are only a part. */
-export function describeStorageProgress(
+/** What a filter shows, how far the measuring is, and how much room it comes to. */
+export function describeStorageFilter(
   entries: ReadonlyArray<StorageEntry>,
   filter: StorageFilter,
   resolve: M,
-): string | null {
+): { readonly meaning: string | null; readonly sum: string } {
   const total = entries.length;
   const count = entries.filter((one) => one.measured !== null || one.couldNotMeasure).length;
-  if (count === total) return null;
-  return resolve(
-    filter === "done"
-      ? msg`${{ count }} of ${{ total }} measured, so more may come`
-      : msg`${{ count }} of ${{ total }} measured`,
-  );
+  const size = formatBuildBytes(storageTotal(filterStorage(entries, filter)));
+  const sum = resolve(msg`Total ${{ size }}`);
+  return {
+    meaning:
+      filter === "done"
+        ? resolve(
+            msg(
+              "Worktrees nobody works in, where every file is committed and nothing in Git is half done.",
+            ),
+          )
+        : null,
+    // Before every folder is measured, the sum and the finished ones are only a part.
+    sum:
+      count === total
+        ? sum
+        : `${resolve(
+            filter === "done"
+              ? msg`${{ count }} of ${{ total }} measured, so more may come`
+              : msg`${{ count }} of ${{ total }} measured`,
+          )} · ${sum}`,
+  };
 }
 
 /** How many more are drawn each time somebody asks for more. */
 export const STORAGE_SHOWN = 30;
 
 /** What the same contents take in several folders is counted once at most. */
-export const storageTotal = (entries: ReadonlyArray<StorageEntry>) =>
+const storageTotal = (entries: ReadonlyArray<StorageEntry>) =>
   entries.reduce((sum, { measured }) => sum + (measured ? measured.bytes - measured.shared : 0), 0);
 
 const kindLabel = ({ kind, projectId }: StorageEntry, resolve: M): string => {
@@ -184,15 +219,7 @@ export function describeStorageEntry(entry: StorageEntry, resolve: M) {
     (entry.kind === "clone" ? folder : (entry.branch ?? folder)) ||
     entry.project ||
     kind;
-  return {
-    title,
-    isThread: Boolean(entry.thread?.title.trim()),
-    details: [
-      ...(entry.project === null || entry.project === title ? [] : [entry.project]),
-      ...(kind === title ? [] : [kind]),
-      ...(entry.branch != null && entry.branch !== title ? [entry.branch] : []),
-    ].join(" · "),
-  };
+  return { title, kind };
 }
 
 export function describeStorageSize(
@@ -206,21 +233,19 @@ export function describeStorageSize(
   return measured.isUpTo ? resolve(msg`up to ${{ size }}`) : size;
 }
 
-/** Facts in a few words each. The ones that speak against removing it are marked. */
-export function storageMarks(
-  entry: StorageEntry,
-  nowSeconds: number,
-  resolve: M,
-): ReadonlyArray<{ readonly text: string; readonly isWarning: boolean }> {
+export interface StorageReason {
+  readonly text: string;
+  /** Something would be lost, and not only be in the way. */
+  readonly isWarning: boolean;
+}
+
+/** What speaks against removing it, the worst first. */
+export function storageReasons(entry: StorageEntry, resolve: M): ReadonlyArray<StorageReason> {
   const { measured } = entry;
-  const marks: Array<{ readonly text: string; readonly isWarning: boolean }> = [];
-  const add = (text: string, isWarning = false) => marks.push({ text, isWarning });
+  const reasons: StorageReason[] = [];
+  const add = (text: string, isWarning = false) => reasons.push({ text, isWarning });
   if (entry.now === "removing") add(resolve(msg("Being removed…")), true);
   if (entry.isInUse) add(resolve(msg("In use now")), true);
-  if (entry.stays === "repository")
-    add(resolve(msg("Has a repository inside, so it isn't cleared by itself")), true);
-  if (entry.stays === "read-only")
-    add(resolve(msg("Has a write-protected folder inside, so it isn't cleared by itself")), true);
   if (measured !== null) {
     if ((measured.uncommitted ?? 0) > 0)
       add(resolve(msg`Files not committed: ${{ count: measured.uncommitted }}`), true);
@@ -232,30 +257,72 @@ export function storageMarks(
     if (measured.unfinished === "repository")
       add(resolve(msg("Has a repository among its builds")), true);
     if (measured.unfinished === "unclear") add(resolve(msg("Git couldn't look at it")), true);
+    // Those of a worktree stay in its clone.
     if ((measured.unpushed ?? 0) > 0)
-      add(resolve(msg`Commits not pushed: ${{ count: measured.unpushed }}`), true);
-    if ((measured.ignored ?? 0) > 0) add(resolve(msg`Not in Git: ${{ count: measured.ignored }}`));
-    if (measured.builds > 0 && entry.kind !== "builds")
-      add(resolve(msg`Builds: ${{ size: formatBuildBytes(measured.builds) }}`));
-    if (measured.shared >= 1e8)
-      add(resolve(msg`Shared with other folders: ${{ size: formatBuildBytes(measured.shared) }}`));
+      add(
+        resolve(msg`Commits not pushed: ${{ count: measured.unpushed }}`),
+        entry.kind === "clone",
+      );
   }
+  if (entry.stays === "repository")
+    add(resolve(msg("Has a repository inside, so it isn't cleared by itself")), true);
+  if (entry.stays === "read-only")
+    add(resolve(msg("Has a write-protected folder inside, so it isn't cleared by itself")), true);
   if (entry.isProject) add(resolve(msg("Used as a project")));
   if (entry.worktrees > 0)
     add(resolve(msg`Worktrees that belong to it: ${{ count: entry.worktrees }}`));
   if (entry.threadState === "open") add(resolve(msg("Thread is open")));
-  if (entry.threadState === "finished") add(resolve(msg("Thread is finished")));
-  if (entry.threadState === "deleted") add(resolve(msg("Thread was deleted")));
-  const ago = (at: number) =>
-    formatCompactRelativeElapsed(Math.max(0, nowSeconds - at) * 1000, resolve);
-  if (entry.lastUsed !== null) add(resolve(msg`Last used: ${{ time: ago(entry.lastUsed) }}`));
-  if (measured !== null) add(resolve(msg`Measured: ${{ time: ago(measured.at) }}`));
-  return marks;
+  if ((measured?.ignored ?? 0) > 0)
+    add(resolve(msg`Not in Git: ${{ count: measured?.ignored ?? 0 }}`));
+  return reasons;
 }
 
+/** The rest that is known about it, for once it is open. */
+export function describeStorageFacts(
+  entry: StorageEntry,
+  nowSeconds: number,
+  resolve: M,
+): ReadonlyArray<string> {
+  const { measured } = entry;
+  const { title, kind } = describeStorageEntry(entry, resolve);
+  const ago = (at: number) =>
+    formatCompactRelativeElapsed(Math.max(0, nowSeconds - at) * 1000, resolve);
+  const threadTitle = entry.thread?.title.trim();
+  return [
+    storageReasons(entry, resolve).map(({ text }) => text),
+    [
+      ...(kind === title ? [] : [kind]),
+      ...(entry.branch ? [resolve(msg`Branch: ${{ name: entry.branch }}`)] : []),
+      ...(threadTitle && threadTitle !== title
+        ? [resolve(msg`Thread: ${{ name: threadTitle }}`)]
+        : []),
+      ...(entry.threadState === "finished" ? [resolve(msg("Thread is finished"))] : []),
+      ...(entry.threadState === "deleted" ? [resolve(msg("Thread was deleted"))] : []),
+    ],
+    measured === null
+      ? []
+      : [
+          ...(measured.builds > 0 && entry.kind !== "builds"
+            ? [resolve(msg`Builds: ${{ size: formatBuildBytes(measured.builds) }}`)]
+            : []),
+          ...(measured.shared >= 1e8
+            ? [
+                resolve(
+                  msg`Shared with other folders: ${{ size: formatBuildBytes(measured.shared) }}`,
+                ),
+              ]
+            : []),
+          resolve(msg`Measured: ${{ time: ago(measured.at) }}`),
+        ],
+  ]
+    .filter((parts) => parts.length > 0)
+    .map((parts) => parts.join(" · "));
+}
+
+/** The bar beside it is filled by what is used. */
 export const describeStorageDisk = (disk: StorageDisk, resolve: M) =>
   resolve(
-    msg`${{ free: formatBuildBytes(disk.free) }} free of ${{ total: formatBuildBytes(disk.total) }}`,
+    msg`${{ used: formatBuildBytes(disk.total - disk.free) }} used · ${{ free: formatBuildBytes(disk.free) }} free`,
   );
 
 /** Where folders are that a removal left with another name. */
@@ -550,7 +617,9 @@ export const describeTemporaryDays = (days: number | null, resolve: M) =>
 /** What both kinds of app say about the settings here. */
 export const STORAGE_COPY = {
   settings: msg("Folder and settings"),
-  folder: msg("Folder for what agents make"),
+  folder: msg("Folder for agents' files"),
+  disks: msg("Disks"),
+  holdsFolder: msg("holds the folder for agents' files"),
   folderHint: msg(
     "New clones, worktrees and temporary files go here, unless you chose another place for them in Settings. What exists stays where it is.",
   ),

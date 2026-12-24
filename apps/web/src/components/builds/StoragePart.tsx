@@ -1,12 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { formatBuildBytes } from "@t3tools/client-runtime/state/builds";
+import { isDiskFull, searchLines, storageLine } from "@t3tools/client-runtime/state/moorage-lines";
 import {
   askAboutStorage,
   describeStorageDisk,
-  describeStorageEntry,
-  describeStorageProgress,
-  describeStorageSize,
+  describeStorageFilter,
   describeTemporaryDays,
   describeStorageAsides,
   describeTemporaryProblem,
@@ -16,9 +13,7 @@ import {
   STORAGE_SHOWN,
   storageFailureText,
   type StorageFilter,
-  storageMarks,
   type StorageQuestion,
-  storageTotal,
   TEMPORARY_DAYS,
 } from "@t3tools/client-runtime/state/moorage-storage";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
@@ -28,18 +23,16 @@ import type {
   StorageRemovePart,
 } from "@t3tools/contracts/moorageStorage";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { textDirection } from "@t3tools/shared/textDirection";
-import { Link } from "@tanstack/react-router";
-import { T, Var, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { msg, T, useGT, useMessages } from "gt-react";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
 import { storageEnvironment } from "../../state/builds";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -56,6 +49,16 @@ import { Skeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import {
+  LineSearch,
+  LineTable,
+  NoMatches,
+  ShowMore,
+  useOpenLines,
+  useThreadTitles,
+} from "./PageLines";
+
+const NO_ENTRIES: ReadonlyArray<StorageEntry> = [];
 
 interface Asked {
   readonly entry: StorageEntry;
@@ -84,9 +87,7 @@ function DisksSection({ overview }: { readonly overview: StorageOverview }) {
   const m = useMessages();
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-medium text-foreground">
-        <T>Room on the disks</T>
-      </h2>
+      <h2 className="text-sm font-medium text-foreground">{m(STORAGE_COPY.disks)}</h2>
       {overview.disks.map((disk) => (
         <div key={disk.id} className="space-y-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-xs text-muted-foreground">
@@ -94,13 +95,13 @@ function DisksSection({ overview }: { readonly overview: StorageOverview }) {
               {disk.path === undefined ? null : (
                 <span className="font-mono text-foreground">{disk.path} </span>
               )}
-              {disk.isMain ? <T>holds the folder for what agents make</T> : null}
+              {disk.isMain ? m(STORAGE_COPY.holdsFolder) : null}
             </span>
             <span className="tabular-nums">{describeStorageDisk(disk, m)}</span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/8">
             <div
-              className={cn("h-full", disk.free / disk.total < 0.1 ? "bg-warning" : "bg-info")}
+              className={cn("h-full", isDiskFull(disk) ? "bg-warning" : "bg-info")}
               style={{ width: `${(100 * (1 - disk.free / disk.total)).toFixed(1)}%` }}
             />
           </div>
@@ -257,82 +258,33 @@ function SettingsPart(props: {
   );
 }
 
-function EntryRow(props: {
-  readonly environmentId: EnvironmentId;
-  readonly entry: StorageEntry;
-  readonly now: number;
-  readonly isAsking: boolean;
-  readonly onAsk: ((entry: StorageEntry, part: StorageRemovePart) => void) | null;
-}) {
-  const { environmentId, entry, onAsk } = props;
-  const gt = useGT();
+function CopyPath({ path }: { readonly path: string }) {
   const m = useMessages();
-  const { title, isThread, details } = describeStorageEntry(entry, m);
-  const isBusy = props.isAsking || entry.now === "removing";
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    onError: (error) =>
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not copy the path")),
+        description: error.message,
+      }),
+  });
   return (
-    <div className="space-y-1 py-3">
-      <div className="flex items-baseline justify-between gap-4">
-        <div className="min-w-0 truncate text-sm font-medium text-foreground">
-          {isThread && entry.thread && entry.threadState !== "deleted" ? (
-            <Link
-              to="/$environmentId/$threadId"
-              params={buildThreadRouteParams(scopeThreadRef(environmentId, entry.thread.id))}
-              dir={textDirection(title)}
-              className="hover:underline"
-            >
-              {title}
-            </Link>
-          ) : (
-            <span dir="auto">{title}</span>
-          )}
-        </div>
-        <span className="shrink-0 text-sm tabular-nums text-foreground">
-          {describeStorageSize(entry, m)}
-        </span>
-      </div>
-      <p className="text-xs break-words text-muted-foreground">
-        <bdi>{details}</bdi>
-      </p>
-      {entry.path === undefined ? null : (
-        <p className="font-mono text-xs break-all text-muted-foreground">{entry.path}</p>
-      )}
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <p className="flex min-w-0 flex-1 basis-64 flex-wrap gap-x-3 gap-y-0.5 text-xs tabular-nums text-muted-foreground">
-          {storageMarks(entry, props.now, m).map(({ text, isWarning }) => (
-            <span key={text} className={cn(isWarning && "text-warning-foreground")}>
-              {text}
-            </span>
-          ))}
-        </p>
-        {onAsk === null ? null : (
-          <div className="flex gap-2">
-            {entry.canRemoveBuilds ? (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={isBusy}
-                aria-label={gt`Remove the builds in ${{ name: title }}`}
-                onClick={() => onAsk(entry, "builds")}
-              >
-                <T>Remove builds…</T>
-              </Button>
-            ) : null}
-            {entry.canRemove ? (
-              <Button
-                size="xs"
-                variant="destructive-outline"
-                disabled={isBusy}
-                aria-label={gt`Remove ${{ name: title }}`}
-                onClick={() => onAsk(entry, "all")}
-              >
-                <T>Remove…</T>
-              </Button>
-            ) : null}
-          </div>
-        )}
-      </div>
-    </div>
+    <Button size="xs" variant="outline" onClick={() => copyToClipboard(path)}>
+      {isCopied ? <CheckIcon /> : <CopyIcon />}
+      <T>Copy path</T>
+    </Button>
   );
+}
+
+/** Seconds, so that "measured" and "last used" go on while the page is open. */
+function useNowSeconds() {
+  const [now, setNow] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer moves the shown times on
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return now / 1000;
 }
 
 /** What agents left on the disks of a computer, and where new things go. */
@@ -349,7 +301,13 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
   const [askingId, setAskingId] = useState<string | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const [now] = useState(() => Date.now() / 1000);
+  const now = useNowSeconds();
+  const [query, setQuery] = useState("");
+  const open = useOpenLines();
+  const entriesInView = view.state === "ok" ? view.entries : NO_ENTRIES;
+  const byId = new Map(entriesInView.map((entry) => [entry.id, entry]));
+  const allLines = filterStorage(entriesInView, filter).map((entry) => storageLine(entry, now, m));
+  const titles = useThreadTitles(environmentId, allLines);
   if (view.state === "loading") {
     return (
       <div className="space-y-4">
@@ -369,9 +327,9 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
   const { overview } = view;
   // A server that started again gives new IDs, and a question about an old one means nothing.
   const isStillListed = view.entries.some(({ id }) => id === asked?.entry.id);
-  const entries = filterStorage(view.entries, filter);
-  const progress = describeStorageProgress(view.entries, filter, m);
-  const shown = entries.slice(0, shownCount);
+  const { meaning, sum } = describeStorageFilter(view.entries, filter, m);
+  const lines = searchLines(allLines, query, titles);
+  const shown = lines.slice(0, shownCount);
   const showsSettings = settingsChoice ?? overview.temporary.problem !== null;
   const report = (result: Parameters<typeof storageFailureText>[0]) => {
     const description = storageFailureText(result, m);
@@ -429,52 +387,87 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
             value={[filter]}
             onValueChange={([value]) => {
               const next = STORAGE_FILTERS.find((one) => one.value === value);
-              if (next !== undefined) setFilter(next.value);
+              if (next === undefined) return;
+              setFilter(next.value);
+              setShownCount(STORAGE_SHOWN);
             }}
           >
             {STORAGE_FILTERS.map(({ value, label }) => (
               <Toggle key={value} value={value}>
                 {m(label)}
+                <span className="text-muted-foreground tabular-nums">
+                  {filterStorage(view.entries, value).length}
+                </span>
               </Toggle>
             ))}
           </ToggleGroup>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {overview.isSearching ? (
-              m(STORAGE_COPY.searching)
-            ) : (
-              <>
-                {progress === null ? null : `${progress} · `}
-                <T>
-                  Together <Var>{formatBuildBytes(storageTotal(entries))}</Var>
-                </T>
-              </>
-            )}
-          </span>
+          <LineSearch
+            label={gt`Find a folder, project or branch`}
+            value={query}
+            onChange={setQuery}
+          />
         </div>
-        <div className="divide-y border-t">
-          {shown.length === 0 && !overview.isSearching && progress === null ? (
-            <p className="py-3 text-xs text-muted-foreground">{m(STORAGE_COPY.nothing)}</p>
-          ) : null}
-          {shown.map((entry) => (
-            <EntryRow
-              key={entry.id}
-              environmentId={environmentId}
-              entry={entry}
-              now={now}
-              isAsking={askingId !== null}
-              onAsk={canChange ? (one, part) => void handleAsk(one, part) : null}
-            />
-          ))}
-        </div>
-        {entries.length > shown.length ? (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            onClick={() => setShownCount(shownCount + STORAGE_SHOWN)}
-          >
-            <T>Show more</T>
-          </Button>
-        ) : null}
+        <p className="flex flex-wrap justify-between gap-x-4 text-xs text-muted-foreground tabular-nums">
+          <span>{meaning}</span>
+          <span>{overview.isSearching ? m(STORAGE_COPY.searching) : sum}</span>
+        </p>
+        {shown.length > 0 ? (
+          <LineTable
+            environmentId={environmentId}
+            name={gt`Name`}
+            titles={titles}
+            open={open}
+            lines={shown}
+            columns={{
+              command: gt`Project`,
+              fact: gt`Reason to keep`,
+              started: gt`Last used`,
+              amount: gt`Size`,
+              isFactLong: true,
+            }}
+            renderMore={(line, title) => {
+              const entry = byId.get(line.key);
+              if (entry === undefined) return null;
+              const { path } = entry;
+              const isBusy = askingId !== null || entry.now === "removing";
+              return (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {path === undefined ? null : <CopyPath path={path} />}
+                  {canChange && entry.canRemoveBuilds ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={isBusy}
+                      aria-label={gt`Remove the builds in ${{ name: title }}`}
+                      onClick={() => void handleAsk(entry, "builds")}
+                    >
+                      <T>Remove builds…</T>
+                    </Button>
+                  ) : null}
+                  {canChange && entry.canRemove ? (
+                    <Button
+                      size="xs"
+                      variant="destructive-outline"
+                      disabled={isBusy}
+                      aria-label={gt`Remove ${{ name: title }}`}
+                      onClick={() => void handleAsk(entry, "all")}
+                    >
+                      <T>Remove…</T>
+                    </Button>
+                  ) : null}
+                </div>
+              );
+            }}
+          />
+        ) : query.trim() !== "" ? (
+          <NoMatches query={query} />
+        ) : overview.isSearching ? null : (
+          <p className="border-t py-3 text-xs text-muted-foreground">{m(STORAGE_COPY.nothing)}</p>
+        )}
+        <ShowMore
+          count={lines.length - shown.length}
+          onShow={() => setShownCount(shownCount + 2 * STORAGE_SHOWN)}
+        />
       </section>
       <AlertDialog open={isOpen && isStillListed} onOpenChange={setIsOpen}>
         <AlertDialogPopup>

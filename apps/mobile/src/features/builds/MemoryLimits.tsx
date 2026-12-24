@@ -57,7 +57,7 @@ function AgentRow(props: { readonly environmentId: EnvironmentId; readonly row: 
       )}
       <Text className="text-xs tabular-nums text-foreground-muted">
         {thread === undefined ? "" : `${row.agent} · `}
-        {describeAgentMemoryRow(row, m)}
+        {describeAgentMemoryRow(row, m, false)}
       </Text>
     </View>
   );
@@ -146,7 +146,7 @@ export function MemoryLimits(props: {
             <View className="gap-0.5 px-4 py-3">
               <Text className="text-base text-foreground">{row.label}</Text>
               <Text className="text-sm tabular-nums text-foreground-muted">{row.facts}</Text>
-              {canChange && row.fixedBy !== null ? (
+              {canChange && row.fixedBy ? (
                 <Text className="text-xs text-foreground-muted">{row.fixedBy}</Text>
               ) : null}
             </View>

@@ -7,9 +7,11 @@ Type checks, builds and large test runs of several agents can fill a computer's 
 
 ## What the page shows
 
-- **Now**: The computer's memory, with the share of heavy commands and of agents. What runs, with the memory it uses, and what waits, with its place in line and the reason. A command that has done nothing for a minute, or was paused, stands out: others may take its place until it goes on. **Not in line** lists commands of agents that use at least 2 GB without having taken a turn. Some agents don't tell which thread a command belongs to; it then says **Unknown thread**.
+Every list has one line for each entry; the arrow at its start opens the rest, and a search field above finds threads, projects and commands or folders. A number beside **Now** says how much runs and waits. A dot on a part means that something there is worth a look: something stuck or taking turns switched off, a command that failed since you opened the page, or a disk that is almost full.
+
+- **Now**: The computer's memory, with the share of heavy commands and of agents. What runs, with the memory it uses, and what waits, with its place in line and the reason. A command that has done nothing for a minute, or was paused, stands first: others may take its place until it goes on. **Stop** and **Remove** ask once: press again within a few seconds. **Not in line** lists commands of agents that use at least 2 GB without having taken a turn. Some agents don't tell which thread a command belongs to; it then says **Unknown thread**.
 - **Limits**: How many heavy commands may run at once, for the computer and for each project, and how much memory agents and heavy commands use and may use.
-- **Ended**: When a command started, how long it waited and ran, how much memory and processor time it used, and how it ended. It also lists programs of agents that the system ended because memory ran out, or that ended themselves when Windows gave them no more, with the thread, the program and the limit it reached, for two weeks.
+- **Ended**: When a command started, how long it waited and ran, how much memory and processor time it used, and how it ended. Runs of the same command that worked are one line, such as **×6**, up to a run that failed; open it to see each. **Failed** shows only those. It also lists programs of agents that the system ended because memory ran out, or that ended themselves when Windows gave them no more, with the thread, the program and the limit it reached, for two weeks.
 - **Storage**: [What agents left on the disks](#storage), how much room it takes, and where new things go.
 
 People allowed to change a computer's settings can stop a command, take it out of the line, and change limits. Everyone else sees the project, the kind of command, the program's name and the numbers, but not the whole command or whose thread it is, and can't change anything.
@@ -51,13 +53,13 @@ turn typecheck --memory 4 -- npx tsc --noEmit
 
 **Storage** on the Builds page lists the clones, worktrees and temporary files of a computer, with the largest first: how much room each takes, its project and thread, when it was last used, and what in it is only there: files that weren't committed or that Git was told to leave out, commits that weren't pushed, and work that is half done. Clones and worktrees of your projects are listed wherever they are, also those Moorage Next didn't make.
 
-Opening the page starts to measure sizes, after everything else the computer does, and that goes on when you close it. With many folders the first time takes minutes; the page says how many are done, and until then the sum and **Finished and committed** are only a part. Nothing is measured before somebody opens the page. Sizes are kept for a day, or until a thread worked there again, so the page says how old each one is. Files that several folders share, as package managers do, count in each of them; the page then says how much is shared. **Up to** means that the disk can share more without telling.
+Opening the page starts to measure sizes, after everything else the computer does, and that goes on when you close it. With many folders the first time takes minutes; the page says how many are done, and until then the sum and **Finished** are only a part. Nothing is measured before somebody opens the page. Sizes are kept for a day, or until a thread worked there again, so the page says how old each one is. Files that several folders share, as package managers do, count in each of them; the page then says how much is shared. **Up to** means that the disk can share more without telling.
 
-**Finished and committed** shows the worktrees nobody works in where every file is committed and nothing in Git is half done. One with an ignored file such as `.env`, with commits on no branch or with changes Git was told not to show isn't among them; **All** says why.
+**Finished** shows the worktrees nobody works in where every file is committed and nothing in Git is half done. One with an ignored file such as `.env`, with commits on no branch or with changes Git was told not to show isn't among them; **All** says why.
 
 ### One folder for what agents make
 
-Set **Folder for what agents make** to have new clones, worktrees and temporary files together, on a disk with room. Without it, they go to the data folder of Moorage Next, and new clones to the folder you pick. A place you chose for worktrees or clones in Settings still counts. Nothing that exists is moved.
+Set **Folder for agents' files** to have new clones, worktrees and temporary files together, on a disk with room. Without it, they go to the data folder of Moorage Next, and new clones to the folder you pick. A place you chose for worktrees or clones in Settings still counts. Nothing that exists is moved.
 
 Keep the path short: with more than about 49 characters, some programs, such as Chrome, can't use it for temporary files. The page says so, and agents keep the computer's usual folder for them until you choose a shorter one. The folder can't be a whole disk, in memory, or inside a Git repository.
 

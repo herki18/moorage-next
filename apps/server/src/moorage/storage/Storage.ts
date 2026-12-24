@@ -123,6 +123,8 @@ export class Storage extends Context.Service<
   {
     readonly page: (options: {
       readonly showsFolders: boolean;
+      /** Only the overview, for which nothing is looked for. */
+      readonly isBrief?: boolean;
     }) => Stream.Stream<StoragePageUpdate>;
     readonly ask: (input: StorageAskInput) => Effect.Effect<StorageAnswer, StorageError>;
     readonly remove: (input: StorageRemoveInput) => Effect.Effect<void, StorageError>;
@@ -347,13 +349,9 @@ export const make = Effect.gen(function* () {
     ).pipe(Effect.map((projects) => projects.map(({ id, name }) => ({ id, name }))));
   });
 
-  const buildPage = Effect.fnUntraced(function* () {
+  const readOverview = Effect.fnUntraced(function* () {
     const place = yield* agentFolder.place;
-    const isIn = (folder: string) => {
-      const relative = path.relative(place.folder, folder);
-      return !path.isAbsolute(relative) && relative.split(path.sep)[0] !== "..";
-    };
-    const overview: StorageOverview = {
+    return {
       folder: place.folder,
       isFolderChosen: place.isChosen,
       disks: yield* readDisks(place.folder),
@@ -362,6 +360,13 @@ export const make = Effect.gen(function* () {
       isSearching: !hasSearched,
       aside: readAsides(stateDir),
       damagedNotes: readDamagedNotes(stateDir),
+    } satisfies StorageOverview;
+  });
+  const buildPage = Effect.fnUntraced(function* () {
+    const overview = yield* readOverview();
+    const isIn = (folder: string) => {
+      const relative = path.relative(overview.folder, folder);
+      return !path.isAbsolute(relative) && relative.split(path.sep)[0] !== "..";
     };
     const temporary = new Set(yield* agentFolder.temporaryFolders);
     const entries = [...found].map(([id, one]): StorageEntry => {
@@ -617,8 +622,11 @@ export const make = Effect.gen(function* () {
   const pages = yield* Stream.unwrap(readPages).pipe(
     Stream.share({ capacity: 1, strategy: "sliding", replay: 1 }),
   );
-  const page: Storage["Service"]["page"] = ({ showsFolders }) =>
-    pages.pipe(
+  const briefs = Stream.fromEffect(
+    Effect.map(readOverview(), (overview): Page => ({ overview, entries: new Map() })),
+  ).pipe(Stream.repeat(Schedule.spaced(LOOK_AGAIN)));
+  const page: Storage["Service"]["page"] = ({ showsFolders, isBrief = false }) =>
+    (isBrief ? briefs : pages).pipe(
       Stream.map((next) => (showsFolders ? next : withoutFolders(next))),
       Stream.mapAccum(
         () => null as Page | null,

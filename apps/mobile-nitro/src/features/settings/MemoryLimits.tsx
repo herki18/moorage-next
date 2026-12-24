@@ -39,7 +39,7 @@ function AgentRow(props: { readonly environmentId: EnvironmentId; readonly row: 
       scopeThreadRef(environmentId, thread ?? NO_THREAD),
     ),
   );
-  const use = describeAgentMemoryRow(row, m);
+  const use = describeAgentMemoryRow(row, m, false);
   return (
     <View layout={{ gap: 2, paddingLeft: 34, paddingRight: 18, paddingTop: 6, paddingBottom: 6 }}>
       {thread === undefined || thread === null ? (

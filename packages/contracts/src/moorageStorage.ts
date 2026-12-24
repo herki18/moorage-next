@@ -261,7 +261,10 @@ const changeError = Schema.Union([StorageError, EnvironmentAuthorizationError]);
 
 export const MoorageStorageRpcs = [
   Rpc.make(MOORAGE_STORAGE_WS_METHODS.moorageStoragePage, {
-    payload: Schema.Struct({}),
+    payload: Schema.Struct({
+      /** Only the overview, again and again. Nothing is looked for or measured for that. */
+      isBrief: Schema.optionalKey(Schema.Boolean),
+    }),
     success: StoragePageUpdate,
     error: EnvironmentAuthorizationError,
     stream: true,

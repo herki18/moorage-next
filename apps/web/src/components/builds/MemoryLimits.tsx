@@ -69,7 +69,7 @@ function LimitRow(props: {
       <div className="min-w-0 flex-1 basis-64">
         <span className="block text-sm text-foreground">{row.label}</span>
         <span className="block text-xs tabular-nums text-muted-foreground">{row.facts}</span>
-        {canChange && row.fixedBy !== null ? (
+        {canChange && row.fixedBy ? (
           <span className="block text-xs text-muted-foreground">{row.fixedBy}</span>
         ) : null}
       </div>
@@ -127,7 +127,8 @@ function RunningAgents(props: {
             <span className="text-muted-foreground">{row.agent}</span>
           </span>
           <span className="shrink-0 tabular-nums text-muted-foreground">
-            {describeAgentMemoryRow(row, m)}
+            <span className="max-sm:hidden">{describeAgentMemoryRow(row, m)}</span>
+            <span className="sm:hidden">{describeAgentMemoryRow(row, m, false)}</span>
           </span>
         </li>
       ))}

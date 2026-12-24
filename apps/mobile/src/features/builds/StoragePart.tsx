@@ -1,11 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { formatBuildBytes } from "@t3tools/client-runtime/state/builds";
+import { isDiskFull, searchLines, storageLine } from "@t3tools/client-runtime/state/moorage-lines";
 import {
   askAboutStorage,
   describeStorageDisk,
-  describeStorageEntry,
-  describeStorageProgress,
-  describeStorageSize,
+  describeStorageFilter,
   describeTemporaryDays,
   describeStorageAsides,
   describeTemporaryProblem,
@@ -15,8 +13,6 @@ import {
   STORAGE_SHOWN,
   storageFailureText,
   type StorageFilter,
-  storageMarks,
-  storageTotal,
   TEMPORARY_DAYS,
 } from "@t3tools/client-runtime/state/moorage-storage";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -27,7 +23,7 @@ import type {
 } from "@t3tools/contracts/moorageStorage";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -38,12 +34,23 @@ import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListInputRow } from "../../components/ui/ListInputRow";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { cn } from "../../lib/cn";
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { storageEnvironment } from "../../state/builds";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
+import {
+  LineRows,
+  LineSearch,
+  NoMatches,
+  ShowMore,
+  useOpenLines,
+  useThreadTitles,
+} from "./PageLines";
+
+const NO_ENTRIES: ReadonlyArray<StorageEntry> = [];
 
 interface Notice {
   readonly message: string;
@@ -164,69 +171,15 @@ function SettingsPart(props: {
   );
 }
 
-function EntryRow(props: {
-  readonly entry: StorageEntry;
-  readonly now: number;
-  readonly isAsking: boolean;
-  readonly onAsk: ((entry: StorageEntry, part: StorageRemovePart) => void) | null;
-}) {
-  const { entry, onAsk } = props;
-  const gt = useGT();
-  const m = useMessages();
-  const { title, details } = describeStorageEntry(entry, m);
-  const isBusy = props.isAsking || entry.now === "removing";
-  return (
-    <View className="gap-1 px-4 py-3">
-      <View className="flex-row items-baseline justify-between gap-3">
-        <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={2}>
-          {title}
-        </Text>
-        <Text className="text-base tabular-nums text-foreground">
-          {describeStorageSize(entry, m)}
-        </Text>
-      </View>
-      <Text className="text-xs text-foreground-muted">{details}</Text>
-      {entry.path === undefined ? null : (
-        <Text className="text-xs text-foreground-muted">{entry.path}</Text>
-      )}
-      <View className="flex-row flex-wrap gap-x-3 gap-y-0.5">
-        {storageMarks(entry, props.now, m).map(({ text, isWarning }) => (
-          <Text
-            key={text}
-            className={cn(
-              "text-xs tabular-nums",
-              isWarning ? "text-warning-foreground" : "text-foreground-muted",
-            )}
-          >
-            {text}
-          </Text>
-        ))}
-      </View>
-      {onAsk === null || !(entry.canRemoveBuilds || entry.canRemove) ? null : (
-        <View className="flex-row flex-wrap justify-end gap-2 pt-1">
-          {entry.canRemoveBuilds ? (
-            <Button
-              size="compact"
-              label={gt`Remove builds…`}
-              accessibilityLabel={gt`Remove the builds in ${{ name: title }}`}
-              disabled={isBusy}
-              onPress={() => onAsk(entry, "builds")}
-            />
-          ) : null}
-          {entry.canRemove ? (
-            <Button
-              size="compact"
-              tone="danger"
-              label={gt`Remove…`}
-              accessibilityLabel={gt`Remove ${{ name: title }}`}
-              disabled={isBusy}
-              onPress={() => onAsk(entry, "all")}
-            />
-          ) : null}
-        </View>
-      )}
-    </View>
-  );
+/** Seconds, so that "measured" and "last used" go on while the page is open. */
+function useNowSeconds() {
+  const [now, setNow] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer moves the shown times on
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  return now / 1000;
 }
 
 /** What agents left on the disks of a computer, and where new things go. */
@@ -245,7 +198,13 @@ export function StoragePart(props: {
   const [settingsChoice, setSettingsChoice] = useState<boolean | null>(null);
   const [shownCount, setShownCount] = useState(STORAGE_SHOWN);
   const [isAsking, setIsAsking] = useState(false);
-  const [now] = useState(() => Date.now() / 1000);
+  const now = useNowSeconds();
+  const [query, setQuery] = useState("");
+  const open = useOpenLines();
+  const entriesInView = view.state === "ok" ? view.entries : NO_ENTRIES;
+  const byId = new Map(entriesInView.map((entry) => [entry.id, entry]));
+  const allLines = filterStorage(entriesInView, filter).map((entry) => storageLine(entry, now, m));
+  const titles = useThreadTitles(environmentId, allLines);
   if (view.state !== "ok") {
     return (
       <Text className="py-12 text-center text-sm text-foreground-muted">
@@ -254,10 +213,9 @@ export function StoragePart(props: {
     );
   }
   const { overview } = view;
-  const entries = filterStorage(view.entries, filter);
-  const progress = describeStorageProgress(view.entries, filter, m);
-  const together = gt`Together ${{ size: formatBuildBytes(storageTotal(entries)) }}`;
-  const shown = entries.slice(0, shownCount);
+  const { meaning, sum } = describeStorageFilter(view.entries, filter, m);
+  const lines = searchLines(allLines, query, titles);
+  const shown = lines.slice(0, shownCount);
   const showsSettings = settingsChoice ?? overview.temporary.problem !== null;
   const report = (result: Parameters<typeof storageFailureText>[0]) => {
     const description = storageFailureText(result, m);
@@ -283,15 +241,24 @@ export function StoragePart(props: {
   };
   return (
     <>
-      <SettingsSection title={gt`Room on the disks`}>
+      <SettingsSection title={m(STORAGE_COPY.disks)}>
         {overview.disks.map((disk) => (
           <View key={disk.id} className="gap-1 px-4 py-3">
             {disk.path === undefined ? null : (
               <Text className="text-sm text-foreground">{disk.path}</Text>
             )}
+            <View className="h-2 w-full overflow-hidden rounded-full bg-subtle-strong">
+              <View
+                className={cn("h-full", isDiskFull(disk) ? "bg-warning-foreground" : "bg-primary")}
+                style={{ width: `${Number((100 * (1 - disk.free / disk.total)).toFixed(1))}%` }}
+              />
+            </View>
             <Text className="text-xs tabular-nums text-foreground-muted">
               {describeStorageDisk(disk, m)}
             </Text>
+            {disk.isMain ? (
+              <Text className="text-xs text-foreground-muted">{m(STORAGE_COPY.holdsFolder)}</Text>
+            ) : null}
           </View>
         ))}
       </SettingsSection>
@@ -316,36 +283,78 @@ export function StoragePart(props: {
         <Text className="px-2 text-sm text-foreground-muted">{m(STORAGE_COPY.viewer)}</Text>
       )}
       <SegmentedControl
-        options={STORAGE_FILTERS.map(({ value, label }) => ({ value, label: m(label) }))}
+        options={STORAGE_FILTERS.map(({ value, label }) => ({
+          value,
+          label: `${m(label)} ${filterStorage(view.entries, value).length}`,
+        }))}
         selected={filter}
-        onSelect={setFilter}
+        onSelect={(value) => {
+          setFilter(value);
+          setShownCount(STORAGE_SHOWN);
+        }}
       />
-      <SettingsSection
-        footer={
-          overview.isSearching
-            ? m(STORAGE_COPY.searching)
-            : [progress, together].filter((part) => part !== null).join(" · ")
-        }
-      >
-        {shown.length === 0 && progress === null ? (
-          <Text className="px-4 py-3 text-sm text-foreground-muted">{m(STORAGE_COPY.nothing)}</Text>
-        ) : null}
-        {shown.map((entry) => (
-          <EntryRow
-            key={entry.id}
-            entry={entry}
-            now={now}
-            isAsking={isAsking}
-            onAsk={canChange ? (one, part) => void handleAsk(one, part) : null}
+      <LineSearch label={gt`Find a folder, project or branch`} value={query} onChange={setQuery} />
+      <Text className="px-2 text-xs tabular-nums text-foreground-muted">
+        {`${meaning}\n${overview.isSearching ? m(STORAGE_COPY.searching) : sum}`}
+      </Text>
+      {shown.length === 0 && query.trim() !== "" ? (
+        <NoMatches query={query} />
+      ) : (
+        <SettingsSection>
+          {shown.length === 0 && !overview.isSearching ? (
+            <Text className="px-4 py-3 text-sm text-foreground-muted">
+              {m(STORAGE_COPY.nothing)}
+            </Text>
+          ) : null}
+          <LineRows
+            environmentId={environmentId}
+            titles={titles}
+            open={open}
+            lines={shown}
+            renderMore={(line, title) => {
+              const entry = byId.get(line.key);
+              if (entry === undefined) return null;
+              const { path } = entry;
+              const isBusy = isAsking || entry.now === "removing";
+              return (
+                <View className="flex-row flex-wrap gap-2 pt-1">
+                  {path === undefined ? null : (
+                    <Button
+                      size="compact"
+                      icon="doc.on.doc"
+                      label={gt`Copy path`}
+                      onPress={() => copyTextWithHaptic(path, { target: "path" })}
+                    />
+                  )}
+                  {canChange && entry.canRemoveBuilds ? (
+                    <Button
+                      size="compact"
+                      label={gt`Remove builds…`}
+                      accessibilityLabel={gt`Remove the builds in ${{ name: title }}`}
+                      disabled={isBusy}
+                      onPress={() => void handleAsk(entry, "builds")}
+                    />
+                  ) : null}
+                  {canChange && entry.canRemove ? (
+                    <Button
+                      size="compact"
+                      tone="danger"
+                      label={gt`Remove…`}
+                      accessibilityLabel={gt`Remove ${{ name: title }}`}
+                      disabled={isBusy}
+                      onPress={() => void handleAsk(entry, "all")}
+                    />
+                  ) : null}
+                </View>
+              );
+            }}
           />
-        ))}
-        {entries.length > shown.length ? (
-          <ListActionRow
-            label={gt`Show more`}
-            onPress={() => setShownCount(shownCount + STORAGE_SHOWN)}
+          <ShowMore
+            count={lines.length - shown.length}
+            onShow={() => setShownCount(shownCount + 2 * STORAGE_SHOWN)}
           />
-        ) : null}
-      </SettingsSection>
+        </SettingsSection>
+      )}
     </>
   );
 }

@@ -3,11 +3,13 @@ import {
   createBuildsSummariesAtom,
 } from "@t3tools/client-runtime/state/builds";
 import { createAgentMemoryEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-memory";
+import { createThreadTitlesAtom } from "@t3tools/client-runtime/state/moorage-lines";
 import { createStorageEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-storage";
 import { createTurnsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-turns";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentPresentations } from "./presentation";
+import { environmentThreadShells } from "./threads";
 
 export const buildsEnvironment = createBuildsEnvironmentAtoms(connectionAtomRuntime);
 
@@ -32,3 +34,7 @@ export const buildsSummariesAtom = createBuildsSummariesAtom({
   summaryAtom: buildsEnvironment.summary,
   turnsAtom: turnsEnvironment.counts,
 });
+
+export const threadTitlesAtom = createThreadTitlesAtom(
+  environmentThreadShells.quietThreadShellAtom,
+);
