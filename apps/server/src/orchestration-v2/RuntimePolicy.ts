@@ -15,6 +15,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
+import * as AgentFolder from "../moorage/storage/AgentFolder.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
@@ -145,6 +146,8 @@ export const layerFromProjectStore: Layer.Layer<
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    // The CLI and tests run agents without it.
+    const agentFolder = yield* Effect.serviceOption(AgentFolder.AgentFolder);
     const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     return RuntimePolicyV2.of({
@@ -202,17 +205,32 @@ export const layerFromProjectStore: Layer.Layer<
             ),
           );
         // A GitHub token set on the provider instance itself names who that agent is.
-        const readEnvironment = serverSettings.getSettings.pipe(
-          Effect.map((settings) =>
-            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).some(
-              (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
+        const readEnvironment = Effect.gen(function* () {
+          const names = yield* serverSettings.getSettings.pipe(
+            Effect.map((settings) =>
+              (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).map(
+                ({ name }) => name,
+              ),
             ),
-          ),
-          Effect.orElseSucceed(() => false),
-          Effect.flatMap((instanceSetsToken) =>
-            instanceSetsToken ? Effect.succeed({}) : agentEnvironment.forCheckout(cwd),
-          ),
-        );
+            Effect.orElseSucceed((): ReadonlyArray<string> => []),
+          );
+          const instanceSetsToken = names.includes("GH_TOKEN") || names.includes("GITHUB_TOKEN");
+          const folders = Option.isNone(agentFolder)
+            ? {}
+            : yield* agentFolder.value.environmentFor({
+                id: input.thread.id,
+                projectId: input.thread.projectId,
+                folder: cwd,
+                startsLoginShells: instance?.driverKind === "codex",
+              });
+          return {
+            // So does a folder set there: it is the owner's own choice for this agent.
+            ...Object.fromEntries(
+              Object.entries(folders).filter(([name]) => !names.includes(name)),
+            ),
+            ...(instanceSetsToken ? {} : yield* agentEnvironment.forCheckout(cwd)),
+          };
+        });
         const [workspace, environment] = yield* Effect.all([readWorkspace, readEnvironment], {
           concurrency: 2,
         });

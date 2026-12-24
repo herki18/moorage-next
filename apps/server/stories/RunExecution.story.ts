@@ -3,6 +3,7 @@ import { ChatAttachmentId, ChatFileAttachment } from "@t3tools/contracts/chatAtt
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as Effect from "effect/Effect";
 import { CodexAppServerRequestError } from "effect-codex-app-server/errors";
@@ -159,16 +160,21 @@ describe("Spec: Run Execution", () => {
     },
   );
 
-  it.effect.each([true, false] as const)(
-    "records lost background work on idle session exit and wakes only when awaited (%s)",
-    (awaited) => {
+  it.effect.each([
+    { awaited: true, outOfMemory: false },
+    { awaited: true, outOfMemory: true },
+    { awaited: false, outOfMemory: true },
+  ])(
+    "records lost background work on idle session exit, says if memory was why, and wakes only when awaited ($awaited, $outOfMemory)",
+    ({ awaited, outOfMemory }) => {
+      const name = `idle-exit-bg-${String(awaited)}-${String(outOfMemory)}`;
       const idleExitStory = Story.make({
-        name: `idle-exit-bg-${String(awaited)}`,
+        name,
         providers: {
           claudeAgent: { driver: "claudeAgent", backgroundTasksEndWithProcess: true },
         },
       });
-      const t1 = Thread.ref(`idle-exit-bg-${String(awaited)}`);
+      const t1 = Thread.ref(name);
       const taskId = "b8sleep180";
       return idleExitStory(
         Story.runningTurn(t1, "Sleep 180 seconds in the background and wait for it."),
@@ -186,7 +192,12 @@ describe("Spec: Run Execution", () => {
         Story.emit(Provider.streamEnded(t1)),
         ...(awaited
           ? [
-              Story.turnStarts(t1, new RegExp(taskId)),
+              Story.turnStarts(
+                t1,
+                new RegExp(
+                  `process ${outOfMemory ? "ran out of memory and ended" : "exited"}, and[^]*${taskId}`,
+                ),
+              ),
               Story.emit(Provider.turnCompleted(t1)),
               Story.runs(t1, ["completed", "completed"]),
             ]
@@ -197,6 +208,11 @@ describe("Spec: Run Execution", () => {
             [taskId],
           );
           assert.equal(p.messages.filter((message) => message.createdBy === "user").length, 1);
+        }),
+      ).pipe(
+        Effect.provideService(AgentScope, {
+          ...AgentScope.defaultValue(),
+          oomKilled: () => Effect.succeed(outOfMemory),
         }),
       );
     },

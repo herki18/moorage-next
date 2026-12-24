@@ -544,7 +544,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             command: scopedLaunch.command,
             args: scopedLaunch.args,
             cwd,
-            env: launch.env,
+            env: { ...launch.env, ...scopedLaunch.env },
             hold: (pid) =>
               scopeUnit === undefined
                 ? trackAgentProcess(agentScope, connectionScope, pid, "pi", input.threadId)

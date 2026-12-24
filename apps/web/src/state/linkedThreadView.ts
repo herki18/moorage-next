@@ -208,7 +208,7 @@ export const addEnvironmentPrefillAtom = Atom.make<AddEnvironmentPrefill | null>
 
 export type LinkedEnvironmentConnectState =
   | { readonly phase: "idle" | "connecting" }
-  | { readonly phase: "unreachable"; readonly label: string }
+  | { readonly phase: "unreachable"; readonly label: string; readonly offline: boolean }
   /** The user pairs with a code of their own; `prefill` reopens the dialog for it. */
   | { readonly phase: "manual"; readonly prefill: AddEnvironmentPrefill };
 
@@ -305,7 +305,7 @@ export function useConnectLinkedEnvironment(
       label: surface.label,
     }).finally(stopWatchingTab);
     if (outcome.type === "unreachable") {
-      setState({ phase: "unreachable", label: outcome.label });
+      setState({ phase: "unreachable", label: outcome.label, offline: outcome.offline });
       return outcome;
     }
     if (outcome.type === "connected") {

@@ -18,8 +18,9 @@ import * as Stream from "effect/Stream";
 
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
-import * as InstructionStore from "../products/InstructionStore.ts";
+import type * as InstructionStore from "../products/InstructionStore.ts";
 import { checkoutKey } from "../products/repository.ts";
+import { instructionsByRepository } from "./instructionCopy.ts";
 
 export interface ThreadPlace {
   readonly threadId: ThreadId;
@@ -76,7 +77,7 @@ const ownerKey = ({ kind, slug }: Pick<ProductInstructions, "kind" | "slug">) =>
 const make = Effect.gen(function* () {
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   // Each is missing where its storage is not kept or did not open; threads go on without it.
-  const store = yield* Effect.serviceOption(InstructionStore.InstructionStore);
+  const store = yield* instructionsByRepository;
   const database = yield* Effect.serviceOption(MoorageDatabase.MoorageDatabase);
   const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
 
@@ -107,15 +108,17 @@ const make = Effect.gen(function* () {
 
   const inFolders = Effect.fnUntraced(function* <E>(
     folders: ReadonlyArray<string>,
-    forRepository: (key: string) => Effect.Effect<ReadonlyArray<ProductInstructions>, E>,
+    forRepositories: (
+      keys: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<ProductInstructions>, E>,
   ) {
     const keys = yield* Effect.forEach([...new Set(folders)], (folder) =>
       Effect.map(identities.resolve(folder), (identity) =>
         identity === null ? [] : [checkoutKey(identity)],
       ),
     );
-    const found = yield* Effect.forEach([...new Set(keys.flat())], forRepository);
-    const each = new Map(found.flat().map((entry) => [ownerKey(entry), entry]));
+    const found = yield* forRepositories([...new Set(keys.flat())]);
+    const each = new Map(found.map((entry) => [ownerKey(entry), entry]));
     return [...each.values()].toSorted(
       (left, right) => Number(left.kind === "project") - Number(right.kind === "project"),
     );
@@ -132,7 +135,7 @@ const make = Effect.gen(function* () {
         ),
       );
       if (Option.isNone(store)) return before;
-      return yield* inFolders(folders, store.value.forRepository).pipe(
+      return yield* inFolders(folders, store.value.forRepositories).pipe(
         Effect.map((now) => {
           const owners = new Set(now.map(ownerKey));
           const ended = before.filter((entry) => !owners.has(ownerKey(entry)));
@@ -153,7 +156,7 @@ const make = Effect.gen(function* () {
       const before = yield* held(place.threadId, place.forkedFrom);
       const next = yield* forTurn(place);
       return {
-        kept: Option.isSome(store),
+        ...(Option.isSome(store) ? yield* store.value.origin : { kept: false, unreadable: true }),
         ...before,
         next:
           buildProductInstructions(next) === buildProductInstructions(before.received)
@@ -162,7 +165,9 @@ const make = Effect.gen(function* () {
       };
     }),
     ownersAt: Effect.fn("ThreadInstructions.ownersAt")((from, folders) =>
-      inFolders(folders, from.ownersOf),
+      inFolders(folders, (keys) =>
+        Effect.map(Effect.forEach(keys, from.ownersOf), (found) => found.flat()),
+      ),
     ),
     changes: Stream.fromPubSub(changed),
     received: Effect.fn("ThreadInstructions.received")(

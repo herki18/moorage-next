@@ -61,6 +61,7 @@ export type LinkedEnvironmentConnectState =
       readonly phase: "unreachable";
       readonly environmentId: EnvironmentId;
       readonly label: string;
+      readonly offline: boolean;
     };
 
 /** A machine `viaEnvironmentId` links to, which this app can add through that link. */
@@ -115,7 +116,12 @@ export function useAddLinkedEnvironment() {
     });
     setState(
       outcome.type === "unreachable"
-        ? { phase: "unreachable", environmentId: machine.environmentId, label: outcome.label }
+        ? {
+            phase: "unreachable",
+            environmentId: machine.environmentId,
+            label: outcome.label,
+            offline: outcome.offline,
+          }
         : { phase: "idle" },
     );
     if (outcome.type === "manual") {

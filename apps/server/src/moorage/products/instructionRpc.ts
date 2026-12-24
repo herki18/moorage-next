@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
 import * as ThreadInstructions from "../instructions/ThreadInstructions.ts";
 import { makeThreadPlace } from "../instructions/threadPlace.ts";
 import { keepsProducts } from "./home.ts";
@@ -26,6 +27,10 @@ const PERSON: MoorageWorkActor = { type: "person", name: null };
 export const makeInstructionRpcHandlers = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(InstructionStore.InstructionStore);
   const threadInstructions = yield* Effect.serviceOption(ThreadInstructions.ThreadInstructions);
+  const copyChanges = Option.match(yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies), {
+    onNone: () => Stream.empty,
+    onSome: ({ changes }) => changes,
+  });
   const threadPlace = yield* makeThreadPlace;
   const keeps = yield* keepsProducts;
   const missing = new MoorageProductsUnavailableError({ operation: keeps ? "open" : "elsewhere" });
@@ -46,7 +51,7 @@ export const makeInstructionRpcHandlers = Effect.gen(function* () {
   };
   const ofThread = Effect.fn("moorage.instructions.ofThread")(
     function* ({ threadId }: MoorageInstructionsOfThreadInput) {
-      if (Option.isNone(threadInstructions)) return nothing;
+      if (Option.isNone(threadInstructions)) return { ...nothing, unreadable: true };
       const place = yield* threadPlace(threadId);
       if (place === null) return { ...nothing, kept: true };
       const found = yield* threadInstructions.value.ofThread(place);
@@ -60,7 +65,7 @@ export const makeInstructionRpcHandlers = Effect.gen(function* () {
     lastRevision = Math.max(lastRevision + 1, now);
     return { revision: lastRevision };
   });
-  const told = Option.match(threadInstructions, {
+  const told: Stream.Stream<void> = Option.match(threadInstructions, {
     onNone: () => Stream.empty,
     onSome: ({ changes }) => changes,
   });
@@ -75,7 +80,7 @@ export const makeInstructionRpcHandlers = Effect.gen(function* () {
             onNone: () => Stream.make(undefined),
             onSome: ({ changes }) => changes,
           }),
-          told,
+          Stream.merge(told, copyChanges),
         ),
         Stream.never,
       ).pipe(Stream.mapEffect(() => nextRevision)),

@@ -184,15 +184,19 @@ export const firstTurnLimit = (page: TurnsPage, kind: string | null) =>
 export const hasOwnTurnLimits = ({ total, kinds }: TurnProject) =>
   total !== null || Object.keys(kinds).length > 0;
 
-export function turnsMemory({ memory, commands, loose }: TurnsPage) {
+const usedBy = (commands: ReadonlyArray<{ readonly used: number | null }>) =>
+  commands.reduce((sum, { used }) => sum + (used ?? 0), 0);
+
+/** `agentsUse` is what all agents hold, or null where that isn't known. */
+export function turnsMemory({ memory, commands, loose }: TurnsPage, agentsUse: number | null) {
   const inUse = Math.max(0, memory.total - memory.available);
-  const heavy = [...commands, ...loose].reduce((sum, { used }) => sum + (used ?? 0), 0);
   // Memory that programs share is counted for each of them.
-  return {
-    heavy: Math.min(heavy, inUse),
-    other: Math.max(0, inUse - heavy),
-    total: memory.total,
-  };
+  const heavy = Math.min(usedBy([...commands, ...loose]), inUse);
+  // Those without a number of their own run among the agents, and are in their sum as well.
+  const among = usedBy([...commands.filter(({ asks }) => asks === null), ...loose]);
+  const agents =
+    agentsUse === null ? null : Math.min(Math.max(0, agentsUse - among), inUse - heavy);
+  return { heavy, agents, other: inUse - heavy - (agents ?? 0), total: memory.total };
 }
 
 export const formatTurnSeconds = (seconds: number) =>
@@ -262,6 +266,10 @@ function describeWhy(why: TurnWhy, resolve: M): string | null {
       return resolve(
         msg`needs ${{ needs: formatBuildBytes(needs) }} of memory, ${{ free: formatBuildBytes(free) }} is free`,
       );
+    case "memory-full":
+      return resolve(
+        msg`needs ${{ needs: formatBuildBytes(needs) }} of memory, ${{ used: formatBuildBytes(used) }} of the ${{ allowed: formatBuildBytes(allowed) }} for heavy commands are in use or kept`,
+      );
     case "behind-older":
       return resolve(
         msg`${{ free: formatBuildBytes(free) }} of memory is free, but kept for an older one in line`,
@@ -270,6 +278,36 @@ function describeWhy(why: TurnWhy, resolve: M): string | null {
       return resolve(msg("the limit is set to 0, so nothing new starts"));
     default:
       return null;
+  }
+}
+
+/** The same in a few words, for a narrow column. */
+export function describeTurnWaitShortly(
+  { why, kind, project }: Pick<TurnCommand, "why" | "kind" | "project">,
+  resolve: M,
+): string {
+  const { used = 0, allowed = 0, needs = 0 } = why ?? {};
+  switch (why?.code) {
+    case "kind-full":
+    case "total-full":
+    case "project-full": {
+      const name =
+        why.code === "kind-full"
+          ? kind
+          : why.code === "project-full"
+            ? project
+            : resolve(msg("all kinds"));
+      return resolve(msg`${{ name }}: ${{ used }} of ${{ allowed }} running`);
+    }
+    case "needs-memory":
+    case "memory-full":
+      return resolve(msg`needs ${{ size: formatBuildBytes(needs) }}`);
+    case "behind-older":
+      return resolve(msg("after an older one"));
+    case "held":
+      return resolve(msg("limit is 0"));
+    default:
+      return resolve(msg("in line"));
   }
 }
 
@@ -306,17 +344,47 @@ export function describeTurnEnd({ how, code, outOfMemory }: EndedTurn, resolve: 
   }
 }
 
-/** How long it waited and ran, and what it used of what it asked for. */
-export function describeTurnUse(command: EndedTurn, resolve: M): ReadonlyArray<string> {
-  const { waited, took, asks, peak, processor } = command;
-  if (command.how === "removed") {
-    return [resolve(msg`waited ${{ duration: formatTurnSeconds(waited) }}`)];
+/** A failure in one or two words, and other ends too. */
+export function describeTurnResult({ how, code, outOfMemory }: EndedTurn, resolve: M): string {
+  if (outOfMemory || how === "out-of-memory") return resolve(msg("Out of memory"));
+  switch (how) {
+    case "ok":
+      return resolve(msg("OK"));
+    case "failed":
+      return resolve(msg`Exit code ${{ code }}`);
+    case "stopped":
+      return resolve(msg("Stopped"));
+    case "removed":
+      return resolve(msg("Removed"));
+    case "not-started":
+      return resolve(msg("Not started"));
+    case "killed":
+      return resolve(msg("Killed"));
+    default:
+      return resolve(msg("Ended"));
   }
-  const ran = formatTurnSeconds(took);
+}
+
+const dayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+/** The time alone for one of today. */
+export function formatTurnTime(seconds: number, nowSeconds: number): string {
+  const [day, today] = [seconds, nowSeconds].map((at) => dayFormat.format(at * 1000));
+  const time = timeFormat.format(seconds * 1000);
+  return day === today ? time : `${day}, ${time}`;
+}
+
+/** How long it waited, and what it used of what it asked for. */
+export function describeTurnUse(command: EndedTurn, resolve: M): ReadonlyArray<string> {
+  const { waited, asks, peak, processor } = command;
   return [
     waited === 0
-      ? resolve(msg`no wait, ran ${{ ran }}`)
-      : resolve(msg`waited ${{ waited: formatTurnSeconds(waited) }}, ran ${{ ran }}`),
+      ? resolve(msg("no wait"))
+      : resolve(
+          msg({
+            context: "a wait that is over",
+          })`waited ${{ duration: formatTurnSeconds(waited) }}`,
+        ),
     ...(peak === null
       ? []
       : [
@@ -332,12 +400,31 @@ export function describeTurnUse(command: EndedTurn, resolve: M): ReadonlyArray<s
   ];
 }
 
-export function describeAgentMemoryEnd(end: AgentMemoryEnd, resolve: M): string {
+/** The end of the agent itself is said in words. */
+export const endedProgram = ({ program, agentEnded }: AgentMemoryEnd) =>
+  agentEnded === true ? "" : (program ?? "");
+
+/** Windows ends nothing for memory: it refuses, and the program then ends by itself. */
+export function describeAgentMemoryEnd(
+  end: AgentMemoryEnd,
+  resolve: M,
+  os: ExecutionEnvironmentPlatformOs,
+): string {
   const { count, limit } = end;
-  const what =
-    count === 1
-      ? resolve(msg("The system ended a program it had started."))
-      : resolve(msg`The system ended ${{ count }} programs it had started.`);
+  const isWindows = os === "windows";
+  const what = resolve(
+    end.agentEnded === true
+      ? isWindows
+        ? msg("The agent got no more memory from Windows and ended.")
+        : msg("The system ended the agent itself.")
+      : count === 1
+        ? isWindows
+          ? msg("A program it had started got no more memory from Windows and ended.")
+          : msg("The system ended a program it had started.")
+        : isWindows
+          ? msg`${{ count }} programs it had started got no more memory from Windows and ended.`
+          : msg`The system ended ${{ count }} programs it had started.`,
+  );
   const size = limit === null ? null : formatBuildBytes(limit);
   const why = {
     agent:
@@ -352,13 +439,6 @@ export function describeAgentMemoryEnd(end: AgentMemoryEnd, resolve: M): string 
   }[end.reached];
   return `${what} ${resolve(why)}`;
 }
-
-/** Commands that ended and what the system ended for memory, the newest first. */
-export const endedOnComputer = ({ ended, memoryEnds }: TurnsPage) =>
-  [
-    ...ended.map((command) => ({ type: "command" as const, at: command.ended, command })),
-    ...memoryEnds.map((end) => ({ type: "memory" as const, at: end.ended, end })),
-  ].sort((left, right) => right.at - left.at);
 
 export function describeTurnsState(
   state: "offline" | "needs-update" | "not-installed",
@@ -386,9 +466,15 @@ export function describeTurnsState(
             ? resolve(
                 msg("The turn program isn't available there. It comes with Moorage Next on Linux."),
               )
-            : resolve(
-                msg`Taking turns doesn't work on ${{ system }} yet. The limit on workers for agents' tests and builds does work there: you find it under Limits.`,
-              ),
+            : os === "windows"
+              ? resolve(
+                  msg(
+                    "Taking turns doesn't work on Windows yet. The limits on workers and on memory for agents do work there: you find them under Limits.",
+                  ),
+                )
+              : resolve(
+                  msg`Taking turns doesn't work on ${{ system }} yet. The limit on workers for agents' tests and builds does work there: you find it under Limits.`,
+                ),
       };
   }
 }

@@ -44,6 +44,7 @@ import { AddProjectDialog } from "./AddProjectDialog";
 import { InstructionsSection } from "./InstructionsSection";
 import { useWaitingSuggestions } from "./instructions";
 import { CrumbIcon } from "./Crumbs";
+import { LinkedCopies } from "./LinkedCopies";
 import type { ProductEntry, ProjectEntry } from "./data";
 import { repositoryLabel, shortRepository } from "./repository";
 import {
@@ -817,6 +818,7 @@ export function ProductsSettings() {
         </div>
       )}
       <KeptOn home={home} />
+      <LinkedCopies home={home} />
       <AddProductDialog open={adding} onOpenChange={setAdding} onAdded={(slug) => pick(slug)} />
     </SettingsPageContainer>
   );

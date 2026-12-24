@@ -136,9 +136,34 @@ fork's file.
 - Worker limits (`apps/server/src/moorage/agentWorkers.ts`, the `agentWorkers` setting): variables
   that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
   adapter and `terminal/Manager.ts`, which keeps them out of the owner's terminals.
+- Storage on the Builds page (`apps/server/src/moorage/storage/`,
+  `packages/contracts/src/moorageStorage.ts`, `packages/client-runtime/src/state/moorageStorage.ts`,
+  a `StoragePart.tsx` per app). `packages/shared/src/agentFolder.ts` gives upstream's settings for
+  worktrees and clones their defaults from the one `agentFolder` setting; the "No project" folder
+  stays in the data folder, because it is a project whose threads know its path. Nothing is removed
+  or cleared in this release: `CanRemove` in `Storage.ts` is the only switch, and the apps follow what
+  the server says about each folder. What an earlier version began is still settled at the start. Whether a checkout
+  may go is decided by the checks of upstream's `storageCleanup.ts`, which it hands out as `checks`:
+  add none beside them, and keep the functions there when merging. `remove` repeats the whole look
+  under the workspace lease and compares it with the `proof` of what the owner agreed to. Everything
+  goes through `withRemoval` and `removeLookedAt`, also what the server clears by itself. The
+  folder's name is the state, since a server and its worker can each end at any time: with
+  `.removing-` nothing is decided and it gets its name back, with `.deleting-` it is finished. Notes
+  in `moorage-removals` tell the next start, which settles them in `AgentFolder.layer` before
+  anything else looks for a folder. Git's record is locked meanwhile, and only whoever holds that
+  lock (`isHeld`) may clear it: it becomes `moorage-removed-` in the repository once the folder is
+  `.deleting-`, and one whose folder is missing for any other reason is left alone. Of a note only the
+  folder counts, and only in the shape written here. Nothing measured earlier decides what may go. A thread's
+  folder for temporary files has 8 characters of a hash as its name, since Chromium doesn't start
+  with a path of 64. Folders made here hold the server's mark. Clearing them by itself needs that mark,
+  because a copied database knows the same threads, and asks the files as well as the database. Agents get their variables through the runtime policy's `environment`; what
+  several threads share gets them in `agentVariables.ts`, through `agentWorkers.ts`.
 - The Builds page (`apps/server/src/moorage/turns/`, `packages/contracts/src/moorageTurns.ts`,
   `packages/client-runtime/src/state/moorageTurns.ts`; `BuildsPage.tsx` on web,
-  `BuildsRouteScreen.tsx` and `BuildsScreen.tsx` on the phones). The server watches `turn`'s files and
+  `BuildsRouteScreen.tsx` and `BuildsScreen.tsx` on the phones). What a line of its lists says, their
+  order and what is folded are in `moorageLines.ts`, once for all apps; a `PageLines.tsx` per app only
+  draws them. The mark on Storage asks for a brief page, which looks at the disks and measures
+  nothing. The server watches `turn`'s files and
   starts no program to look; it reads nothing while nobody has the page or the button's count open.
   The `turnLimits` setting and each project's `turnLimits` override are the authority, and the server
   writes them to `~/.config/turn/settings.json`. That file is one per computer and names its owner in
@@ -147,13 +172,21 @@ fork's file.
   setting. `turnLimits` is null until limits were set once: a version that doesn't know the setting
   drops it, and coming back from one must take the file over instead of clearing it. Raise the
   file's `version` when adding a field to it: a server leaves a higher one alone, and would drop a
-  field it doesn't know. Clones count as one project by
+  field it doesn't know. Only a file that has the new field needs the higher version: `memory`, the
+  limit for all commands together, makes it 2, so without that limit an older server still keeps it.
+  Such a server drops `memory` from the setting; where it is absent, not null, the file has it. Clones count as one project by
   `repositoryGroupingKeyOf`: `canonicalKey` alone gives a fork's clones T3 Code's address or the
   fork's, depending on `gh repo set-default`. The older queue's `builds.*` calls stay for older apps,
   and its content is in the `OlderBuildQueue.tsx` files, which go when that queue goes.
-- Memory limits for agents on Linux (`apps/server/src/moorage/agentMemory/`, called from
-  `process/agentScope.ts`; `server.ts` has one line for the notices). T3 Code throttles all agents
-  with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with
+- Memory limits for agents (`apps/server/src/moorage/agentMemory/`, called from
+  `process/agentScope.ts`; `server.ts` has a line for the notices and one for the page's part, whose
+  clients are the `MemoryLimits.tsx` files). `agentMemoryLimits.ts` is the only place that knows
+  defaults and range; the `agentMemory` setting changes them, and the server asks before a limit that
+  would end something, because a phone may show old numbers. A changed limit must also reach an agent
+  whose scope is still being made with the old one: `linuxAgentMemory.ts` follows those. Terminals and
+  OpenCode's service outlive the server, so until the setting is known, and while its file can't be
+  read, nothing that has a limit may get another: the defaults could end them. On Linux,
+  T3 Code throttles all agents with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with
   `OOMPolicy=continue`, so only the command ends. If a merge brings T3 Code's version back, every
   test about an agent's end can still pass while one runaway command takes its agent along. With
   `continue`, systemd no longer records that an agent died of memory: `agentMemoryKills.ts` works it
@@ -169,6 +202,19 @@ fork's file.
   is a `system` notification marked `memoryKill`, which `NotificationMailbox.ts` and the
   `unread-steers` query in `ProjectionStore.ts` treat like a launch notice. The build stand-in knows these units by name and does not
   hold a queued build to them (`is_agent_cgroup` in `native/build-shim/src/main.rs`).
+- The same limits on Windows (`process/windowsJob.ts`, `agentMemory/windowsMemoryKills.ts`): a job for
+  all agents of the server and in it one for each agent, all ended by Windows with the server's
+  handles. An agent must join the shared job before it starts anything: Node then puts itself in a
+  job of its own and can't join any more, or, as the first one, would take every other agent into a
+  job that ends with it. So the thread that starts it does that (`windowsLaunches.ts`,
+  `spawn.raw.cjs`), and `hold`, which can come late on a busy server, only confirms it. `wrap`
+  returns a variable that names the agent's unit, and each provider adds it to the environment of
+  that one start (`launchEnvironment`), never to one that others share: the wrong job would end the
+  wrong agent. If a merge drops it for a provider, its agents can miss the shared limit, and the
+  server logs that they joined their jobs only after their start. Muse is such a provider: its SDK
+  starts the program itself, on the server's own thread.
+  Windows reports a refusal once in a process's life, so each refused process is remembered until it
+  exits.
 - Artifacts, the server's side. Ours alone: `apps/server/src/moorage/`,
   `packages/contracts/src/moorageArtifacts.ts` and
   `packages/client-runtime/src/state/moorageArtifacts.ts`. T3 Code's files hold a few lines each:
@@ -291,10 +337,22 @@ fork's file.
     builds the prompt from what the process started with. `SubagentStart` does it for its subagents.
   - A turn that is only a slash command goes without a text that changed since the last message, on
     Claude and the ACP agents alike; the next message brings it.
+  - A server that keeps no Products answers from a copy (below); `instructions/instructionCopy.ts` is
+    both ends of it.
   - `isT3RuntimeBlock` in `orchestrationInstructions.ts` must know every section that
     `buildRuntimeInstructions` writes, or a replayed prompt shows it as the person's words.
   - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without
     that line; each edit then costs Codex a needless `thread/resume`.
+- Copies on linked computers (`apps/server/src/moorage/copies/`). The server that keeps Products works
+  out what a thread in each repository gets and posts that finished table over its links
+  (`CopySender.ts`); the other server only looks a repository up (`ReceivedCopies.ts`) and never
+  learns Products, so two versions can't resolve them differently. It pushes because only the linking
+  side holds an address and a token. A kind of copy is a `CopySource` listed in `copies/layer.ts` and
+  a reader in `copies/kinds.ts`, whose names the capability `moorageCopies` lists: a server that does
+  not name a kind is never asked, and one whose reader fails on a text refuses it, so a changed format
+  shows as "needs a newer version" instead of failing in its threads. A receiver takes copies from one home at a time and holds them only
+  while that link is live. Digests decide what is sent, never version numbers, so a home restored
+  from a backup is still right. No tool of an agent reaches any of it.
 - Work Items, Milestones and Goals, a part of their own, kept on the server that keeps Products
   (the same rule, `products/home.ts`) and apart from it: a Work failure leaves Products and
   Artifacts on. Ours alone: `apps/server/src/moorage/work/`, `packages/contracts/src/moorageWork.ts`,
@@ -407,7 +465,9 @@ Products and Projects have to be added again; nothing else is lost with them. If
 An older release that finds steps it does not know leaves the storage alone: the server runs, the
 artifact calls answer that the storage did not open, and the log says why. The next release that knows
 the steps reads the events it missed and keeps what T3 Code still holds. A file T3 Code deleted in
-between is gone.
+between is gone. Going back by hand to a release from before the copies on linked computers (step 7)
+does this on every server, linked or not: artifacts, their comments, snaps and what threads were told
+are off until the server is updated again. An update that is undone by itself puts the old file back.
 
 ## GitHub Actions
 

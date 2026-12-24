@@ -64,6 +64,8 @@ const Limits = {
 export const LimitsFile = Schema.Struct({
   ...Limits,
   version: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(1))),
+  /** The most memory for all of them together. Only there when set, as its version says. */
+  memory: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   /** The state folder of the server that keeps this file. Absent in one written by hand. */
   writtenBy: Schema.optionalKey(Schema.String),
   /** Made from the limits by whoever wrote them, so that an edit by hand shows. */

@@ -103,6 +103,18 @@ export function runtimePolicyEnvironment(
   );
 }
 
+/**
+ * `Redacted` label of variables that count from the next process on. Another value is no reason
+ * to end one that runs, nor the work it has in the background.
+ */
+export const NEXT_START_LABEL = "next-start";
+const identifying = (
+  policy: Pick<ProviderAdapterRuntimePolicy, "environment"> | null | undefined,
+) =>
+  Object.entries(policy?.environment ?? {})
+    .filter(([, value]) => value.label !== NEXT_START_LABEL)
+    .toSorted(([left], [right]) => left.localeCompare(right));
+
 const secretDigest = (value: Redacted.Redacted<string>) =>
   NodeCrypto.createHash("sha256").update(Redacted.value(value)).digest("hex");
 
@@ -110,11 +122,7 @@ const secretDigest = (value: Redacted.Redacted<string>) =>
 export function runtimePolicyEnvironmentKey(
   policy: Pick<ProviderAdapterRuntimePolicy, "environment"> | null | undefined,
 ): string {
-  return JSON.stringify(
-    Object.entries(policy?.environment ?? {})
-      .toSorted(([left], [right]) => left.localeCompare(right))
-      .map(([name, value]) => [name, secretDigest(value)]),
-  );
+  return JSON.stringify(identifying(policy).map(([name, value]) => [name, secretDigest(value)]));
 }
 
 /**
@@ -125,9 +133,7 @@ export function runtimePolicyEnvironmentAccountKey(
   policy: Pick<ProviderAdapterRuntimePolicy, "environment"> | null | undefined,
 ): string {
   return JSON.stringify(
-    Object.entries(policy?.environment ?? {})
-      .toSorted(([left], [right]) => left.localeCompare(right))
-      .map(([name, value]) => [name, value.label ?? secretDigest(value)]),
+    identifying(policy).map(([name, value]) => [name, value.label ?? secretDigest(value)]),
   );
 }
 

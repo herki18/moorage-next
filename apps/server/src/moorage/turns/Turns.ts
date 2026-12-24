@@ -33,8 +33,9 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as NodeOS from "node:os";
 
 import * as ProcessRunner from "../../processRunner.ts";
-import { forkParked } from "../../serverActivation.ts";
-import { agentMemoryLimits } from "../agentMemory/agentMemoryLimits.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import * as AgentMemoryEnds from "../agentMemory/agentMemoryEnds.ts";
+import { agentMemoryLimits, DEFAULT_AGENT_MEMORY } from "../agentMemory/agentMemoryLimits.ts";
 import { agentWorkers } from "../agentWorkers.ts";
 import {
   CGROUPS,
@@ -66,7 +67,6 @@ const LOOSE_INTERVAL_MS = 10_000;
 const CHECK_INTERVAL = Duration.seconds(30);
 /** Commands write their files one after the other; together they are read once. */
 const SETTLE = Duration.millis(200);
-const MEMORY_ENDS_KEPT = 20;
 
 interface LiveEntry extends LineEntry {
   readonly paused: boolean;
@@ -139,6 +139,8 @@ export class Turns extends Context.Service<
     readonly stop: (input: TurnsStopInput) => Effect.Effect<void, TurnsControlError>;
     readonly setOff: (input: TurnsSetOffInput) => Effect.Effect<void, TurnsControlError>;
     readonly setLimit: (input: TurnsSetLimitInput) => Effect.Effect<void, TurnsControlError>;
+    /** The most memory for all heavy commands together, in bytes. */
+    readonly setMemory: (bytes: number | null) => Effect.Effect<void, TurnsControlError>;
   }
 >()("t3/moorage/turns/Turns") {}
 
@@ -155,11 +157,11 @@ const updatesFor = (showsCommands: boolean) => (pages: Stream.Stream<TurnsPage>)
 
 /** For a computer without `turn`. What agents get, and what was ended for memory, shows all the same. */
 const unavailable = (
-  agents: TurnsPage["agents"],
+  agents: Effect.Effect<TurnsPage["agents"]>,
   totalMemory: number,
   memoryEnds: Stream.Stream<ReadonlyArray<AgentMemoryEnd>>,
 ) => {
-  const page: TurnsPage = {
+  const page: Omit<TurnsPage, "agents"> = {
     status: "not-installed",
     off: false,
     total: 0,
@@ -172,19 +174,24 @@ const unavailable = (
     loose: [],
     ended: [],
     memoryEnds: [],
-    agents,
   };
   const refuse = () => Effect.fail(new TurnsControlError({ reason: "not-installed" }));
   return Turns.of({
-    counts: Stream.concat(Stream.make(countsOf(page)), Stream.never),
+    counts: Stream.concat(
+      Stream.make({ status: page.status, off: page.off, running: 0, waiting: 0 }),
+      Stream.never,
+    ),
     page: ({ showsCommands }) =>
       memoryEnds.pipe(
-        Stream.map((ends) => ({ ...page, memoryEnds: ends })),
+        Stream.mapEffect((ends) =>
+          agents.pipe(Effect.map((limits) => ({ ...page, memoryEnds: ends, agents: limits }))),
+        ),
         updatesFor(showsCommands),
       ),
     stop: refuse,
     setOff: refuse,
     setLimit: refuse,
+    setMemory: refuse,
   });
 };
 
@@ -196,12 +203,14 @@ export const make = Effect.gen(function* () {
   const agentScope = yield* AgentScope;
   const environment = yield* HostProcess.Environment;
   const homeDirectory = yield* HostProcess.HomeDirectory;
-  const totalMemory = (yield* HostProcess.TotalMemoryBytes)();
+  const readTotalMemory = yield* HostProcess.TotalMemoryBytes;
+  const totalMemory = readTotalMemory();
+  const settings = yield* ServerSettings.ServerSettingsService;
   const processors = NodeOS.availableParallelism();
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const platform = yield* HostProcess.Platform;
   const isInstalled =
-    (yield* HostProcess.Platform) === "linux" &&
-    (yield* isCommandAvailable("turn", { env: environment }));
+    platform === "linux" && (yield* isCommandAvailable("turn", { env: environment }));
 
   const ownHome = environment.TURN_HOME || undefined;
   const stateFolder = ownHome ?? path.join(homeDirectory, ".local", "state", "turn");
@@ -210,38 +219,20 @@ export const make = Effect.gen(function* () {
   const historyFile = path.join(stateFolder, "history.jsonl");
   const offFile = path.join(configFolder, "off");
   const systemGroup = Option.getOrUndefined(yield* userGroup(yield* HostProcess.UserId));
-  const memoryLimits = agentMemoryLimits(totalMemory);
-  const agents: TurnsPage["agents"] = {
-    automaticWorkers: agentWorkers(null, processors) ?? processors,
-    memory:
-      systemGroup === undefined ? null : { one: memoryLimits.one.max, all: memoryLimits.all.max },
-  };
+  const agents = settings.getSettings.pipe(
+    Effect.map(({ agentMemory }) => agentMemory),
+    Effect.orElseSucceed(() => DEFAULT_AGENT_MEMORY),
+    Effect.map((setting) => agentMemoryLimits(readTotalMemory(), setting, platform)),
+    Effect.map(({ one, all }): TurnsPage["agents"] => ({
+      automaticWorkers: agentWorkers(null, processors) ?? processors,
+      memory: systemGroup === undefined ? null : { one: one.max, all: all.max },
+    })),
+  );
 
   const wake = yield* Queue.sliding<void>(1);
   const wakeUp = Queue.offer(wake, undefined);
   const pageViewers = yield* Ref.make(0);
-  const memoryEnds = yield* SubscriptionRef.make<ReadonlyArray<AgentMemoryEnd>>([]);
-  if (agentScope.memoryKills !== undefined) {
-    yield* forkParked(
-      Stream.runForEach(agentScope.memoryKills, (kill) =>
-        Effect.gen(function* () {
-          const now = yield* Clock.currentTimeMillis;
-          const end: AgentMemoryEnd = {
-            ended: Math.floor(now / 1000),
-            agent: kill.agent,
-            thread: kill.threadId === undefined ? null : ThreadId.make(kill.threadId),
-            count: kill.count,
-            reached: kill.reached,
-            limit: kill.limitBytes ?? null,
-          };
-          yield* SubscriptionRef.update(memoryEnds, (ends) =>
-            [end, ...ends].slice(0, MEMORY_ENDS_KEPT),
-          );
-          yield* wakeUp;
-        }),
-      ),
-    );
-  }
+  const memoryEnds = yield* AgentMemoryEnds.make(wakeUp);
   if (!isInstalled) {
     return unavailable(agents, totalMemory, SubscriptionRef.changes(memoryEnds));
   }
@@ -302,6 +293,7 @@ export const make = Effect.gen(function* () {
     readonly groups: ReadonlyArray<TurnLimits.ProjectGroup>;
     readonly available: number;
     readonly memoryEnds: ReadonlyArray<AgentMemoryEnd>;
+    readonly agents: TurnsPage["agents"];
   }): TurnsPage => {
     const { file } = input;
     const groupOf = (folder: string) =>
@@ -352,6 +344,7 @@ export const make = Effect.gen(function* () {
       total: file.total ?? automaticTotal(processors, totalMemory),
       isTotalAutomatic: file.total === null,
       kinds: file.kinds,
+      memoryLimit: file.memory ?? null,
       limitsKeptBy: input.limitsKeptBy,
       projects: [
         ...input.groups
@@ -410,7 +403,7 @@ export const make = Effect.gen(function* () {
         thread: threadOf(thread),
       })),
       memoryEnds: input.memoryEnds,
-      agents,
+      agents: input.agents,
     };
   };
 
@@ -522,6 +515,7 @@ export const make = Effect.gen(function* () {
         groups: hasPage ? yield* knownGroups : [],
         available,
         memoryEnds: yield* SubscriptionRef.get(memoryEnds),
+        agents: yield* agents,
       });
       return { page: next, isWhole: hasPage };
     });
@@ -600,7 +594,14 @@ export const make = Effect.gen(function* () {
     yield* wakeUp;
   });
 
-  return Turns.of({ counts, page, stop, setOff, setLimit: limits.setLimit });
+  return Turns.of({
+    counts,
+    page,
+    stop,
+    setOff,
+    setLimit: limits.setLimit,
+    setMemory: limits.setMemory,
+  });
 });
 
 export const layer = Layer.effect(Turns, make);

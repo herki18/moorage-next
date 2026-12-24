@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 
+import { heldBytes } from "../agentMemory/linuxAgentMemory.ts";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 
 export const CGROUPS = "/sys/fs/cgroup";
@@ -29,7 +30,17 @@ interface Process {
   readonly group: string;
   readonly session: string;
   readonly bytes: number;
+  /** Memory it may have in common with others. */
+  readonly shared: number;
 }
+
+/**
+ * Of one command among others. Files it only wrote aren't known: the group has those of commands
+ * that ended as well. What its programs share is counted once.
+ */
+const memoryOf = (processes: ReadonlyArray<Process>) =>
+  processes.reduce((sum, { bytes }) => sum + bytes, 0) +
+  Math.max(0, ...processes.map(({ shared }) => shared));
 
 export const readText = (file: string) =>
   FileSystem.FileSystem.pipe(
@@ -37,11 +48,9 @@ export const readText = (file: string) =>
     Effect.orElseSucceed(() => ""),
   );
 
-/** What a group holds that can't be dropped, in bytes; 0 for one that is gone. */
+/** 0 for one that is gone. */
 export const groupMemory = (group: string) =>
-  readText(`${CGROUPS}${group}/memory.stat`).pipe(
-    Effect.map((text) => Number(/^anon (\d+)$/m.exec(text)?.[1] ?? 0)),
-  );
+  readText(`${CGROUPS}${group}/memory.stat`).pipe(Effect.map(heldBytes));
 
 /** Whether a group can be large at all. This number has the file cache in it, but costs nothing to read. */
 const mayBeLarge = (group: string) =>
@@ -59,6 +68,7 @@ const readProcess = Effect.fnUntraced(function* (pid: string) {
     group: value("NSpgid"),
     session: value("NSsid"),
     bytes: Number(value("RssAnon")) * 1024,
+    shared: Number(value("RssShmem")) * 1024,
   } satisfies Process;
 });
 
@@ -90,6 +100,7 @@ export type SeenCommands = Map<string, Omit<LooseProcess, "used">>;
 
 const describe = Effect.fnUntraced(function* (
   processes: ReadonlyArray<Process>,
+  used: number,
   owner: string | undefined,
   seen: SeenCommands,
 ) {
@@ -104,7 +115,6 @@ const describe = Effect.fnUntraced(function* (
     shown = next;
   }
   const { pid } = shown;
-  const used = processes.reduce((sum, process) => sum + process.bytes, 0);
   const start = yield* startOf(pid);
   const key = `${pid} ${start}`;
   const known = seen.get(key);
@@ -175,14 +185,20 @@ export const readLoose = Effect.fnUntraced(function* (input: {
       );
       // One that an agent made with `systemd-run` holds nothing but the command.
       const isStarters = scope.slice(scope.lastIndexOf("/") + 1).startsWith("t3code-");
-      const commands = isStarters ? [...(yield* commandsOf(processes)).values()] : [processes];
+      const commands = isStarters
+        ? [...(yield* commandsOf(processes)).values()].map((command) => ({
+            command,
+            used: memoryOf(command),
+          }))
+        : [{ command: processes, used: yield* groupMemory(scope) }];
       const large = commands.filter(
-        (command) =>
-          command.reduce((sum, { bytes }) => sum + bytes, 0) >= LARGE_BYTES &&
+        ({ command, used }) =>
+          command.length > 0 &&
+          used >= LARGE_BYTES &&
           !command.some(({ pid }) => input.inLine.has(pid)),
       );
-      return yield* Effect.forEach(large, (command) =>
-        describe(command, owners.get(scope), input.seen),
+      return yield* Effect.forEach(large, ({ command, used }) =>
+        describe(command, used, owners.get(scope), input.seen),
       );
     }),
   );

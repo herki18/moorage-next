@@ -5,6 +5,11 @@
   "settings": {
     "addProjectBaseDirectory": { "value": "", "locked": true },
     "agentFeedback": { "value": { "mode": "off" }, "locked": true },
+    "agentMemory": {
+      "value": { "oneAgentBytes": 8589934592, "allAgentsBytes": null },
+      "locked": true
+    },
+    "agentFolder": { "value": "/srv/agents", "locked": true },
     "agentWorkers": { "value": 4, "locked": true },
     "autoResumeLimitedThreads": { "value": false, "locked": true },
     "autoUpdateProviders": { "value": false, "locked": true },
@@ -81,6 +86,8 @@
     "reviewGuideInstructions": { "value": "", "locked": true },
     "reviewGuideModelSelection": { "value": null, "locked": true },
     "reviewGuidesEnabled": { "value": false, "locked": true },
+    "rustBuilds": { "value": "computer", "locked": true },
+    "rustIncremental": { "value": false, "locked": true },
     "secretProviders": { "value": {}, "locked": true },
     "sidebarAutoSettleAfterDays": { "value": 7, "locked": true },
     "sidebarAutoSettleKeepPullRequests": { "value": false, "locked": true },
@@ -125,6 +132,7 @@
       },
       "locked": true
     },
+    "temporaryFilesAfterDays": { "value": 14, "locked": true },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",
@@ -137,7 +145,7 @@
     "threadGroupsEnabled": { "value": false, "locked": true },
     "threadTitleInstructions": { "value": "", "locked": true },
     "turnLimits": {
-      "value": { "total": 4, "kinds": { "typecheck": 2 }, "folders": [] },
+      "value": { "total": 4, "kinds": { "typecheck": 2 }, "memory": null, "folders": [] },
       "locked": true
     },
     "usageHistoryRetentionDays": { "value": 92, "locked": true },

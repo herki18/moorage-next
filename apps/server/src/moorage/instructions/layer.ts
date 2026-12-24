@@ -1,5 +1,6 @@
 import * as Layer from "effect/Layer";
 
+import { layerReceived } from "../copies/layer.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ProductsLayer from "../products/layer.ts";
 import * as ThreadInstructions from "./ThreadInstructions.ts";
@@ -9,6 +10,6 @@ import * as ThreadInstructions from "./ThreadInstructions.ts";
  * open where the artifacts need it; here the threads only go without a record.
  */
 export const layer = ThreadInstructions.layer.pipe(
-  Layer.provide(ProductsLayer.layer),
+  Layer.provide(Layer.merge(ProductsLayer.layer, layerReceived)),
   Layer.provide(MoorageDatabase.layer.pipe(Layer.catchCause(() => Layer.empty))),
 );

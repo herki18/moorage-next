@@ -54,12 +54,11 @@ export const isLinkedWorktree = Effect.fn("WorktreeRemoval.isLinkedWorktree")(fu
   );
 });
 
-/**
- * Removing a worktree with `node_modules` in the server process would stall its other file I/O
- * for minutes. A child process removes the folder instead, or leaves it as it was and returns
- * why (see `removeWorktreeContents`).
- */
-const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (worktreePath: string) {
+/** Starts a command of this program that is not for people. It ends with its scope. */
+export const spawnWorker = Effect.fn("WorktreeRemoval.spawnWorker")(function* (
+  command: "__remove-worktree-contents" | "__measure-folder" | "__remove-looked-at",
+  argument: string,
+) {
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   // In a bundle import.meta.url is bin.mjs; development and tests use this source module.
@@ -68,25 +67,41 @@ const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (worktr
       new URL(import.meta.url.endsWith(".ts") ? "../bin.ts" : "./bin.mjs", import.meta.url),
     )
     .pipe(Effect.orDie);
-  const child = yield* spawner.spawn(
+  return yield* spawner.spawn(
     ChildProcess.make(
       yield* HostProcess.ExecutablePath,
-      [
-        ...((yield* HostProcess.IsExecutable) ? [] : [entry]),
-        "__remove-worktree-contents",
-        worktreePath,
-      ],
+      [...((yield* HostProcess.IsExecutable) ? [] : [entry]), command, argument],
       {
         env: { ...(yield* HostProcess.Environment), ELECTRON_RUN_AS_NODE: "1" },
         stdin: "ignore",
-        stdout: "ignore",
+        stdout: "pipe",
         stderr: "pipe",
       },
     ),
   );
+});
+
+/** Undefined once the folder is gone, or why it was left as it was. */
+export type RemoveFolder = (
+  worktreePath: string,
+) => Effect.Effect<string | undefined, Error, ChildProcessSpawner.ChildProcessSpawner | Path.Path>;
+
+/**
+ * Removing a worktree with `node_modules` in the server process would stall its other file I/O
+ * for minutes. A child process removes the folder instead, or leaves it as it was and returns
+ * why (see `removeWorktreeContents`).
+ */
+const removeFolder: RemoveFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (
+  worktreePath: string,
+) {
+  const child = yield* spawnWorker("__remove-worktree-contents", worktreePath);
   const [stderr, exitCode] = yield* Effect.all(
-    [child.stderr.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
-    { concurrency: 2 },
+    [
+      child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+      child.exitCode,
+      Stream.runDrain(child.stdout),
+    ],
+    { concurrency: 3 },
   );
   return exitCode === 0
     ? undefined
@@ -111,6 +126,12 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   readonly allowUntracked?: boolean;
   readonly execute: GitVcsDriver.GitVcsDriver["Service"]["execute"];
   readonly run: (args: ReadonlyArray<string>, cwd: string) => Effect.Effect<A, E, R>;
+  /**
+   * Removes the folder in place of the worker here. Its failure is the cause of the refusal. Only
+   * for whoever locked the worktree, and says so with the reason.
+   */
+  readonly removeFolder?: RemoveFolder;
+  readonly ownLock?: string;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -157,6 +178,9 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     Effect.orElseSucceed(() => false),
   );
   if (!linked) {
+    // Git would remove the folder itself.
+    if (input.removeFolder !== undefined)
+      return yield* refuse(`'${worktreePath}' is not a linked working tree`);
     return yield* input.run(
       [
         // Git's own check honors status.showUntrackedFiles=no and would delete untracked files.
@@ -248,7 +272,11 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
         : Effect.fail(refuse(`cannot inspect the lock of '${worktreePath}'`, error)),
     ),
   );
-  if (locked) {
+  const isOwn =
+    input.ownLock !== undefined &&
+    (yield* fileSystem.readFileString(lockFile).pipe(Effect.orElseSucceed(() => ""))) ===
+      input.ownLock;
+  if (locked && !isOwn) {
     const reason = (yield* fileSystem.readFileString(lockFile).pipe(Effect.option)).pipe(
       Option.map((text) => text.trim()),
       Option.getOrElse(() => ""),
@@ -301,7 +329,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   }
 
   const failedToDelete = (cause: unknown) => refuse(`failed to delete '${worktreePath}'`, cause);
-  const folderFailure = yield* removeFolder(worktreePath).pipe(
+  const folderFailure = yield* (input.removeFolder ?? removeFolder)(worktreePath).pipe(
     Effect.mapError(failedToDelete),
     // Synchronous spawn throws (such as E2BIG) arrive as defects.
     Effect.catchDefect((cause) => Effect.fail(failedToDelete(cause))),

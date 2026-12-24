@@ -26,7 +26,7 @@ import {
   connectLinkedEnvironment,
   followLinkedThread,
   LINKED_THREAD_RETRY_MS,
-  linkedEnvironmentsToOffer,
+  missingLinkedEnvironments,
   type LinkedThreadView,
 } from "./linkedThread.ts";
 import { v2Now, v2Projection } from "./state/orchestrationV2TestFixtures.ts";
@@ -368,8 +368,19 @@ describe("connectLinkedEnvironment", () => {
 
   it("says the machine is out of reach, and spends nothing, when no address answers", async () => {
     expect(await connect(credential, [])).toEqual({
-      outcome: { type: "unreachable", label: "VM" },
+      outcome: { type: "unreachable", label: "VM", offline: false },
       pairs: [],
+    });
+    // Asleep: it answers the linking environment no more than this device.
+    const asleep: PeerLinkClientPairingResult = { ...unsupported, reason: "unreachable" };
+    expect(await connect(asleep, [])).toEqual({
+      outcome: { type: "unreachable", label: "VM", offline: true },
+      pairs: [],
+    });
+    expect((await connect(asleep, [tailnet])).outcome).toEqual({
+      type: "manual",
+      label: "VM",
+      host: tailnet,
     });
   });
 
@@ -397,8 +408,8 @@ describe("connectLinkedEnvironment", () => {
   });
 });
 
-describe("linkedEnvironmentsToOffer", () => {
-  it("offers only full-access, unexpired links this device neither has nor set aside", () => {
+describe("missingLinkedEnvironments", () => {
+  it("lists unexpired links this device lacks, and offers those it can add and has not set aside", () => {
     const link = (id: string, overrides: Partial<PeerLinkSummary> = {}): PeerLinkSummary => ({
       environmentId: EnvironmentId.make(id),
       label: id,
@@ -411,7 +422,7 @@ describe("linkedEnvironmentsToOffer", () => {
       status: "reachable",
       ...overrides,
     });
-    const offered = linkedEnvironmentsToOffer({
+    const missing = missingLinkedEnvironments({
       viaEnvironmentId: EnvironmentId.make("server"),
       links: [
         link("laptop"),
@@ -427,9 +438,12 @@ describe("linkedEnvironmentsToOffer", () => {
       removed: new Set([EnvironmentId.make("removed")]),
       dismissed: new Set([EnvironmentId.make("dismissed")]),
     });
-    expect(offered.map((offer) => offer.environmentId)).toEqual([
-      "laptop",
-      "unreachable-from-server",
+    expect(missing.map(({ link, canAdd, offered }) => [link.label, canAdd, offered])).toEqual([
+      ["laptop", true, true],
+      ["unreachable-from-server", true, true],
+      ["read-only", false, false],
+      ["removed", true, false],
+      ["dismissed", true, false],
     ]);
   });
 });

@@ -127,8 +127,18 @@ export const MoorageInstructionsOfThreadInput = Schema.Struct({ threadId: Thread
 export type MoorageInstructionsOfThreadInput = typeof MoorageInstructionsOfThreadInput.Type;
 
 export const MoorageThreadInstructions = Schema.Struct({
-  /** False where the server has none to give, as it keeps no Products. */
+  /** False where the server has none to give: it keeps no Products and holds no copy of them. */
   kept: Schema.Boolean,
+  /** Its storage did not open or answer, so what it has to give is not known. */
+  unreadable: Schema.optionalKey(Schema.Boolean),
+  /** Where they come from when the server only holds a copy. */
+  copy: Schema.optionalKey(
+    Schema.Struct({
+      from: Schema.String,
+      /** Epoch milliseconds when that server last said it is the newest. */
+      confirmedAt: NonNegativeInt,
+    }),
+  ),
   /** Word for word what its last turn worked with. */
   received: Schema.Array(MoorageThreadInstruction),
   /** Epoch milliseconds of the turn that got it first; null before any did. */
