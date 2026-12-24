@@ -238,7 +238,7 @@ export function ImportSkillDialog({
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            <T>Import a skill</T>
+            <T>Import skills</T>
           </DialogTitle>
           <DialogDescription>
             <T>

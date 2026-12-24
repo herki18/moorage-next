@@ -4,6 +4,7 @@ import type {
   MoorageSkillScope,
 } from "@t3tools/contracts/moorageSkills";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -59,10 +60,10 @@ function groupsOf(skills: ReadonlyArray<MoorageLocalSkill>, page: WorkScope): Re
     )
     .map((group) => ({
       ...group,
-      // What is here already comes last.
+      // What can't be added comes last.
       skills: group.skills.toSorted(
         (left, right) =>
-          Number(left.problem === "kept") - Number(right.problem === "kept") ||
+          Number(left.problem !== null) - Number(right.problem !== null) ||
           left.name.localeCompare(right.name),
       ),
     }));
@@ -123,6 +124,8 @@ export function LocalSkillsDialog({
   const { skills, loading, refreshing, error, retry } = useLocalSkills(open);
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  /** What was opened or closed by hand. The first group starts open. */
+  const [toggled, setToggled] = useState<ReadonlyMap<string | null, boolean>>(new Map());
   const [placed, setPlaced] = useState<ReadonlyMap<string | null, MoorageSkillScope>>(new Map());
   const [mode, setMode] = useState<MoorageSkillActivationMode>("listed");
   const [replacesOwn, setReplacesOwn] = useState(true);
@@ -242,7 +245,7 @@ export function LocalSkillsDialog({
                   onChange={(event) => setQuery(event.target.value)}
                 />
                 <div
-                  className="flex max-h-[50vh] flex-col gap-4 overflow-y-auto"
+                  className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto"
                   aria-busy={refreshing}
                 >
                   {groups.length === 0 ? (
@@ -250,18 +253,39 @@ export function LocalSkillsDialog({
                       <T>Nothing matches this search.</T>
                     </p>
                   ) : null}
-                  {groups.map((group) => {
+                  {groups.map((group, index) => {
                     const label = group.repository ?? gt`Your own folders`;
                     const usable = new Set(
                       group.skills.flatMap((skill) => (skill.problem === null ? [skill.name] : [])),
                     );
                     const all =
                       usable.size > 0 && [...usable].every((name) => pickedNames.has(name));
+                    const shown = words !== "" || (toggled.get(group.repository) ?? index === 0);
+                    const picks = group.skills.filter(
+                      (skill) => pickedNames.get(skill.name) === keyOf(skill),
+                    ).length;
                     return (
                       <section key={group.repository ?? ""} aria-label={label}>
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-                          <h3 className="text-sm font-semibold wrap-anywhere" dir="auto">
-                            {label}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="max-w-full">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-expanded={shown}
+                              onClick={() =>
+                                setToggled(new Map(toggled).set(group.repository, !shown))
+                              }
+                            >
+                              {shown ? <ChevronDownIcon /> : <ChevronRightIcon />}
+                              <span className="truncate" dir="auto">
+                                {label}
+                              </span>
+                              <span className="font-normal text-muted-foreground tabular-nums">
+                                {picks === 0
+                                  ? group.skills.length
+                                  : gt`${{ chosen: picks }} of ${{ count: group.skills.length }} chosen`}
+                              </span>
+                            </Button>
                           </h3>
                           {usable.size > 0 ? (
                             <div className="flex flex-wrap items-center gap-2">
@@ -283,43 +307,45 @@ export function LocalSkillsDialog({
                             </div>
                           ) : null}
                         </div>
-                        <ul className="divide-y rounded-lg border">
-                          {group.skills.map((skill) => {
-                            const key = keyOf(skill);
-                            const other = pickedNames.get(skill.name);
-                            const more = skill.places.length - 1;
-                            return (
-                              <FoundSkillRow
-                                key={key}
-                                skill={{
-                                  ...skill,
-                                  label: skill.name || skill.path,
-                                  path:
-                                    more === 0
-                                      ? skill.path
-                                      : gt`${plural(
-                                          { count: more },
-                                          {
-                                            one: part`${{ path: skill.path }} and ${{ count: more }} other place`,
-                                            other: part`${{ path: skill.path }} and ${{ count: more }} other places`,
-                                          },
-                                        )}`,
-                                  scripts: skill.hasScripts,
-                                }}
-                                added={skill.problem === "kept"}
-                                problem={
-                                  foundSkillProblem(skill, m) ??
-                                  (other === undefined || other === key
-                                    ? null
-                                    : gt`You chose another one with this name.`)
-                                }
-                                chosen={other === key}
-                                onChoose={(take) => choose([skill], take)}
-                                renderFiles={() => <LocalSkillFiles skill={skill} />}
-                              />
-                            );
-                          })}
-                        </ul>
+                        {shown ? (
+                          <ul className="mt-2 divide-y rounded-lg border">
+                            {group.skills.map((skill) => {
+                              const key = keyOf(skill);
+                              const other = pickedNames.get(skill.name);
+                              const more = skill.places.length - 1;
+                              return (
+                                <FoundSkillRow
+                                  key={key}
+                                  skill={{
+                                    ...skill,
+                                    label: skill.name || skill.path,
+                                    path:
+                                      more === 0
+                                        ? skill.path
+                                        : gt`${plural(
+                                            { count: more },
+                                            {
+                                              one: part`${{ path: skill.path }} and ${{ count: more }} other place`,
+                                              other: part`${{ path: skill.path }} and ${{ count: more }} other places`,
+                                            },
+                                          )}`,
+                                    scripts: skill.hasScripts,
+                                  }}
+                                  added={skill.problem === "kept"}
+                                  problem={
+                                    foundSkillProblem(skill, m) ??
+                                    (other === undefined || other === key
+                                      ? null
+                                      : gt`You chose another one with this name.`)
+                                  }
+                                  chosen={other === key}
+                                  onChoose={(take) => choose([skill], take)}
+                                  renderFiles={() => <LocalSkillFiles skill={skill} />}
+                                />
+                              );
+                            })}
+                          </ul>
+                        ) : null}
                       </section>
                     );
                   })}

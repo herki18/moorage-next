@@ -264,9 +264,9 @@ const make = Effect.gen(function* () {
         yield* find,
         (found) =>
           // Only what the list shows is kept: all files of all skills can be hundreds of megabytes.
-          Effect.map(readSkill(found), ({ folder, digest }): MoorageLocalSkill => {
+          Effect.map(readSkill(found), ({ folder, digest }) => {
             const { files, problem, ...entry } = entryOf(folder, names);
-            return {
+            const skill: MoorageLocalSkill = {
               ...entry,
               places: found.places,
               digest,
@@ -279,20 +279,33 @@ const make = Effect.gen(function* () {
               problem:
                 problem === "name-taken" && digests.get(entry.name) === digest ? "kept" : problem,
             };
+            return { skill, files: new Set(files.map((file) => computeBundleDigest([file]))) };
           }),
         { concurrency: 8 },
       );
-      const skills = new Map<string, MoorageLocalSkill>();
-      for (const skill of read) {
+      // A copy for one agent often lacks a file that another agent wants. The whole one stands for it.
+      const whole: typeof read = [];
+      for (const one of read.toSorted((left, right) => right.files.size - left.files.size)) {
+        const { name, problem, places } = one.skill;
         // Of one that is too large only a part was read, which says nothing about the rest.
-        const key = skill.problem === "too-large" ? skill.path : `${skill.name} ${skill.digest}`;
-        const same = skills.get(key);
-        skills.set(
-          key,
-          same === undefined ? skill : { ...same, places: [...same.places, ...skill.places] },
-        );
+        const at =
+          problem === "too-large"
+            ? -1
+            : whole.findIndex(
+                ({ skill, files }) =>
+                  skill.name === name &&
+                  skill.problem !== "too-large" &&
+                  one.files.isSubsetOf(files),
+              );
+        const same = whole[at];
+        if (same === undefined) whole.push(one);
+        else
+          whole[at] = {
+            ...same,
+            skill: { ...same.skill, places: [...same.skill.places, ...places] },
+          };
       }
-      return { skills: [...skills.values()] };
+      return { skills: whole.map(({ skill }) => skill) };
     }).pipe(Effect.withSpan("LocalSkills.list")),
 
     read: Effect.fn("LocalSkills.read")(function* (input) {

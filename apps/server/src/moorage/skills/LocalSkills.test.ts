@@ -93,9 +93,10 @@ it.layer(NodeServices.layer)("LocalSkills", (it) => {
     Effect.gen(function* () {
       const { write, link, local, store } = yield* setup;
       yield* write("plugins/lint/SKILL.md", skillMd("lint"));
+      yield* write("plugins/lint/agents/openai.yaml", "interface: {}\n");
       yield* link("home/.claude/skills/lint", "plugins/lint");
       yield* link("home/.codex/skills/lint", "plugins/lint");
-      // A copy, not a link, and the repository has it too.
+      // A copy without the file for Codex, and in the repository.
       yield* write("app/.claude/skills/lint/SKILL.md", skillMd("lint"));
       yield* write("app/skills/ship/SKILL.md", skillMd("ship"));
       yield* write("app/.agents/skills/ship/SKILL.md", skillMd("ship", "Another text."));

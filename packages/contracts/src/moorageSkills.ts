@@ -583,7 +583,7 @@ export type MoorageLocalSkillPlace = typeof MoorageLocalSkillPlace.Type;
 export const MoorageLocalSkill = Schema.Struct({
   /** The path of its first place, which names it. */
   path: Schema.String,
-  /** Everywhere the very same skill is: people copy or link one into the folder of each agent. */
+  /** Everywhere the skill is, also with some of its files missing: each agent has its own folder. */
   places: Schema.Array(MoorageLocalSkillPlace).check(Schema.isMinLength(1)),
   name: Schema.String,
   description: Schema.String,
