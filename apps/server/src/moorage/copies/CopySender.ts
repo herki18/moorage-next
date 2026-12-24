@@ -339,6 +339,13 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
       }),
     );
     if (due.length === 0) return;
+    // One that was up to date when the computer went away would else say so long after it is back.
+    const asks = yield* Effect.filter(ready, (entry) => {
+      const problem = rows.get(entry[0].kind)?.problem_json ?? null;
+      return due.includes(entry) || problem === null
+        ? Effect.succeed(due.includes(entry))
+        : Effect.map(decodeProblem(problem), ({ reason }) => reason === "unreachable");
+    });
 
     const peer = yield* (
       // The other server decides; this only spares it a request it must refuse.
@@ -349,7 +356,7 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
       ).pipe(Effect.result)
     );
     // One at a time: the receiver keeps blobs only for the last copy it was offered.
-    for (const [source, copy] of due) {
+    for (const [source, copy] of asks) {
       const { kind } = source;
       const problem = yield* (
         peer._tag === "Failure" ? Effect.fail(peer.failure) : deliver(peer.success, source, copy)
