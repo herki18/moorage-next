@@ -1,6 +1,10 @@
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { Animated, Platform, Pressable, View } from "react-native";
 import { useAtomValue } from "@effect/atom-react";
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { serverUpdateLine } from "@t3tools/client-runtime/moorage-server-update";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -8,9 +12,11 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
-import { useDeadlinePassed } from "../../lib/clock";
+import { useDeadlinePassed, useNowMinuteMs } from "../../lib/clock";
+import { serverUpdateNoticeAtom } from "../../state/server";
 import { syncingThreadsEnvironmentIdsAtom } from "../../state/threads";
 import { useWorkspaceState } from "../../state/workspace";
+import { openSettings } from "../settings/settings-navigation";
 import {
   workspaceConnectionStatusPresentation,
   type WorkspaceConnectionStatusPresentation,
@@ -22,6 +28,8 @@ const FADE_IN_MS = 250;
 type ConnectionStatus = WorkspaceConnectionStatusPresentation & {
   /** Only while the status first appears. A header that shows it later shows it at once. */
   readonly fadeIn: boolean;
+  /** The server whose update the status is about. */
+  readonly updateEnvironmentId?: EnvironmentId;
 };
 
 const ConnectionStatusContext = createContext<ConnectionStatus | null>(null);
@@ -37,6 +45,12 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
   const m = useMessages();
   // The syncing set is already delayed, so it shows without the delay below.
   const syncingRows = useAtomValue(syncingThreadsEnvironmentIdsAtom).size > 0;
+  const updateNotice = useAtomValue(serverUpdateNoticeAtom);
+  const minuteMs = useNowMinuteMs(updateNotice !== null);
+  const updateLine =
+    updateNotice === null
+      ? null
+      : serverUpdateLine(updateNotice.summary, toServerClock(updateNotice.environmentId, minuteMs));
   const presentation = workspaceConnectionStatusPresentation(state, m, syncingRows);
   const hasStatus = presentation !== null;
   // When the current status run began; a gap in the status restarts the delay.
@@ -51,7 +65,7 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
     since === null ? null : since + STATUS_SHOW_DELAY_MS + FADE_IN_MS,
   );
 
-  const status =
+  const connectionStatus: ConnectionStatus | null =
     presentation === null
       ? null
       : presentation.syncing
@@ -59,6 +73,17 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
         : since === null || !fadeStarted
           ? null
           : { ...presentation, fadeIn: !fadeEnded };
+  const status: ConnectionStatus | null =
+    connectionStatus ??
+    (updateNotice === null || updateLine === null
+      ? null
+      : {
+          label: updateLine,
+          showsProgress: false,
+          syncing: false,
+          fadeIn: false,
+          updateEnvironmentId: updateNotice.environmentId,
+        });
   return <ConnectionStatusContext value={status}>{props.children}</ConnectionStatusContext>;
 }
 
@@ -110,6 +135,7 @@ export function WorkspaceConnectionTitle(props: {
   readonly maxWidth?: number;
 }) {
   const status = use(ConnectionStatusContext);
+  const navigation = useNavigation();
   const gt = useGT();
   const size = props.size ?? "navbar";
   const { scale } = useAndroidControlSizing();
@@ -124,6 +150,16 @@ export function WorkspaceConnectionTitle(props: {
     );
   }
 
+  const { updateEnvironmentId } = status;
+  const handlePress = status.syncing
+    ? undefined
+    : updateEnvironmentId === undefined
+      ? props.onPress
+      : () =>
+          openSettings(navigation, "SettingsEnvironmentDetail", {
+            environmentId: updateEnvironmentId,
+          });
+
   return (
     <StatusFadeIn animate={status.fadeIn} grow={props.grow} maxWidth={props.maxWidth}>
       {/* Syncing clears by itself, so it is a status, not a button. */}
@@ -132,9 +168,9 @@ export function WorkspaceConnectionTitle(props: {
         accessibilityLabel={status.label}
         accessibilityLiveRegion={status.syncing ? "polite" : undefined}
         accessibilityRole={status.syncing ? "text" : "button"}
-        disabled={props.onPress === undefined}
+        disabled={handlePress === undefined}
         hitSlop={8}
-        onPress={status.syncing ? undefined : props.onPress}
+        onPress={handlePress}
         className="flex-row items-center gap-2"
         style={[
           { flexShrink: 1, marginLeft: props.statusOffset ?? 0 },
@@ -144,6 +180,13 @@ export function WorkspaceConnectionTitle(props: {
         {status.syncing ? (
           <SymbolView
             name="arrow.triangle.2.circlepath"
+            size={Math.round((size === "pageTitle" ? 17 : 15) * scale)}
+            tintColorClassName="accent-primary-text"
+            type="monochrome"
+          />
+        ) : updateEnvironmentId !== undefined ? (
+          <SymbolView
+            name="arrow.up.circle"
             size={Math.round((size === "pageTitle" ? 17 : 15) * scale)}
             tintColorClassName="accent-primary-text"
             type="monochrome"
@@ -164,7 +207,9 @@ export function WorkspaceConnectionTitle(props: {
         <Text
           className={cn(
             "font-t3-bold",
-            status.syncing ? "text-primary-text" : "text-foreground-muted",
+            status.syncing || updateEnvironmentId !== undefined
+              ? "text-primary-text"
+              : "text-foreground-muted",
           )}
           numberOfLines={1}
           style={{ flexShrink: 1, fontSize: (size === "pageTitle" ? 20 : 16) * scale }}

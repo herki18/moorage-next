@@ -47,6 +47,7 @@ import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as McpSessionRegistryTestkit from "./mcp/McpSessionRegistry.testkit.ts";
+import * as UpdateDrainHold from "./moorage/UpdateDrainHold.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "./orchestration-v2/EffectOutbox.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
@@ -259,6 +260,7 @@ const layerStartupDependencies = (options: {
   const layerCoreBase = Layer.mergeAll(
     RuntimeLayer.layerCore,
     RuntimeLayer.layerEventSink,
+    UpdateDrainHold.layer,
     EffectOutbox.layer,
     PreviewAgentActivity.layer,
     ThreadCommandExecutor.layer,

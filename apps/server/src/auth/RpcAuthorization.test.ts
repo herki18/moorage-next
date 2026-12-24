@@ -109,6 +109,20 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.moorageProductsChooseDefaultCheckout,
       WS_METHODS.moorageProductsForgetCheckout,
       WS_METHODS.moorageProductsBringBackCheckout,
+      WS_METHODS.moorageSkillsCreate,
+      WS_METHODS.moorageSkillsPublish,
+      WS_METHODS.moorageSkillsSetBinding,
+      WS_METHODS.moorageSkillsResetBinding,
+      WS_METHODS.moorageSkillsSetScope,
+      WS_METHODS.moorageSkillsRetire,
+      WS_METHODS.moorageSkillsUnretire,
+      WS_METHODS.moorageSkillsProposalApprove,
+      WS_METHODS.moorageSkillsProposalReject,
+      WS_METHODS.moorageSkillsLinkRead,
+      WS_METHODS.moorageSkillsLinkAdd,
+      WS_METHODS.moorageSkillsLinkCheck,
+      WS_METHODS.moorageInstructionsSave,
+      WS_METHODS.moorageInstructionsDecide,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }
@@ -577,6 +591,20 @@ describe("settings mutation authorization", () => {
           yield* client[WS_METHODS.serverUpdateSettings]({
             patch: {
               removeProjectMcpServer: { projectId: ProjectId.make("project"), name: "docs" },
+            },
+          }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+        expect(
+          yield* client[WS_METHODS.serverUpdateSettings]({
+            patch: {
+              setProjectMcpServer: {
+                projectId: ProjectId.make("project"),
+                name: "docs",
+                server: {
+                  enabled: true,
+                  transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
+                },
+              },
             },
           }).pipe(Effect.flip),
         ).toMatchObject({ requiredPermission: AuthProvidersManageScope });

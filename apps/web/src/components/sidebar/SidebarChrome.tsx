@@ -54,6 +54,7 @@ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarLinkedEnvironments } from "./SidebarLinkedEnvironments";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+import { SidebarServerUpdate } from "~/moorage/updates/SidebarServerUpdate";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
@@ -238,7 +239,8 @@ function SidebarUtilityItem({
   onClick: () => void;
 }) {
   return (
-    <SidebarMenuItem className={cn("shrink-0", className)}>
+    // Shrinks only when the footer row runs out of room.
+    <SidebarMenuItem className={cn("min-w-0 *:max-w-full", className)}>
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton
@@ -412,8 +414,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       ) : null}
       {isSidebarUtilityPage(pathname) ? <SidebarThreadsItem onOpen={closeMobileSidebar} /> : null}
       <SidebarThreadUndoNotice />
-      <SidebarUpdatePill />
       <SidebarHostPressureWarning />
+      <SidebarUpdatePill />
     </SidebarMenu>
   );
 });
@@ -430,6 +432,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarLinkedEnvironments />
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
+        <SidebarServerUpdate />
       </div>
       <div className={cn(isElectron && "drag-region")}>
         <SidebarUtilityMenu />

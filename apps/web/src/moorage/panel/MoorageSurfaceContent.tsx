@@ -1,6 +1,9 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
+import { useAtom } from "@effect/atom-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
+import * as Atom from "effect/reactivity/Atom";
 import { FlagIcon, PackageIcon, SquareKanbanIcon } from "lucide-react";
 import { lazy, Suspense } from "react";
 
@@ -188,6 +191,11 @@ export function goalPage(goal: GoalView) {
   } as const;
 }
 
+/** The links between items a person followed in a thread's panel, by the items' keys. */
+const followedAtom = Atom.family((_threadKey: string) =>
+  Atom.make<ReadonlyArray<{ readonly from: string; readonly to: string }>>([]).pipe(Atom.keepAlive),
+);
+
 /** An item in a thread's right panel. */
 function WorkItemSurface({
   surface,
@@ -198,7 +206,9 @@ function WorkItemSurface({
 }) {
   const navigate = useNavigate();
   const threadList = useThreadWorkList(threadRef);
-  const row = findItem(useProducts(), surface.key);
+  const products = useProducts();
+  const row = findItem(products, surface.key);
+  const [followed, setFollowed] = useAtom(followedAtom(scopedThreadKey(threadRef)));
   const { loading } = useProductsState();
   const remembered = useOpenMode();
   const maximized = useRightPanelStore(
@@ -215,7 +225,23 @@ function WorkItemSurface({
     store().setMaximized(threadRef, next === "full");
   };
   const open = (next: WorkRowView) => openWorkItemBeside(threadRef, next);
+  // Anything else that opened this item, such as the chat, leaves no link to go back over.
+  const last = followed.at(-1);
+  const trail = last?.to === surface.key ? followed : [];
+  const from = trail.length > 0 ? findItem(products, last?.from ?? "") : undefined;
+  const follow = (next: WorkRowView) => {
+    setFollowed([...trail, { from: surface.key, to: itemKey(next) }]);
+    open(next);
+  };
+  const cameFrom = from && {
+    name: itemName(from),
+    onBack: () => {
+      setFollowed(trail.slice(0, -1));
+      open(from);
+    },
+  };
   const close = () => {
+    setFollowed([]);
     store().closeSurface(threadRef, surface.id);
     if (maximized) store().setMaximized(threadRef, false);
   };
@@ -227,8 +253,9 @@ function WorkItemSurface({
         threadRef={threadRef}
         mode={narrow ? null : modal ? "modal" : maximized ? "full" : "panel"}
         onMode={onMode}
+        cameFrom={cameFrom}
         onMove={open}
-        onOpen={open}
+        onOpen={follow}
         onOpenMilestone={(milestone) =>
           store().openMoorage(
             threadRef,

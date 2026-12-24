@@ -189,8 +189,12 @@ import * as ThreadManagementService from "./orchestration-v2/ThreadManagementSer
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import { makeArtifactRpcHandlers } from "./moorage/artifacts/artifactRpc.ts";
+import { connectionCopySender, makeCopyRpcHandlers } from "./moorage/copies/copyRpc.ts";
+import { makeInstructionRpcHandlers } from "./moorage/products/instructionRpc.ts";
 import { makeProductRpcHandlers } from "./moorage/products/productRpc.ts";
 import { makeThreadFolderRpcHandlers } from "./moorage/threadFolders/threadFolderRpc.ts";
+import { makeSkillRpcHandlers } from "./moorage/skills/skillRpc.ts";
+import * as MoorageThreadSkills from "./moorage/skills/ThreadSkills.ts";
 import { makeMemoryRpcHandlers } from "./moorage/agentMemory/AgentMemory.ts";
 import { makeStorageRpcHandlers } from "./moorage/storage/storageRpc.ts";
 import { makeTurnRpcHandlers } from "./moorage/turns/turnRpc.ts";
@@ -274,6 +278,7 @@ import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
+import * as ServerUpdateDrain from "./moorage/ServerUpdateDrain.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -1364,6 +1369,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "moorage.skills",
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
@@ -3593,6 +3599,7 @@ const layerWsRpc = (
         const providerAuth = yield* ProviderAuthService.ProviderAuthService;
         const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
         const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
+        const serverUpdateDrain = yield* ServerUpdateDrain.ServerUpdateDrain;
         const npmRelease = yield* NpmRelease.NpmRelease;
         const config = yield* ServerConfig.ServerConfig;
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
@@ -3780,10 +3787,14 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
+        const moorageSkillsOf = yield* MoorageThreadSkills.makeSkillsOf;
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* makeArtifactRpcHandlers),
+          ...(yield* makeCopyRpcHandlers),
+          ...(yield* makeInstructionRpcHandlers),
           ...(yield* makeProductRpcHandlers),
           ...(yield* makeThreadFolderRpcHandlers),
+          ...(yield* makeSkillRpcHandlers),
           ...(yield* makeMemoryRpcHandlers(currentSession.scopes)),
           ...(yield* makeStorageRpcHandlers(currentSession.scopes)),
           ...(yield* makeTurnRpcHandlers(currentSession.scopes)),
@@ -4441,12 +4452,19 @@ const layerWsRpc = (
           [WS_METHODS.providerInstallCancel]: (input) => providerInstallation.cancel(input),
           [WS_METHODS.providerInstallSubscribe]: (input) => providerInstallation.subscribe(input),
           [WS_METHODS.providerInstallRemove]: (input) => providerInstallation.remove(input),
-          [WS_METHODS.serverUpdateServer]: (input) => serverSelfUpdate.update(input),
+          [WS_METHODS.serverUpdateServer]: (input) => serverUpdateDrain.update(input),
           [WS_METHODS.serverGetNpmRelease]: (input) => npmRelease.get(input),
           [WS_METHODS.serverUpdateServerWithProgress]: (input) =>
-            ServerSelfUpdate.updateProgressStream(serverSelfUpdate, input),
+            ServerSelfUpdate.updateProgressStream(serverUpdateDrain, input),
           [WS_METHODS.serverCommitDesktopUpdate]: (input) =>
             serverSelfUpdate.commitDesktopUpdate(input.requestId),
+          [WS_METHODS.serverSubscribeUpdateStatus]: () => serverUpdateDrain.subscribeStatus,
+          [WS_METHODS.serverSubscribeUpdateSummary]: () => serverUpdateDrain.subscribeSummary,
+          [WS_METHODS.serverStartUpdateDrain]: () => serverUpdateDrain.startDrain,
+          [WS_METHODS.serverCancelUpdateDrain]: () => serverUpdateDrain.cancelDrain,
+          [WS_METHODS.serverSendDuringUpdateDrain]: ({ threadId }) =>
+            serverUpdateDrain.sendNow(threadId),
+          [WS_METHODS.serverInstallUpdateNow]: () => serverUpdateDrain.installNow,
           [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
@@ -4522,6 +4540,7 @@ const layerWsRpc = (
               overrides: thread?.toolOverrides,
               providers: yield* providerRegistry.getProviders,
               cwd,
+              moorageSkills: yield* moorageSkillsOf({ threadId: thread?.id, projectId }),
             });
           }),
           [WS_METHODS.threadHandoffOptions]: ({ threadId }) =>
@@ -5355,6 +5374,7 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
+    const serverUpdateDrain = yield* ServerUpdateDrain.ServerUpdateDrain;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
@@ -5366,6 +5386,7 @@ export const layer = Layer.unwrap(
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
+    const layerCopySender = yield* connectionCopySender;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
@@ -5398,6 +5419,7 @@ export const layer = Layer.unwrap(
               ),
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
+              Layer.provide(Layer.succeed(ServerUpdateDrain.ServerUpdateDrain, serverUpdateDrain)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
@@ -5414,7 +5436,12 @@ export const layer = Layer.unwrap(
               ),
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
+                  layerCopySender,
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
               Layer.provide(

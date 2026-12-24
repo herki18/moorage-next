@@ -111,6 +111,7 @@ function PopoverSurface(props: { readonly children: React.ReactNode; readonly st
 }
 
 const SKILL_SOURCE_SYMBOL_BY_KIND: Record<ProviderSkillSourceKind, AppSymbolName> = {
+  moorage: "star.fill",
   app: "square.grid.2x2",
   repo: "folder",
   project: "folder",
@@ -189,6 +190,8 @@ const CommandRow = memo(function CommandRow(props: {
 }) {
   const m = useMessages();
   const iconName = itemIcon(props.item, m);
+  const isMoorageSkill =
+    props.item.type === "skill" && resolveProviderSkillSourceKind(props.item.skill) === "moorage";
 
   return (
     <Pressable
@@ -212,7 +215,9 @@ const CommandRow = memo(function CommandRow(props: {
           tintColorClassName={
             props.item.type === "pull-request"
               ? pullRequestStatus(props.item.pullRequest, m).tint
-              : "accent-icon-subtle"
+              : isMoorageSkill
+                ? "accent-primary"
+                : "accent-icon-subtle"
           }
           type="monochrome"
         />
@@ -237,6 +242,12 @@ const CommandRow = memo(function CommandRow(props: {
         <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
           {props.item.description}
         </Text>
+      ) : null}
+      {isMoorageSkill ? (
+        <View className="shrink-0 rounded-full bg-update px-2 py-0.5">
+          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product brand name */}
+          <Text className="text-2xs font-t3-semibold text-update-foreground">Moorage</Text>
+        </View>
       ) : null}
     </Pressable>
   );

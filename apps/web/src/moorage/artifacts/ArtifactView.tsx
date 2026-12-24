@@ -197,7 +197,7 @@ export function ArtifactView({
         />
         <div
           key={number}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+          className="scrollbar-gutter-stable flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
         >
           <header className="px-4 pt-1 pb-4 @lg/item:px-5">
             {writable ? (

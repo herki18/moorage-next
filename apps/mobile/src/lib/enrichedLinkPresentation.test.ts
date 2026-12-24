@@ -17,6 +17,8 @@ describe("Enriched link presentation", () => {
       label: "Bug 7",
       icon: "bug",
       color: "#f00",
+      status: "Ready",
+      title: "Pill breaks the sentence",
       open: () => {},
     } as const;
     expect(
@@ -31,7 +33,14 @@ describe("Enriched link presentation", () => {
   });
 
   it("finds each number of a group only where the group names it", () => {
-    const base = { label: "", icon: "bug", color: "#f00", open: () => {} } as const;
+    const base = {
+      label: "",
+      icon: "bug",
+      color: "#f00",
+      status: "Ready",
+      title: "",
+      open: () => {},
+    } as const;
     const pattern = enrichedWorkLinkRegex(
       workMentionsIn("Bugs 31, 32 and 33").map((mention) => ({
         ...base,

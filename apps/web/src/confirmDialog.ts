@@ -1,6 +1,12 @@
 import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts/ipc";
+import type { ReactNode } from "react";
 
 import { useThreadPopoutStore } from "./threadPopoutStore";
+
+type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
+  /** Scrolls between the question and the buttons. */
+  readonly details?: ReactNode;
+};
 
 type Confirmation = {
   readonly message: string;
@@ -8,6 +14,7 @@ type Confirmation = {
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
   readonly confirmLabel?: string | undefined;
   readonly cancelLabel?: string | undefined;
+  readonly details: ReactNode;
 };
 
 type ConfirmDialogState =
@@ -47,7 +54,7 @@ function createConfirmDialogQueue() {
         if (listeners.delete(listener) && listeners.size === 0) reset();
       };
     },
-    request(message: string, options?: ConfirmDialogOptions) {
+    request(message: string, options?: ConfirmDialogRequestOptions) {
       if (listeners.size === 0) return undefined;
       return new Promise<boolean>((resolve) => {
         pending.push({
@@ -56,6 +63,7 @@ function createConfirmDialogQueue() {
           initialFocus: options?.initialFocus,
           ...(options?.confirmLabel ? { confirmLabel: options.confirmLabel } : {}),
           ...(options?.cancelLabel ? { cancelLabel: options.cancelLabel } : {}),
+          details: options?.details,
           resolve,
         });
         if (state.status === "idle") showNext();
@@ -96,7 +104,7 @@ function workingWindow() {
 /** Undefined means no themed host is available. */
 export function requestConfirmDialog(
   message: string,
-  options?: ConfirmDialogOptions,
+  options?: ConfirmDialogRequestOptions,
   view = workingWindow(),
 ): Promise<boolean> | undefined {
   if (view?.closed) return undefined;

@@ -354,6 +354,9 @@ describe("Storage", () => {
       const worktree = yield* t.addWorktree("one");
       yield* t.addBuilds(worktree);
       yield* t.fs.writeFileString(`${worktree}/new.txt`, "not committed");
+      // A person's own, though its name begins like the links to managed skills.
+      yield* t.fs.makeDirectory(`${worktree}/.agents/skills/moorage-own`, { recursive: true });
+      yield* t.fs.writeFileString(`${worktree}/.agents/skills/moorage-own/SKILL.md`, "mine");
       yield* t.run(worktree, "commit", "--allow-empty", "-m", "not pushed");
       const beside = yield* t.makeClone("other");
       yield* t.run(beside, "remote", "set-url", "origin", "https://example.test/project.git");
@@ -370,7 +373,7 @@ describe("Storage", () => {
         thread: { title: "A thread" },
         branch: "b-one",
         canRemove: true,
-        measured: { uncommitted: 1, unpushed: 1 },
+        measured: { uncommitted: 2, unpushed: 1 },
       });
       expect(byPath.get(worktree)!.measured!.builds).toBeGreaterThan(200_000);
       expect(byPath.get(t.repo)).toMatchObject({ isProject: true, canRemove: false });

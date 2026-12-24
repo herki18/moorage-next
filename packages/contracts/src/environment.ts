@@ -128,6 +128,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Settings patches take `{ update }` text generator entries; older servers reject them. */
   textGeneratorUpdates: Schema.optionalKey(Schema.Boolean),
   agentMcpServerUpdates: Schema.optionalKey(Schema.Boolean),
+  /** Settings patches take `setProjectMcpServer`; older servers drop it. */
+  projectMcpServerEdits: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.checkSecretSource`; hide the secret check where it is absent. */
   secretSourceCheck: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
@@ -288,8 +290,19 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   moorageThreadFolders: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the Products and Projects every app shows, at `moorage.products.*`. */
   moorageProducts: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Moorage Next: knows copies between linked servers. Lists the kinds it takes from the server
+   * that keeps Products; that one takes none and answers `moorage.copies.sent`.
+   */
+  moorageCopies: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Moorage Next: says at `moorage.instructions.ofThread` what a thread was told of its Product. */
+  moorageInstructions: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the Work Items, Milestones and Goals every app shows, at `moorage.work.*`. */
   moorageWork: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: keeps versioned agent skills and Product/Project bindings, at `moorage.skills.*`. */
+  moorageSkills: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: says at `moorage.skills.forThread` which managed skills a thread it runs gets. */
+  moorageThreadSkills: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: lists and removes what agents left on its disks, at `moorage.storage.*`. */
   moorageStorage: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: shows and changes what takes turns on its computer, at `moorage.turns.*`. */

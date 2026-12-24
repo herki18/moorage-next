@@ -8,6 +8,8 @@ export const OPEN_IMAGE_METHOD = "t3/notifications/open-image";
 
 export const THEME_FRAGMENT_KEY = "t3-theme";
 
+export const PAGE_WIDTH_META_ID = "t3-page-width";
+
 export const CONTAIN_SCROLL_FRAGMENT_KEY = "t3-contain-scroll";
 
 export const INERT_LINKS_FRAGMENT_KEY = "t3-inert-links";

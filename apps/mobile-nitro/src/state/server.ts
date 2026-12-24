@@ -1,3 +1,4 @@
+import { createServerUpdateNoticeAtom } from "@t3tools/client-runtime/moorage-server-update";
 import { useAtomValue } from "@effect/atom-react";
 import {
   createOutdatedServerDescriptionCommand,
@@ -19,6 +20,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { environmentCatalog } from "./environmentCatalog.ts";
 import { appAtomRegistry } from "./registry.ts";
 
 export const environmentSession = createEnvironmentSessionAtoms(connectionAtomRuntime);
@@ -30,6 +32,11 @@ export const environmentSession = createEnvironmentSessionAtoms(connectionAtomRu
 export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRuntime, {
   initialConfigValueAtom: environmentSession.initialConfigValueAtom,
   omitRefreshedProviders: true,
+});
+
+export const serverUpdateNoticeAtom = createServerUpdateNoticeAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  updateSummaryValueAtom: serverEnvironment.updateSummaryValueAtom,
 });
 
 export const describeOutdatedServer = createOutdatedServerDescriptionCommand(connectionAtomRuntime);

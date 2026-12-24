@@ -27,6 +27,8 @@ import { ControlPill } from "../../components/ui/ControlPill";
 import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
+import { noFileMenu } from "../../moorage/WorkText";
+import { useWorkMentions } from "../../moorage/workMentions";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
@@ -93,6 +95,7 @@ function QuestionText(props: {
 }) {
   const styles = useMarkdownPreviewStyles();
   const markdown = useLiveThreadLinkLabels(props.markdown, props.environmentId);
+  const workItems = useWorkMentions(props.environmentId, markdown, false);
   const navigation = useNavigation();
   const openPullRequest = useOpenPullRequest();
   const openLink = (href: string) => {
@@ -125,7 +128,9 @@ function QuestionText(props: {
       textAlign={
         Platform.OS === "android" ? undefined : props.setDirection === "rtl" ? "right" : "left"
       }
+      workItems={workItems}
       onLinkPress={openLink}
+      fileContextMenu={noFileMenu}
       preserveSoftBreaks={props.preserveSoftBreaks}
     />
   );
@@ -382,7 +387,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         />
         <View className="min-w-0 flex-1">
           <Button
-            label={gt`Submit answers`}
+            label={count === 1 ? gt`Submit answer` : gt`Submit answers`}
             fullWidth
             tone={props.answers ? "primary" : "secondary"}
             disabled={!props.canOperateThread || responseDisabled || props.answers === null}

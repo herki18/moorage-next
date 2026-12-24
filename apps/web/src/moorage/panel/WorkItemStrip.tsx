@@ -14,6 +14,7 @@ import { toastManager } from "~/components/ui/toast";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { cn } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { WorkText } from "../mentions/WorkText";
 import { StartDialog, type Pending } from "../pages/StartDialog";
 import { setFirstStart, startThreadIn } from "../products/firstStart";
 import type { WorkRowView } from "../products/model";
@@ -103,7 +104,7 @@ export function WorkItemStrip({ row }: { readonly row: WorkRowView }) {
             needsYou ? "text-foreground/90" : "text-muted-foreground",
           )}
         >
-          {note}
+          <WorkText>{note}</WorkText>
         </p>
       </div>
       {actions.length > 0 ? (
@@ -132,7 +133,9 @@ export function WorkItemStrip({ row }: { readonly row: WorkRowView }) {
           </p>
           <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 leading-relaxed">
             {agree.map((line) => (
-              <li key={line.number}>{line.text}</li>
+              <li key={line.number}>
+                <WorkText>{line.text}</WorkText>
+              </li>
             ))}
           </ul>
         </div>

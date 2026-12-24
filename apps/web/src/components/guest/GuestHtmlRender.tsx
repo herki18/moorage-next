@@ -5,6 +5,7 @@ import {
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   htmlRenderFitHeight,
   htmlRenderHeightFollower,
+  htmlRenderPageScale,
   htmlRenderResult,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
@@ -13,6 +14,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { ScaledHtmlPage } from "~/components/chat/ScaledHtmlPage";
 import { useHtmlRenderReveal } from "~/hooks/useHtmlRenderReveal";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { observeResize } from "~/lib/observeResize";
@@ -85,21 +87,23 @@ export function GuestHtmlRender({
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  const { pageWidth } = reference;
   return (
-    <div
-      ref={boxRef}
-      style={{
-        height: htmlRenderFitHeight(reference, width, contentHeight),
-      }}
-    >
-      <iframe
-        ref={frameRef}
-        src={src}
-        title={reference.title}
-        sandbox="allow-scripts allow-forms allow-popups allow-downloads"
-        onLoad={() => setLoaded(true)}
-        className={cn("block size-full rounded-lg border border-border", reveal)}
-      />
+    <div ref={boxRef}>
+      <ScaledHtmlPage
+        pageWidth={pageWidth}
+        height={htmlRenderFitHeight(reference, pageWidth ?? width, contentHeight)}
+        scale={htmlRenderPageScale(pageWidth, width)}
+      >
+        <iframe
+          ref={frameRef}
+          src={src}
+          title={reference.title}
+          sandbox="allow-scripts allow-forms allow-popups allow-downloads"
+          onLoad={() => setLoaded(true)}
+          className={cn("block size-full rounded-lg border border-border", reveal)}
+        />
+      </ScaledHtmlPage>
     </div>
   );
 }

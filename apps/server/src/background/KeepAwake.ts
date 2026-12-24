@@ -159,13 +159,22 @@ class KeepAwakeInhibitorExited extends Schema.TaggedError<KeepAwakeInhibitorExit
 }
 
 // Background work `backgroundWorkHoldsCompletion` holds a thread for.
+export const hasPendingBackgroundTasksArraySql = (sql: SqlClient.SqlClient) => sql`
+  (CASE WHEN json_valid(provider_thread.payload_json)
+   THEN json_array_length(provider_thread.payload_json, '$.pendingBackgroundTasks') > 0
+   ELSE 0 END)
+`;
+
+export const pendingBackgroundTaskJsonSql = (sql: SqlClient.SqlClient) => sql`
+  (json_extract(task.value, '$.awaited') = 1
+    OR json_extract(task.value, '$.kind') IN ('subagent', 'background_task'))
+`;
+
 const pendingBackgroundWork = (sql: SqlClient.SqlClient) => sql`
       EXISTS (
         SELECT 1 FROM orchestration_v2_projection_provider_threads AS provider_thread
           INDEXED BY orchestration_v2_projection_provider_threads_pending_tasks_idx
-        WHERE (CASE WHEN json_valid(provider_thread.payload_json)
-               THEN json_array_length(provider_thread.payload_json, '$.pendingBackgroundTasks') > 0
-               ELSE 0 END)
+        WHERE ${hasPendingBackgroundTasksArraySql(sql)}
           -- Recovery skips deleted threads, so their pending tasks are never cleared.
           AND NOT EXISTS (
             SELECT 1 FROM orchestration_v2_projection_threads AS owner
@@ -177,8 +186,7 @@ const pendingBackgroundWork = (sql: SqlClient.SqlClient) => sql`
               THEN provider_thread.payload_json ELSE '{}' END,
               '$.pendingBackgroundTasks'
             ) AS task
-            WHERE json_extract(task.value, '$.awaited') = 1
-              OR json_extract(task.value, '$.kind') IN ('subagent', 'background_task')
+            WHERE ${pendingBackgroundTaskJsonSql(sql)}
           )
       )
 `;

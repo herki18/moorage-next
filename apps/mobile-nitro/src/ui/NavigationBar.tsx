@@ -216,6 +216,8 @@ export function NavigationBar(props: {
       readonly label: string;
       readonly progress: boolean;
       readonly syncing: boolean;
+      readonly symbol?: string;
+      readonly accent?: boolean;
       readonly onPress: () => void;
     };
   };
@@ -231,6 +233,8 @@ export function NavigationBar(props: {
    */
   readonly confirm?: {
     readonly label: string;
+    /** Goes on to another page, so it isn't drawn as a checkmark, which says it is done. */
+    readonly forward?: boolean;
     readonly onPress: () => void;
     readonly disabled?: boolean;
     readonly busyLabel?: string | undefined;
@@ -292,7 +296,13 @@ export function NavigationBar(props: {
     ...(props.menusFirst === true ? [] : inlineMenuActions),
     ...(confirm === undefined || confirm.disabled === true || confirm.busyLabel !== undefined
       ? []
-      : [{ id: CONFIRM_ACTION, title: confirm.label, systemImage: "checkmark" }]),
+      : [
+          {
+            id: CONFIRM_ACTION,
+            title: confirm.label,
+            systemImage: confirm.forward === true ? "arrow.right" : "checkmark",
+          },
+        ]),
     ...(hasInspectorClose
       ? [{ id: "inspector-close", title: m(msg("Close")), systemImage: "xmark" }]
       : []),
@@ -441,9 +451,15 @@ export function NavigationBar(props: {
         (title?.status === undefined || title.status.label === "" ? undefined : title.status.label)
       }
       statusProgress={confirm?.busyLabel !== undefined || (title?.status?.progress ?? false)}
-      statusSymbol={title?.status?.syncing ? "arrow.triangle.2.circlepath" : ""}
-      statusColor={title?.status?.syncing ? theme.primaryText : theme.muted}
-      statusIconColor={title?.status?.syncing ? theme.primaryText : theme.iconMuted}
+      statusSymbol={
+        title?.status?.symbol ?? (title?.status?.syncing ? "arrow.triangle.2.circlepath" : "")
+      }
+      statusColor={
+        title?.status?.accent || title?.status?.syncing ? theme.primaryText : theme.muted
+      }
+      statusIconColor={
+        title?.status?.accent || title?.status?.syncing ? theme.primaryText : theme.iconMuted
+      }
       ref={bindBar}
     />
   );

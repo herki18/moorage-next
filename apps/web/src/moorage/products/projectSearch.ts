@@ -9,13 +9,15 @@ import { readWorkSort, writeWorkSort } from "../shared/workSort";
 
 /** What the address of a Work, Goals or Milestones page says beyond its Project, all by number. */
 export interface ProjectSearch {
-  readonly view?: "goals" | "milestones" | "artifacts" | undefined;
+  readonly view?: "goals" | "milestones" | "artifacts" | "skills" | undefined;
   /** The one kind the Artifacts list shows, or the bin. Absent shows all. */
   readonly show?: Exclude<Show, "all"> | undefined;
   /** The server whose artifacts are shown. Absent means the usual one. */
   readonly env?: string | undefined;
   /** The open artifact. */
   readonly artifact?: number | undefined;
+  /** The open skill by name. */
+  readonly skill?: string | undefined;
   /** Only what this thread holds, by the thread's id. */
   readonly thread?: string | undefined;
   readonly goal?: number | undefined;
@@ -42,6 +44,11 @@ export function readProjectSearch(raw: Record<string, unknown>): ProjectSearch {
       artifact: number(raw.artifact),
       thread: typeof raw.thread === "string" ? raw.thread : undefined,
     };
+  if (raw.view === "skills")
+    return {
+      view: "skills",
+      skill: typeof raw.skill === "string" && raw.skill.trim() !== "" ? raw.skill : undefined,
+    };
   if (raw.view === "goals") return { view: "goals", goal: number(raw.goal), item };
   // Not `sort`: the pull requests page's own `sort` holds other words.
   const sortBy = writeWorkSort(readWorkSort(raw.sortBy));
@@ -62,5 +69,7 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     /** How many entries back the page was without an open item. */
     moorageItemDepth?: number;
+    /** The number of the item whose link opened this one, one entry back. */
+    moorageItemFrom?: number;
   }
 }

@@ -277,6 +277,18 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/products",
     searchTerms: [msg("parts of a product")],
   },
+  {
+    id: "product-instructions",
+    title: msg("Product instructions"),
+    to: "/settings/products",
+    searchTerms: [msg("what agents should know and follow in every project")],
+  },
+  {
+    id: "project-instructions",
+    title: msg("Project instructions"),
+    to: "/settings/products",
+    searchTerms: [msg("what agents should know and follow in this project")],
+  },
   { id: "project-repository", title: msg("Repository"), to: "/settings/products" },
   { id: "project-delivery-branch", title: msg("Delivery branch"), to: "/settings/products" },
   {
@@ -1630,6 +1642,12 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Repositories"),
     to: "/settings/projects",
     searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
+  },
+  {
+    id: "all-clients",
+    title: msg("Clients on every environment"),
+    to: "/settings/access",
+    searchTerms: [msg("devices browsers sessions access revoke last connected everywhere")],
   },
   {
     id: "environment-icon",

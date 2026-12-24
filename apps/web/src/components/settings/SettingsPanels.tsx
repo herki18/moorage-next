@@ -130,6 +130,8 @@ import {
 import { useSearchableSetting } from "./settingsSearch";
 import { AutomaticUpdatesRow } from "~/moorage/updates/AutomaticUpdatesRow";
 import { CodeFolderLinkRow } from "~/moorage/codeFolder/CodeFolderLinkRow";
+import { ServerUpdateCard } from "~/moorage/updates/ServerUpdateCard";
+import { UpdateDrainRows } from "~/moorage/updates/UpdateDrainRows";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
@@ -2194,9 +2196,9 @@ export function ThreadsSettingsPanel() {
     DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection ?? null,
   );
   const textGenerationModelDisabledReason = useScopedModelDisabledReason(
+    "textGenerationModelSelection",
     settings,
     textGenerationModelInstanceEntries,
-    true,
   );
   const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
 
@@ -2609,10 +2611,12 @@ export function MaintenanceSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="updates" title={gt`Updates`}>
+        {environmentId === null ? null : <ServerUpdateCard environmentId={environmentId} />}
         <AutomaticUpdatesRow
           enabled={settings.automaticServerUpdates}
           onChange={(automaticServerUpdates) => updateSettings({ automaticServerUpdates })}
         />
+        <UpdateDrainRows settings={settings} onChange={updateSettings} />
         <SettingsRow
           serverScoped
           settingKeys={["enableProviderUpdateChecks"]}

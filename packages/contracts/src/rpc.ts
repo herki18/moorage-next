@@ -436,6 +436,10 @@ import {
   ServerSelfUpdateInput,
   ServerSelfUpdateProgressEvent,
   ServerSelfUpdateResult,
+  ServerUpdateDrainError,
+  ServerUpdateSendNowInput,
+  ServerUpdateStatus,
+  ServerUpdateSummary,
   ServerTraceDiagnosticsResult,
   ServerProcessDiagnosticsResult,
   ServerProcessResourceHistoryInput,
@@ -558,8 +562,11 @@ import {
   MOORAGE_THREAD_FOLDERS_WS_METHODS,
   MoorageThreadFoldersRpcs,
 } from "./moorageThreadFolders.ts";
+import { MOORAGE_COPIES_WS_METHODS, MoorageCopiesRpcs } from "./moorageCopies.ts";
+import { MOORAGE_INSTRUCTIONS_WS_METHODS, MoorageInstructionsRpcs } from "./moorageInstructions.ts";
 import { MOORAGE_MEMORY_WS_METHODS, MoorageMemoryRpcs } from "./moorageMemory.ts";
 import { MOORAGE_PRODUCTS_WS_METHODS, MoorageProductsRpcs } from "./moorageProducts.ts";
+import { MOORAGE_SKILLS_WS_METHODS, MoorageSkillsRpcs } from "./moorageSkills.ts";
 import { MOORAGE_STORAGE_WS_METHODS, MoorageStorageRpcs } from "./moorageStorage.ts";
 import { MOORAGE_TURNS_WS_METHODS, MoorageTurnsRpcs } from "./moorageTurns.ts";
 import { MOORAGE_WORK_WS_METHODS, MoorageWorkRpcs } from "./moorageWork.ts";
@@ -568,8 +575,11 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 export const WS_METHODS = {
   ...MOORAGE_ARTIFACTS_WS_METHODS,
   ...MOORAGE_THREAD_FOLDERS_WS_METHODS,
+  ...MOORAGE_COPIES_WS_METHODS,
+  ...MOORAGE_INSTRUCTIONS_WS_METHODS,
   ...MOORAGE_MEMORY_WS_METHODS,
   ...MOORAGE_PRODUCTS_WS_METHODS,
+  ...MOORAGE_SKILLS_WS_METHODS,
   ...MOORAGE_STORAGE_WS_METHODS,
   ...MOORAGE_TURNS_WS_METHODS,
   ...MOORAGE_WORK_WS_METHODS,
@@ -689,6 +699,12 @@ export const WS_METHODS = {
   serverUpdateServer: "server.updateServer",
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
+  serverSubscribeUpdateStatus: "server.subscribeUpdateStatus",
+  serverSubscribeUpdateSummary: "server.subscribeUpdateSummary",
+  serverStartUpdateDrain: "server.startUpdateDrain",
+  serverCancelUpdateDrain: "server.cancelUpdateDrain",
+  serverSendDuringUpdateDrain: "server.sendDuringUpdateDrain",
+  serverInstallUpdateNow: "server.installUpdateNow",
   serverUpsertKeybinding: "server.upsertKeybinding",
   serverRemoveKeybinding: "server.removeKeybinding",
   serverRunStorageCleanup: "server.runStorageCleanup",
@@ -1064,6 +1080,48 @@ const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUp
   payload: DesktopUpdateCommitInput,
   success: ServerSelfUpdateResult,
   error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
+});
+
+const WsServerSubscribeUpdateStatusRpc = Rpc.make(WS_METHODS.serverSubscribeUpdateStatus, {
+  payload: Schema.Struct({}),
+  success: ServerUpdateStatus,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsServerSubscribeUpdateSummaryRpc = Rpc.make(WS_METHODS.serverSubscribeUpdateSummary, {
+  payload: Schema.Struct({}),
+  success: ServerUpdateSummary,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsServerStartUpdateDrainRpc = Rpc.make(WS_METHODS.serverStartUpdateDrain, {
+  payload: Schema.Struct({}),
+  success: ServerUpdateStatus,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+});
+
+const WsServerCancelUpdateDrainRpc = Rpc.make(WS_METHODS.serverCancelUpdateDrain, {
+  payload: Schema.Struct({}),
+  success: ServerUpdateStatus,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+});
+
+const WsServerSendDuringUpdateDrainRpc = Rpc.make(WS_METHODS.serverSendDuringUpdateDrain, {
+  payload: ServerUpdateSendNowInput,
+  success: ServerUpdateStatus,
+  error: Schema.Union([ServerUpdateDrainError, EnvironmentAuthorizationError]),
+});
+
+const WsServerInstallUpdateNowRpc = Rpc.make(WS_METHODS.serverInstallUpdateNow, {
+  payload: Schema.Struct({}),
+  success: ServerSelfUpdateResult,
+  error: Schema.Union([
+    ServerUpdateDrainError,
+    ServerSelfUpdateError,
+    EnvironmentAuthorizationError,
+  ]),
 });
 
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -2920,6 +2978,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetNpmReleaseRpc,
   WsServerUpdateServerWithProgressRpc,
   WsServerCommitDesktopUpdateRpc,
+  WsServerSubscribeUpdateStatusRpc,
+  WsServerSubscribeUpdateSummaryRpc,
+  WsServerStartUpdateDrainRpc,
+  WsServerCancelUpdateDrainRpc,
+  WsServerSendDuringUpdateDrainRpc,
+  WsServerInstallUpdateNowRpc,
   WsServerUpsertKeybindingRpc,
   WsServerRemoveKeybindingRpc,
   WsServerRunStorageCleanupRpc,
@@ -3171,7 +3235,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribePromptSuggestionRpc,
   ...MoorageArtifactsRpcs,
   ...MoorageThreadFoldersRpcs,
+  ...MoorageCopiesRpcs,
+  ...MoorageInstructionsRpcs,
   ...MoorageProductsRpcs,
+  ...MoorageSkillsRpcs,
   ...MoorageMemoryRpcs,
   ...MoorageStorageRpcs,
   ...MoorageTurnsRpcs,

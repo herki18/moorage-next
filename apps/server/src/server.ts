@@ -45,9 +45,9 @@ import * as AgentWorkers from "./moorage/agentWorkers.ts";
 import * as AgentFolder from "./moorage/storage/AgentFolder.ts";
 import * as Storage from "./moorage/storage/Storage.ts";
 import * as Turns from "./moorage/turns/Turns.ts";
-import * as AutomaticUpdates from "./moorage/AutomaticUpdates.ts";
 import * as AgentMemory from "./moorage/agentMemory/AgentMemory.ts";
 import * as AgentMemoryNotices from "./moorage/agentMemory/AgentMemoryNotices.ts";
+import * as ServerUpdateDrain from "./moorage/ServerUpdateDrain.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -133,6 +133,7 @@ import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as McpClientOAuth from "./mcp/McpClientOAuth.ts";
+import * as CommandRelay from "./mcp/CommandRelay.ts";
 import * as McpGateway from "./mcp/McpGateway.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import * as McpServerIcons from "./mcp/McpServerIcons.ts";
@@ -178,10 +179,14 @@ import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as MoorageLayer from "./moorage/layer.ts";
 import * as ArtifactShareHttp from "./moorage/artifacts/artifactShareHttp.ts";
+import * as MoorageCopyHttp from "./moorage/copies/copyHttp.ts";
+import * as MoorageCopiesLayer from "./moorage/copies/layer.ts";
+import * as MoorageInstructionsLayer from "./moorage/instructions/layer.ts";
 import * as MoorageProductsLayer from "./moorage/products/layer.ts";
-import * as ThreadFolders from "./moorage/threadFolders/ThreadFolders.ts";
-import * as UnfinishedClones from "./moorage/products/UnfinishedClones.ts";
 import * as MoorageCheckoutSetup from "./moorage/products/CheckoutSetup.ts";
+import * as UnfinishedClones from "./moorage/products/UnfinishedClones.ts";
+import * as MoorageSkillsLayer from "./moorage/skills/layer.ts";
+import * as ThreadFolders from "./moorage/threadFolders/ThreadFolders.ts";
 import * as MoorageWorkLayer from "./moorage/work/layer.ts";
 import * as MoorageWorkBranchMerges from "./moorage/work/WorkBranchMerges.ts";
 import * as MoorageWorkPullRequests from "./moorage/work/WorkPullRequests.ts";
@@ -916,8 +921,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
         Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
       ),
-      MoorageWorkLayer.layer.pipe(Layer.provideMerge(MoorageProductsLayer.layer)),
+      Layer.merge(
+        MoorageWorkLayer.layer,
+        MoorageSkillsLayer.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+      ).pipe(Layer.provideMerge(MoorageProductsLayer.layer)),
       MoorageCheckoutSetup.layer.pipe(Layer.provide(T3ProjectFileLoader.layer)),
+      MoorageInstructionsLayer.layer,
+      MoorageCopiesLayer.layerReceived,
     ),
   ),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
@@ -1078,14 +1088,13 @@ const layerMakeRoutes = Layer.mergeAll(
     GuestHttp.layer,
     ArtifactShareHttp.layer,
     LinkThreadHttp.layer,
+    MoorageCopyHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
     speechStreamRouteLayer,
-    // Not a route: it is here for the one ServerSelfUpdate the routes share.
-    AutomaticUpdates.layer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ),
   McpGatewayHttp.layer.pipe(
@@ -1144,10 +1153,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(PreviewBrowser.layer),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
-    Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
-      Layer.provideMerge(PeerMcpClient.layer),
-      Layer.provideMerge(PeerLinks.layer),
-    ),
+    Layer.mergeAll(
+      PeerForwarding.layer,
+      PeerThreadRelay.layer,
+      PeerClientPairing.layer,
+      MoorageCopiesLayer.layerSender,
+    ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.
   Layer.provide(
@@ -1171,6 +1182,7 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   Layer.provide(layerServerSettings),
   Layer.provide(PreviewAutomationBroker.layer),
+  Layer.provide(ServerUpdateDrain.layer),
   Layer.provide(
     ServerSelfUpdate.layer.pipe(
       Layer.provide(layerDesktopAppUpdate),
@@ -1544,7 +1556,8 @@ export const layerApplication = Layer.unwrap(
       Layer.merge(layerTailscaleServe),
       // One gateway for the sessions that route through it and the /mcp/up route that serves them.
       Layer.provideMerge(
-        McpGateway.layer.pipe(
+        CommandRelay.layer.pipe(
+          Layer.provideMerge(McpGateway.layer),
           Layer.provideMerge(McpClientOAuth.layer.pipe(Layer.provide(ServerSecretStore.layer))),
         ),
       ),

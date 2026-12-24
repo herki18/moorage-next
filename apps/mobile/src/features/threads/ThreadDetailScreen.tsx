@@ -53,8 +53,12 @@ import {
   resolveLatestForkTarget,
 } from "@t3tools/client-runtime/state/threads";
 import { useKeyboardScrollToEnd } from "@legendapp/list/keyboard";
-import { resolveProviderMentionSkillsForCwd } from "@t3tools/client-runtime/providerSkills";
+import {
+  mergeMoorageSkillsIntoProviderSkills,
+  resolveProviderMentionSkillsForCwd,
+} from "@t3tools/client-runtime/providerSkills";
 import type { LegendListRef } from "@legendapp/list/react-native";
+import { useThreadSkills } from "../../moorage/skillsServer";
 import { NativeLayoutObserver } from "../../native/NativeLayoutObserver";
 import {
   deriveBottomControlInsets,
@@ -263,6 +267,7 @@ import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents, useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
+import { HeldMessageBanner } from "../../moorage/HeldMessageBanner";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
@@ -272,6 +277,7 @@ import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
 import { threadOpens } from "../../state/threadOpens";
+import { reviewPrompt } from "../app-store/reviewPrompt";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
 
 export interface ThreadDetailScreenProps {
@@ -733,6 +739,8 @@ function ThreadDetailBody(
     AuthOrchestrationOperateScope,
   );
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
+  const latestRun = props.selectedThread.latestRun;
+  useFocusEffect(useCallback(() => reviewPrompt.threadShown(latestRun), [latestRun]));
   const anyRunStop = useAtomValue(
     props.selectedThreadDetailRef === null
       ? NO_RUN_STOP_ATOM
@@ -1553,17 +1561,23 @@ function ThreadDetailBody(
   const retainedSkillMentions = useAtomValue(
     serverEnvironment.skillMentionsAtom(props.environmentId),
   );
+  const threadSkills = useThreadSkills(props.environmentId, {
+    threadId: props.selectedThreadDetailRef?.threadId,
+  });
   const selectedProviderSkills = (() => {
     const provider = props.serverConfig?.providers.find(
       (candidate) => candidate.instanceId === selectedInstanceId,
     );
-    return provider
-      ? resolveProviderMentionSkillsForCwd(
-          provider,
-          props.threadCwd ?? props.projectWorkspaceRoot,
-          retainedSkillMentions,
-        )
-      : [];
+    return mergeMoorageSkillsIntoProviderSkills(
+      provider
+        ? resolveProviderMentionSkillsForCwd(
+            provider,
+            props.threadCwd ?? props.projectWorkspaceRoot,
+            retainedSkillMentions,
+          )
+        : [],
+      threadSkills,
+    );
   })();
 
   const currentPendingApprovals = () =>
@@ -2094,6 +2108,10 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
+                    <HeldMessageBanner
+                      environmentId={props.environmentId}
+                      threadId={props.selectedThread.id}
+                    />
                     <UsageLimitRecoveryCard
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}

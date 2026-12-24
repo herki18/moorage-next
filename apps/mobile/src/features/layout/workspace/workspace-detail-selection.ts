@@ -16,7 +16,8 @@ export type WorkspaceDetail =
   | { readonly name: "PullRequest"; readonly params: RootParams["PullRequest"] }
   | { readonly name: "Issue"; readonly params: RootParams["Issue"] }
   | { readonly name: "WorkItem"; readonly params: RootParams["WorkItem"] }
-  | { readonly name: "Milestone"; readonly params: RootParams["Milestone"] };
+  | { readonly name: "Milestone"; readonly params: RootParams["Milestone"] }
+  | { readonly name: "Skill"; readonly params: RootParams["Skill"] };
 
 /** Android opens the reviewers sheet over the pull request in the same step. */
 export type WorkspaceDetailSheet = {
@@ -48,6 +49,7 @@ const IDENTITY = {
   Issue: ["environmentId", "projectId", "tracker", "host", "scope", "issueKey"],
   WorkItem: ["slug", "number"],
   Milestone: ["slug", "milestone"],
+  Skill: ["name"],
 } as const;
 
 type RouteLike = { readonly name: string; readonly key?: string; readonly params?: object };

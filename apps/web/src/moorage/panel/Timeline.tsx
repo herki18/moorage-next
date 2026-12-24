@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { PullRequestMetaLine } from "~/components/pullRequest/pullRequestPresentation";
+import { WorkText } from "../mentions/WorkText";
 
 export function Timeline({ children }: { readonly children: ReactNode }) {
   return <ol>{children}</ol>;
@@ -39,18 +40,26 @@ export function Happening({
       {change ? (
         <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-sm leading-relaxed [&_dt]:text-xs [&_dt]:text-muted-foreground">
           <dt>Was</dt>
-          <dd className="text-muted-foreground">{change.was}</dd>
+          <dd className="text-muted-foreground">
+            <WorkText>{change.was}</WorkText>
+          </dd>
           <dt>Now</dt>
-          <dd>{change.now}</dd>
+          <dd>
+            <WorkText>{change.now}</WorkText>
+          </dd>
           {change.why ? (
             <>
               <dt>Why</dt>
-              <dd>{change.why}</dd>
+              <dd>
+                <WorkText>{change.why}</WorkText>
+              </dd>
             </>
           ) : null}
         </dl>
       ) : words ? (
-        <p className="mt-1.5 text-sm leading-relaxed">{words}</p>
+        <p className="mt-1.5 text-sm leading-relaxed">
+          <WorkText>{words}</WorkText>
+        </p>
       ) : null}
     </li>
   );
