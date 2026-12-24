@@ -170,7 +170,9 @@ Type `/` for commands or `$` for skills from the selected environment and provid
 
 Type `:skill-name` to use the same skill picker as a text expander on web, desktop, or mobile. Choosing a local skill inserts its instructions into your draft, without the YAML metadata. Edit or remove the text before sending; the skill file stays available for reuse. Unreadable or truncated files leave your draft unchanged. Remote-only skills still use `$` invocation.
 
-- Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced).
+- Choose what the `/` menu lists in **Settings → Slash commands**. Each device keeps its own choices. A command you turn off still works when you type its full name.
+- A few commands start turned off because T3 Code has its own control for them (such as `/effort` and `/rename`) or they do little outside the provider's own app (such as `/color`).
+- Skills also appear in the `/` menu. On web and desktop, **Show skills in slash menu** on the same page turns them all off.
 - Provider commands must start the message. `/model` and `$` skills work on any line.
 - `/fork` opens a new thread with the conversation through the last completed agent reply.
 - `/compact` reduces context usage when supported by the provider.

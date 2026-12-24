@@ -126,6 +126,7 @@
     "./operations/projects": "./src/operations/projects.ts",
     "./platform": "./src/platform/index.ts",
     "./providerSkills": "./src/providerSkills.ts",
+    "./slashCommandSettings": "./src/slashCommandSettings.ts",
     "./providerUpdateRequiredModels": "./src/providerUpdateRequiredModels.ts",
     "./providerSubProviders": "./src/providerSubProviders.ts",
     "./voice-input": "./src/voice-input/index.ts",

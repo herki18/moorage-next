@@ -19,7 +19,7 @@ interface Target {
   readonly projectId?: ProjectId | undefined;
 }
 
-const skillsEnvironment = createMoorageSkillsEnvironmentAtoms(connectionAtomRuntime, {
+export const skillsEnvironment = createMoorageSkillsEnvironmentAtoms(connectionAtomRuntime, {
   threadShellAtom: (ref) => environmentThreadShells.threadShellAtom(ref),
 });
 

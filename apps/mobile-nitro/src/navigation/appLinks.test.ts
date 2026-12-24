@@ -67,6 +67,10 @@ describe("parseAppLink", () => {
       kind: "settings",
       screen: { name: "NavigationTabs" },
     });
+    expect(parseAppLink("t3code://settings/slash-commands")).toEqual({
+      kind: "settings",
+      screen: { name: "SlashCommands" },
+    });
     expect(parseAppLink("t3code://settings/organization")).toEqual({
       kind: "settings",
       screen: { name: "General" },

@@ -135,6 +135,13 @@ and desktop app.
 - A Snap can be taken in the browser too, agents read its marks and words, and it can be marked
   fixed and reopened. (moorage#7040, [#26](https://github.com/herki18/moorage-next/pull/26))
 
+## Chat
+
+- Each command and skill in the `/` menu can be turned off in Settings → Slash commands, one by one
+  or for everything a search finds. A command that is off still runs, and typing its full name
+  brings it back. Commands that repeat another one or do little here start off. On web, desktop and
+  both phone apps. ([#101](https://github.com/herki18/moorage-next/pull/101))
+
 ## Installation and updates
 
 - Moorage Next has its own name, installation and service beside T3 Code.

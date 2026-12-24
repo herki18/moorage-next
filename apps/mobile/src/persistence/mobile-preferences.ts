@@ -178,6 +178,8 @@ export interface Preferences {
   readonly reviewDefaultSection?: ReviewDefaultSection;
   /** Unset means off: haptic ticks stay silent until opted in. */
   readonly streamingHapticsEnabled?: boolean;
+  /** `/` menu commands turned on or off, holding only differences from the default. */
+  readonly slashMenuCommands?: Readonly<Record<string, boolean>>;
   /** Unset means on: attached images scale down to 2000px on the longest edge unless turned off. */
   readonly resizeImageAttachments?: boolean;
   /** The client `language` setting: a locale code or "system". Unset means English. */
@@ -307,6 +309,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     followUpBehavior?: FollowUpBehavior;
     reviewDefaultSection?: ReviewDefaultSection;
     streamingHapticsEnabled?: boolean;
+    slashMenuCommands?: Readonly<Record<string, boolean>>;
     resizeImageAttachments?: boolean;
     language?: string;
     microphones?: ReadonlyArray<MicrophoneEntry>;
@@ -486,6 +489,17 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.streamingHapticsEnabled === "boolean") {
     preferences.streamingHapticsEnabled = parsed.streamingHapticsEnabled;
+  }
+  if (
+    typeof parsed.slashMenuCommands === "object" &&
+    parsed.slashMenuCommands !== null &&
+    !Array.isArray(parsed.slashMenuCommands)
+  ) {
+    preferences.slashMenuCommands = Object.fromEntries(
+      Object.entries(parsed.slashMenuCommands).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+      ),
+    );
   }
   if (typeof parsed.resizeImageAttachments === "boolean") {
     preferences.resizeImageAttachments = parsed.resizeImageAttachments;

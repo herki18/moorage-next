@@ -11,6 +11,8 @@ export interface ListRowContentProps {
   readonly leading?: ReactNode;
   readonly label: string;
   readonly description?: string;
+  /** Cuts a long description off after this many lines. */
+  readonly descriptionLines?: number;
   /** Why the row's last action failed, in the failure color. */
   readonly problem?: string | undefined;
   readonly detail?: string;
@@ -26,6 +28,7 @@ export function ListRowLayout({
   leading,
   label,
   description,
+  descriptionLines,
   problem,
   detail,
   meta,
@@ -68,7 +71,7 @@ export function ListRowLayout({
           <AppText
             textRole="footnote"
             className="text-foreground-muted"
-            numberOfLines={oneLine ? 1 : undefined}
+            numberOfLines={oneLine ? 1 : descriptionLines}
           >
             {description}
           </AppText>

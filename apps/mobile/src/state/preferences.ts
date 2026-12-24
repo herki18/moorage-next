@@ -132,6 +132,14 @@ export const usageLimitsShowUsedAtom = Atom.make((get): boolean | null => {
   return preferences.value.usageLimitsShowUsed === true;
 });
 
+const DEFAULT_SLASH_MENU_COMMANDS: Readonly<Record<string, boolean>> = {};
+export const slashMenuCommandsAtom = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
+  return AsyncResult.isSuccess(preferences)
+    ? (preferences.value.slashMenuCommands ?? DEFAULT_SLASH_MENU_COMMANDS)
+    : DEFAULT_SLASH_MENU_COMMANDS;
+}).pipe(Atom.withLabel("mobile:slash-menu-commands"));
+
 export function resizeImageAttachmentsFromPreferences(
   preferences: MobilePreferences.Preferences | undefined,
 ): boolean {

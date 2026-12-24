@@ -67,6 +67,8 @@ function RowBody(props: {
   readonly icon?: string;
   readonly title: string;
   readonly description?: string;
+  readonly descriptionLines?: number;
+  readonly source?: string;
   readonly disabled?: boolean;
   readonly trailing?: ReactNode;
 }) {
@@ -100,8 +102,13 @@ function RowBody(props: {
           {props.title}
         </Text>
         {props.description === undefined ? null : (
-          <Text fontSize={14} color={theme.muted} numberOfLines={0}>
+          <Text fontSize={14} color={theme.muted} numberOfLines={props.descriptionLines ?? 0}>
             {props.description}
+          </Text>
+        )}
+        {props.source === undefined ? null : (
+          <Text fontSize={12} color={theme.muted} numberOfLines={0}>
+            {props.source}
           </Text>
         )}
       </View>
@@ -202,6 +209,12 @@ export function Switch(props: {
 export function ToggleRow(props: {
   readonly title: string;
   readonly description?: string;
+  /** Lines the description may take; all of it by default. */
+  readonly descriptionLines?: number;
+  /** Who offers what the row switches, under the description. */
+  readonly source?: string;
+  /** What VoiceOver and TalkBack read; a drawn switch has no on or off state of its own. */
+  readonly accessibilityTitle?: string;
   readonly value: boolean | null;
   readonly disabled?: boolean;
   readonly onChange: (value: boolean) => void;
@@ -212,11 +225,26 @@ export function ToggleRow(props: {
     <RowBody
       title={props.title}
       {...(props.description === undefined ? {} : { description: props.description })}
+      {...(props.descriptionLines === undefined
+        ? {}
+        : { descriptionLines: props.descriptionLines })}
+      {...(props.source === undefined ? {} : { source: props.source })}
       disabled={disabled}
       trailing={<SwitchGlyph on={on} disabled={disabled} />}
     />
   );
-  return disabled ? body : <Pressable onPress={() => props.onChange(!on)}>{body}</Pressable>;
+  return disabled ? (
+    body
+  ) : (
+    <Pressable
+      onPress={() => props.onChange(!on)}
+      {...(props.accessibilityTitle === undefined
+        ? {}
+        : { accessibilityTitle: props.accessibilityTitle })}
+    >
+      {body}
+    </Pressable>
+  );
 }
 
 /**
