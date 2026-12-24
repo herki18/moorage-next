@@ -4,14 +4,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`
-    CREATE TABLE instructions_state (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      revision INTEGER NOT NULL DEFAULT 0
-    )
-  `;
-  yield* sql`INSERT INTO instructions_state (id) VALUES (1)`;
-
   // Every save is a row of its own; the highest version is the one in use. Empty text ends them.
   yield* sql`
     CREATE TABLE instructions (
@@ -25,8 +17,8 @@ export default Effect.gen(function* () {
     )
   `;
 
-  // An agent's new text for them. A row stays once it is decided, and goes when a newer one of the
-  // same thread takes its place.
+  // An agent's new text for them, until a person decides on it or a newer one of its thread takes
+  // its place. AUTOINCREMENT: an id never comes to mean another text.
   yield* sql`
     CREATE TABLE instruction_suggestions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -38,13 +30,9 @@ export default Effect.gen(function* () {
       by_json TEXT NOT NULL,
       thread_id TEXT NOT NULL,
       at INTEGER NOT NULL,
-      state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'approved', 'rejected')),
-      decided_at INTEGER
+      replaces INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (owner_kind, owner_slug, thread_id)
     )
-  `;
-  yield* sql`
-    CREATE INDEX instruction_suggestions_waiting
-    ON instruction_suggestions (owner_kind, owner_slug) WHERE state = 'waiting'
   `;
 
   // A slug is free again once its Product or Project is removed, and the next one to get it must

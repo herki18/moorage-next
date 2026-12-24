@@ -59,6 +59,8 @@ export const MoorageInstructionsSuggestion = Schema.Struct({
   by: MoorageWorkActor,
   /** Epoch milliseconds. */
   at: NonNegativeInt,
+  /** It took the place of one its thread suggested before. */
+  replaces: Schema.Boolean,
 });
 export type MoorageInstructionsSuggestion = typeof MoorageInstructionsSuggestion.Type;
 

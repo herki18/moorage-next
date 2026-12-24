@@ -2,7 +2,6 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type MoorageInstructions,
   MOORAGE_INSTRUCTIONS_MAX_BYTES,
-  type MoorageInstructionsChange,
   type MoorageInstructionsDecideInput,
   MoorageInstructionsChangedError,
   MoorageInstructionsNotFoundError,
@@ -75,8 +74,8 @@ export class InstructionStore extends Context.Service<
       ReadError | MoorageInstructionsChangedError | MoorageInstructionsSuggestionGoneError
     >;
     readonly waiting: Effect.Effect<MoorageInstructionsWaiting, MoorageProductsUnavailableError>;
-    /** The state on subscribing, then one event after each change. */
-    readonly changes: Stream.Stream<MoorageInstructionsChange, MoorageProductsUnavailableError>;
+    /** One event on subscribing, then one after each change. */
+    readonly changes: Stream.Stream<void>;
     /**
      * What a thread in this repository gets: its Product's first, then its Project's. Empty when no
      * Project has the repository or nothing is written. `key` is spelled as `repositoryKey` does.
@@ -107,6 +106,7 @@ interface SuggestionRow {
   readonly reason: string;
   readonly by_json: string;
   readonly at: number;
+  readonly replaces: number;
 }
 
 const ActorJson = Schema.fromJsonString(MoorageWorkActor);
@@ -120,6 +120,7 @@ const suggestionOf = (row: SuggestionRow): MoorageInstructionsSuggestion => ({
   reason: row.reason,
   by: decodeActor(row.by_json),
   at: row.at,
+  replaces: row.replaces === 1,
 });
 
 const unavailable = (operation: "read" | "write") => (cause: SqlError.SqlError) =>
@@ -127,11 +128,8 @@ const unavailable = (operation: "read" | "write") => (cause: SqlError.SqlError) 
 
 const make = Effect.gen(function* () {
   const { sql } = yield* ProductsDatabase.ProductsDatabase;
-  // Sliding: an app that reads slowly needs only the newest state.
-  const changed = yield* Effect.acquireRelease(
-    PubSub.sliding<MoorageInstructionsChange>(1),
-    PubSub.shutdown,
-  );
+  // Sliding: an app that reads slowly needs only to know that something changed.
+  const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
 
   const requireOwner = Effect.fnUntraced(function* (owner: MoorageInstructionsOwner) {
     const [row] = yield* sql<{ readonly slug: string }>`
@@ -157,7 +155,7 @@ const make = Effect.gen(function* () {
     `;
     const suggestions = yield* sql<SuggestionRow>`
       SELECT * FROM instruction_suggestions
-      WHERE owner_kind = ${owner.kind} AND owner_slug = ${owner.slug} AND state = 'waiting'
+      WHERE owner_kind = ${owner.kind} AND owner_slug = ${owner.slug}
       ORDER BY id
     `;
     return {
@@ -181,33 +179,16 @@ const make = Effect.gen(function* () {
         Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(unavailable("read")(cause))),
       );
 
-  const revision = sql<{ readonly revision: number }>`
-    SELECT revision FROM instructions_state
-  `.pipe(Effect.map(([row]) => row!.revision));
-
   /** Commits, then tells the apps unless the body changed nothing. */
   const committing = <A, E>(
-    body: Effect.Effect<{ readonly value: A; readonly changed: boolean }, E | SqlError.SqlError>,
+    body: Effect.Effect<{ readonly value: A; readonly news: boolean }, E | SqlError.SqlError>,
   ) =>
-    sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const done = yield* body;
-          if (!done.changed) return { value: done.value, change: null };
-          const [change] = yield* sql<{ readonly revision: number }>`
-            UPDATE instructions_state SET revision = revision + 1 RETURNING revision
-          `;
-          return { value: done.value, change: { revision: change!.revision } };
-        }),
-      )
-      .pipe(
-        Effect.tap(({ change }) =>
-          change === null ? Effect.void : PubSub.publish(changed, change),
-        ),
-        Effect.map(({ value }) => value),
-        Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(unavailable("write")(cause))),
-        Effect.uninterruptible,
-      );
+    sql.withTransaction(body).pipe(
+      Effect.tap(({ news }) => (news ? PubSub.publish(changed, undefined) : Effect.void)),
+      Effect.map(({ value }) => value),
+      Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(unavailable("write")(cause))),
+      Effect.uninterruptible,
+    );
 
   const checkedText = Effect.fnUntraced(function* (written: string) {
     const text = moorageInstructionsText(written);
@@ -254,7 +235,7 @@ const make = Effect.gen(function* () {
         const current = yield* newestAt(owner, expectedVersion);
         const news = current.text !== text;
         if (news) yield* add(owner, { version: current.version + 1, text, by });
-        return { value: yield* read(owner), changed: news };
+        return { value: yield* read(owner), news };
       }),
     );
   });
@@ -266,11 +247,12 @@ const make = Effect.gen(function* () {
       return yield* committing(
         Effect.gen(function* () {
           const current = yield* newestAt(owner, base);
-          if (current.text === text) return { value: null, changed: false };
-          yield* sql`
+          if (current.text === text) return { value: null, news: false };
+          const replaced = yield* sql`
             DELETE FROM instruction_suggestions
             WHERE owner_kind = ${owner.kind} AND owner_slug = ${owner.slug}
-              AND thread_id = ${threadId} AND state = 'waiting'
+              AND thread_id = ${threadId}
+            RETURNING id
           `;
           const [row] = yield* sql<SuggestionRow>`
             INSERT INTO instruction_suggestions ${sql.insert({
@@ -282,9 +264,10 @@ const make = Effect.gen(function* () {
               by_json: encodeActor(by),
               thread_id: threadId,
               at,
+              replaces: replaced.length > 0 ? 1 : 0,
             })} RETURNING *
           `;
-          return { value: suggestionOf(row!), changed: true };
+          return { value: suggestionOf(row!), news: true };
         }),
       );
     },
@@ -295,13 +278,10 @@ const make = Effect.gen(function* () {
     decision,
     expectedVersion,
   }: MoorageInstructionsDecideInput) {
-    const at = yield* Clock.currentTimeMillis;
     return yield* committing(
       Effect.gen(function* () {
         const [row] = yield* sql<SuggestionRow>`
-          UPDATE instruction_suggestions
-          SET state = ${decision === "approve" ? "approved" : "rejected"}, decided_at = ${at}
-          WHERE id = ${suggestion} AND state = 'waiting' RETURNING *
+          DELETE FROM instruction_suggestions WHERE id = ${suggestion} RETURNING *
         `;
         if (row === undefined)
           return yield* new MoorageInstructionsSuggestionGoneError({ suggestion });
@@ -311,7 +291,7 @@ const make = Effect.gen(function* () {
           const { text, by } = suggestionOf(row);
           if (current.text !== text) yield* add(owner, { version: current.version + 1, text, by });
         }
-        return { value: yield* read(owner), changed: true };
+        return { value: yield* read(owner), news: true };
       }),
     );
   });
@@ -359,12 +339,9 @@ const make = Effect.gen(function* () {
     ),
     save,
     changes: Stream.unwrap(
-      Effect.gen(function* () {
-        // Subscribed before the read, so a change in between is not missed.
-        const subscription = yield* PubSub.subscribe(changed);
-        const now = yield* revision;
-        return Stream.concat(Stream.make({ revision: now }), Stream.fromSubscription(subscription));
-      }).pipe(Effect.mapError(unavailable("read"))),
+      Effect.map(PubSub.subscribe(changed), (subscription) =>
+        Stream.concat(Stream.make(undefined), Stream.fromSubscription(subscription)),
+      ),
     ),
     forRepository: Effect.fn("InstructionStore.forRepository")((key) =>
       reading(Effect.map(ownersOf(key), (owners) => owners.filter((owner) => owner.text !== ""))),
@@ -380,7 +357,7 @@ const make = Effect.gen(function* () {
           readonly count: number;
         }>`
           SELECT owner_kind AS kind, owner_slug AS slug, COUNT(*) AS count
-          FROM instruction_suggestions WHERE state = 'waiting' GROUP BY owner_kind, owner_slug
+          FROM instruction_suggestions GROUP BY owner_kind, owner_slug
         `,
         (owners) => ({ owners }),
       ),

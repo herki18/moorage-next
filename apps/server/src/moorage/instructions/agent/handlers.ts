@@ -5,10 +5,15 @@ import * as Option from "effect/Option";
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { makeCallingAgent } from "../../callingAgent.ts";
+import { keepsProducts } from "../../products/home.ts";
 import * as InstructionStore from "../../products/InstructionStore.ts";
 import * as ThreadInstructions from "../ThreadInstructions.ts";
 import { makeThreadPlace } from "../threadPlace.ts";
-import { InstructionsNotOfThreadError, InstructionsToolkit } from "./tools.ts";
+import {
+  InstructionsNotOfThreadError,
+  InstructionsOutdatedError,
+  InstructionsToolkit,
+} from "./tools.ts";
 
 const make = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(InstructionStore.InstructionStore);
@@ -16,11 +21,14 @@ const make = Effect.gen(function* () {
   const threadPlace = yield* makeThreadPlace;
   const caller = yield* makeCallingAgent("Instructions");
 
+  const missing = new MoorageProductsUnavailableError({
+    operation: (yield* keepsProducts) ? "open" : "elsewhere",
+  });
+
   /** The store, the calling agent, and what its thread's Product and Projects say now. */
   const here = Effect.fn("InstructionsTools.here")(function* () {
     yield* McpInvocationContext.requireMcpCapability("work");
-    if (Option.isNone(store) || Option.isNone(threadInstructions))
-      return yield* new MoorageProductsUnavailableError({ operation: "elsewhere" });
+    if (Option.isNone(store) || Option.isNone(threadInstructions)) return yield* missing;
     const agent = yield* caller();
     const owners = yield* threadPlace(agent.threadId).pipe(
       Effect.flatMap((place) =>
@@ -43,6 +51,11 @@ const make = Effect.gen(function* () {
           version,
           text,
         })),
+        ...(owners.length > 0
+          ? {}
+          : {
+              note: "This thread's repository is no Project in Moorage Next, so it has no instructions and none can be suggested. Tell the person; they can add it in Settings > Products.",
+            }),
       })),
     ),
     instructions_suggest: McpToolAccess.writesWithCapability(
@@ -51,16 +64,23 @@ const make = Effect.gen(function* () {
           const { agent, owners, store: kept } = yield* here();
           const owner = owners.find((entry) => entry.kind === kind && entry.slug === slug);
           if (owner === undefined) return yield* new InstructionsNotOfThreadError({ slug });
-          const suggestion = yield* kept.suggest(
-            {
-              owner: { kind, slug },
-              text,
-              reason,
-              base: version,
-              threadId: agent.threadId,
-            },
-            agent.actor,
-          );
+          const suggestion = yield* kept
+            .suggest(
+              {
+                owner: { kind, slug },
+                text,
+                reason,
+                base: version,
+                threadId: agent.threadId,
+              },
+              agent.actor,
+            )
+            .pipe(
+              Effect.catchTags({
+                MoorageInstructionsChangedError: ({ version: newest }) =>
+                  Effect.fail(new InstructionsOutdatedError({ version: newest })),
+              }),
+            );
           return {
             message:
               suggestion === null

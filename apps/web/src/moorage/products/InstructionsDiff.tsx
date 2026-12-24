@@ -2,8 +2,12 @@
 import { diffLines } from "diff";
 
 import { cn } from "~/lib/utils";
+import { visibleText } from "./visibleText";
 
-/** The text in use and another one together: what goes, what comes, and what stays around it. */
+/**
+ * The text in use and another one together: what goes, what comes, and what stays around it. In full
+ * height, as a line further down that nobody scrolled to would be approved unread.
+ */
 export function InstructionsDiff({
   before,
   after,
@@ -23,7 +27,7 @@ export function InstructionsDiff({
   return (
     <div
       dir="auto"
-      className="max-h-80 overflow-y-auto rounded-lg border bg-background py-1.5 text-sm text-foreground"
+      className="overflow-hidden rounded-lg border bg-background py-1.5 text-sm text-foreground"
     >
       {lines.map(({ text, added, removed, position }) => (
         <div
@@ -40,7 +44,7 @@ export function InstructionsDiff({
           <span className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
             {added ? <span className="sr-only">New: </span> : null}
             {removed ? <span className="sr-only">Goes away: </span> : null}
-            {text || "\u00a0"}
+            {visibleText(text) || "\u00a0"}
           </span>
         </div>
       ))}

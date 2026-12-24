@@ -1,7 +1,6 @@
 import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import {
   MOORAGE_INSTRUCTIONS_MAX_BYTES,
-  MoorageInstructionsChangedError,
   MoorageInstructionsNotFoundError,
   MoorageInstructionsOwner,
   MoorageInstructionsReason,
@@ -34,12 +33,21 @@ export class InstructionsNotOfThreadError extends Schema.TaggedError<Instruction
   }
 }
 
+export class InstructionsOutdatedError extends Schema.TaggedError<InstructionsOutdatedError>()(
+  "InstructionsOutdatedError",
+  { version: NonNegativeInt },
+) {
+  override get message(): string {
+    return `They changed since you read them and are at version ${this.version} now. Call instructions_read again and suggest from that text.`;
+  }
+}
+
 const InstructionsToolFailure = Schema.Union([
+  InstructionsOutdatedError,
   OrchestratorMcpFailure,
   McpCapabilityUnavailableError,
   InstructionsNotOfThreadError,
   MoorageInstructionsNotFoundError,
-  MoorageInstructionsChangedError,
   MoorageInstructionsTooLongError,
   MoorageProductsUnavailableError,
 ]);
@@ -56,6 +64,7 @@ const ReadTool = Tool.make("instructions_read", {
         text: Schema.String,
       }),
     ),
+    note: Schema.optionalKey(Schema.String),
   }),
   failure: InstructionsToolFailure,
   dependencies,
