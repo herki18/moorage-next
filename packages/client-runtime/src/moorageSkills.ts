@@ -334,7 +334,7 @@ const BUNDLE_PROBLEMS: Record<MoorageSkillInvalidBundleReason, string> = {
   "file-too-large": msg("A file can be at most 256 KB."),
   "bundle-too-large": msg("A skill can be at most 1 MB."),
   "binary-content": msg("Only text files can be part of a skill."),
-  "invalid-path": msg("Files go in references/ or scripts/, with names every computer accepts."),
+  "invalid-path": msg("A file has a name that some computers do not accept, or that starts with a dot."),
   "path-conflict": msg("A file has the name another file needs for its folder."),
   "duplicate-path": msg("Two files have the same name, apart from capitals."),
   "frontmatter-missing": msg("SKILL.md must start with a block between two --- lines."),

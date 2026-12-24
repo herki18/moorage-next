@@ -452,7 +452,7 @@ export const MoorageSkillLinkEntry = Schema.Struct({
   description: Schema.String,
   files: Schema.Array(MoorageSkillFile),
   notices: Schema.Array(MoorageSkillNotice),
-  /** Files a skill can't hold, which are left out: not text, or outside the folders it may have. */
+  /** Files a skill can't hold, which are left out: not text, or hidden by a leading dot. */
   leftOut: Schema.Array(Schema.String),
   /** Why it can't be added; null when it can. */
   problem: Schema.NullOr(Schema.Literals(["name-taken", "invalid", "too-large"])),

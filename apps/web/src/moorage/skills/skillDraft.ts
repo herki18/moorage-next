@@ -390,7 +390,7 @@ export class SkillDraft {
     const path = normalizeSkillPath(rawPath);
     if (path === null || path === "SKILL.md" || from === "SKILL.md")
       return {
-        problem: msg("Files go in references/ or scripts/, with names every computer accepts."),
+        problem: msg("A file has a name that some computers do not accept, or that starts with a dot."),
       };
     const folded = path.toLowerCase();
     if (this.#files.some((file) => file.path !== from && file.path.toLowerCase() === folded))
