@@ -18,6 +18,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "~/components/settings/settingsLayout";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -41,6 +42,7 @@ import { readLocalApi } from "~/localApi";
 import { toastManager } from "~/components/ui/toast";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { InstructionsSection } from "./InstructionsSection";
+import { useWaitingSuggestions } from "./instructions";
 import { CrumbIcon } from "./Crumbs";
 import { LinkedCopies } from "./LinkedCopies";
 import type { ProductEntry, ProjectEntry } from "./data";
@@ -190,12 +192,15 @@ function ChoiceRow({
   label,
   detail,
   fullDetail = detail,
+  waiting,
   onClick,
 }: {
   readonly icon: ReactNode;
   readonly label: string;
   readonly detail: string;
   readonly fullDetail?: string;
+  /** What waits for a person in there. */
+  readonly waiting?: string | undefined;
   readonly onClick: () => void;
 }) {
   return (
@@ -225,6 +230,7 @@ function ChoiceRow({
           {detail}
         </SharedTooltipTrigger>
       </span>
+      {waiting === undefined ? null : <Badge variant="decision">{waiting}</Badge>}
       <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
     </button>
   );
@@ -473,6 +479,7 @@ function ProductFields({
 }) {
   const [adding, setAdding] = useState(false);
   const mayChange = useMayChangeProducts();
+  const suggestions = useWaitingSuggestions();
   return (
     <>
       <SettingsSection
@@ -495,6 +502,7 @@ function ProductFields({
               label={project.name}
               detail={shortRepository(project.repository)}
               fullDetail={project.repository}
+              waiting={counted(suggestions.onProject(project.slug), "suggestion")[0]}
               onClick={() => onPickProject(project.slug)}
             />
           ))
@@ -672,6 +680,7 @@ function KeptOn({
 
 export function ProductsSettings() {
   const state = useProductsState();
+  const suggestions = useWaitingSuggestions();
   const mayChange = useMayChangeProducts();
   const { products, home } = state;
   const search = useSearch({ from: "/_chat/settings/products" });
@@ -796,6 +805,7 @@ export function ProductsSettings() {
               label={entry.name}
               detail={counted(entry.projects.length, "project")[0] ?? "No projects yet"}
               fullDetail={entry.projects.map((member) => member.name).join(" · ")}
+              waiting={counted(suggestions.onProduct(entry), "suggestion")[0]}
               onClick={() => pick(entry.slug)}
             />
           ))}

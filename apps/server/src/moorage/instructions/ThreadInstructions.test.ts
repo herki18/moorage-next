@@ -22,6 +22,7 @@ import { instructionCopySource } from "./instructionCopy.ts";
 import * as ThreadInstructions from "./ThreadInstructions.ts";
 
 const PERSON: MoorageWorkActor = { type: "person", name: null };
+const AGENT: MoorageWorkActor = { type: "agent", name: "Claude in “Fix sharing”" };
 const remote = (canonicalKey: string): RepositoryIdentity => ({
   canonicalKey,
   locator: {
@@ -98,7 +99,9 @@ const setup = Effect.gen(function* () {
   });
   const ofThread = (...folders: ReadonlyArray<string>) =>
     threads.ofThread({ threadId: id, folders });
-  return { products, store, write, forTurn, forkTurn, ofThread, turn };
+  const ofFork = (...folders: ReadonlyArray<string>) =>
+    threads.ofThread({ threadId: ThreadId.make("thread:fork"), forkedFrom: id, folders });
+  return { products, store, write, forTurn, forkTurn, ofFork, ofThread, turn };
 });
 
 describe("ThreadInstructions", () => {
@@ -130,7 +133,7 @@ describe("ThreadInstructions", () => {
     "tells a thread that a text it got has ended, and keeps it when Git does not answer",
     () =>
       Effect.gen(function* () {
-        const { products, write, forTurn, forkTurn, ofThread, turn } = yield* setup;
+        const { products, write, forTurn, forkTurn, ofFork, ofThread, turn } = yield* setup;
         yield* write(PRODUCT, "Plain words.");
         yield* write(APP, "Tabs.");
         const both = yield* turn("/app");
@@ -153,6 +156,8 @@ describe("ThreadInstructions", () => {
         assert.deepEqual((yield* ofThread("/app")).next?.[1]?.text, "Tabs.");
         yield* write(APP, "Spaces.", 4);
         assert.isNull((yield* ofThread("/app")).next);
+        // A fork that has not run yet holds what its parent was told.
+        assert.deepInclude(yield* ofFork("/app"), { forked: true, next: null });
 
         const { products: list } = yield* products.list;
         yield* products.removeProduct({ slug: "wayfarer", expectedRevision: list[0]!.revision });
@@ -168,9 +173,13 @@ describe("ThreadInstructions on a server that keeps no Products", () => {
   it.effect("gives the copy, keeps it when it can't be read, and ends it with its link", () =>
     Effect.gen(function* () {
       const { body } = yield* Effect.gen(function* () {
-        const { write } = yield* setup;
+        const { store, write } = yield* setup;
         yield* write(PRODUCT, "Plain words.");
         yield* write(APP, "Tabs.");
+        const by: MoorageWorkActor = { type: "agent", name: "Someone" };
+        const threadId = ThreadId.make("thread:asks");
+        yield* store.suggest({ owner: APP, text: "Spaces.", reason: "", base: 1, threadId }, by);
+        yield* store.suggest({ owner: API, text: "Dots.", reason: "", base: 0, threadId }, by);
         return yield* (yield* instructionCopySource)[0]!.body;
       }).pipe(Effect.provide(layer));
 
@@ -242,16 +251,72 @@ describe("InstructionStore", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("changes nothing for an agent's suggestion until a person approves it", () =>
+    Effect.gen(function* () {
+      const { store, write, forTurn } = yield* setup;
+      yield* write(APP, "Tabs.");
+      const suggest = (thread: string, text: string, base: number) =>
+        store.suggest(
+          { owner: APP, text, reason: "Seen twice.", base, threadId: ThreadId.make(thread) },
+          AGENT,
+        );
+      const waiting = Effect.map(store.get(APP), ({ suggestions }) =>
+        suggestions.map(({ text }) => text),
+      );
+      assert.isNull(yield* suggest("a", "Tabs. ", 1));
+      yield* suggest("a", "Spaces.", 1);
+      const kept = yield* suggest("a", "Two spaces.", 1);
+      const other = yield* suggest("b", "Four spaces.", 1);
+      assert.deepEqual(yield* waiting, ["Two spaces.", "Four spaces."]);
+      assert.deepEqual((yield* forTurn("/app"))[0], ["app", 1, "Tabs."]);
+
+      // The person saves their own text before they decide.
+      yield* write(APP, "Tabs, always.", 1);
+      const approve = (id: number, expectedVersion: number) =>
+        store.decide({ suggestion: id, decision: "approve", expectedVersion });
+      assert.strictEqual(
+        (yield* approve(kept!.id, 1).pipe(Effect.flip))._tag,
+        "MoorageInstructionsChangedError",
+      );
+      assert.deepEqual(yield* waiting, ["Two spaces.", "Four spaces."]);
+      const now = yield* approve(kept!.id, 2);
+      assert.deepInclude(now, { text: "Two spaces.", version: 3 });
+      assert.deepEqual(now.versions[0]?.by, AGENT);
+      assert.deepEqual((yield* forTurn("/app"))[0], ["app", 3, "Two spaces."]);
+
+      yield* store.decide({ suggestion: other!.id, decision: "reject", expectedVersion: 3 });
+      assert.deepInclude(yield* store.get(APP), { version: 3, suggestions: [] });
+      assert.strictEqual(
+        (yield* approve(other!.id, 3).pipe(Effect.flip))._tag,
+        "MoorageInstructionsSuggestionGoneError",
+      );
+      // An agent has to read the newest text before it suggests another.
+      assert.strictEqual(
+        (yield* suggest("c", "One space.", 1).pipe(Effect.flip))._tag,
+        "MoorageInstructionsChangedError",
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("does not give a new Product the text of a removed one that had its name", () =>
     Effect.gen(function* () {
       const { products, store, write } = yield* setup;
       yield* write(PRODUCT, "Old product.");
       yield* write(APP, "Old project.");
+      yield* store.suggest(
+        { owner: APP, text: "x", reason: "y", base: 1, threadId: ThreadId.make("a") },
+        AGENT,
+      );
       yield* products.removeProduct({ slug: "wayfarer", expectedRevision: 1 });
       yield* products.addProduct({ name: "Wayfarer" });
       yield* products.addProject({ product: "wayfarer", repository: "github.com/example/app" });
       for (const owner of [PRODUCT, APP])
-        assert.deepInclude(yield* store.get(owner), { text: "", version: 0, versions: [] });
+        assert.deepInclude(yield* store.get(owner), {
+          text: "",
+          version: 0,
+          versions: [],
+          suggestions: [],
+        });
     }).pipe(Effect.provide(layer)),
   );
 });

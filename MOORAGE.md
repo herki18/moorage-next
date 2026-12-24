@@ -320,6 +320,10 @@ fork's file.
     leaves them out and no app keeps them on its device, since people may write there what should not
     lie on every phone. T3 Code's files hold a line or two each: `threadDetailsItems.ts` and
     `ThreadDetailsPanel.tsx` (the row), `settingsSearch.ts`, and the same wiring files as Products.
+  - Agents read and suggest them with `instructions_read` and `instructions_suggest`
+    (`moorage/instructions/agent/`), offered with the Work tools and named in their rules text. A
+    suggestion waits in the store; `moorage.instructions.decide` is the only way to approve one, and
+    agents have no tool for it. An approved text becomes a version in the agent's name.
   - `buildRuntimeInstructions` carries the text to ACP, Cursor, OpenCode and Muse Code, which need no
     lines of their own as long as they hand it their whole `runtimePolicy`. Codex gets entries of
     their own, each under its 4,000 bytes, which is where the limit people see comes from. Pi gets a

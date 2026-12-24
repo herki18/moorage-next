@@ -106,6 +106,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.moorageProductsChangeProject,
       WS_METHODS.moorageProductsRemoveProject,
       WS_METHODS.moorageInstructionsSave,
+      WS_METHODS.moorageInstructionsDecide,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }

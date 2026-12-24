@@ -22,6 +22,8 @@ export const MOORAGE_RPC_AGGREGATES = {
   [WS_METHODS.moorageInstructionsVersion]: "moorage",
   [WS_METHODS.moorageInstructionsSave]: "moorage",
   [WS_METHODS.moorageInstructionsOfThread]: "moorage",
+  [WS_METHODS.moorageInstructionsWaiting]: "moorage",
+  [WS_METHODS.moorageInstructionsDecide]: "moorage",
   [WS_METHODS.moorageMemoryPage]: "moorage",
   [WS_METHODS.moorageMemorySetLimit]: "moorage",
   [WS_METHODS.moorageProductsList]: "moorage",

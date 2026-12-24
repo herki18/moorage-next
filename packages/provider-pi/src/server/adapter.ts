@@ -4209,12 +4209,13 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
       ) {
         const text = buildProductInstructions(instructions);
         if (text === "" && !instructionsMayBeSet) return;
-        instructionsMayBeSet = text !== "";
+        if (text !== "") instructionsMayBeSet = true;
         // Before every turn: a fork or another session starts the extension over without them.
         yield* request({
           type: "prompt",
           message: `/${PI_T3_PRODUCT_INSTRUCTIONS_COMMAND} ${encodeURIComponent(text)}`.trimEnd(),
         }).pipe(
+          Effect.tap(() => Effect.sync(() => (instructionsMayBeSet = text !== ""))),
           Effect.catch((cause) =>
             Effect.logWarning("Pi did not take the instructions of a thread's Product.", { cause }),
           ),

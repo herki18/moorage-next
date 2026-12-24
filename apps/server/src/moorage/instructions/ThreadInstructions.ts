@@ -1,5 +1,6 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageThreadInstructions } from "@t3tools/contracts/moorageInstructions";
+import type { MoorageProductsUnavailableError } from "@t3tools/contracts/moorageProducts";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import {
   buildProductInstructions,
@@ -10,14 +11,18 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import type * as SqlError from "effect/sql/SqlError";
+import * as Stream from "effect/Stream";
 
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
+import type * as InstructionStore from "../products/InstructionStore.ts";
 import { checkoutKey } from "../products/repository.ts";
-import { type InstructionsByRepository, instructionsByRepository } from "./instructionCopy.ts";
+import { instructionsByRepository } from "./instructionCopy.ts";
 
-interface ThreadPlace {
+export interface ThreadPlace {
   readonly threadId: ThreadId;
   /** The thread it was forked from, whose conversation it starts with. */
   readonly forkedFrom?: ThreadId | undefined;
@@ -35,12 +40,25 @@ export class ThreadInstructions extends Context.Service<
      */
     readonly forTurn: (input: ThreadPlace) => Effect.Effect<ReadonlyArray<ProductInstructions>>;
     /** What the thread's last turn worked with, and what its next one gets where that differs. */
-    readonly ofThread: (input: ThreadPlace) => Effect.Effect<MoorageThreadInstructions>;
+    readonly ofThread: (
+      input: ThreadPlace,
+    ) => Effect.Effect<MoorageThreadInstructions, SqlError.SqlError | Schema.SchemaError>;
     /** Remembers what a turn that starts was given. */
     readonly received: (
       threadId: ThreadId,
       instructions: ReadonlyArray<ProductInstructions>,
     ) => Effect.Effect<void>;
+    /** Every Product and Project of these folders, also those without a text. */
+    readonly ownersAt: (
+      store: InstructionStore.InstructionStore["Service"],
+      folders: ReadonlyArray<string>,
+    ) => Effect.Effect<
+      ReadonlyArray<ProductInstructions>,
+      | MoorageProductsUnavailableError
+      | RepositoryIdentityResolver.RepositoryIdentityUnavailableError
+    >;
+    /** Each time a thread was told something new. */
+    readonly changes: Stream.Stream<void>;
   }
 >()("t3/moorage/instructions/ThreadInstructions") {}
 
@@ -61,6 +79,7 @@ const make = Effect.gen(function* () {
   // Each is missing where its storage is not kept or did not open; threads go on without it.
   const store = yield* instructionsByRepository;
   const database = yield* Effect.serviceOption(MoorageDatabase.MoorageDatabase);
+  const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
 
   const latest = Effect.fnUntraced(function* (threadId: ThreadId) {
     if (Option.isNone(database)) return undefined;
@@ -78,22 +97,27 @@ const make = Effect.gen(function* () {
 
   /** What the thread's conversation holds: its own, or what a new fork starts with. */
   const held = Effect.fnUntraced(function* (threadId: ThreadId, forkedFrom: ThreadId | undefined) {
-    const row =
-      (yield* latest(threadId)) ??
-      (forkedFrom === undefined ? undefined : yield* latest(forkedFrom));
-    return row === undefined ? [] : yield* decodeReceived(row.received_json);
+    const own = yield* latest(threadId);
+    const row = own ?? (forkedFrom === undefined ? undefined : yield* latest(forkedFrom));
+    return {
+      received: row === undefined ? [] : yield* decodeReceived(row.received_json),
+      at: row?.at ?? null,
+      forked: own === undefined && row !== undefined,
+    };
   });
 
-  const current = Effect.fnUntraced(function* (
-    from: InstructionsByRepository,
+  const inFolders = Effect.fnUntraced(function* <E>(
     folders: ReadonlyArray<string>,
+    forRepositories: (
+      keys: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<ProductInstructions>, E>,
   ) {
     const keys = yield* Effect.forEach([...new Set(folders)], (folder) =>
       Effect.map(identities.resolve(folder), (identity) =>
         identity === null ? [] : [checkoutKey(identity)],
       ),
     );
-    const found = yield* from.forRepositories([...new Set(keys.flat())]);
+    const found = yield* forRepositories([...new Set(keys.flat())]);
     const each = new Map(found.map((entry) => [ownerKey(entry), entry]));
     return [...each.values()].toSorted(
       (left, right) => Number(left.kind === "project") - Number(right.kind === "project"),
@@ -103,6 +127,7 @@ const make = Effect.gen(function* () {
   const forTurn: ThreadInstructions["Service"]["forTurn"] = Effect.fn("ThreadInstructions.forTurn")(
     function* ({ threadId, forkedFrom, folders }) {
       const before = yield* held(threadId, forkedFrom).pipe(
+        Effect.map(({ received }) => received),
         Effect.catch((cause) =>
           Effect.logWarning("Could not read the instructions a thread has.", { cause }).pipe(
             Effect.as([]),
@@ -110,7 +135,7 @@ const make = Effect.gen(function* () {
         ),
       );
       if (Option.isNone(store)) return before;
-      return yield* current(store.value, folders).pipe(
+      return yield* inFolders(folders, store.value.forRepositories).pipe(
         Effect.map((now) => {
           const owners = new Set(now.map(ownerKey));
           const ended = before.filter((entry) => !owners.has(ownerKey(entry)));
@@ -128,29 +153,33 @@ const make = Effect.gen(function* () {
   return ThreadInstructions.of({
     forTurn,
     ofThread: Effect.fn("ThreadInstructions.ofThread")(function* (place) {
-      const row = yield* latest(place.threadId).pipe(Effect.orElseSucceed(() => undefined));
-      const received =
-        row === undefined
-          ? []
-          : yield* decodeReceived(row.received_json).pipe(Effect.orElseSucceed(() => []));
+      const before = yield* held(place.threadId, place.forkedFrom);
       const next = yield* forTurn(place);
       return {
         ...(Option.isSome(store) ? yield* store.value.origin : { kept: false, unreadable: true }),
-        received,
-        at: row?.at ?? null,
-        next: buildProductInstructions(next) === buildProductInstructions(received) ? null : next,
+        ...before,
+        next:
+          buildProductInstructions(next) === buildProductInstructions(before.received)
+            ? null
+            : next,
       };
     }),
+    ownersAt: Effect.fn("ThreadInstructions.ownersAt")((from, folders) =>
+      inFolders(folders, (keys) =>
+        Effect.map(Effect.forEach(keys, from.ownersOf), (found) => found.flat()),
+      ),
+    ),
+    changes: Stream.fromPubSub(changed),
     received: Effect.fn("ThreadInstructions.received")(
       function* (threadId, instructions) {
         if (Option.isNone(database)) return;
         const { sql } = database.value;
         const json = encodeReceived(instructions);
         const at = yield* Clock.currentTimeMillis;
-        yield* sql.withTransaction(
+        const news = yield* sql.withTransaction(
           Effect.gen(function* () {
             const row = yield* latest(threadId);
-            if ((row?.received_json ?? "[]") === json) return;
+            if ((row?.received_json ?? "[]") === json) return false;
             yield* sql`
               INSERT INTO thread_instructions ${sql.insert({
                 thread_id: threadId,
@@ -159,8 +188,10 @@ const make = Effect.gen(function* () {
                 at,
               })}
             `;
+            return true;
           }),
         );
+        if (news) yield* PubSub.publish(changed, undefined);
       },
       Effect.catch((cause) =>
         Effect.logWarning("Could not record the instructions a thread got.", { cause }),

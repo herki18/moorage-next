@@ -1,47 +1,17 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
-import {
-  type MoorageWorkActor,
-  type MoorageWorkItem,
-  MoorageWorkUnavailableError,
-} from "@t3tools/contracts/moorageWork";
+import { type MoorageWorkItem, MoorageWorkUnavailableError } from "@t3tools/contracts/moorageWork";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
-import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
+import { makeCallingAgent } from "../../callingAgent.ts";
 import * as ProductStore from "../../products/ProductStore.ts";
 import * as WorkStore from "../WorkStore.ts";
 import { type WorkItemRef, WorkToolkit } from "./tools.ts";
 
-const NAME_MAX = 120;
-
 /** A Proposed item keeps no landings, so work on it would not show. */
 const PROPOSED_NEXT =
   "Nobody accepted this item yet. If the person asked you to build it, accept it with work_decide and their words; if not, ask them before you build. It takes landings only once it is accepted.";
-
-/**
- * The agent as Work keeps it: its name carries the thread's title, because the history shows only
- * the name, and `thread` keeps where it ran for good.
- */
-const agentActor = (input: {
-  readonly agent: string;
-  readonly client: string;
-  readonly threadTitle: string | undefined;
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-}): MoorageWorkActor => {
-  const title = input.threadTitle?.trim();
-  const named = title ? `${input.agent} in “${title}”` : input.agent;
-  return {
-    type: "agent",
-    name: named.length <= NAME_MAX ? named : `${named.slice(0, NAME_MAX - 2)}…”`,
-    client: input.client.slice(0, NAME_MAX),
-    thread: { environmentId: input.environmentId, threadId: input.threadId },
-  };
-};
 
 const refOf = (item: MoorageWorkItem): WorkItemRef => ({
   number: item.number,
@@ -108,41 +78,13 @@ const acceptanceLines = (
 const make = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(WorkStore.WorkStore);
   const products = yield* Effect.serviceOption(ProductStore.ProductStore);
-  const providers = yield* Effect.serviceOption(ProviderInstanceRegistry.ProviderInstanceRegistry);
+  const caller = yield* makeCallingAgent("Work");
 
   const work = Effect.fn("WorkTools.work")(function* () {
     yield* McpInvocationContext.requireMcpCapability("work");
     if (Option.isNone(store))
       return yield* new MoorageWorkUnavailableError({ operation: "elsewhere" });
     return store.value;
-  });
-
-  /** The calling thread's agent, stamped on everything it changes. */
-  const caller = Effect.fn("WorkTools.caller")(function* () {
-    const scope = yield* McpInvocationContext.McpInvocationContext.pipe(
-      Effect.flatMap((invocation) => McpInvocationContext.requireThreadScope(invocation, "Work")),
-    );
-    const { threadId, providerInstanceId } = scope.thread;
-    const threads = yield* ThreadManagementService.ThreadManagementService;
-    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
-    const instance = Option.isNone(providers)
-      ? undefined
-      : yield* providers.value.getInstance(providerInstanceId);
-    const agent =
-      instance?.displayName ||
-      (instance === undefined ? undefined : PROVIDER_DISPLAY_NAMES[instance.driverKind]) ||
-      providerInstanceId;
-    return {
-      environmentId: scope.environmentId,
-      threadId,
-      actor: agentActor({
-        agent,
-        client: providerInstanceId,
-        threadTitle: shell?.title,
-        environmentId: scope.environmentId,
-        threadId,
-      }),
-    };
   });
 
   return {

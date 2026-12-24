@@ -18,7 +18,8 @@ and desktop app.
 - Instructions for agents, written once on a Product or a Project in Settings. Every thread in the
   Project's repository gets both, whichever model runs it: your own message comes first, then the
   Project's, then the Product's. Earlier versions stay and can be brought back, and a thread's
-  details show word for word what its agent was told. (Feature 10589)
+  details show word for word what its agent was told. Agents can suggest new text; it counts only
+  once a person approves it there. (Feature 10589)
 - The top bar says which Product or Project you are in and narrows the pages to it. Each browser
   tab keeps its own. In the thread sidebar it narrows the list the way T3 Code's machine filter
   does, and the two apply together. (moorage#7010, Story 10239,
