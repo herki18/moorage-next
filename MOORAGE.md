@@ -432,8 +432,10 @@ Only ours run, all named `moorage-*.yml`:
   night, by hand, or on a pull request given the label `full tests`. Give every merge from upstream
   that label.
 - `moorage-release.yml`: publishes `main` once those tests pass (Releases, below).
-- `moorage-iphone-pictures.yml`: pictures of the phone app on an iPhone and an iPad simulator. It
-  runs only by hand, from the Actions page or by giving a pull request the label `iphone pictures`.
+- `moorage-iphone-pictures.yml`: pictures of the phone app on an iPhone and an iPad simulator, showing
+  Work and a waiting server update. `scripts/moorage-next/iphone-server.ts` gives it the example data
+  and an update that is never installed. It runs only by hand, from the Actions page or by giving a
+  pull request the label `iphone pictures`.
 
 A workflow that arrives with an upstream merge starts out enabled. After each merge, list them with
 `gh workflow list` and turn off any that is not ours with `gh workflow disable <name>`.
