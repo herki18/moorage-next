@@ -62,6 +62,7 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as WorkStore from "../moorage/work/WorkStore.ts";
+import * as SessionSkills from "../moorage/skills/sessionSkills.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
@@ -854,6 +855,7 @@ export const layerWithOptions = (
         },
       );
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
+      const sessionSkills = yield* SessionSkills.make({ withSessionLock: mcpPrepareLock.withLock });
       const gatewayHooks = (threadId: ThreadId, fingerprint: string | undefined) => {
         if (Option.isNone(mcpGateway)) return {};
         const refreshGatewayTools = Effect.fn("ProviderSessionManagerV2.refreshGatewayTools")(
@@ -916,6 +918,7 @@ export const layerWithOptions = (
             if (browserToolsAvailable) capabilities.add("preview");
             if (deviceToolsAvailable) capabilities.add("device");
             if (keepsWork) capabilities.add("work");
+            for (const capability of sessionSkills.capabilities) capabilities.add(capability);
             const backgroundWait = yield* registry.get(providerInstanceId).pipe(
               Effect.flatMap((adapter) => adapter.getCapabilities()),
               Effect.map((adapter) => adapter.tools.supportsBackgroundWait === true),
@@ -950,6 +953,7 @@ export const layerWithOptions = (
                 resolved.capabilities.has("preview") === browserToolsAvailable &&
                 resolved.capabilities.has("device") === deviceToolsAvailable &&
                 resolved.capabilities.has("work") === keepsWork &&
+                sessionSkills.capabilities.every((name) => resolved.capabilities.has(name)) &&
                 // A failed capability read cannot tell that the live credential is wrong.
                 (Option.isNone(backgroundWait) ||
                   resolved.capabilities.has("background-wait") === backgroundWait.value) &&
@@ -3203,8 +3207,12 @@ export const layerWithOptions = (
           startTurn: (input) =>
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
-                Effect.andThen(agentFeedbackMode),
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+                Effect.andThen(
+                  Effect.all([agentFeedbackMode, sessionSkills.forTurn(runtime, input)]),
+                ),
+                Effect.flatMap(([agentFeedback, turn]) =>
+                  runtime.startTurn({ ...turn, agentFeedback }),
+                ),
                 turnMetrics("send", input.modelSelection.model),
               ),
             ),
@@ -3213,9 +3221,9 @@ export const layerWithOptions = (
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterResumeTurnInput) =>
                   busyTurn(input, () =>
-                    agentFeedbackMode.pipe(
-                      Effect.flatMap((agentFeedback) =>
-                        runtime.resumeTurn!({ ...input, agentFeedback }),
+                    Effect.all([agentFeedbackMode, sessionSkills.forTurn(runtime, input)]).pipe(
+                      Effect.flatMap(([agentFeedback, turn]) =>
+                        runtime.resumeTurn!({ ...turn, agentFeedback }),
                       ),
                       turnMetrics("resume", input.modelSelection.model),
                     ),
@@ -3226,9 +3234,9 @@ export const layerWithOptions = (
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterTurnInput) =>
                   busyTurn(input, () =>
-                    agentFeedbackMode.pipe(
-                      Effect.flatMap((agentFeedback) =>
-                        runtime.compactThread!({ ...input, agentFeedback }),
+                    Effect.all([agentFeedbackMode, sessionSkills.forTurn(runtime, input)]).pipe(
+                      Effect.flatMap(([agentFeedback, turn]) =>
+                        runtime.compactThread!({ ...turn, agentFeedback }),
                       ),
                       turnMetrics("compact", input.modelSelection.model),
                     ),
@@ -3273,7 +3281,8 @@ export const layerWithOptions = (
           steerTurn: (input) =>
             observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
               Effect.andThen(prepareTextCache(input.message.attachments)),
-              Effect.andThen(runtime.steerTurn(input).pipe(turnMetrics("steer"))),
+              Effect.andThen(sessionSkills.forSteer(runtime, input)),
+              Effect.flatMap((steer) => runtime.steerTurn(steer).pipe(turnMetrics("steer"))),
             ),
           // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
           interruptTurn: (input) =>
@@ -3974,6 +3983,10 @@ export const layerWithOptions = (
                 // A session that is kept waits this once, then has a new connection.
                 existing?.internetAddressByThread.set(input.threadId, dead ? now : last);
               }
+              if (existing && (yield* sessionSkills.outdated(existing.runtime, input))) {
+                yield* dropIdleConnection(existing, input.threadId);
+                existing = (yield* Ref.get(sessions)).get(key);
+              }
               if (existing?.runtime.programReplaced && (yield* existing.runtime.programReplaced)) {
                 // Read again: a turn or activity can have changed the entry during the file check.
                 const latest = (yield* Ref.get(sessions)).get(key);
@@ -4045,10 +4058,12 @@ export const layerWithOptions = (
 
               const adapter = yield* lookupAdapter(target);
               yield* checkDriver(target, adapter.driver);
+              const giveSkills = yield* sessionSkills.opening({ ...input, driver: adapter.driver });
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
               );
+              yield* giveSkills;
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;
               const dropReservation = Effect.sync(() => {

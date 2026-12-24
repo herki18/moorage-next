@@ -1,5 +1,6 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { MoorageThreadSkills } from "@t3tools/contracts/moorageSkills";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
@@ -11,7 +12,9 @@ import {
   dedupeSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
+  mergeMoorageSkillsIntoProviderSkills,
   providerSkillInstructions,
+  resolveProviderSkillSourceKind,
   isProviderWorkspaceSnapshotScanning,
   resolveProviderMentionSkillsForCwd,
   resolveProviderSkillsForCwd,
@@ -331,5 +334,50 @@ describe("provider workspace snapshot refresh atom", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(isProviderWorkspaceSnapshotScanning(registry.get(atom))).toBe(false);
     unmount();
+  });
+});
+
+describe("mergeMoorageSkillsIntoProviderSkills", () => {
+  const managed = {
+    skills: [
+      {
+        name: "deploy",
+        description: "Managed",
+        scope: { kind: "shared" },
+        mode: "listed",
+        effectiveRev: 2,
+        headRev: 2,
+        stalePin: false,
+        digest: "0".repeat(64),
+        hasScripts: false,
+        sourceTarget: { kind: "everywhere" },
+      },
+    ],
+  } satisfies Pick<MoorageThreadSkills, "skills">;
+  const skill = (name: string, path: string) => ({ name, path, enabled: true });
+
+  it("keeps a person's own skills beside the managed ones, without the managed copies", () => {
+    const own = [
+      skill("deploy", "/home/me/.claude/skills/deploy/SKILL.md"),
+      skill("moorage-deploy", "/home/me/.claude/skills/moorage-deploy/SKILL.md"),
+      skill("notes", "/home/me/moorage/skills/notes/SKILL.md"),
+    ];
+    const merged = mergeMoorageSkillsIntoProviderSkills(
+      [
+        ...own,
+        skill("deploy", "/work/repo/.agents/skills/moorage-deploy/SKILL.md"),
+        skill("deploy", "/data/userdata/moorage/skills/bundles/d2c93fadff45f502/SKILL.md"),
+        skill("deploy", "C:\\data\\moorage\\skills\\bundles\\a251c93fadff45f5-r\\SKILL.md"),
+        skill("moorage:deploy", "/cache/plugin/skills/deploy/SKILL.md"),
+      ],
+      managed,
+    );
+    expect(merged.slice(1)).toEqual(own);
+    expect(merged.map(resolveProviderSkillSourceKind)).toEqual([
+      "moorage",
+      "other",
+      "other",
+      "other",
+    ]);
   });
 });

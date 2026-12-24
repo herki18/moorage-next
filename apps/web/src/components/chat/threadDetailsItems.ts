@@ -13,6 +13,7 @@ export const THREAD_DETAILS_ITEMS = [
   { id: "repositories", label: msg("Repositories"), defaultVisible: true },
   // oxlint-disable-next-line t3code/no-untranslated-copy -- prototype copy, English only
   { id: "artifacts", label: "Artifacts", defaultVisible: true },
+  { id: "skills", label: msg("Skills"), defaultVisible: true },
   // oxlint-disable-next-line t3code/no-untranslated-copy -- prototype copy, English only
   { id: "instructions", label: "Instructions", defaultVisible: true },
   {
@@ -104,6 +105,7 @@ export const THREAD_DETAILS_BLOCKS = [
   { id: "repositories", group: "versionControl", label: msg("Repositories") },
   // oxlint-disable-next-line t3code/no-untranslated-copy -- prototype copy, English only
   { id: "artifacts", group: null, label: "Artifacts" },
+  { id: "skills", group: null, label: msg("Skills") },
   // oxlint-disable-next-line t3code/no-untranslated-copy -- prototype copy, English only
   { id: "instructions", group: null, label: "Instructions" },
   {

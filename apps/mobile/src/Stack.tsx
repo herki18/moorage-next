@@ -1,3 +1,4 @@
+import { SkillDetailScreen } from "./moorage/SkillDetailScreen";
 import { MilestoneScreen, WorkItemScreen } from "./moorage/WorkDetailScreens";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
@@ -724,6 +725,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
     Milestone: createNativeStackScreen({
       screen: MilestoneScreen,
       linking: "milestones/:slug/:milestone",
+      options: pageRoute({ duoMinimize: "never" }),
+    }),
+    Skill: createNativeStackScreen({
+      screen: SkillDetailScreen,
+      linking: "skills/:name",
       options: pageRoute({ duoMinimize: "never" }),
     }),
     Issue: createNativeStackScreen({

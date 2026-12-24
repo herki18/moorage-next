@@ -297,6 +297,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   moorageInstructions: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the Work Items, Milestones and Goals every app shows, at `moorage.work.*`. */
   moorageWork: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: keeps versioned agent skills and Product/Project bindings, at `moorage.skills.*`. */
+  moorageSkills: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: says at `moorage.skills.forThread` which managed skills a thread it runs gets. */
+  moorageThreadSkills: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: lists and removes what agents left on its disks, at `moorage.storage.*`. */
   moorageStorage: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: shows and changes what takes turns on its computer, at `moorage.turns.*`. */

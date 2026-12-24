@@ -40,6 +40,8 @@ import * as HttpServer from "effect/http/HttpServer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { applyOrchestrationV2ProjectionEvent } from "../../../../packages/client-runtime/src/state/orchestrationV2Projection.ts";
+import * as SkillMaterializer from "../moorage/skills/SkillMaterializer.ts";
+import * as ThreadSkills from "../moorage/skills/ThreadSkills.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
@@ -3565,6 +3567,92 @@ it.effect("ProviderSessionManagerV2 sends the feedback mode with every turn it s
           feedbackModes,
           serverSettingsLayer: ServerSettings.layerTest({ agentFeedback: { mode: "auto" } }),
         }),
+      ),
+      Effect.scoped,
+    );
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 gives every turn the skills of its Moorage Project", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const told: Array<string> = [];
+    const tell = ({
+      runtimePolicy,
+    }: Pick<ProviderAdapter.ProviderAdapterTurnInput, "runtimePolicy">) =>
+      Effect.sync(() => {
+        told.push((runtimePolicy.productInstructions ?? []).map(({ text }) => text).join());
+      });
+    const skill = {
+      name: "deploy",
+      description: "How to deploy.",
+      scope: { kind: "shared" },
+      mode: "listed",
+      effectiveRev: 7,
+      headRev: 7,
+      stalePin: false,
+      digest: "0".repeat(64),
+      hasScripts: false,
+      sourceTarget: { kind: "everywhere" },
+    } as const;
+    const layerSkills = Layer.merge(
+      Layer.succeed(ThreadSkills.ThreadSkills, {
+        resolve: () =>
+          Effect.succeed({ projects: ["app"], set: { setDigest: skill.digest, skills: [skill] } }),
+        forThread: () => Effect.die("unused"),
+        outOfDate: () => Effect.succeed({ ended: false, changed: [] }),
+        received: () => Effect.void,
+      }),
+      Layer.succeed(SkillMaterializer.SkillMaterializer, {
+        prepare: () => Effect.succeed({ inPlugin: [], pluginDir: undefined }),
+        bundleFolder: () => Effect.die("unused"),
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-skills");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const opened = { threadId, providerSessionId, modelSelection, runtimePolicy };
+      const runtime = yield* manager.open(opened);
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      const messageId = yield* idAllocator.allocate.message({ threadId, ordinal: 1 });
+      const turn = {
+        ...opened,
+        appThread: (yield* projectionStore.getThreadProjection(threadId)).thread,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread: makeProviderThread({ idAllocator, threadId, providerSessionId, now }),
+      };
+      const message = {
+        createdBy: "user",
+        creationSource: "web",
+        messageId,
+        text: "start",
+        attachments: [],
+      } as const;
+      yield* runtime.startTurn({ ...turn, message });
+      yield* runtime.resumeTurn!({ ...turn, messageId });
+      yield* runtime.compactThread!({ ...turn, message });
+      assert.lengthOf(told, 3);
+      for (const text of told) assert.include(text, "`deploy` (v7): How to deploy.");
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          runtime: { startTurn: tell, resumeTurn: tell, compactThread: tell },
+        }).pipe(Layer.provide(layerSkills)),
       ),
       Effect.scoped,
     );

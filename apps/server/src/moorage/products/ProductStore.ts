@@ -35,6 +35,10 @@ export class ProductStore extends Context.Service<
   ProductStore,
   {
     readonly list: Effect.Effect<MoorageProductsList, MoorageProductsUnavailableError>;
+    /** The Project with this repository key, as `checkoutKey` writes one; null where none has it. */
+    readonly projectOfRepository: (
+      key: string,
+    ) => Effect.Effect<MoorageProject | null, MoorageProductsUnavailableError>;
     /** The state on subscribing, then one event after each change. */
     readonly changes: Stream.Stream<MoorageProductsChange, MoorageProductsUnavailableError>;
     readonly addProduct: (
@@ -75,6 +79,8 @@ interface ProjectRow {
 const AreasJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const encodeAreas = Schema.encodeSync(AreasJson);
 const decodeAreas = Schema.decodeSync(AreasJson);
+
+const MAX_SLUG_LENGTH = 120;
 
 // SQLite lower-cases ASCII only, so a name is folded here.
 const folded = (text: string) => text.normalize("NFC").toLowerCase();
@@ -172,7 +178,8 @@ const make = Effect.gen(function* () {
     taken: (slug: string) => Effect.Effect<boolean, SqlError.SqlError>,
   ) {
     for (let n = 1; ; n += 1) {
-      const slug = n === 1 ? base : `${base}-${n}`;
+      const suffix = n === 1 ? "" : `-${n}`;
+      const slug = `${base.slice(0, MAX_SLUG_LENGTH - suffix.length)}${suffix}`;
       if (!(yield* taken(slug))) return slug;
     }
   });
@@ -256,6 +263,13 @@ const make = Effect.gen(function* () {
       }),
     )
     .pipe(Effect.mapError(unavailable("read")), Effect.withSpan("ProductStore.list"));
+
+  const projectOfRepository = Effect.fn("ProductStore.projectOfRepository")((key: string) =>
+    sql<ProjectRow>`SELECT * FROM projects WHERE repository_key = ${key}`.pipe(
+      Effect.map(([row]) => (row === undefined ? null : projectOf(row))),
+      Effect.mapError(unavailable("read")),
+    ),
+  );
 
   const changes: ProductStore["Service"]["changes"] = Stream.unwrap(
     Effect.gen(function* () {
@@ -413,6 +427,7 @@ const make = Effect.gen(function* () {
 
   return ProductStore.of({
     list,
+    projectOfRepository,
     changes,
     addProduct,
     changeProduct,

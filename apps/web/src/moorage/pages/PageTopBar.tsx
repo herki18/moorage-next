@@ -19,7 +19,7 @@ export function PageTopBar({
   children,
 }: {
   readonly scope: WorkScope;
-  readonly view: "work" | "goals" | "milestones" | "artifacts";
+  readonly view: "work" | "goals" | "milestones" | "artifacts" | "skills";
   readonly onNewThread: () => void;
   /** What only one page has, before New thread. */
   readonly children?: ReactNode;

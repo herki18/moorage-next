@@ -183,6 +183,7 @@ import * as MoorageCopyHttp from "./moorage/copies/copyHttp.ts";
 import * as MoorageCopiesLayer from "./moorage/copies/layer.ts";
 import * as MoorageInstructionsLayer from "./moorage/instructions/layer.ts";
 import * as MoorageProductsLayer from "./moorage/products/layer.ts";
+import * as MoorageSkillsLayer from "./moorage/skills/layer.ts";
 import * as MoorageWorkLayer from "./moorage/work/layer.ts";
 import * as MoorageWorkBranchMerges from "./moorage/work/WorkBranchMerges.ts";
 import * as MoorageWorkPullRequests from "./moorage/work/WorkPullRequests.ts";
@@ -914,7 +915,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
         Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
       ),
-      MoorageWorkLayer.layer.pipe(Layer.provideMerge(MoorageProductsLayer.layer)),
+      Layer.merge(
+        MoorageWorkLayer.layer,
+        MoorageSkillsLayer.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+      ).pipe(Layer.provideMerge(MoorageProductsLayer.layer)),
       MoorageInstructionsLayer.layer,
       MoorageCopiesLayer.layerReceived,
     ),

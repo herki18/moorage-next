@@ -87,6 +87,32 @@ and desktop app.
   Holding a chip on a touch screen tells its status and title. The phone shows an item's notes.
   (Story 10469, Story 10470, Story 10471, [#95](https://github.com/herki18/moorage-next/pull/95))
 
+## Skills
+
+- Skills for agents, written once and kept with every version: a text, reference files and scripts.
+  Each belongs to everything (shared), a Product or a Project, and is on, only on request, or off for
+  Everywhere, a Product or a Project. A Project can stay on an older version.
+  (Story 10241, [#100](https://github.com/herki18/moorage-next/pull/100))
+- Every thread gets its Project's skills whichever agent runs it, and hears when one it has read
+  changed. Nothing is committed to the repository. A repository that is no Project gets none.
+  (Story 10242, [#100](https://github.com/herki18/moorage-next/pull/100))
+- Agents read skills and suggest new ones or changes. A person sees what would change, what can run
+  and who asked, and approves or rejects; no agent can approve.
+  (Story 10243, [#100](https://github.com/herki18/moorage-next/pull/100))
+- The Skills page edits all files of a skill, keeps unpublished drafts, compares and restores
+  versions, and takes in folders and zips.
+  (Story 10244, [#100](https://github.com/herki18/moorage-next/pull/100))
+- `$` in a message picks a skill. A thread's details show which skills its last turn had and what the
+  next one gets. The phone app reads skills, turns them on and off, restores versions and decides on
+  suggestions; adding and editing stay on the web. The Nitro phone app only picks them in a message.
+  (Story 10245, [#100](https://github.com/herki18/moorage-next/pull/100))
+- Skills can be added from a link to a public GitHub repository. A newer version there arrives as a
+  suggestion.
+  (Story 10598, [#100](https://github.com/herki18/moorage-next/pull/100))
+- Threads on computers this server is linked to with full access get the same skills at the same
+  versions, also while it is away. Settings > Products says which computers have the current ones.
+  (Story 10597, [#100](https://github.com/herki18/moorage-next/pull/100))
+
 ## Artifacts
 
 - Each server's Artifacts page keeps the pages, pictures, recordings, websites, files and notes made

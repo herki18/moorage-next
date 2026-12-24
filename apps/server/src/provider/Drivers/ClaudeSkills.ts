@@ -1065,6 +1065,7 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
   config: Pick<ClaudeSettings, "homePath"> & Partial<Pick<ClaudeSettings, "launchArgs">>,
   cwd?: string,
   environment?: NodeJS.ProcessEnv,
+  managedPluginDir?: string,
 ): Effect.fn.Return<ReadonlyArray<ServerProviderSkill>, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1093,7 +1094,10 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
     (yield* readClaudeSettingsEnv(config, cwd, env)).CLAUDE_CODE_PLUGIN_DIRS ??
     env.CLAUDE_CODE_PLUGIN_DIRS;
   const inlinePlugins = yield* discoverInlinePluginSkillRoots(
-    claudeLaunchArgPluginDirectories(config.launchArgs),
+    [
+      ...claudeLaunchArgPluginDirectories(config.launchArgs),
+      ...(managedPluginDir === undefined ? [] : [managedPluginDir]),
+    ],
     inlinePluginDirectories,
     cwd,
     enabledPlugins,

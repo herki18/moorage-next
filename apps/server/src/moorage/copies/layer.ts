@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import { instructionCopySource } from "../instructions/instructionCopy.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import { keepsProducts } from "../products/home.ts";
+import { skillCopySource } from "../skills/skillCopy.ts";
 import * as CopySender from "./CopySender.ts";
 import * as ReceivedCopies from "./ReceivedCopies.ts";
 
@@ -27,7 +28,10 @@ export const layerSender = Layer.unwrap(
       ? Layer.effect(
           CopySender.CopySender,
           Effect.gen(function* () {
-            const { sender } = yield* CopySender.make([...(yield* instructionCopySource)]);
+            const { sender } = yield* CopySender.make([
+              ...(yield* instructionCopySource),
+              ...(yield* skillCopySource),
+            ]);
             return sender;
           }),
         ).pipe(Layer.provide(MoorageDatabase.layer))

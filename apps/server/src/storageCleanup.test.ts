@@ -3520,6 +3520,27 @@ describe("storage cleanup reports and local file policies", () => {
       }),
     ),
   );
+  it.live(
+    "counts a person's own moorage-* skill as a local file, and a linked managed one not",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const { service, fs, repo, worktree, setPolicy } = yield* cleanupFixture();
+          setPolicy("any-local-files");
+          const own = `${worktree}/.agents/skills/moorage-own`;
+          yield* fs.makeDirectory(own, { recursive: true });
+          yield* fs.writeFileString(`${own}/.env`, "local data\n");
+          yield* fs.symlink(repo, `${worktree}/.agents/skills/moorage-managed`);
+          yield* fs.writeFileString(
+            `${repo}/.git/info/exclude`,
+            ".agents/skills/moorage-*\n!.agents/skills/moorage-*/\n.env\n",
+          );
+          expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "kept" });
+          yield* fs.remove(own, { recursive: true });
+          expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "removed" });
+        }),
+      ),
+  );
   it.live.each([
     ["any-local-files", ".env", "kept"],
     ["uncommitted-changes", ".env", "removed"],

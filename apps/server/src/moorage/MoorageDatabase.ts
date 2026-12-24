@@ -17,6 +17,7 @@ import Migration0005 from "./migrations/005_SnapFixed.ts";
 import Migration0006 from "./migrations/006_UpdateDrainHold.ts";
 import Migration0007 from "./migrations/007_ThreadInstructions.ts";
 import Migration0008 from "./migrations/008_Copies.ts";
+import Migration0009 from "./migrations/009_ThreadSkills.ts";
 
 const MIGRATIONS = {
   "1_Artifacts": Migration0001,
@@ -27,6 +28,7 @@ const MIGRATIONS = {
   "6_UpdateDrainHold": Migration0006,
   "7_ThreadInstructions": Migration0007,
   "8_Copies": Migration0008,
+  "9_ThreadSkills": Migration0009,
 };
 const LATEST_MIGRATION = Object.keys(MIGRATIONS).length;
 

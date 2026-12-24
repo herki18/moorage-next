@@ -55,6 +55,7 @@ import type {
   ProviderSelectionTransitionInput,
   ProviderSelectionTransitionPlan,
 } from "./selectionTransition.ts";
+import type { McpProviderSessionMoorageSkills } from "./mcpSession.ts";
 import { ProductInstructions } from "./moorageInstructions.ts";
 
 /** The folders of a multi-folder thread besides `cwd`. Single-folder threads omit it. */
@@ -940,6 +941,15 @@ export interface ProviderAdapterSessionRuntime {
    * resume the conversation, and T3 sees the background work and dev servers it started.
    */
   readonly releaseOnNetworkChange?: Effect.Effect<boolean>;
+  /** Moorage Next: what a process has of the managed skills when it reads them only as it starts. */
+  readonly launchedMoorageSkills?: Pick<McpProviderSessionMoorageSkills, "pluginDir">;
+  /**
+   * Moorage Next: the managed skills a process goes on with while it holds work that ends with it.
+   * Null when a changed set may replace the process.
+   */
+  readonly keptMoorageSkills?: Effect.Effect<{
+    readonly skills: McpProviderSessionMoorageSkills | undefined;
+  } | null>;
   /** Whether something outside T3 deleted or replaced the program this process runs. */
   readonly programReplaced?: Effect.Effect<boolean>;
   /** A steering interrupt can leave session-owned work that an explicit Stop must end. */

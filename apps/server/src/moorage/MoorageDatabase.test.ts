@@ -43,6 +43,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_at`;
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_what`;
         yield* sql`DROP TABLE thread_instructions`;
+        yield* sql`DROP TABLE thread_skills`;
         yield* sql`DROP TABLE copies_received`;
         yield* sql`DROP TABLE copy_blobs`;
         yield* sql`DROP TABLE copies_sent`;
@@ -67,6 +68,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         "6_UpdateDrainHold",
         "7_ThreadInstructions",
         "8_Copies",
+        "9_ThreadSkills",
       ],
     );
     yield* opened((sql) => sql`SELECT fixed_at, fixed_what FROM artifacts`);
