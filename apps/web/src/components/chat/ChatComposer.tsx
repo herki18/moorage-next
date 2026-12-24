@@ -91,6 +91,7 @@ import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { formatDelegation } from "@t3tools/client-runtime/moorage-delegation";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import {
   detectPastedSecrets,
@@ -163,6 +164,8 @@ import {
   composerDraftHasNonPromptContent,
   composerDraftHasUserContent,
   composerTargetKey,
+  isFollowUpDraft,
+  markFollowUpDraft,
   readComposerDraftPrompt,
   resolveLiveComposerDraftTarget,
   useComposerDraftStore,
@@ -310,6 +313,7 @@ import {
 import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import {
   getComposerPromptLengthValidationMessage,
+  getComposerPromptValidationMessage,
   getComposerSubmissionValidationMessage,
   isComposerSubmissionBlocked,
   submitComposerDraft,
@@ -354,6 +358,7 @@ import {
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
+import { rememberDelegation } from "../../moorage/delegate/recentDelegations";
 import { managedSkillOfPath, skillsPageOf } from "../../moorage/skills/agentSkills";
 import { useThreadSkills } from "../../moorage/skills/data";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -1624,7 +1629,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     slashMenuCommands: settings.slashMenuCommands,
     workspaceSkillsScanning: workspaceSkillsScanning || threadSkills.loading,
     questionAttachmentTarget,
-    modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
+    modelMentions: {
+      instanceEntries: providerInstanceEntries,
+      modelOptionsByInstance,
+      own: selectedInstanceId,
+    },
   });
 
   const composerMenuOpen = Boolean(composerTrigger);
@@ -1924,7 +1933,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }
 
   if (composerSubmissionError !== null) {
-    const nextError = getComposerPromptLengthValidationMessage(prompt, m);
+    const nextError = getComposerPromptValidationMessage(prompt, m);
     if (nextError !== composerSubmissionError) {
       setComposerSubmissionError(nextError);
     }
@@ -2767,8 +2776,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         else if (clearCommand()) props.onFreshSession?.();
         return;
       }
-      if (item.command === "side" || item.command === "btw") {
-        if (props.sideChatDisabledReason) return;
+      if (item.command === "side" || item.command === "btw" || item.command === "delegate") {
+        if (item.command !== "delegate" && props.sideChatDisabledReason) return;
         const applied = applyPromptReplacement(
           trigger.rangeStart,
           trigger.rangeEnd,
@@ -2910,9 +2919,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return;
     }
-    if (item.type === "model") {
-      if (trigger.kind !== "path") return;
-      const replacement = `${formatComposerModelMention(item.instanceId, item.model)} `;
+    if (item.type === "model" || item.type === "delegate") {
+      if (trigger.kind !== (item.type === "model" ? "path" : "slash-command")) return;
+      const replacement = `${
+        item.type === "model"
+          ? formatComposerModelMention(item.instanceId, item.model)
+          : formatDelegation(item.delegation)
+      } `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
         trigger.rangeEnd,
@@ -2923,6 +2936,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       });
       if (applied) {
         setComposerHighlightedItemId(null);
+        if (item.type === "delegate") rememberDelegation(environmentId, item.delegation);
       }
       return;
     }
@@ -3005,12 +3019,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   >(() => {});
   const turnActive = phase === "running" || phase === "connecting";
   const draftHasContent = composerDraftHasUserContent(composerDraft);
-  const followUpDraftKeyRef = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server ends the turn, so the draft written during it is marked while both are there
   useLayoutEffect(() => {
-    if (!draftHasContent) followUpDraftKeyRef.current = null;
-    else if (turnActive) followUpDraftKeyRef.current = composerDraftTargetKey;
-  }, [turnActive, draftHasContent, composerDraftTargetKey]);
+    if (turnActive && draftHasContent) markFollowUpDraft(composerDraftTarget);
+  }, [turnActive, draftHasContent, composerDraftTarget]);
   // Send-and-next shares its default chord with steer/queue and Send now. While the thread still
   // looks like it means those, the chord must not leave it.
   const readSendAndNextChord = (event: KeyboardEvent) => {
@@ -3026,8 +3038,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     return {
       sendsQueuedMessage,
-      staysInThread:
-        followsUp && (followUpDraftKeyRef.current === composerDraftTargetKey || threadOwesWork()),
+      staysInThread: followsUp && (isFollowUpDraft(composerDraftTarget) || threadOwesWork()),
     };
   };
   const submitComposer = (
@@ -3042,6 +3053,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly staysInThread?: boolean;
     },
   ) => {
+    const sendIntent = options?.staysInThread ? "foreground" : submissionIntent;
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -3065,7 +3077,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const stillLive =
           composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;
         if (stillLive) {
-          submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
+          submitComposerRef.current(dispatchMode, sendIntent, { afterDictation: true });
           return;
         }
         if (!capturedDetachedSend || !capturedSendContext) return;
@@ -3093,7 +3105,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           submissionTarget: capturedSubmissionTarget,
           event: undefined,
           onSend: (sendEvent) => {
-            capturedDetachedSend(sendEvent, resolvedDispatchMode, submissionIntent, undefined, {
+            capturedDetachedSend(sendEvent, resolvedDispatchMode, sendIntent, undefined, {
               prompt: transcribedText,
               sendContext: {
                 ...capturedSendContext,
@@ -3133,7 +3145,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (
       activeThreadId &&
       questionAttachmentTarget &&
-      submitAfterPreparingImages(() => submitComposerRef.current(dispatchMode, submissionIntent))
+      submitAfterPreparingImages(() => submitComposerRef.current(dispatchMode, sendIntent))
     ) {
       event?.preventDefault();
       return false;
@@ -3192,7 +3204,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               activeTurnDefault: followUpBehavior,
               canSteer,
             }),
-          options?.staysInThread ? "foreground" : submissionIntent,
+          sendIntent,
         );
         return !providerInputRejectedRef.current;
       },

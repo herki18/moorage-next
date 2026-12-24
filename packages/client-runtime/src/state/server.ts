@@ -39,6 +39,7 @@ import {
   KEYBINDINGS_DEFAULTS_DIGEST,
   mergeWithDefaultKeybindings,
 } from "@t3tools/shared/keybindings";
+import { RELEASE_REPOSITORY } from "@t3tools/shared/productName";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -626,6 +627,41 @@ export function serverUpdateFailureText(
   return state.i18nMessage === undefined
     ? state.message
     : resolveMarkedText(state.i18nMessage, resolve);
+}
+
+const MORE_INFO_TRAILER_RE = /\s+More info:\s+(https:\/\/\S+)\s*$/;
+const T3_DOCS_ORIGIN = "https://github.com";
+const DOCS_PATH_PREFIXES = [RELEASE_REPOSITORY, "pingdotgg/t3code"].map(
+  (repository) => `/${repository}/blob/main/docs/`,
+);
+
+export interface MoreInfoLinkParts {
+  readonly text: string;
+  readonly moreInfoUrl: string | null;
+}
+
+/** Splits a trailing `More info: https://...` T3 docs link from a server error string. */
+export function splitMoreInfoLink(message: string): MoreInfoLinkParts {
+  const match = MORE_INFO_TRAILER_RE.exec(message);
+  if (match === null) return { text: message, moreInfoUrl: null };
+  const candidate = match[1]!.replace(/[.),;:!?]+$/, "");
+  try {
+    const parsed = new URL(candidate);
+    if (
+      parsed.origin !== T3_DOCS_ORIGIN ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      !DOCS_PATH_PREFIXES.some((prefix) => parsed.pathname.startsWith(prefix))
+    ) {
+      return { text: message, moreInfoUrl: null };
+    }
+    return {
+      text: message.slice(0, match.index),
+      moreInfoUrl: parsed.href,
+    };
+  } catch {
+    return { text: message, moreInfoUrl: null };
+  }
 }
 
 function isRpcSocketError(error: unknown): boolean {

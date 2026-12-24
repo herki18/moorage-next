@@ -10,7 +10,11 @@ import {
   withAssistantCitationComment,
 } from "@t3tools/shared/assistantCitations";
 import type { ComposerContextReferenceOccurrence } from "@t3tools/shared/composerContextReferences";
-import { detectComposerTrigger, type ComposerTrigger } from "@t3tools/shared/composerTrigger";
+import { detectDelegateTrigger } from "@t3tools/client-runtime/moorage-delegation";
+import {
+  detectComposerTrigger as detectSharedComposerTrigger,
+  type ComposerTrigger,
+} from "@t3tools/shared/composerTrigger";
 import {
   splitPromptIntoComposerSegments,
   type ComposerPromptSegment,
@@ -22,12 +26,18 @@ import {
   type ShortcutMatchContext,
 } from "./keybindings";
 
-export {
-  detectComposerTrigger,
-  type ComposerTrigger,
-  type ComposerTriggerKind,
-} from "@t3tools/shared/composerTrigger";
-export type ComposerSlashCommand = "model" | "secret" | "side" | "btw" | "clear" | "fork";
+export { type ComposerTrigger, type ComposerTriggerKind } from "@t3tools/shared/composerTrigger";
+export type ComposerSlashCommand =
+  | "model"
+  | "secret"
+  | "side"
+  | "btw"
+  | "clear"
+  | "fork"
+  | "delegate";
+
+export const detectComposerTrigger = (text: string, cursor: number): ComposerTrigger | null =>
+  detectDelegateTrigger(text, cursor) ?? detectSharedComposerTrigger(text, cursor);
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
 
 export function isPathSuggestionCurrent(

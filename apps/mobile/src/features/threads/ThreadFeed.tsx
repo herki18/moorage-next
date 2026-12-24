@@ -375,6 +375,7 @@ import {
 import { environmentProjects, projectEnvironment } from "../../state/projects";
 import {
   agentDelegateWorktrees,
+  agentGitDirectories,
   agentWorkingDirectories,
   findAgentReplyFile,
   needsWorkspaceBasenameLookup,
@@ -396,6 +397,7 @@ import { useThreadSelection } from "../../state/use-thread-selection";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { serverEnvironment } from "../../state/server";
+import { DelegationRuns } from "../../moorage/delegate/DelegationRuns";
 import { useModelMentions } from "../../state/model-mentions";
 import { useWorkMentions } from "../../moorage/workMentions";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -3177,6 +3179,11 @@ function renderFeedEntry(
               ) : null}
             </View>
           ) : null}
+          <DelegationRuns
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            message={message}
+          />
         </Animated.View>
       );
     }
@@ -4072,6 +4079,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             searchRoot,
           )) ??
           caseInsensitiveMatch() ??
+          // A folder Git only ran in never replaces a file the workspace has under another case.
+          (await findAgentReplyFile(
+            relativePath,
+            [() => agentGitDirectories(items, reply, workspaceRoot, [workspaceRoot, ...visited])],
+            literalFile,
+            searchRoot,
+          )) ??
           relativePath
         );
       }
@@ -4213,7 +4227,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (presentation.href) {
       if (/^https?:\/\//i.test(presentation.href) && isPdfFile({ name: presentation.href })) {
         openPreview(markdownLinkScope, {
-          file: { kind: "pdf", uri: presentation.href, name: "Document.pdf" },
+          file: { kind: "pdf", uri: presentation.href, name: "Document.pdf", webLink: true },
         });
         return;
       }

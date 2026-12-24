@@ -1,8 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
-import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
+import { collectModelMentionsAndDelegations } from "@t3tools/client-runtime/moorage-delegation";
+import {
+  delegationAccount,
+  delegationChipLabel,
+  delegationChips,
+} from "@t3tools/client-runtime/moorage-delegation-text";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
+import { useMessages } from "gt-react-native";
+import { useMemo } from "react";
 
 import { buildEnrichedModelReferences } from "../lib/enrichedLinkPresentation";
 import type { SelectableMarkdownModel } from "../native/SelectableMarkdownText.types";
@@ -15,10 +22,19 @@ const modelMentionsAtom = Atom.family((key: string) => {
   const [environmentId, ...sources] = key.split("\n");
   const wanted = new Set(sources);
   return Atom.make((get) => {
-    const models = buildEnrichedModelReferences(
-      get(serverEnvironment.providersValueAtom(environmentId as EnvironmentId)) ?? [],
-      wanted,
-    );
+    const providers =
+      get(serverEnvironment.providersValueAtom(environmentId as EnvironmentId)) ?? [];
+    const models: ReadonlyArray<SelectableMarkdownModel> = [
+      ...buildEnrichedModelReferences(providers, wanted),
+      ...delegationChips(providers, wanted).map((delegation) => ({
+        source: delegation.source,
+        label: delegation.title,
+        providerLabel: delegation.accountName ?? delegation.providerName,
+        driver: delegation.driver,
+        iconUrl: delegation.iconUrl,
+        delegation,
+      })),
+    ];
     const previous = Option.getOrUndefined(get.self<ReadonlyArray<SelectableMarkdownModel>>());
     // Provider status pushes do not change a message's chip labels or artwork.
     return previous?.length === models.length &&
@@ -37,12 +53,28 @@ const modelMentionsAtom = Atom.family((key: string) => {
 });
 
 export function useModelMentions(environmentId: EnvironmentId | undefined, markdown: string) {
+  const m = useMessages();
   const sources = [
-    ...new Set(collectComposerModelMentions(markdown).map((mention) => mention.source)),
+    ...new Set(collectModelMentionsAndDelegations(markdown).map((mention) => mention.source)),
   ].sort();
-  return useAtomValue(
+  const models = useAtomValue(
     environmentId && sources.length
       ? modelMentionsAtom([environmentId, ...sources].join("\n"))
       : emptyModelsAtom,
+  );
+  return useMemo(
+    () =>
+      models.some(({ delegation }) => delegation)
+        ? models.map((model) =>
+            model.delegation
+              ? {
+                  ...model,
+                  label: delegationChipLabel(model.delegation, m),
+                  providerLabel: delegationAccount(model.delegation, m),
+                }
+              : model,
+          )
+        : models,
+    [models, m],
   );
 }

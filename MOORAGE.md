@@ -79,6 +79,9 @@ fork's file.
   built, so upstream's files and the tests that name T3 Code's merge unchanged. A build stops when
   upstream has changed one of those lines; fix the list there, never the check. A server run from
   source (`vp run dev`, `node src/bin.ts`) still has T3 Code's names.
+- The help for a refused update is `docs/user/update-refused.md`, as T3 Code's page has people stop
+  T3 Code's service. The list above puts its address in, and `splitMoreInfoLink` in
+  `packages/client-runtime/src/state/server.ts` lets both addresses become a link.
 - Automatic updates: `apps/server/src/moorage/AutomaticUpdates.ts`, its switch in
   `apps/web/src/moorage/updates/`, and the `automaticServerUpdates` setting in
   `packages/contracts/src/settings.ts` (also listed in the managed-policy baseline,
@@ -485,6 +488,28 @@ fork's file.
   `TimelineUserMessageRow.tsx`, `ProposedPlanCard.tsx` and `ComposerPendingUserInputPanel.tsx` (the
   messages, plans and questions where chips may show; file previews and pull requests show none).
   `components/ui/shared-tooltip.tsx` can also open for a held touch.
+- `/delegate` writes `5 × model:<account>/<model> effort:high` into the message: T3 Code's own model
+  mention with the count before it and the effort after it, so a client that doesn't know the command
+  still shows the model's chip. `packages/client-runtime/src/moorageDelegation.ts` reads and writes
+  it, and `moorageDelegationRuns.ts` beside it matches it with the subagents that ran;
+  `moorageDelegationText.ts` words it, all for every client. `apps/web/src/moorage/delegate/` draws
+  the list, chip, card and line; the phone apps draw all but the card, in
+  `apps/mobile/src/moorage/delegate/` and `apps/mobile-nitro/src/moorage/`. The first
+  has been seen on an iPhone simulator; Android and the second have not been tried.
+  - "Any account" is an account id the server makes up (`any-claudeAgent`), so an agent only copies
+    it. `packages/shared/src/moorageAnyAccount.ts` holds the rule, and
+    `apps/server/src/moorage/delegation/askedTarget.ts` applies it for `delegate_task` and
+    `create_threads`. It also puts `effort` under the name the model's provider uses. A linked
+    computer does not know these ids.
+  - Agents learn it from `moorageDelegationInstructions.ts` in `packages/provider-core`, as part of
+    `orchestrationInstructions.ts`. It has been tried with real agents, but has no evals.
+  - T3 Code's files hold a few lines each: `composerEditor/mentions.ts` in `client-runtime`,
+    `OrchestratorMcpService.ts` in the server, and in `apps/web/src`: `composer-logic.ts` (the
+    command stays open past spaces), `components/contextChipParts.tsx`,
+    `ComposerPromptEditorTiptap.tsx`, and in `components/chat` `ChatComposer.tsx`,
+    `ComposerCommandMenu.tsx`, `ModelMentionChip.tsx`, `QueuedRunsControl.tsx`,
+    `SkillInlineText.tsx`, `TimelineUserMessageRow.tsx`, `composerSlashCommandSearch.ts`,
+    `composerSubmission.ts` and `useComposerMenuItems.ts`.
 - On the phone the same names are pills through `apps/mobile/src/moorage/workMentions.ts`. T3 Code's
   files that hold them, in `apps/mobile/src`: `lib/enrichedLinkPresentation.ts`, the
   `native/EnrichedMarkdownText.tsx` family (the pill and what holding it shows),
@@ -551,7 +576,7 @@ Only ours run, all named `moorage-*.yml`:
   that label.
 - `moorage-release.yml`: publishes `main` once those tests pass (Releases, below).
 - `moorage-iphone-pictures.yml`: pictures of the phone app on an iPhone and an iPad simulator, showing
-  Work and a waiting server update. `scripts/moorage-next/iphone-server.ts` gives it the example data
+  Work, a waiting server update and `/delegate`. `scripts/moorage-next/iphone-server.ts` gives it the example data
   and an update that is never installed. It runs only by hand, from the Actions page or by giving a
   pull request the label `iphone pictures`.
 
