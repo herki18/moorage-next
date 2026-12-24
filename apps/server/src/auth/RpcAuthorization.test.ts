@@ -107,6 +107,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.moorageProductsRemoveProject,
       WS_METHODS.moorageSkillsCreate,
       WS_METHODS.moorageSkillsPublish,
+      WS_METHODS.moorageSkillsEndTrial,
       WS_METHODS.moorageSkillsSetBinding,
       WS_METHODS.moorageSkillsResetBinding,
       WS_METHODS.moorageSkillsSetScope,

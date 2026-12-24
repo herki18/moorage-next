@@ -1,8 +1,10 @@
 import type { ProductEntry, ProjectEntry } from "@t3tools/client-runtime/moorage-sample-work";
 import {
   newerSkill,
+  newestSkillRevAt,
   resolveSkillInheritanceAt,
   skillModeLabel,
+  skillPlaceAbove,
   skillTargetLabel,
 } from "@t3tools/client-runtime/moorage-skills";
 import type {
@@ -234,10 +236,15 @@ export function SkillPlaces({
           const rowBusy = busyKey === row.key;
           const controlsDisabled = !mayChange || retired || rowBusy;
           const pinDisabled = controlsDisabled || effectiveMode === null || effectiveMode === "off";
-          const hasParentLayer = row.target.kind !== "everywhere" && row.indent > 0;
+          const above = skillPlaceAbove(skill, row.target, row.parentProductSlug);
+          const newest = newestSkillRevAt(skill, row.target);
+          const newestLabel =
+            newest === skill.headRev
+              ? gt`Newest version (${{ version: newest }})`
+              : gt`Newest version (${{ version: newest }} for now)`;
           const pinLabel =
             decision.pinnedRev === null
-              ? gt`Newest version (${{ version: skill.headRev }})`
+              ? newestLabel
               : gt`Always version ${{ version: decision.pinnedRev }}`;
 
           const statusParts = [
@@ -358,7 +365,7 @@ export function SkillPlaces({
                     actions={[
                       {
                         id: "latest",
-                        title: gt`Newest version (${{ version: skill.headRev }})`,
+                        title: newestLabel,
                         state: decision.pinnedRev === null ? "on" : "off",
                       },
                       ...revisions.map((entry) => ({
@@ -371,6 +378,8 @@ export function SkillPlaces({
                     onPressAction={({ nativeEvent }) => {
                       const nextPin =
                         nativeEvent.event === "latest" ? null : Number(nativeEvent.event);
+                      // Choosing what applies already would make a setting of its own out of it.
+                      if (nextPin === decision.pinnedRev) return;
                       const nextMode = explicit?.mode ?? effectiveMode ?? "listed";
                       void handleSetBinding(
                         row.target,
@@ -399,7 +408,11 @@ export function SkillPlaces({
                   <Chip
                     size="small"
                     icon="arrow.uturn.backward"
-                    label={hasParentLayer ? gt`Same as above` : gt`Remove setting`}
+                    label={
+                      above === null
+                        ? gt`Remove setting`
+                        : gt`Follow ${{ place: skillTargetLabel(above, products, m) }}`
+                    }
                     disabled={rowBusy}
                     onPress={() => void handleResetBinding(row.target, explicit.revision)}
                   />

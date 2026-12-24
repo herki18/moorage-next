@@ -1,4 +1,5 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { projectsWithSkill } from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillSummary } from "@t3tools/contracts/moorageSkills";
 import { useGT } from "gt-react";
 import { PlayIcon } from "lucide-react";
@@ -14,7 +15,6 @@ import type { WorkScope } from "../products/data";
 import { checkoutsOf, defaultCheckout } from "../products/scope";
 import { useProducts } from "../products/store";
 import { readThreadSkillsOnce } from "./data";
-import { projectsWithSkill } from "./skillPlaces";
 
 /**
  * Opens a new thread that names the skill, in a Project whose agents get it. The computer that would

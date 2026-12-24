@@ -1,3 +1,4 @@
+import { skillStateOnPage } from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillProposal } from "@t3tools/contracts/moorageSkills";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -44,7 +45,7 @@ import { useMayChangeSkills, useSkillsHome, useSkillsList, useSkillSuggestions }
 import { ImportSkillDialog } from "./ImportSkillDialog";
 import { NewSkillDialog } from "./NewSkillDialog";
 import { hasStoredSkillDraft } from "./skillDraft";
-import { isOnPage, skillStateOnPage } from "./skillPlaces";
+import { isOnPage } from "./skillPlaces";
 import { SkillHead, SkillRow, SuggestedSkillRow } from "./SkillRow";
 import { SkillWorkspace } from "./SkillWorkspace";
 import { NewSkillSuggestionDialog } from "./SuggestionReview";

@@ -1,4 +1,9 @@
-import { skillActorLabel } from "@t3tools/client-runtime/moorage-skills";
+import {
+  placesFixedToHead,
+  skillActorLabel,
+  skillRestoreReachText,
+  skillTargetLabel,
+} from "@t3tools/client-runtime/moorage-skills";
 import type {
   MoorageSkillDetail,
   MoorageSkillFile,
@@ -17,6 +22,7 @@ import { Button } from "../components/ui/Button";
 import * as Dialog from "../components/ui/Dialog";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { cn } from "../lib/cn";
+import { useProducts } from "./products";
 import { SkillFileDiffs, useSkillFileDiffs } from "./SkillFileDiffs";
 import { SkillFileList } from "./SkillFiles";
 import { restoreSkillVersion, useSkillVersion } from "./skillsServer";
@@ -42,6 +48,8 @@ function OpenVersion({
   readonly mayRestore: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const { products } = useProducts();
   const { skill, headFiles } = detail;
   const current = rev === skill.headRev;
   const { data, error, refresh } = useSkillVersion(skill.name, current ? null : rev);
@@ -63,19 +71,37 @@ function OpenVersion({
       </View>
     );
 
-  const restore = () =>
-    void Dialog.confirm({
-      title: gt`Restore version ${{ version: rev }}?`,
-      message: gt`Its files become version ${{ next: skill.headRev + 1 }}. The versions in between stay.`,
-      confirmText: gt`Restore`,
-      onConfirm: () => {
-        setRestoring(true);
-        void restoreSkillVersion(detail, rev).then((problem) => {
-          setRestoring(false);
-          if (problem !== null) Dialog.alert(gt`Not restored`, problem);
-        });
-      },
+  const send = (movePinned: boolean) => {
+    setRestoring(true);
+    void restoreSkillVersion(detail, rev, movePinned).then((problem) => {
+      setRestoring(false);
+      if (problem !== null) Dialog.alert(gt`Not restored`, problem);
     });
+  };
+  const restore = () => {
+    const title = gt`Restore version ${{ version: rev }}?`;
+    const reach = skillRestoreReachText(skill, rev, products, m);
+    const message = [
+      gt`Its files become version ${{ next: skill.headRev + 1 }}. The versions in between stay.`,
+      ...(reach === null ? [] : [reach]),
+    ].join(" ");
+    const fixed = placesFixedToHead(skill).map((target) => skillTargetLabel(target, products, m));
+    if (fixed.length === 0) {
+      void Dialog.confirm({
+        title,
+        message,
+        confirmText: gt`Restore`,
+        onConfirm: () => send(false),
+      });
+      return;
+    }
+    const kept = gt`Set to always use version ${{ version: skill.headRev }}: ${{ places: fixed.join(", ") }}. Move them to the newest version too?`;
+    Dialog.alert(title, `${message}\n\n${kept}`, [
+      { text: gt`Cancel`, style: "cancel" },
+      { text: gt`Restore, but leave them`, onPress: () => send(false) },
+      { text: gt`Restore and move them`, isPreferred: true, onPress: () => send(true) },
+    ]);
+  };
 
   return (
     <View className="gap-3 border-t border-border-subtle bg-subtle px-4 py-3">
@@ -112,11 +138,14 @@ function OpenVersion({
 function VersionRow({
   entry,
   current,
+  onlyFor,
   open,
   onPress,
 }: {
   readonly entry: MoorageSkillRevisionSummary;
   readonly current: boolean;
+  /** The one Project that gets it during a trial. */
+  readonly onlyFor: string | null;
   readonly open: boolean;
   readonly onPress: () => void;
 }) {
@@ -133,10 +162,12 @@ function VersionRow({
         <Text className="text-sm font-t3-semibold tabular-nums text-foreground">
           {gt`Version ${{ version: entry.rev }}`}
         </Text>
-        {current ? (
-          <View className="rounded-full bg-subtle-strong px-2 py-0.5">
-            <Text className="text-2xs font-t3-semibold text-foreground-muted">
-              {gt({ context: "the version of a skill in use" })`Current`}
+        {current || onlyFor !== null ? (
+          <View className="shrink rounded-full bg-subtle-strong px-2 py-0.5">
+            <Text className="text-2xs font-t3-semibold text-foreground-muted" numberOfLines={1}>
+              {onlyFor === null
+                ? gt({ context: "the version of a skill in use" })`Current`
+                : gt`Only ${{ project: onlyFor }}`}
             </Text>
           </View>
         ) : null}
@@ -185,7 +216,10 @@ export function SkillVersions({
   readonly detail: MoorageSkillDetail;
   readonly mayChange: boolean;
 }) {
+  const m = useMessages();
+  const { products } = useProducts();
   const { skill, revisions } = detail;
+  const { headRev, trial } = skill;
   const [open, setOpen] = useState<number | null>(null);
   return (
     <View className="px-4 pt-4">
@@ -194,7 +228,12 @@ export function SkillVersions({
           <View key={entry.rev} className={cn(index > 0 && "border-t border-border-subtle")}>
             <VersionRow
               entry={entry}
-              current={entry.rev === skill.headRev}
+              current={entry.rev === (trial?.rev ?? headRev)}
+              onlyFor={
+                trial && entry.rev === headRev
+                  ? skillTargetLabel({ kind: "project", slug: trial.project }, products, m)
+                  : null
+              }
               open={open === entry.rev}
               onPress={() => setOpen(open === entry.rev ? null : entry.rev)}
             />

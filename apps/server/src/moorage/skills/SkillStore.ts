@@ -139,6 +139,15 @@ export class SkillStore extends Context.Service<
       input: MoorageSkillPublishInput,
       by: MoorageWorkActor,
     ) => Effect.Effect<MoorageSkillPublishResult, SkillChangeError>;
+    /** Gives the newest version to everybody, where it was only for one Project. */
+    readonly endTrial: (
+      input: MoorageSkillLifecycleInput,
+      by: MoorageWorkActor,
+    ) => Effect.Effect<MoorageSkillSummary, SkillChangeError>;
+    /**
+     * Taking a fixed place to the newest version removes its setting when that makes it the same as
+     * the place above, which it then follows again.
+     */
     readonly setBinding: (
       input: MoorageSkillSetBindingInput,
       by: MoorageWorkActor,
@@ -242,6 +251,9 @@ interface SkillRow {
   readonly revision: number;
   readonly retired_at: number | null;
   readonly source_json: string | null;
+  /** Null together with `trial_rev`. */
+  readonly trial_project: string | null;
+  readonly trial_rev: number | null;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -371,6 +383,10 @@ const summaryOf = (
   pendingProposalCount: row.waiting,
   notices: NoticesJson.read(row.notices_json),
   source: row.source_json === null ? null : SourceJson.read(row.source_json),
+  trial:
+    row.trial_project === null || row.trial_rev === null
+      ? null
+      : { project: row.trial_project, rev: row.trial_rev },
 });
 
 const revisionSummaryOf = (row: RevisionRow): MoorageSkillRevisionSummary => ({
@@ -688,15 +704,25 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const publishRevision = Effect.fnUntraced(function* (skill: SkillRow, input: RevisionInput) {
+  const publishRevision = Effect.fnUntraced(function* (
+    skill: SkillRow,
+    input: RevisionInput,
+    onlyFor?: string,
+  ) {
     const rev = skill.head_rev + 1;
     yield* insertRevision(skill.name, rev, input);
+    const others = skill.trial_rev ?? (onlyFor === undefined ? null : skill.head_rev);
+    // Back to the text everybody else has, there is nothing left to try.
+    const trying =
+      others !== null && (yield* revisionDigest(skill.name, others)) !== input.bundle.digest;
     yield* sql`
       UPDATE skills SET
         description = ${input.bundle.description},
         head_rev = ${rev},
         head_digest = ${input.bundle.digest},
         revision = revision + 1,
+        trial_project = ${trying ? (onlyFor ?? skill.trial_project) : null},
+        trial_rev = ${trying ? others : null},
         updated_at = ${input.now}
       WHERE name = ${skill.name}
     `;
@@ -954,17 +980,79 @@ const make = Effect.gen(function* () {
       Effect.map(createMany([input], by), ([created]) => created!),
   );
 
+  const isBinding = (name: string, target: MoorageSkillBindingTarget) => {
+    const { target_kind, target_slug } = targetColumns(target);
+    return sql`
+      skill_name = ${name} AND target_kind = ${target_kind} AND target_slug = ${target_slug}
+    `;
+  };
+
+  const findBinding = (name: string, target: MoorageSkillBindingTarget) =>
+    sql<BindingRow>`SELECT * FROM skill_bindings WHERE ${isBinding(name, target)}`.pipe(
+      Effect.map(([row]) => row),
+    );
+
+  /** What a place gets once it has no setting of its own. */
+  const settingAbove = Effect.fnUntraced(function* (
+    name: string,
+    target: MoorageSkillBindingTarget,
+    hierarchy: ProductHierarchy,
+  ) {
+    if (target.kind === "everywhere") return undefined;
+    const product =
+      target.kind === "project" ? hierarchy.projectToProduct.get(target.slug) : undefined;
+    const own =
+      product === undefined
+        ? undefined
+        : yield* findBinding(name, { kind: "product", slug: product });
+    return own ?? (yield* findBinding(name, { kind: "everywhere" }));
+  });
+
+  /** Ends a place's fixed version, and its whole setting where that says no more than the one above. */
+  const followNewest = Effect.fnUntraced(function* (
+    row: BindingRow,
+    input: {
+      readonly revision: number;
+      readonly now: number;
+      readonly hierarchy: ProductHierarchy;
+    },
+  ) {
+    const target = targetFromRow(row.target_kind, row.target_slug);
+    const above = yield* settingAbove(row.skill_name, target, input.hierarchy);
+    yield* sql`DELETE FROM skill_bindings WHERE ${isBinding(row.skill_name, target)}`;
+    if (above?.mode === row.mode && above.pinned_rev === null) return;
+    yield* insertBinding(row.skill_name, target, {
+      mode: row.mode,
+      pinnedRev: null,
+      revision: input.revision,
+      now: input.now,
+    });
+  });
+
   const publish = Effect.fn("SkillStore.publish")(function* (
     input: MoorageSkillPublishInput,
     by: MoorageWorkActor,
   ) {
+    const { onlyFor } = input;
     yield* requirePerson(input.name, by);
+    const hierarchy = yield* loadHierarchy();
+    const trialPlace = onlyFor === undefined ? null : ({ kind: "project", slug: onlyFor } as const);
+    if (trialPlace !== null) yield* checkPlaceExists(input.name, trialPlace, hierarchy);
     const now = yield* Clock.currentTimeMillis;
     return yield* committing(
       Effect.gen(function* () {
         const skill = yield* requireSkill(input.name);
         if (skill.retired_at !== null) {
           return yield* new MoorageSkillRetiredError({ skillName: input.name });
+        }
+        if (
+          trialPlace !== null &&
+          !targetFitsScope(trialPlace, scopeFromRow(skill.scope_kind, skill.scope_slug), hierarchy)
+        ) {
+          return yield* new MoorageSkillScopeViolationError({
+            skillName: input.name,
+            reason: "target-above-scope",
+          });
         }
         if (input.expectedHeadRev > skill.head_rev) {
           return yield* new MoorageSkillRevisionConflictError({
@@ -982,13 +1070,25 @@ const make = Effect.gen(function* () {
         const isNewVersion = bundle.digest !== skill.head_digest;
         if (isNewVersion) {
           yield* checkRevision(input.name, input.expectedHeadRev, skill.head_rev);
-          yield* publishRevision(skill, {
+          const revision = {
             bundle,
             actor: by,
             note: input.note ?? "",
             now,
             reviewedBy: by,
-          });
+          };
+          yield* publishRevision(skill, revision, onlyFor);
+          if (input.movePinned) {
+            // From above, so a place is compared with what the one above it has now.
+            const pinned = yield* sql<BindingRow>`
+              SELECT * FROM skill_bindings
+              WHERE skill_name = ${skill.name} AND pinned_rev = ${skill.head_rev}
+              ORDER BY CASE target_kind WHEN 'everywhere' THEN 0 WHEN 'product' THEN 1 ELSE 2 END
+            `;
+            for (const row of pinned) {
+              yield* followNewest(row, { revision: skill.revision + 1, now, hierarchy });
+            }
+          }
         }
         const value: MoorageSkillPublishResult = {
           skill: yield* summary(input.name),
@@ -1002,18 +1102,6 @@ const make = Effect.gen(function* () {
 
   const touch = (name: string, now: number) =>
     sql`UPDATE skills SET revision = revision + 1, updated_at = ${now} WHERE name = ${name}`;
-
-  const isBinding = (name: string, target: MoorageSkillBindingTarget) => {
-    const { target_kind, target_slug } = targetColumns(target);
-    return sql`
-      skill_name = ${name} AND target_kind = ${target_kind} AND target_slug = ${target_slug}
-    `;
-  };
-
-  const findBinding = (name: string, target: MoorageSkillBindingTarget) =>
-    sql<BindingRow>`SELECT * FROM skill_bindings WHERE ${isBinding(name, target)}`.pipe(
-      Effect.map(([row]) => row),
-    );
 
   const setBinding = Effect.fn("SkillStore.setBinding")(function* (
     input: MoorageSkillSetBindingInput,
@@ -1054,13 +1142,23 @@ const make = Effect.gen(function* () {
             actualRevision: current?.revision ?? skill.revision,
           });
         }
-        yield* sql`DELETE FROM skill_bindings WHERE ${isBinding(name, target)}`;
-        yield* insertBinding(name, target, {
-          mode: input.mode,
-          pinnedRev: input.pinnedRev,
-          revision: skill.revision + 1,
-          now,
-        });
+        const revision = skill.revision + 1;
+        if (
+          current !== undefined &&
+          current.pinned_rev !== null &&
+          input.pinnedRev === null &&
+          input.mode === current.mode
+        ) {
+          yield* followNewest(current, { revision, now, hierarchy });
+        } else {
+          yield* sql`DELETE FROM skill_bindings WHERE ${isBinding(name, target)}`;
+          yield* insertBinding(name, target, {
+            mode: input.mode,
+            pinnedRev: input.pinnedRev,
+            revision,
+            now,
+          });
+        }
         yield* touch(name, now);
         return { value: yield* summary(name), notify: true };
       }),
@@ -1173,6 +1271,28 @@ const make = Effect.gen(function* () {
   const unretire = Effect.fn("SkillStore.unretire")(
     (input: MoorageSkillLifecycleInput, by: MoorageWorkActor) => setRetired(input, by, false),
   );
+
+  const endTrial = Effect.fn("SkillStore.endTrial")(function* (
+    { name, expectedRevision }: MoorageSkillLifecycleInput,
+    by: MoorageWorkActor,
+  ) {
+    yield* requirePerson(name, by);
+    const now = yield* Clock.currentTimeMillis;
+    return yield* committing(
+      Effect.gen(function* () {
+        const skill = yield* requireSkill(name);
+        const changes = skill.trial_rev !== null;
+        if (changes) {
+          yield* checkRevision(name, expectedRevision, skill.revision);
+          yield* sql`
+            UPDATE skills SET trial_project = NULL, trial_rev = NULL WHERE name = ${name}
+          `;
+          yield* touch(name, now);
+        }
+        return { value: yield* summary(name), notify: changes };
+      }),
+    );
+  });
 
   /** The skill a proposal is for, still at the version it was made from. */
   const requireBase = Effect.fnUntraced(function* (name: string, baseRevision: number) {
@@ -1403,7 +1523,11 @@ const make = Effect.gen(function* () {
         OR (b.target_kind = 'project' AND b.target_slug = ${project})
       )
       JOIN skill_revisions r
-        ON r.skill_name = s.name AND r.rev = COALESCE(b.pinned_rev, s.head_rev)
+        ON r.skill_name = s.name AND r.rev = COALESCE(
+          b.pinned_rev,
+          CASE WHEN s.trial_project <> ${project} THEN s.trial_rev END,
+          s.head_rev
+        )
       WHERE s.scope_kind = 'shared'
         OR (s.scope_kind = 'product' AND s.scope_slug = ${product})
         OR (s.scope_kind = 'project' AND s.scope_slug = ${project})
@@ -1455,6 +1579,7 @@ const make = Effect.gen(function* () {
     create,
     createMany,
     publish,
+    endTrial,
     setBinding,
     resetBinding,
     setScope,

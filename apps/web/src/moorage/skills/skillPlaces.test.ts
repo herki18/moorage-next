@@ -1,3 +1,4 @@
+import { projectsWithSkill, skillStateOnPage } from "@t3tools/client-runtime/moorage-skills";
 import type {
   MoorageResolvedSkill,
   MoorageSkillBinding,
@@ -6,7 +7,7 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import { findWorkScope, productScope, type ProductEntry } from "../products/data";
-import { isOnPage, projectsWithSkill, skillsOfThread, skillStateOnPage } from "./skillPlaces";
+import { isOnPage, skillsOfThread } from "./skillPlaces";
 
 const project = (slug: string, product: string) =>
   ({ slug, name: slug, product }) as ProductEntry["projects"][number];
@@ -59,6 +60,14 @@ describe("where a skill is on", () => {
     );
     expect(skillStateOnPage(held, page("api"), PRODUCTS).rev).toBe(2);
     expect(skillStateOnPage(held, SHOP, PRODUCTS).rev).toBe(3);
+
+    const tried = {
+      ...skill({ kind: "shared" }, { target: { kind: "everywhere" }, mode: "listed" }),
+      trial: { project: "api", rev: 2 },
+    };
+    expect(skillStateOnPage(tried, page("api"), PRODUCTS).rev).toBe(3);
+    expect(skillStateOnPage(tried, page("web"), PRODUCTS).rev).toBe(2);
+    expect(skillStateOnPage(tried, ALL, PRODUCTS).rev).toBe(2);
 
     const asked = skill(
       { kind: "product", slug: "shop" },

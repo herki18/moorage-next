@@ -150,6 +150,10 @@ export function createMoorageSkillsEnvironmentAtoms<R, E>(
       label: "environment-command:moorage-skills:publish",
       tag: WS_METHODS.moorageSkillsPublish,
     }),
+    endTrial: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-skills:end-trial",
+      tag: WS_METHODS.moorageSkillsEndTrial,
+    }),
     setBinding: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:moorage-skills:set-binding",
       tag: WS_METHODS.moorageSkillsSetBinding,

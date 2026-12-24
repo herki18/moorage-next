@@ -24,14 +24,16 @@ import {
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import { readSkillFrontmatter } from "@t3tools/shared/moorageSkillBundle";
 import * as Schema from "effect/Schema";
-import { msg, type M as MessageResolver, type Msg } from "gt-i18n";
+import { msg, part, plural, type M as MessageResolver, type Msg } from "gt-i18n";
 
 import { errorDisplayMessage } from "./errors/translatable.ts";
-import type { ProductEntry, ProjectEntry } from "./moorageSampleWork.ts";
+import type { ProductEntry, ProjectEntry, WorkScope } from "./moorageSampleWork.ts";
 
 export interface SkillInheritanceDecision {
   readonly mode: MoorageSkillActivationMode | null;
   readonly pinnedRev: number | null;
+  /** The version agents get there while it is on. */
+  readonly rev: number;
   readonly inheritedFrom: MoorageSkillBindingTarget | null;
   readonly explicitBinding: MoorageSkillBinding | null;
   readonly stalePin: boolean;
@@ -53,6 +55,25 @@ function findSkillBinding(
 ): MoorageSkillBinding | null {
   return bindings.find((binding) => sameSkillTarget(binding.target, target)) ?? null;
 }
+
+/** What "Newest version" means in a place: during a trial only its Project has the newest one. */
+export const newestSkillRevAt = (
+  { headRev, trial }: MoorageSkillSummary,
+  target: MoorageSkillBindingTarget,
+): number =>
+  !trial || (target.kind === "project" && target.slug === trial.project) ? headRev : trial.rev;
+
+/** The place that `target` follows without a setting of its own; null where the skill is at its top. */
+export const skillPlaceAbove = (
+  { scope }: Pick<MoorageSkillSummary, "scope">,
+  target: MoorageSkillBindingTarget,
+  parentProductSlug: string | null,
+): MoorageSkillBindingTarget | null =>
+  target.kind === "project" && scope.kind !== "project" && parentProductSlug !== null
+    ? { kind: "product", slug: parentProductSlug }
+    : target.kind === "product" && scope.kind === "shared"
+      ? { kind: "everywhere" }
+      : null;
 
 /**
  * Computes the effective setting for a skill at a given tier (Everywhere, Product, or Project),
@@ -87,6 +108,7 @@ export function resolveSkillInheritanceAt(input: {
     return {
       mode: null,
       pinnedRev: null,
+      rev: newestSkillRevAt(skill, target),
       inheritedFrom: null,
       explicitBinding: null,
       stalePin: false,
@@ -101,6 +123,7 @@ export function resolveSkillInheritanceAt(input: {
   return {
     mode: skill.retiredAt !== null ? "off" : winner.mode,
     pinnedRev: winner.pinnedRev,
+    rev: winner.pinnedRev ?? newestSkillRevAt(skill, target),
     inheritedFrom: explicitBinding ? null : winner.target,
     explicitBinding,
     stalePin,
@@ -531,6 +554,136 @@ export const projectsSeeingSkill = (
         (scope.kind === "product" ? product.slug : project.slug) === scope.slug,
     ),
   );
+
+function projectsByMode(skill: MoorageSkillSummary, products: ReadonlyArray<ProductEntry>) {
+  const allowed = new Set(projectsSeeingSkill(skill, products));
+  return products.flatMap((product) =>
+    product.projects
+      .filter((project) => allowed.has(project))
+      .map((project) => {
+        const { mode, pinnedRev } = resolveSkillInheritanceAt({
+          skill,
+          target: { kind: "project", slug: project.slug },
+          parentProductSlug: product.slug,
+        });
+        return { project, mode: mode ?? "off", pinnedRev };
+      }),
+  );
+}
+
+/** The Projects whose agents get the skill. */
+export function projectsWithSkill(
+  skill: MoorageSkillSummary,
+  products: ReadonlyArray<ProductEntry>,
+): ReadonlyArray<ProjectEntry> {
+  return projectsByMode(skill, products)
+    .filter(({ mode }) => mode !== "off")
+    .map(({ project }) => project);
+}
+
+/** The Projects that would get the next version when it is published. */
+export const projectsAtNewest = (
+  skill: MoorageSkillSummary,
+  products: ReadonlyArray<ProductEntry>,
+): ReadonlyArray<ProjectEntry> =>
+  projectsByMode(skill, products)
+    .filter(({ mode, pinnedRev }) => mode !== "off" && pinnedRev === null)
+    .map(({ project }) => project);
+
+export interface SkillStateOnPage {
+  readonly mode: MoorageSkillActivationMode;
+  /**
+   * Where it is off for the page's Product or everywhere: the Projects in it that have it on. When
+   * they all have it only on request, `mode` says that instead.
+   */
+  readonly projects: number;
+  /** The version agents get there, or would get where it is off. */
+  readonly rev: number;
+}
+
+export function skillStateOnPage(
+  skill: MoorageSkillSummary,
+  page: WorkScope,
+  products: ReadonlyArray<ProductEntry>,
+): SkillStateOnPage {
+  const target: MoorageSkillBindingTarget =
+    page.project !== null
+      ? { kind: "project", slug: page.project.slug }
+      : page.product !== null
+        ? { kind: "product", slug: page.product.slug }
+        : { kind: "everywhere" };
+  const here = resolveSkillInheritanceAt({
+    skill,
+    target,
+    parentProductSlug: page.product?.slug ?? null,
+  });
+  const mode = here.mode ?? "off";
+  if (mode !== "off") return { mode, projects: 0, rev: here.rev };
+  const rev = newestSkillRevAt(skill, target);
+  if (page.project !== null) return { mode, projects: 0, rev };
+  const inside = new Set(page.projects.map(({ slug }) => slug));
+  const having = projectsByMode(skill, products).filter(
+    (entry) => entry.mode !== "off" && inside.has(entry.project.slug),
+  );
+  if (having.length > 0 && having.every((entry) => entry.mode === "on_request"))
+    return { mode: "on_request", projects: 0, rev };
+  return { mode, projects: having.length, rev };
+}
+
+/** Whether agents get the skill there, such as "On" or "On in 2 projects". */
+export const skillStateLabel = (
+  { mode, projects }: SkillStateOnPage,
+  resolve: MessageResolver,
+): string =>
+  projects === 0
+    ? skillModeLabel(mode, resolve)
+    : resolve(
+        msg`${plural(
+          { count: projects },
+          {
+            one: part`On in ${{ count: projects }} project`,
+            other: part`On in ${{ count: projects }} projects`,
+          },
+        )}`,
+      );
+
+/** What a trial means, in one line, or null when there is none. */
+export const skillTrialText = (
+  { headRev, trial }: MoorageSkillSummary,
+  products: ReadonlyArray<ProductEntry>,
+  resolve: MessageResolver,
+): string | null =>
+  trial
+    ? resolve(
+        msg`Version ${{ version: headRev }} is only for ${{ project: placeName({ kind: "project", slug: trial.project }, products) }} for now. Everywhere else it stays at version ${{ old: trial.rev }}.`,
+      )
+    : null;
+
+/** Who gets the version that going back to `rev` makes; null when that is everybody, as always. */
+export const skillRestoreReachText = (
+  { trial }: MoorageSkillSummary,
+  rev: number,
+  products: ReadonlyArray<ProductEntry>,
+  resolve: MessageResolver,
+): string | null =>
+  !trial
+    ? null
+    : trial.rev === rev
+      ? resolve(msg("Then it is the same everywhere again."))
+      : resolve(
+          msg`Only ${{ project: placeName({ kind: "project", slug: trial.project }, products) }} gets it for now.`,
+        );
+
+/** The places that keep the version in use when a newer one comes, also one that goes back. */
+export const placesFixedToHead = (
+  skill: MoorageSkillSummary,
+): ReadonlyArray<MoorageSkillBindingTarget> =>
+  // An older server would not move them.
+  skill.trial === undefined
+    ? []
+    : skill.bindings
+        .filter(({ pinnedRev }) => pinnedRev === skill.headRev)
+        .map(({ target }) => target);
 
 /** For the agent, so not translated. Without `$`, which would run the skill instead. */
 export const askToEditSkillPrompt = (name: string): string =>

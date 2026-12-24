@@ -1,8 +1,12 @@
+import type { ProjectEntry } from "@t3tools/client-runtime/moorage-sample-work";
 import {
+  projectsAtNewest,
   skillHasStaleOrBrokenPin,
   skillScopeLabel,
   skillSourceLink,
   skillBundleProblemText,
+  skillStateOnPage,
+  skillTrialText,
 } from "@t3tools/client-runtime/moorage-skills";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -16,6 +20,7 @@ import {
   ArrowLeftIcon,
   BookOpenIcon,
   DownloadIcon,
+  FlaskConicalIcon,
   GitBranchIcon,
   MoreHorizontalIcon,
   RefreshCwIcon,
@@ -46,6 +51,14 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "~/components/ui/menu";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { toastManager } from "~/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { WorkScope } from "../products/data";
@@ -54,54 +67,90 @@ import { downloadSkillZip } from "./bundleHelpers";
 import { skillProblem, useMayChangeSkills, useSkillDetail, useSkillsHome } from "./data";
 import { SkillBundleEditor } from "./SkillBundleEditor";
 import { useSkillDraft } from "./skillDraft";
+import { Field } from "./SkillFields";
 import { SkillRevisionsTab } from "./SkillRevisionsTab";
+import { SkillStateBadge } from "./SkillRow";
 import { SkillScopeTab } from "./SkillScopeTab";
 import { SkillWorkspaceNotices, useOfferUndo } from "./SkillWorkspaceNotices";
 import { TrySkill } from "./TrySkill";
 
 type WorkspaceTab = "edit" | "scope" | "versions";
 
-function PublishWithNoteDialog({
-  skillName,
+function PublishDialog({
+  skill,
+  projects,
   note,
   mayPublish,
   onNote,
   onClose,
   onPublish,
 }: {
-  readonly skillName: string;
+  readonly skill: MoorageSkillSummary;
+  /** To choose the one that gets it first from; null publishes for all. */
+  readonly projects: ReadonlyArray<ProjectEntry> | null;
   readonly note: string;
   readonly mayPublish: boolean;
   readonly onNote: (note: string) => void;
   readonly onClose: () => void;
-  readonly onPublish: () => void;
+  readonly onPublish: (onlyFor: string | undefined) => void;
 }) {
   const gt = useGT();
   const formId = useId();
   const inputId = useId();
+  const [chosen, setChosen] = useState(projects?.[0]?.slug);
+  const project = gt`Project`;
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{gt`Publish ${{ skill: skillName }}`}</DialogTitle>
-          <DialogDescription>{gt`The note is shown in the list of versions.`}</DialogDescription>
+          <DialogTitle>{gt`Publish ${{ skill: skill.name }}`}</DialogTitle>
+          <DialogDescription>
+            {projects === null
+              ? gt`The note is shown in the list of versions.`
+              : gt`Only this project gets the new version. Everywhere else it stays at version ${{ version: skill.headRev }} until you choose “Now for all”.`}
+          </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <form
             id={formId}
-            className="flex flex-col gap-1.5"
+            className="flex flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault();
-              if (mayPublish) onPublish();
+              if (mayPublish) onPublish(chosen);
             }}
           >
-            <Label htmlFor={inputId}>{gt`What changed?`}</Label>
-            <Input
-              id={inputId}
-              autoFocus
-              value={note}
-              onChange={(event) => onNote(event.target.value)}
-            />
+            {projects === null ? null : (
+              <Field label={project}>
+                {(control) => (
+                  <Select
+                    value={chosen ?? null}
+                    onValueChange={(next) => setChosen(next ?? undefined)}
+                  >
+                    <SelectTrigger {...control} size="sm" aria-label={project}>
+                      <SelectValue>
+                        {projects.find(({ slug }) => slug === chosen)?.name ?? ""}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup alignItemWithTrigger={false}>
+                      {projects.map(({ slug, name }) => (
+                        <SelectItem key={slug} value={slug}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                )}
+              </Field>
+            )}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={inputId}>{gt`What changed?`}</Label>
+              <Input
+                id={inputId}
+                autoFocus
+                value={note}
+                onChange={(event) => onNote(event.target.value)}
+              />
+            </div>
             {mayPublish ? null : (
               <p role="status" className="text-xs text-muted-foreground">
                 {gt`This can't be published right now. Close this window to see why; your note is kept.`}
@@ -192,6 +241,49 @@ function SkillSourceRow({
   );
 }
 
+function SkillTrialRow({
+  skill,
+  mayChange,
+}: {
+  readonly skill: MoorageSkillSummary;
+  readonly mayChange: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const products = useProducts();
+  const [ending, setEnding] = useState(false);
+  const text = skillTrialText(skill, products, m);
+  if (text === null) return null;
+
+  const end = async () => {
+    setEnding(true);
+    const { name, revision: expectedRevision } = skill;
+    const sent = await send(skillsEnvironment.endTrial, { name, expectedRevision });
+    setEnding(false);
+    toastManager.add(
+      "problem" in sent
+        ? {
+            type: "error",
+            title: gt`The version is still only for one project`,
+            description: skillProblem(sent, m),
+          }
+        : { type: "success", title: gt`Version ${{ version: skill.headRev }} is now for all` },
+    );
+  };
+
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1 text-xs">
+      <FlaskConicalIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <p className="min-w-0 flex-1 basis-60">{text}</p>
+      {mayChange ? (
+        <Button size="xs" variant="outline" disabled={ending} onClick={() => void end()}>
+          {gt`Now for all`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function TabDot({ label, className }: { readonly label: string; readonly className: string }) {
   return <span role="img" aria-label={label} className={`size-1.5 rounded-full ${className}`} />;
 }
@@ -223,7 +315,7 @@ function LoadedSkillWorkspace({
   const { draft, state } = useSkillDraft(environmentId, detail);
   const [tab, setTab] = useState<WorkspaceTab>("edit");
   const [comparing, setComparing] = useState(false);
-  const [writingNote, setWritingNote] = useState(false);
+  const [dialog, setDialog] = useState<"note" | "first" | null>(null);
   const [note, setNote] = useState("");
 
   // Someone who can't edit sees what is in use, never a draft left behind.
@@ -231,9 +323,16 @@ function LoadedSkillWorkspace({
   const check = checkSkillBundle(skill.name, files);
   const pinStatus = skillHasStaleOrBrokenPin(skill);
   const mayPublish = canEdit && home.connected && state.publishable;
+  const whereItIsOn = gt`Where it is on`;
+  // With fewer there is nobody to keep it from, and an older server would give it to all.
+  const reached = skill.trial === null ? projectsAtNewest(skill, products) : [];
+  const shown = new Set(activeScope.projects.map(({ slug }) => slug));
+  const firstChoices = reached.toSorted(
+    (left, right) => Number(shown.has(right.slug)) - Number(shown.has(left.slug)),
+  );
 
-  const publish = async (withNote?: string) => {
-    setWritingNote(false);
+  const publish = async (withNote?: string, onlyFor?: string) => {
+    setDialog(null);
     if (!mayPublish) return;
     const title = gt`${{ skill: skill.name }} was not published`;
     if (check.problem !== null) {
@@ -244,12 +343,25 @@ function LoadedSkillWorkspace({
       });
       return;
     }
-    const result = await draft.publish(withNote);
+    const result = await draft.publish(withNote, onlyFor);
     if (result.state === "published") {
       setNote("");
-      toastManager.add({
+      const published = gt`Published ${{ skill: skill.name }} version ${{ version: result.rev }}`;
+      if (skill.bindings.some(({ mode }) => mode !== "off")) {
+        toastManager.add({ type: "success", title: published });
+        return;
+      }
+      const toastId = toastManager.add({
         type: "success",
-        title: gt`Published ${{ skill: skill.name }} version ${{ version: result.rev }}`,
+        title: published,
+        description: gt`It is off, so no agent gets it yet.`,
+        actionProps: {
+          children: gt`Turn it on…`,
+          onClick: () => {
+            toastManager.close(toastId);
+            setTab("scope");
+          },
+        },
       });
     } else if (result.state === "changed-elsewhere")
       toastManager.add({
@@ -300,7 +412,7 @@ function LoadedSkillWorkspace({
         ) : null}
       </ToggleGroupItem>
       <ToggleGroupItem value="scope">
-        <span>{gt`Where it is on`}</span>
+        <span>{whereItIsOn}</span>
         {pinStatus.broken ? (
           <TabDot label={gt`Set to a version of a retired skill`} className="bg-destructive" />
         ) : pinStatus.stale ? (
@@ -332,17 +444,29 @@ function LoadedSkillWorkspace({
           <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
             v{skill.headRev}
           </span>
-          <button
-            type="button"
-            onClick={() => setTab("scope")}
-            className="hidden shrink-0 cursor-pointer sm:inline-flex"
+          <SharedTooltipTrigger
+            label={whereItIsOn}
+            render={
+              <button
+                type="button"
+                onClick={() => setTab("scope")}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-2"
+              />
+            }
           >
-            <Badge size="sm" variant={retired ? "warning" : "outline"}>
-              {retired
-                ? gt({ context: "a skill that is no longer in use" })`Retired`
-                : skillScopeLabel(skill.scope, products, m)}
-            </Badge>
-          </button>
+            {retired ? (
+              <Badge size="sm" variant="warning">
+                {gt({ context: "a skill that is no longer in use" })`Retired`}
+              </Badge>
+            ) : (
+              <>
+                <SkillStateBadge state={skillStateOnPage(skill, activeScope, products)} />
+                <Badge size="sm" variant="outline" className="max-sm:hidden">
+                  {skillScopeLabel(skill.scope, products, m)}
+                </Badge>
+              </>
+            )}
+          </SharedTooltipTrigger>
         </div>
 
         <div className="mx-auto hidden shrink-0 md:block">{sectionTabs}</div>
@@ -370,7 +494,13 @@ function LoadedSkillWorkspace({
             <MenuPopup align="end">
               {canEdit && state.dirty ? (
                 <>
-                  <MenuItem disabled={!mayPublish} onClick={() => setWritingNote(true)}>
+                  {firstChoices.length > 1 ? (
+                    <MenuItem disabled={!mayPublish} onClick={() => setDialog("first")}>
+                      <FlaskConicalIcon />
+                      <MenuItemLabel>{gt`Publish for one project first…`}</MenuItemLabel>
+                    </MenuItem>
+                  ) : null}
+                  <MenuItem disabled={!mayPublish} onClick={() => setDialog("note")}>
                     <SendIcon />
                     <MenuItemLabel>{gt`Publish with a note…`}</MenuItemLabel>
                   </MenuItem>
@@ -413,6 +543,7 @@ function LoadedSkillWorkspace({
         mayCheck={mayChangeNow && !retired}
         onFound={() => setTab("versions")}
       />
+      {retired ? null : <SkillTrialRow skill={skill} mayChange={mayChangeNow} />}
       <SkillWorkspaceNotices
         draft={draft}
         state={state}
@@ -449,14 +580,15 @@ function LoadedSkillWorkspace({
         )}
       </div>
 
-      {writingNote ? (
-        <PublishWithNoteDialog
-          skillName={skill.name}
+      {dialog !== null ? (
+        <PublishDialog
+          skill={skill}
+          projects={dialog === "first" ? firstChoices : null}
           note={note}
           mayPublish={mayPublish}
           onNote={setNote}
-          onClose={() => setWritingNote(false)}
-          onPublish={() => void publish(note)}
+          onClose={() => setDialog(null)}
+          onPublish={(onlyFor) => void publish(note, onlyFor)}
         />
       ) : null}
     </article>
