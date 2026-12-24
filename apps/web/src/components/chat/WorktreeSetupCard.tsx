@@ -3,6 +3,7 @@ import { T, msg, useGT, useMessages } from "gt-react";
 import { type MessageResolver } from "~/i18n/messages";
 import type { WorktreeSetupSnapshot, WorktreeSetupStage } from "@t3tools/contracts/worktreeSetup";
 import { worktreeSetupStageLabel } from "@t3tools/client-runtime/contract-labels";
+import { worktreeReadyLabel } from "@t3tools/client-runtime/worktree-setup";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import {
   CheckIcon,
@@ -109,9 +110,7 @@ function headerLabel(snapshot: WorktreeSetupSnapshot, resolve: MessageResolver):
     case "running":
       return resolve(msg("Setting up worktree…"));
     case "done":
-      return snapshot.stages.some((stage) => stage.status === "failed")
-        ? resolve(msg("Worktree ready, setup script failed"))
-        : resolve(msg("Worktree ready"));
+      return worktreeReadyLabel(snapshot, resolve);
     case "failed":
       return resolve(msg("Worktree setup failed"));
     case "cancelled":

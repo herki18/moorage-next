@@ -3,6 +3,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type HeldWorktreeSetup,
   resolveVisibleWorktreeSetup,
+  worktreeReadyLabel,
   worktreeSetupAgentStarted,
 } from "@t3tools/client-runtime/worktree-setup";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -330,7 +331,7 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
       ? m(msg("Worktree setup failed"))
       : snapshot.phase === "cancelled"
         ? m(msg("Worktree setup cancelled"))
-        : m(msg("Worktree ready, setup script failed"));
+        : worktreeReadyLabel(snapshot, m);
 
   return (
     <Pressable

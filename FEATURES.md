@@ -67,7 +67,8 @@ and desktop app.
   a new branch from the latest version of the Project's branch, whatever branch the Project's folder
   itself is on. This is T3 Code's own Workspace setting, saved as New worktree on each folder that is a
   Project's code, also on one that was there before; Settings changes it per project. When the remote
-  can't be reached the thread starts from the last version downloaded, and the setup card says so. The
+  can't be reached the thread starts from the last version downloaded, and the setup card stays and
+  says so. The
   Workspace menu's Continue in starts a thread in another thread's folder. A failed setup script offers
   Start anyway, on the phones too. (Story 10196)
 - Deleting a thread asks one question for the thread and its folder: Cancel, delete the thread and keep

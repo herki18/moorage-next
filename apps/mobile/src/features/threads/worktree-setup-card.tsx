@@ -8,7 +8,10 @@ import {
   type WorktreeSetupSnapshot,
   type WorktreeSetupStage,
 } from "@t3tools/contracts/worktreeSetup";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import {
+  worktreeReadyLabel,
+  worktreeSetupAgentStarted,
+} from "@t3tools/client-runtime/worktree-setup";
 import { formatDuration, formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -198,12 +201,13 @@ export function WorktreeSetupFoldChip(props: WorktreeSetupCardProps & SetupDetai
 function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsControl) {
   const { snapshot } = props;
   const gt = useGT();
+  const m = useMessages();
   const label =
     snapshot.phase === "failed"
       ? gt`Worktree setup failed`
       : snapshot.phase === "cancelled"
         ? gt`Worktree setup cancelled`
-        : gt`Worktree ready, setup script failed`;
+        : worktreeReadyLabel(snapshot, m);
   return (
     <Pressable
       accessibilityRole="button"
