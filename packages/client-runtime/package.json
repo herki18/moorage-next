@@ -5,6 +5,7 @@
   "exports": {
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
     "./moorage-repositories": "./src/moorageRepositories.ts",
+    "./moorage-server-update": "./src/moorageServerUpdate.ts",
     "./moorage-sample-work": "./src/moorageSampleWork.ts",
     "./moorage-products": "./src/moorageProducts.ts",
     "./moorage-work": "./src/moorageWork.ts",

@@ -54,6 +54,7 @@ import * as Tracer from "effect/Tracer";
 import { vi } from "vite-plus/test";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as UpdateDrainHold from "../moorage/UpdateDrainHold.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -973,7 +974,7 @@ describe("EventSinkV2 batching and isolation", () => {
 
       let eventlessNotifications = 0;
       const recovery = yield* ProviderRuntimeRecovery.make.pipe(
-        Effect.provide(ServerSettings.layerTest()),
+        Effect.provide(Layer.merge(ServerSettings.layerTest(), UpdateDrainHold.layerMemory)),
         Effect.provideService(EffectOutbox.EffectOutboxV2, {
           ...outbox,
           signalCancellations: (ids) =>

@@ -45,9 +45,9 @@ import * as AgentWorkers from "./moorage/agentWorkers.ts";
 import * as AgentFolder from "./moorage/storage/AgentFolder.ts";
 import * as Storage from "./moorage/storage/Storage.ts";
 import * as Turns from "./moorage/turns/Turns.ts";
-import * as AutomaticUpdates from "./moorage/AutomaticUpdates.ts";
 import * as AgentMemory from "./moorage/agentMemory/AgentMemory.ts";
 import * as AgentMemoryNotices from "./moorage/agentMemory/AgentMemoryNotices.ts";
+import * as ServerUpdateDrain from "./moorage/ServerUpdateDrain.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -1083,8 +1083,6 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
     speechStreamRouteLayer,
-    // Not a route: it is here for the one ServerSelfUpdate the routes share.
-    AutomaticUpdates.layer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ),
   McpGatewayHttp.layer.pipe(
@@ -1172,6 +1170,7 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   Layer.provide(layerServerSettings),
   Layer.provide(PreviewAutomationBroker.layer),
+  Layer.provide(ServerUpdateDrain.layer),
   Layer.provide(
     ServerSelfUpdate.layer.pipe(
       Layer.provide(layerDesktopAppUpdate),
