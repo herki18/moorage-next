@@ -315,6 +315,90 @@ describe("WorkStore", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("moves an item to Merged when its last line without a landing is removed", () =>
+    Effect.gen(function* () {
+      yield* withProject;
+      const work = yield* WorkStore.WorkStore;
+      const story = yield* work.create(
+        {
+          project: "wayfarer-app",
+          kind: "story",
+          title: "Share",
+          acceptance: [
+            { text: "An old link fails.", covers: [] },
+            { text: "A new link opens.", covers: [] },
+          ],
+        },
+        PERSON,
+      );
+      yield* work.decide({ number: story.number, expectedRevision: 1, decision: "accept" }, PERSON);
+      yield* work.recordLanding({ number: story.number, line: 1, commit: COMMIT }, AGENT);
+      const reference = `https://github.com/example/wayfarer-app/commit/${COMMIT}`;
+      yield* work.recordOnBranch({ merged: [{ commit: COMMIT, reference }] }, AGENT);
+      const { item } = yield* work.get(story.number);
+      assert.strictEqual(item.state, "in_progress");
+      const updated = yield* work.update(
+        {
+          number: story.number,
+          expectedRevision: item.revision,
+          acceptance: [{ id: 1, text: "An old link fails.", covers: [] }],
+        },
+        PERSON,
+      );
+      assert.strictEqual(updated.state, "landed");
+
+      // One an earlier release left behind moves when the server starts.
+      yield* work.put({ items: [{ ...updated, state: "in_progress" }] }, PERSON);
+      assert.deepStrictEqual(yield* work.settleAll(AGENT), { moved: [story.number] });
+      assert.deepStrictEqual(yield* work.settleAll(AGENT), { moved: [] });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("sends merged work back with the reason, until new landings are merged", () =>
+    Effect.gen(function* () {
+      yield* withProject;
+      const work = yield* WorkStore.WorkStore;
+      const bug = yield* work.create(
+        {
+          project: "wayfarer-app",
+          kind: "bug",
+          title: "Links never end",
+          acceptance: [{ text: "An old link fails.", covers: [] }],
+        },
+        PERSON,
+      );
+      yield* work.decide({ number: bug.number, expectedRevision: 1, decision: "accept" }, PERSON);
+      const words = "An old link still opens on my phone.";
+      const early = yield* work
+        .sendBack({ number: bug.number, expectedRevision: 2, words }, PERSON)
+        .pipe(Effect.flip);
+      assert.deepInclude(early, { reason: "move-not-allowed" });
+
+      const merge = (commit: string) =>
+        work.recordOnBranch(
+          { merged: [{ commit, reference: `https://example.com/commit/${commit}` }] },
+          AGENT,
+        );
+      yield* work.recordLanding({ number: bug.number, line: 1, commit: COMMIT }, AGENT);
+      yield* merge(COMMIT);
+      const merged = (yield* work.get(bug.number)).item;
+      const back = yield* work.sendBack(
+        { number: bug.number, expectedRevision: merged.revision, words },
+        PERSON,
+      );
+      assert.strictEqual(back.state, "in_progress");
+      assert.deepInclude(back.timeline.at(-1), { from: "landed", why: words, by: PERSON });
+      // Seen merged again, its old commit no longer moves it.
+      yield* merge(COMMIT);
+      yield* work.settleAll(AGENT);
+      assert.strictEqual((yield* work.get(bug.number)).item.state, "in_progress");
+
+      const fix = "c".repeat(40);
+      yield* work.recordLanding({ number: bug.number, line: 1, commit: fix }, AGENT);
+      assert.deepStrictEqual((yield* merge(fix)).moved, [bug.number]);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("shows a Story In progress while a thread works on it or a line has landed", () =>
     Effect.gen(function* () {
       yield* withProject;

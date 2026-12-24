@@ -24,6 +24,7 @@ import {
   MoorageWorkRejectedError,
   type MoorageWorkRemoveInput,
   type MoorageWorkSaveMilestoneInput,
+  type MoorageWorkSendBackInput,
   type MoorageWorkSetMilestoneInput,
   type MoorageWorkState,
   type MoorageWorkSummary,
@@ -75,6 +76,8 @@ export class WorkStore extends Context.Service<
     readonly decide: (input: MoorageWorkDecideInput, by: Actor) => Change<MoorageWorkItem>;
     /** An Epic or Feature is Done only once nothing under it is open. */
     readonly markDone: (input: MoorageWorkMarkDoneInput, by: Actor) => Change<MoorageWorkItem>;
+    /** A merged item that does not work is In progress again, until new landings are merged. */
+    readonly sendBack: (input: MoorageWorkSendBackInput, by: Actor) => Change<MoorageWorkItem>;
     readonly recordLanding: (
       input: MoorageWorkRecordLandingInput,
       by: Actor,
@@ -90,6 +93,8 @@ export class WorkStore extends Context.Service<
       },
       by: Actor,
     ) => Change<{ readonly moved: ReadonlyArray<number> }>;
+    /** Moves every item to Merged whose landings all count as merged but that was left behind. */
+    readonly settleAll: (by: Actor) => Change<{ readonly moved: ReadonlyArray<number> }>;
     /** Commits of standing landings on unfinished items that do not count as merged yet. */
     readonly unmergedLandings: Effect.Effect<
       ReadonlyArray<{ readonly project: string; readonly commit: string }>,
@@ -1053,6 +1058,8 @@ const make = Effect.gen(function* () {
           yield* move(after, row.kind === "task" ? "to_do" : "in_progress", by, now, {
             why: "An acceptance line changed after its landing.",
           });
+        // Without the line that held it up, every line left may be merged already.
+        else yield* settle(row.number, by, now);
         return yield* readNumber(row.number);
       }),
     ),
@@ -1132,6 +1139,27 @@ const make = Effect.gen(function* () {
           WHERE id = ${row.id}
         `;
         yield* move(row, "done", by, now);
+        return yield* readNumber(row.number);
+      }),
+    ),
+  );
+
+  const sendBack = Effect.fn("WorkStore.sendBack")((input: MoorageWorkSendBackInput, by: Actor) =>
+    committing(
+      Effect.gen(function* () {
+        const kinds = yield* taxonomy;
+        const row = yield* existingItem(input.number);
+        yield* changeChecked(kinds, row, input.expectedRevision);
+        // A Ready item also moves to In progress, but nothing of it can be sent back.
+        if (!["landed", "on_dev", "released"].includes(row.state))
+          return yield* rejected("move-not-allowed", "in_progress");
+        yield* moveAllowed(kinds, row, "in_progress");
+        const now = yield* Clock.currentTimeMillis;
+        // Their commits stay merged, so landings that still stood would take it straight back.
+        yield* sql`
+          UPDATE work_landings SET standing = 'for_review' WHERE item_id = ${row.id}
+        `;
+        yield* move(row, "in_progress", by, now, { why: input.words });
         return yield* readNumber(row.number);
       }),
     ),
@@ -1305,6 +1333,23 @@ const make = Effect.gen(function* () {
     for (const { number } of touched) moved.push(...(yield* settle(number, by, now)));
     return { moved: [...new Set(moved)] };
   });
+
+  const settleAll = Effect.fn("WorkStore.settleAll")((by: Actor) =>
+    committing(
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const waiting = yield* sql<{ readonly number: number }>`
+          SELECT number FROM work_items i
+          WHERE i.archived = 0 AND i.state IN ('accepted', 'in_progress', 'to_do')
+            AND EXISTS (SELECT 1 FROM work_landings l WHERE l.item_id = i.id)
+          ORDER BY i.number
+        `;
+        const moved: Array<number> = [];
+        for (const { number } of waiting) moved.push(...(yield* settle(number, by, now)));
+        return { moved };
+      }),
+    ),
+  );
 
   const unmergedLandings: WorkStore["Service"]["unmergedLandings"] = sql<{
     readonly project: string;
@@ -1827,9 +1872,11 @@ const make = Effect.gen(function* () {
     update,
     decide,
     markDone,
+    sendBack,
     recordLanding,
     recordMerged,
     recordOnBranch,
+    settleAll,
     unmergedLandings,
     unmergedPullRequests,
     recordPullRequestState,

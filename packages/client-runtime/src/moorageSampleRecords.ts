@@ -50,6 +50,7 @@ export interface WorkEvent {
     | "accepted"
     | "started"
     | "stopped"
+    | "sent-back"
     | "pull-request"
     | "note"
     | "spec"
