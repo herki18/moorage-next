@@ -3,7 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import type { McpServerTransport } from "@t3tools/contracts/agentTools";
 import type { ApplicationProjectEvent } from "@t3tools/contracts/applicationEvent";
-import { EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import type { MoorageMcpOwner } from "@t3tools/contracts/moorageMcpServers";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
@@ -11,12 +11,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import * as SessionStore from "../../auth/SessionStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import { layerEnvironmentAuth } from "../../peer/PeerLinks.testkit.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as ServerSettingsService from "../../serverSettings.ts";
+import { copyDigest } from "../copies/copyDigest.ts";
+import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ProductsDatabase from "../products/ProductsDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
@@ -81,22 +85,67 @@ const withToken = (value: string, url = "https://tracker.example/mcp"): McpServe
   headers: [{ name: "Authorization", value, sensitive: true }],
 });
 
-const setup = Effect.gen(function* () {
-  /** Folders whose repository can't be read for now. */
-  const away = new Set<string>();
-  const layerIdentities = Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+const layerIdentities = (away: ReadonlySet<string>) =>
+  Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
     resolve: (cwd) =>
       away.has(cwd)
         ? Effect.fail(new RepositoryIdentityResolver.RepositoryIdentityUnavailableError({ cwd }))
         : Effect.succeed(identity(`github.com/example${cwd}`)),
   });
+
+/** A computer with the three projects, and what its settings give them once all is applied. */
+const computer = Effect.gen(function* () {
+  const applied = yield* ProjectMcpServers.ProjectMcpServers;
+  const settings = yield* ServerSettingsService.ServerSettingsService;
+  yield* settings.start;
+  const t3Projects = yield* ProjectStore.ProjectStoreV2;
+  for (const { projectId, workspaceRoot } of PROJECTS)
+    yield* t3Projects.apply(created(projectId, workspaceRoot));
+  const serversOf = Effect.fnUntraced(function* (id: ProjectId) {
+    yield* applied.here;
+    const { projectSettingsOverrides } = yield* settings.getSettings;
+    return projectSettingsOverrides[id]?.mcpServers ?? {};
+  });
+  const commandOf = (id: ProjectId, name: string) =>
+    Effect.map(serversOf(id), ({ [name]: server }) =>
+      server?.transport?.type === "stdio" ? server.transport.command : undefined,
+    );
+  const tokenOf = (id: ProjectId, name: string) =>
+    Effect.map(serversOf(id), ({ [name]: server }) =>
+      server?.transport?.type === "http" ? server.transport.headers[0]?.value : undefined,
+    );
+  const statesOf = (owner: MoorageMcpOwner, name: string) =>
+    Effect.map(applied.here, ({ servers }) =>
+      Object.fromEntries(
+        servers
+          .find((server) => server.owner.slug === owner.slug && server.name === name)
+          ?.projects.map(({ id, state }) => [id, state]) ?? [],
+      ),
+    );
+  return { applied, settings, serversOf, commandOf, tokenOf, statesOf };
+});
+
+const layerLinked = ProjectMcpServers.layer.pipe(
+  Layer.provide(GivenServers.layerCopied),
+  Layer.provideMerge(ReceivedCopies.layer),
+  Layer.provide(Layer.fresh(MoorageDatabase.layerMemory)),
+  Layer.provide(layerIdentities(new Set())),
+  Layer.provideMerge(
+    ProjectStore.layer.pipe(Layer.provide(Layer.fresh(SqlitePersistence.layerMemory))),
+  ),
+  Layer.provideMerge(layerEnvironmentAuth("moorage-linked-mcp-test-")),
+);
+
+const setup = Effect.gen(function* () {
+  /** Folders whose repository can't be read for now. */
+  const away = new Set<string>();
   const context = yield* Layer.build(
     ProjectMcpServers.layer.pipe(
       Layer.provide(GivenServers.layerHome),
       Layer.provideMerge(Layer.merge(McpServerStore.layer, ProductStore.layer)),
       Layer.provideMerge(Layer.fresh(ProductsDatabase.layerMemory)),
       Layer.provide(Layer.fresh(MoorageDatabase.layerMemory)),
-      Layer.provide(layerIdentities),
+      Layer.provide(layerIdentities(away)),
       Layer.provideMerge(ProjectStore.layer),
       Layer.provideMerge(ServerSettingsService.layer),
       Layer.provide(ManagedPolicy.layerTest()),
@@ -108,13 +157,8 @@ const setup = Effect.gen(function* () {
   return yield* Effect.gen(function* () {
     const products = yield* ProductStore.ProductStore;
     const store = yield* McpServerStore.McpServerStore;
-    const applied = yield* ProjectMcpServers.ProjectMcpServers;
-    const settings = yield* ServerSettingsService.ServerSettingsService;
+    const here = yield* computer;
     const { sql } = yield* ProductsDatabase.ProductsDatabase;
-    yield* settings.start;
-    const t3Projects = yield* ProjectStore.ProjectStoreV2;
-    for (const { projectId, workspaceRoot } of PROJECTS)
-      yield* t3Projects.apply(created(projectId, workspaceRoot));
     yield* products.addProduct({ name: "Wayfarer" });
     yield* products.addProject({ product: "wayfarer", repository: "github.com/example/app" });
     yield* products.addProject({ product: "wayfarer", repository: "github.com/example/api" });
@@ -124,41 +168,8 @@ const setup = Effect.gen(function* () {
       transport: McpServerTransport,
       expectedRevision = 0,
     ) => store.save({ owner, name, transport, expectedRevision }, PERSON);
-    /** What the settings give a project, by name, once every change is applied. */
-    const serversOf = Effect.fnUntraced(function* (id: ProjectId) {
-      yield* applied.here;
-      const { projectSettingsOverrides } = yield* settings.getSettings;
-      return projectSettingsOverrides[id]?.mcpServers ?? {};
-    });
-    const commandOf = (id: ProjectId, name: string) =>
-      Effect.map(serversOf(id), ({ [name]: server }) =>
-        server?.transport?.type === "stdio" ? server.transport.command : undefined,
-      );
-    const tokenOf = (id: ProjectId, name: string) =>
-      Effect.map(serversOf(id), ({ [name]: server }) =>
-        server?.transport?.type === "http" ? server.transport.headers[0]?.value : undefined,
-      );
-    const statesOf = (owner: MoorageMcpOwner, name: string) =>
-      Effect.map(applied.here, ({ servers }) =>
-        Object.fromEntries(
-          servers
-            .find((server) => server.owner.slug === owner.slug && server.name === name)
-            ?.projects.map(({ id, state }) => [id, state]) ?? [],
-        ),
-      );
-    return {
-      away,
-      products,
-      store,
-      applied,
-      settings,
-      sql,
-      write,
-      serversOf,
-      commandOf,
-      tokenOf,
-      statesOf,
-    };
+    const [source] = yield* GivenServers.mcpServerCopySource;
+    return { ...here, away, products, store, sql, write, copy: source!.body };
   }).pipe(Effect.provideContext(context));
 });
 
@@ -246,6 +257,50 @@ describe("ProjectMcpServers", () => {
       away.delete("/app");
       yield* products.removeProduct({ slug: "wayfarer", expectedRevision: 1 });
       assert.equal(yield* commandOf(T3_APP, "docs"), undefined);
+    }).pipe(Effect.scoped, Effect.provide(layerNode)),
+  );
+});
+
+describe("ProjectMcpServers on a linked computer", () => {
+  it.effect("gives what the copy says, and keeps its keys when the link is made again", () =>
+    Effect.gen(function* () {
+      const { body } = yield* Effect.gen(function* () {
+        const { applied, write, copy } = yield* setup;
+        yield* write(PRODUCT, "docs", command("docs"));
+        yield* write(PRODUCT, "tracker", withToken(""));
+        yield* write(APP, "docs", command("app-docs"));
+        const key = { owner: PRODUCT, name: "tracker", variable: "Authorization" };
+        yield* applied.setKey({ ...key, value: "Bearer of-the-home" });
+        return yield* copy;
+      }).pipe(Effect.scoped);
+      assert.notInclude(body, "of-the-home");
+
+      yield* Effect.gen(function* () {
+        const { applied, serversOf, commandOf, tokenOf } = yield* computer;
+        const copies = yield* ReceivedCopies.ReceivedCopies;
+        const sessions = yield* SessionStore.SessionStore;
+        const from = { environmentId: EnvironmentId.make("environment:linux"), label: "Linux" };
+        const link = Effect.gen(function* () {
+          const { sessionId } = yield* sessions.issue({ subject: "mcp-client", peerLink: true });
+          yield* copies.offer(
+            { kind: "mcp-servers", digest: copyDigest(body), from, body },
+            sessionId,
+          );
+          return sessionId;
+        });
+        const sessionId = yield* link;
+        assert.equal(yield* commandOf(T3_APP, "docs"), "app-docs");
+        assert.equal(yield* commandOf(T3_API, "docs"), "docs");
+        assert.equal(yield* tokenOf(T3_API, "tracker"), undefined);
+        const key = { owner: PRODUCT, name: "tracker", variable: "Authorization" };
+        yield* applied.setKey({ ...key, value: "Bearer of-the-laptop" });
+        assert.equal(yield* tokenOf(T3_API, "tracker"), "Bearer of-the-laptop");
+
+        yield* sessions.revoke(sessionId);
+        assert.deepEqual(yield* serversOf(T3_API), {});
+        yield* link;
+        assert.equal(yield* tokenOf(T3_API, "tracker"), "Bearer of-the-laptop");
+      }).pipe(Effect.provide(layerLinked));
     }).pipe(Effect.scoped, Effect.provide(layerNode)),
   );
 });

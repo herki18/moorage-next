@@ -357,10 +357,19 @@ export async function send<W, A, E>(
     return {
       problem: `Products are kept on ${home.server.label}, which is not connected now. Try again when it is back.`,
     };
+  return sendTo(home.server.id, command, input);
+}
+
+/** The same to any server the app is connected to. */
+export async function sendTo<W, A, E>(
+  environmentId: EnvironmentId,
+  command: AtomCommand<{ readonly environmentId: EnvironmentId; readonly input: W }, A, E>,
+  input: W,
+): Promise<{ readonly value: A } | { readonly problem: string; readonly error?: unknown }> {
   const result = await runAtomCommand(
     appAtomRegistry,
     command,
-    { environmentId: home.server.id, input },
+    { environmentId, input },
     { reportFailure: false, reportDefect: false },
   );
   if (result._tag === "Success") return { value: result.value };

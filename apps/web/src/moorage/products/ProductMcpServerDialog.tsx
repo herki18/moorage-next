@@ -97,7 +97,7 @@ function VariableRow({
         />
         {variable.sensitive ? (
           <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-            Each computer asks for it
+            You enter it after this
           </span>
         ) : (
           <Input
@@ -328,7 +328,8 @@ export function ProductMcpServerForm({
               />
             ))}
             <p className="text-xs text-muted-foreground">
-              Mark a key as secret. It is then asked for on each computer and never leaves it.
+              Mark a key as secret. You enter it once after this. Each computer keeps it for itself,
+              and it is never stored with the product.
             </p>
           </div>
           {refused === null ? null : (

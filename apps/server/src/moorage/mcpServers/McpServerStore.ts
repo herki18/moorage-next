@@ -24,7 +24,7 @@ import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import * as ProductsDatabase from "../products/ProductsDatabase.ts";
-import type { GivenMcpServer, GivenState } from "./GivenServers.ts";
+import type { GivenMcpServer, GivenState } from "./mcpServerCopyFormat.ts";
 import { transportDigest, withoutKeys } from "./serverKeys.ts";
 
 type ReadError = MoorageMcpNotFoundError | MoorageProductsUnavailableError;
@@ -242,7 +242,9 @@ const make = Effect.gen(function* () {
 
   const all: McpServerStore["Service"]["all"] = reading(
     Effect.gen(function* () {
-      const rows = yield* sql<ServerRow>`SELECT * FROM mcp_servers ORDER BY name`;
+      const rows = yield* sql<ServerRow>`
+        SELECT * FROM mcp_servers ORDER BY name, owner_kind, owner_slug
+      `;
       const servers = rows.map((row): GivenMcpServer => {
         const { name, transport, systems } = serverOf(row);
         return {
@@ -253,7 +255,7 @@ const make = Effect.gen(function* () {
         };
       });
       const byRepository = new Map<string, ReadonlyArray<GivenMcpServer>>();
-      if (servers.length === 0) return { servers, byRepository };
+      if (servers.length === 0) return { known: true, servers, byRepository };
       const off = new Set(
         (yield* sql<{ readonly project_slug: string; readonly name: string }>`
           SELECT project_slug, name FROM mcp_servers_off
@@ -278,7 +280,7 @@ const make = Effect.gen(function* () {
             given.set(server.name, server);
         if (given.size > 0) byRepository.set(project.repository_key, [...given.values()]);
       }
-      return { servers, byRepository };
+      return { known: true, servers, byRepository };
     }),
   ).pipe(Effect.withSpan("McpServerStore.all"));
 

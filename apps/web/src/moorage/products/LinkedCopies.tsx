@@ -86,7 +86,7 @@ export function LinkedCopies({ home }: { readonly home: ProductsHome }) {
   return (
     <SettingsSection
       title={gt`Linked computers`}
-      description={gt`Threads there get the instructions and skills from here, also while this server is away. Each computer keeps a copy for all your products.`}
+      description={gt`Threads there get the instructions, skills and MCP servers from here, also while this server is away. Each computer keeps a copy for all your products.`}
     >
       {rows.map(({ environmentId, label, copies }) => (
         <ComputerRow key={environmentId} label={label} copies={copies} />

@@ -17,8 +17,10 @@ import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { readLocalApi } from "~/localApi";
 import {
-  keyNames,
+  hereOf,
   keyLabel,
+  keyNames,
+  type McpComputer,
   putBackMcpServer,
   removeMcpServer,
   setMcpServerKey,
@@ -35,18 +37,18 @@ const tell = async (title: string, change: Promise<string | null>) => {
   if (refused !== null) toastManager.add({ type: "error", title, description: refused });
 };
 
-/** Takes one key for this server on one computer. What is typed is sent once and not kept here. */
+/** Takes one key for this server and hands it to every computer named. It is not kept here. */
 function KeyField({
   owner,
   name,
   variable,
-  computer,
+  computers,
   onSaved,
 }: {
   readonly owner: MoorageMcpOwner;
   readonly name: string;
   readonly variable: string;
-  readonly computer: string;
+  readonly computers: ReadonlyArray<McpComputer>;
   readonly onSaved: () => void;
 }) {
   const [value, setValue] = useState("");
@@ -55,7 +57,7 @@ function KeyField({
   const save = async () => {
     if (value === "" || saving) return;
     setSaving(true);
-    const problem = await setMcpServerKey(owner, name, variable, value);
+    const problem = await setMcpServerKey(computers, { owner, name, variable, value });
     setSaving(false);
     setRefused(problem);
     if (problem !== null) return;
@@ -72,7 +74,7 @@ function KeyField({
     >
       <label className="grid gap-1 text-xs">
         <span className="text-muted-foreground">
-          {keyLabel(variable)} on {computer}
+          {keyLabel(variable)} for {LIST.format(computers.map(({ label }) => label))}
         </span>
         <span className="flex items-center gap-2">
           <Input
@@ -102,45 +104,41 @@ function KeyField({
   );
 }
 
-/** What the computer that keeps Products does with a server, in as few lines as say it. */
-function Here({
-  here,
+/** What one computer does with a server, in as few lines as say it. */
+function OnComputer({
   computer,
-  mayChange,
+  here,
 }: {
+  readonly computer: McpComputer;
   readonly here: MoorageMcpServerHere;
-  readonly computer: string;
-  readonly mayChange: boolean;
 }) {
-  if (!here.runs) return <span className="block">Not for {computer}.</span>;
+  if (!here.runs) return <span className="block">Not for {computer.label}.</span>;
   if (here.missingKeys.length > 0)
-    return <span className="block">Agents get it once {computer} has its key.</span>;
-  const titles = (state: MoorageMcpServerHere["projects"][number]["state"]) =>
-    here.projects.filter((project) => project.state === state);
-  const given = titles("given");
-  const kept = [...titles("own"), ...titles("removed")];
+    return <span className="block">Agents on {computer.label} get it once it has its key.</span>;
+  const given = here.projects.filter(({ state }) => state === "given");
+  const kept = here.projects.filter(({ state }) => state === "own" || state === "removed");
   return (
     <>
-      <span className="block">
-        {given.length > 0
-          ? `On ${computer}: in ${LIST.format(given.map(({ title }) => title))}.`
-          : kept.length === 0
-            ? `No project on ${computer} gets it yet.`
-            : null}
-      </span>
+      {given.length === 0 && kept.length > 0 ? null : (
+        <span className="block">
+          {given.length > 0
+            ? `On ${computer.label}: in ${LIST.format(given.map(({ title }) => title))}.`
+            : `No project on ${computer.label} gets it yet.`}
+        </span>
+      )}
       {kept.map(({ id, title, state }) => (
         <span key={id} className="flex flex-wrap items-center gap-x-2">
           {state === "own"
-            ? `${title} on ${computer} has its own server with this name.`
-            : `It was removed from ${title} on ${computer}.`}
+            ? `${title} on ${computer.label} has its own server with this name.`
+            : `It was removed from ${title} on ${computer.label}.`}
           <Button
             size="xs"
             variant="link"
-            disabled={!mayChange}
+            disabled={!computer.mayChange}
             onClick={() =>
               void tell(
                 `“${here.name}” was not changed`,
-                putBackMcpServer(here.owner, here.name, id),
+                putBackMcpServer(computer, here.owner, here.name, id),
               )
             }
           >
@@ -155,25 +153,35 @@ function Here({
 function ServerRow({
   owner,
   server,
-  here,
-  computer,
-  mayChange,
+  computers,
   note,
   control,
 }: {
   /** Whose server it is. */
   readonly owner: MoorageMcpOwner;
   readonly server: MoorageMcpServer;
-  readonly here: MoorageMcpServerHere | undefined;
-  readonly computer: string;
-  readonly mayChange: boolean;
-  /** Said in place of what the computer does with it. */
+  readonly computers: ReadonlyArray<McpComputer>;
+  /** Said in place of what the computers do with it. */
   readonly note?: string | undefined;
   readonly control: ReactNode;
 }) {
   const [changingKeys, setChangingKeys] = useState(false);
+  const on = computers.flatMap((computer) => {
+    const here = hereOf(computer, owner, server.name);
+    return here === undefined ? [] : [{ computer, here }];
+  });
   const keys = keyNames(server.transport);
-  const asked = note !== undefined ? [] : changingKeys ? keys : (here?.missingKeys ?? []);
+  const askable = note === undefined ? on.filter(({ computer }) => computer.mayChange) : [];
+  const running = askable.filter(({ here }) => here.runs);
+  const asked = keys.flatMap((variable) => {
+    const needing = running.filter(
+      ({ here }) => changingKeys || here.missingKeys.includes(variable),
+    );
+    return needing.length === 0
+      ? []
+      : [{ variable, computers: needing.map(({ computer }) => computer) }];
+  });
+  const complete = running.length > 0 && running.every(({ here }) => here.missingKeys.length === 0);
   const systems = SYSTEMS.filter(({ value }) => server.systems?.includes(value));
   return (
     <SettingsRow
@@ -186,22 +194,19 @@ function ServerRow({
           {systems.length === 0 ? null : (
             <span className="block">Only on {LIST.format(systems.map(({ label }) => label))}.</span>
           )}
-          {note !== undefined ? (
+          {note === undefined ? (
+            on.map(({ computer, here }) => (
+              <OnComputer key={computer.id} computer={computer} here={here} />
+            ))
+          ) : (
             <span className="block">{note}</span>
-          ) : here === undefined ? null : (
-            <Here here={here} computer={computer} mayChange={mayChange} />
           )}
         </>
       }
       control={
         <span className="flex items-center gap-1">
-          {note === undefined && keys.length > 0 && here?.missingKeys.length === 0 ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!mayChange}
-              onClick={() => setChangingKeys((open) => !open)}
-            >
+          {keys.length > 0 && complete ? (
+            <Button size="sm" variant="ghost" onClick={() => setChangingKeys((open) => !open)}>
               {changingKeys ? "Keep key" : "Change key"}
             </Button>
           ) : null}
@@ -209,15 +214,15 @@ function ServerRow({
         </span>
       }
     >
-      {asked.length === 0 || !mayChange ? null : (
+      {asked.length === 0 ? null : (
         <div className="grid max-w-md gap-2 pt-2 pb-2">
-          {asked.map((variable) => (
+          {asked.map((entry) => (
             <KeyField
-              key={variable}
+              key={entry.variable}
               owner={owner}
               name={server.name}
-              variable={variable}
-              computer={computer}
+              variable={entry.variable}
+              computers={entry.computers}
               onSaved={() => setChangingKeys(false)}
             />
           ))}
@@ -234,7 +239,7 @@ export function McpServersSection({
   description,
 }: MoorageMcpOwner & { readonly description: string }) {
   const owner = { kind, slug };
-  const { data, error, tooOld, computer, mayChange, hereOf } = useProductMcpServers(owner);
+  const { data, error, tooOld, computers, mayChange } = useProductMcpServers(owner);
   const [editing, setEditing] = useState<{ readonly server: MoorageMcpServer | undefined } | null>(
     null,
   );
@@ -287,9 +292,7 @@ export function McpServersSection({
               key={`own:${server.name}`}
               owner={owner}
               server={server}
-              here={hereOf(owner, server.name)}
-              computer={computer}
-              mayChange={mayChange}
+              computers={computers}
               control={
                 <>
                   <Button
@@ -319,9 +322,7 @@ export function McpServersSection({
               key={`product:${server.name}`}
               owner={owner}
               server={server}
-              here={undefined}
-              computer={computer}
-              mayChange={mayChange}
+              computers={[]}
               note={
                 state === "replaced"
                   ? "From the product. This project's own server is used instead."

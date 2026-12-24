@@ -7,12 +7,15 @@ import type {
   MoorageMcpServerHere,
   MoorageMcpSystem,
 } from "@t3tools/contracts/moorageMcpServers";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
-import { send, useProductsState } from "./store";
+import { environmentPresentations } from "~/state/presentation";
+import { send, sendTo, useProductsState } from "./store";
 
 const mcpServersEnvironment = createMoorageMcpServersEnvironmentAtoms(connectionAtomRuntime);
 
@@ -44,7 +47,53 @@ export const SYSTEMS: ReadonlyArray<{ readonly value: MoorageMcpSystem; readonly
     { value: "macos", label: "macOS" },
   ];
 
-/** The servers of a Product or Project, and what the computer that keeps Products does with them. */
+/** One computer the app is connected to that gives its projects these servers. */
+export interface McpComputer {
+  readonly id: EnvironmentId;
+  readonly label: string;
+  readonly mayChange: boolean;
+  readonly servers: ReadonlyArray<MoorageMcpServerHere>;
+}
+
+/** The server that keeps Products first, then the linked ones. One that is away is not in it. */
+const computersAtom = Atom.family((home: EnvironmentId) =>
+  Atom.make((get): ReadonlyArray<McpComputer> =>
+    [...get(environmentPresentations.presentationsAtom)]
+      .flatMap(([id, { connection, entry }]) => {
+        const capabilities = get(serverEnvironment.configValueAtom(id))?.environment.capabilities;
+        const applies =
+          id === home
+            ? capabilities?.moorageMcpServers === true
+            : capabilities?.moorageCopies?.includes("mcp-servers") === true;
+        if (!applies || connection.phase !== "connected") return [];
+        const here = Option.getOrUndefined(
+          AsyncResult.value(get(mcpServersEnvironment.here({ environmentId: id, input: {} }))),
+        );
+        return [
+          {
+            id,
+            label: entry.target.label,
+            mayChange: get(mcpServersEnvironment.setKey.permissionAtom(id)),
+            servers: here?.servers ?? [],
+          },
+        ];
+      })
+      .toSorted((left, right) => Number(right.id === home) - Number(left.id === home)),
+  ),
+);
+const NO_COMPUTERS = Atom.make<ReadonlyArray<McpComputer>>([]);
+
+export const hereOf = (
+  { servers }: McpComputer,
+  owner: MoorageMcpOwner,
+  name: string,
+): MoorageMcpServerHere | undefined =>
+  servers.find(
+    (entry) =>
+      entry.owner.kind === owner.kind && entry.owner.slug === owner.slug && entry.name === name,
+  );
+
+/** The servers of a Product or Project, and the computers that give them to their projects. */
 export function useProductMcpServers(owner: MoorageMcpOwner) {
   const { server, connected } = useProductsState().home;
   const id = server?.id ?? null;
@@ -53,21 +102,14 @@ export function useProductMcpServers(owner: MoorageMcpOwner) {
   const read = useEnvironmentQuery(
     environmentId === null ? null : mcpServersEnvironment.get({ environmentId, input: { owner } }),
   );
-  const here = useEnvironmentQuery(
-    environmentId === null ? null : mcpServersEnvironment.here({ environmentId, input: {} }),
-  );
+  const computers = useAtomValue(id === null ? NO_COMPUTERS : computersAtom(id));
   const allowed = useAtomValue(mcpServersEnvironment.save.permissionAtom(id));
   return {
     data: read.data,
     error: read.error,
     tooOld: answers === false,
-    computer: server?.label ?? "",
+    computers,
     mayChange: connected && allowed,
-    hereOf: (of: MoorageMcpOwner, name: string): MoorageMcpServerHere | undefined =>
-      here.data?.servers.find(
-        (entry) =>
-          entry.owner.kind === of.kind && entry.owner.slug === of.slug && entry.name === name,
-      ),
   };
 }
 
@@ -92,15 +134,32 @@ export const removeMcpServer = async (
 export const switchMcpServer = async (project: string, name: string, on: boolean) =>
   problemOf(await send(mcpServersEnvironment.switch, { project, name, on }));
 
-export const setMcpServerKey = async (
-  owner: MoorageMcpOwner,
-  name: string,
-  variable: string,
-  value: string,
-) => problemOf(await send(mcpServersEnvironment.setKey, { owner, name, variable, value }));
+/**
+ * Hands a key to each of these computers over the app's own connection to it. No server passes it
+ * on, and the one that keeps Products gets it only for its own projects.
+ */
+export async function setMcpServerKey(
+  computers: ReadonlyArray<McpComputer>,
+  input: {
+    readonly owner: MoorageMcpOwner;
+    readonly name: string;
+    readonly variable: string;
+    readonly value: string;
+  },
+): Promise<string | null> {
+  const problems = await Promise.all(
+    computers.map(async ({ id, label }) => {
+      const problem = problemOf(await sendTo(id, mcpServersEnvironment.setKey, input));
+      return problem === null ? [] : [`${label}: ${problem}`];
+    }),
+  );
+  return problems.flat().join(" ") || null;
+}
 
 export const putBackMcpServer = async (
+  computer: McpComputer,
   owner: MoorageMcpOwner,
   name: string,
   projectId: MoorageMcpServerHere["projects"][number]["id"],
-) => problemOf(await send(mcpServersEnvironment.putBack, { owner, name, projectId }));
+) =>
+  problemOf(await sendTo(computer.id, mcpServersEnvironment.putBack, { owner, name, projectId }));

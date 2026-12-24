@@ -1,3 +1,4 @@
+import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type MoorageMcpHere,
@@ -24,6 +25,9 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import * as McpClientOAuth from "../../mcp/McpClientOAuth.ts";
+import { expandEnvironmentReferences } from "../../mcp/mcpEnvironmentReferences.ts";
+import * as McpGateway from "../../mcp/McpGateway.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../serverActivation.ts";
@@ -32,6 +36,7 @@ import { copyDigest } from "../copies/copyDigest.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import { checkoutKey } from "../products/repository.ts";
 import * as GivenServers from "./GivenServers.ts";
+import type { GivenMcpServer, GivenState } from "./mcpServerCopyFormat.ts";
 import { keyNames, transportDigest } from "./serverKeys.ts";
 import { type Placed, settle } from "./settle.ts";
 
@@ -97,11 +102,14 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const system = systemOf(yield* HostProcess.Platform);
+  const environment = yield* HostProcess.Environment;
+  const oauth = yield* Effect.serviceOption(McpClientOAuth.McpClientOAuth);
+  const gateway = yield* Effect.serviceOption(McpGateway.McpGateway);
   const one = yield* Semaphore.make(1);
   const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
 
   /** This computer's keys, by server; those of servers that are gone are forgotten. */
-  const keysOf = Effect.fnUntraced(function* (servers: ReadonlyArray<GivenServers.GivenMcpServer>) {
+  const keysOf = Effect.fnUntraced(function* ({ known: complete, servers }: GivenState) {
     const known = new Set(
       servers.flatMap(({ owner, name, transport }) =>
         keyNames(transport).map((variable) => keyIdOf(owner, name, variable)),
@@ -113,6 +121,7 @@ const make = Effect.gen(function* () {
       const id = idOf(owner, row.name);
       const secret = secretName(owner, row.name, row.variable);
       if (!known.has(keyIdOf(owner, row.name, row.variable))) {
+        if (!complete) continue;
         yield* secrets.remove(secret);
         yield* sql`
           DELETE FROM mcp_server_keys WHERE owner_kind = ${row.owner_kind}
@@ -129,10 +138,7 @@ const make = Effect.gen(function* () {
   });
 
   /** The servers a project's folders ask for, or none when their repositories can't be read now. */
-  const wantedIn = (
-    project: ProjectStore.ProjectRow,
-    byRepository: GivenServers.GivenState["byRepository"],
-  ) =>
+  const wantedIn = (project: ProjectStore.ProjectRow, byRepository: GivenState["byRepository"]) =>
     Effect.forEach(
       [...new Set([project.workspaceRoot, ...project.trackedFolders.map(({ path }) => path)])],
       (folder) =>
@@ -141,7 +147,7 @@ const make = Effect.gen(function* () {
         ),
     ).pipe(
       Effect.map((found) => {
-        const wanted = new Map<string, GivenServers.GivenMcpServer>();
+        const wanted = new Map<string, GivenMcpServer>();
         // The project's own folder comes first, so its server wins over another folder's.
         for (const server of found.flat())
           if (
@@ -174,6 +180,42 @@ const make = Effect.gen(function* () {
       })}
     `;
 
+  /** T3 Code keeps a sign-in by a server's name and address, for every project that has it. */
+  const endSignIns = Effect.fnUntraced(function* (
+    left: ReadonlyArray<ResolvedMcpServer>,
+    { mcpServers, projectSettingsOverrides }: ServerSettings,
+  ) {
+    if (left.length === 0 || Option.isNone(oauth)) return;
+    const addressOf = (server: ResolvedMcpServer) => {
+      const [expanded] = expandEnvironmentReferences([server], (name) => environment[name]).servers;
+      return expanded?.transport.type === "http" ? expanded.transport.url : undefined;
+    };
+    for (const server of left) {
+      const address = addressOf(server);
+      if (address === undefined || server.transport.type !== "http") continue;
+      const others = [
+        mcpServers,
+        ...Object.values(projectSettingsOverrides).map((entry) => entry?.mcpServers),
+      ];
+      const inUse = others.some((servers) => {
+        const transport = servers?.[server.name]?.transport;
+        return transport !== undefined && addressOf({ name: server.name, transport }) === address;
+      });
+      if (inUse) continue;
+      yield* oauth.value
+        .signOut({ ...server, transport: { ...server.transport, url: address } })
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not end the sign-in of an MCP server that is gone.", {
+              server: server.name,
+              cause,
+            }),
+          ),
+        );
+      if (Option.isSome(gateway)) yield* gateway.value.serverChanged(server.name);
+    }
+  });
+
   /** One pass over every project. It writes only what differs, so a pass too many costs nothing. */
   const round = Effect.fn("ProjectMcpServers.round")(function* (
     asked: {
@@ -182,14 +224,17 @@ const make = Effect.gen(function* () {
       readonly putBack?: MoorageMcpPutBackInput;
     } = {},
   ) {
-    const { servers, byRepository } = yield* given.all;
+    const state = yield* given.all;
+    const { servers, byRepository } = state;
     const rows = yield* sql<PlacedRow>`SELECT * FROM placed_mcp_servers`;
-    const keys = yield* keysOf(servers);
+    const keys = yield* keysOf(state);
     const shown = new Map<string, Array<MoorageMcpServerHere["projects"][number]>>();
     if (servers.length === 0 && rows.length === 0) return { servers: [] } satisfies MoorageMcpHere;
     const live = yield* projects.list();
     let current: ServerSettings = yield* settings.getSettings;
     let news = false;
+    /** Servers that left a project or its address there, whose sign-in may now belong to nothing. */
+    const left: Array<ResolvedMcpServer> = [];
 
     for (const project of live) {
       const id: ProjectId = project.projectId;
@@ -245,6 +290,13 @@ const make = Effect.gen(function* () {
             return next.waiting ? "waiting" : placed?.state;
           }
           news = true;
+          const before = entry?.transport;
+          const leaves =
+            before?.type === "http" &&
+            (next.write === "removal" ||
+              next.transport.type !== "http" ||
+              next.transport.url !== before.url);
+          if (leaves) left.push({ name, transport: before });
           if (next.write === "removal") {
             // Switched off here, it was also a no to this computer's own server of that name.
             const off = entry?.enabled === false && Object.hasOwn(current.mcpServers, name);
@@ -281,6 +333,7 @@ const make = Effect.gen(function* () {
       }
     }
 
+    yield* endSignIns(left, current);
     const ids = new Set<string>(live.map(({ projectId }) => projectId));
     for (const row of rows) if (!ids.has(row.project_id)) yield* forget(row.project_id, row.name);
     if (news) yield* PubSub.publish(changed, undefined);
