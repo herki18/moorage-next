@@ -67,6 +67,7 @@ import {
 } from "../../state/use-model-option-memory";
 import { useBranches, usePaginatedBranches } from "../../state/queries";
 import { useProjectClone } from "../../state/projectClones";
+import { useCodeArrived } from "../../moorage/codeArrived";
 import { vcsEnvironment } from "../../state/vcs";
 import { type QueuedThreadMessage } from "../../state/thread-outbox";
 import {
@@ -422,9 +423,11 @@ export function NewTaskFlowProvider(
   );
   const projectClone = projectCloneState === "pending" ? null : projectCloneState;
   const cloning = projectClone?.phase === "running";
+  const codeArrived = useCodeArrived(selectedProject);
   const readIsGitRepo = projectGitStatus.data?.isRepo ?? projectBranches.data?.isRepo ?? null;
   // A clone's folder is read as no repository until it is moved into place.
-  const knownIsGitRepo = projectClone !== null && readIsGitRepo === false ? null : readIsGitRepo;
+  const knownIsGitRepo =
+    (projectClone !== null || codeArrived) && readIsGitRepo === false ? null : readIsGitRepo;
   const isGitRepo = knownIsGitRepo ?? true;
   const {
     choices: worktreeRepositoryChoices,

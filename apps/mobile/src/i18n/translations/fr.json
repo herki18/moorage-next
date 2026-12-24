@@ -1787,6 +1787,10 @@
   "6c4bb78722352f63": "Maintient la branche par défaut à jour quand il n’y a pas de modifications locales.",
   "0412f6f83f185579": "Clones",
   "0515115a707117e7": "Cloner dans des dossiers par hôte",
+  "008a71ecb3ee5f06": ["Dossiers de projets · ", ["environment"]],
+  "f809f708e9efd0d7": "Dossiers de projets",
+  "a759e3d3dadb4448": "Remise en place…",
+  "9a6def20003af91b": ["Remettre sur ", ["branch"]],
   "1a4c5a5a50fc2363": "Nouveaux worktrees",
   "cddc988a3dec56bf": "Utilise le dernier commit de la branche distante suivie par la branche de base, même si son nom diffère. Sinon, utilise la branche du même nom sur origin. Utilise votre branche locale si cette branche distante n’existe pas.",
   "c6cf90f7bf8cd51f": "Sous-modules des worktrees",
@@ -2606,7 +2610,6 @@
   "c1e424b1544bf550": "Détails",
   "9f8348a59b2613e2": "Configuration en arrière-plan",
   "46f608cd8fa95054": "Worktree prêt, échec du script de configuration",
-  "759333b0fc522a8f": "Worktree prêt, à partir du dernier téléchargement",
   "817181fac980f349": "Annuler la configuration",
   "4566e8a4ab1dd088": "Travailler en local",
   "730db67b8fa5c1ac": [["label"], " · indisponible"],
@@ -8705,12 +8708,15 @@
       { "one": "Il a 1 commit jamais poussé, la dernière version n’a donc pas été ajoutée.", "many": ["Il a ", ["count"], " de commits jamais poussés, la dernière version n’a donc pas été ajoutée."], "other": ["Il a ", ["count"], " commits jamais poussés, la dernière version n’a donc pas été ajoutée."] }
     ]
   ],
-  "4ac2edf1d0b8f803": ["Il n’a pas pu être mis à la dernière version. ", ["problem"]],
+  "4f7615309fb51ffa": [["name"], " n’a pas été remis sur ", ["branch"]],
+  "5b0ed3c4deb03dd0": [["name"], " est de nouveau sur ", ["branch"]],
   "130097f2d05ab111": "Il n'y a pas assez de place sur l'ordinateur. Libérez de l'espace, puis réessayez.",
   "30a386c12fff4853": "Ce dossier contient déjà quelque chose. Choisissez un autre dossier, puis réessayez.",
   "af3756943670c7df": "Ce dossier contient déjà une copie de ce dépôt. Vous pouvez l'utiliser telle quelle.",
   "4c9edba7b5062f0e": "Le code n'a pas pu être récupéré.",
   "081f21abdf2515bb": "Dossier de code",
   "affaa9baf4210546": "Par défaut",
-  "47977483ea9844e9": "Démarrer quand même"
+  "47977483ea9844e9": "Démarrer quand même",
+  "759333b0fc522a8f": "Worktree prêt, à partir du dernier téléchargement",
+  "4ac2edf1d0b8f803": ["Il n’a pas pu être mis à la dernière version. ", ["problem"]]
 }

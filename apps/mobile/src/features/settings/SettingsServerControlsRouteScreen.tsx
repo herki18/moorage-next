@@ -31,6 +31,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
 import { CodeFolderSettingsSection } from "../../moorage/CodeFolderSettingsSection";
+import { WrongBranchSections } from "../../moorage/WrongBranchSections";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -586,6 +587,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   hostFoldersManagedReason={managed("ghqCloneLayout")}
                   onChange={write}
                 />
+                {projectSelected ? null : <WrongBranchSections computers={selectedTargets} />}
               </>
             ) : null}
 

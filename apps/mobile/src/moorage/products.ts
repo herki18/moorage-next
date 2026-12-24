@@ -139,6 +139,11 @@ export const productsAtom = Atom.make((get): MobileProducts => {
     : { products, loading };
 });
 
+/** The Projects of every Product. */
+export const projectsAtom = Atom.map(productsAtom, ({ products }) =>
+  products.flatMap((product) => product.projects),
+);
+
 const repositoriesAtom = Atom.make((get): ReadonlyArray<string> => {
   const keys = get(productsAtom).products.flatMap((product) =>
     product.projects.flatMap((project) => repositoryKey(project.repository) ?? []),

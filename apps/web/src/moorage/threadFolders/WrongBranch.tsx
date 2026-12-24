@@ -1,9 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
-  putBackNote,
-  putBackRefusalText,
+  putBackAnswer,
   type WrongBranch,
   wrongBranchOf,
   wrongBranchText,
@@ -59,7 +58,6 @@ function PutBackButton({
   readonly checkout: Checkout;
   readonly onDone: () => void;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const mayChange = useEnvironmentScope(checkout.environmentId, AuthSourceControlWriteScope);
   const [working, setWorking] = useState(false);
@@ -74,23 +72,13 @@ function PutBackButton({
     );
     setWorking(false);
     onDone();
-    // The answer to a second try takes the place of the first one's.
-    const id = `put-back:${checkout.environmentId}:${checkout.id}`;
-    if (result._tag === "Failure") {
-      toastManager.add({
-        id,
-        type: "warning",
-        title: gt`${{ name }} was not put back on ${{ branch }}`,
-        description: putBackRefusalText(squashAtomCommandFailure(result), branch, m),
-      });
-      return;
-    }
-    const note = putBackNote(result.value, m);
+    const { title, detail } = putBackAnswer(result, { name, branch }, m);
     toastManager.add({
-      id,
-      type: note === null ? "success" : "warning",
-      title: gt`${{ name }} is back on ${{ branch }}`,
-      ...(note === null ? {} : { description: note }),
+      // The answer to a second try takes the place of the first one's.
+      id: `put-back:${checkout.environmentId}:${checkout.id}`,
+      type: detail === null ? "success" : "warning",
+      title,
+      ...(detail === null ? {} : { description: detail }),
     });
   };
   return (

@@ -79,7 +79,8 @@ and desktop app.
 - A Project whose own folder is left on another branch than its delivery branch says so: a sign beside
   its name in the breadcrumb, the branch in the breadcrumb's menu, and on the Project's settings page
   how far behind it is, with Put back on main. That refuses, and says why, while an agent works there
-  or anything in the folder is not saved. The branch it was on stays. (Bug 10645)
+  or anything in the folder is not saved. The branch it was on stays. The phone apps say it, with the
+  same Put back, in a computer's settings under Source control & issues. (Bug 10645)
 - A folder that becomes a Project's code goes by the Project's name in the app, unless you named it.
 - A download of a Project's code that a restart cut off can be tried again, from its own banner or
   from the thread that waits for it, whose first message is then sent. (Bug 10596)

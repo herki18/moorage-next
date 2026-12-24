@@ -344,6 +344,8 @@ fork's file.
   Git replace an ignored file (`--no-overwrite-ignore`). Nothing puts a folder back by itself.
   Nothing is said where threads work in the folder itself, for a worktree of another checkout, or for
   a branch the computer has never seen: those would be false alarms (`moorageMainFolder.ts`).
+  The phone apps list such Projects per computer (`createMisplacedProjects`), not per Project, as they
+  have no Project settings.
 - A Project's folders take its name (`hasFolderName` and `renameCheckouts` in client-runtime's
   `moorageProjectStart.ts`) unless a person gave them one.
 - Clones (`products/UnfinishedClones.ts`, used by `ProjectCloneTracker.ts`). Git clones into a hidden
@@ -360,7 +362,8 @@ fork's file.
   hold a few lines each: `NewTaskRouteScreen.tsx`, `NewTaskDraftScreen.tsx` and
   `new-task-flow-provider.tsx` in `apps/mobile`, and `NewChatProjectScreen.tsx`, `NewChatScreen.tsx`,
   `newChatContext.ts` and `preferences.logic.ts` in `apps/mobile-nitro`. A folder being cloned reads as
-  no repository, which would turn the draft back to the current checkout, so both take it as one.
+  no repository, which would turn the draft back to the current checkout, so both take it as one, and
+  read its branches again when the clone is done or gone (`createCodeArrivedAtom`).
 - Where a new thread starts under a Product or Project is decided in `products/firstStart.ts` alone
   (`startInProject`, `startInFolder`, `startThreadIn`). T3 Code's sidebar, palette and shortcuts ask
   it first and keep their own rules for All. The branch a Project names is made its clone's

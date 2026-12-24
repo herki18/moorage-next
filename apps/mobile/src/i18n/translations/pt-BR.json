@@ -1787,6 +1787,10 @@
   "6c4bb78722352f63": "Mantém o branch padrão atualizado quando não há alterações locais.",
   "0412f6f83f185579": "Clones",
   "0515115a707117e7": "Clonar em pastas por host",
+  "008a71ecb3ee5f06": ["Pastas de projetos · ", ["environment"]],
+  "f809f708e9efd0d7": "Pastas de projetos",
+  "a759e3d3dadb4448": "Voltando…",
+  "9a6def20003af91b": ["Voltar para ", ["branch"]],
   "1a4c5a5a50fc2363": "Novos worktrees",
   "cddc988a3dec56bf": "Usa o commit mais recente do branch remoto rastreado pelo branch base, mesmo que o nome seja diferente. Caso contrário, usa o branch de mesmo nome no origin. Usa seu branch local se esse branch remoto não existir.",
   "c6cf90f7bf8cd51f": "Submódulos do worktree",
@@ -2606,7 +2610,6 @@
   "c1e424b1544bf550": "Detalhes",
   "9f8348a59b2613e2": "Configuração em segundo plano",
   "46f608cd8fa95054": "Worktree pronto, falha no script de configuração",
-  "759333b0fc522a8f": "Worktree pronto, a partir do último download",
   "817181fac980f349": "Cancelar configuração",
   "4566e8a4ab1dd088": "Trabalhar localmente",
   "730db67b8fa5c1ac": [["label"], " · indisponível"],
@@ -8653,12 +8656,15 @@
       }
     ]
   ],
-  "4ac2edf1d0b8f803": ["Não foi possível atualizá-la para a versão mais recente. ", ["problem"]],
+  "4f7615309fb51ffa": [["name"], " não voltou para ", ["branch"]],
+  "5b0ed3c4deb03dd0": [["name"], " voltou para ", ["branch"]],
   "130097f2d05ab111": "Não há espaço suficiente no computador. Libere algum espaço e tente de novo.",
   "30a386c12fff4853": "Já existe algo nesta pasta. Escolha outra pasta e tente de novo.",
   "af3756943670c7df": "Esta pasta já tem uma cópia deste repositório. Você pode usá-la como está.",
   "4c9edba7b5062f0e": "Não foi possível obter o código.",
   "081f21abdf2515bb": "Pasta de código",
   "affaa9baf4210546": "Padrão",
-  "47977483ea9844e9": "Iniciar mesmo assim"
+  "47977483ea9844e9": "Iniciar mesmo assim",
+  "759333b0fc522a8f": "Worktree pronto, a partir do último download",
+  "4ac2edf1d0b8f803": ["Não foi possível atualizá-la para a versão mais recente. ", ["problem"]]
 }

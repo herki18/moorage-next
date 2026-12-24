@@ -7,7 +7,8 @@ import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 
 /** Each computer answers for its own threads' folders. */
-const threadFoldersEnvironment = createMoorageThreadFoldersEnvironmentAtoms(connectionAtomRuntime);
+export const threadFoldersEnvironment =
+  createMoorageThreadFoldersEnvironmentAtoms(connectionAtomRuntime);
 
 /**
  * Starts a thread's agent in its folder although setup failed: the server skips setup on the next

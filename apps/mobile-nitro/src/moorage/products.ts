@@ -33,7 +33,7 @@ const homeAtom = Atom.map(
   ({ home }) => home,
 );
 
-const projectsAtom = Atom.make((get) => {
+export const projectsAtom = Atom.make((get) => {
   const home = get(homeAtom);
   if (home === null) return [];
   const list = AsyncResult.getOrElse(

@@ -8,7 +8,6 @@ import {
 } from "@t3tools/client-runtime/state/moorage-project-start";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
-import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
 import { useCallback, useRef, useState } from "react";
 
@@ -23,14 +22,12 @@ import { environmentShell } from "../state/shell";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { updateComposerDraftSettings } from "../state/use-composer-drafts";
 import { workspaceConnections } from "../state/workspace";
-import { productsAtom, productsEnvironment, workHomeAtom } from "./products";
+import { productsEnvironment, projectsAtom, workHomeAtom } from "./products";
 
 const projectStart = createProjectStartAtoms({
   registry: appAtomRegistry,
   homeAtom: workHomeAtom,
-  projectsAtom: Atom.map(productsAtom, ({ products }) =>
-    products.flatMap((product) => product.projects),
-  ),
+  projectsAtom,
   foldersAtom: environmentProjects.projectsAtom,
   environmentsAtom: workspaceConnections.environmentsAtom,
   hasSnapshotAtom: environmentShell.hasSnapshotAtom,

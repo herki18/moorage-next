@@ -7,7 +7,8 @@ import { appAtomRegistry } from "../state/registry.ts";
 import { threadEnvironment } from "../state/threads.ts";
 
 /** Each computer answers for its own threads' folders. */
-const threadFoldersEnvironment = createMoorageThreadFoldersEnvironmentAtoms(connectionAtomRuntime);
+export const threadFoldersEnvironment =
+  createMoorageThreadFoldersEnvironmentAtoms(connectionAtomRuntime);
 
 /**
  * Starts a thread's agent in its folder although setup failed: the server skips setup on

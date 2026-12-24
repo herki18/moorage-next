@@ -47,6 +47,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { prompt } from "../../ui/uikit.ts";
 import { ChoiceRow, Note, SETTINGS_SECTION_GAP, SettingsPage, ToggleRow } from "./controls.tsx";
 import { CodeFolderSettingsSection } from "../../moorage/CodeFolderSettingsSection.tsx";
+import { WrongBranchSections } from "../../moorage/WrongBranchSections.tsx";
 import {
   type SettingsTarget,
   useSettingsEnvironmentMenu,
@@ -925,6 +926,7 @@ export function ServerSettingsScreen() {
               hostFoldersManagedReason={managed("ghqCloneLayout")}
               onChange={write}
             />
+            {projectSelected ? null : <WrongBranchSections computers={selectedTargets} />}
           </>
         ) : null}
 

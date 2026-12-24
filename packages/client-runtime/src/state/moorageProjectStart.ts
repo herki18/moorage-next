@@ -19,6 +19,7 @@ import type { ProjectReadFileInput, ProjectReadFileResult } from "@t3tools/contr
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { T3_PROJECT_FILE_NAME, type T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -46,6 +47,26 @@ export async function readT3ProjectFile(
   return file.value.exists === false || file.value.truncated
     ? null
     : parseT3ProjectFile(file.value.contents);
+}
+
+/**
+ * Whether a project's code came in while the app looked on: its clone is done, or it ran and is
+ * gone. The server forgets a finished clone after half a minute, which a phone can sleep through.
+ * What was read of the folder before then, such as that it is no repository, no longer holds.
+ */
+export function createCodeArrivedAtom(
+  projectClone: Atom.Atom<ProjectCloneSnapshot | "pending" | null>,
+): Atom.Atom<boolean> {
+  type Seen = "running" | "arrived" | null;
+  const seenAtom = Atom.make((get): Seen => {
+    const clone = get(projectClone);
+    const before = Option.getOrNull(get.self<Seen>());
+    if (clone === "pending") return before;
+    if (clone === null) return before === null ? null : "arrived";
+    if (clone.phase === "running") return "running";
+    return clone.phase === "done" ? "arrived" : null;
+  });
+  return Atom.map(seenAtom, (seen) => seen === "arrived");
 }
 
 /** A computer a Project's code can be got onto now. */

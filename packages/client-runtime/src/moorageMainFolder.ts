@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import { msg, part, plural, type M } from "gt-i18n";
 
 import { thrownErrorMessage } from "./errors/index.ts";
+import { type AtomCommandResult, squashAtomCommandFailure } from "./state/runtime.ts";
 
 const isMainFolderError = Schema.is(MoorageMainFolderError);
 
@@ -58,7 +59,7 @@ export function wrongBranchText({ branch, expected, behind }: WrongBranch, m: M)
 }
 
 /** Why the folder was not put back. */
-export function putBackRefusalText(error: unknown, branch: string, m: M): string {
+function putBackRefusalText(error: unknown, branch: string, m: M): string {
   if (!isMainFolderError(error))
     return thrownErrorMessage(error, m) ?? m(msg("An error occurred."));
   const { reason, detail } = error;
@@ -84,10 +85,7 @@ export function putBackRefusalText(error: unknown, branch: string, m: M): string
 }
 
 /** Said when the folder is back on its branch but not at the newest version, else null. */
-export function putBackNote(
-  { ownCommits, problem }: MoorageMainFolderPutBack,
-  m: M,
-): string | null {
+function putBackNote({ ownCommits, problem }: MoorageMainFolderPutBack, m: M): string | null {
   if (ownCommits > 0)
     return m(
       msg`${plural(
@@ -101,4 +99,27 @@ export function putBackNote(
   return problem === null
     ? null
     : m(msg`It could not be brought to the newest version. ${{ problem }}`);
+}
+
+/** What a person is told after putting a Project's folder back. */
+export interface PutBackAnswer {
+  readonly title: string;
+  /** Why it was not put back, or what the folder still lacks although it was. */
+  readonly detail: string | null;
+}
+
+export function putBackAnswer(
+  result: AtomCommandResult<MoorageMainFolderPutBack, unknown>,
+  { name, branch }: { readonly name: string; readonly branch: string },
+  m: M,
+): PutBackAnswer {
+  return result._tag === "Failure"
+    ? {
+        title: m(msg`${{ name }} was not put back on ${{ branch }}`),
+        detail: putBackRefusalText(squashAtomCommandFailure(result), branch, m),
+      }
+    : {
+        title: m(msg`${{ name }} is back on ${{ branch }}`),
+        detail: putBackNote(result.value, m),
+      };
 }

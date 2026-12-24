@@ -13,6 +13,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useMemo } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
+import { useCodeArrived } from "../../moorage/codeArrived.ts";
 import { composerDraftsAtom } from "../../state/composerDrafts.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { filesystemEnvironment } from "../../state/filesystem.ts";
@@ -161,8 +162,10 @@ export function useNewChatContext(draft: NewChatDraft) {
   const branchList = AsyncResult.getOrElse(branchesResult, () => null);
   const cloneState = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
   const clone = cloneState === "pending" ? null : cloneState;
+  const codeArrived = useCodeArrived(project);
   // A clone's folder is read as no repository until it is moved into place.
-  const isGitRepo = !isScratchDraft && (clone !== null || (branchList?.isRepo ?? false));
+  const isGitRepo =
+    !isScratchDraft && (clone !== null || codeArrived || (branchList?.isRepo ?? false));
   const currentBranch =
     branchList?.refs.find((branch) => !branch.isRemote && branch.current)?.name ?? null;
   // The default may only exist as origin/<default>, so remote refs count too.

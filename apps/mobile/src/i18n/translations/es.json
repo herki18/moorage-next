@@ -1787,6 +1787,10 @@
   "6c4bb78722352f63": "Mantiene actualizada la rama predeterminada cuando no hay cambios locales.",
   "0412f6f83f185579": "Clones",
   "0515115a707117e7": "Clonar en carpetas por host",
+  "008a71ecb3ee5f06": ["Carpetas de proyectos · ", ["environment"]],
+  "f809f708e9efd0d7": "Carpetas de proyectos",
+  "a759e3d3dadb4448": "Devolviendo…",
+  "9a6def20003af91b": ["Devolver a ", ["branch"]],
   "1a4c5a5a50fc2363": "Worktrees nuevos",
   "cddc988a3dec56bf": "Usa el último commit de la rama remota a la que sigue la rama base, aunque su nombre sea distinto. Si no, usa la rama con el mismo nombre en origin. Usa tu rama local si falta esa rama remota.",
   "c6cf90f7bf8cd51f": "Submódulos de worktrees",
@@ -2606,7 +2610,6 @@
   "c1e424b1544bf550": "Detalles",
   "9f8348a59b2613e2": "Configuración en segundo plano",
   "46f608cd8fa95054": "Worktree listo, falló el script de configuración",
-  "759333b0fc522a8f": "Worktree listo, desde la última descarga",
   "817181fac980f349": "Cancelar configuración",
   "4566e8a4ab1dd088": "Trabajar en local",
   "730db67b8fa5c1ac": [["label"], " · no disponible"],
@@ -8689,12 +8692,15 @@
       }
     ]
   ],
-  "4ac2edf1d0b8f803": ["No se pudo actualizar a la versión más reciente. ", ["problem"]],
+  "4f7615309fb51ffa": [["name"], " no volvió a ", ["branch"]],
+  "5b0ed3c4deb03dd0": [["name"], " ha vuelto a ", ["branch"]],
   "130097f2d05ab111": "No hay suficiente espacio en el equipo. Libera algo de espacio y vuelve a intentarlo.",
   "30a386c12fff4853": "Ya hay algo en esta carpeta. Elige otra carpeta y vuelve a intentarlo.",
   "af3756943670c7df": "Esta carpeta ya contiene una copia de este repositorio. Puedes usarla tal como está.",
   "4c9edba7b5062f0e": "No se pudo obtener el código.",
   "081f21abdf2515bb": "Carpeta de código",
   "affaa9baf4210546": "Predeterminado",
-  "47977483ea9844e9": "Iniciar de todos modos"
+  "47977483ea9844e9": "Iniciar de todos modos",
+  "759333b0fc522a8f": "Worktree listo, desde la última descarga",
+  "4ac2edf1d0b8f803": ["No se pudo actualizar a la versión más reciente. ", ["problem"]]
 }
