@@ -29,7 +29,6 @@ import { availableBranchName } from "../../vcs/GitVcsDriverCore.ts";
 import {
   folderKey,
   freshFolderName,
-  freshFoldersInUse,
   freshFoldersRoot,
   fullCopyMarkerPath,
   isFreshFolderCopy,
@@ -46,6 +45,8 @@ export interface FullCopyPlan {
   /** The `-N` that kept the folder apart from another with the same words; its branch gets it too. */
   readonly suffix: number | null;
 }
+
+type WorkChecks = Parameters<typeof readFreshFolderWork>[0]["checks"];
 
 export class FreshFolders extends Context.Service<
   FreshFolders,
@@ -97,8 +98,13 @@ export class FreshFolders extends Context.Service<
     /** The full copies made for the project's threads. T3 Code keeps the list of worktrees. */
     readonly list: (
       projectId: ProjectId,
+      checks: WorkChecks,
     ) => Effect.Effect<MoorageFreshFoldersList, MoorageFreshFolderError>;
-    readonly inspect: (path: string) => Effect.Effect<MoorageFreshFolderInspection>;
+    /** What deleting a thread's folder would lose. Only for folders kept for threads. */
+    readonly inspect: (
+      path: string,
+      checks: WorkChecks,
+    ) => Effect.Effect<MoorageFreshFolderInspection>;
     /** The next preparation of `threadId` starts its agent without running setup. */
     readonly startAnyway: (threadId: ThreadId) => Effect.Effect<void>;
     readonly takeStartAnyway: (threadId: ThreadId) => Effect.Effect<boolean>;
@@ -489,10 +495,11 @@ const make = Effect.gen(function* () {
   });
 
   /** What deleting the folder loses. */
-  const readWork = (folder: string, madeAs: FreshFolderMakeAs) =>
-    readFreshFolderWork({ execute: git.execute, folder, madeAs }).pipe(
+  const readWork = (folder: string, madeAs: FreshFolderMakeAs, checks: WorkChecks) =>
+    readFreshFolderWork({ folder, madeAs, checks }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
+      Effect.provideService(GitVcsDriver.GitVcsDriver, git),
     );
 
   const currentBranch = (folder: string) =>
@@ -523,11 +530,11 @@ const make = Effect.gen(function* () {
     return contained?.exitCode === 0;
   });
 
-  /** A full copy, or a worktree in a folder T3 Code keeps them in while fresh folders are on. */
+  /** A full copy, or a worktree in a folder T3 Code keeps them in. */
   const madeAs = Effect.fn("FreshFolders.madeAs")(function* (folder: string) {
     if (yield* isCopy(folder)) return "copy" as const;
     const settings = yield* serverSettings.getSettings.pipe(Effect.orElseSucceed(() => null));
-    if (settings === null || !freshFoldersInUse(settings)) return null;
+    if (settings === null) return null;
     const key = yield* keyOf(folder);
     const managed = managedWorktreesDirectories(
       settings,
@@ -566,7 +573,7 @@ const make = Effect.gen(function* () {
   });
 
   const list: FreshFolders["Service"]["list"] = Effect.fn("FreshFolders.list")(
-    function* (projectId) {
+    function* (projectId, checks) {
       const project = Option.getOrNull(yield* projects.getShell(projectId));
       const folders = yield* root;
       if (project === null || folders === null) return { folders: [] };
@@ -596,16 +603,13 @@ const make = Effect.gen(function* () {
             if (!ours) return null;
             const threadId = bound.get(yield* keyOf(folder)) ?? null;
             const branch = yield* currentBranch(folder);
-            const work = yield* readWork(folder, "copy");
+            const work = yield* readWork(folder, "copy", checks);
             const entry: MoorageFreshFolder = {
               path: folder,
               threadId,
               archived: threadId !== null && !live.some((binding) => binding.threadId === threadId),
               branch,
-              unpushedCommits: work.unpushedCommits,
-              localChanges: work.localChanges,
-              stashes: work.stashes,
-              worktrees: work.worktrees,
+              ...work,
               merged: yield* isMerged(folder, branch),
             };
             return entry;
@@ -621,7 +625,7 @@ const make = Effect.gen(function* () {
   );
 
   const inspect: FreshFolders["Service"]["inspect"] = Effect.fn("FreshFolders.inspect")(
-    function* (folder) {
+    function* (folder, checks) {
       const resolved = path.resolve(folder);
       const made = yield* madeAs(resolved);
       // Git runs only in fresh folders, so this cannot probe any other repository.
@@ -632,7 +636,9 @@ const make = Effect.gen(function* () {
           branch: null,
           unpushedCommits: null,
           localChanges: null,
+          halfDone: null,
           stashes: null,
+          submoduleWork: null,
           worktrees: null,
           ignoredFiles: [],
           ignoredFileCount: null,
@@ -643,7 +649,7 @@ const make = Effect.gen(function* () {
         freshFolder: true,
         madeAs: made,
         branch,
-        ...(yield* readWork(resolved, made)),
+        ...(yield* readWork(resolved, made, checks)),
         threads: yield* usersOf(resolved),
       };
     },

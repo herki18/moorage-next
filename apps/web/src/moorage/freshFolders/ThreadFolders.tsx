@@ -24,7 +24,12 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useThreadShell } from "~/state/entities";
 import { vcsEnvironment } from "~/state/vcs";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { freshFolderDeleteQuestion, freshFoldersEnvironment, inspectFolder } from "./freshFolders";
+import {
+  couldNotCheck,
+  freshFolderDeleteQuestion,
+  freshFoldersEnvironment,
+  inspectFolder,
+} from "./freshFolders";
 
 function FolderRow({
   environmentId,
@@ -55,11 +60,6 @@ function FolderRow({
   const count = folder.unpushedCommits ?? 0;
   const stashes = folder.stashes ?? 0;
   const worktrees = folder.worktrees ?? 0;
-  const unknown =
-    folder.unpushedCommits === null ||
-    folder.localChanges === null ||
-    folder.stashes === null ||
-    folder.worktrees === null;
   const state = [
     ...(folder.archived ? [gt`Archived`] : []),
     ...(folder.localChanges === true ? [gt`Changes not committed`] : []),
@@ -68,6 +68,8 @@ function FolderRow({
           gt`${plural({ count }, { one: part`1 commit not pushed`, other: part`${{ count }} commits not pushed` })}`,
         ]
       : []),
+    ...(folder.halfDone === true ? [gt`Merge or rebase not finished`] : []),
+    ...(folder.submoduleWork === true ? [gt`Work in a submodule`] : []),
     ...(stashes > 0
       ? [
           gt`${plural({ count: stashes }, { one: part`1 stashed change`, other: part`${{ count: stashes }} stashed changes` })}`,
@@ -78,15 +80,18 @@ function FolderRow({
           gt`${plural({ count: worktrees }, { one: part`1 other worktree needs it`, other: part`${{ count: worktrees }} other worktrees need it` })}`,
         ]
       : []),
-    unknown
+    couldNotCheck(folder)
       ? gt`Could not check for unsaved work`
-      : count > 0 || stashes > 0 || worktrees > 0
+      : count > 0 ||
+          stashes > 0 ||
+          worktrees > 0 ||
+          folder.localChanges ||
+          folder.halfDone ||
+          folder.submoduleWork
         ? null
         : folder.merged
           ? gt`Merged`
-          : folder.localChanges
-            ? null
-            : gt`Everything pushed`,
+          : gt`Everything pushed`,
   ].filter((part) => part !== null);
 
   const remove = async () => {

@@ -1,11 +1,14 @@
 import { moorageArtifactsPaletteItems, moorageWorkPaletteItem } from "../moorage/panel/palette";
-import { startInProject, startsInProject } from "../moorage/products/firstStart";
 import {
-  contextInScope,
-  inScope,
-  newThreadRefIn,
-  useProjectScope,
-} from "../moorage/products/scope";
+  projectsWithoutCode,
+  projectToStart,
+  startInFolder,
+  startInProject,
+  startThreadIn,
+} from "../moorage/products/firstStart";
+import { allProjects, useProducts } from "../moorage/products/store";
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
+import { contextInScope, inScope, useProjectScope } from "../moorage/products/scope";
 import { withMembersInScope } from "../moorage/products/sidebarScope";
 import { threadWorkCount } from "../moorage/panel/threadWorkCount";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -822,6 +825,7 @@ function OpenCommandPaletteDialog(props: {
   });
   const moorageScope = useProjectScope();
   // A new thread under a Project picks only from its checkouts, never a forgotten one.
+  const moorageProducts = useProducts();
   const newThreadContext = contextInScope(moorageScope, {
     activeDraftThread,
     activeThread: activeThread ?? undefined,
@@ -1189,26 +1193,24 @@ function OpenCommandPaletteDialog(props: {
         locationByEnvironmentId: projectEnvironmentLocationById,
         pin: projectPin,
         runProject: async (project) => {
-          if (startInProject(moorageScope, project.environmentId, handleNewThread)) return;
-          await handleNewThread(scopeProjectRef(project.environmentId, project.id));
+          startInFolder(scopeProjectRef(project.environmentId, project.id), handleNewThread);
         },
       });
-      // A Project with no checkout yet is still offered; starting it gets its code.
-      const projectItems =
-        checkoutItems.length > 0 || !startsInProject(moorageScope)
-          ? checkoutItems
-          : [
-              {
-                kind: "action" as const,
-                value: `action:new-thread-in-project:${moorageScope.slug}`,
-                searchTerms: [moorageScope.name],
-                title: moorageScope.name,
-                icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
-                run: async () => {
-                  startInProject(moorageScope, null, handleNewThread);
-                },
-              },
-            ];
+      // A Project without code is offered too; starting it gets its code.
+      const projectItems = [
+        ...checkoutItems,
+        ...projectsWithoutCode(moorageScope?.projects ?? allProjects(moorageProducts)).map(
+          (project) => ({
+            kind: "action" as const,
+            value: `action:new-thread-in-project:${project.slug}`,
+            searchTerms: [project.name, project.product, project.repository],
+            title: project.name,
+            description: gt`Gets its code first`,
+            icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+            run: async () => startThreadIn(project, null, handleNewThread),
+          }),
+        ),
+      ];
       if (scratchTargetEnvironmentId === null) return projectItems;
 
       const noProjectIndex = newThreadNoProjectIndex(
@@ -1671,9 +1673,10 @@ function OpenCommandPaletteDialog(props: {
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   // A Project in view is offered even before this computer has any of its code.
-  if (projects.length > 0 || startsInProject(moorageScope)) {
+  const moorageProject = projectToStart(moorageScope, activeThread ?? activeDraftThread);
+  if (projects.length > 0 || moorageProducts.length > 0) {
     const activeProjectTitle =
-      (startsInProject(moorageScope) ? moorageScope.name : null) ??
+      moorageProject?.name ??
       newThreadPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
       // Under a Project the viewed thread's project may be another or forgotten, so it names nothing.
       (moorageScope === null ? currentProject?.title : undefined) ??
@@ -1696,11 +1699,13 @@ function OpenCommandPaletteDialog(props: {
         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
         shortcutCommand: "chat.newLocal",
         run: async () => {
-          const viewed = activeThread ?? activeDraftThread;
-          if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread)) return;
+          if (startInProject(moorageScope, activeThread ?? activeDraftThread, handleNewThread))
+            return;
           await startNewThreadFromContext({
-            ...newThreadContext,
-            handleNewThread: (ref) => handleNewThread(newThreadRefIn(moorageScope, ref)),
+            activeDraftThread,
+            activeThread: activeThread ?? undefined,
+            defaultProjectRef,
+            handleNewThread: (ref) => handleNewThread(readNewThreadProjectRef(ref)),
           });
         },
       });

@@ -1,7 +1,6 @@
 import {
   codeFolderBelow,
   codeFolderSetting,
-  DEFAULT_CODE_FOLDER,
   isCodeFolderRefusal,
 } from "@t3tools/contracts/moorageCheckout";
 import { cloneUrlRepositoryPath } from "@t3tools/shared/cloneUrl";
@@ -14,6 +13,8 @@ import { repositoryRemote } from "./moorageRepositories.ts";
 export interface CodeFolderSettings {
   readonly addProjectBaseDirectory: string;
   readonly ghqCloneLayout: boolean;
+  /** The computer's one folder for agents, which gives the default. */
+  readonly agentFolder?: string | undefined;
 }
 
 export interface CodeFolder {
@@ -27,7 +28,7 @@ export interface CodeFolder {
 
 /**
  * A computer's code folder. The stored setting stays empty so T3 Code's own Add Project is
- * unchanged; an empty one means `~/code` with host folders, never the bare home folder.
+ * unchanged; an empty one means the default with host folders, never the bare home folder.
  */
 export function codeFolderOf(settings: CodeFolderSettings | null | undefined): CodeFolder {
   const setting = codeFolderSetting(settings);
@@ -73,7 +74,10 @@ export function codeFolderPatchForHostFolders(
   hostFolders: boolean,
 ): { readonly addProjectBaseDirectory?: string; readonly ghqCloneLayout: boolean } {
   return current.isDefault
-    ? { addProjectBaseDirectory: DEFAULT_CODE_FOLDER, ghqCloneLayout: hostFolders }
+    ? {
+        addProjectBaseDirectory: current.folder.replace(/[\\/]+$/, ""),
+        ghqCloneLayout: hostFolders,
+      }
     : { ghqCloneLayout: hostFolders };
 }
 

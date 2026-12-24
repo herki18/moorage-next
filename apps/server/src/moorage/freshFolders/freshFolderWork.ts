@@ -1,33 +1,27 @@
+import type { WorktreeCleanupRules } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import type * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import type { StorageChecks } from "../../storageCleanup.ts";
+import { lines, parseStatus, readGit } from "../storage/gitWork.ts";
 import { folderKey, fullCopySource } from "./freshFolderPaths.ts";
 
-const CHECK_TIMEOUT_MS = 60_000;
-const LIST_MAX_BYTES = 1024 * 1024;
 /** Beyond this many tags of its own a command line gets too long; then every tag counts. */
 const OWN_TAGS_LIMIT = 200;
 const IGNORED_NAMES_LIMIT = 5;
-const IGNORED_FOLDERS_LOOKED_AT = 200;
-/** An index an agent is about to write stays free. */
-const READ_ONLY = { GIT_OPTIONAL_LOCKS: "0" };
-
-type Execute = GitVcsDriver.GitVcsDriver["Service"]["execute"];
-
-/** What goes with a folder when it is deleted. Null where Git could not tell. */
-export interface FreshFolderWork {
-  readonly localChanges: boolean | null;
-  readonly unpushedCommits: number | null;
-  readonly stashes: number | null;
-  /** Other checkouts that are in the folder, or whose repository is. */
-  readonly worktrees: number | null;
-  readonly ignoredFiles: ReadonlyArray<string>;
-  readonly ignoredFileCount: number | null;
-}
-
-const linesOf = (text: string) => text.split(/\r?\n/).filter((line) => line !== "");
+/** What installs and builds call their folders. Anything else that Git ignores is named. */
+const MADE_AGAIN =
+  /(^|\/)(node_modules|\.?venv|__pycache__|\.gradle|target|dist|build|out|bin|obj|coverage|\.cache|\.next|\.nuxt|\.output|\.turbo|\.vite|\.parcel-cache|\.svelte-kit|\.pytest_cache|\.mypy_cache|\.ruff_cache|DerivedData|Pods)\/$/;
+/** Ignored files are named here, so the submodule check only looks for work. */
+const RULES: WorktreeCleanupRules = {
+  worktreeAfterDays: null,
+  worktreeSettledAfterDays: null,
+  worktreeOnMerge: false,
+  worktreeOnDelete: false,
+  worktreeUnchanged: false,
+  worktreeKeepWhen: "uncommitted-changes",
+};
 
 const orUnknown = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
@@ -35,143 +29,142 @@ const orUnknown = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.orElseSucceed(() => null),
   );
 
-const add = (left: number | null, right: number | null) =>
-  left === null || right === null ? null : left + right;
-
-/** Whether the folder can go without losing anything, ignored files aside. */
-export const holdsNoWork = (work: Omit<FreshFolderWork, "ignoredFiles" | "ignoredFileCount">) =>
-  work.localChanges === false &&
-  work.unpushedCommits === 0 &&
-  work.stashes === 0 &&
-  work.worktrees === 0;
-
 /**
- * Reads what only `folder` holds. A full copy (`copy`) takes its whole repository with it; a
- * worktree's branches and stashes stay in the shared copy, so there only a detached HEAD's
- * commits go. Submodules keep a repository inside either kind.
+ * What goes with a folder when it is deleted, null where it could not be told. A full copy
+ * (`copy`) takes its whole repository with it; a worktree's branches and stashes stay in the shared
+ * copy, so there only a detached HEAD's commits go. Submodules keep a repository inside either.
+ * `checks` are the ones the clean-up and the Storage page decide with.
  */
 export const readFreshFolderWork = Effect.fn("FreshFolderWork.read")(function* (input: {
-  readonly execute: Execute;
   readonly folder: string;
   readonly madeAs: "copy" | "worktree";
+  readonly checks: Pick<
+    StorageChecks,
+    "branchChanged" | "hiddenTrackedChange" | "submoduleRemoval"
+  >;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { folder, madeAs } = input;
-  const run = (args: ReadonlyArray<string>, cwd = folder) =>
-    input
-      .execute({
-        operation: "FreshFolderWork.read",
-        cwd,
-        args,
-        env: READ_ONLY,
-        maxOutputBytes: LIST_MAX_BYTES,
-        timeoutMs: CHECK_TIMEOUT_MS,
-      })
-      .pipe(Effect.map((result) => result.stdout));
-  const count = (args: ReadonlyArray<string>, cwd = folder) =>
-    run(args, cwd).pipe(
-      Effect.map((stdout) => {
-        const parsed = Number(stdout.trim());
-        return stdout.trim() !== "" && Number.isInteger(parsed) ? parsed : null;
-      }),
-      Effect.orElseSucceed(() => null),
+  const { folder, madeAs, checks } = input;
+  /** All of it: a list that was cut off says nothing about what it leaves out. */
+  const read = (cwd: string, args: ReadonlyArray<string>, allowNonZeroExit = false) =>
+    readGit(cwd, args, { allowNonZeroExit }).pipe(
+      Effect.filterOrFail(
+        (result) => !result.stdoutTruncated,
+        () => "cut off" as const,
+      ),
+      Effect.map((result) => result.stdout),
     );
-  const isRepository = (candidate: string) => fileSystem.exists(path.join(candidate, ".git"));
+  const count = (args: ReadonlyArray<string>) =>
+    orUnknown(
+      read(folder, args).pipe(
+        Effect.filterOrFail(
+          (stdout) => /^\d+\s*$/.test(stdout),
+          () => "no number" as const,
+        ),
+        Effect.map(Number),
+      ),
+    );
 
-  /** Changes come before ignored files, so a list cut short still says whether there are any. */
-  const files = input
-    .execute({
-      operation: "FreshFolderWork.files",
-      cwd: folder,
-      args: [
-        "status",
-        "--porcelain=v1",
+  const changes = read(folder, [
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=normal",
+    "--ignore-submodules=none",
+  ]).pipe(Effect.map((stdout) => parseStatus(stdout).changed.length > 0));
+
+  const ignoredIn = Effect.fnUntraced(function* (checkout: string) {
+    const names = lines(
+      yield* read(checkout, [
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--directory",
         "-z",
-        "--untracked-files=normal",
-        "--ignored=matching",
-        "--ignore-submodules=none",
-      ],
-      env: READ_ONLY,
-      maxOutputBytes: LIST_MAX_BYTES,
-      appendTruncationMarker: true,
-      stopAtOutputLimit: true,
-      timeoutMs: CHECK_TIMEOUT_MS,
-    })
-    .pipe(
-      Effect.flatMap(({ stdout }) =>
-        Effect.gen(function* () {
-          const records = stdout.split("\0").filter((record) => record !== "");
-          const ignored = records.flatMap((record) =>
-            record.startsWith("!! ") ? [record.slice(3)] : [],
-          );
-          // Whole ignored folders are installs and builds, unless one is a repository.
-          const repositories = yield* Effect.filter(
-            ignored.filter((name) => name.endsWith("/")).slice(0, IGNORED_FOLDERS_LOOKED_AT),
-            (name) => isRepository(path.join(folder, name)),
-            { concurrency: 16 },
-          );
-          const names = [...repositories, ...ignored.filter((name) => !name.endsWith("/"))];
-          return {
-            localChanges: records.length > 0 && !records[0]!.startsWith("!! "),
-            ignoredFiles: names.slice(0, IGNORED_NAMES_LIMIT),
-            ignoredFileCount: names.length,
-          };
-        }),
-      ),
-      orUnknown,
-      Effect.map(
-        (read) => read ?? { localChanges: null, ignoredFiles: [], ignoredFileCount: null },
-      ),
+      ]),
     );
+    const inside = path.relative(folder, checkout).replaceAll(path.sep, "/");
+    return names
+      .filter((name) => !MADE_AGAIN.test(name))
+      .map((name) => (inside === "" ? name : `${inside}/${name}`));
+  });
+
+  /** Files Git was told not to report, and submodules, which the first check finds on its way. */
+  const hidden = Effect.gen(function* () {
+    const gitlinks: Array<{ readonly repository: string; readonly file: string }> = [];
+    const isHidden = (yield* checks.hiddenTrackedChange(folder, gitlinks)) !== null;
+    const { reason } = yield* checks.submoduleRemoval(folder, RULES, gitlinks);
+    const submodules =
+      gitlinks.length === 0
+        ? []
+        : lines(
+            yield* read(
+              folder,
+              [
+                "submodule",
+                "foreach",
+                "--recursive",
+                "--quiet",
+                'printf "%s\\0" "$toplevel/$sm_path"',
+              ],
+              true,
+            ),
+          );
+    return { isHidden, submodules, inSubmodules: reason !== null };
+  });
 
   /** Tags the copy did not get from its shared copy, or every tag when that can't be compared. */
   const ownTags = Effect.gen(function* () {
     const list = ["for-each-ref", "--format=%(objectname) %(refname)", "refs/tags"];
-    const here = linesOf(yield* run(list));
+    const here = lines(yield* read(folder, list), "\n");
     if (here.length === 0) return [];
     const source = yield* fullCopySource(path, folder);
-    const shared = source === null ? null : yield* orUnknown(run(list, source));
+    const shared = source === null ? null : yield* orUnknown(read(source, list));
     if (shared === null) return ["--tags"];
-    const known = new Set(linesOf(shared));
+    const known = new Set(lines(shared, "\n"));
     const own = here.filter((tag) => !known.has(tag));
     return own.length > OWN_TAGS_LIMIT
       ? ["--tags"]
       : own.map((tag) => tag.slice(tag.indexOf(" ") + 1));
   });
 
-  const ownCommits =
-    madeAs === "copy"
-      ? ownTags.pipe(
+  const commits =
+    madeAs === "worktree"
+      ? count(["rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"])
+      : orUnknown(ownTags).pipe(
           Effect.flatMap((tags) =>
-            count([
-              "rev-list",
-              "--count",
-              // Checkpoints only picture the folder; stashes and tags are looked at on their own.
-              "--exclude=refs/t3/*",
-              "--exclude=refs/stash",
-              "--exclude=refs/tags/*",
-              // Holds every HEAD too, a detached one and those of other worktrees.
-              "--all",
-              ...tags,
-              "--not",
-              "--remotes",
-            ]),
+            tags === null
+              ? Effect.succeed(null)
+              : count([
+                  "rev-list",
+                  "--count",
+                  // Checkpoints only picture the folder; stashes and tags are looked at apart.
+                  "--exclude=refs/t3/*",
+                  "--exclude=refs/stash",
+                  "--exclude=refs/tags/*",
+                  // Holds every HEAD too, a detached one and those of other worktrees.
+                  "--all",
+                  ...tags,
+                  "--not",
+                  "--remotes",
+                ]),
           ),
-          Effect.orElseSucceed(() => null),
-        )
-      : count(["rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"]);
+        );
 
-  const countStashes = (args: ReadonlyArray<string>) =>
-    orUnknown(
-      run([...args, "stash", "list", "--format=%H"]).pipe(
-        Effect.map((stdout) => linesOf(stdout).length),
-      ),
-    );
+  const stashes =
+    madeAs === "worktree"
+      ? Effect.succeed(0)
+      : orUnknown(
+          read(folder, ["stash", "list", "-z", "--format=%H"]).pipe(
+            Effect.map((stdout) => lines(stdout).length),
+          ),
+        );
 
   const worktrees = orUnknown(
     Effect.gen(function* () {
-      const listed = (yield* run(["worktree", "list", "--porcelain"])).split(/\r?\n\r?\n/);
+      const listed = (yield* read(folder, ["worktree", "list", "--porcelain"])).split(/\r?\n\r?\n/);
       const own = yield* folderKey(path, folder);
       const others = yield* Effect.filter(listed, (entry) =>
         Effect.gen(function* () {
@@ -186,78 +179,58 @@ export const readFreshFolderWork = Effect.fn("FreshFolderWork.read")(function* (
     }),
   );
 
-  /** The submodules' own repositories, also of those the checked out branch no longer has. */
-  const submodules = Effect.gen(function* () {
-    const gitDir = (yield* run(["rev-parse", "--absolute-git-dir"])).trim();
-    const found: string[] = [];
-    const waiting = [path.join(gitDir, "modules")];
-    for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
-      const names: ReadonlyArray<string> = yield* fileSystem
-        .readDirectory(next)
-        .pipe(
-          Effect.catchReason("PlatformError", "NotFound", () =>
-            Effect.succeed<ReadonlyArray<string>>([]),
-          ),
-        );
-      if (names.includes("HEAD") && names.includes("objects")) {
-        found.push(next);
-        waiting.push(path.join(next, "modules"));
-        continue;
-      }
-      // A submodule's name can hold slashes.
-      for (const name of names) {
-        const inside = path.join(next, name);
-        if ((yield* fileSystem.stat(inside)).type === "Directory") waiting.push(inside);
-      }
-    }
-    return found;
-  });
-
-  const inSubmodules = submodules.pipe(
-    Effect.flatMap((repositories) =>
-      Effect.forEach(
-        repositories,
-        (repository) => {
-          // Its checkout may be gone, and Git refuses to start where that one should be.
-          const at = [`--git-dir=${repository}`, `--work-tree=${repository}`];
-          return Effect.all({
-            commits: count([
-              ...at,
-              "rev-list",
-              "--count",
-              "--exclude=refs/stash",
-              "--exclude=refs/tags/*",
-              "--all",
-              "--not",
-              "--remotes",
-            ]),
-            stashes: countStashes(at),
-          });
-        },
-        { concurrency: 4 },
-      ),
-    ),
-    Effect.map((all) => ({
-      commits: all.reduce<number | null>((sum, { commits }) => add(sum, commits), 0),
-      stashes: all.reduce<number | null>((sum, { stashes }) => add(sum, stashes), 0),
-    })),
-    Effect.orElseSucceed(() => ({ commits: null, stashes: null })),
-  );
-
-  const read = yield* Effect.all(
+  const seen = yield* Effect.all(
     {
-      files,
-      ownCommits,
-      ownStashes: madeAs === "copy" ? countStashes([]) : Effect.succeed(0),
+      changed: orUnknown(changes),
+      hidden: orUnknown(hidden),
+      halfDone: orUnknown(
+        checks.branchChanged(folder, undefined).pipe(Effect.map((changed) => changed === true)),
+      ),
+      commits,
+      stashes,
       worktrees,
-      inSubmodules,
     },
     { concurrency: 3 },
   );
+  const ignored =
+    seen.hidden === null
+      ? null
+      : yield* orUnknown(
+          Effect.forEach([folder, ...seen.hidden.submodules], ignoredIn, { concurrency: 4 }).pipe(
+            Effect.map((names) => names.flat()),
+            // A repository in an ignored folder first, then files such as .env, then folders.
+            Effect.flatMap((names) =>
+              Effect.forEach(names, (name) =>
+                (name.endsWith("/")
+                  ? fileSystem.exists(path.join(folder, name, ".git"))
+                  : Effect.succeed(false)
+                ).pipe(
+                  Effect.map((isRepository) => ({
+                    name,
+                    rank: isRepository ? 0 : name.endsWith("/") ? 2 : 1,
+                  })),
+                ),
+              ),
+            ),
+            Effect.map((names) =>
+              names.toSorted((left, right) => left.rank - right.rank).map(({ name }) => name),
+            ),
+          ),
+        );
   return {
-    ...read.files,
-    unpushedCommits: add(read.ownCommits, read.inSubmodules.commits),
-    stashes: add(read.ownStashes, read.inSubmodules.stashes),
-    worktrees: read.worktrees,
-  } satisfies FreshFolderWork;
+    localChanges:
+      seen.changed === true || seen.hidden?.isHidden === true
+        ? true
+        : seen.changed === null || seen.hidden === null
+          ? null
+          : false,
+    /** A rebase, merge or bisect that is not finished can hold changes nothing else shows. */
+    halfDone: seen.halfDone,
+    unpushedCommits: seen.commits,
+    stashes: seen.stashes,
+    submoduleWork: seen.hidden === null ? null : seen.hidden.inSubmodules,
+    worktrees: seen.worktrees,
+    ignoredFiles: (ignored ?? []).slice(0, IGNORED_NAMES_LIMIT),
+    ignoredFileCount: ignored === null ? null : ignored.length,
+  };
 });

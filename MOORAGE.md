@@ -327,12 +327,21 @@ fork's file.
   folder to `freshFolderRemoval.ts`, which removes it whole, and `workspace/KnownWorkspaces.ts`
   accepts it. The clean-up rules never remove one.
 - What deleting a thread's folder loses is read in one place, `freshFolders/freshFolderWork.ts`, for
-  the question, the list and an unforced removal. A worktree's branches and stashes stay in its
-  checkout, but a submodule keeps a repository inside the worktree, and that goes.
-- Clones that outlive a restart: `products/UnfinishedClones.ts` keeps what `ProjectCloneTracker.ts`
-  only holds in memory. They come back as failed, never by themselves, because a retry runs with the
-  rights of whoever asks for it. A thread's Try again also retries the clone it waits for
-  (`CheckoutClone.resumeForThread`).
+  the question and the list. It decides with the clean-up's own checks (`StorageCleanup.checks`), so
+  the question never says less than the clean-up knows. A worktree's branches and stashes stay in its
+  checkout, but a submodule keeps a repository inside the worktree, and that goes. The app reads it
+  once more after the agent has stopped, right before it deletes.
+- Clones (`products/UnfinishedClones.ts`, used by `ProjectCloneTracker.ts`). Git clones into a hidden
+  folder beside the destination, which is then moved into place whole. So whatever is in a Project's
+  folder is somebody's, and no Retry, Remove or crashed Git may empty it: never call T3 Code's
+  `discardClone` for one. Unfinished clones are kept over a restart, without passwords or tokens, and
+  come back as failed, never by themselves, because a retry runs with the rights of whoever asks for
+  it. A thread's Try again also retries the clone it waits for (`CheckoutClone.resumeForThread`).
+- Where a new thread starts under a Product or Project is decided in `products/firstStart.ts` alone
+  (`startInProject`, `startInFolder`, `startThreadIn`). T3 Code's sidebar, palette and shortcuts ask
+  it first and keep their own rules for All. The branch a Project names is made its clone's
+  `origin/HEAD`, which is what T3 Code, the phones and agents take as the default branch, with
+  `remote.origin.followRemoteHEAD` set to `never` so that T3 Code's refresh leaves it.
 - Where Products live. Every app shows the list of one server, its home: the app's primary server
   when that one keeps Products (also while it restarts), else the one it used before while that is
   still in the app, else, once no server is still connecting, the first that keeps them and is not

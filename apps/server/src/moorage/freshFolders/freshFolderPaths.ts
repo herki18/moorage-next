@@ -53,15 +53,6 @@ export const isFullCopyOf = Effect.fn("FreshFolderPaths.isFullCopyOf")(function*
   return (yield* folderKey(path, source)) === (yield* folderKey(path, checkout));
 });
 
-/** Whether this computer or any of its projects makes fresh folders. */
-export const freshFoldersInUse = (
-  settings: Pick<ServerSettings, "freshFolderPerThread" | "projectSettingsOverrides">,
-) =>
-  settings.freshFolderPerThread ||
-  Object.values(settings.projectSettingsOverrides).some(
-    (overrides) => overrides?.freshFolderPerThread === true,
-  );
-
 /**
  * The folder fresh folders go in: the setting, else `threads` inside the code folder. Null when
  * the setting is not an absolute folder on this computer.

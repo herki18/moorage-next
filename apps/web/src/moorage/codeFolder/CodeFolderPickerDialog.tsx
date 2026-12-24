@@ -140,7 +140,11 @@ export function CodeFolderPickerDialog({
   const trimmedQuery = query.trim();
   const previewFolder =
     trimmedQuery.length === 0
-      ? codeFolderOf({ addProjectBaseDirectory: "", ghqCloneLayout: false })
+      ? codeFolderOf({
+          addProjectBaseDirectory: "",
+          ghqCloneLayout: false,
+          agentFolder: settings?.agentFolder,
+        })
       : {
           folder: ensureBrowseDirectoryPath(trimmedQuery),
           hostFolders: codeFolder.hostFolders,

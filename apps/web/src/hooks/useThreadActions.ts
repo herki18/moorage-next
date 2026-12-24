@@ -785,12 +785,13 @@ export function useThreadActions() {
     }
 
     // Not awaited: a thread's commands run in order, and the delete hides the row at once.
-    if (thread.runtime !== null) {
-      void stopThreadSession({
-        environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId },
-      });
-    }
+    const sessionStopped =
+      thread.runtime === null
+        ? null
+        : stopThreadSession({
+            environmentId: threadRef.environmentId,
+            input: { threadId: threadRef.threadId },
+          });
 
     const deletedThreadIds = deletedIds ?? new Set<ThreadId>();
     const currentRouteThreadRef = getCurrentRouteThreadRef();
@@ -880,6 +881,30 @@ export function useThreadActions() {
     ]);
     if (stillOrphaned === null) {
       return deleteResult;
+    }
+
+    // Moorage Next: the agent may have written or committed something since the question was asked,
+    // which it stops doing only now. The answer was only about what the question named.
+    if (freshFolderQuestion !== null) {
+      await sessionStopped;
+      const latest = await threadFolderDeleteQuestion(
+        threadRef.environmentId,
+        orphanedWorktreePath,
+        displayWorktreePath ?? orphanedWorktreePath,
+        m,
+      );
+      if (latest?.message !== freshFolderQuestion.message) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: m(msg("The thread is deleted, its worktree is kept")),
+            description: m(
+              msg`${{ path: displayWorktreePath ?? orphanedWorktreePath }} changed while the question was open.`,
+            ),
+          }),
+        );
+        return deleteResult;
+      }
     }
 
     const removeResult = readEnvironmentScope(threadRef.environmentId, AuthSourceControlWriteScope)

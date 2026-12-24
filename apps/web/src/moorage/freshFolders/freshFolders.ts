@@ -141,10 +141,17 @@ export async function inspectFolder(
   return result._tag === "Success" ? result.value : null;
 }
 
+type FolderWork = Omit<
+  MoorageFreshFolderInspection,
+  "freshFolder" | "madeAs" | "branch" | "threads"
+>;
+
 /** Whether something about the folder is unknown, so it must not pass for saved. */
-const couldNotCheck = (work: MoorageFreshFolderInspection | null) =>
+export const couldNotCheck = (work: FolderWork | null) =>
   work === null ||
   work.localChanges === null ||
+  work.halfDone === null ||
+  work.submoduleWork === null ||
   work.unpushedCommits === null ||
   work.stashes === null ||
   work.worktrees === null ||
@@ -175,6 +182,18 @@ function workWarnings(inspection: MoorageFreshFolderInspection | null, m: M): st
         ]),
     ...(inspection?.localChanges === true
       ? [m(msg("It has changes that are not committed. Deleting the folder loses them."))]
+      : []),
+    ...(inspection?.halfDone === true
+      ? [m(msg("A merge or rebase in it is not finished. Deleting the folder loses it."))]
+      : []),
+    ...(inspection?.submoduleWork === true
+      ? [
+          m(
+            msg(
+              "A submodule in it has work that is only there. Deleting the folder loses that work.",
+            ),
+          ),
+        ]
       : []),
     ...(stashes === 0
       ? []
@@ -233,6 +252,8 @@ function workWarnings(inspection: MoorageFreshFolderInspection | null, m: M): st
 const mayLoseWork = (inspection: MoorageFreshFolderInspection | null) =>
   inspection === null ||
   inspection.localChanges !== false ||
+  inspection.halfDone !== false ||
+  inspection.submoduleWork !== false ||
   inspection.unpushedCommits !== 0 ||
   inspection.stashes !== 0 ||
   inspection.worktrees !== 0;

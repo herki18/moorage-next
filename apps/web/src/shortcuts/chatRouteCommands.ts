@@ -12,14 +12,8 @@ import { dispatchPreviewAction, type PreviewAction } from "../components/preview
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
 import { startInProject } from "../moorage/products/firstStart";
-import {
-  contextInScope,
-  foldersInScope,
-  groupsInScope,
-  newThreadRefIn,
-  readProjectScope,
-} from "../moorage/products/scope";
-import { withMembersInScope } from "../moorage/products/sidebarScope";
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
+import { foldersInScope, groupsInScope, readProjectScope } from "../moorage/products/scope";
 import {
   resolveScopedNewThreadProjectRef,
   shouldCreateNewThreadInCurrentProject,
@@ -112,8 +106,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
         selectProjectGroupingSettings(getClientSettings()),
       ),
-      handleNewThread: (ref: ScopedProjectRef) =>
-        handleNewThread(newThreadRefIn(readProjectScope(), ref)),
+      handleNewThread: (ref: ScopedProjectRef) => handleNewThread(readNewThreadProjectRef(ref)),
     };
   };
   // Grouped like the sidebar, so the shortcut and the New thread button agree.
@@ -139,12 +132,11 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
 
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
-    const moorageScope = readProjectScope();
     const context = readThreadContext();
     const viewed = context.activeThread ?? context.activeDraftThread;
-    if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread)) return;
+    if (startInProject(readProjectScope(), viewed, handleNewThread)) return;
     // With no current or open project, such as when every project is archived, pick one.
-    void startNewThreadFromContext(contextInScope(moorageScope, context)).then((started) => {
+    void startNewThreadFromContext(readThreadContext()).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
     });
   };
@@ -183,24 +175,23 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           settings: selectProjectGroupingSettings(settings),
         });
         const { activeThread, activeDraftThread } = readThreadContext();
-        const viewed = activeThread ?? activeDraftThread;
-        if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread))
+        if (startInProject(moorageScope, activeThread ?? activeDraftThread, handleNewThread))
           return claim(event);
         const visibleGroups = pickableProjectGroups(groups);
         const hasEnvironmentFilter = excludedEnvironmentIds.size > 0 || moorageScope !== null;
         const scopedProjectRef = resolveScopedNewThreadProjectRef({
           shiftKey: false,
-          scopedProjectGroups: (hasEnvironmentFilter && visibleGroups.length === 1
-            ? visibleGroups
-            : settings.boringSidebarEnabled
-              ? []
-              : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey))
-          ).map((group) => withMembersInScope(moorageScope, group)),
+          scopedProjectGroups:
+            hasEnvironmentFilter && visibleGroups.length === 1
+              ? visibleGroups
+              : settings.boringSidebarEnabled
+                ? []
+                : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
           viewed: activeThread ?? activeDraftThread,
         });
         if (scopedProjectRef) {
           claim(event);
-          void handleNewThread(newThreadRefIn(moorageScope, scopedProjectRef));
+          void handleNewThread(readNewThreadProjectRef(scopedProjectRef));
           return;
         }
         if (

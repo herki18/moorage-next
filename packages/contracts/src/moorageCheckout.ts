@@ -118,7 +118,7 @@ export function codeFolderSetting(
     | {
         readonly addProjectBaseDirectory: string;
         readonly ghqCloneLayout: boolean;
-        readonly agentFolder?: string;
+        readonly agentFolder?: string | undefined;
       }
     | null
     | undefined,

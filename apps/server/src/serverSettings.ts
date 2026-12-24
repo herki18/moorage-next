@@ -1657,6 +1657,7 @@ const make = Effect.gen(function* () {
           yield* validateCodeFolder(
             vettedProviders.settings.addProjectBaseDirectory,
             settingsPath,
+            vettedProviders.settings.agentFolder,
           ).pipe(
             Effect.provideService(FileSystem.FileSystem, fs),
             Effect.provideService(Path.Path, pathService),

@@ -34,11 +34,13 @@ and desktop app.
   say why in plain words with Try again, and a folder that already holds the repository can be
   used as it is. (Story 10011)
 - Each computer has one default checkout of each Project, kept with the Products: the first one
-  made or found there. A new thread in a Project (sidebar, shortcut, command palette, a Work Item's
-  Work on it) starts in that computer's default checkout in its own worktree, where setup runs
-  (the checkout's own t3.json setup script, else the Project's). With no checkout there yet, the
-  thread clones one and shows Cloning; the server keeps its first message and sends it once the
-  code is there, even if the page reloads. The phone does not start threads in a Project yet. (Story 10012)
+  made or found there. A new thread under a Project (sidebar, shortcut, command palette, project
+  page, a Work Item's Work on it) starts in it, on the computer in view, else one that has the code,
+  else the primary one. Under a Product with several Projects it starts in the one in view, else asks
+  which; Projects without code are offered there and under All too. With no code yet, the thread
+  gets it and shows Cloning; the server keeps its first message and sends it once the code is there,
+  even if the page reloads. New threads start from the Project's branch. The phone apps start
+  threads in a checkout, and don't get a Project's code yet. (Story 10012)
 - A Project's settings list each connected computer with its checkouts of the Project and its
   default, with Get the code where it has none. Make default picks another checkout there. Remove
   only forgets a checkout: its folder, files and threads stay, and its threads show under All
@@ -59,9 +61,10 @@ and desktop app.
   worktrees, in `threads/` inside the code folder; that is still being tried out, and a full copy
   stays until it is deleted. A Project's page lists them. A failed setup script offers Start anyway,
   on the phones too. (Story 10196)
-- Deleting a thread's folder names everything that would go with it: changes, commits that are not
-  pushed (also on tags, on no branch and in submodules), stashes, other worktrees that need it, and
-  ignored files such as `.env`. What can't be checked is said to be unknown. (Bug 10595)
+- Deleting a thread names everything that would go with its folder: changes, also ones hidden from Git,
+  commits that are not pushed, stashes, a merge or rebase that is not finished, work in submodules,
+  other worktrees that need it, and files and folders Git ignores, such as `.env`. What can't be
+  checked is said to be unknown, and a folder that changed since the question is kept. (Bug 10595)
 - A download of a Project's code that a restart cut off can be tried again, from its own banner or
   from the thread that waits for it, whose first message is then sent. (Bug 10596)
 

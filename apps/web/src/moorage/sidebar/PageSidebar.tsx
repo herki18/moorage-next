@@ -45,9 +45,10 @@ export function PageSidebarSwitch({ children }: { readonly children: ReactNode }
           <SidebarChromeFooter isElectron={isElectron} />
         </>
       ) : null}
-      {starting && starting.length > 0 ? (
+      {starting && starting.projects.length > 0 ? (
         <FirstStartDialog
-          projects={starting}
+          {...starting}
+          waiting={starting.open}
           open
           onOpenChange={(open) => (open ? undefined : setFirstStart(null))}
         />

@@ -34,10 +34,16 @@ export const MoorageFreshFolder = Schema.Struct({
   unpushedCommits: Schema.NullOr(NonNegativeInt),
   /** Files changed or added and not committed. Null when Git could not tell. */
   localChanges: Schema.NullOr(Schema.Boolean),
+  /** A rebase, merge or bisect in it is not finished. Null when it could not be told. */
+  halfDone: Schema.NullOr(Schema.Boolean),
   /** Stashed changes that go with it. Null when Git could not tell. */
   stashes: Schema.NullOr(NonNegativeInt),
+  /** A submodule or repository in it has work that is only there. Null when it could not be told. */
+  submoduleWork: Schema.NullOr(Schema.Boolean),
   /** Other checkouts in it, or whose repository is in it. Null when Git could not tell. */
   worktrees: Schema.NullOr(NonNegativeInt),
+  ignoredFiles: Schema.Array(Schema.String),
+  ignoredFileCount: Schema.NullOr(NonNegativeInt),
   /** Its commits are all in the branch it started from on the remote. */
   merged: Schema.Boolean,
 });
@@ -70,17 +76,21 @@ export const MoorageFreshFolderInspection = Schema.Struct({
   madeAs: Schema.NullOr(FreshFolderMakeAs),
   branch: Schema.NullOr(Schema.String),
   /**
-   * Commits deleting the folder loses: a full copy's on no remote, a worktree's on no branch, and
-   * its submodules'. Null when Git cannot tell.
+   * Commits deleting the folder loses: a full copy's on no remote, a worktree's on no branch.
+   * Null when Git cannot tell.
    */
   unpushedCommits: Schema.NullOr(NonNegativeInt),
   /** Files changed or added and not committed, which deleting the folder loses. Null when Git cannot tell. */
   localChanges: Schema.NullOr(Schema.Boolean),
+  /** A rebase, merge or bisect in it is not finished. Null when it could not be told. */
+  halfDone: Schema.NullOr(Schema.Boolean),
   /** Stashed changes deleting the folder loses. Null when Git cannot tell. */
   stashes: Schema.NullOr(NonNegativeInt),
+  /** A submodule or repository in it has work that is only there. Null when it could not be told. */
+  submoduleWork: Schema.NullOr(Schema.Boolean),
   /** Other checkouts that go or stop working with the folder. Null when Git cannot tell. */
   worktrees: Schema.NullOr(NonNegativeInt),
-  /** The first few ignored files and repositories in it, such as `.env`; whole folders are left out. */
+  /** The first few files and folders in it that Git ignores, such as `.env`. Installs and builds are left out. */
   ignoredFiles: Schema.Array(Schema.String),
   /** How many there are. Null when Git cannot tell. */
   ignoredFileCount: Schema.NullOr(NonNegativeInt),

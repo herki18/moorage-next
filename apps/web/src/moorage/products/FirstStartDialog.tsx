@@ -2,7 +2,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { projectCloneProgressSummary } from "@t3tools/client-runtime/contract-labels";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { codeFolderDestination, codeFolderOf } from "@t3tools/client-runtime/moorage-code-folder";
-import { repositoryRemote } from "@t3tools/client-runtime/moorage-repositories";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -58,7 +57,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { STATUS_LOOK } from "../shared/look";
 import { CrumbIcon } from "./Crumbs";
 import type { ProjectEntry } from "./data";
-import { claimDefault, maySaveSetup, worktreeScriptsOf } from "./firstStart";
+import { claimDefault, type OpenThread, projectClone, worktreeScriptsOf } from "./firstStart";
 import { chooseScope } from "./scope";
 import { bringBackCheckout } from "./store";
 
@@ -255,13 +254,19 @@ function projectInFolder(
 export function FirstStartDialog({
   projects,
   computer: initialComputer,
+  waiting,
+  refusal,
   open,
   onOpenChange,
 }: {
   /** More than one for a whole Product, to choose from. */
   readonly projects: ReadonlyArray<ProjectEntry>;
   /** The computer to get it onto; by default the primary one. */
-  readonly computer?: EnvironmentId;
+  readonly computer?: EnvironmentId | undefined;
+  /** A new thread that opens as soon as the code is on its way. */
+  readonly waiting?: OpenThread | undefined;
+  /** Why the code could not be got before this opened, as the computer said it. */
+  readonly refusal?: unknown;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
@@ -287,7 +292,14 @@ export function FirstStartDialog({
       "")
     : "";
   const folder = folderOverride ?? defaultFolder;
-  const [run, setRun] = useState<Run>({ kind: "idle" });
+  const refusedWith = (error: unknown): Run => ({
+    kind: "refused",
+    ...refusalOf(error),
+    detail: thrownErrorMessage(error, messages) ?? null,
+  });
+  const [run, setRun] = useState<Run>(() =>
+    refusal === undefined ? { kind: "idle" } : refusedWith(refusal),
+  );
   const [folderError, setFolderError] = useState(false);
   const closed = useRef(false);
 
@@ -350,27 +362,18 @@ export function FirstStartDialog({
     const result = await startClone({
       environmentId: computer.environmentId,
       input: {
+        ...projectClone(project, computer.environmentId, {
+          setupInCheckout: waiting === undefined,
+        }),
         projectId,
-        title: project.name,
         createdAt: new Date().toISOString(),
-        remoteUrl: repositoryRemote(project.repository),
         destinationPath,
-        ...(project.branch.trim() ? { branch: project.branch.trim() } : {}),
-        // Setup is saved as a project script; a session without that right still gets the code.
-        ...(maySaveSetup(computer.environmentId)
-          ? { setup: project.setup.trim() ? { command: project.setup.trim() } : {} }
-          : {}),
       },
     });
     if (result._tag === "Failure") {
       releaseToastHold();
       if (isAtomCommandInterrupted(result)) return setRun({ kind: "idle" });
-      const error = squashAtomCommandFailure(result);
-      return setRun({
-        kind: "refused",
-        ...refusalOf(error),
-        detail: thrownErrorMessage(error, messages) ?? null,
-      });
+      return setRun(refusedWith(squashAtomCommandFailure(result)));
     }
     void claimDefault(
       project,
@@ -382,11 +385,21 @@ export function FirstStartDialog({
       true,
     );
     const started = scopeProjectRef(computer.environmentId, result.value.projectId);
+    if (waiting) {
+      releaseToastHold();
+      // Its composer shows the clone, and the server keeps its first message until that is done.
+      return go(async () => void (await waiting(started, { envMode: "worktree" })));
+    }
     // The dialog shows its progress; once closed, the toasts take over.
     if (!closed.current) silenceProjectCloneToasts(started);
     releaseToastHold();
     setRun({ kind: "cloning", ref: started });
   };
+
+  const adopted = (adoptedRef: ScopedProjectRef) =>
+    waiting
+      ? go(async () => void (await waiting(adoptedRef)))
+      : setRun({ kind: "adopted", ref: adoptedRef });
 
   const adoptExisting = async () => {
     if (!computer) return;
@@ -412,7 +425,7 @@ export function FirstStartDialog({
         },
         true,
       );
-      return setRun({ kind: "adopted", ref: scopeProjectRef(existing.environmentId, existing.id) });
+      return adopted(scopeProjectRef(existing.environmentId, existing.id));
     }
     const projectId = newProjectId();
     // An adopted checkout's worktrees run the Project's setup, as a cloned one's do.
@@ -449,7 +462,7 @@ export function FirstStartDialog({
       },
       true,
     );
-    setRun({ kind: "adopted", ref: scopeProjectRef(computer.environmentId, projectId) });
+    adopted(scopeProjectRef(computer.environmentId, projectId));
   };
 
   const close = () => {

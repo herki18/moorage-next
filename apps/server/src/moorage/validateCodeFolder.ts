@@ -1,4 +1,4 @@
-import { type CodeFolderRefusal, DEFAULT_CODE_FOLDER } from "@t3tools/contracts/moorageCheckout";
+import { type CodeFolderRefusal, codeFolderSetting } from "@t3tools/contracts/moorageCheckout";
 import { ServerSettingsError } from "@t3tools/contracts/settings";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -13,6 +13,7 @@ import * as Path from "effect/Path";
 export const validateCodeFolder = Effect.fn("Moorage.validateCodeFolder")(function* (
   rawFolder: string,
   settingsPath: string,
+  agentFolder: string,
 ): Effect.fn.Return<void, ServerSettingsError, FileSystem.FileSystem | Path.Path> {
   const trimmed = rawFolder.trim();
   if (trimmed.length === 0) return;
@@ -25,9 +26,10 @@ export const validateCodeFolder = Effect.fn("Moorage.validateCodeFolder")(functi
     new ServerSettingsError({ settingsPath, operation, path: trimmed, cause });
 
   if (!pathService.isAbsolute(expanded)) return yield* refuse("code-folder-not-absolute");
+  const unset = { addProjectBaseDirectory: "", ghqCloneLayout: false, agentFolder };
   const isDefault =
     pathService.resolve(expanded) ===
-    pathService.resolve(expandHomePath(DEFAULT_CODE_FOLDER, home));
+    pathService.resolve(expandHomePath(codeFolderSetting(unset).folder, home));
 
   const info = yield* fs.stat(expanded).pipe(
     Effect.catchIf(

@@ -53,5 +53,15 @@ describe("codeFolderOf", () => {
       ghqCloneLayout: false,
     });
     expect(codeFolderPatchForHostFolders(custom, true)).toEqual({ ghqCloneLayout: true });
+    // The computer's one folder for agents gives the default, and the switch must not move it.
+    const inOneFolder = codeFolderOf({
+      addProjectBaseDirectory: "",
+      ghqCloneLayout: false,
+      agentFolder: "/mnt/disk",
+    });
+    expect(codeFolderPatchForHostFolders(inOneFolder, false)).toEqual({
+      addProjectBaseDirectory: "/mnt/disk/projects",
+      ghqCloneLayout: false,
+    });
   });
 });

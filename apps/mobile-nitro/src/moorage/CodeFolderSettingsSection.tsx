@@ -3,7 +3,6 @@ import {
   codeFolderPatchForHostFolders,
   codeFolderPatchForPath,
 } from "@t3tools/client-runtime/moorage-code-folder";
-import { DEFAULT_CODE_FOLDER } from "@t3tools/contracts/moorageCheckout";
 import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { msg } from "gt-i18n";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -19,6 +18,7 @@ export function CodeFolderSettingsSection(props: {
   readonly baseDirectory: string | null;
   readonly ghqCloneLayout: boolean | null;
   /** The folder is each computer's own, so it is shown only while one computer is selected. */
+  readonly agentFolder: string | null;
   readonly oneComputer: boolean;
   readonly folderDisabled: boolean;
   readonly hostFoldersDisabled: boolean;
@@ -29,13 +29,20 @@ export function CodeFolderSettingsSection(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const agentFolder = props.agentFolder ?? "";
   const codeFolder =
     props.baseDirectory === null
       ? null
       : codeFolderOf({
           addProjectBaseDirectory: props.baseDirectory,
           ghqCloneLayout: props.ghqCloneLayout === true,
+          agentFolder,
         });
+  const defaultFolder = codeFolderOf({
+    addProjectBaseDirectory: "",
+    ghqCloneLayout: false,
+    agentFolder,
+  }).folder;
 
   const draft = useRef<{ text: string; over: string | null } | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -74,7 +81,7 @@ export function CodeFolderSettingsSection(props: {
             msg`Using default (${{ folder: codeFolder.folder }}) with host folders on. Leave empty to use the default.`,
           )
         : m(
-            msg`Where Project repositories are cloned on this computer. Leave empty to use the default (${{ folder: DEFAULT_CODE_FOLDER }}).`,
+            msg`Where Project repositories are cloned on this computer. Leave empty to use the default (${{ folder: defaultFolder }}).`,
           ));
 
   const hostFoldersDescription =

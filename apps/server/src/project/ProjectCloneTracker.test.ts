@@ -108,42 +108,58 @@ const hangingClone = () => {
   };
 };
 
+/** The tracker as the server has it, which keeps its unfinished clones below `root`. */
+const keepingClones = (harness: ReturnType<typeof makeHarness>, root: string) =>
+  harness.layer.pipe(
+    Layer.provide(UnfinishedClones.layer),
+    Layer.provide(GitVcsDriver.layer),
+    Layer.provide(ServerConfig.layerTest(root, root)),
+  );
+
 describe("ProjectCloneTracker", () => {
-  it.effect("a clone the server did not finish can be tried again after a restart", () => {
-    const waiting = hangingClone();
-    const first = makeHarness({ clone: waiting.clone });
-    const second = makeHarness();
-    return Effect.gen(function* () {
+  it.effect("a clone the server did not finish can be tried again after a restart", () =>
+    Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "unfinished-clones-" });
-      const destinationPath = `${root}/app`;
-      yield* fileSystem.makeDirectory(destinationPath);
-      const server = (harness: ReturnType<typeof makeHarness>) =>
-        harness.layer.pipe(
-          Layer.provide(UnfinishedClones.layer),
-          Layer.provide(GitVcsDriver.layer),
-          Layer.provide(ServerConfig.layerTest(root, root)),
-        );
+      const code = `${root}/code`;
+      const destinationPath = `${code}/app`;
+      yield* fileSystem.makeDirectory(destinationPath, { recursive: true });
+      const waiting = hangingClone();
+      const first = makeHarness({
+        clone: waiting.clone,
+        prepare: (input) =>
+          Effect.succeed({
+            destinationPath: input.destinationPath,
+            remoteUrl: "https://example.test/o/app.git",
+            cloneUrl: input.remoteUrl ?? "",
+            repository: null,
+          }),
+      });
+      const second = makeHarness({
+        clone: (input) =>
+          fileSystem
+            .makeDirectory(`${input.destinationPath}/.git`, { recursive: true })
+            .pipe(
+              Effect.orDie,
+              Effect.as({ cwd: input.destinationPath, remoteUrl: "", repository: null }),
+            ),
+      });
       const setup = { command: "pnpm install", inCheckout: false };
+      const remoteUrl = "https://me:secret@example.test/o/app.git";
       yield* Effect.gen(function* () {
         const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         yield* tracker.start(
-          {
-            ...startInput,
-            remoteUrl: "https://me:secret@example.test/o/app.git",
-            destinationPath,
-            branch: "main",
-            setup,
-          },
+          { ...startInput, remoteUrl, destinationPath, branch: "main", setup },
           first.hooks,
         );
         yield* Deferred.await(waiting.started);
-      }).pipe(Effect.provide(server(first)));
-
-      const files = yield* fileSystem.readDirectory(root, { recursive: true });
-      const record = files.find((name) => name.endsWith("moorage-unfinished-clones.json"));
-      const written = yield* fileSystem.readFileString(`${root}/${record}`);
-      expect(written).toContain("example.test/o/app.git");
+        // Git works beside the project's folder, never in it.
+        expect(yield* fileSystem.readDirectory(destinationPath)).toEqual([]);
+        expect(yield* fileSystem.readDirectory(code)).toHaveLength(2);
+        const files = yield* fileSystem.readDirectory(root, { recursive: true });
+        const record = files.find((name) => name.endsWith("moorage-unfinished-clones.json"));
+        expect(yield* fileSystem.readFileString(`${root}/${record}`)).not.toContain("secret");
+      }).pipe(Effect.provide(keepingClones(first, root)));
 
       yield* Effect.gen(function* () {
         const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -152,25 +168,77 @@ describe("ProjectCloneTracker", () => {
           .awaitCloned(projectId)
           .pipe(Effect.forkChild({ startImmediately: true }));
         const asked: Array<unknown> = [];
-        expect(
-          yield* tracker.retry(projectId, (request) => {
-            asked.push(request);
-            return Effect.succeed(second.hooks);
-          }),
-        ).toBe(true);
+        const retried = yield* tracker.retry(projectId, (request) => {
+          asked.push(request);
+          return Effect.succeed(second.hooks);
+        });
+        expect(retried).toBe(true);
         expect(yield* Fiber.join(waitingThread)).toBe("done");
         expect(asked).toEqual([setup]);
-        expect(second.discarded).toEqual([destinationPath]);
         expect(second.cloned).toEqual([projectId]);
-      }).pipe(Effect.provide(server(second)));
+        expect(yield* fileSystem.readDirectory(destinationPath)).toEqual([".git"]);
+        expect(yield* fileSystem.readDirectory(code)).toEqual(["app"]);
+      }).pipe(Effect.provide(keepingClones(second, root)));
 
       // Once it is done, the next start of the server has nothing left to finish.
       yield* Effect.gen(function* () {
         const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         expect(yield* tracker.get(projectId)).toBeNull();
-      }).pipe(Effect.provide(server(second)));
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
-  });
+      }).pipe(Effect.provide(keepingClones(second, root)));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("what somebody put into the folder of a failed clone is never removed", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "unfinished-clones-" });
+      const destinationPath = `${root}/code/app`;
+      yield* fileSystem.makeDirectory(destinationPath, { recursive: true });
+      const harness = makeHarness({
+        clone: () =>
+          Effect.fail(
+            new SourceControlRepositoryError({
+              operation: "cloneRepository",
+              provider: SourceControlProviderKind.make("unknown"),
+              detail: "refused",
+            }),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const git = (...args: ReadonlyArray<string>) =>
+          driver.execute({ operation: "ProjectCloneTracker.test", cwd: destinationPath, args });
+        yield* tracker.start({ ...startInput, destinationPath }, harness.hooks);
+        yield* awaitPhase(tracker, projectId, "failed");
+        const retry = tracker.retry(projectId, () => Effect.succeed(harness.hooks));
+
+        yield* git("init", "--initial-branch=main");
+        yield* fileSystem.writeFileString(`${destinationPath}/mine.txt`, "work\n");
+        yield* git("add", ".");
+        expect((yield* Effect.flip(retry)).detail).toContain("not from the clone");
+        expect(yield* tracker.get(projectId)).toMatchObject({ phase: "failed" });
+
+        // The same code, cloned or fetched by hand, is what the clone was for.
+        yield* git("-c", "user.email=a@b.c", "-c", "user.name=T", "commit", "-m", "mine");
+        yield* git("remote", "add", "origin", "https://github.com/octocat/t3code");
+        yield* fileSystem.writeFileString(`${destinationPath}/.git/index.lock`, "");
+        expect(yield* retry).toBe(true);
+        yield* awaitPhase(tracker, projectId, "done");
+        expect(harness.cloned).toEqual([projectId]);
+
+        yield* tracker.discard(projectId);
+        expect(yield* fileSystem.exists(`${destinationPath}/mine.txt`)).toBe(true);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            keepingClones(harness, root),
+            GitVcsDriver.layer.pipe(Layer.provide(ServerConfig.layerTest(root, root))),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
 
   it.effect("creates the project first and reports the clone through the stream", () => {
     const progressed = Deferred.makeUnsafe<void>();

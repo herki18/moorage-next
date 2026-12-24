@@ -576,6 +576,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   key={targetsKey}
                   baseDirectory={uniform("addProjectBaseDirectory")}
                   ghqCloneLayout={uniform("ghqCloneLayout")}
+                  agentFolder={uniform("agentFolder")}
                   oneComputer={
                     new Set(targets.map((target) => target.environment.environmentId)).size === 1
                   }

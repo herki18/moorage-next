@@ -6,14 +6,29 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
+import * as GitManager from "../../git/GitManager.ts";
+import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
+import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import * as PendingSettleScripts from "../../orchestration-v2/PendingSettleScripts.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
+import * as ThreadCommandExecutor from "../../orchestration-v2/ThreadCommandExecutor.ts";
+import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as ProcessRunner from "../../processRunner.ts";
+import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
+import { ServerActivation } from "../../serverActivation.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as StorageCleanup from "../../storageCleanup.ts";
+import * as TerminalManager from "../../terminal/Manager.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import * as FreshFolders from "./FreshFolders.ts";
 
 const layer = FreshFolders.layer.pipe(
@@ -23,9 +38,37 @@ const layer = FreshFolders.layer.pipe(
     ),
   ),
   Layer.provideMerge(GitVcsDriver.layer),
-  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-fresh-folders-" })),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-fresh-folders-" })),
   Layer.provideMerge(VcsProcess.layer),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+/** The checks the clean-up and the Storage page use. They only need Git and the disk. */
+const realChecks = Effect.map(StorageCleanup.StorageCleanup, ({ checks }) => checks).pipe(
+  Effect.provide(
+    StorageCleanup.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(ServerActivation, Effect.never),
+          Layer.succeed(ThreadManagement.ThreadManagementService, {} as never),
+          Layer.succeed(GitWorkflowService.GitWorkflowService, {} as never),
+          Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, {} as never),
+          Layer.succeed(Orchestrator.OrchestratorV2, {
+            streamReactorEvents: () => Stream.empty,
+          } as never),
+          Layer.succeed(SqlClient.SqlClient, {} as never),
+          Layer.succeed(GitManager.GitManager, {} as never),
+          Layer.succeed(TerminalManager.TerminalManager, {} as never),
+          Layer.succeed(PendingSettleScripts.PendingSettleScripts, {} as never),
+          Layer.succeed(ThreadCommandExecutor.ThreadCommandExecutor, {} as never),
+          Layer.succeed(TaskFolders.TaskFolders, {} as never),
+          Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {} as never),
+        ),
+      ),
+      Layer.provide(ProcessRunner.layer),
+    ),
+  ),
+  Effect.orDie,
 );
 
 const git = (cwd: string, ...args: ReadonlyArray<string>) =>
@@ -153,13 +196,13 @@ it.layer(layer)("FreshFolders", (it) => {
         progress: {},
       });
       assert.strictEqual(yield* git(folder, "branch", "--show-current"), "main");
-      const clean = yield* freshFolders.inspect(folder);
+      const clean = yield* freshFolders.inspect(folder, yield* realChecks);
       assert.strictEqual(clean.madeAs, "copy");
       assert.strictEqual(clean.unpushedCommits, 0);
       assert.isFalse(clean.localChanges);
 
       yield* fileSystem.writeFileString(path.join(folder, "notes.txt"), "draft\n");
-      assert.isTrue((yield* freshFolders.inspect(folder)).localChanges);
+      assert.isTrue((yield* freshFolders.inspect(folder, yield* realChecks)).localChanges);
       yield* fileSystem.remove(path.join(folder, "notes.txt"));
 
       yield* git(folder, "config", "user.email", "test@test.com");
@@ -167,28 +210,32 @@ it.layer(layer)("FreshFolders", (it) => {
       yield* git(folder, "switch", "-c", "side");
       yield* git(folder, "commit", "--allow-empty", "-m", "side work");
       yield* git(folder, "switch", "main");
-      assert.strictEqual((yield* freshFolders.inspect(folder)).unpushedCommits, 1);
+      assert.strictEqual(
+        (yield* freshFolders.inspect(folder, yield* realChecks)).unpushedCommits,
+        1,
+      );
     }).pipe(Effect.scoped),
   );
 
-  it.effect("work outside the branches of a folder is named, and keeps a full copy", () =>
+  it.effect("a folder names all work that goes with it, wherever Git keeps it", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const freshFolders = yield* FreshFolders.FreshFolders;
-      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const checks = yield* realChecks;
       const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "fresh-folders-" });
       const library = yield* sharedCopy(root, "library");
       const shared = yield* sharedCopy(root, "app");
-      yield* fileSystem.writeFileString(
-        path.join(shared, ".gitignore"),
-        ".env\nnode_modules\n/tools\n",
-      );
+      const write = (folder: string, name: string, text = "text\n") =>
+        fileSystem
+          .makeDirectory(path.dirname(path.join(folder, name)), { recursive: true })
+          .pipe(Effect.andThen(fileSystem.writeFileString(path.join(folder, name), text)));
+      yield* write(shared, ".gitignore", ".env\nnode_modules\n/notes\n/tools\n");
       yield* git(shared, "add", ".gitignore");
+      const local = ["-c", "protocol.file.allow=always"];
       yield* git(
         shared,
-        "-c",
-        "protocol.file.allow=always",
+        ...local,
         "submodule",
         "add",
         path.join(root, "library-remote.git"),
@@ -202,10 +249,15 @@ it.layer(layer)("FreshFolders", (it) => {
       yield* git(shared, "commit", "--allow-empty", "-m", "released from no branch");
       yield* git(shared, "tag", "v1");
       yield* git(shared, "checkout", "main");
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+        worktreesDirectory: path.join(root, "worktrees"),
+      });
 
       const commit = (folder: string, ...args: ReadonlyArray<string>) =>
         git(folder, "-c", "user.email=test@test.com", "-c", "user.name=Test", ...args);
-      const make = Effect.fn("FreshFoldersTest.make")(function* (name: string) {
+      const withLibrary = (folder: string) =>
+        git(folder, ...local, "submodule", "update", "--init").pipe(Effect.as(folder));
+      const copy = Effect.fn("FreshFoldersTest.copy")(function* (name: string) {
         const folder = path.join(root, "threads", "app", name);
         yield* freshFolders.makeCopy({
           sharedCopy: shared,
@@ -215,89 +267,98 @@ it.layer(layer)("FreshFolders", (it) => {
           baseRefName: "refs/remotes/origin/main",
           progress: {},
         });
-        yield* git(
-          folder,
-          "-c",
-          "protocol.file.allow=always",
-          "submodule",
-          "update",
-          "--init",
-          "--recursive",
-        );
-        return folder;
+        return yield* withLibrary(folder);
       });
-      const read = (folder: string) =>
-        freshFolders.inspect(folder).pipe(
-          Effect.map((work) => ({
-            commits: work.unpushedCommits,
-            stashes: work.stashes,
-            worktrees: work.worktrees,
-            changes: work.localChanges,
-            ignored: work.ignoredFiles,
-          })),
-        );
-      const saved = { commits: 0, stashes: 0, worktrees: 0, changes: false, ignored: [] };
-      const refusal = (folder: string) =>
-        driver.removeWorktree({ cwd: shared, path: folder }).pipe(
-          Effect.flip,
-          Effect.map((error) => error.detail),
+      const tree = Effect.fn("FreshFoldersTest.tree")(function* (name: string) {
+        const folder = path.join(root, "worktrees", "app", name);
+        yield* git(shared, "worktree", "add", "-b", `tree/${name}`, folder);
+        return yield* withLibrary(folder);
+      });
+      const loses = (folder: string) =>
+        freshFolders.inspect(folder, checks).pipe(
+          Effect.map((work) =>
+            Object.fromEntries(
+              Object.entries({
+                changes: work.localChanges,
+                halfDone: work.halfDone,
+                commits: work.unpushedCommits,
+                stashes: work.stashes,
+                submodule: work.submoduleWork,
+                worktrees: work.worktrees,
+                ignored: work.ignoredFiles.length === 0 ? 0 : work.ignoredFiles,
+              }).filter(([, lost]) => lost !== false && lost !== 0),
+            ),
+          ),
         );
 
-      const stashed = yield* make("stashed");
-      assert.deepStrictEqual(yield* read(stashed), saved);
-      yield* fileSystem.writeFileString(path.join(stashed, "README.md"), "changed\n");
+      const stashed = yield* copy("stashed");
+      assert.deepStrictEqual(yield* loses(stashed), {});
+      yield* write(stashed, "README.md", "changed\n");
       yield* commit(stashed, "stash", "push");
-      assert.deepStrictEqual(yield* read(stashed), { ...saved, stashes: 1 });
-      assert.include(yield* refusal(stashed), "stashed");
+      assert.deepStrictEqual(yield* loses(stashed), { stashes: 1 });
 
-      const tagged = yield* make("tagged");
+      const tagged = yield* copy("tagged");
       yield* git(tagged, "checkout", "--detach");
       yield* commit(tagged, "commit", "--allow-empty", "-m", "only tagged");
       yield* git(tagged, "tag", "mine");
       yield* git(tagged, "checkout", "t3/tagged");
-      assert.deepStrictEqual(yield* read(tagged), { ...saved, commits: 1 });
-      assert.include(yield* refusal(tagged), "not pushed");
+      yield* git(tagged, "worktree", "add", "-b", "t3/helper", path.join(root, "helper"));
+      assert.deepStrictEqual(yield* loses(tagged), { commits: 1, worktrees: 1 });
 
-      const inside = yield* make("inside");
+      // A worktree's stashes and branches stay in the shared copy.
+      const kept = yield* tree("kept");
+      yield* write(kept, "README.md", "changed\n");
+      yield* commit(kept, "stash", "push");
+      yield* commit(kept, "commit", "--allow-empty", "-m", "on its branch");
+      yield* write(kept, "node_modules/a.js");
+      assert.deepStrictEqual(yield* loses(kept), {});
+
+      const ignoring = yield* tree("ignoring");
+      yield* write(ignoring, ".env");
+      yield* write(ignoring, "notes/plan.md");
+      yield* git(root, "clone", library, path.join(ignoring, "tools"));
+      assert.deepStrictEqual(yield* loses(ignoring), { ignored: ["tools/", ".env", "notes/"] });
+
+      const inside = yield* tree("inside");
       const submodule = path.join(inside, "vendor", "library");
+      yield* write(submodule, ".git-ignored");
+      const exclude = yield* git(submodule, "rev-parse", "--git-path", "info/exclude");
+      yield* fileSystem.writeFileString(path.resolve(submodule, exclude), ".git-ignored\n");
+      assert.deepStrictEqual(yield* loses(inside), { ignored: ["vendor/library/.git-ignored"] });
       yield* git(submodule, "switch", "-c", "side");
       yield* commit(submodule, "commit", "--allow-empty", "-m", "side work");
       yield* git(submodule, "checkout", "--detach", "origin/main");
-      assert.deepStrictEqual(yield* read(inside), { ...saved, commits: 1 });
-      // A submodule the branch no longer has keeps its repository.
-      yield* git(inside, "rm", "-r", "--force", "vendor/library");
-      yield* commit(inside, "commit", "-m", "without it");
-      assert.strictEqual((yield* read(inside)).commits, 2);
-
-      const lending = yield* make("lending");
-      yield* git(lending, "worktree", "add", "-b", "t3/helper", path.join(root, "helper"));
-      assert.deepStrictEqual(yield* read(lending), { ...saved, worktrees: 1 });
-      assert.include(yield* refusal(lending), "worktrees");
-
-      const ignoring = yield* make("ignoring");
-      yield* fileSystem.writeFileString(path.join(ignoring, ".env"), "KEY=1\n");
-      yield* fileSystem.makeDirectory(path.join(ignoring, "node_modules"));
-      yield* fileSystem.writeFileString(path.join(ignoring, "node_modules", "a.js"), "\n");
-      yield* git(root, "clone", library, path.join(ignoring, "tools"));
-      assert.deepStrictEqual(yield* read(ignoring), { ...saved, ignored: ["tools/", ".env"] });
-      assert.include(yield* refusal(ignoring), ".env");
-
-      // A worktree's stashes and branches stay in the shared copy, but a submodule's go with it.
-      const tree = path.join(root, "worktrees", "app", "tree");
-      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
-        worktreesDirectory: path.join(root, "worktrees"),
+      assert.deepStrictEqual(yield* loses(inside), {
+        submodule: true,
+        ignored: ["vendor/library/.git-ignored"],
       });
-      yield* git(shared, "worktree", "add", "-b", "t3/tree", tree);
-      yield* git(tree, "-c", "protocol.file.allow=always", "submodule", "update", "--init");
-      yield* fileSystem.writeFileString(path.join(tree, "README.md"), "changed\n");
-      yield* commit(tree, "stash", "push");
-      yield* commit(tree, "commit", "--allow-empty", "-m", "on its branch");
-      assert.deepStrictEqual(yield* read(tree), saved);
-      const treeSubmodule = path.join(tree, "vendor", "library");
-      yield* git(treeSubmodule, "switch", "-c", "side");
-      yield* commit(treeSubmodule, "commit", "--allow-empty", "-m", "side work");
-      yield* git(treeSubmodule, "checkout", "--detach", "origin/main");
-      assert.deepStrictEqual(yield* read(tree), { ...saved, commits: 1 });
+
+      // Added by accident, a repository counts as a submodule that nothing describes.
+      const nested = yield* tree("nested");
+      yield* git(root, "clone", library, path.join(nested, "nested"));
+      yield* commit(path.join(nested, "nested"), "commit", "--allow-empty", "-m", "nested work");
+      yield* git(nested, "add", "nested");
+      yield* commit(nested, "commit", "-m", "with a repository");
+      assert.deepStrictEqual(yield* loses(nested), { submodule: true });
+
+      const hiding = yield* tree("hiding");
+      yield* git(hiding, "update-index", "--skip-worktree", "README.md");
+      yield* write(hiding, "README.md", "hidden\n");
+      assert.deepStrictEqual(yield* loses(hiding), { changes: true });
+
+      const rebasing = yield* tree("rebasing");
+      yield* commit(rebasing, "commit", "--allow-empty", "-m", "to rebase");
+      yield* write(rebasing, "README.md", "stashed by itself\n");
+      yield* commit(
+        rebasing,
+        "-c",
+        "sequence.editor=echo break >",
+        "rebase",
+        "--interactive",
+        "--autostash",
+        "HEAD~1",
+      );
+      assert.containsSubset(yield* loses(rebasing), { halfDone: true });
     }).pipe(Effect.scoped),
   );
 
@@ -330,7 +391,7 @@ it.layer(layer)("FreshFolders", (it) => {
       const tree = path.join(root, "worktrees", "app", "tree");
       yield* git(ours, "worktree", "add", "-b", "t3/tree", tree);
 
-      const listed = yield* freshFolders.list(projectId);
+      const listed = yield* freshFolders.list(projectId, yield* realChecks);
       assert.deepStrictEqual(
         listed.folders.map((folder) => path.basename(folder.path)),
         ["ours"],
@@ -342,7 +403,7 @@ it.layer(layer)("FreshFolders", (it) => {
       });
       yield* git(tree, "checkout", "--detach");
       yield* git(tree, "commit", "--allow-empty", "-m", "detached work");
-      const inspected = yield* freshFolders.inspect(tree);
+      const inspected = yield* freshFolders.inspect(tree, yield* realChecks);
       assert.strictEqual(inspected.madeAs, "worktree");
       assert.strictEqual(inspected.unpushedCommits, 1);
     }).pipe(Effect.scoped),
@@ -386,13 +447,15 @@ it.layer(layer)("FreshFolders", (it) => {
           yield* git(folder, "rev-parse", "HEAD"),
           yield* git(shared, "rev-parse", "origin/main"),
         );
-        assert.deepStrictEqual(yield* freshFolders.inspect(folder), {
+        assert.deepStrictEqual(yield* freshFolders.inspect(folder, yield* realChecks), {
           freshFolder: true,
           madeAs: "copy",
           branch: "t3/fix-the-crash",
           unpushedCommits: 0,
           localChanges: false,
+          halfDone: false,
           stashes: 0,
+          submoduleWork: false,
           worktrees: 0,
           ignoredFiles: [],
           ignoredFileCount: 0,
@@ -404,11 +467,14 @@ it.layer(layer)("FreshFolders", (it) => {
         // Work on a detached HEAD is on no branch, and still only here.
         yield* git(folder, "checkout", "--detach");
         yield* git(folder, "commit", "--allow-empty", "-m", "work");
-        assert.strictEqual((yield* freshFolders.inspect(folder)).unpushedCommits, 1);
+        assert.strictEqual(
+          (yield* freshFolders.inspect(folder, yield* realChecks)).unpushedCommits,
+          1,
+        );
         const refused = yield* driver
           .removeWorktree({ cwd: shared, path: folder })
           .pipe(Effect.flip);
-        assert.include(refused.detail, "not pushed");
+        assert.include(refused.detail, "full copy");
         assert.isTrue(yield* fileSystem.exists(folder));
 
         yield* driver.removeWorktree({ cwd: shared, path: folder, force: true });
@@ -452,13 +518,15 @@ it.layer(layer)("FreshFolders", (it) => {
         assert.strictEqual(yield* rename("main-1", "shipped", null), "shipped-1");
 
         // Git runs in no folder that is not a fresh folder.
-        assert.deepStrictEqual(yield* freshFolders.inspect(shared), {
+        assert.deepStrictEqual(yield* freshFolders.inspect(shared, yield* realChecks), {
           freshFolder: false,
           madeAs: null,
           branch: null,
           unpushedCommits: null,
           localChanges: null,
+          halfDone: null,
           stashes: null,
+          submoduleWork: null,
           worktrees: null,
           ignoredFiles: [],
           ignoredFileCount: null,

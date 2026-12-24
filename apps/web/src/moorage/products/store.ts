@@ -379,7 +379,7 @@ export function untilShown(
   });
 }
 
-const allProjects = (products: ReadonlyArray<ProductEntry>) =>
+export const allProjects = (products: ReadonlyArray<ProductEntry>) =>
   products.flatMap((product) => product.projects);
 
 const CHANGED_HINT = " Enter saves yours over it; Escape shows the other.";

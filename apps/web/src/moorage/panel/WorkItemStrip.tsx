@@ -66,8 +66,8 @@ export function WorkItemStrip({ row }: { readonly row: WorkRowView }) {
           description: problem.problem,
         });
     }
-    // The primary computer's default checkout, or one cloned there for it.
-    startThreadIn(row.project, checkouts, null, async (projectRef, options) => {
+    // In a checkout of its Project, or one cloned for it.
+    startThreadIn(row.project, null, async (projectRef, options) => {
       const opened = await handleNewThread(projectRef, options);
       if (opened !== null) tieWhenSent(opened.threadId, row.number);
     });
@@ -82,7 +82,9 @@ export function WorkItemStrip({ row }: { readonly row: WorkRowView }) {
       return tie ? openThread(tie) : undefined;
     }
     if (action === "start")
-      return checkout ? setPending({ kind: "item", row }) : setFirstStart([row.project]);
+      return checkout
+        ? setPending({ kind: "item", row })
+        : setFirstStart({ projects: [row.project] });
     void workOnIt();
   };
   return (

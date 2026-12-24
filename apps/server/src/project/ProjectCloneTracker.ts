@@ -144,7 +144,7 @@ const cutOffClone = (clone: UnfinishedClones.UnfinishedClone): TrackedClone => (
     runSetup: () => Effect.succeed(null),
   },
   input: {
-    cloneUrl: clone.cloneUrl,
+    cloneUrl: clone.remoteUrl,
     destinationPath: clone.destinationPath,
     repository: clone.repository,
     protocol: clone.protocol,
@@ -179,7 +179,8 @@ export const make = Effect.gen(function* () {
     const tracked = (yield* Ref.get(clones)).get(projectId);
     if (tracked === undefined || unfinished === null) return;
     const { remoteUrl, startedAt } = tracked.snapshot;
-    yield* unfinished.keep({ ...tracked.input, projectId, remoteUrl, startedAt });
+    const { cloneUrl: _mayHoldToken, ...input } = tracked.input;
+    yield* unfinished.keep({ ...input, projectId, remoteUrl, startedAt });
   });
 
   const list = Ref.get(clones).pipe(
@@ -295,12 +296,17 @@ export const make = Effect.gen(function* () {
     projectId: ProjectId,
     tracked: TrackedClone,
   ) {
+    const { destinationPath } = tracked.input;
     const pulses = yield* Queue.sliding<void>(1);
     yield* watchForStall(projectId, pulses).pipe(Effect.forkScoped);
-    return yield* repositories.cloneRepository(
+    // Moorage Next: never into the folder itself, see UnfinishedClones.
+    if (unfinished !== null) yield* Effect.addFinalizer(() => unfinished.clear(destinationPath));
+    const clonePath =
+      unfinished === null ? destinationPath : yield* unfinished.begin(destinationPath);
+    yield* repositories.cloneRepository(
       {
         remoteUrl: tracked.input.cloneUrl,
-        destinationPath: tracked.input.destinationPath,
+        destinationPath: clonePath,
         protocol: tracked.input.protocol,
       },
       {
@@ -310,7 +316,14 @@ export const make = Effect.gen(function* () {
         ...(tracked.input.branch ? { branch: tracked.input.branch } : {}),
       },
     );
+    if (unfinished !== null)
+      yield* Effect.uninterruptible(
+        unfinished.finish(clonePath, destinationPath, tracked.input.branch),
+      );
   }, Effect.scoped);
+
+  const discardClone = (destinationPath: string) =>
+    unfinished?.clear(destinationPath) ?? repositories.discardClone(destinationPath);
 
   const showSetup = (projectId: ProjectId, setup: NonNullable<ProjectCloneSnapshot["setup"]>) =>
     modify(projectId, (tracked) => ({ ...tracked, snapshot: { ...tracked.snapshot, setup } })).pipe(
@@ -368,9 +381,7 @@ export const make = Effect.gen(function* () {
    */
   const runClone = (projectId: ProjectId, tracked: TrackedClone, isThere: boolean) =>
     Effect.uninterruptibleMask((restore) =>
-      restore(
-        isThere ? Effect.void : Effect.asVoid(cloneWatchingForStall(projectId, tracked)),
-      ).pipe(
+      restore(isThere ? Effect.void : cloneWatchingForStall(projectId, tracked)).pipe(
         Effect.onExit((exit) =>
           Exit.isSuccess(exit)
             ? Effect.void
@@ -545,8 +556,7 @@ export const make = Effect.gen(function* () {
           // Git finished as Cancel landed: the checkout stays, but the setup it started stops.
           if (after?.phase === "done") return yield* interruptSetup(projectId);
           if (after?.phase === "running") yield* finish(projectId, "cancelled", null);
-          yield* forget(projectId);
-          yield* repositories.discardClone(tracked.input.destinationPath).pipe(Effect.ignore);
+          yield* discardClone(tracked.input.destinationPath).pipe(Effect.ignore);
         }),
       );
       return true;
@@ -564,13 +574,12 @@ export const make = Effect.gen(function* () {
         return false;
       }
       const hooks = yield* bind(tracked.input.setup);
-      // Somebody may have cloned it by hand meanwhile, and that is theirs.
-      const isThere = yield* (
-        unfinished?.isComplete(tracked.input.destinationPath) ?? Effect.succeed(false)
-      );
-      if (!isThere) yield* repositories.discardClone(tracked.input.destinationPath);
+      yield* discardClone(tracked.input.destinationPath);
+      const isThere =
+        unfinished !== null &&
+        (yield* unfinished.isThere(tracked.input.destinationPath, tracked.input.cloneUrl));
       const startedAt = yield* nowIso;
-      yield* modify(projectId, (entry) => {
+      const restarted = modify(projectId, (entry) => {
         const { failure: _failure, setup: _setup, ...snapshot } = entry.snapshot;
         return {
           ...entry,
@@ -588,8 +597,10 @@ export const make = Effect.gen(function* () {
           },
         };
       });
-      yield* keep(projectId);
-      yield* launch(projectId, isThere);
+      // As in `start`: cut off in between, it would run for ever with nothing behind it.
+      yield* Effect.uninterruptible(
+        restarted.pipe(Effect.andThen(keep(projectId)), Effect.andThen(launch(projectId, isThere))),
+      );
       return true;
     },
   );
@@ -607,7 +618,7 @@ export const make = Effect.gen(function* () {
     // is going away either way, but a complete checkout is the user's.
     const after = yield* get(projectId);
     if (after?.phase !== "done") {
-      yield* repositories.discardClone(tracked.input.destinationPath).pipe(Effect.ignore);
+      yield* discardClone(tracked.input.destinationPath).pipe(Effect.ignore);
     }
     yield* clearRetention(projectId);
     yield* forget(projectId);
