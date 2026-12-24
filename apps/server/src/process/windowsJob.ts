@@ -343,7 +343,9 @@ export type WindowsJobEvent =
       /** What held the most of that memory, often not the one refused. Undefined when unsure. */
       readonly largest: { readonly name: string; readonly bytes: number } | undefined;
     }
-  | { readonly type: "exited"; readonly unit: string; readonly pid: number };
+  | { readonly type: "exited"; readonly unit: string; readonly pid: number }
+  /** Windows started it for the agent and lets it into no job. */
+  | { readonly type: "not-held"; readonly unit: string; readonly program: string };
 
 /**
  * One job for all agents of this server and in it one for each agent, with a memory limit each.
@@ -565,6 +567,7 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
 
   /** Windows reports nothing about them, but gives them the agent's process as their parent. */
   const findOutside = (pids: ReadonlyArray<number>) => {
+    const found: Array<WindowsJobEvent> = [];
     const running = new Set(pids);
     for (const pid of notHeld.keys()) if (!running.has(pid)) notHeld.delete(pid);
     for (const pid of pids) {
@@ -584,11 +587,14 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
         !jobsOf(opened).some((job) => isInJob(process, job)) &&
         !holdOutside(unit, opened, pid, created)
       ) {
-        notHeld.set(pid, programName(process) ?? String(pid));
+        const program = programName(process) ?? String(pid);
+        notHeld.set(pid, program);
+        found.push({ type: "not-held", unit, program });
       }
       close(process);
     }
     seenPids = running;
+    return found;
   };
 
   return {
@@ -733,9 +739,9 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
             return [];
         }
       });
-      if (pids.length > 0) findOutside(pids);
+      const outside = pids.length > 0 ? findOutside(pids) : [];
       for (const pid of exited) unitByPid.delete(pid);
-      return events;
+      return [...events, ...outside];
     },
     close: () => {
       if (isClosed) return;
