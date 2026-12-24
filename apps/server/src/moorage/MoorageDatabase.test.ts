@@ -43,6 +43,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_at`;
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_what`;
         yield* sql`DROP TABLE thread_instructions`;
+        yield* sql`DROP TABLE thread_skills`;
         yield* sql`DELETE FROM moorage_migrations WHERE migration_id > 4`;
       }),
     );
@@ -61,6 +62,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         "4_ArtifactSeriesSpotWidth",
         "5_SnapFixed",
         "6_ThreadInstructions",
+        "7_ThreadSkills",
       ],
     );
     yield* opened((sql) => sql`SELECT fixed_at, fixed_what FROM artifacts`);

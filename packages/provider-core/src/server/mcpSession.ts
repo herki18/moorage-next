@@ -27,29 +27,20 @@ export function parseMcpToolExposureMode(
   return trimmed === "deferred" || trimmed === "deferred-proxy" ? trimmed : undefined;
 }
 
-export interface McpProviderSessionMoorageSkill {
-  readonly name: string;
-  readonly description: string;
-  readonly mode: "listed" | "on_request";
-  readonly effectiveRev: number;
-  readonly digest: string;
-  readonly hasScripts: boolean;
-}
-
-/**
- * Active Moorage managed skills resolved and materialized for one thread.
- * Adapters attach native plugin/flag dirs where supported and fall back to compact instructions.
- */
+/** Moorage Next: the managed skills a thread's agent works with. */
 export interface McpProviderSessionMoorageSkills {
-  readonly projectSlug: string;
-  readonly setDigest: string;
-  readonly skills: ReadonlyArray<McpProviderSessionMoorageSkill>;
-  /** Staged read-only Claude local plugin root (`.claude-plugin/plugin.json` + `skills/<name>/`). */
-  readonly claudePluginDir?: string | undefined;
-  /** Per-skill read-only directories staged for Pi `--skill <dir>` flags. */
-  readonly piSkillDirs?: ReadonlyArray<string> | undefined;
-  /** True when active skills were staged into the isolated worktree `.agents/skills/moorage-*`. */
-  readonly worktreeStaged?: boolean | undefined;
+  readonly skills: ReadonlyArray<{
+    readonly name: string;
+    readonly description: string;
+    readonly mode: "listed" | "on_request";
+    readonly rev: number;
+  }>;
+  /** The names the agent finds by itself: in its plugin, its launch flags or its worktree. */
+  readonly native: ReadonlyArray<string>;
+  /** A Claude plugin with every skill at `skills/<name>`. Another set is another folder. */
+  readonly pluginDir?: string | undefined;
+  /** A skill the thread had is gone, or was for a while: its conversation can say otherwise. */
+  readonly ended: boolean;
 }
 
 /**
@@ -64,10 +55,8 @@ export interface McpProviderSessionTools {
   readonly disabledSkills: ReadonlyArray<string>;
   /** Servers of the agent's own config the session skips, sorted; absent means none. */
   readonly disabledAgentMcpServers?: ReadonlyArray<string>;
-  /** Active Moorage managed skills resolved for this thread; absent when none apply. */
-  readonly moorageSkills?: McpProviderSessionMoorageSkills | undefined;
   /**
-   * Changes whenever `servers`, `disabledSkills`, or `moorageSkills` do, without exposing a
+   * Changes whenever `servers` or `disabledSkills` do, without exposing a
    * secret. Adapters compare it to decide when a live process is stale.
    */
   readonly fingerprint: string;
@@ -99,6 +88,8 @@ export interface McpProviderSessionConfig {
   ) => Effect.Effect<McpProviderSessionConfig | undefined>;
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
+  /** Not part of `tools`: a changed set must not count as a changed tool. */
+  readonly moorageSkills?: McpProviderSessionMoorageSkills | undefined;
   readonly mcpProject?:
     | { readonly id: ProjectId; readonly servers: ReadonlySet<string> }
     | undefined;

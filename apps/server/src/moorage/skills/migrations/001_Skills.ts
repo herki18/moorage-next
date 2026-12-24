@@ -112,15 +112,4 @@ export default Effect.gen(function* () {
     CREATE INDEX idx_skill_proposals_skill_status
     ON skill_proposals (skill_name, status, created_at DESC)
   `;
-
-  // A row each time what a thread's turn worked with changes.
-  yield* sql`
-    CREATE TABLE thread_skills (
-      thread_id TEXT NOT NULL,
-      sequence INTEGER NOT NULL,
-      given_json TEXT NOT NULL,
-      at INTEGER NOT NULL,
-      PRIMARY KEY (thread_id, sequence)
-    )
-  `;
 });

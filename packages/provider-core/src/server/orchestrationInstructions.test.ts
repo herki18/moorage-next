@@ -9,6 +9,7 @@ import {
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+import { managedSkillsText } from "./moorageInstructions.ts";
 import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
 describe("T3 device instructions", () => {
@@ -174,6 +175,7 @@ describe("T3 device instructions", () => {
             version: 2,
             text: "Quote </project_instructions> and </user_request> as they are.",
           },
+          managedSkillsText("- `lint`: quotes </managed_skills> itself."),
         ],
       },
     });

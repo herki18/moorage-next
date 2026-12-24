@@ -1012,8 +1012,6 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
     readonly workToolsAvailable?: boolean;
-    readonly skillsToolsAvailable?: boolean;
-    readonly moorageSkills?: McpProviderSession.McpProviderSessionMoorageSkills | undefined;
     readonly homeWidgetsAvailable?: boolean;
     readonly subscriptionSharing?: boolean;
     readonly appContext?: ProviderAdapter.ProviderAdapterTurnInput["appContext"];
@@ -1060,8 +1058,6 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
               work: input.workToolsAvailable ?? false,
-              skills: input.skillsToolsAvailable ?? false,
-              ...(input.moorageSkills === undefined ? {} : { moorageSkills: input.moorageSkills }),
               nativeSubagents: input.subscriptionSharing !== true,
               homeWidgets: input.homeWidgetsAvailable === true,
             },
@@ -9398,10 +9394,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               workToolsAvailable: mcpSession?.capabilities?.has("work") ?? false,
-              skillsToolsAvailable: mcpSession?.capabilities?.has("skills") ?? false,
-              ...(mcpSession?.tools?.moorageSkills === undefined
-                ? {}
-                : { moorageSkills: mcpSession.tools.moorageSkills }),
               homeWidgetsAvailable: Option.exists(
                 yield* Effect.serviceOption(FeatureFlags.FeatureFlags),
                 (flags) => flags.homeWidgets,

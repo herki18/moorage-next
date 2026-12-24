@@ -75,7 +75,6 @@ import {
 } from "@t3tools/provider-core/server/nativeProtocolLogging";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildMoorageSkillsContext } from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
@@ -1335,22 +1334,12 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
 
         const mcpSession = yield* mcpSessions.read(input.threadId);
         const hasT3Mcp = mcpSession !== undefined && !connection.external;
-        const orchestrationSystemPromptFor = (currentSession: typeof mcpSession) => {
-          const skillsContext =
-            hasT3Mcp && currentSession?.capabilities?.has("skills") === true
-              ? buildMoorageSkillsContext({
-                  skills: currentSession.tools?.moorageSkills?.skills ?? [],
-                  loadTools: "default",
-                })
-              : undefined;
-          return t3OrchestrationSystemPrompt(
-            hasT3Mcp,
-            currentSession?.capabilities?.has("device") === true,
-            currentSession?.capabilities?.has("preview") === true,
-            currentSession?.capabilities?.has("work") === true,
-            skillsContext,
-          );
-        };
+        const orchestrationSystemPrompt = t3OrchestrationSystemPrompt(
+          hasT3Mcp,
+          mcpSession?.capabilities?.has("device") === true,
+          mcpSession?.capabilities?.has("preview") === true,
+          mcpSession?.capabilities?.has("work") === true,
+        );
         if (hasT3Mcp) {
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
@@ -4065,13 +4054,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           };
         };
         // Built from the variant actually sent, which drops one the catalog does not list.
-        const turnSystemPrompt = (
-          turn: ActiveOpenCodeTurn,
-          variant: string | undefined,
-          currentMcpSession: typeof mcpSession,
-        ) =>
+        const turnSystemPrompt = (turn: ActiveOpenCodeTurn, variant: string | undefined) =>
           [
-            orchestrationSystemPromptFor(currentMcpSession),
+            orchestrationSystemPrompt,
             buildRuntimeInstructions({
               harness: "OpenCode",
               model: turn.modelSelection.model,
@@ -4114,11 +4099,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           );
           const payload = {
             ...payloadWithoutVariant,
-            system: turnSystemPrompt(
-              turn,
-              selectedVariant,
-              (yield* mcpSessions.read(input.threadId)) ?? mcpSession,
-            ),
+            system: turnSystemPrompt(turn, selectedVariant),
             ...(selectedVariant === undefined ? {} : { variant: selectedVariant }),
           };
           const match = messageText.trim().match(/^\/(\S+)(?:\s+([\s\S]*))?$/);

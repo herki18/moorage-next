@@ -2,10 +2,7 @@ import type { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy"
 import type { McpToolExposureMode } from "./mcpSession.ts";
 import { skipProductInstructions } from "./moorageInstructions.ts";
 import { MOORAGE_VISUALS_RULE } from "./moorageVisualsInstructions.ts";
-import {
-  MOORAGE_SKILLS_INSTRUCTIONS,
-  MOORAGE_WORK_INSTRUCTIONS,
-} from "./moorageWorkInstructions.ts";
+import { MOORAGE_WORK_INSTRUCTIONS } from "./moorageWorkInstructions.ts";
 import { AGENT_FEEDBACK_INSTRUCTIONS } from "./runtimeInstructions.ts";
 
 // In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle T3 Code, so
@@ -120,10 +117,6 @@ export interface T3AcpInstructionState {
   readonly hasBrowserTools: boolean;
   /** Moorage Next's Work tools. */
   readonly hasWorkTools?: boolean;
-  /** Moorage Next's Skills tools. */
-  readonly hasSkillsTools?: boolean;
-  /** Rendered compact Moorage Skills context for this thread. */
-  readonly moorageSkillsContext?: string | undefined;
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
@@ -139,8 +132,6 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
     (input.previousState.hasWorkTools === true) === (input.state.hasWorkTools === true) &&
-    (input.previousState.hasSkillsTools === true) === (input.state.hasSkillsTools === true) &&
-    (input.previousState.moorageSkillsContext ?? "") === (input.state.moorageSkillsContext ?? "") &&
     input.previousState.toolExposure === input.state.toolExposure
   ) {
     return input.prompt;
@@ -155,9 +146,6 @@ export function t3AcpPromptWithInstructions(input: {
           ...(input.state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
           T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
           ...(input.state.hasWorkTools === true ? [MOORAGE_WORK_INSTRUCTIONS] : []),
-          ...(input.state.hasSkillsTools === true
-            ? [input.state.moorageSkillsContext || MOORAGE_SKILLS_INSTRUCTIONS]
-            : []),
           ...(input.state.toolExposure === "deferred-proxy"
             ? [T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS]
             : []),
@@ -232,13 +220,11 @@ const orchestrationInstructions = (
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
   hasWorkTools = false,
-  skillsContext?: string,
 ) =>
   T3_CODE_ORCHESTRATION_INSTRUCTIONS +
   (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
   (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "") +
-  (hasWorkTools ? `\n${MOORAGE_WORK_INSTRUCTIONS}\n` : "") +
-  (skillsContext ? `\n${skillsContext}\n` : "");
+  (hasWorkTools ? `\n${MOORAGE_WORK_INSTRUCTIONS}\n` : "");
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -252,25 +238,16 @@ export function t3OrchestrationPrompt(input: {
   readonly hasBrowserTools: boolean;
   /** Moorage Next's Work tools; their rules go with the orchestration instructions. */
   readonly hasWorkTools?: boolean;
-  /** Moorage Next's Skills tools; their rules and compact index go with the orchestration instructions. */
-  readonly hasSkillsTools?: boolean;
-  readonly moorageSkillsContext?: string | undefined;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
   readonly browserInstructionsDelivered: boolean;
   /** Unset: Work is not tracked on its own and arrives only with the orchestration block. */
   readonly workInstructionsDelivered?: boolean;
-  /** The last Moorage Skills context delivered in this conversation, when tracked. */
-  readonly deliveredSkillsContext?: string | undefined;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
 }): string {
   if (!input.hasT3Mcp) return input.prompt;
-  const skillsContext =
-    input.hasSkillsTools === true
-      ? input.moorageSkillsContext || MOORAGE_SKILLS_INSTRUCTIONS
-      : undefined;
   const instructions = [
     ...(input.orchestrationDelivered
       ? [
@@ -283,16 +260,12 @@ export function t3OrchestrationPrompt(input: {
           input.hasWorkTools === true && input.workInstructionsDelivered === false
             ? MOORAGE_WORK_INSTRUCTIONS
             : undefined,
-          skillsContext !== undefined && input.deliveredSkillsContext !== skillsContext
-            ? skillsContext
-            : undefined,
         ]
       : [
           orchestrationInstructions(
             input.hasDeviceTools,
             input.hasBrowserTools,
             input.hasWorkTools === true,
-            skillsContext,
           ),
         ]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
@@ -307,9 +280,8 @@ export function t3OrchestrationSystemPrompt(
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
   hasWorkTools = false,
-  skillsContext?: string,
 ): string | undefined {
   return hasT3Mcp
-    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, hasWorkTools, skillsContext)
+    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, hasWorkTools)
     : undefined;
 }

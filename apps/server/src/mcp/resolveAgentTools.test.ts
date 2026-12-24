@@ -15,7 +15,7 @@ const skill = (name: string, enabled = true) => ({ name, path: `/skills/${name}`
 const provider = (
   instanceId: ProviderInstanceId,
   skills: ReturnType<typeof skill>[],
-): ServerProvider => ({ instanceId, skills }) as unknown as ServerProvider;
+): ServerProvider => ({ instanceId, enabled: true, skills }) as unknown as ServerProvider;
 
 const settings = {
   ...DEFAULT_SERVER_SETTINGS,
@@ -89,85 +89,41 @@ describe("listAgentTools", () => {
     ).toEqual(["github", "tracker"]);
   });
 
-  it("deduplicates staged Moorage worktree and cache symlinks without false shadowing warnings", () => {
+  it("lists a managed skill once, whatever copies of it the agents' scans found", () => {
+    const managed = (name: string) => ({
+      name,
+      description: `About ${name}`,
+      scope: { kind: "shared" as const },
+      mode: "listed" as const,
+      effectiveRev: 1,
+      headRev: 1,
+      stalePin: false,
+      digest: "0".repeat(64),
+      hasScripts: false,
+      sourceTarget: { kind: "everywhere" as const },
+    });
+    const at = (name: string, path: string) => ({ name, path, enabled: true });
     const listed = listAgentTools({
       settings,
       projectId,
       overrides: undefined,
       providers: [
+        provider(claude, [
+          at("moorage:audit", "/state/moorage/skills/claude/12/skills/audit/SKILL.md"),
+        ]),
         provider(codex, [
-          {
-            name: "commit-discipline",
-            path: "/state/userdata/moorage/skills/bundles/abc123/SKILL.md",
-            enabled: true,
-          },
-          {
-            name: "demo-app-audit",
-            path: "/repo/worktree/.agents/skills/moorage-demo-app-audit/SKILL.md",
-            enabled: true,
-          },
-          {
-            name: "release-check",
-            path: "/repo/worktree/.agents/skills/release-check/SKILL.md",
-            enabled: true,
-          },
+          at("lint", "/state/moorage/skills/bundles/ab/SKILL.md"),
+          at("ended", "/worktree/.agents/skills/moorage-ended/SKILL.md"),
+          at("audit", "/repo/.agents/skills/audit/SKILL.md"),
         ]),
       ],
-      moorageSkills: {
-        project: "skills-demo-app",
-        product: "demo-suite",
-        setDigest: "digest-1",
-        brokenPins: [],
-        skills: [
-          {
-            name: "commit-discipline",
-            description: "Shared commit helper",
-            scope: { kind: "shared" },
-            effectiveRev: 1,
-            headRev: 1,
-            digest: "abc123",
-            mode: "listed",
-            stalePin: false,
-            hasScripts: true,
-            sourceTarget: { kind: "everywhere" },
-          },
-          {
-            name: "demo-app-audit",
-            description: "Project audit",
-            scope: { kind: "project", slug: "skills-demo-app" },
-            effectiveRev: 1,
-            headRev: 1,
-            digest: "def456",
-            mode: "listed",
-            stalePin: false,
-            hasScripts: true,
-            sourceTarget: { kind: "project", slug: "skills-demo-app" },
-          },
-          {
-            name: "release-check",
-            description: "Product release check",
-            scope: { kind: "product", slug: "demo-suite" },
-            effectiveRev: 1,
-            headRev: 2,
-            digest: "ghi789",
-            mode: "listed",
-            stalePin: true,
-            hasScripts: false,
-            sourceTarget: { kind: "project", slug: "skills-demo-app" },
-          },
-        ],
-      },
+      moorageSkills: [managed("lint"), managed("audit")],
     });
-
-    expect(listed.skills.map((entry) => entry.name)).toEqual([
-      "moorage:commit-discipline",
-      "moorage:demo-app-audit",
-      "moorage:release-check",
-      "release-check",
+    expect(listed.skills.map((skill) => [skill.name, skill.providers])).toEqual([
+      ["audit", [codex]],
+      ["moorage:audit", [claude, codex]],
+      ["moorage:lint", [claude, codex]],
     ]);
-    expect(
-      listed.skills.filter((entry) => entry.shadowWarning !== undefined).map((entry) => entry.name),
-    ).toEqual(["moorage:release-check", "release-check"]);
   });
 });
 

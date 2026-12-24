@@ -165,7 +165,6 @@ import {
   t3AcpPromptWithInstructions,
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildMoorageSkillsContext } from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -11183,21 +11182,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         ) {
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
           const toolExposure = mcpToolExposureMode(flavor.deferMcpTools);
-          const hasSkillsTools = mcpSession?.capabilities?.has("skills") === true;
-          const moorageSkillsContext = hasSkillsTools
-            ? buildMoorageSkillsContext({
-                skills: mcpSession?.tools?.moorageSkills?.skills ?? [],
-                loadTools: "default",
-              })
-            : undefined;
           const instructionState = {
             interactionMode: turnInput.runtimePolicy.interactionMode,
             hasT3Mcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
             hasBrowserTools: mcpSession?.capabilities?.has("preview") === true,
             hasWorkTools: mcpSession?.capabilities?.has("work") === true,
-            hasSkillsTools,
-            ...(moorageSkillsContext === undefined ? {} : { moorageSkillsContext }),
             ...(toolExposure === undefined ? {} : { toolExposure }),
           } satisfies T3AcpInstructionState;
           const userText =

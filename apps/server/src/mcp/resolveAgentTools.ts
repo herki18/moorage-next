@@ -7,10 +7,7 @@ import {
   mcpServerTransportSummary,
 } from "@t3tools/contracts/agentTools";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
-import type {
-  MoorageResolvedSkill,
-  MoorageResolvedSkillSet,
-} from "@t3tools/contracts/moorageSkills";
+import type { MoorageResolvedSkill } from "@t3tools/contracts/moorageSkills";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ServerSettings } from "@t3tools/contracts/settings";
@@ -21,10 +18,7 @@ import {
 } from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
-import type {
-  McpProviderSessionMoorageSkills,
-  McpProviderSessionTools,
-} from "@t3tools/provider-core/server/mcpSession";
+import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
@@ -55,28 +49,17 @@ export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
   agentServersOff: ReadonlyArray<string> = [],
-  moorageSkills?: McpProviderSessionMoorageSkills,
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
   const disabledAgentMcpServers = [...new Set(agentServersOff)].toSorted();
-  const moorageSkillsDigest = moorageSkills?.setDigest;
   const fingerprint =
-    servers.length === 0 &&
-    disabledSkills.length === 0 &&
-    disabledAgentMcpServers.length === 0 &&
-    moorageSkillsDigest === undefined
+    servers.length === 0 && disabledSkills.length === 0 && disabledAgentMcpServers.length === 0
       ? ""
-      : JSON.stringify({
-          servers,
-          disabledSkills,
-          disabledAgentMcpServers,
-          ...(moorageSkillsDigest === undefined ? {} : { moorageSkillsDigest }),
-        });
+      : JSON.stringify({ servers, disabledSkills, disabledAgentMcpServers });
   return {
     servers,
     disabledSkills,
     ...(disabledAgentMcpServers.length === 0 ? {} : { disabledAgentMcpServers }),
-    ...(moorageSkills === undefined ? {} : { moorageSkills }),
     fingerprint,
   };
 }
@@ -84,21 +67,14 @@ export function agentTools(
 const byName = (left: { readonly name: string }, right: { readonly name: string }) =>
   left.name.localeCompare(right.name);
 
-const moorageSkillSourceLabel = (skill: MoorageResolvedSkill): string => {
-  switch (skill.scope.kind) {
-    case "shared":
-      return "moorage:shared";
-    case "product":
-      return `moorage:product:${skill.scope.slug}`;
-    case "project":
-      return `moorage:project:${skill.scope.slug}`;
-  }
-};
+/** Where Moorage Next puts managed skills: agents' scans find its copies there. */
+const MANAGED_COPY =
+  /[\\/](?:\.agents[\\/]skills[\\/]moorage-|moorage[\\/]skills[\\/](?:bundles|claude)[\\/])/;
 
 /**
  * What a thread's sessions get, for a client to show. Skills come from the
- * providers' own scans plus active Moorage managed skills when available; one a
- * provider's config already turns off is left out, since T3 can only add "off" rules.
+ * providers' own scans; one a provider's config already turns off is left out,
+ * since T3 can only add "off" rules.
  */
 export function listAgentTools(input: {
   readonly settings: ServerSettings;
@@ -107,8 +83,8 @@ export function listAgentTools(input: {
   readonly providers: ReadonlyArray<ServerProvider>;
   /** The folder the thread's agents work in; its scanned skills replace the machine's, as in the composer. */
   readonly cwd?: string | undefined;
-  /** Resolved Moorage managed skills for this project, when SkillStore is active. */
-  readonly moorageSkills?: MoorageResolvedSkillSet | null | undefined;
+  /** The managed skills of the thread's Moorage Projects. */
+  readonly moorageSkills?: ReadonlyArray<MoorageResolvedSkill>;
 }): AgentToolsList {
   const project = resolveProjectSettings(input.settings, input.projectId).settings;
   const effective = applyThreadToolOverrides(project, input.overrides);
@@ -128,47 +104,15 @@ export function listAgentTools(input: {
       };
     })
     .toSorted(byName);
-  const managedByLowerName = new Map<string, MoorageResolvedSkill>(
-    (input.moorageSkills?.skills ?? []).map((skill) => [skill.name.toLowerCase(), skill]),
-  );
   const skills = new Map<
     string,
-    {
-      name: string;
-      description?: string;
-      providers: ProviderInstanceId[];
-      source?: string;
-      version?: number;
-      shadowWarning?: string;
-    }
+    { name: string; description?: string; providers: ProviderInstanceId[] }
   >();
-  const isStagedMooragePath = (pathValue: string | undefined): boolean => {
-    if (!pathValue) return false;
-    const normalized = pathValue.replaceAll("\\", "/").toLowerCase();
-    return (
-      normalized.includes("/.agents/skills/moorage-") || normalized.includes("/moorage/skills/")
-    );
-  };
-  const stagedProvidersByManagedName = new Map<string, Set<ProviderInstanceId>>();
   for (const provider of input.providers) {
     const workspace = provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === input.cwd);
     for (const skill of workspace?.skills ?? provider.skills) {
-      if (!skill.enabled) continue;
+      if (!skill.enabled || MANAGED_COPY.test(skill.path)) continue;
       const key = skill.name.toLowerCase();
-      // Merge staged Moorage plugin/worktree copies (including canonicalized symlink paths) into the managed entry.
-      const stagedBare =
-        key.startsWith("moorage:") || key.startsWith("moorage-")
-          ? key.slice("moorage:".length)
-          : isStagedMooragePath(skill.path)
-            ? key
-            : null;
-      if (stagedBare !== null && managedByLowerName.has(stagedBare)) {
-        const providersForManaged =
-          stagedProvidersByManagedName.get(stagedBare) ?? new Set<ProviderInstanceId>();
-        providersForManaged.add(provider.instanceId);
-        stagedProvidersByManagedName.set(stagedBare, providersForManaged);
-        continue;
-      }
       const entry = skills.get(key) ?? {
         name: skill.name,
         ...(skill.description === undefined ? {} : { description: skill.description }),
@@ -178,29 +122,12 @@ export function listAgentTools(input: {
       skills.set(key, entry);
     }
   }
-  const activeProviderIds = input.providers
-    .filter((provider) => provider.enabled !== false)
-    .map((provider) => provider.instanceId);
-  for (const managed of input.moorageSkills?.skills ?? []) {
-    const bareLower = managed.name.toLowerCase();
-    const canonicalName = `moorage:${managed.name}`;
-    const canonicalKey = canonicalName.toLowerCase();
-    const providers = [
-      ...new Set([...activeProviderIds, ...(stagedProvidersByManagedName.get(bareLower) ?? [])]),
-    ];
-    const localShadow = skills.get(bareLower);
-    let shadowWarning: string | undefined;
-    if (localShadow !== undefined) {
-      shadowWarning = `Local skill "${localShadow.name}" shares the bare name "${managed.name}"; invoke "${canonicalName}" to target the managed skill.`;
-      localShadow.shadowWarning = `Shares bare name with Moorage managed skill "${canonicalName}".`;
-    }
-    skills.set(canonicalKey, {
-      name: canonicalName,
-      ...(managed.description ? { description: managed.description } : {}),
-      providers,
-      source: moorageSkillSourceLabel(managed),
-      version: managed.effectiveRev,
-      ...(shadowWarning === undefined ? {} : { shadowWarning }),
+  const providers = input.providers.filter(({ enabled }) => enabled);
+  for (const { name, description } of input.moorageSkills ?? []) {
+    skills.set(`moorage:${name}`, {
+      name: `moorage:${name}`,
+      description,
+      providers: providers.map(({ instanceId }) => instanceId),
     });
   }
   return {

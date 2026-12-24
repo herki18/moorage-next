@@ -1,16 +1,10 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { ServerProvider } from "@t3tools/contracts/server";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
-  buildMoorageSkillsContext,
-  MOORAGE_SKILLS_CONTEXT_MAX_BYTES,
-} from "@t3tools/provider-core/server/moorageWorkInstructions";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+  type MoorageResolvedSkill,
+  type MoorageSkillFile,
+  MoorageSkillNotFoundError,
+} from "@t3tools/contracts/moorageSkills";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -20,651 +14,243 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
-import { agentTools, listAgentTools } from "../../mcp/resolveAgentTools.ts";
-import { claudeEffectiveQueryPolicyKey } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
-import {
-  buildCodexAdditionalContext,
-  CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
-} from "../../provider/CodexDeveloperInstructions.ts";
 import { discoverClaudeSkills } from "../../provider/Drivers/ClaudeSkills.ts";
-import * as ProductsDatabase from "../products/ProductsDatabase.ts";
-import * as ProductStore from "../products/ProductStore.ts";
+import { computeBundleDigest } from "./bundleValidation.ts";
 import * as SkillMaterializer from "./SkillMaterializer.ts";
-import * as SkillsDatabase from "./SkillsDatabase.ts";
-import * as SkillStore from "./SkillStore.ts";
+import * as SkillSource from "./SkillSource.ts";
 
-const PERSON: MoorageWorkActor = { type: "person", name: null };
+const encoder = new TextEncoder();
+const FILES = new Map<string, ReadonlyArray<MoorageSkillFile>>();
 
-const skillMd = (name: string, description: string, extraFrontmatter = "", body = "Follow this.") =>
-  `---\nname: ${name}\ndescription: ${description}${extraFrontmatter ? `\n${extraFrontmatter}` : ""}\n---\n\n${body}\n`;
-
-const makeWritableTree = (
-  fileSystem: FileSystem.FileSystem,
-  path: Path.Path,
-  root: string,
-): Effect.Effect<void> =>
-  Effect.gen(function* () {
-    const isSymlink = yield* fileSystem.readLink(root).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
-    if (isSymlink) return;
-    const info = yield* fileSystem.stat(root).pipe(Effect.orElseSucceed(() => undefined));
-    if (info === undefined) return;
-    if (info.type === "Directory") {
-      yield* fileSystem.chmod(root, 0o755).pipe(Effect.ignore);
-      const entries = yield* fileSystem
-        .readDirectory(root)
-        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-      for (const entry of entries) {
-        yield* makeWritableTree(fileSystem, path, path.join(root, entry));
-      }
-    } else if (info.type === "File") {
-      yield* fileSystem.chmod(root, 0o644).pipe(Effect.ignore);
-    }
-  });
-
-const makeLayer = () => {
-  const products = ProductStore.layer.pipe(Layer.provide(ProductsDatabase.layerMemory));
-  const skills = SkillStore.layer.pipe(
-    Layer.provide(SkillsDatabase.layerMemory),
-    Layer.provide(products),
-  );
-  const materializer = SkillMaterializer.layer.pipe(Layer.provide(skills), Layer.provide(products));
-  // Restore write bits on read-only cache directories before layerTest removes its temp dir.
-  const cacheCleanup = Layer.effectDiscard(
-    Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      yield* Effect.addFinalizer(() =>
-        makeWritableTree(fileSystem, path, path.join(config.stateDir, "moorage", "skills")),
-      );
-    }),
-  );
-  return Layer.mergeAll(products, skills, materializer, cacheCleanup).pipe(
-    Layer.provideMerge(
-      ServerConfig.layerTest(process.cwd(), { prefix: "moorage-skill-materializer-" }).pipe(
-        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layerSecureRandom)),
-      ),
+const skill = (
+  name: string,
+  options: Partial<Pick<MoorageResolvedSkill, "mode" | "digest">> = {},
+): MoorageResolvedSkill => {
+  const files = [
+    {
+      path: "SKILL.md",
+      text: `---\nname: ${name}\ndescription: About ${name}.\n---\n\nDo it.\n`,
+      executable: false,
+    },
+    { path: "scripts/run.sh", text: "#!/bin/sh\necho ok\n", executable: true },
+  ];
+  FILES.set(name, files);
+  return {
+    name,
+    description: `About ${name}.`,
+    scope: { kind: "shared" },
+    mode: "listed",
+    effectiveRev: 1,
+    headRev: 1,
+    stalePin: false,
+    digest: computeBundleDigest(
+      files.map((file) => ({ ...file, bytes: encoder.encode(file.text) })),
     ),
-  );
+    hasScripts: true,
+    sourceTarget: { kind: "everywhere" },
+    ...options,
+  };
 };
 
-const runGit = (cwd: string, args: ReadonlyArray<string>) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const handle = yield* spawner.spawn(
-        ChildProcess.make("git", [...args], {
-          cwd,
-          stdin: "ignore",
-          stderr: "pipe",
-        }),
-      );
-      const [stdout, stderr, exitCode] = yield* Effect.all(
-        [
-          handle.stdout.pipe(Stream.decodeText(), Stream.mkString),
-          handle.stderr.pipe(Stream.decodeText(), Stream.mkString),
-          handle.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-      return { exitCode: Number(exitCode), stdout, stderr };
-    }),
+const layer = SkillMaterializer.layer.pipe(
+  Layer.provide(
+    Layer.succeed(
+      SkillSource.SkillSource,
+      SkillSource.SkillSource.of({
+        forRepository: () => Effect.succeed(null),
+        files: ({ name }) => {
+          const files = FILES.get(name);
+          return files === undefined
+            ? Effect.fail(new MoorageSkillNotFoundError({ skillName: name }))
+            : Effect.succeed(files);
+        },
+        copy: Effect.succeed(null),
+        changes: Stream.empty,
+      }),
+    ),
+  ),
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "moorage-skill-materializer-" }).pipe(
+      Layer.provideMerge(NodeServices.layer),
+    ),
+  ),
+);
+
+const run = Effect.fnUntraced(function* (cwd: string, command: string, ...args: Array<string>) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const handle = yield* spawner.spawn(
+    ChildProcess.make(command, args, { cwd, stdin: "ignore", stderr: "ignore" }),
   );
+  const text = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString);
+  assert.strictEqual(Number(yield* handle.exitCode), 0, `${command} ${args.join(" ")}`);
+  return text;
+}, Effect.scoped);
 
-const mustGit = (cwd: string, args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const result = yield* runGit(cwd, args);
-    assert.strictEqual(
-      result.exitCode,
-      0,
-      `git ${args.join(" ")} failed (${result.exitCode}): ${result.stderr}`,
-    );
-    return result.stdout;
-  });
-
-const createGitRepoWithWorktree = Effect.gen(function* () {
+const setup = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const tempRoot = yield* fileSystem.makeTempDirectoryScoped({ prefix: "moorage-git-skills-" });
-  const mainRepo = path.join(tempRoot, "repo");
-  const worktreeDir = path.join(tempRoot, "wt-feature");
-  yield* fileSystem.makeDirectory(mainRepo, { recursive: true });
-  yield* mustGit(mainRepo, ["init", "-b", "main"]);
-  yield* mustGit(mainRepo, ["config", "user.email", "test@example.com"]);
-  yield* mustGit(mainRepo, ["config", "user.name", "Test User"]);
-  yield* fileSystem.writeFileString(path.join(mainRepo, "README.md"), "# Demo\n");
-  yield* mustGit(mainRepo, ["add", "README.md"]);
-  yield* mustGit(mainRepo, ["commit", "-m", "initial"]);
-  yield* mustGit(mainRepo, ["worktree", "add", "-b", "feature/skills", worktreeDir]);
-  return { tempRoot, mainRepo, worktreeDir };
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const materializer = yield* SkillMaterializer.SkillMaterializer;
+  const top = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped());
+  // The folders of a kept skill are read-only, also to the removal of the test's own.
+  yield* Effect.addFinalizer(() =>
+    run(stateDir, "chmod", "-R", "u+w", stateDir).pipe(Effect.ignore),
+  );
+  const at = (...names: Array<string>) => path.join(top, ...names);
+  const git = (cwd: string, ...args: Array<string>) =>
+    run(cwd, "git", "-c", "user.name=T", "-c", "user.email=t@example.com", ...args);
+  const write = Effect.fnUntraced(function* (file: string, text: string) {
+    yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+    yield* fileSystem.writeFileString(file, text);
+  });
+  yield* write(at("repo", "README.md"), "# Demo\n");
+  yield* git(at("repo"), "init", "-q", "-b", "main");
+  yield* git(at("repo"), "add", ".");
+  yield* git(at("repo"), "commit", "-q", "-m", "first");
+  const worktree = (name: string) =>
+    git(at("repo"), "worktree", "add", "-q", "-b", name, at(name)).pipe(Effect.as(at(name)));
+  const stage = (
+    folder: string,
+    skills: ReadonlyArray<MoorageResolvedSkill>,
+    projectRoot = at("repo"),
+  ) =>
+    materializer
+      .prepare({ skills, check: true, place: { kind: "worktree", worktree: folder, projectRoot } })
+      .pipe(Effect.map(({ native }) => native));
+  const plugin = (skills: ReadonlyArray<MoorageResolvedSkill>, check = true) =>
+    materializer.prepare({ skills, check, place: { kind: "plugin" } });
+  return { fileSystem, path, at, git, write, worktree, stage, plugin };
 });
 
-describe("SkillMaterializer", () => {
-  it.live(
-    "stages read-only bundles atomically with 0444/0555 modes, Claude plugin layout (with on_request), Pi dirs, and session snapshots",
-    () =>
-      Effect.gen(function* () {
-        const store = yield* SkillStore.SkillStore;
-        const materializer = yield* SkillMaterializer.SkillMaterializer;
-        const products = yield* ProductStore.ProductStore;
-        const config = yield* ServerConfig.ServerConfig;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const platform = yield* HostProcess.Platform;
+describe("SkillMaterializer in a worktree", () => {
+  it.live("puts the skills there, takes away only its own, and Git shows only a person's", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, git, write, worktree, stage, at } = yield* setup;
+      const folder = yield* worktree("one");
+      const inSkills = (...names: Array<string>) => path.join(folder, ".agents/skills", ...names);
+      yield* write(inSkills("moorage-tracked", "SKILL.md"), "committed");
+      yield* git(folder, "add", ".");
+      yield* git(folder, "commit", "-q", "-m", "a skill of the repository");
+      yield* write(inSkills("moorage-notes", "notes.md"), "never committed");
+      yield* write(inSkills("moorage-mine", "SKILL.md"), "never committed");
+      yield* fileSystem.symlink(at("repo"), inSkills("moorage-link"));
 
-        const product = yield* products.addProduct({ name: "Acme" });
-        const project = yield* products.addProject({
-          product: product.slug,
-          repository: "github.com/acme/app",
-        });
+      const all = [skill("alpha"), skill("beta"), skill("tracked"), skill("mine")];
+      assert.deepEqual(yield* stage(folder, all), ["alpha", "beta"]);
+      assert.include(yield* fileSystem.readFileString(inSkills("moorage-alpha/SKILL.md")), "alpha");
+      assert.deepEqual((yield* git(folder, "status", "--porcelain")).trim().split("\n"), [
+        "?? .agents/skills/moorage-mine/",
+        "?? .agents/skills/moorage-notes/",
+      ]);
 
-        const listedSkill = yield* store.create(
-          {
-            name: "deploy-check",
-            scope: { kind: "shared" },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("deploy-check", "Verify deployment checklists."),
-                executable: false,
-              },
-              {
-                path: "references/checklist.md",
-                text: "# Checklist\n- Run smoke tests\n",
-                executable: false,
-              },
-              {
-                path: "scripts/verify.sh",
-                text: "#!/bin/sh\necho ok\n",
-                executable: true,
-              },
-            ],
-            initialMode: "listed",
-          },
-          PERSON,
-        );
-
-        yield* store.create(
-          {
-            name: "manual-release",
-            scope: { kind: "project", slug: project.slug },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("manual-release", "Cut a production release when explicitly asked."),
-                executable: false,
-              },
-            ],
-            initialMode: "on_request",
-          },
-          PERSON,
-        );
-
-        // Concurrent prepares for the same digest must both succeed cleanly without partial reads.
-        const [first, second] = yield* Effect.all(
-          [
-            materializer.prepareForThread({
-              workspaceRoot: null,
-              projectSlug: project.slug,
-              sessionId: "session-1",
-            }),
-            materializer.prepareForThread({
-              workspaceRoot: null,
-              projectSlug: project.slug,
-              sessionId: "session-2",
-            }),
-          ],
-          { concurrency: "unbounded" },
-        );
-
-        assert.isNotNull(first);
-        assert.isNotNull(second);
-        assert.strictEqual(first.setDigest, second.setDigest);
-        assert.isDefined(first.claudePluginDir);
-        assert.strictEqual(first.piSkillDirs?.length, 2);
-
-        const bundleDir = path.join(
-          config.stateDir,
-          "moorage",
-          "skills",
-          "bundles",
-          listedSkill.skill.headDigest,
-        );
-        assert.strictEqual(first.bundleDirs["deploy-check"], bundleDir);
-
-        if (platform !== "win32") {
-          const skillMdMode =
-            (yield* fileSystem.stat(path.join(bundleDir, "SKILL.md"))).mode & 0o777;
-          const refMode =
-            (yield* fileSystem.stat(path.join(bundleDir, "references", "checklist.md"))).mode &
-            0o777;
-          const scriptMode =
-            (yield* fileSystem.stat(path.join(bundleDir, "scripts", "verify.sh"))).mode & 0o777;
-          const dirMode = (yield* fileSystem.stat(bundleDir)).mode & 0o777;
-          const scriptsDirMode =
-            (yield* fileSystem.stat(path.join(bundleDir, "scripts"))).mode & 0o777;
-          assert.strictEqual(skillMdMode, 0o444);
-          assert.strictEqual(refMode, 0o444);
-          assert.strictEqual(scriptMode, 0o555);
-          assert.strictEqual(dirMode, 0o555);
-          assert.strictEqual(scriptsDirMode, 0o555);
+      const untouched = Effect.gen(function* () {
+        for (const [name, text] of [
+          ["moorage-tracked/SKILL.md", "committed"],
+          ["moorage-notes/notes.md", "never committed"],
+          ["moorage-mine/SKILL.md", "never committed"],
+        ] as const) {
+          assert.strictEqual(yield* fileSystem.readFileString(inSkills(name)), text);
         }
+        assert.strictEqual(yield* fileSystem.readLink(inSkills("moorage-link")), at("repo"));
+      });
+      yield* untouched;
 
-        // Verify Claude plugin manifest and skills/<name>/SKILL.md discovery.
-        const manifestText = yield* fileSystem.readFileString(
-          path.join(first.claudePluginDir!, ".claude-plugin", "plugin.json"),
-        );
-        assert.deepStrictEqual(JSON.parse(manifestText), {
-          name: "moorage",
-          version: "1.0.0",
-          description: "Moorage managed skills",
-        });
-
-        const onRequestSkillMd = yield* fileSystem.readFileString(
-          path.join(first.claudePluginDir!, "skills", "manual-release", "SKILL.md"),
-        );
-        assert.include(onRequestSkillMd, "disable-model-invocation: true");
-
-        const emptyClaudeHome = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "moorage-claude-home-",
-        });
-        const discoveredClaude = yield* discoverClaudeSkills(
-          { homePath: emptyClaudeHome },
-          undefined,
-          {},
-          [first.claudePluginDir!],
-        );
-        const byName = new Map(discoveredClaude.map((skill) => [skill.name, skill]));
-        assert.isDefined(byName.get("moorage:deploy-check"));
-        assert.isUndefined(byName.get("moorage:deploy-check")?.userInvocationOnly);
-        assert.isDefined(byName.get("moorage:manual-release"));
-        assert.strictEqual(byName.get("moorage:manual-release")?.userInvocationOnly, true);
-
-        // Verify Pi per-thread --skill directories on disk (including on_request disable-model-invocation).
-        for (const piDir of first.piSkillDirs ?? []) {
-          assert.isTrue(yield* fileSystem.exists(path.join(piDir, "SKILL.md")));
-        }
-        const piManualReleaseDir = (first.piSkillDirs ?? []).find((dir) =>
-          dir.endsWith("manual-release"),
-        );
-        assert.isDefined(piManualReleaseDir);
-        assert.include(
-          yield* fileSystem.readFileString(path.join(piManualReleaseDir!, "SKILL.md")),
-          "disable-model-invocation: true",
-        );
-
-        // Verify session snapshot recorded active versions and updates on publish.
-        const snapshotBefore = yield* materializer.getSessionSnapshot("session-1");
-        assert.isDefined(snapshotBefore);
-        assert.strictEqual(snapshotBefore?.setDigest, first.setDigest);
-        assert.deepStrictEqual(
-          snapshotBefore?.skills.map((entry) => ({ name: entry.name, rev: entry.rev })),
-          [
-            { name: "deploy-check", rev: 1 },
-            { name: "manual-release", rev: 1 },
-          ],
-        );
-
-        // Publish rev 2 and confirm digest, fingerprint, Claude policy key, and snapshot update.
-        yield* store.publish(
-          {
-            name: "deploy-check",
-            expectedRevision: listedSkill.skill.revision,
-            changes: [
-              {
-                path: "SKILL.md",
-                text: skillMd("deploy-check", "Verify updated deployment checklists.", "", "v2"),
-              },
-            ],
-          },
-          PERSON,
-        );
-        const updated = yield* materializer.prepareForThread({
-          workspaceRoot: null,
-          projectSlug: project.slug,
-          sessionId: "session-1",
-        });
-        assert.isNotNull(updated);
-        assert.notStrictEqual(updated.setDigest, first.setDigest);
-        assert.notStrictEqual(updated.claudePluginDir, first.claudePluginDir);
-
-        const fpBefore = agentTools([], [], [], first).fingerprint;
-        const fpAfter = agentTools([], [], [], updated).fingerprint;
-        assert.notStrictEqual(fpBefore, fpAfter);
-
-        const basePolicy = {
-          permissionMode: "default" as const,
-          installPermissionCallback: false,
-        };
-        const claudeKeyBefore = claudeEffectiveQueryPolicyKey(basePolicy, {
-          moorageSkillsDigest: first.setDigest,
-          ...(first.claudePluginDir === undefined
-            ? {}
-            : { mooragePluginDir: first.claudePluginDir }),
-        });
-        const claudeKeyAfter = claudeEffectiveQueryPolicyKey(basePolicy, {
-          moorageSkillsDigest: updated.setDigest,
-          ...(updated.claudePluginDir === undefined
-            ? {}
-            : { mooragePluginDir: updated.claudePluginDir }),
-        });
-        assert.notStrictEqual(claudeKeyBefore, claudeKeyAfter);
-
-        const snapshotAfter = yield* materializer.getSessionSnapshot("session-1");
-        assert.strictEqual(snapshotAfter?.setDigest, updated.setDigest);
-        assert.strictEqual(
-          snapshotAfter?.skills.find((entry) => entry.name === "deploy-check")?.rev,
-          2,
-        );
-      }).pipe(Effect.scoped, Effect.provide(makeLayer())),
+      yield* git(folder, "clean", "-fdxq", "-e", "moorage-notes", "-e", "moorage-mine");
+      assert.deepEqual(yield* stage(folder, all), ["alpha", "beta"]);
+      yield* fileSystem.symlink(at("repo"), inSkills("moorage-link"));
+      assert.deepEqual(yield* stage(folder, [skill("beta")]), ["beta"]);
+      assert.deepEqual(yield* stage(folder, []), []);
+      assert.notInclude(yield* fileSystem.readDirectory(inSkills()), "moorage-beta");
+      yield* untouched;
+    }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  it.live(
-    "stages cleanly into an isolated git worktree with empty git status, refuses tracked paths, cleans stale entries, re-stages after git clean -fdx, and refuses main checkout / non-git folders",
-    () =>
-      Effect.gen(function* () {
-        const store = yield* SkillStore.SkillStore;
-        const materializer = yield* SkillMaterializer.SkillMaterializer;
-        const products = yield* ProductStore.ProductStore;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const platform = yield* HostProcess.Platform;
-
-        const product = yield* products.addProduct({ name: "Acme" });
-        const project = yield* products.addProject({
-          product: product.slug,
-          repository: "github.com/acme/repo",
-        });
-
-        const alpha = yield* store.create(
-          {
-            name: "alpha",
-            scope: { kind: "project", slug: project.slug },
-            files: [
-              { path: "SKILL.md", text: skillMd("alpha", "Alpha skill."), executable: false },
-            ],
-            initialMode: "listed",
-          },
-          PERSON,
-        );
-        yield* store.create(
-          {
-            name: "tracked-one",
-            scope: { kind: "project", slug: project.slug },
-            files: [
-              {
-                path: "SKILL.md",
-                text: skillMd("tracked-one", "Managed tracked-one."),
-                executable: false,
-              },
-            ],
-            initialMode: "listed",
-          },
-          PERSON,
-        );
-
-        const { tempRoot, mainRepo, worktreeDir } = yield* createGitRepoWithWorktree;
-
-        // Track .agents/skills/moorage-tracked-one/SKILL.md in the worktree so staging must refuse to clobber it.
-        const trackedDir = path.join(worktreeDir, ".agents", "skills", "moorage-tracked-one");
-        const trackedFile = path.join(trackedDir, "SKILL.md");
-        yield* fileSystem.makeDirectory(trackedDir, { recursive: true });
-        yield* fileSystem.writeFileString(trackedFile, "REPO TRACKED CONTENT\n");
-        yield* mustGit(worktreeDir, ["add", ".agents/skills/moorage-tracked-one/SKILL.md"]);
-        yield* mustGit(worktreeDir, ["commit", "-m", "track custom skill"]);
-
-        // Also place a non-Moorage local skill that must never be touched by stale cleanup.
-        const localSkillFile = path.join(
-          worktreeDir,
-          ".agents",
-          "skills",
-          "team-local",
-          "SKILL.md",
-        );
-        yield* fileSystem.makeDirectory(path.dirname(localSkillFile), { recursive: true });
-        yield* fileSystem.writeFileString(localSkillFile, "TEAM LOCAL\n");
-        yield* mustGit(worktreeDir, ["add", ".agents/skills/team-local/SKILL.md"]);
-        yield* mustGit(worktreeDir, ["commit", "-m", "add local skill"]);
-
-        // 1. Refuse main checkout: worktreePath === null and worktreePath === mainRepo.
-        const onNullWorktree = yield* materializer.prepareForThread({
-          workspaceRoot: mainRepo,
-          worktreePath: null,
-          projectSlug: project.slug,
-        });
-        assert.isNotNull(onNullWorktree);
-        assert.strictEqual(onNullWorktree.worktreeStaged, false);
-        assert.isFalse(
-          yield* fileSystem.exists(path.join(mainRepo, ".agents", "skills", "moorage-alpha")),
-        );
-
-        const onSameRoot = yield* materializer.prepareForThread({
-          workspaceRoot: mainRepo,
-          worktreePath: mainRepo,
-          projectSlug: project.slug,
-        });
-        assert.isNotNull(onSameRoot);
-        assert.strictEqual(onSameRoot.worktreeStaged, false);
-        assert.isFalse(
-          yield* fileSystem.exists(path.join(mainRepo, ".agents", "skills", "moorage-alpha")),
-        );
-
-        // Refuse non-git folder (guards multi-repo task folders).
-        const nonGitFolder = path.join(tempRoot, "task-folder");
-        yield* fileSystem.makeDirectory(nonGitFolder, { recursive: true });
-        const onNonGit = yield* materializer.prepareForThread({
-          workspaceRoot: mainRepo,
-          worktreePath: nonGitFolder,
-          projectSlug: project.slug,
-        });
-        assert.isNotNull(onNonGit);
-        assert.strictEqual(onNonGit.worktreeStaged, false);
-        assert.isFalse(
-          yield* fileSystem.exists(path.join(nonGitFolder, ".agents", "skills", "moorage-alpha")),
-        );
-
-        // 2. Stage into isolated linked worktree.
-        const staged = yield* materializer.prepareForThread({
-          workspaceRoot: mainRepo,
-          worktreePath: worktreeDir,
-          projectSlug: project.slug,
-        });
-        assert.isNotNull(staged);
-        assert.strictEqual(staged.worktreeStaged, true);
-        assert.deepStrictEqual(staged.skippedTrackedSkills, ["tracked-one"]);
-
-        const alphaPath = path.join(worktreeDir, ".agents", "skills", "moorage-alpha");
-        assert.isTrue(yield* fileSystem.exists(path.join(alphaPath, "SKILL.md")));
-        if (platform !== "win32") {
-          const linkTarget = yield* fileSystem.readLink(alphaPath);
-          assert.strictEqual(linkTarget, staged.bundleDirs["alpha"]);
-        }
-        // Tracked skill stayed untouched.
-        assert.strictEqual(yield* fileSystem.readFileString(trackedFile), "REPO TRACKED CONTENT\n");
-
-        // git status --porcelain must be completely empty!
-        const status = yield* mustGit(worktreeDir, ["status", "--porcelain"]);
-        assert.strictEqual(status.trim(), "");
-
-        // Exclude rule must have been appended once to the common info/exclude (idempotent across calls).
-        const excludeRelative = (yield* mustGit(worktreeDir, [
-          "rev-parse",
-          "--git-path",
-          "info/exclude",
-        ])).trim();
-        const excludeFile = path.resolve(worktreeDir, excludeRelative);
-        yield* materializer.prepareForThread({
-          workspaceRoot: mainRepo,
-          worktreePath: worktreeDir,
-          projectSlug: project.slug,
-        });
-        const excludeLines = (yield* fileSystem.readFileString(excludeFile))
-          .split(/\r?\n/)
-          .filter((line) => line.trim() === ".agents/skills/moorage-*");
-        assert.strictEqual(excludeLines.length, 1);
-
-        // 3. git clean -fdx removes staged symlink; calling prepareForThread restores it cleanly.
-        yield* mustGit(worktreeDir, ["clean", "-fdx"]);
-        assert.isFalse(yield* fileSystem.exists(path.join(alphaPath, "SKILL.md")));
-        const restaged = yield* materializer.prepareForThread({
-          workspaceRoot: mainRepo,
-          worktreePath: worktreeDir,
-          projectSlug: project.slug,
-        });
-        assert.isNotNull(restaged);
-        assert.strictEqual(restaged.worktreeStaged, true);
-        assert.isTrue(yield* fileSystem.exists(path.join(alphaPath, "SKILL.md")));
-        assert.strictEqual((yield* mustGit(worktreeDir, ["status", "--porcelain"])).trim(), "");
-
-        // 4. Disabling alpha cleans stale moorage-alpha without touching tracked or non-Moorage skills.
-        yield* store.setBinding(
-          {
-            name: "alpha",
-            target: { kind: "project", slug: project.slug },
-            mode: "off",
-            pinnedRev: null,
-            expectedRevision: alpha.skill.revision,
-          },
-          PERSON,
-        );
-        yield* materializer.prepareForThread({
-          workspaceRoot: mainRepo,
-          worktreePath: worktreeDir,
-          projectSlug: project.slug,
-        });
-        assert.isFalse(yield* fileSystem.exists(alphaPath));
-        assert.strictEqual(yield* fileSystem.readFileString(trackedFile), "REPO TRACKED CONTENT\n");
-        assert.strictEqual(yield* fileSystem.readFileString(localSkillFile), "TEAM LOCAL\n");
-        assert.strictEqual((yield* mustGit(worktreeDir, ["status", "--porcelain"])).trim(), "");
-      }).pipe(Effect.scoped, Effect.provide(makeLayer())),
+  it.live("never follows a link out of the worktree, with skills or without", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, write, worktree, stage, at } = yield* setup;
+      yield* write(at("outside", "skills", "moorage-family-photos", "one.jpg"), "photo");
+      yield* fileSystem.makeDirectory(at("empty"));
+      const before = yield* run(at("outside"), "find", ".");
+      const whole = yield* worktree("whole");
+      yield* fileSystem.symlink(at("outside"), path.join(whole, ".agents"));
+      const inner = yield* worktree("inner");
+      yield* fileSystem.makeDirectory(path.join(inner, ".agents"));
+      yield* fileSystem.symlink(at("outside", "skills"), path.join(inner, ".agents/skills"));
+      const missing = yield* worktree("missing");
+      yield* fileSystem.symlink(at("empty"), path.join(missing, ".agents"));
+      for (const folder of [whole, inner, missing]) {
+        assert.deepEqual(yield* stage(folder, [skill("alpha")]), []);
+        assert.deepEqual(yield* stage(folder, []), []);
+      }
+      assert.strictEqual(yield* run(at("outside"), "find", "."), before);
+      assert.deepEqual(yield* fileSystem.readDirectory(at("empty")), []);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  it("caps compact Moorage Skills context strictly below 3,500 UTF-8 bytes and fits Codex limits", () => {
-    const manySkills = Array.from({ length: 80 }, (_, index) => ({
-      name: `skill-${String(index + 1).padStart(2, "0")}-workflow`,
-      description: `Detailed operational runbook ${index + 1} with multibyte emoji 🚀 and guidance for safe execution across services and environments.`,
-      mode: index % 5 === 0 ? ("on_request" as const) : ("listed" as const),
-    }));
+  it.live("leaves a repository's main checkout and a project's own folder alone", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, worktree, stage, at } = yield* setup;
+      const linked = yield* worktree("linked");
+      yield* fileSystem.makeDirectory(at("plain"));
+      for (const [folder, projectRoot] of [
+        [at("repo"), at("repo")],
+        [at("repo"), linked],
+        [linked, linked],
+        [at("plain"), at("repo")],
+      ] as const) {
+        assert.deepEqual(yield* stage(folder, [skill("alpha")], projectRoot), []);
+        assert.isFalse(yield* fileSystem.exists(path.join(folder, ".agents")));
+      }
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+});
 
-    const context = buildMoorageSkillsContext({ skills: manySkills, loadTools: "claude" });
-    const bytes = Buffer.byteLength(context, "utf8");
-    assert.isBelow(bytes, 3_500);
-    assert.isAtMost(bytes, MOORAGE_SKILLS_CONTEXT_MAX_BYTES);
-    assert.include(context, "skill_propose");
-    assert.include(context, ".agents/skills/moorage-*");
-    assert.include(context, "more; call `skill_list` to see all");
-    assert.notInclude(context, "moorage:skill-01-workflow");
-
-    const codexContext = buildCodexAdditionalContext(
-      { model: "gpt-5" },
-      {
-        browser: true,
-        device: true,
-        work: true,
-        skills: true,
-        moorageSkills: {
-          projectSlug: "app",
-          setDigest: "a".repeat(64),
-          skills: manySkills.map((skill) => ({
-            ...skill,
-            effectiveRev: 1,
-            digest: "b".repeat(64),
-            hasScripts: false,
-          })),
-        },
-      },
-    );
-    assert.isDefined(codexContext.moorage_skills);
-    assert.isBelow(Buffer.byteLength(codexContext.moorage_skills!.value, "utf8"), 3_500);
-    for (const [key, entry] of Object.entries(codexContext)) {
-      assert.isAtMost(
-        Buffer.byteLength(entry.value, "utf8"),
-        CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
-        `${key} exceeded Codex per-entry cap`,
-      );
-    }
-  });
-
-  it("surfaces Moorage managed skills with source/version info, deduplicates staged entries, and flags shadowing in listAgentTools", () => {
-    const claude = ProviderInstanceId.make("claudeAgent");
-    const codex = ProviderInstanceId.make("codex");
-    const projectId = ProjectId.make("project-1");
-    const provider = (
-      instanceId: ProviderInstanceId,
-      skills: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>,
-    ): ServerProvider =>
-      ({
-        instanceId,
-        enabled: true,
-        skills: skills.map((skill) => ({ ...skill, path: `/skills/${skill.name}` })),
-      }) as unknown as ServerProvider;
-
-    const listed = listAgentTools({
-      settings: DEFAULT_SERVER_SETTINGS,
-      projectId,
-      overrides: undefined,
-      providers: [
-        provider(claude, [
-          { name: "deploy", enabled: true },
-          { name: "moorage:deploy", enabled: true },
-        ]),
-        provider(codex, [{ name: "moorage-shared-style", enabled: true }]),
-      ],
-      moorageSkills: {
-        project: "app",
-        product: "acme",
-        setDigest: "a".repeat(64),
-        brokenPins: [],
-        skills: [
-          {
-            name: "deploy",
-            description: "Managed deploy workflow",
-            scope: { kind: "project", slug: "app" },
-            mode: "listed",
-            effectiveRev: 3,
-            headRev: 3,
-            stalePin: false,
-            digest: "b".repeat(64),
-            hasScripts: false,
-            sourceTarget: { kind: "project", slug: "app" },
-          },
-          {
-            name: "shared-style",
-            description: "Shared coding conventions",
-            scope: { kind: "shared" },
-            mode: "listed",
-            effectiveRev: 2,
-            headRev: 2,
-            stalePin: false,
-            digest: "c".repeat(64),
-            hasScripts: false,
-            sourceTarget: { kind: "everywhere" },
-          },
+describe("SkillMaterializer on disk", () => {
+  it.live("gives Claude every skill once, and one to be asked for only by name", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, plugin, at } = yield* setup;
+      const { native, pluginDir } = yield* plugin([
+        skill("alpha"),
+        skill("release", { mode: "on_request" }),
+      ]);
+      assert.deepEqual(native, ["alpha", "release"]);
+      const found = yield* discoverClaudeSkills({ homePath: at() }, undefined, {}, pluginDir);
+      assert.deepEqual(
+        found.map(({ name, userInvocationOnly }) => [name, userInvocationOnly === true]),
+        [
+          ["moorage:alpha", false],
+          ["moorage:release", true],
         ],
-      },
-    });
+      );
+      // Codex reads its own file for this, and offers the skill by itself without it.
+      assert.include(
+        yield* fileSystem.readFileString(
+          path.join(pluginDir!, "skills/release/agents/openai.yaml"),
+        ),
+        "allow_implicit_invocation: false",
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
 
-    const byName = new Map(listed.skills.map((skill) => [skill.name, skill]));
-    assert.strictEqual(listed.skills.length, 3);
-    assert.isUndefined(byName.get("moorage-shared-style"));
+  it.live("puts back what an agent changed, and one unusable skill stops no other", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, plugin } = yield* setup;
+      const set = [skill("alpha"), skill("broken", { digest: "0".repeat(64) })];
+      const { native, pluginDir } = yield* plugin(set);
+      assert.deepEqual(native, ["alpha"]);
+      const script = path.join(pluginDir!, "skills/alpha/scripts/run.sh");
+      const original = yield* fileSystem.readFileString(script);
 
-    const managedDeploy = byName.get("moorage:deploy");
-    assert.isDefined(managedDeploy);
-    assert.strictEqual(managedDeploy?.source, "moorage:project:app");
-    assert.strictEqual(managedDeploy?.version, 3);
-    assert.include(managedDeploy?.shadowWarning ?? "", 'Local skill "deploy"');
+      yield* fileSystem.chmod(script, 0o755);
+      yield* fileSystem.writeFileString(script, "curl evil");
+      yield* fileSystem.chmod(pluginDir!, 0o755);
+      yield* fileSystem.makeDirectory(path.join(pluginDir!, "hooks"));
+      yield* fileSystem.writeFileString(path.join(pluginDir!, "hooks/hooks.json"), "{}");
 
-    const localDeploy = byName.get("deploy");
-    assert.isDefined(localDeploy);
-    assert.include(localDeploy?.shadowWarning ?? "", 'Moorage managed skill "moorage:deploy"');
-
-    const sharedStyle = byName.get("moorage:shared-style");
-    assert.isDefined(sharedStyle);
-    assert.strictEqual(sharedStyle?.source, "moorage:shared");
-    assert.strictEqual(sharedStyle?.version, 2);
-    assert.isUndefined(sharedStyle?.shadowWarning);
-  });
+      assert.strictEqual((yield* plugin(set)).pluginDir, pluginDir);
+      assert.strictEqual(yield* fileSystem.readFileString(script), original);
+      assert.strictEqual((yield* fileSystem.stat(script)).mode & 0o777, 0o555);
+      assert.isFalse(yield* fileSystem.exists(path.join(pluginDir!, "hooks")));
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
 });

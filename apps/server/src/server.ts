@@ -912,9 +912,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
         Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
       ),
-      Layer.merge(MoorageWorkLayer.layer, MoorageSkillsLayer.layer).pipe(
-        Layer.provideMerge(MoorageProductsLayer.layer),
-      ),
+      Layer.merge(
+        MoorageWorkLayer.layer,
+        MoorageSkillsLayer.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+      ).pipe(Layer.provideMerge(MoorageProductsLayer.layer)),
       MoorageInstructionsLayer.layer,
     ),
   ),

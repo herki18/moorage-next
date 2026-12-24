@@ -4859,6 +4859,49 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect(
+    "changes managed skills only once a process holds no work, and refuses no message",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        const give = (name: string) =>
+          sessions.set(
+            makeMcpSession(h.threadId, {
+              moorageSkills: {
+                skills: [{ name, description: "", mode: "listed", rev: 1 }],
+                native: [name],
+                pluginDir: `/skills/${name}`,
+                ended: false,
+              },
+            }),
+          );
+        const plugin = () => JSON.stringify(h.claude.latestOptions()?.plugins);
+        const kept = Effect.map(h.runtime.keptMoorageSkills!, (found) => found?.skills?.native);
+        yield* give("first");
+        yield* h.startTurn("Request 1");
+        yield* h.claude.emitAndWait(wakeTaskStarted);
+        yield* h.finishTurn();
+        assert.include(plugin(), "/skills/first");
+        assert.deepEqual(yield* kept, ["first"]);
+
+        yield* give("second");
+        yield* h.startTurn("Request 2");
+        yield* h.finishTurn("Understood.");
+        yield* h.claude.emitAll([wakeNotification, wakeTurnInit]);
+        yield* h.awaitContinuation(1);
+        yield* h.startWakeTurn();
+        yield* h.finishTurn("The build is done.");
+        assert.equal(h.claude.closeCount(), 0);
+        assert.isUndefined(yield* kept);
+
+        yield* h.startTurn("Request 3");
+        assert.equal(h.claude.closeCount(), 1);
+        assert.include(plugin(), "/skills/second");
+        assert.isDefined(h.claude.latestOptions()?.resume);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #63514 a renewed GH_TOKEN must not fail as a model/setting change
   it.effect("keeps background shell work when the repository's GitHub token is renewed", () =>
     Effect.gen(function* () {

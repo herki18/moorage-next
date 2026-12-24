@@ -190,8 +190,7 @@ import { makeArtifactRpcHandlers } from "./moorage/artifacts/artifactRpc.ts";
 import { makeInstructionRpcHandlers } from "./moorage/products/instructionRpc.ts";
 import { makeProductRpcHandlers } from "./moorage/products/productRpc.ts";
 import { makeSkillRpcHandlers } from "./moorage/skills/skillRpc.ts";
-import * as MoorageSkillStore from "./moorage/skills/SkillStore.ts";
-import { resolveMoorageProjectForWorkspaceRoot } from "./moorage/skills/threadProject.ts";
+import * as MoorageThreadSkills from "./moorage/skills/ThreadSkills.ts";
 import { makeMemoryRpcHandlers } from "./moorage/agentMemory/AgentMemory.ts";
 import { makeStorageRpcHandlers } from "./moorage/storage/storageRpc.ts";
 import { makeTurnRpcHandlers } from "./moorage/turns/turnRpc.ts";
@@ -1363,6 +1362,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "moorage.skills",
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
@@ -3752,6 +3752,7 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
+        const moorageSkillsOf = yield* MoorageThreadSkills.makeSkillsOf;
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* makeArtifactRpcHandlers),
           ...(yield* makeInstructionRpcHandlers),
@@ -4463,8 +4464,10 @@ const layerWsRpc = (
                     ),
                   )).thread;
             const projectId = thread?.projectId ?? input.projectId ?? null;
-            const projectWorkspaceRoot =
-              projectId === null
+            // Some providers (Claude) scan skills per folder: the thread's worktree or project root.
+            const cwd =
+              thread?.worktreePath ??
+              (projectId === null
                 ? undefined
                 : Option.getOrUndefined(
                     Option.map(
@@ -4473,9 +4476,7 @@ const layerWsRpc = (
                         .pipe(Effect.orElseSucceed(() => Option.none())),
                       (project) => project.workspaceRoot,
                     ),
-                  );
-            // Some providers (Claude) scan skills per folder: the thread's worktree or project root.
-            const cwd = thread?.worktreePath ?? projectWorkspaceRoot;
+                  ));
             if (cwd !== undefined) {
               const scanCwd = yield* projectService.workspaceScanDirectory(cwd);
               yield* Effect.forEach(
@@ -4489,24 +4490,13 @@ const layerWsRpc = (
                 { concurrency: "unbounded", discard: true },
               );
             }
-            const skillStoreOption = yield* Effect.serviceOption(MoorageSkillStore.SkillStore);
-            const moorageSkills = Option.isSome(skillStoreOption)
-              ? yield* Effect.gen(function* () {
-                  const matched = yield* resolveMoorageProjectForWorkspaceRoot(
-                    projectWorkspaceRoot ?? cwd,
-                  );
-                  return yield* skillStoreOption.value.resolveForProject(
-                    matched?.projectSlug ?? "__unregistered__",
-                  );
-                }).pipe(Effect.orElseSucceed(() => null))
-              : null;
             return listAgentTools({
               settings: yield* serverSettings.getSettings,
               projectId,
               overrides: thread?.toolOverrides,
               providers: yield* providerRegistry.getProviders,
               cwd,
-              moorageSkills,
+              moorageSkills: yield* moorageSkillsOf({ threadId: thread?.id, projectId }),
             });
           }),
           [WS_METHODS.threadHandoffOptions]: ({ threadId }) =>

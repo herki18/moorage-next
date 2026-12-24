@@ -4,14 +4,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
-import { buildMoorageSkillsContext } from "@t3tools/provider-core/server/moorageWorkInstructions";
 import {
   PI_T3_MCP_EXTENSION_FILENAME,
   PI_T3_MCP_EXTENSION_SOURCE,
   T3_MCP_BEARER_ENV,
   T3_MCP_BROWSER_TOOLS_ENV,
-  T3_MCP_SKILLS_CONTEXT_ENV,
-  T3_MCP_SKILLS_TOOLS_ENV,
   T3_MCP_URL_ENV,
   T3_MCP_WORK_TOOLS_ENV,
   T3_PI_RUNTIME_MODE_ENV,
@@ -188,23 +185,6 @@ function hasExplicitExtension(args: ReadonlyArray<string>, extensionPath: string
   return false;
 }
 
-function hasExplicitSkill(args: ReadonlyArray<string>, skillPath: string): boolean {
-  const wanted = normalizedPiPath(skillPath);
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === "--skill") {
-      const configured = args[index + 1];
-      if (configured !== undefined && normalizedPiPath(configured) === wanted) return true;
-      index += 1;
-      continue;
-    }
-    if (arg?.startsWith("--skill=") && normalizedPiPath(arg.slice("--skill=".length)) === wanted) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function withoutExplicitExtensions(args: ReadonlyArray<string>): ReadonlyArray<string> {
   const filtered: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -318,11 +298,10 @@ export function buildPiRpcLaunch(input: {
   ) {
     args.push("--extension", input.extensionPath);
   }
-  if (hasT3Mcp && input.disableTools !== true) {
-    for (const skillDir of input.mcpSession?.tools?.moorageSkills?.piSkillDirs ?? []) {
-      if (!hasExplicitSkill(args, skillDir)) {
-        args.push("--skill", skillDir);
-      }
+  const managedSkills = hasT3Mcp && input.disableTools !== true && input.mcpSession?.moorageSkills;
+  if (managedSkills && managedSkills.pluginDir !== undefined) {
+    for (const name of managedSkills.native) {
+      args.push("--skill", `${managedSkills.pluginDir}/skills/${name}`);
     }
   }
   const environment = { ...input.environment };
@@ -331,18 +310,7 @@ export function buildPiRpcLaunch(input: {
   delete environment[T3_MCP_BEARER_ENV];
   delete environment[T3_MCP_BROWSER_TOOLS_ENV];
   delete environment[T3_MCP_WORK_TOOLS_ENV];
-  delete environment[T3_MCP_SKILLS_TOOLS_ENV];
-  delete environment[T3_MCP_SKILLS_CONTEXT_ENV];
   delete environment[T3_PI_MCP_EXTENSION_PATH_ENV];
-
-  const hasSkillsTools = hasT3Mcp && input.mcpSession?.capabilities?.has("skills") === true;
-  const moorageSkillsContext =
-    hasSkillsTools && input.mcpSession?.tools?.moorageSkills !== undefined
-      ? buildMoorageSkillsContext({
-          skills: input.mcpSession.tools.moorageSkills.skills,
-          loadTools: "pi",
-        })
-      : undefined;
 
   return {
     args,
@@ -364,10 +332,6 @@ export function buildPiRpcLaunch(input: {
               input.mcpSession.capabilities?.has("preview") === true ? "1" : "0",
             [T3_MCP_WORK_TOOLS_ENV]:
               input.mcpSession.capabilities?.has("work") === true ? "1" : "0",
-            [T3_MCP_SKILLS_TOOLS_ENV]: hasSkillsTools ? "1" : "0",
-            ...(moorageSkillsContext === undefined
-              ? {}
-              : { [T3_MCP_SKILLS_CONTEXT_ENV]: moorageSkillsContext }),
             [T3_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),

@@ -80,6 +80,16 @@ describe("pi T3 MCP injection", () => {
       assert.equal(gated.env[T3_MCP_BROWSER_TOOLS_ENV], capability === "preview" ? "1" : "0");
       assert.equal(gated.env[T3_MCP_WORK_TOOLS_ENV], capability === "work" ? "1" : "0");
     }
+    const withSkills = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {},
+      extensionPath: "/tmp/extension.ts",
+      mcpSession: {
+        ...mcpSession,
+        moorageSkills: { skills: [], native: ["lint"], pluginDir: "/plugins/1", ended: false },
+      },
+    });
+    assert.deepEqual(withSkills.args.slice(-2), ["--skill", "/plugins/1/skills/lint"]);
     assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "approval-required");
     assert.equal(launch.env[T3_PI_MCP_EXTENSION_PATH_ENV], "/tmp/cache/pi-t3-mcp-extension.ts");
 

@@ -5,10 +5,7 @@ import {
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import {
-  MOORAGE_SKILLS_INSTRUCTIONS_WITH_PI_TOOL_SEARCH,
-  MOORAGE_WORK_INSTRUCTIONS_WITH_PI_TOOL_SEARCH,
-} from "@t3tools/provider-core/server/moorageWorkInstructions";
+import { MOORAGE_WORK_INSTRUCTIONS_WITH_PI_TOOL_SEARCH } from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { SKILL_TRAILING_PUNCTUATION } from "@t3tools/shared/composerInlineTokens";
 import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
@@ -17,8 +14,6 @@ export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
 export const T3_MCP_BROWSER_TOOLS_ENV = "T3_MCP_BROWSER_TOOLS";
 export const T3_MCP_WORK_TOOLS_ENV = "T3_MCP_WORK_TOOLS";
-export const T3_MCP_SKILLS_TOOLS_ENV = "T3_MCP_SKILLS_TOOLS";
-export const T3_MCP_SKILLS_CONTEXT_ENV = "T3_MCP_SKILLS_CONTEXT";
 
 export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
@@ -117,9 +112,6 @@ export const piMcpConfig = {
   BROWSER_INSTRUCTIONS: T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
   WORK_TOOLS_ENV: T3_MCP_WORK_TOOLS_ENV,
   WORK_INSTRUCTIONS: MOORAGE_WORK_INSTRUCTIONS_WITH_PI_TOOL_SEARCH,
-  SKILLS_TOOLS_ENV: T3_MCP_SKILLS_TOOLS_ENV,
-  SKILLS_CONTEXT_ENV: T3_MCP_SKILLS_CONTEXT_ENV,
-  SKILLS_INSTRUCTIONS: MOORAGE_SKILLS_INSTRUCTIONS_WITH_PI_TOOL_SEARCH,
   ORCHESTRATION_INSTRUCTIONS: T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
   DELEGATE_ONLY_INSTRUCTIONS: t3CodeOrchestrationSections(false).join("\n\n"),
   PULL_REQUEST_LINKING_INSTRUCTIONS,
