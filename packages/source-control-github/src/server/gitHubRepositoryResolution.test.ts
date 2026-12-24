@@ -33,6 +33,16 @@ describe("selectGitHubBaseRepository", () => {
       select({ remotes: fork, resolved: "remote.origin.gh-resolved acme/other" }),
       { owner: "acme", name: "other" },
     );
+    for (const elsewhere of ["https://gitlab.com/me/web.git", "/srv/git/web.git"]) {
+      assert.deepStrictEqual(
+        select({
+          remotes: `${fork}\n${remotes(["mirror", elsewhere])}`,
+          resolved: "remote.origin.gh-resolved base",
+        }),
+        { owner: "me", name: "web" },
+        elsewhere,
+      );
+    }
     const partialClone = fork.replaceAll("(fetch)", "(fetch) [blob:none]");
     assert.deepStrictEqual(
       select({ remotes: partialClone, resolved: "remote.origin.gh-resolved base" }),

@@ -188,6 +188,8 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import { makeArtifactRpcHandlers } from "./moorage/artifacts/artifactRpc.ts";
 import { makeProductRpcHandlers } from "./moorage/products/productRpc.ts";
+import { makeMemoryRpcHandlers } from "./moorage/agentMemory/AgentMemory.ts";
+import { makeStorageRpcHandlers } from "./moorage/storage/storageRpc.ts";
 import { makeTurnRpcHandlers } from "./moorage/turns/turnRpc.ts";
 import { makeWorkRpcHandlers } from "./moorage/work/workRpc.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
@@ -2516,7 +2518,12 @@ export const layerServerConfigWsRpc = (options: {
             onNone: () => ({}),
             onSome: (root) => ({ scratchWorkspaceRoot: root }),
           }),
-          newProjectsRoot: managedFolders.namedProjectsRoot,
+          newProjectsRoot: ManagedProjectFolders.resolveProjectsRoot(
+            settings,
+            managedFolders.namedProjectsRoot,
+            yield* Path.Path,
+            yield* HostProcess.HomeDirectory,
+          ),
           ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };
@@ -3456,6 +3463,7 @@ const layerWsRpc = (
       settingsClient: {
         ...settingsClient,
         canWriteSettings: currentSession.scopes.includes(AuthSettingsWriteScope),
+        canAddProjects: currentSession.scopes.includes(AuthOrchestrationOperateScope),
       },
       directFileAttachments,
     }),
@@ -3745,6 +3753,8 @@ const layerWsRpc = (
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* makeArtifactRpcHandlers),
           ...(yield* makeProductRpcHandlers),
+          ...(yield* makeMemoryRpcHandlers(currentSession.scopes)),
+          ...(yield* makeStorageRpcHandlers(currentSession.scopes)),
           ...(yield* makeTurnRpcHandlers(currentSession.scopes)),
           ...(yield* makeWorkRpcHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),

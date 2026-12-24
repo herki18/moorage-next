@@ -1,16 +1,17 @@
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { UsageLimitSourceSnapshots } from "@t3tools/contracts/providerUsageLimits";
-import type { ServerProvider } from "@t3tools/contracts/server";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   type AccountUsage,
-  accountUsageForInstance,
   accountUsageForModel,
+  accountUsageReader,
 } from "@t3tools/shared/moorageAccountUsage";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { useAtomValue } from "@effect/atom-react";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
@@ -20,31 +21,58 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { AccountLimits } from "../../features/usage/UsageLimitsSection";
 import { usageProviderKind, useProviderColors } from "../../features/usage/usageProviders";
+import { useNowMinuteMs } from "../../lib/clock";
 import { usageLimitsShowUsedAtom } from "../../state/preferences";
+import { environmentPresentations } from "../../state/presentation";
 
-type UsageConfig =
-  | {
-      readonly providers: ReadonlyArray<ServerProvider>;
-      readonly usageLimitSources?: UsageLimitSourceSnapshots | undefined;
-    }
-  | null
-  | undefined;
-
-/** The account an instance spends, narrowed to one model, or to every model's limits with null. */
-export function accountUsageFromConfig(
-  config: UsageConfig,
-  instanceId: ProviderInstanceId,
-  model: string | null,
+/** Each account's shared limits, by the instance that spends it. */
+export function useAccountUsages(
+  environmentId: EnvironmentId | null,
+  instanceIds: ReadonlyArray<string>,
   now: number,
-): AccountUsage | null {
-  if (!config) return null;
-  return accountUsageForInstance({
-    instanceId,
-    model,
-    providers: config.providers,
-    sources: config.usageLimitSources ?? [],
-    now,
-  });
+): ReadonlyMap<string, AccountUsage> {
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const usages = new Map<string, AccountUsage>();
+  if (!environmentId) return usages;
+  const read = accountUsageReader({ presentations, environmentId, now });
+  for (const instanceId of instanceIds) {
+    const usage = read(ProviderInstanceId.make(instanceId), null);
+    if (usage) usages.set(instanceId, usage);
+  }
+  return usages;
+}
+
+/** The limits of the account and model the next message spends. */
+export function useSelectionUsage(
+  environmentId: EnvironmentId | undefined,
+  selection: ModelSelection | null,
+): { readonly usage: AccountUsage | null; readonly now: number } {
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const now = useNowMinuteMs();
+  if (!environmentId || !selection) return { usage: null, now };
+  const read = accountUsageReader({ presentations, environmentId, now });
+  return { usage: read(selection.instanceId, selection.model), now };
+}
+
+/** What's left on an account as a screen reader says it, with the reset once it is low. */
+export function useAccountUsageLabel() {
+  const gt = useGT();
+  const m = useMessages();
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
+  return (usage: AccountUsage | null | undefined, now: number): string | null => {
+    const window = usage?.tightest;
+    if (!usage || !window) return null;
+    const remaining = remainingPercent(window);
+    return [
+      window.label,
+      showUsed
+        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
+        : gt`${{ remaining }}% left`,
+      usage.level === "ok" ? null : formatResetsIn(window, now, m),
+    ]
+      .filter(Boolean)
+      .join(", ");
+  };
 }
 
 function useLimitColor(usage: AccountUsage | null | undefined): string | undefined {
@@ -61,7 +89,13 @@ function useLimitColor(usage: AccountUsage | null | undefined): string | undefin
   );
 }
 
-const leftOf = (usage: AccountUsage) => (usage.tightest ? remainingPercent(usage.tightest) : 100);
+/** How far a mark is filled; a used-up account's is full, in the danger color. */
+function useMarkFill(usage: AccountUsage | null | undefined): number {
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
+  if (!usage?.tightest) return 0;
+  if (usage.level === "out") return 100;
+  return usageLimitDisplayPercent(remainingPercent(usage.tightest), showUsed);
+}
 
 /** A ring around the model button's icon for what's left on the account it spends. */
 export function UsageRing(props: {
@@ -71,21 +105,22 @@ export function UsageRing(props: {
 }) {
   const { usage, size } = props;
   const color = useLimitColor(usage);
+  const fill = useMarkFill(usage);
   const track = StyleSheet.flatten(useResolveClassNames("bg-foreground"))?.backgroundColor;
   if (!usage?.tightest) return props.children;
   const ring = size + 8;
   const stroke = 2;
   const radius = (ring - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
-  const left = leftOf(usage);
   return (
-    <View style={{ width: size, height: size }} className="items-center justify-center">
+    // The icon may carry an initials tab on its right, so the ring sits on the logo's own corner.
+    <View>
       <Svg
         width={ring}
         height={ring}
         accessible={false}
         pointerEvents="none"
-        style={{ position: "absolute", left: -4, top: -4, transform: [{ rotate: "-90deg" }] }}
+        style={{ position: "absolute", left: -4, bottom: -4, transform: [{ rotate: "-90deg" }] }}
       >
         <Circle
           cx={ring / 2}
@@ -96,27 +131,18 @@ export function UsageRing(props: {
           strokeWidth={stroke}
           fill="none"
         />
-        {left > 0 ? (
+        {fill > 0 ? (
           <Circle
             cx={ring / 2}
             cy={ring / 2}
             r={radius}
             stroke={color}
             strokeWidth={stroke}
-            strokeLinecap="round"
-            strokeDasharray={`${(circumference * left) / 100} ${circumference}`}
+            strokeLinecap={fill < 100 ? "round" : "butt"}
+            strokeDasharray={`${(circumference * fill) / 100} ${circumference}`}
             fill="none"
           />
-        ) : (
-          <Circle
-            cx={ring / 2}
-            cy={ring / 2}
-            r={radius}
-            stroke={color}
-            strokeWidth={stroke}
-            fill="none"
-          />
-        )}
+        ) : null}
       </Svg>
       {props.children}
     </View>
@@ -126,6 +152,7 @@ export function UsageRing(props: {
 /** In the model sheet's account column: a bar of what's left and a dot when low or out. */
 export function RailAccountUsage({ usage }: { readonly usage: AccountUsage | undefined }) {
   const color = useLimitColor(usage);
+  const fill = useMarkFill(usage);
   if (!usage?.tightest) return null;
   return (
     <>
@@ -133,11 +160,8 @@ export function RailAccountUsage({ usage }: { readonly usage: AccountUsage | und
         pointerEvents="none"
         className="absolute inset-x-[10px] bottom-[4px] h-[3px] flex-row overflow-hidden rounded-full bg-foreground/10"
       >
-        <View
-          className="h-full rounded-full"
-          style={{ flex: leftOf(usage), backgroundColor: color }}
-        />
-        <View style={{ flex: 100 - leftOf(usage) }} />
+        <View className="h-full rounded-full" style={{ flex: fill, backgroundColor: color }} />
+        <View style={{ flex: 100 - fill }} />
       </View>
       {usage.level === "ok" ? null : (
         <View
@@ -167,7 +191,7 @@ export function ModelRowUsage(props: {
   const gt = useGT();
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   if (!props.usage) return null;
-  const usage = accountUsageForModel(props.usage.account, props.model, props.now);
+  const usage = accountUsageForModel(props.usage, props.model, props.now);
   const window = usage.tightest;
   if (!window) return null;
   const remaining = remainingPercent(window);
@@ -200,7 +224,8 @@ export function SheetAccountLimits(props: { readonly usage: AccountUsage; readon
         label={driverLabel}
         instanceLabel={instanceLabel}
         detail={account.plan}
-        limits={account.limits}
+        limits={props.usage.limits}
+        pickerLevels
         now={props.now}
       />
     </View>

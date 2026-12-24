@@ -36,6 +36,11 @@ export type ProjectTurnLimits = typeof ProjectTurnLimits.Type;
 /** How many heavy commands may run at once. Without a total, as many as suit the computer. */
 export const TurnLimits = Schema.Struct({
   ...limitFields,
+  /**
+   * The most memory all of them may use together, in bytes. Null for as much as is free. Absent
+   * after an older version, which doesn't know it, saved the settings.
+   */
+  memory: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   /** Written by hand for folders that belong to no project of the app. */
   folders: Schema.Array(
     Schema.Struct({ ...ProjectTurnLimits.fields, folders: Schema.Array(Schema.String) }),
@@ -47,6 +52,7 @@ export type TurnLimits = typeof TurnLimits.Type;
 export const TurnWhy = Schema.Struct({
   code: Schema.String,
   used: Schema.optionalKey(NonNegativeInt),
+  /** Places, or bytes where memory is short. */
   allowed: Schema.optionalKey(NonNegativeInt),
   /** The projects whose commands hold the places. */
   running: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -126,6 +132,10 @@ export const AgentMemoryEnd = Schema.Struct({
   /** Whose memory was full. */
   reached: Schema.Literals(["agent", "all-agents", "computer"]),
   limit: Schema.NullOr(NonNegativeInt),
+  /** What the system calls the program, where it tells. */
+  program: Schema.optionalKey(Schema.String),
+  /** The agent itself was ended, not just a command of it. */
+  agentEnded: Schema.optionalKey(Schema.Boolean),
 });
 export type AgentMemoryEnd = typeof AgentMemoryEnd.Type;
 
@@ -151,6 +161,8 @@ export const TurnsPage = Schema.Struct({
   /** Nobody set the total: it follows the computer. */
   isTotalAutomatic: Schema.Boolean,
   kinds: Schema.Record(Schema.String, NonNegativeInt),
+  /** The most memory for all of them together. Absent from a server that can't limit it. */
+  memoryLimit: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   projects: Schema.Array(TurnProject),
   /**
    * Why this server may not change the limits: another one on the computer keeps them, it is a dev

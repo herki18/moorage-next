@@ -80,13 +80,16 @@ import {
   optionDescriptors,
   withOption,
 } from "./modelOptions.ts";
-import { ProviderIcon } from "./ProviderIcon.tsx";
-import type { AccountUsage } from "@t3tools/shared/moorageAccountUsage";
+import { ProviderIcon, ProviderInstanceIcon } from "./ProviderIcon.tsx";
+import { environmentPresentations } from "../../state/environments.ts";
+import { type AccountUsage, accountUsageReader } from "@t3tools/shared/moorageAccountUsage";
 import { AccountLimits } from "../thread/ComposerUsageLimits.tsx";
 import {
-  accountUsageFromConfig,
+  type AccountBadge,
+  accountBadges,
   modelUsageLabel,
   sameUsageMark,
+  spokenUsage,
   UsageBar,
   UsageDot,
   type UsageMark,
@@ -186,10 +189,12 @@ export function useModelSummary(ref: ThreadRef) {
 type RailRowMap = {
   rail: {
     readonly id: Rail;
+    /** What a screen reader says: the account's name, plan and what's left on it. */
     readonly title: string;
     readonly driver: string | null;
     readonly iconUrl: string | null;
     readonly selected: boolean;
+    readonly badge: AccountBadge | null;
     readonly usage: UsageMark | null;
   };
 };
@@ -276,10 +281,13 @@ function RailItemView(props: RailRowMap["rail"]) {
             color={props.selected ? theme.foreground : theme.secondary}
           />
         ) : (
-          <ProviderIcon
+          <ProviderInstanceIcon
             driver={props.driver}
             iconUrl={props.iconUrl}
             size={24}
+            displayName={props.badge?.displayName ?? ""}
+            accentColor={props.badge?.accentColor ?? undefined}
+            showBadge={props.badge?.showBadge === true}
             opacity={props.selected ? 1 : 0.72}
           />
         )}
@@ -674,10 +682,11 @@ function AccountCardView(props: MainRowMap["account"]) {
     <View layout={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 6 }}>
       <View style={{ background: theme.groupedCard, cornerRadius: 12, cornerCurve: "continuous" }}>
         <AccountLimits
-          account={props.usage.account}
+          account={{ ...props.usage.account, limits: props.usage.limits }}
           environmentId={props.environmentId}
           now={props.now}
           trailing={null}
+          pickerLevels
         />
       </View>
     </View>
@@ -710,6 +719,7 @@ function ModelPickerContent() {
   const railChoice = useAtomValue(railAtom);
   const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
   const [usageNow] = useState(() => Date.now());
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const threadTarget = isDraftTarget(target) ? null : target;
   const draftTarget = isDraftTarget(target) ? target : null;
   const threadPicks = useThreadPicks(threadTarget);
@@ -859,6 +869,9 @@ function ModelPickerContent() {
             left.data.driver === right.data.driver &&
             left.data.iconUrl === right.data.iconUrl &&
             left.data.selected === right.data.selected &&
+            left.data.badge?.displayName === right.data.badge?.displayName &&
+            left.data.badge?.accentColor === right.data.badge?.accentColor &&
+            left.data.badge?.showBadge === right.data.badge?.showBadge &&
             sameUsageMark(left.data.usage, right.data.usage),
         },
       }),
@@ -921,15 +934,18 @@ function ModelPickerContent() {
     showModelSubtitle: !currentInVisibleRail,
   };
 
+  const badges = accountBadges(config);
   const accountUsage = new Map<string, AccountUsage>();
-  for (const group of groups) {
-    const usage = accountUsageFromConfig(
-      config,
-      ProviderInstanceId.make(group.providerKey),
-      null,
-      usageNow,
-    );
-    if (usage) accountUsage.set(group.providerKey, usage);
+  if (target) {
+    const read = accountUsageReader({
+      presentations,
+      environmentId: target.environmentId,
+      now: usageNow,
+    });
+    for (const group of groups) {
+      const usage = read(ProviderInstanceId.make(group.providerKey), null);
+      if (usage) accountUsage.set(group.providerKey, usage);
+    }
   }
   const activeUsage = activeGroup ? accountUsage.get(activeGroup.providerKey) : undefined;
 
@@ -943,21 +959,35 @@ function ModelPickerContent() {
         driver: null,
         iconUrl: null,
         selected: rail === "favorites",
+        badge: null,
         usage: null,
       },
     },
-    ...groups.map((group) => ({
-      type: "rail" as const,
-      key: `provider:${group.providerKey}`,
-      data: {
-        id: group.providerKey as Rail,
-        title: group.providerLabel,
-        driver: group.driver as string | null,
-        iconUrl: group.providerIconUrl,
-        selected: rail === group.providerKey,
-        usage: usageMark(accountUsage.get(group.providerKey)),
-      },
-    })),
+    ...groups.map((group) => {
+      const usage = accountUsage.get(group.providerKey);
+      return {
+        type: "rail" as const,
+        key: `provider:${group.providerKey}`,
+        data: {
+          id: group.providerKey as Rail,
+          title: [
+            group.providerLabel,
+            usage?.account.plan,
+            spokenUsage(usage, usageNow, showUsed, m),
+            usage && group.providerKey === selection?.instanceId
+              ? m(msg({ context: "the account the selected model runs on" })`In use`)
+              : null,
+          ]
+            .filter(Boolean)
+            .join(", "),
+          driver: group.driver as string | null,
+          iconUrl: group.providerIconUrl,
+          selected: rail === group.providerKey,
+          badge: badges.get(group.providerKey) ?? null,
+          usage: usageMark(usage, showUsed),
+        },
+      };
+    }),
   ];
 
   useEffect(() => {
@@ -997,7 +1027,7 @@ function ModelPickerContent() {
           usage: activeUsage,
           environmentId: target.environmentId,
           now: usageNow,
-          signature: JSON.stringify([activeUsage.account, showUsed]),
+          signature: JSON.stringify([activeUsage.account, activeUsage.limits, showUsed]),
         },
       });
     } else if (activeGroup !== null) {

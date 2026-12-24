@@ -138,6 +138,7 @@
     "./testing/symlinks": "./src/testing/symlinks.ts",
     "./databaseMigrationLog": "./src/databaseMigrationLog.ts",
     "./httpReadiness": "./src/httpReadiness.ts",
+    "./agentFolder": "./src/agentFolder.ts",
     "./devHome": "./src/devHome.ts",
     "./devProxy": "./src/devProxy.ts",
     "./productName": "./src/productName.ts",

@@ -653,7 +653,11 @@ const make = Effect.gen(function* () {
       const launch = await runPromise(
         agentScope.wrap({ command: executable, args: [], name: "preview-browser" }),
       );
-      if (launch.command === executable) return undefined;
+      if (launch.command === executable) {
+        // Windows' own launch has nothing to hold it in, and nothing else would forget the unit.
+        if (launch.unit !== undefined) await runPromise(agentScope.stop(launch.unit));
+        return undefined;
+      }
       await NodeFSP.mkdir(launchersDir, { recursive: true });
       const launcher = NodePath.join(launchersDir, NodeCrypto.randomUUID());
       await NodeFSP.writeFile(launcher, agentScopeLauncherScript(launch), { mode: 0o700 });

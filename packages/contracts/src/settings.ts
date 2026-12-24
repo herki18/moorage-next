@@ -37,6 +37,7 @@ import {
   ThreadEnvMode,
   WorktreeSubmodules,
 } from "./environment.ts";
+import { AgentMemorySetting, AgentMemorySettingPatch } from "./moorageMemory.ts";
 import { ProjectTurnLimits, TurnLimits } from "./moorageTurns.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
@@ -1339,8 +1340,13 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "speechProjectCustomWords",
   "mcpServers",
   "disabledSkills",
+  "rustBuilds",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
+
+/** Moorage Next: with the code they came from, or wherever the computer's `CARGO_TARGET_DIR` says. */
+export const RustBuilds = Schema.Literals(["worktree", "computer"]);
+export type RustBuilds = typeof RustBuilds.Type;
 
 export const ProjectProviderInstanceOverride = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
@@ -1383,6 +1389,7 @@ export const ProjectSettingsOverrides = Schema.Struct({
   // Sparse: merged per name over the environment's value, not a replacement.
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
+  rustBuilds: ForwardCompatibleOptional(RustBuilds),
   // Moorage Next: counts besides the environment's `turnLimits`, so it is no replacement for them.
   turnLimits: ForwardCompatibleOptional(ProjectTurnLimits),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances" | "turnLimits", unknown>);
@@ -1501,6 +1508,7 @@ const WorkflowSkippedRunsKept = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: MAX_WORKFLOW_SKIPPED_RUNS_KEPT }),
 );
 
+const TemporaryFilesAfterDays = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }));
 const AgentWorkers = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1024 }));
 
 const UsageHistoryRetentionDays = Schema.Union([
@@ -1586,6 +1594,21 @@ export const ServerSettings = Schema.Struct({
    * doesn't know them, dropped them: only then is the file of `turn` taken over whole.
    */
   turnLimits: Schema.NullOr(TurnLimits).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  /** Moorage Next: apps/server/src/moorage/agentMemory. */
+  agentMemory: AgentMemorySetting.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /**
+   * Moorage Next: the one folder for clones, worktrees and temporary files of agents
+   * (apps/server/src/moorage/storage). Empty for the server's own data folder.
+   */
+  agentFolder: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Moorage Next: days a finished thread's temporary files stay. Null keeps them. */
+  temporaryFilesAfterDays: Schema.NullOr(TemporaryFilesAfterDays).pipe(
+    Schema.withDecodingDefault(Effect.succeed(7)),
+  ),
+  /** Moorage Next: where agents' Rust builds go when this computer names one folder for all. */
+  rustBuilds: RustBuilds.pipe(Schema.withDecodingDefault(Effect.succeed("worktree" as const))),
+  /** Moorage Next: false makes agents' Rust builds smaller and repeated ones slower. */
+  rustIncremental: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** New T3 Connect device keys wait for approval from someone already trusted here. */
   requireConnectDeviceApproval: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -2414,6 +2437,11 @@ export const ServerSettingsPatch = Schema.Struct({
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   agentWorkers: Schema.optionalKey(Schema.NullOr(AgentWorkers)),
   turnLimits: Schema.optionalKey(Schema.NullOr(TurnLimits)),
+  agentMemory: Schema.optionalKey(AgentMemorySettingPatch),
+  agentFolder: Schema.optionalKey(TrimmedString),
+  temporaryFilesAfterDays: Schema.optionalKey(Schema.NullOr(TemporaryFilesAfterDays)),
+  rustBuilds: Schema.optionalKey(RustBuilds),
+  rustIncremental: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),

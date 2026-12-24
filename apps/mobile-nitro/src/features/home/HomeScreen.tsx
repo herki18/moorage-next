@@ -140,7 +140,7 @@ import {
   workspaceStateAtom,
 } from "../../state/threadList.ts";
 import { launchingChatsAtom, withLaunchingThreads } from "../../state/threadOutbox.ts";
-import { type LinkedEnvironmentOffer, useLinkedEnvironmentOffers } from "../../state/peerLinks.ts";
+import { type MissingLinkedMachine, useMissingLinkedMachines } from "../../state/peerLinks.ts";
 import { pendingThreadOrderAtom } from "../../state/threadOrder.ts";
 import {
   environmentProjects,
@@ -162,7 +162,7 @@ import {
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
-import { LinkedEnvironmentOfferCard } from "./LinkedEnvironmentOfferCard.tsx";
+import { LinkedMachines } from "./LinkedMachines.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
 import { ThreadSearchRecents } from "./ThreadSearchRecents.tsx";
@@ -261,7 +261,10 @@ type Rows = {
     readonly sidebarPane: boolean;
   };
   empty: { readonly title: string; readonly detail: string };
-  linkedOffer: { readonly offer: LinkedEnvironmentOffer; readonly sidebarPane: boolean };
+  linkedMachines: {
+    readonly machines: ReadonlyArray<MissingLinkedMachine>;
+    readonly sidebarPane: boolean;
+  };
 };
 
 const LIST_END_GAP = 16;
@@ -313,7 +316,7 @@ const chatRenderers: ListRenderers<Rows> = {
     />
   ),
   empty: ({ item }) => <ListEmptyCard title={item.data.title} detail={item.data.detail} />,
-  linkedOffer: ({ item }) => <LinkedEnvironmentOfferCard {...item.data} />,
+  linkedMachines: ({ item }) => <LinkedMachines {...item.data} />,
 };
 
 // Android's list holds its first visible row in place, also at rest at its top, where a new thread
@@ -375,7 +378,7 @@ function measureChatRows(
     projectFolderMore: measured("projectFolderMore"),
     shelf: measured("shelf"),
     showMore: measured("showMore"),
-    linkedOffer: measured("linkedOffer"),
+    linkedMachines: measured("linkedMachines"),
   };
   function subscribe() {
     const unsubscribe = rows.subscribe(schedule);
@@ -401,8 +404,8 @@ function threadRowCellType(
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
-  linkedOffer: (left, right) =>
-    left.data.offer === right.data.offer && left.data.sidebarPane === right.data.sidebarPane,
+  linkedMachines: (left, right) =>
+    left.data.machines === right.data.machines && left.data.sidebarPane === right.data.sidebarPane,
   chips: (left, right) => left.key === right.key,
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
@@ -1440,7 +1443,7 @@ function ChatsContent() {
     [rows, renderers, horizontalInsets.left, horizontalInsets.right, listBottomPadding],
   );
 
-  const linkedOffer = useLinkedEnvironmentOffers()[0];
+  const linkedMachines = useMissingLinkedMachines();
   const hasAnyThreads =
     threads.some((thread) => thread.archivedAt === null) ||
     allPendingTasks.length > 0 ||
@@ -1449,6 +1452,8 @@ function ChatsContent() {
       (projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
         projectScope !== null ||
         (layout.projectFolders?.length ?? 0) > 0));
+  // A linked machine is often why Home is empty, so its row shows then too.
+  const showsList = hasAnyThreads || linkedMachines.length > 0;
   const preferredFolderProjectRef = useMemo(() => {
     if (selectedThreadKey === null) return null;
     const thread = threads.find(
@@ -1464,7 +1469,7 @@ function ChatsContent() {
   // hands rows known at mount to the list in the commit that mounts it; the list applies them in
   // a microtask, so they draw in the same frame instead of a scheduler turn later.
   useLayoutEffect(() => {
-    if (!focused || !hasAnyThreads) return;
+    if (!focused || !showsList) return;
     // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
     const shownChips = Platform.OS === "android" ? [] : rowChips;
     const chips =
@@ -1605,17 +1610,17 @@ function ChatsContent() {
         },
       });
     }
-    const offerRows: ListItem<Rows>[] =
-      linkedOffer === undefined
+    const linkedRows: ListItem<Rows>[] =
+      linkedMachines.length === 0
         ? []
         : [
             {
-              type: "linkedOffer",
-              key: `linked-offer:${linkedOffer.environmentId}`,
-              data: { offer: linkedOffer, sidebarPane: inSidebar },
+              type: "linkedMachines",
+              key: "linked-machines",
+              data: { machines: linkedMachines, sidebarPane: inSidebar },
             },
           ];
-    const next: ListItem<Rows>[] = [...chips, ...offerRows, ...listRows];
+    const next: ListItem<Rows>[] = [...chips, ...linkedRows, ...listRows];
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1646,7 +1651,7 @@ function ChatsContent() {
     submit();
   }, [
     focused,
-    hasAnyThreads,
+    showsList,
     environmentCount,
     rowChipsKey,
     rowChips,
@@ -1676,7 +1681,7 @@ function ChatsContent() {
     showMoreSettled,
     rows,
     inSidebar,
-    linkedOffer,
+    linkedMachines,
   ]);
 
   // Cancel and the clear button empty the field in one step; apps/mobile remembers the search then.
@@ -1881,7 +1886,7 @@ function ChatsContent() {
           : {})}
         railCompose
       />
-      {hasAnyThreads ? (
+      {showsList ? (
         chatsList
       ) : (
         <HomeEmptyState

@@ -7,11 +7,14 @@ Type checks, builds and large test runs of several agents can fill a computer's 
 
 ## What the page shows
 
-- **Now**: What runs, with the memory it uses, and what waits, with its place in line and the reason. A command that has done nothing for a minute, or was paused, stands out: others may take its place until it goes on. **Not in line** lists commands of agents that use at least 2 GB without having taken a turn. Some agents don't tell which thread a command belongs to; it then says **Unknown thread**.
-- **Limits**: How many heavy commands may run at once, for the computer and for each project, and what agents may use.
-- **Ended**: How long a command waited and ran, how much memory and processor time it used, and how it ended. It also lists programs of agents that the system ended because memory ran out, since Moorage Next last started there.
+Every list has one line for each entry; the arrow at its start opens the rest, and a search field above finds threads, projects and commands or folders. A number beside **Now** says how much runs and waits. A dot on a part means that something there is worth a look: something stuck or taking turns switched off, a command that failed since you opened the page, or a disk that is almost full.
 
-People allowed to change a computer's settings can stop a command, take it out of the line, and change limits. Everyone else sees the project, the kind of command, the program's name and the numbers, but not the whole command or its thread.
+- **Now**: The computer's memory, with the share of heavy commands and of agents. What runs, with the memory it uses, and what waits, with its place in line and the reason. A command that has done nothing for a minute, or was paused, stands first: others may take its place until it goes on. **Stop** and **Remove** ask once: press again within a few seconds. **Not in line** lists commands of agents that use at least 2 GB without having taken a turn. Some agents don't tell which thread a command belongs to; it then says **Unknown thread**.
+- **Limits**: How many heavy commands may run at once, for the computer and for each project, and how much memory agents and heavy commands use and may use.
+- **Ended**: When a command started, how long it waited and ran, how much memory and processor time it used, and how it ended. Runs of the same command that worked are one line, such as **×6**, up to a run that failed; open it to see each. **Failed** shows only those. It also lists programs of agents that the system ended because memory ran out, or that ended themselves when Windows gave them no more, with the thread, the program and the limit it reached, for two weeks.
+- **Storage**: [What agents left on the disks](#storage), how much room it takes, and where new things go.
+
+People allowed to change a computer's settings can stop a command, take it out of the line, and change limits. Everyone else sees the project, the kind of command, the program's name and the numbers, but not the whole command or whose thread it is, and can't change anything.
 
 ## Limits
 
@@ -19,13 +22,15 @@ People allowed to change a computer's settings can stop a command, take it out o
 - **Projects**: Every project can have limits of its own, which count besides those of the computer, or be switched off, so that its commands run straight away. Clones and worktrees of one repository are one project, and a submodule shares the switch and limits of the project around it.
 - **Off for a computer**: Switch **Take turns** off, or run `turn off` in a terminal; it is the same switch. New commands then start at once. What waits already stays in line, and a memory limit a command asked for still holds. `turn on` switches it on again.
 - **All computers**: Switches every connected computer and names those it couldn't reach. One that was offline isn't changed when it comes back: the page shows which are on and which are off.
-- **Agents**: How many [workers](./background-service.md#keep-tests-from-using-the-whole-processor) their tests and builds start, and their [memory limits](./background-service.md#memory-limits-for-agents), which follow the computer.
+- **Agents**: How many [workers](./background-service.md#keep-tests-from-using-the-whole-processor) their tests and builds start.
+- **Memory**: The most one agent, all agents together, and all heavy commands together may use, beside what they use now. Pick another size, or **Default** to go back; it counts at once, also for agents that run. If agents already use more than the new limit, the page asks first, because the system may end their largest programs. On Windows they get no more memory then, and may fail. See [memory limits for agents](./background-service.md#memory-limits-for-agents).
+- **Memory of heavy commands**: Without a limit, commands wait only until the computer has room. With one, a new command that says how much memory it needs also waits until it fits under the limit together with those that run. Commands that turned out to use little don't count here either. Nothing that runs is ended for it, and a command that needs more than the limit runs when no other large one does.
 
 The limits are kept in `~/.config/turn/settings.json` as well, where `turn` reads them. You can edit that file: what you change there shows on the page and is kept. If it can't be read, `turn` goes by its usual limits, and the page says so and leaves the file alone.
 
 If several Moorage Next servers run on one computer, the first one keeps its limits. The others show them, and say so.
 
-Taking turns works on Linux only for now. On Windows and macOS the page says so; the limit on workers works there as well.
+Taking turns works on Linux only for now. On Windows and macOS the page says so; the limit on workers works there as well, and on Windows the memory limits for agents do too.
 
 ## Use `turn` in a project's scripts
 
@@ -43,6 +48,34 @@ turn typecheck --memory 4 -- npx tsc --noEmit
 - Waiting counts towards an agent's time limit. If its command is cut off while waiting, the same command from the same folder gets its place back for ten minutes.
 
 `turn list` shows the line in a terminal, `turn stop` with the number from that list ends a command, and `TURN_OFF=1` in front of a command skips the wait once. Agents learn the rest from `turn help`. Notes for agents about one computer go in `~/.config/turn/notes.md`, which `turn help` prints too; don't put secrets there.
+
+## Storage
+
+**Storage** on the Builds page lists the clones, worktrees and temporary files of a computer, with the largest first: how much room each takes, its project and thread, when it was last used, and what in it is only there: files that weren't committed or that Git was told to leave out, commits that weren't pushed, and work that is half done. Clones and worktrees of your projects are listed wherever they are, also those Moorage Next didn't make.
+
+Opening the page starts to measure sizes, after everything else the computer does, and that goes on when you close it. With many folders the first time takes minutes; the page says how many are done, and until then the sum and **Finished** are only a part. Nothing is measured before somebody opens the page. Sizes are kept for a day, or until a thread worked there again, so the page says how old each one is. Files that several folders share, as package managers do, count in each of them; the page then says how much is shared. **Up to** means that the disk can share more without telling.
+
+**Finished** shows the worktrees nobody works in where every file is committed and nothing in Git is half done. One with an ignored file such as `.env`, with commits on no branch or with changes Git was told not to show isn't among them; **All** says why.
+
+### One folder for what agents make
+
+Set **Folder for agents' files** to have new clones, worktrees and temporary files together, on a disk with room. Without it, they go to the data folder of Moorage Next, and new clones to the folder you pick. A place you chose for worktrees or clones in Settings still counts. Nothing that exists is moved.
+
+Keep the path short: with more than about 49 characters, some programs, such as Chrome, can't use it for temporary files. The page says so, and agents keep the computer's usual folder for them until you choose a shorter one. The folder can't be a whole disk, in memory, or inside a Git repository.
+
+### Temporary files
+
+Each thread's agent, and everything it starts, gets a folder of its own for temporary files, on disk instead of in memory. If a folder called `tmp` is already there, that one is left alone, and `moorage-tmp` is used.
+
+Terminals you open keep the computer's usual folder. So do programs that always write to `/tmp`. Cursor doesn't say which thread its commands belong to, so its files go to a folder shared by several agents, as do those Codex makes for itself. Programs installed as Snap or Flatpak may not be able to open files in these folders.
+
+### Rust builds
+
+Some computers send all Rust builds to one folder, with `CARGO_TARGET_DIR`. Agents don't follow that: each worktree keeps its own `target`, so projects don't wait for each other, and the builds are where their code is. The first build in each worktree takes longer and needs its own room. Switch **Rust builds in their worktree** off, for the computer or for one project, to do as the computer says. The switch shows only on computers that name such a folder.
+
+Codex starts login shells, which can set that folder again. Its builds then stay in the worktree only for projects with a `Cargo.toml` at the top and no target folder of their own in Cargo's configuration.
+
+**Faster repeated Rust builds** is on as usual. Off, Rust keeps no extra files for it, which are often half of a build's size. It counts for agents that start after that.
 
 ## The older build queue
 

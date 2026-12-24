@@ -37,6 +37,8 @@ export interface LinkedThreadsRequest {
   readonly viaEnvironmentId: EnvironmentId;
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  /** Runs before a picked thread opens, for a caller that would cover it. */
+  readonly onOpenThread?: () => void;
 }
 
 const linkedThreadsRequestAtom = Atom.make<LinkedThreadsRequest | null>(null).pipe(
@@ -154,10 +156,17 @@ function LinkedThreadsDialog({ request }: { readonly request: LinkedThreadsReque
                           <Badge size="sm" variant="info">
                             {gt({ context: "thread status: a run is under way" })`Working`}
                           </Badge>
-                        ) : null
+                        ) : thread.shelf === undefined ? null : (
+                          <Badge size="sm" variant="secondary">
+                            {thread.shelf === "settled"
+                              ? gt({ context: "thread status" })`Settled`
+                              : gt({ context: "thread status" })`Snoozed`}
+                          </Badge>
+                        )
                       }
                       onClick={() => {
                         closeLinkedThreads();
+                        request.onOpenThread?.();
                         void navigate({
                           to: "/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",
                           params: {

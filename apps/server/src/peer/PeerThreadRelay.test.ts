@@ -263,6 +263,34 @@ it.effect("lists a linked environment's threads, and says when it is too old to"
         truncated: false,
       });
 
+      // Settling moves a thread to the front by time; the open one must still make the list.
+      yield* Effect.forEach(
+        Array.from({ length: 200 }, (_, index) => ThreadId.make(`thread:done-${index}`)),
+        (threadId, index) =>
+          b.publish({
+            ...createdEvent,
+            id: EventId.make(`event:done-${index}`),
+            threadId,
+            payload: {
+              ...boxProjection.thread,
+              id: threadId,
+              title: "Done",
+              lineage: { ...boxProjection.thread.lineage, rootThreadId: threadId },
+              settledOverride: "settled",
+              settledAt: DateTime.add(boxShell.updatedAt, { hours: 1 }),
+              updatedAt: DateTime.add(boxShell.updatedAt, { hours: 1 }),
+            },
+          }),
+        { discard: true },
+      );
+      const busy = yield* a.relay.threads({ environmentId: box.environmentId });
+      expect([busy.threads.length, busy.truncated]).toEqual([200, true]);
+      expect(busy.threads.slice(0, 2)).toMatchObject([
+        { id: boxThread },
+        { title: "Done", shelf: "settled" },
+      ]);
+      expect(busy.threads[0]).not.toHaveProperty("shelf");
+
       yield* Ref.set(
         b.descriptor,
         descriptorOf("environment-box", "Box", { linkThreadStream: true }),

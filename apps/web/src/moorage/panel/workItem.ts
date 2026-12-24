@@ -1,4 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
+import { countUnder, rowsUnder } from "@t3tools/client-runtime/moorage-sample-work";
+
 import type { ProductEntry, ProjectEntry } from "../products/data";
 import type { WorkRowView } from "../products/model";
 
@@ -65,17 +67,7 @@ export const parentKindOf = (kind: WorkRowView["kind"]) =>
 
 /** The Stories and Bugs under a Feature, or the Features under an Epic. */
 export const itemsUnder = (parent: WorkRowView): ReadonlyArray<WorkRowView> =>
-  parent.project.items
-    .filter(
-      (row) => (parent.kind === "epic" ? row.record.epic : row.record.feature) === parent.number,
-    )
-    .map((row) => ({ ...row, project: parent.project }));
-
-/** Counted as a Milestone counts: only Done is done, and rejected items are left out. */
-function countUnder(rows: ReadonlyArray<WorkRowView>) {
-  const left = rows.filter((row) => row.state !== "rejected");
-  return { done: left.filter((row) => row.state === "done").length, total: left.length };
-}
+  rowsUnder(parent, parent.project.items).map((row) => ({ ...row, project: parent.project }));
 
 /** A Feature's progress is always worked out from the items under it. */
 export function progressUnder(rows: ReadonlyArray<WorkRowView>) {

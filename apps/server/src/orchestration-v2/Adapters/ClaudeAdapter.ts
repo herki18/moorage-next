@@ -1966,7 +1966,7 @@ export const makeClaudeQueryRunner = (
           }
           const child = SpawnWorker.spawnPiped(spawnOptions.command, spawnOptions.args, {
             cwd: spawnOptions.cwd,
-            env: spawnOptions.env,
+            env: { ...spawnOptions.env, ...launch?.env },
             signal: spawnOptions.signal,
             windowsHide: true,
           });
@@ -1976,6 +1976,7 @@ export const makeClaudeQueryRunner = (
             if (child.pid !== undefined) hold(child.pid);
             else child.once("spawn", () => child.pid !== undefined && hold(child.pid));
             child.once("exit", () => stopScope(false));
+            child.once("error", () => child.pid === undefined && stopScope(false));
           }
           child.stderr.setEncoding("utf8").on("data", (chunk: string) => options.stderr?.(chunk));
           return child;
@@ -16591,7 +16592,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
             modelLedger: shouldResume ? modelLedgers.get(nativeThreadId) : new Map(),
             taskOutputRoot: claudeTaskOutputRoot(
-              adapterOptions.environment,
+              {
+                ...adapterOptions.environment,
+                ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
+              },
               path,
               resolvedTurnCwd,
               hostPlatform,
