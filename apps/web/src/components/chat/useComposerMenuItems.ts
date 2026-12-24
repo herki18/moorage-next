@@ -3,6 +3,7 @@ import {
   DELEGATE_NO_MATCH,
 } from "@t3tools/client-runtime/moorage-delegation-text";
 import { useArtifactMenuItems } from "../../moorage/artifacts/thread/findArtifacts";
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { useDelegateMenuItems } from "../../moorage/delegate/useDelegateMenuItems";
 import { msg, useGT, useMessages } from "gt-react";
 import {
@@ -284,7 +285,7 @@ export function useComposerMenuItems({
         ...workspaceEntries.entries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,
-          path: entry.path,
+          path: projectPanelPath(entry.path),
           pathKind: entry.kind,
           searchTarget: workspaceEntries.searchedTarget,
           label: basenameOfPath(entry.path).normalize("NFC"),

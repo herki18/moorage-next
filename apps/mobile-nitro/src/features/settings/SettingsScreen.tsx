@@ -115,6 +115,11 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "Providers":
     case "ProviderEnvironments":
     case "Provider":
+    case "ProviderModels":
+    case "CustomModel":
+    case "CustomModelOption":
+    case "CustomModelChoice":
+    case "CustomModelCopy":
     case "ProviderSecret":
     case "ProviderVariable":
     case "AddProvider":
@@ -443,6 +448,7 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`environment variables`,
             msg({ context: "settings search keyword" })`API key`,
             msg({ context: "settings search keyword" })`binary path`,
+            msg({ context: "settings search keyword" })`models`,
           ],
           open: openPage("Providers"),
         },
