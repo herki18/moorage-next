@@ -449,8 +449,9 @@ fork's file.
   - `skill_decide` publishes for a person only where the server itself finds the quoted words in a
     message they typed in that thread after the suggestion (`agent/personSaid.ts`). Whether they meant
     the suggestion only the agent can judge, and one that follows a stranger's text may judge wrongly on
-    purpose. So whatever can run by itself (`warnings`) still needs a click, and the history keeps the
-    whole message, not the part the agent quoted.
+    purpose. So what can run, download or install something still needs a click, and the history keeps
+    the whole message, not the part the agent quoted. An agent whose shell is not limited can act as the
+    person anyway, here as with every approval: the command line on the server signs in as them.
   - A file that is not text goes to clients and into the copy's list as its digest and size (`binary`),
     and its content only when somebody asks for it. The server decides from the bytes what is text: a
     text passed off as a picture would reach agents without a person having seen it.

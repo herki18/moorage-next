@@ -501,18 +501,23 @@ it.layer(layerThreads)("Skills tools", (it) => {
       yield* add("deploy", project);
       thread.messages = [message("yes", 5_000)];
       yield* TestClock.setTime(1_000);
-      const script = yield* call("skill_propose", {
-        name: "deploy",
-        baseRevision: 1,
-        changes: [{ path: "scripts/run.sh", replace: { old: "one", new: "two" } }],
-      });
-      assert.include(script.message, "only the person can publish it");
       const decide = (proposalId: string, decision: "publish" | "reject") =>
         call("skill_decide", { proposalId, decision, words: "yes" });
-      assert.deepInclude(yield* decide(script.proposalId, "publish").pipe(Effect.flip), {
-        code: "invalid_request",
-      });
-      assert.deepInclude(yield* decide(script.proposalId, "reject"), { status: "rejected" });
+      for (const change of [
+        { path: "scripts/run.sh", replace: { old: "one", new: "two" } },
+        { path: "SKILL.md", text: skillMd("deploy", "First `npm install -g acme`.") },
+      ]) {
+        const risky = yield* call("skill_propose", {
+          name: "deploy",
+          baseRevision: 1,
+          changes: [change],
+        });
+        assert.include(risky.message, "only the person can publish it");
+        assert.deepInclude(yield* decide(risky.proposalId, "publish").pipe(Effect.flip), {
+          code: "invalid_request",
+        });
+        assert.deepInclude(yield* decide(risky.proposalId, "reject"), { status: "rejected" });
+      }
 
       const text = yield* call("skill_propose", {
         name: "deploy",

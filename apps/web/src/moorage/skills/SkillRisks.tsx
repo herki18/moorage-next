@@ -1,4 +1,4 @@
-import { LISTED_SKILL_RISKS, newSkillRisks } from "@t3tools/client-runtime/moorage-skills";
+import { LISTED_SKILL_RISKS, newSkillRisks } from "@t3tools/shared/moorageSkillRisks";
 import type { MoorageSkillFile } from "@t3tools/contracts/moorageSkills";
 import { T, useGT } from "gt-react";
 

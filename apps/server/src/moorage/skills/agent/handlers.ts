@@ -8,6 +8,7 @@ import {
   MoorageSkillInvalidBundleError,
   MoorageSkillNotFoundError,
   type MoorageSkillProposal,
+  type MoorageSkillProposalDetail,
   MoorageSkillRetiredError,
   type MoorageSkillScope,
   MoorageSkillScopeViolationError,
@@ -17,6 +18,7 @@ import {
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { normalizeSkillPath } from "@t3tools/shared/moorageSkillBundle";
+import { newSkillRisks } from "@t3tools/shared/moorageSkillRisks";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -64,7 +66,11 @@ const invalidRequest = (message: string) =>
 const WAITS_FOR_A_YES =
   "Waits for the person. Say in a few words what it changes and ask whether to publish it. When they answer yes or no here, pass that on with skill_decide.";
 const WAITS_FOR_A_CLICK =
-  "It can run commands or changes what agents may do, so only the person can publish it: with “Look at it” above the message box of this chat, or on the Skills page. Tell them so.";
+  "It can run, download or install something, or changes what agents may do, so only the person can publish it: with “Look at it” above the message box of this chat, or on the Skills page. Tell them so.";
+
+/** What a typed yes is too little for: the person must have had the files on screen. */
+const needsClick = ({ proposal, files, baseFiles }: MoorageSkillProposalDetail): boolean =>
+  proposal.warnings.length > 0 || newSkillRisks(baseFiles, files).commands.length > 0;
 
 const newerVersion = (rev: number) =>
   `Version ${rev} is newer. To suggest a change, first read it with rev: ${rev}, and keep what it says.`;
@@ -358,7 +364,9 @@ const make = Effect.gen(function* () {
           proposalId: waiting.id,
           skillName: waiting.skillName,
           scope: waiting.scope,
-          message: waiting.warnings.length > 0 ? WAITS_FOR_A_CLICK : WAITS_FOR_A_YES,
+          message: needsClick(yield* store.value.getProposal(waiting.id))
+            ? WAITS_FOR_A_CLICK
+            : WAITS_FOR_A_YES,
         };
       }),
     ),
@@ -368,7 +376,8 @@ const make = Effect.gen(function* () {
         if (Option.isNone(store)) return yield* elsewhere();
         const { environmentId, thread } = yield* threadScope;
         const { threadId } = thread;
-        const { proposal } = yield* store.value.getProposal(proposalId);
+        const suggested = yield* store.value.getProposal(proposalId);
+        const { proposal } = suggested;
         const { actor, skillName, status } = proposal;
         // What another thread suggested, the person has not been shown here.
         if (actor.thread?.threadId !== threadId || actor.thread.environmentId !== environmentId)
@@ -377,7 +386,7 @@ const make = Effect.gen(function* () {
           );
         if (status !== "pending")
           return yield* invalidRequest(`This suggestion is already ${status}.`);
-        if (decision === "publish" && proposal.warnings.length > 0)
+        if (decision === "publish" && needsClick(suggested))
           return yield* invalidRequest(WAITS_FOR_A_CLICK);
         const said = yield* personSaid({ threadId, words, since: proposal.createdAt }).pipe(
           Effect.tapError((cause) => Effect.logWarning("Could not read a thread.", { cause })),
