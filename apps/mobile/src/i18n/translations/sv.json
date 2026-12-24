@@ -8173,10 +8173,10 @@
   "70cc8a36aa3d1a00": "Ett förslag om den kan ha avvisats.",
   "1d83287fdc4a9957": "Texten är densamma.",
   "cc928c57a2ddec1a": "Filen är tom.",
-  "5248b8de5ea7b942": [["count", "plural", {"one": ["Visa ", ["count"], " rad till"], "other": ["Visa ", ["count"], " rader till"]}]],
+  "5248b8de5ea7b942": [["count", "plural", { "one": ["Visa ", ["count"], " rad till"], "other": ["Visa ", ["count"], " rader till"] }]],
   "9fa53d56168cd219": "Ur bruk",
   "1c6faaa57a854e32": ["version ", ["version"]],
-  "0fa43b2b4fbf7b7a": [["count", "plural", {"one": [["count"], " förslag"], "other": [["count"], " förslag"]}]],
+  "0fa43b2b4fbf7b7a": [["count", "plural", { "one": [["count"], " förslag"], "other": [["count"], " förslag"] }]],
   "2d9dd65af0ca2246": "Ny, föreslagen",
   "223464326d834851": "Äldre version används",
   "9661428c6094f1f2": "Av överallt",
@@ -8228,8 +8228,8 @@
   "816c1056a005c0ab": "Avvisa förslaget?",
   "a313be1b39dfeced": "Den föreslagna texten försvinner då för gott.",
   "ef1fe73a27224f32": "Avvisa",
-  "f78d82a2a02ba132": [["count", "plural", {"one": [["count"], " rad visas inte än"], "other": [["count"], " rader visas inte än"]}]],
-  "426b111c5945920c": [["count", "plural", {"one": [["count"], " fil har inte öppnats än"], "other": [["count"], " filer har inte öppnats än"]}]],
+  "f78d82a2a02ba132": [["count", "plural", { "one": [["count"], " rad visas inte än"], "other": [["count"], " rader visas inte än"] }]],
+  "426b111c5945920c": [["count", "plural", { "one": [["count"], " fil har inte öppnats än"], "other": [["count"], " filer har inte öppnats än"] }]],
   "1c3502410de7989a": "Ny färdighet",
   "063188caec50a656": ["Tillbaka till version ", ["version"]]
 }

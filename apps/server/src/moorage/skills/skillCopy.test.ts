@@ -17,6 +17,7 @@ import * as ProductStore from "../products/ProductStore.ts";
 import { layerCopied, skillCopySource } from "./skillCopy.ts";
 import { encodeSkillFiles, SKILLS_COPY } from "./skillCopyFormat.ts";
 import * as SkillsDatabase from "./SkillsDatabase.ts";
+import { computeBundleDigest } from "./bundleValidation.ts";
 import * as SkillSource from "./SkillSource.ts";
 import * as SkillStore from "./SkillStore.ts";
 
@@ -180,4 +181,46 @@ it.effect("a copy with a broken skill is refused, and the one in use stays whole
     assert.isNull(yield* given(APP));
     assert.isNull(yield* source.copy);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a skill that this computer's rules would refuse arrives, but no file leaves its folder",
+  () =>
+    Effect.gen(function* () {
+      const { copies, sessionId, home, send, given, create } = yield* setup;
+      yield* create("lint", "Lint it.");
+      yield* send;
+      const good = yield* home.body;
+      const { digest } = yield* home.body.pipe(
+        Effect.map(({ body }) => ({ digest: /"digest":"([0-9a-f]{64})"/.exec(body)![1]! })),
+      );
+      const offerFiles = Effect.fnUntraced(function* (files: ReadonlyArray<MoorageSkillFile>) {
+        const bytes = yield* encodeSkillFiles(files);
+        const published = computeBundleDigest(
+          files.map((file) => ({ ...file, bytes: new TextEncoder().encode(file.text) })),
+        );
+        const body = good.body
+          .replaceAll(good.blobs[0]!, copyDigest(bytes))
+          .replaceAll(digest, published);
+        const request = {
+          kind: SKILLS_COPY,
+          digest: copyDigest(body),
+          from: FROM,
+          body,
+          blobs: [copyDigest(bytes)],
+        };
+        yield* copies.offer(request, sessionId);
+        yield* copies.keepBlob(copyDigest(bytes), bytes, sessionId);
+        return yield* copies.offer(request, sessionId);
+      });
+
+      // As from a home whose rules allow what this one's do not yet.
+      const newer = [skillMd("lint", "Lint it well."), { ...script, path: ".later/run.sh" }];
+      assert.deepEqual(yield* offerFiles(newer), { status: "current" });
+      assert.deepEqual(yield* given(APP), [["lint", 1, "Lint it well."]]);
+
+      const leaving = [skillMd("lint", "Lint it."), { ...script, path: "../../outside.sh" }];
+      assert.deepInclude(yield* offerFiles(leaving).pipe(Effect.flip), { reason: "unknown_kind" });
+      assert.deepEqual(yield* given(APP), [["lint", 1, "Lint it well."]]);
+    }).pipe(Effect.scoped),
 );

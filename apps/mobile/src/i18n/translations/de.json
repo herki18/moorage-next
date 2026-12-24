@@ -8573,10 +8573,10 @@
   "70cc8a36aa3d1a00": "Vielleicht wurde ein Vorschlag dafür abgelehnt.",
   "1d83287fdc4a9957": "Der Text ist gleich.",
   "cc928c57a2ddec1a": "Die Datei ist leer.",
-  "5248b8de5ea7b942": [["count", "plural", {"one": [["count"], " weitere Zeile anzeigen"], "other": [["count"], " weitere Zeilen anzeigen"]}]],
+  "5248b8de5ea7b942": [["count", "plural", { "one": [["count"], " weitere Zeile anzeigen"], "other": [["count"], " weitere Zeilen anzeigen"] }]],
   "9fa53d56168cd219": "Stillgelegt",
   "1c6faaa57a854e32": ["Version ", ["version"]],
-  "0fa43b2b4fbf7b7a": [["count", "plural", {"one": [["count"], " Vorschlag"], "other": [["count"], " Vorschläge"]}]],
+  "0fa43b2b4fbf7b7a": [["count", "plural", { "one": [["count"], " Vorschlag"], "other": [["count"], " Vorschläge"] }]],
   "2d9dd65af0ca2246": "Neu, vorgeschlagen",
   "223464326d834851": "Ältere Version in Verwendung",
   "9661428c6094f1f2": "Überall aus",
@@ -8628,8 +8628,8 @@
   "816c1056a005c0ab": "Diesen Vorschlag ablehnen?",
   "a313be1b39dfeced": "Der vorgeschlagene Text ist dann endgültig weg.",
   "ef1fe73a27224f32": "Ablehnen",
-  "f78d82a2a02ba132": [["count", "plural", {"one": [["count"], " Zeile wird noch nicht angezeigt"], "other": [["count"], " Zeilen werden noch nicht angezeigt"]}]],
-  "426b111c5945920c": [["count", "plural", {"one": [["count"], " Datei ist noch nicht geöffnet"], "other": [["count"], " Dateien sind noch nicht geöffnet"]}]],
+  "f78d82a2a02ba132": [["count", "plural", { "one": [["count"], " Zeile wird noch nicht angezeigt"], "other": [["count"], " Zeilen werden noch nicht angezeigt"] }]],
+  "426b111c5945920c": [["count", "plural", { "one": [["count"], " Datei ist noch nicht geöffnet"], "other": [["count"], " Dateien sind noch nicht geöffnet"] }]],
   "1c3502410de7989a": "Neuer Skill",
   "063188caec50a656": ["Wieder auf dem Stand von Version ", ["version"]]
 }

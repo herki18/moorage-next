@@ -7918,10 +7918,10 @@
   "70cc8a36aa3d1a00": "A suggestion for it may have been rejected.",
   "1d83287fdc4a9957": "The text is the same.",
   "cc928c57a2ddec1a": "The file is empty.",
-  "5248b8de5ea7b942": [["count", "plural", {"one": ["Show ", ["count"], " more line"], "other": ["Show ", ["count"], " more lines"]}]],
+  "5248b8de5ea7b942": [["count", "plural", { "one": ["Show ", ["count"], " more line"], "other": ["Show ", ["count"], " more lines"] }]],
   "9fa53d56168cd219": "Retired",
   "1c6faaa57a854e32": ["version ", ["version"]],
-  "0fa43b2b4fbf7b7a": [["count", "plural", {"one": [["count"], " suggestion"], "other": [["count"], " suggestions"]}]],
+  "0fa43b2b4fbf7b7a": [["count", "plural", { "one": [["count"], " suggestion"], "other": [["count"], " suggestions"] }]],
   "2d9dd65af0ca2246": "New, suggested",
   "223464326d834851": "Older version in use",
   "9661428c6094f1f2": "Off everywhere",
@@ -7973,8 +7973,8 @@
   "816c1056a005c0ab": "Reject this suggestion?",
   "a313be1b39dfeced": "The suggested text is then gone for good.",
   "ef1fe73a27224f32": "Reject",
-  "f78d82a2a02ba132": [["count", "plural", {"one": [["count"], " line is not shown yet"], "other": [["count"], " lines are not shown yet"]}]],
-  "426b111c5945920c": [["count", "plural", {"one": [["count"], " file is not opened yet"], "other": [["count"], " files are not opened yet"]}]],
+  "f78d82a2a02ba132": [["count", "plural", { "one": [["count"], " line is not shown yet"], "other": [["count"], " lines are not shown yet"] }]],
+  "426b111c5945920c": [["count", "plural", { "one": [["count"], " file is not opened yet"], "other": [["count"], " files are not opened yet"] }]],
   "1c3502410de7989a": "New skill",
   "063188caec50a656": ["Back to version ", ["version"]]
 }

@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import type { CopyReader } from "../copies/kinds.ts";
-import { validateSkillBundle } from "./bundleValidation.ts";
+import { computeBundleDigest } from "./bundleValidation.ts";
 
 // Apart from skillCopy.ts: the server's descriptor names the kinds, and that file's services need
 // the descriptor.
@@ -79,7 +79,15 @@ export const encodeSkillFiles = (files: ReadonlyArray<MoorageSkillFile>) =>
 export const decodeSkillFiles = (bytes: Uint8Array) =>
   Effect.map(decodeFilesJson(decoder.decode(bytes)), ({ files }) => files);
 
-/** One broken skill refuses the whole copy, so the one in use stays whole. */
+/** Whether a file stays in its skill's folder, on Windows too. */
+const staysInside = (path: string): boolean =>
+  !/[\\:]/.test(path) && path.split("/").every((part) => !["", ".", ".."].includes(part));
+
+/**
+ * Files that differ from what the home published refuse the whole copy, so the one in use stays
+ * whole. The rules for a skill are the home's: checked here too, one skill that a computer with other
+ * rules refuses would hold back every later change, also switching a skill off.
+ */
 export const skillsCopyReader: CopyReader = {
   read: decodeSkillsCopy,
   checkBlobs: Effect.fn("skillCopyFormat.checkBlobs")(function* ({ body, named, checked, blob }) {
@@ -89,8 +97,10 @@ export const skillsCopyReader: CopyReader = {
         return yield* new SkillsCopyInvalidError({ reason: "blob-not-named" });
       if (checked.has(skill.blob)) continue;
       const files = yield* decodeSkillFiles(yield* blob(skill.blob));
-      const bundle = yield* validateSkillBundle({ skillName: skill.name, files });
-      if (bundle.digest !== skill.digest)
+      const digest = computeBundleDigest(
+        files.map((file) => ({ ...file, bytes: encoder.encode(file.text) })),
+      );
+      if (digest !== skill.digest || !files.every(({ path }) => staysInside(path)))
         return yield* new SkillsCopyInvalidError({ reason: "wrong-files" });
     }
   }),

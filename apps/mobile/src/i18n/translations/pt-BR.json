@@ -8377,10 +8377,10 @@
   "70cc8a36aa3d1a00": "Uma sugestão para criá-la pode ter sido rejeitada.",
   "1d83287fdc4a9957": "O texto é o mesmo.",
   "cc928c57a2ddec1a": "O arquivo está vazio.",
-  "5248b8de5ea7b942": [["count", "plural", {"one": ["Mostrar mais ", ["count"], " linha"], "other": ["Mostrar mais ", ["count"], " linhas"]}]],
+  "5248b8de5ea7b942": [["count", "plural", { "one": ["Mostrar mais ", ["count"], " linha"], "other": ["Mostrar mais ", ["count"], " linhas"] }]],
   "9fa53d56168cd219": "Aposentada",
   "1c6faaa57a854e32": ["versão ", ["version"]],
-  "0fa43b2b4fbf7b7a": [["count", "plural", {"one": [["count"], " sugestão"], "other": [["count"], " sugestões"]}]],
+  "0fa43b2b4fbf7b7a": [["count", "plural", { "one": [["count"], " sugestão"], "other": [["count"], " sugestões"] }]],
   "2d9dd65af0ca2246": "Nova, sugerida",
   "223464326d834851": "Versão anterior em uso",
   "9661428c6094f1f2": "Desativada em todos os lugares",
@@ -8432,8 +8432,8 @@
   "816c1056a005c0ab": "Rejeitar esta sugestão?",
   "a313be1b39dfeced": "O texto sugerido será perdido para sempre.",
   "ef1fe73a27224f32": "Rejeitar",
-  "f78d82a2a02ba132": [["count", "plural", {"one": [["count"], " linha ainda não é exibida"], "other": [["count"], " linhas ainda não são exibidas"]}]],
-  "426b111c5945920c": [["count", "plural", {"one": [["count"], " arquivo ainda não foi aberto"], "other": [["count"], " arquivos ainda não foram abertos"]}]],
+  "f78d82a2a02ba132": [["count", "plural", { "one": [["count"], " linha ainda não é exibida"], "other": [["count"], " linhas ainda não são exibidas"] }]],
+  "426b111c5945920c": [["count", "plural", { "one": [["count"], " arquivo ainda não foi aberto"], "other": [["count"], " arquivos ainda não foram abertos"] }]],
   "1c3502410de7989a": "Nova skill",
   "063188caec50a656": ["De volta à versão ", ["version"]]
 }

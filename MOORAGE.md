@@ -430,9 +430,10 @@ fork's file.
     skills and Work Items know their owner by it.
   - The evals for the tools (`evals/mcp-tool-use/cases/skills.ndjson`) have only had dry runs.
   - A linked computer reads its skills from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`):
-    each skill is in it once and repositories point to it, and one blob holds one version's files. New
-    files are checked with `validateSkillBundle` before a copy is taken, so one bad skill refuses the
-    whole copy and the last good one stays.
+    each skill is in it once and repositories point to it, and one blob holds one version's files. It
+    takes a copy only whole and with exactly the files the home published. It does not check the rules
+    for a skill again: with other rules than the home's, one refused skill would hold back every later
+    change, also switching a skill off.
 - A thread's Work Items show in T3 Code's Linked items, drawn by
   `apps/web/src/moorage/panel/ThreadWorkItems.tsx`. T3 Code's files hold a line or two each:
   `ChatView.tsx` (Linked items is offered when the thread holds an item), `CommandPalette.tsx`

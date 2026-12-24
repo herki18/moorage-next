@@ -9032,10 +9032,10 @@
   "70cc8a36aa3d1a00": "Możliwe, że propozycja takiej umiejętności została odrzucona.",
   "1d83287fdc4a9957": "Tekst jest taki sam.",
   "cc928c57a2ddec1a": "Plik jest pusty.",
-  "5248b8de5ea7b942": [["count", "plural", {"few": ["Pokaż jeszcze ", ["count"], " wiersze"], "many": ["Pokaż jeszcze ", ["count"], " wierszy"], "one": ["Pokaż jeszcze ", ["count"], " wiersz"], "other": ["Pokaż jeszcze ", ["count"], " wiersza"]}]],
+  "5248b8de5ea7b942": [["count", "plural", { "few": ["Pokaż jeszcze ", ["count"], " wiersze"], "many": ["Pokaż jeszcze ", ["count"], " wierszy"], "one": ["Pokaż jeszcze ", ["count"], " wiersz"], "other": ["Pokaż jeszcze ", ["count"], " wiersza"] }]],
   "9fa53d56168cd219": "Wycofana",
   "1c6faaa57a854e32": ["wersja ", ["version"]],
-  "0fa43b2b4fbf7b7a": [["count", "plural", {"few": [["count"], " propozycje"], "many": [["count"], " propozycji"], "one": [["count"], " propozycja"], "other": [["count"], " propozycji"]}]],
+  "0fa43b2b4fbf7b7a": [["count", "plural", { "few": [["count"], " propozycje"], "many": [["count"], " propozycji"], "one": [["count"], " propozycja"], "other": [["count"], " propozycji"] }]],
   "2d9dd65af0ca2246": "Nowa, proponowana",
   "223464326d834851": "Starsza wersja w użyciu",
   "9661428c6094f1f2": "Wszędzie wyłączona",
@@ -9087,8 +9087,8 @@
   "816c1056a005c0ab": "Odrzucić tę propozycję?",
   "a313be1b39dfeced": "Proponowany tekst przepadnie wtedy na zawsze.",
   "ef1fe73a27224f32": "Odrzuć",
-  "f78d82a2a02ba132": [["count", "plural", {"few": ["Nie pokazano jeszcze ", ["count"], " wierszy"], "many": ["Nie pokazano jeszcze ", ["count"], " wierszy"], "one": ["Nie pokazano jeszcze ", ["count"], " wiersza"], "other": ["Nie pokazano jeszcze ", ["count"], " wiersza"]}]],
-  "426b111c5945920c": [["count", "plural", {"few": ["Nie otwarto jeszcze ", ["count"], " plików"], "many": ["Nie otwarto jeszcze ", ["count"], " plików"], "one": ["Nie otwarto jeszcze ", ["count"], " pliku"], "other": ["Nie otwarto jeszcze ", ["count"], " pliku"]}]],
+  "f78d82a2a02ba132": [["count", "plural", { "few": ["Nie pokazano jeszcze ", ["count"], " wierszy"], "many": ["Nie pokazano jeszcze ", ["count"], " wierszy"], "one": ["Nie pokazano jeszcze ", ["count"], " wiersza"], "other": ["Nie pokazano jeszcze ", ["count"], " wiersza"] }]],
+  "426b111c5945920c": [["count", "plural", { "few": ["Nie otwarto jeszcze ", ["count"], " plików"], "many": ["Nie otwarto jeszcze ", ["count"], " plików"], "one": ["Nie otwarto jeszcze ", ["count"], " pliku"], "other": ["Nie otwarto jeszcze ", ["count"], " pliku"] }]],
   "1c3502410de7989a": "Nowa umiejętność",
   "063188caec50a656": ["Przywrócono wersję ", ["version"]]
 }
