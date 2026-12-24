@@ -30,6 +30,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.moorageArtifactsResolveComment]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageArtifactsShare]: AuthAccessWriteScope,
   [WS_METHODS.moorageArtifactsStopSharing]: AuthAccessWriteScope,
+  [WS_METHODS.moorageInstructionsSave]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageInstructionsDecide]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageMemorySetLimit]: AuthSettingsWriteScope,
   [WS_METHODS.moorageProductsAddProduct]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageProductsChangeProduct]: AuthOrchestrationOperateScope,

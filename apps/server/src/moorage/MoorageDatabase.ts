@@ -15,6 +15,8 @@ import Migration0003 from "./migrations/003_ArtifactVersionsCommentsShares.ts";
 import Migration0004 from "./migrations/004_ArtifactSeriesSpotWidth.ts";
 import Migration0005 from "./migrations/005_SnapFixed.ts";
 import Migration0006 from "./migrations/006_UpdateDrainHold.ts";
+import Migration0007 from "./migrations/007_ThreadInstructions.ts";
+import Migration0008 from "./migrations/008_Copies.ts";
 
 const MIGRATIONS = {
   "1_Artifacts": Migration0001,
@@ -23,6 +25,8 @@ const MIGRATIONS = {
   "4_ArtifactSeriesSpotWidth": Migration0004,
   "5_SnapFixed": Migration0005,
   "6_UpdateDrainHold": Migration0006,
+  "7_ThreadInstructions": Migration0007,
+  "8_Copies": Migration0008,
 };
 const LATEST_MIGRATION = Object.keys(MIGRATIONS).length;
 

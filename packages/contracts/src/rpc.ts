@@ -557,6 +557,8 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { MOORAGE_ARTIFACTS_WS_METHODS, MoorageArtifactsRpcs } from "./moorageArtifacts.ts";
+import { MOORAGE_COPIES_WS_METHODS, MoorageCopiesRpcs } from "./moorageCopies.ts";
+import { MOORAGE_INSTRUCTIONS_WS_METHODS, MoorageInstructionsRpcs } from "./moorageInstructions.ts";
 import { MOORAGE_MEMORY_WS_METHODS, MoorageMemoryRpcs } from "./moorageMemory.ts";
 import { MOORAGE_PRODUCTS_WS_METHODS, MoorageProductsRpcs } from "./moorageProducts.ts";
 import { MOORAGE_STORAGE_WS_METHODS, MoorageStorageRpcs } from "./moorageStorage.ts";
@@ -566,6 +568,8 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
   ...MOORAGE_ARTIFACTS_WS_METHODS,
+  ...MOORAGE_COPIES_WS_METHODS,
+  ...MOORAGE_INSTRUCTIONS_WS_METHODS,
   ...MOORAGE_MEMORY_WS_METHODS,
   ...MOORAGE_PRODUCTS_WS_METHODS,
   ...MOORAGE_STORAGE_WS_METHODS,
@@ -3214,6 +3218,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
   ...MoorageArtifactsRpcs,
+  ...MoorageCopiesRpcs,
+  ...MoorageInstructionsRpcs,
   ...MoorageProductsRpcs,
   ...MoorageMemoryRpcs,
   ...MoorageStorageRpcs,

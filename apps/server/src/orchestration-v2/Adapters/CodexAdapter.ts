@@ -224,6 +224,7 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { productInstructionSections } from "@t3tools/provider-core/server/moorageInstructions";
 import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
@@ -1068,12 +1069,15 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
-    const additionalContext =
-      t3Context === undefined &&
-      workspaceContext === undefined &&
-      Object.keys(appContext).length === 0
-        ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+    // An entry each, as Codex cuts long ones, and also without T3 Code's MCP tools.
+    const productContext = Object.fromEntries(
+      productInstructionSections(input.runtimePolicy.productInstructions).map((value, index) => [
+        `t3_code_work_${String(index + 1).padStart(2, "0")}`,
+        { kind: "application" as const, value },
+      ]),
+    );
+    const context = { ...t3Context, ...workspaceContext, ...productContext, ...appContext };
+    const additionalContext = Object.keys(context).length === 0 ? undefined : context;
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,

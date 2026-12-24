@@ -68,6 +68,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import { parsePiCompactCommand, type PiCompactCommand } from "./commands.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { buildProductInstructions } from "@t3tools/provider-core/server/moorageInstructions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -103,6 +104,7 @@ import {
   T3_PI_CACHE_SESSION_ID_ENV,
   PI_T3_COMPACTION_POINT_COMMAND,
   PI_T3_COMPACTION_POINT_STATUS,
+  PI_T3_PRODUCT_INSTRUCTIONS_COMMAND,
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
@@ -741,6 +743,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
       const preparedHandOffPermit = Semaphore.makeUnsafe(1);
       // Whether this adapter turned on the extension's compaction point reports.
       let compactionPointReporting = false;
+      let instructionsMayBeSet = false;
       const heldPrompts: Array<PiPromptSend> = [];
       // Prompts sent before the pump observed compaction_start are rejected
       // after it; they precede every prompt held since.
@@ -4201,6 +4204,24 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         );
       });
 
+      const syncProductInstructions = Effect.fnUntraced(function* (
+        instructions: ProviderAdapter.ProviderAdapterRuntimePolicy["productInstructions"],
+      ) {
+        const text = buildProductInstructions(instructions);
+        if (text === "" && !instructionsMayBeSet) return;
+        if (text !== "") instructionsMayBeSet = true;
+        // Before every turn: a fork or another session starts the extension over without them.
+        yield* request({
+          type: "prompt",
+          message: `/${PI_T3_PRODUCT_INSTRUCTIONS_COMMAND} ${encodeURIComponent(text)}`.trimEnd(),
+        }).pipe(
+          Effect.tap(() => Effect.sync(() => (instructionsMayBeSet = text !== ""))),
+          Effect.catch((cause) =>
+            Effect.logWarning("Pi did not take the instructions of a thread's Product.", { cause }),
+          ),
+        );
+      });
+
       const resolvePromptPayload = Effect.fnUntraced(function* (
         text: string,
         attachments: ReadonlyArray<ChatAttachment>,
@@ -4350,6 +4371,8 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               turnInput.message.creationSource === "provider";
             if (!continuation) yield* applySelection(turnInput.modelSelection);
             yield* syncBackgroundCompaction(continuation);
+            if (!continuation)
+              yield* syncProductInstructions(turnInput.runtimePolicy.productInstructions);
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",

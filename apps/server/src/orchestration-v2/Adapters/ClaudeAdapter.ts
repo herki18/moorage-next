@@ -281,6 +281,7 @@ import {
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildQueueSubagentInstructions } from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
 import { MOORAGE_WORK_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@t3tools/provider-core/server/moorageWorkInstructions";
+import { buildProductInstructions } from "@t3tools/provider-core/server/moorageInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   extractStreamedToolField,
@@ -2891,14 +2892,19 @@ const CLAUDE_BROWSER_INSTRUCTIONS = `${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}
 
 // Native subagents start from their task, not this session's system prompt.
 const subagentInstructions =
-  (additionalContext: string): HookCallback =>
+  (additionalContext: () => string): HookCallback =>
   () =>
     Promise.resolve({
       hookSpecificOutput: {
         hookEventName: "SubagentStart",
-        additionalContext,
+        additionalContext: additionalContext(),
       },
     });
+
+/** What the thread's current turn was told of its Product and Projects. */
+interface ClaudeToldInstructions {
+  instructions: ProviderAdapter.ProviderAdapterRuntimePolicy["productInstructions"];
+}
 
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
@@ -2910,6 +2916,8 @@ export function makeClaudeQueryOptions(input: {
   readonly cwd: string | null;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
+  /** Its state now goes in the system prompt; each native subagent gets the state it starts in. */
+  readonly told?: ClaudeToldInstructions;
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
@@ -3041,6 +3049,26 @@ export function makeClaudeQueryOptions(input: {
   ]
     .filter((text) => text !== "")
     .join("\n\n");
+  // One that ended is news only to a conversation that had it.
+  const subagentContextNow = () =>
+    [
+      subagentContext,
+      buildProductInstructions(input.told?.instructions?.filter(({ version }) => version > 0)),
+    ]
+      .filter((text) => text !== "")
+      .join("\n\n");
+  const hasSubagentContext = input.told !== undefined || subagentContext !== "";
+  // A compaction builds the prompt again from the text this process started with, and drops the
+  // message that carried a later one.
+  const promptInstructions = buildProductInstructions(input.told?.instructions);
+  const instructionsAfterCompaction: HookCallback = () => {
+    const now = buildProductInstructions(input.told?.instructions);
+    return Promise.resolve(
+      now === promptInstructions
+        ? {}
+        : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: now } },
+    );
+  };
   const environment =
     input.claudeInChrome === true && browserInstructions && input.environment !== undefined
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
@@ -3102,7 +3130,11 @@ export function makeClaudeQueryOptions(input: {
         buildRuntimeInstructions({
           harness: "Claude Code",
           agentFeedback,
-          runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          runtimePolicy: {
+            cwd: input.cwd,
+            workspace: input.workspace,
+            productInstructions: input.told?.instructions,
+          },
         }) +
           CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
@@ -3122,12 +3154,15 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(subagentContext !== "" || input.onStop !== undefined
+    ...(hasSubagentContext || input.onStop !== undefined
       ? {
           hooks: {
-            ...(subagentContext !== ""
-              ? { SubagentStart: [{ hooks: [subagentInstructions(subagentContext)] }] }
+            ...(hasSubagentContext
+              ? { SubagentStart: [{ hooks: [subagentInstructions(subagentContextNow)] }] }
               : {}),
+            ...(input.told === undefined
+              ? {}
+              : { SessionStart: [{ matcher: "compact", hooks: [instructionsAfterCompaction] }] }),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
           },
         }
@@ -3986,6 +4021,37 @@ const withClaudeAppContext = (
       ...message.message,
       content: [
         ...contextBlocks,
+        ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
+      ],
+    },
+  };
+};
+
+// Claude Code records the system prompt with a conversation's first request and sends that record
+// until it compacts, whatever a later process starts with. So a conversation gets the first text in
+// its system prompt and every later one beside a message. Kept with the app notes' digests.
+const PRODUCT_INSTRUCTIONS_KEY = "product_instructions";
+const productInstructionsDigest = (text: string) =>
+  NodeCrypto.createHash("sha256").update(text).digest("hex");
+/** For a conversation that starts over with this text and without any app note. */
+const heldInstructions = (text: string): ReadonlyMap<string, string> =>
+  new Map(text === "" ? [] : [[PRODUCT_INSTRUCTIONS_KEY, productInstructionsDigest(text)]]);
+
+// As above, a slash command stays alone.
+const withProductInstructions = (message: SDKUserMessage, instructions: string): SDKUserMessage => {
+  const { content } = message.message;
+  if (
+    instructions === "" ||
+    (!message.client_composed && typeof content === "string" && SLASH_COMMAND_PATTERN.test(content))
+  ) {
+    return message;
+  }
+  return {
+    ...message,
+    message: {
+      ...message.message,
+      content: [
+        { type: "text", text: instructions },
         ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
       ],
     },
@@ -6251,6 +6317,8 @@ interface ActiveClaudeTurnContext {
   promptEcho: "pending" | "confirmed";
   // MCP app notes this turn's prompt carries, recorded as delivered only if the turn completes.
   appContextOffered?: ReadonlyMap<string, string> | undefined;
+  /** Its message carried Product instructions. */
+  instructionsSent?: boolean;
   promptStarted: boolean;
   nativeWakeStarted: boolean;
   gatedFramesBeforeEcho: number;
@@ -6335,6 +6403,9 @@ interface ClaudeLiveQueryContext {
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
+  readonly told: ClaudeToldInstructions;
+  /** As the system prompt this process started with has them. */
+  readonly promptInstructions: string;
   /** Leaves out what may change without ending background work: folders and renewed tokens. */
   readonly backgroundWorkPolicyKey: string;
   readonly mcpToolsFingerprint: string | undefined;
@@ -11797,6 +11868,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
           if (input.status === "completed" && input.context.appContextOffered !== undefined) {
             deliveredAppContext.set(input.context.nativeThreadId, input.context.appContextOffered);
+          } else if (input.status !== "completed" && input.context.instructionsSent === true) {
+            // Claude may have read them or not, so the next turn says what holds then.
+            deliveredAppContext.set(
+              input.context.nativeThreadId,
+              new Map(deliveredAppContext.get(input.context.nativeThreadId)).set(
+                PRODUCT_INSTRUCTIONS_KEY,
+                "",
+              ),
+            );
           }
           // A live Claude still runs a steer queued at a completed result, and Stop drops them unread
           // with a notice below. A steer whose process exited stays pending: nothing can read it now,
@@ -13900,7 +13980,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
           // Every trigger discards the conversation, so reset whatever the trigger is.
           if (message.type === "conversation_reset") {
-            deliveredAppContext.set(context.nativeThreadId, new Map());
+            deliveredAppContext.set(
+              context.nativeThreadId,
+              heldInstructions((yield* Ref.get(queryContext))?.promptInstructions ?? ""),
+            );
             context.appContextOffered = undefined;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             context.compactionTokens = 0;
@@ -13975,8 +14058,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               budget.compacting = null;
               yield* persistAttachmentBudget(context.nativeThreadId);
             }
-            deliveredAppContext.set(context.nativeThreadId, new Map());
+            // The prompt or the hook that runs after a compaction hands these over.
+            deliveredAppContext.set(
+              context.nativeThreadId,
+              heldInstructions(
+                buildProductInstructions((yield* Ref.get(queryContext))?.told.instructions),
+              ),
+            );
             context.appContextOffered = undefined;
+            context.instructionsSent = false;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             const postTokens = message.compact_metadata.post_tokens;
             const afterTokenCount =
@@ -16546,7 +16636,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          const told: ClaudeToldInstructions = {
+            instructions: turnInput.runtimePolicy.productInstructions,
+          };
           const queryOptions = makeClaudeQueryOptions({
+            told,
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
@@ -16697,6 +16791,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             launchArgSettings,
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
+            told,
+            promptInstructions: buildProductInstructions(told.instructions),
             backgroundWorkPolicyKey,
             mcpToolsFingerprint: mcpSession?.tools?.fingerprint,
             selection: compiledSelection,
@@ -17110,6 +17206,21 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ],
               { concurrency: "unbounded" },
             );
+            const { productInstructions } = turnInput.runtimePolicy;
+            const instructionsText = buildProductInstructions(productInstructions);
+            const instructionsDigest = productInstructionsDigest(instructionsText);
+            const seenInstructions =
+              delivered?.get(PRODUCT_INSTRUCTIONS_KEY) ??
+              (querySession.resumed
+                ? undefined
+                : productInstructionsDigest(querySession.promptInstructions));
+            const offeredMessage =
+              userMessage === null || turnInput.resume || seenInstructions === instructionsDigest
+                ? userMessage
+                : withProductInstructions(userMessage, instructionsText);
+            const instructionsSeen =
+              instructionsText !== "" &&
+              (offeredMessage !== userMessage || seenInstructions === instructionsDigest);
             yield* applySessionTitle(
               querySession.query,
               querySession.nativeThreadId,
@@ -17312,17 +17423,24 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               if (offerCommitted) return;
               offerCommitted = true;
               pdfReservation.commit();
-              if (appContextSent) {
-                context.appContextOffered = claudeAppContextDigests(appContext);
+              if (appContextSent || instructionsSeen) {
+                context.appContextOffered = new Map([
+                  ...(appContextSent ? claudeAppContextDigests(appContext) : (delivered ?? [])),
+                  ...(instructionsSeen
+                    ? [[PRODUCT_INSTRUCTIONS_KEY, instructionsDigest] as const]
+                    : []),
+                ]);
               }
+              context.instructionsSent = offeredMessage !== userMessage;
+              querySession.told.instructions = productInstructions;
             };
             const offerUserMessage =
-              userMessage === null
+              offeredMessage === null
                 ? Effect.void
                 : Effect.suspend(() => startUserTurnForWakeReports(context.nativeThreadId)).pipe(
                     Effect.andThen(
                       Effect.uninterruptibleMask((restore) =>
-                        restore(querySession.query.offer(userMessage, commitOffer)).pipe(
+                        restore(querySession.query.offer(offeredMessage, commitOffer)).pipe(
                           Effect.tap(() => Effect.sync(commitOffer)),
                         ),
                       ),
@@ -17743,8 +17861,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // `offer` may call this twice; a second call must not restore notes compaction cleared.
             let offerCommitted = false;
             const appContextBefore = currentTurn.appContextOffered;
+            const seenInstructions = seenAppContext?.get(PRODUCT_INSTRUCTIONS_KEY);
             const appContextOffered =
-              userMessage === steerMessage ? undefined : claudeAppContextDigests(appContext);
+              userMessage === steerMessage
+                ? undefined
+                : new Map([
+                    ...claudeAppContextDigests(appContext),
+                    ...(seenInstructions === undefined
+                      ? []
+                      : [[PRODUCT_INSTRUCTIONS_KEY, seenInstructions] as const]),
+                  ]);
             const commitOffer = () => {
               if (offerCommitted) return;
               offerCommitted = true;
