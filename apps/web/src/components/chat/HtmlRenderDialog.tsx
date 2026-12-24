@@ -103,9 +103,13 @@ export function HtmlRenderDialog(props: {
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const { title, pageWidth } = props.htmlRender;
+  const { title } = props.htmlRender;
+  // An artifact can be opened large before its page has told anyone its width.
+  const [reportedPageWidth, setReportedPageWidth] = useState<number>();
+  const pageWidth = props.htmlRender.pageWidth ?? reportedPageWidth;
   const [zoom, setZoom] = useState(1);
-  const [fit, setFit] = useState(pageWidth !== undefined);
+  const [chosenFit, setFit] = useState<boolean>();
+  const fit = chosenFit ?? pageWidth !== undefined;
   const [filled, setFilled] = useState(false);
   const screen = useDocumentFullscreen();
   // Kept apart from `filled`, so leaving full screen returns to the size it was entered from.
@@ -143,6 +147,8 @@ export function HtmlRenderDialog(props: {
     room === undefined ? 1 : Math.max(MIN_FIT_SCALE, (room - 2 * padding) / height),
   );
   const scale = fit ? fitScale : zoom;
+  // Must not depend on the width: a scrollbar that changes it would come and go forever.
+  const fitScrolls = room !== undefined && height * MIN_FIT_SCALE > room;
   const zoomTo = (next: number) => {
     setFit(false);
     setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next)));
@@ -153,20 +159,6 @@ export function HtmlRenderDialog(props: {
     else if (filled) setFilled(false);
     else props.onClose();
   };
-  const page = (
-    <HtmlRenderDocument
-      key={props.src}
-      frameRef={previewRef}
-      src={props.src}
-      title={title}
-      threadRef={props.threadRef}
-      className="block size-full outline-none"
-      awaitingHeight={contentHeight === undefined}
-      onContentHeight={(height) => setContentHeight(height)}
-      {...(props.onComplete ? { onComplete: props.onComplete } : {})}
-      onUnhandledEscape={stepBack}
-    />
-  );
   return (
     <Dialog
       open
@@ -203,7 +195,7 @@ export function HtmlRenderDialog(props: {
           )}
           // The card closes in on a page whose shape is known, with room left for the toolbar.
           style={
-            pageWidth === undefined
+            pageWidth === undefined || !fit
               ? undefined
               : ({
                   "--page-fit": `max(24rem,var(--page-room)*${pageWidth / height})`,
@@ -289,11 +281,13 @@ export function HtmlRenderDialog(props: {
             </ToolbarButton>
           </div>
           {/* Keep the measured width fixed when a page reflows just enough to toggle the scrollbar. */}
-          {/* oxlint-disable-next-line t3code/require-centered-scroll-gutter -- a fitted sketch does not scroll, and a gutter would show as a strip beside it */}
+          {}
           <div
             className={cn(
-              "overflow-auto overscroll-contain",
-              (pageWidth === undefined || !fit) && "scrollbar-gutter-stable",
+              "overflow-y-auto overscroll-contain",
+              // The measured width is rounded, so a fitted page can be a fraction too wide.
+              pageWidth !== undefined && (fit ? "overflow-x-hidden" : "overflow-x-auto"),
+              (pageWidth === undefined || !fit || fitScrolls) && "scrollbar-gutter-stable",
               pageWidth !== undefined && "flex flex-col",
               pageWidth !== undefined && wide ? "bg-muted" : "bg-background",
               wide
@@ -306,18 +300,28 @@ export function HtmlRenderDialog(props: {
               ref={measureBox}
               className={pageWidth === undefined ? undefined : "my-auto shrink-0"}
             >
-              {pageWidth === undefined ? (
-                <div
-                  className="mx-auto"
-                  style={{ zoom: scale, height, width: fit ? width : undefined }}
-                >
-                  {page}
-                </div>
-              ) : (
-                <ScaledHtmlPage pageWidth={pageWidth} height={height} scale={scale}>
-                  {page}
-                </ScaledHtmlPage>
-              )}
+              <ScaledHtmlPage
+                pageWidth={pageWidth}
+                height={height}
+                scale={scale}
+                flow={{ zoom: scale, width: fit ? width : "100%" }}
+              >
+                <HtmlRenderDocument
+                  key={props.src}
+                  frameRef={previewRef}
+                  src={props.src}
+                  title={title}
+                  threadRef={props.threadRef}
+                  className="block size-full outline-none"
+                  awaitingHeight={contentHeight === undefined}
+                  onContentHeight={(height, measured) => {
+                    setContentHeight(height);
+                    setReportedPageWidth(measured.pageWidth);
+                  }}
+                  {...(props.onComplete ? { onComplete: props.onComplete } : {})}
+                  onUnhandledEscape={stepBack}
+                />
+              </ScaledHtmlPage>
             </div>
           </div>
         </div>

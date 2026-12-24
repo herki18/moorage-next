@@ -136,11 +136,13 @@ export const htmlRenderPageScale = (pageWidth: number | undefined, width: number
 
 /** Mobile frames scroll internally and retain the smaller height limit. */
 export function htmlRenderFrameHeight(reference: HtmlRenderReference, width: number): number {
-  const { pageWidth, ...flowing } = reference;
+  const { pageWidth } = reference;
   if (pageWidth !== undefined) {
-    // Rounded up, since a frame a fraction short of its page scrolls.
-    return Math.ceil(
-      htmlRenderFrameHeight(flowing, pageWidth) * htmlRenderPageScale(pageWidth, width),
+    // The limit holds for the height shown. Rounded up, since a frame a fraction short scrolls.
+    const pageHeight = reference.heights?.[0]?.[1] ?? reference.height;
+    return Math.min(
+      HTML_RENDER_MAX_HEIGHT,
+      Math.ceil(pageHeight * htmlRenderPageScale(pageWidth, width)),
     );
   }
   const heights = reference.heights;
@@ -543,19 +545,22 @@ export const HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT = `${nativeOpenImage}true;`;
 
 // The tag patterns below stop at the next `<` outside a quoted value, so matching stays linear in
 // the length of the document.
-function hasViewportMeta(markup: string): boolean {
-  for (const [, attrs = ""] of markup.matchAll(/<meta(?=[\s/])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi)) {
-    for (const [, attrName, doubleQuoted, singleQuoted, unquoted] of attrs.matchAll(
+function viewportMetas(markup: string) {
+  const metas: { start: number; end: number }[] = [];
+  for (const match of markup.matchAll(/<meta(?=[\s/])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi)) {
+    for (const [, attrName, doubleQuoted, singleQuoted, unquoted] of (match[1] ?? "").matchAll(
       /([^\s"'/<=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
     )) {
       if (attrName?.toLowerCase() === "name") {
         const value = doubleQuoted ?? singleQuoted ?? unquoted;
-        if (value?.toLowerCase() === "viewport") return true;
+        if (value?.toLowerCase() === "viewport") {
+          metas.push({ start: match.index, end: match.index + match[0].length });
+        }
         break;
       }
     }
   }
-  return false;
+  return metas;
 }
 
 function bootstrapMarkup(markup: string, pageWidth: number | undefined): string {
@@ -567,7 +572,7 @@ function bootstrapMarkup(markup: string, pageWidth: number | undefined): string 
     // A phone's web view lays the page out this wide and shrinks it to its frame by itself.
     pageWidth !== undefined
       ? `<meta name="viewport" content="width=${pageWidth}" id="${PAGE_WIDTH_META_ID}">`
-      : hasViewportMeta(markup)
+      : viewportMetas(markup).length > 0
         ? ""
         : '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style id="t3-theme">${defaultCss}</style>`,
@@ -603,7 +608,15 @@ const blankNonMarkup = (html: string) => {
   return parts.join("");
 };
 
-export function injectHtmlRenderBootstrap(html: string, pageWidth?: number): string {
+// A phone follows the last viewport meta it reads, so a page-size sketch keeps only the injected one.
+const withoutViewportMetas = (html: string) =>
+  viewportMetas(blankNonMarkup(html)).reduceRight(
+    (rest, { start, end }) => rest.slice(0, start) + rest.slice(end),
+    html,
+  );
+
+export function injectHtmlRenderBootstrap(source: string, pageWidth?: number): string {
+  const html = pageWidth === undefined ? source : withoutViewportMetas(source);
   const scan = blankNonMarkup(html);
   const markup = bootstrapMarkup(scan, pageWidth);
   const headOpen = /<head(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);

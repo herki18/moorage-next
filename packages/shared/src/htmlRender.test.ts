@@ -55,6 +55,9 @@ describe("htmlRenderFrameHeight", () => {
     expect([360, 728, 2560].map((width) => htmlRenderFrameHeight(sketch, width))).toEqual([
       225, 455, 900,
     ]);
+    // Only the height shown is limited, not the page's own.
+    const tall = { ...sketch, height: 2000, heights: [[1440, 4000]] } as const;
+    expect([360, 1440].map((width) => htmlRenderFrameHeight(tall, width))).toEqual([1000, 2000]);
   });
 
   it("uses the last measured height at and above the widest sampled width", () => {
@@ -84,6 +87,10 @@ describe("injectHtmlRenderBootstrap", () => {
     expect(injected.match(/charset/g)).toHaveLength(1);
     expect(injected.match(/name="viewport"/g)).toHaveLength(1);
     expect(injected.endsWith("<p>hi</p>")).toBe(true);
+    const sketch = injectHtmlRenderBootstrap(fragment, 1440);
+    expect(sketch.match(/<meta[^>]*name="viewport"[^>]*>/g)).toEqual([
+      expect.stringContaining('content="width=1440"'),
+    ]);
   });
 
   it.each(["<!-->", "<!--->", "<!-- x --!>"])(

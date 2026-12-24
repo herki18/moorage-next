@@ -100,8 +100,7 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
           maximum: HTML_RENDER_MAX_PAGE_WIDTH,
         }),
       ).annotate({
-        description:
-          "Only for a sketch of a whole desktop screen (game, app window, website). Fixes the layout width, normally 1440; readers see the whole page scaled. Then ignore the reply-width and no-background rules: design 1440x900 with a fixed pixel height, html{padding:0} and its own background, and preview at this width. Omit for charts, diagrams, tables, single components and phone screens.",
+        description: `Only for a sketch of a whole desktop screen (game, app window, website). Fixes the layout width, ${HTML_RENDER_MIN_PAGE_WIDTH} to ${HTML_RENDER_MAX_PAGE_WIDTH}, normally 1440; readers see the whole page scaled. Then ignore the reply-width and no-background rules: design e.g. 1440x900 with a fixed pixel height, html{padding:0} and its own background, and preview at this width. Omit for charts, diagrams, tables, single components and phone screens.`,
       }),
     ),
   }),

@@ -85,16 +85,10 @@ function listenForLinks(inertLinks) {
   );
 }
 
-/** The width a page-size sketch is laid out at. Phones follow the last viewport meta they read. */
-function pinPageWidth() {
-  const own = document.getElementById(PAGE_WIDTH_META_ID);
-  if (!own) return undefined;
-  document.addEventListener("DOMContentLoaded", () => {
-    for (const meta of document.querySelectorAll("meta[name=viewport i]")) {
-      if (meta !== own) meta.content = own.content;
-    }
-  });
-  return Number(own.content.split("=")[1]);
+/** The width a page-size sketch is laid out at. */
+function readPageWidth() {
+  const meta = document.getElementById(PAGE_WIDTH_META_ID);
+  return meta ? Number(meta.content.split("=")[1]) : undefined;
 }
 
 function reportSize(pageWidth) {
@@ -136,7 +130,6 @@ if (sheet) {
   const containScroll = new RegExp(`[#&]${CONTAIN_SCROLL_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
   const inertLinks = new RegExp(`[#&]${INERT_LINKS_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
   installTheme(sheet);
-  const pageWidth = pinPageWidth();
   listenForLinks(inertLinks);
   document.addEventListener(
     "click",
@@ -157,7 +150,7 @@ if (sheet) {
   );
   if (window.parent !== window) {
     if (containScroll) Element.prototype.scrollIntoView = containedScrollIntoView;
-    reportSize(pageWidth);
+    reportSize(readPageWidth());
     listenForImages((message) => window.parent.postMessage(message, "*"));
     listenForShortcuts();
   }

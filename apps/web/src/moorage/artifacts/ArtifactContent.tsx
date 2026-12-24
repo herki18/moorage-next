@@ -20,6 +20,7 @@ import { AttachmentImage } from "~/components/media/AttachmentImage";
 import { toastManager } from "~/components/ui/toast";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { OwnPageWidth } from "./ArtifactComments";
 import { freshUrl, readFile, resourceOf } from "./files";
 import { isDrawnPage, type Artifact } from "./kinds";
 import { picturesAround } from "./picturesAround";
@@ -176,6 +177,7 @@ function DrawnPage({
   // An artifact is only its file, so the page tells its own width.
   const [pageWidth, setPageWidth] = useState<number>();
   const [width, setWidth] = useState(0);
+  const scale = htmlRenderPageScale(pageWidth, width);
   const measureBox = (box: HTMLDivElement) => {
     setWidth(box.clientWidth);
     return observeResize(box, ([entry]) => {
@@ -224,28 +226,29 @@ function DrawnPage({
           style={src === null ? { height } : undefined}
         >
           {src !== null ? (
-            <ScaledHtmlPage
-              pageWidth={pageWidth}
-              height={height}
-              scale={htmlRenderPageScale(pageWidth, width)}
+            <div
+              className="relative mx-auto"
+              style={{ width: pageWidth === undefined ? "100%" : pageWidth * scale }}
             >
-              <HtmlRenderDocument
-                src={src}
-                title={artifact.title}
-                className="block size-full"
-                onContentHeight={(next, measured) => {
-                  setHeight(Math.min(4000, Math.max(160, next)));
-                  setPageWidth(measured.pageWidth);
-                }}
-                onUnhandledEscape={onEscape}
-              />
-            </ScaledHtmlPage>
+              <ScaledHtmlPage pageWidth={pageWidth} height={height} scale={scale}>
+                <HtmlRenderDocument
+                  src={src}
+                  title={artifact.title}
+                  className="block size-full"
+                  onContentHeight={(next, measured) => {
+                    setHeight(Math.min(4000, Math.max(160, next)));
+                    setPageWidth(measured.pageWidth);
+                  }}
+                  onUnhandledEscape={onEscape}
+                />
+              </ScaledHtmlPage>
+              <OwnPageWidth value={pageWidth}>{spots}</OwnPageWidth>
+            </div>
           ) : state._tag === "Failure" ? (
             <Unreadable />
           ) : (
             <FileSurfaceLoading />
           )}
-          {spots}
         </div>
       )}
       {largeSrc !== null ? (
@@ -257,7 +260,7 @@ function DrawnPage({
             attachmentId: String(artifact.number),
             title: artifact.title,
             height,
-            ...(pageWidth === undefined ? {} : { pageWidth }),
+            ...(pageWidth === undefined ? {} : { pageWidth, heights: [[pageWidth, height]] }),
           }}
           onClose={() => setLargeSrc(null)}
         />
