@@ -101,6 +101,7 @@ it.each([":", "$", ":range", ":timeout"])(
         projectCwd: "/project",
         hasThread: true,
         hasCompactableConversation: false,
+        slashMenuCommands: {},
         selectedProviderStatus: {
           instanceId: "codex",
           driver: "codex",
@@ -192,6 +193,7 @@ it("follows the selected command across edits only while it remains eligible", a
       selectedProviderStatus: null,
       hasThread: true,
       hasCompactableConversation: false,
+      slashMenuCommands: {},
       onChangeDraftMessage,
       onOpenModelPicker,
       onFreshSession,
@@ -254,6 +256,7 @@ it("gates visible thread shell subscriptions until @ is typed and reflects live 
       selectedProviderStatus: null,
       hasThread: true,
       hasCompactableConversation: false,
+      slashMenuCommands: {},
       onChangeDraftMessage: vi.fn(),
       onOpenModelPicker: vi.fn(),
     });
@@ -331,6 +334,7 @@ it.each([
       selectedProviderStatus: null,
       hasThread: true,
       hasCompactableConversation: false,
+      slashMenuCommands: {},
       onChangeDraftMessage: vi.fn(),
       onOpenModelPicker: vi.fn(),
       onForkLatest,

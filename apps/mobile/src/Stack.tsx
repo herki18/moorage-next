@@ -130,6 +130,7 @@ import {
 } from "./features/settings/SettingsSourceControlDetailRouteScreens";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
+import { SettingsSlashCommandsRouteScreen } from "./features/settings/SettingsSlashCommandsRouteScreen";
 import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import {
   SettingsEnvironmentMaintenanceRouteScreen,
@@ -227,6 +228,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsVoice: msg("Voice"),
   SettingsVoiceAdvanced: msg("Advanced"),
   SettingsFollowUp: msg({ context: "noun, settings page title" })`Chat`,
+  SettingsSlashCommands: msg("Slash commands"),
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsTools: msg("Tools"),
   SettingsToolsServer: msg("MCP server"),
@@ -441,6 +443,11 @@ const SETTINGS_SCREENS = {
   SettingsFollowUp: createNativeStackScreen({
     screen: SettingsFollowUpRouteScreen,
     linking: "settings/follow-ups",
+    options: settingsPage(),
+  }),
+  SettingsSlashCommands: createNativeStackScreen({
+    screen: SettingsSlashCommandsRouteScreen,
+    linking: "settings/slash-commands",
     options: settingsPage(),
   }),
   SettingsTools: createNativeStackScreen({

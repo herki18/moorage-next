@@ -77,9 +77,13 @@ export function getProviderSkillsForSlashMenu(
     : [];
 }
 
+/** Claude Code drops this prefix from a synced skill's command unless another command has the short name. */
+const SYNCED_SKILL_PREFIX = "anthropic-skills:";
+
 /**
  * Claude Code lists each user-invocable skill as a native command too; those stay hidden even when skills are.
  * Providers whose same-named commands run natively keep them, and `dedupeSlashMenuItems` drops the skill instead.
+ * A provider's own `/model` never shows, since every client offers T3's.
  */
 export function getProviderSlashCommandsForSlashMenu(
   slashCommands: ReadonlyArray<ServerProviderSlashCommand>,
@@ -87,12 +91,18 @@ export function getProviderSlashCommandsForSlashMenu(
   driver: ServerProvider["driver"],
   showSkillsInSlashMenu = true,
 ): ReadonlyArray<ServerProviderSlashCommand> {
+  const commands = slashCommands.filter((command) => skillNameKey(command) !== "model");
   if (showSkillsInSlashMenu && getProviderClient(driver)?.nativeCommandsShadowSkills) {
-    return slashCommands;
+    return commands;
   }
 
   const skillNames = new Set(skills.filter(isProviderSkillUserInvocable).map(skillNameKey));
-  return slashCommands.filter((command) => !skillNames.has(skillNameKey(command)));
+  const commandNames = new Set(commands.map(skillNameKey));
+  return commands.filter((command) => {
+    const name = skillNameKey(command);
+    const syncedName = `${SYNCED_SKILL_PREFIX}${name}`;
+    return !skillNames.has(name) && (!skillNames.has(syncedName) || commandNames.has(syncedName));
+  });
 }
 
 export function dedupeSlashMenuItems<
@@ -109,6 +119,78 @@ export function dedupeSlashMenuItems<
     }
   }
   return items.filter((item) => !item.skill || !commands.has(skillNameKey(item.skill)));
+}
+
+type SlashMenuOverrides = Readonly<Record<string, boolean>>;
+
+const SLASH_MENU_HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set([
+  // Same as `/side`.
+  "btw",
+  // Claude's own descriptions call these removed, renamed or server-only.
+  "agents",
+  "extra-usage",
+  "__remote-workflow",
+  "workflow-launch-exec",
+  // T3 Code has its own control.
+  "effort",
+  "fast",
+  "autocompact",
+  "usage",
+  "rename",
+  // These act on the provider's own terminal or desktop app.
+  "color",
+  "focus",
+  "built-in-browser",
+  "computer-use",
+  "create-statusline",
+  "work-pets:create-pet",
+  "work-pets:pets",
+  "work-pets:update-pet",
+]);
+
+/** One name is one entry across providers and accounts, whether it is listed as a command or a skill. */
+export function slashMenuCommandKey(name: string): string {
+  const key = providerSkillSearchText(name.trim());
+  return key.startsWith(SYNCED_SKILL_PREFIX) ? key.slice(SYNCED_SKILL_PREFIX.length) : key;
+}
+
+export function isSlashMenuCommandShown(overrides: SlashMenuOverrides, name: string): boolean {
+  const key = slashMenuCommandKey(name);
+  return overrides[key] ?? !SLASH_MENU_HIDDEN_BY_DEFAULT.has(key);
+}
+
+/** Drops overrides that match the default, so "reset" is an empty record. */
+export function setSlashMenuCommandsShown(
+  overrides: SlashMenuOverrides,
+  names: ReadonlyArray<string>,
+  shown: boolean,
+): Record<string, boolean> {
+  const next = { ...overrides };
+  for (const name of names) {
+    const key = slashMenuCommandKey(name);
+    if (shown === !SLASH_MENU_HIDDEN_BY_DEFAULT.has(key)) delete next[key];
+    else next[key] = shown;
+  }
+  return next;
+}
+
+/** Hidden commands still run, so typing one's whole name brings it back. */
+export function filterSlashMenuItems<
+  T extends {
+    readonly command?: string | ServerProviderSlashCommand;
+    readonly skill?: ServerProviderSkill;
+  },
+>(items: ReadonlyArray<T>, overrides: SlashMenuOverrides, query: string): T[] {
+  const typed = [query, query.replace(/^skill:/iu, "")].map(slashMenuCommandKey);
+  return items.filter((item) => {
+    const name =
+      item.skill?.name ?? (typeof item.command === "object" ? item.command.name : item.command);
+    return (
+      name === undefined ||
+      isSlashMenuCommandShown(overrides, name) ||
+      typed.includes(slashMenuCommandKey(name))
+    );
+  });
 }
 
 export function resolveProviderSkillSourceKind(

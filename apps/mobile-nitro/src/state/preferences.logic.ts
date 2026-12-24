@@ -235,6 +235,8 @@ const NavigationTabSchema = Schema.Literals(NAVIGATION_TAB_ORDER);
 
 const ThreadRowLayoutSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
 
+const SlashMenuCommandsSchema = Schema.Record(Schema.String, Schema.Boolean);
+
 const Preferences = Schema.Struct({
   /** The client `language` setting: a locale code or "system", as apps/mobile saves it. */
   language: Schema.String,
@@ -276,6 +278,8 @@ const Preferences = Schema.Struct({
   threadRowLayout: ThreadRowLayoutSchema,
   /** When `threadRowLayout` last changed here or by an agent; only newer agent sets apply. */
   threadRowLayoutSetAt: Schema.String,
+  /** `/` menu switches that differ from the default, by command or skill name. */
+  slashMenuCommands: SlashMenuCommandsSchema,
   connectionTracesEnabled: Schema.Boolean,
   threadListWorkingShelfExpanded: Schema.Boolean,
   threadListCollapsedProjectFolders: Schema.Array(Schema.String),
@@ -350,6 +354,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadSwipes: DEFAULT_THREAD_SWIPES,
   threadRowLayout: {},
   threadRowLayoutSetAt: "",
+  slashMenuCommands: {},
   connectionTracesEnabled: true,
   threadListWorkingShelfExpanded: false,
   threadListCollapsedProjectFolders: [],
@@ -422,6 +427,15 @@ function decodeThreadRowLayout(value: unknown): Readonly<Record<string, Readonly
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).flatMap(([line, ids]) =>
       Array.isArray(ids) ? [[line, ids.filter((id): id is string => typeof id === "string")]] : [],
+    ),
+  );
+}
+
+function decodeSlashMenuCommands(value: unknown): Readonly<Record<string, boolean>> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter(
+      (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
     ),
   );
 }
@@ -550,6 +564,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.threadRowLayoutSetAt,
       DEFAULT_PREFERENCES.threadRowLayoutSetAt,
     ),
+    slashMenuCommands: decodeSlashMenuCommands(record.slashMenuCommands),
     connectionTracesEnabled: boolOr(
       record.connectionTracesEnabled,
       DEFAULT_PREFERENCES.connectionTracesEnabled,

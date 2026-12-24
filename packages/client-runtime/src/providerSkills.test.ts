@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   createProviderWorkspaceSnapshotRefreshAtomFamily,
   dedupeSlashMenuItems,
+  filterSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   providerSkillInstructions,
@@ -17,6 +18,7 @@ import {
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
   resolveProvidersForCwd,
+  setSlashMenuCommandsShown,
 } from "./providerSkills.ts";
 
 const provider = {
@@ -99,6 +101,24 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
     ).toEqual([{ name: "compact" }]);
   });
 
+  it("lists a synced skill and the model picker once", () => {
+    const names = (slashCommands: ReadonlyArray<string>) =>
+      getProviderSlashCommandsForSlashMenu(
+        slashCommands.map((name) => ({ name })),
+        ["docx", "deep-research"].map((name) => ({
+          name: `anthropic-skills:${name}`,
+          path: `/synced/${name}/SKILL.md`,
+          enabled: true,
+        })),
+        ProviderDriverKind.make("claudeAgent"),
+      ).map((command) => command.name);
+
+    // Claude keeps the prefix when a different command already has the short name.
+    expect(names(["model", "docx", "deep-research", "anthropic-skills:deep-research"])).toEqual([
+      "deep-research",
+    ]);
+  });
+
   it("prefers a matching native Antigravity command and keeps the skill as a fallback", () => {
     const driver = ProviderDriverKind.make("antigravity");
     const skill = { name: "review", path: "/review/SKILL.md", enabled: true };
@@ -110,6 +130,37 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
     expect(dedupeSlashMenuItems([skillItem, commandItem])).toEqual([commandItem]);
     expect(dedupeSlashMenuItems([skillItem])).toEqual([skillItem]);
     expect(getProviderSlashCommandsForSlashMenu([command], [skill], driver, false)).toEqual([]);
+  });
+});
+
+describe("slash menu visibility", () => {
+  const items = [
+    { command: "side" },
+    { command: "btw" },
+    { command: { name: "PDF" } },
+    { skill: { name: "review", path: "/review/SKILL.md", enabled: true } },
+  ];
+  const names = (overrides: Record<string, boolean>, query = "") =>
+    filterSlashMenuItems(items, overrides, query).map((item) =>
+      "skill" in item && item.skill
+        ? item.skill.name
+        : typeof item.command === "object"
+          ? item.command.name
+          : item.command,
+    );
+
+  it("hides turned-off commands and skills until their whole name is typed", () => {
+    const hidden = setSlashMenuCommandsShown({}, ["pdf", "Review"], false);
+    expect(names(hidden)).toEqual(["side"]);
+    expect(names(hidden, "pd")).toEqual(["side"]);
+    expect(names(hidden, "pdf")).toEqual(["side", "PDF"]);
+    expect(names(hidden, "skill:review")).toEqual(["side", "review"]);
+  });
+
+  it("stores only differences from the default", () => {
+    const shown = setSlashMenuCommandsShown({}, ["btw"], true);
+    expect(names(shown)).toEqual(["side", "btw", "PDF", "review"]);
+    expect(setSlashMenuCommandsShown(shown, ["btw"], false)).toEqual({});
   });
 });
 

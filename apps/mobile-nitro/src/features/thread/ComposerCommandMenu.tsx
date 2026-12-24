@@ -16,6 +16,7 @@ import {
 import {
   dedupeProviderSkillsByName,
   dedupeSlashMenuItems,
+  filterSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
@@ -92,6 +93,7 @@ import {
 import { environmentPresentations } from "../../state/environments.ts";
 import { formatQueryError, pullRequests } from "../../state/forge.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
+import { preferencesAtom } from "../../state/preferences.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { providerWorkspaceSnapshotRefresh } from "../../state/providerWorkspace.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -117,6 +119,7 @@ type CommandItem =
   | {
       readonly id: string;
       readonly type: "model-picker";
+      readonly command: "model";
       readonly label: string;
       readonly description: string;
     }
@@ -124,7 +127,7 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-      readonly command: "side" | "btw" | "clear" | "fork" | "usage" | "secret";
+      readonly command: "side" | "btw" | "clear" | "fork" | "usage-limits" | "secret";
       readonly label: string;
       readonly description: string;
     }
@@ -179,6 +182,12 @@ type CommandItem =
       readonly label: string;
       readonly description: string;
     };
+
+type SkillItem = Extract<CommandItem, { readonly type: "skill" }>;
+
+type SlashItem =
+  | SkillItem
+  | Extract<CommandItem, { readonly type: "model-picker" | "command" | "provider-slash-command" }>;
 
 /** Replaces the trigger's range of the draft with `replacement`. */
 export type ComposerMenuEdit = (
@@ -256,7 +265,7 @@ function scoreSlashSkillQuery(skill: ServerProviderSkill, query: string): number
   return scores.length > 0 ? Math.min(...scores) : null;
 }
 
-function skillItem(skill: ServerProviderSkill, label: string): CommandItem {
+function skillItem(skill: ServerProviderSkill, label: string): SkillItem {
   return {
     id: `skill:${skill.name}`,
     type: "skill",
@@ -283,15 +292,17 @@ function slashItems(input: {
   readonly hasThread: boolean;
   readonly local: LocalCommands;
   readonly offersSecret: boolean;
+  readonly shownOverrides: Readonly<Record<string, boolean>>;
   readonly resolve: MessageResolver;
 }): CommandItem[] {
   const { resolve } = input;
   const query = foldSearchText(input.trigger.query);
-  const items: CommandItem[] = "model".includes(query)
+  const items: SlashItem[] = "model".includes(query)
     ? [
         {
           id: "cmd:model",
           type: "model-picker",
+          command: "model",
           label: "/model",
           description: resolve(msg("Switch model")),
         },
@@ -300,7 +311,7 @@ function slashItems(input: {
   const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
   const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
   const local = (
-    command: "side" | "btw" | "clear" | "fork" | "usage" | "secret",
+    command: "side" | "btw" | "clear" | "fork" | "usage-limits" | "secret",
     description: string,
   ) => {
     if (command.includes(query)) {
@@ -338,7 +349,7 @@ function slashItems(input: {
       if (command.name === "clear" && input.local.offersFreshSession) continue;
       // Opens the Usage tab; sent as text, the provider would not know it.
       if (command.name === USAGE_LIMITS_COMMAND.name) {
-        if (input.local.offersUsageLimits) local("usage", command.description ?? "");
+        if (input.local.offersUsageLimits) local("usage-limits", command.description ?? "");
         continue;
       }
       if (command.name === "compact" && !input.local.hasCompactableConversation) continue;
@@ -361,7 +372,9 @@ function slashItems(input: {
     })
     .sort((left, right) => left.score - right.score)
     .map(({ skill }) => skillItem(skill, `skill:${skill.name}`));
-  return dedupeSlashMenuItems([...items, ...ranked]);
+  return dedupeSlashMenuItems(
+    filterSlashMenuItems([...items, ...ranked], input.shownOverrides, input.trigger.query),
+  );
 }
 
 /** `$`: apps/mobile's skill ranking, 20 at most. */
@@ -774,6 +787,10 @@ function MenuPopover(props: {
   const theme = useTheme();
   const m = useMessages();
   const { trigger } = props;
+  const slashMenuCommands = useAtomValue(
+    preferencesAtom,
+    (preferences) => preferences.slashMenuCommands,
+  );
   const environmentId = props.threadRef.environmentId;
   const pathEntries = usePathSearch(
     environmentId,
@@ -838,6 +855,7 @@ function MenuPopover(props: {
           hasThread: props.hasThread,
           local: props.local,
           offersSecret: props.onAddSecret !== null,
+          shownOverrides: slashMenuCommands,
           resolve: m,
         })
       : trigger.kind === "skill"
@@ -976,7 +994,7 @@ function MenuPopover(props: {
     if (item.type === "command" && item.command === "clear") {
       setFreshSessionPending(props.draftKey, true);
     }
-    if (item.type === "command" && item.command === "usage") openAppLink({ kind: "usage" });
+    if (item.type === "command" && item.command === "usage-limits") openAppLink({ kind: "usage" });
   };
   return (
     <View

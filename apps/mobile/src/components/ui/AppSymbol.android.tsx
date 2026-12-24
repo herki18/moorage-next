@@ -90,6 +90,7 @@ import IconHome from "@tabler/icons-react-native/IconHome";
 import IconInfoCircle from "@tabler/icons-react-native/IconInfoCircle";
 import IconKey from "@tabler/icons-react-native/IconKey";
 import IconKeyboard from "@tabler/icons-react-native/IconKeyboard";
+import IconSlash from "@tabler/icons-react-native/IconSlash";
 import IconKeyboardHide from "@tabler/icons-react-native/IconKeyboardHide";
 import IconLock from "@tabler/icons-react-native/IconLock";
 import IconLayoutColumns from "@tabler/icons-react-native/IconLayoutColumns";
@@ -288,6 +289,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   plus: IconPlus,
   minus: IconMinus,
   "slash.circle": IconBan,
+  "square.slash": IconSlash,
   "qrcode.viewfinder": IconQrcode,
   "point.3.connected.trianglepath.dotted": IconNetwork,
   flowchart: IconSitemap,

@@ -16,6 +16,7 @@ import {
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import { createOutdatedServerUpdateCommand } from "@t3tools/client-runtime/state/outdatedServerUpdate";
 import { createEnvironmentServerConfigsAtom } from "@t3tools/client-runtime/state/shell";
+import { createSlashCommandCatalogAtom } from "@t3tools/client-runtime/slashCommandSettings";
 import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -309,6 +310,12 @@ export const providersByEnvironmentIgnoringCheckedAtAtom = Atom.make((get) => {
   );
   return previous !== null && sameProviderMaps(previous, next) ? previous : next;
 }).pipe(Atom.withLabel("web-providers-by-environment-ignoring-checked-at"));
+
+export const slashCommandCatalogAtom = createSlashCommandCatalogAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  providerCatalogs: serverEnvironment.providerCatalogs,
+  providersValueAtom: serverEnvironment.providersValueAtom,
+});
 
 export function latestProviderCheckedAt(
   providers: ReadonlyArray<Pick<ServerProvider, "checkedAt">>,
