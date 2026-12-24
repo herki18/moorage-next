@@ -106,7 +106,7 @@ export function withMoorageWorktreeSetup(
 }
 
 /** Where a computer's Project code goes when its "Add project starts in" setting is empty. */
-export const DEFAULT_CODE_FOLDER = "~/code";
+const DEFAULT_CODE_FOLDER = "~/code";
 
 /**
  * A computer's code folder as written, from the two settings T3 Code keeps. With none chosen it is
