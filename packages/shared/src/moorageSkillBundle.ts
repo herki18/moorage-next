@@ -28,6 +28,9 @@ const RUNNABLE =
  * and over several. A block counts to the end of the file when nothing closes it.
  */
 const COMMANDS = [/(?:^|\s)!`[^`]+`/gm, /```!(?:(?!```)[\s\S])*/g];
+/** Programs, which nobody can read before they run. */
+const PROGRAM =
+  /\.(?:exe|com|msi|dll|so|dylib|bin|appimage|jar|class|pyc|pyd|wasm|node|o|a|deb|rpm|apk)$/i;
 /** Codex reads from it which servers a skill wants to be connected to. */
 const CODEX_SETTINGS = /^agents\/openai\.ya?ml$/i;
 const NESTED_SKILL_MD = /\/skill\.md$/i;
@@ -48,8 +51,9 @@ export const isLikelyExecutableScript = (path: string, text: string): boolean =>
   text.startsWith("#!") || (path.startsWith("scripts/") && SCRIPT_EXTENSION.test(path));
 
 /** What an agent can run, wherever in the skill it is: people are told so before they approve. */
-export const isSkillScript = ({ path, text, executable }: MoorageSkillFile): boolean =>
+export const isSkillScript = ({ path, text, executable, binary }: MoorageSkillFile): boolean =>
   executable ||
+  (binary !== undefined && PROGRAM.test(path)) ||
   path.startsWith("scripts/") ||
   SCRIPT_EXTENSION.test(path) ||
   RUNNABLE.test(path) ||
@@ -77,6 +81,18 @@ export function normalizeSkillText(path: string, text: string): string {
   if (/\.(?:bat|cmd)$/i.test(path)) return text;
   const lines = text.replace(/\r\n?/g, "\n");
   return path === "SKILL.md" ? withoutByteOrderMark(lines) : lines;
+}
+
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/** The text of a file, or null for content that is not text and stays byte for byte as it is. */
+export function skillTextOf(bytes: Uint8Array): string | null {
+  if (bytes.includes(0)) return null;
+  try {
+    return utf8.decode(bytes);
+  } catch {
+    return null;
+  }
 }
 
 /** The path as it is kept, or null for one that a skill can't have on every kind of computer. */
@@ -189,6 +205,13 @@ const factsByFile = new WeakMap<MoorageSkillFile, FileFacts>();
 function factsOf(file: MoorageSkillFile): FileFacts {
   const known = factsByFile.get(file);
   if (known) return known;
+  if (file.binary !== undefined) {
+    // Agents read these two, so they must be text.
+    const readable = file.path === "SKILL.md" || CODEX_SETTINGS.test(file.path);
+    const facts = { bytes: file.binary.bytes, hidden: 0, text: file.text === "" && !readable };
+    factsByFile.set(file, facts);
+    return facts;
+  }
   const facts = {
     bytes: encoder.encode(file.text).byteLength,
     hidden: countHiddenCharacters(withoutByteOrderMark(file.text)),

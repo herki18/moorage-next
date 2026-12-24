@@ -1,5 +1,6 @@
 import {
   type MoorageSkillActivationMode,
+  type MoorageSkillBinary,
   type MoorageSkillBinding,
   type MoorageSkillBindingTarget,
   type MoorageSkillFile,
@@ -243,7 +244,23 @@ export interface SkillFileDiff {
   readonly before: string | null;
   readonly after: string | null;
   readonly executable: null | "added" | "removed";
+  /** Set where one side is not text; that side's text is then empty. */
+  readonly binary?: {
+    readonly before: MoorageSkillBinary | null;
+    readonly after: MoorageSkillBinary | null;
+  };
 }
+
+/** The same content, whether it may be run or not. */
+export const sameSkillContent = (
+  left: Pick<MoorageSkillFile, "text" | "binary">,
+  right: Pick<MoorageSkillFile, "text" | "binary">,
+): boolean => left.text === right.text && left.binary?.digest === right.binary?.digest;
+
+const binarySides = (was: MoorageSkillFile | undefined, is: MoorageSkillFile | undefined) =>
+  was?.binary === undefined && is?.binary === undefined
+    ? {}
+    : { binary: { before: was?.binary ?? null, after: is?.binary ?? null } };
 
 /** What differs between two versions of a skill's files, SKILL.md first. */
 export function diffSkillFiles(
@@ -262,7 +279,16 @@ export function diffSkillFiles(
     const is = now.get(path);
     if (was === undefined && is === undefined) return [];
     if (is === undefined)
-      return [{ path, kind: "removed", before: was!.text, after: null, executable: null }];
+      return [
+        {
+          path,
+          kind: "removed",
+          before: was!.text,
+          after: null,
+          executable: null,
+          ...binarySides(was, is),
+        },
+      ];
     if (was === undefined)
       return [
         {
@@ -271,9 +297,10 @@ export function diffSkillFiles(
           before: null,
           after: is.text,
           executable: is.executable ? "added" : null,
+          ...binarySides(was, is),
         },
       ];
-    if (was.text === is.text && was.executable === is.executable) return [];
+    if (sameSkillContent(was, is) && was.executable === is.executable) return [];
     return [
       {
         path,
@@ -281,6 +308,7 @@ export function diffSkillFiles(
         before: was.text,
         after: is.text,
         executable: was.executable === is.executable ? null : is.executable ? "added" : "removed",
+        ...binarySides(was, is),
       },
     ];
   });
@@ -294,9 +322,9 @@ export function skillFileChanges(
   const now = new Map(after.map((file) => [file.path, file]));
   return diffSkillFiles(before, after).map(({ path }) => {
     const file = now.get(path);
-    return file === undefined
-      ? { path, delete: true }
-      : { path, text: file.text, executable: file.executable };
+    if (file === undefined) return { path, delete: true };
+    const { text, executable, binary } = file;
+    return binary === undefined ? { path, text, executable } : { path, binary, executable };
   });
 }
 
@@ -354,10 +382,10 @@ export function skillActorLabel(
 const BUNDLE_PROBLEMS: Record<MoorageSkillInvalidBundleReason, string> = {
   "missing-skill-md": msg("A skill needs a SKILL.md."),
   "cannot-delete-skill-md": msg("SKILL.md can't be removed."),
-  "too-many-files": msg("A skill can have at most 64 files."),
-  "file-too-large": msg("A file can be at most 256 KB."),
-  "bundle-too-large": msg("A skill can be at most 1 MB."),
-  "binary-content": msg("Only text files can be part of a skill."),
+  "too-many-files": msg("A skill can have at most 250 files."),
+  "file-too-large": msg("A file can be at most 1 MB."),
+  "bundle-too-large": msg("A skill can be at most 5 MB."),
+  "binary-content": msg("Agents read this file, so it must be text."),
   "invalid-path": msg(
     "A file has a name that some computers do not accept, starts with a dot, or is a second SKILL.md.",
   ),
@@ -488,6 +516,61 @@ export function skillNewPlaceText(
   return scope.kind === "product"
     ? resolve(msg`On for all of ${{ product: name }} as soon as you approve it.`)
     : resolve(msg`On for ${{ project: name }} as soon as you approve it.`);
+}
+
+export interface SkillRisks {
+  /** Web addresses the version it was made from does not name, each with the first file it is in. */
+  readonly addresses: ReadonlyArray<{ readonly address: string; readonly path: string }>;
+  /** New lines that download, install or run something from elsewhere. */
+  readonly commands: ReadonlyArray<{ readonly line: string; readonly path: string }>;
+}
+
+const ADDRESS = /\bhttps?:\/\/[^\s<>"'`)\]}|\\]+/gi;
+const FETCHES = [
+  /\b(?:curl|wget|aria2c|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|DownloadString|DownloadFile|urlretrieve)\b/i,
+  /(?:^|[\s;&|(`"'])(?:iwr|irm|iex|Invoke-Expression)\s/i,
+  /\b(?:npx|bunx|uvx|pipx|dlx)\s+\S/i,
+  /\b(?:npm|pnpm|yarn|bun|deno|vp|pip3?|uv|poetry|conda|mamba|gem|bundle|cargo|go|dotnet|composer|brew|apt|apt-get|dnf|yum|pacman|apk|snap|flatpak|winget|choco|scoop|port)(?:\s+-\S+)*\s+(?:install|i|add|get|-S\w*)(?:\s|$)/i,
+  /\b(?:git\s+clone|docker\s+(?:run|pull)|podman\s+(?:run|pull)|chmod\s+\S*[+7]\S*)\s/i,
+  /\|\s*(?:sudo\s+)?(?:ba|z|da|fi)?sh\b/i,
+];
+const LISTED_RISKS = 50;
+const RISK_LINE_LENGTH = 240;
+
+const addressesIn = (text: string): ReadonlyArray<string> =>
+  (text.match(ADDRESS) ?? []).map((address) => address.replace(/[.,;:!?*_]+$/, ""));
+
+/**
+ * What a person should read first in a suggestion. It only points at what is easy to find: nothing
+ * found does not mean that the rest is safe, and no text may say so.
+ */
+export function newSkillRisks(
+  before: ReadonlyArray<MoorageSkillFile>,
+  after: ReadonlyArray<MoorageSkillFile>,
+): SkillRisks {
+  const knownAddresses = new Set(before.flatMap(({ text }) => addressesIn(text)));
+  const knownLines = new Set(
+    before.flatMap(({ text }) => text.split("\n").map((line) => line.trim())),
+  );
+  const addresses = new Map<string, string>();
+  const commands = new Map<string, string>();
+  for (const { path, text } of after) {
+    for (const address of addressesIn(text))
+      if (!knownAddresses.has(address) && !addresses.has(address)) addresses.set(address, path);
+    for (const written of text.split("\n")) {
+      const line = written.trim();
+      if (line === "" || knownLines.has(line) || commands.has(line)) continue;
+      if (FETCHES.some((pattern) => pattern.test(line))) commands.set(line, path);
+    }
+  }
+  return {
+    addresses: [...addresses]
+      .slice(0, LISTED_RISKS)
+      .map(([address, path]) => ({ address: address.slice(0, RISK_LINE_LENGTH), path })),
+    commands: [...commands]
+      .slice(0, LISTED_RISKS)
+      .map(([line, path]) => ({ line: line.slice(0, RISK_LINE_LENGTH), path })),
+  };
 }
 
 export const SKILL_REJECT_QUESTION = {

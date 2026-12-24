@@ -18,6 +18,7 @@ export const MOORAGE_SKILLS_WS_METHODS = {
   moorageSkillsSubscribe: "moorage.skills.subscribe",
   moorageSkillsGet: "moorage.skills.get",
   moorageSkillsRevision: "moorage.skills.revision",
+  moorageSkillsFile: "moorage.skills.file",
   moorageSkillsCreate: "moorage.skills.create",
   moorageSkillsPublish: "moorage.skills.publish",
   moorageSkillsEndTrial: "moorage.skills.endTrial",
@@ -39,9 +40,10 @@ export const MOORAGE_SKILLS_WS_METHODS = {
 
 export const MOORAGE_SKILL_NAME_MAX_LENGTH = 64;
 export const MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH = 1024;
-export const MOORAGE_SKILL_MAX_FILES = 64;
-export const MOORAGE_SKILL_MAX_FILE_BYTES = 256 * 1024;
-export const MOORAGE_SKILL_MAX_BUNDLE_BYTES = 1024 * 1024;
+export const MOORAGE_SKILL_MAX_FILES = 250;
+export const MOORAGE_SKILL_MAX_FILE_BYTES = 1024 * 1024;
+/** All of a skill's text is sent when a person opens it, also to a phone. */
+export const MOORAGE_SKILL_MAX_BUNDLE_BYTES = 5 * 1024 * 1024;
 export const MOORAGE_SKILL_RECOMMENDED_MAX_LINES = 500;
 export const MOORAGE_SKILL_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
@@ -78,12 +80,31 @@ export type MoorageSkillBindingTarget = typeof MoorageSkillBindingTarget.Type;
 export const MoorageSkillActivationMode = Schema.Literals(["listed", "on_request", "off"]);
 export type MoorageSkillActivationMode = typeof MoorageSkillActivationMode.Type;
 
+/** Content that is not text, such as a picture. It is read apart from the skill, by its digest. */
+export const MoorageSkillBinary = Schema.Struct({ digest: Digest, bytes: NonNegativeInt });
+export type MoorageSkillBinary = typeof MoorageSkillBinary.Type;
+
+const BinaryData = Schema.Uint8ArrayFromBase64;
+
 export const MoorageSkillFile = Schema.Struct({
   path: FilePath,
+  /** Empty for a file that is not text, which is also all an older app sees of one. */
   text: Schema.String,
   executable: Schema.Boolean,
+  binary: Schema.optionalKey(MoorageSkillBinary),
 });
 export type MoorageSkillFile = typeof MoorageSkillFile.Type;
+
+/** A file whose content is not on the server yet, and may be text. */
+export const MoorageSkillFileData = Schema.Struct({
+  path: FilePath,
+  data: BinaryData,
+  executable: Schema.Boolean,
+});
+export type MoorageSkillFileData = typeof MoorageSkillFileData.Type;
+
+export const MoorageSkillFileInput = Schema.Union([MoorageSkillFile, MoorageSkillFileData]);
+export type MoorageSkillFileInput = typeof MoorageSkillFileInput.Type;
 
 export const MoorageSkillFileChange = Schema.Union([
   Schema.Struct({
@@ -101,6 +122,17 @@ export const MoorageSkillFileChange = Schema.Union([
       old: Schema.String.check(Schema.isMinLength(1)),
       new: Schema.String,
     }),
+    executable: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({
+    path: FilePath,
+    data: BinaryData,
+    executable: Schema.optionalKey(Schema.Boolean),
+  }),
+  /** Content the server has already, from another version, path or suggestion. */
+  Schema.Struct({
+    path: FilePath,
+    binary: MoorageSkillBinary,
     executable: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
@@ -146,6 +178,8 @@ export const MoorageSkillRevisionSummary = Schema.Struct({
   createdAt: Time,
   reviewedAt: Schema.NullOr(Time),
   reviewedBy: Schema.NullOr(MoorageWorkActor),
+  /** What the person said when they approved it; missing without words and from an older server. */
+  reviewNote: Schema.optionalKey(Note),
 });
 export type MoorageSkillRevisionSummary = typeof MoorageSkillRevisionSummary.Type;
 
@@ -333,10 +367,16 @@ export const MoorageSkillRevisionInput = Schema.Struct({
 });
 export type MoorageSkillRevisionInput = typeof MoorageSkillRevisionInput.Type;
 
+export const MoorageSkillFileContentInput = Schema.Struct({ digest: Digest });
+export type MoorageSkillFileContentInput = typeof MoorageSkillFileContentInput.Type;
+
+export const MoorageSkillFileContent = Schema.Struct({ data: BinaryData });
+export type MoorageSkillFileContent = typeof MoorageSkillFileContent.Type;
+
 export const MoorageSkillCreateInput = Schema.Struct({
   name: MoorageSkillName,
   scope: MoorageSkillScope,
-  files: Schema.Array(MoorageSkillFile).check(
+  files: Schema.Array(MoorageSkillFileInput).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(MOORAGE_SKILL_MAX_FILES),
   ),
@@ -467,7 +507,7 @@ export const MoorageSkillLinkEntry = Schema.Struct({
   description: Schema.String,
   files: Schema.Array(MoorageSkillFile),
   notices: Schema.Array(MoorageSkillNotice),
-  /** Files a skill can't hold, which are left out: not text, or hidden by a leading dot. */
+  /** Files a skill can't hold, which are left out: hidden by a leading dot, or links. */
   leftOut: Schema.Array(Schema.String),
   /** Why it can't be added; null when it can. */
   problem: Schema.NullOr(Schema.Literals(["name-taken", "invalid", "too-large"])),
@@ -696,6 +736,15 @@ export const MoorageSkillsRpcs = [
     error: Schema.Union([
       MoorageSkillNotFoundError,
       MoorageSkillScopeViolationError,
+      MoorageSkillUnavailableError,
+      EnvironmentAuthorizationError,
+    ]),
+  }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsFile, {
+    payload: MoorageSkillFileContentInput,
+    success: MoorageSkillFileContent,
+    error: Schema.Union([
+      MoorageSkillInvalidBundleError,
       MoorageSkillUnavailableError,
       EnvironmentAuthorizationError,
     ]),
