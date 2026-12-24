@@ -1,7 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { MoorageResolvedSkillSet } from "@t3tools/contracts/moorageSkills";
+import type { MoorageThreadSkills } from "@t3tools/contracts/moorageSkills";
 import * as Atom from "effect/reactivity/Atom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -310,10 +310,7 @@ it("gates visible thread shell subscriptions until @ is typed and reflects live 
 
 it("merges resolved Moorage skills into $ selection and excludes them from : file expansion", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const moorageSkills: MoorageResolvedSkillSet = {
-    project: "moorage-next",
-    product: "moorage",
-    setDigest: "a".repeat(64),
+  const moorageSkills: Pick<MoorageThreadSkills, "skills"> = {
     skills: [
       {
         name: "release-check",
@@ -328,7 +325,6 @@ it("merges resolved Moorage skills into $ selection and excludes them from : fil
         sourceTarget: { kind: "everywhere" },
       },
     ],
-    brokenPins: [],
   };
 
   const onChangeDraftMessage = vi.fn();

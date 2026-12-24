@@ -17,6 +17,7 @@ import { loadPreferences, savePreferencesPatch } from "../persistence/imperative
 import { appAtomRegistry } from "../state/atom-registry";
 import { environmentPresentations } from "../state/presentation";
 import { serverEnvironment } from "../state/server";
+import { environmentThreadShells } from "../state/threads";
 
 /**
  * The Products and Projects of the one server that keeps them, chosen as on the web (see
@@ -25,8 +26,10 @@ import { serverEnvironment } from "../state/server";
 const productsEnvironment = createMoorageProductsEnvironmentAtoms(connectionAtomRuntime);
 /** Work Items, Milestones and Goals, kept on the same server as the Products. */
 export const workEnvironment = createMoorageWorkEnvironmentAtoms(connectionAtomRuntime);
-/** Skills, revisions, bindings, and proposals, kept on the same server as the Products. */
-export const skillsEnvironment = createMoorageSkillsEnvironmentAtoms(connectionAtomRuntime);
+/** Skills, kept on the same server as the Products; `forThread` asks the thread's own server. */
+export const skillsEnvironment = createMoorageSkillsEnvironmentAtoms(connectionAtomRuntime, {
+  threadShellAtom: (ref) => environmentThreadShells.threadShellAtom(ref),
+});
 
 const rememberedHomeAtom = Atom.make<EnvironmentId | null>(null).pipe(Atom.keepAlive);
 const hydratedAtom = Atom.make(false).pipe(Atom.keepAlive);
@@ -84,22 +87,44 @@ const entriesOf = (list: MoorageProductsList, work: MoorageWorkList | null) => {
 /** The server that keeps Products and Work, once it is known. */
 export const workHomeAtom = Atom.make((get) => get(homeAtom).home);
 
-/** False for a server from before Skills were kept; unknown while it is away, when the kept copy shows. */
-export const keepsSkillsAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) => {
-    const capabilities = capabilitiesOf(get, environmentId);
-    return capabilities === null || capabilities.moorageSkills === true;
-  }),
-);
+export interface SkillsHome {
+  readonly environmentId: EnvironmentId | null;
+  readonly name: string;
+  /**
+   * "none" when no server keeps skills, "away" while the one that does can't be reached: what it
+   * said last may still show then.
+   */
+  readonly state: "waiting" | "none" | "away" | "here";
+}
 
-/** The server that keeps Skills, once it is known and supports them. */
-export const skillsHomeAtom = Atom.make((get): EnvironmentId | null => {
-  const home = get(homeAtom).home;
-  return home !== null && get(keepsSkillsAtom(home)) ? home : null;
+const NO_SKILLS_HOME: SkillsHome = { environmentId: null, name: "", state: "none" };
+
+export const skillsHomeAtom = Atom.make((get): SkillsHome => {
+  const { home, waiting } = get(homeAtom);
+  if (home === null) return waiting ? { ...NO_SKILLS_HOME, state: "waiting" } : NO_SKILLS_HOME;
+  const capabilities = capabilitiesOf(get, home);
+  if (capabilities !== null && capabilities.moorageSkills !== true) return NO_SKILLS_HOME;
+  const presentation = get(environmentPresentations.presentationsAtom).get(home);
+  const { phase, error } = presentation?.connection ?? { phase: "offline", error: null };
+  // A short reconnect, as after every return to the app, is no reason to say the server is away.
+  const coming = phase === "connecting" || (phase === "reconnecting" && error === null);
+  const state =
+    phase === "connected" && capabilities !== null
+      ? "here"
+      : phase === "connected" || coming
+        ? "waiting"
+        : "away";
+  const name = presentation?.entry.target.label ?? "";
+  const before = Option.getOrNull(get.self<SkillsHome>());
+  return before?.environmentId === home && before.state === state && before.name === name
+    ? before
+    : { environmentId: home, name, state };
 });
 
-/** True while the home server for Products and Skills is still being resolved. */
-export const skillsHomeWaitingAtom = Atom.make((get) => get(homeAtom).waiting);
+/** Whether a server can say which skills its threads get. An older one can't even be asked. */
+export const answersThreadSkillsAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => capabilitiesOf(get, environmentId)?.moorageThreadSkills === true),
+);
 
 const productsAtom = Atom.make((get): MobileProducts => {
   const { home, waiting } = get(homeAtom);

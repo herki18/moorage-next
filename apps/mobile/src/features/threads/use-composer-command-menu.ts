@@ -2,7 +2,7 @@ import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requ
 import * as Dialog from "../../components/ui/Dialog";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts/composerContext";
-import type { MoorageResolvedSkillSet } from "@t3tools/contracts/moorageSkills";
+import type { MoorageThreadSkills } from "@t3tools/contracts/moorageSkills";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
@@ -341,7 +341,7 @@ export function useComposerCommandMenu({
   readonly pullRequestRepository?: string | null;
   readonly threadPullRequests?: ReadonlyArray<ThreadPullRequestLink>;
   readonly selectedProviderStatus: ServerProvider | null;
-  readonly moorageSkills?: MoorageResolvedSkillSet | null;
+  readonly moorageSkills?: Pick<MoorageThreadSkills, "skills"> | null;
   readonly hasThread: boolean;
   readonly hasCompactableConversation: boolean;
   readonly offersUsageLimits?: boolean;
@@ -380,10 +380,7 @@ export function useComposerCommandMenu({
   const providerSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, projectCwd)
     : [];
-  const skills =
-    moorageSkills && moorageSkills.skills.length > 0
-      ? mergeMoorageSkillsIntoProviderSkills(providerSkills, moorageSkills)
-      : providerSkills;
+  const skills = mergeMoorageSkillsIntoProviderSkills(providerSkills, moorageSkills);
   const selectedProviderInstanceId = selectedProviderStatus?.instanceId;
   const refreshWorkspaceSnapshot = useAtomRefresh(
     environmentId && projectCwd && selectedProviderInstanceId

@@ -84,7 +84,7 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
   const selectDetail = useSelectWorkspaceDetail();
   const [scope, setScope] = useWorkScope();
   const [section, setSection] = useWorkSection();
-  const { keepsSkills } = useSkillsHome();
+  const keepsSkills = useSkillsHome().environmentId !== null;
   const { pendingProposals } = useSkillsList();
   const showingSkills = keepsSkills && section === "skills";
   const openItem = useNavigationState(openItemKey);

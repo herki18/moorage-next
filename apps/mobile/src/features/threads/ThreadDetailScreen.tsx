@@ -53,8 +53,12 @@ import {
   resolveLatestForkTarget,
 } from "@t3tools/client-runtime/state/threads";
 import { useKeyboardScrollToEnd } from "@legendapp/list/keyboard";
-import { resolveProviderMentionSkillsForCwd } from "@t3tools/client-runtime/providerSkills";
+import {
+  mergeMoorageSkillsIntoProviderSkills,
+  resolveProviderMentionSkillsForCwd,
+} from "@t3tools/client-runtime/providerSkills";
 import type { LegendListRef } from "@legendapp/list/react-native";
+import { useThreadSkills } from "../../moorage/skillsServer";
 import { NativeLayoutObserver } from "../../native/NativeLayoutObserver";
 import {
   deriveBottomControlInsets,
@@ -1553,17 +1557,23 @@ function ThreadDetailBody(
   const retainedSkillMentions = useAtomValue(
     serverEnvironment.skillMentionsAtom(props.environmentId),
   );
+  const threadSkills = useThreadSkills(props.environmentId, {
+    threadId: props.selectedThreadDetailRef?.threadId,
+  });
   const selectedProviderSkills = (() => {
     const provider = props.serverConfig?.providers.find(
       (candidate) => candidate.instanceId === selectedInstanceId,
     );
-    return provider
-      ? resolveProviderMentionSkillsForCwd(
-          provider,
-          props.threadCwd ?? props.projectWorkspaceRoot,
-          retainedSkillMentions,
-        )
-      : [];
+    return mergeMoorageSkillsIntoProviderSkills(
+      provider
+        ? resolveProviderMentionSkillsForCwd(
+            provider,
+            props.threadCwd ?? props.projectWorkspaceRoot,
+            retainedSkillMentions,
+          )
+        : [],
+      threadSkills,
+    );
   })();
 
   const currentPendingApprovals = () =>

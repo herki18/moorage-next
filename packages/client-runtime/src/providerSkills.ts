@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { MoorageResolvedSkillSet } from "@t3tools/contracts/moorageSkills";
+import type { MoorageThreadSkills } from "@t3tools/contracts/moorageSkills";
 import type { ProjectReadFileResult } from "@t3tools/contracts/project";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
@@ -124,12 +124,7 @@ export function resolveProviderSkillSourceKind(
 ): ProviderSkillSourceKind {
   const normalizedPath = normalizePathSeparators(skill.path);
   const normalizedScope = skill.scope?.trim().toLowerCase();
-  if (
-    normalizedScope === "moorage" ||
-    normalizedPath.includes("/moorage/skills/") ||
-    normalizedPath.includes("/.agents/skills/moorage-") ||
-    skill.name?.toLowerCase().startsWith("moorage:")
-  ) {
+  if (normalizedScope === "moorage" || skill.name?.toLowerCase().startsWith("moorage:")) {
     return "moorage";
   }
   if (normalizedPath.includes("/.codex/plugins/") || normalizedPath.includes("/.agents/plugins/")) {
@@ -157,48 +152,39 @@ export function resolveProviderSkillSourceKind(
   }
 }
 
+/** The copy a thread's folder holds of a managed skill, which its agent lists as its own. */
+const STAGED_SKILL = /\/\.agents\/skills\/moorage-([a-z0-9-]+)\/SKILL\.md$/i;
+
 /**
- * Merges active Moorage managed skills into a provider's skill list for chat pickers (`$` and `/`).
- * Managed skills keep their canonical `moorage:<name>` identifier so selecting one never silently
- * resolves to a same-named personal or repository skill, while already-staged plugin/worktree copies
- * are deduplicated into the managed entry.
+ * An agent's skills with the managed ones its thread gets, for the `$` and `/` menus. A managed one
+ * is `moorage:<name>`, so it never stands for a person's own skill of the same name; only its own
+ * copies are left out.
  */
-export function mergeMoorageSkillsIntoProviderSkills(
-  providerSkills: ReadonlyArray<ServerProviderSkill>,
-  resolved: MoorageResolvedSkillSet | null | undefined,
-): ServerProviderSkill[] {
-  if (!resolved || resolved.skills.length === 0) return [...providerSkills];
-  const managedLower = new Set(resolved.skills.map((skill) => skill.name.toLowerCase()));
-  const filtered = providerSkills.filter((skill) => {
-    const lowerName = skill.name.toLowerCase();
-    if (lowerName.startsWith("moorage:")) {
-      return !managedLower.has(lowerName.slice("moorage:".length));
-    }
-    if (lowerName.startsWith("moorage-")) {
-      return !managedLower.has(lowerName.slice("moorage-".length));
-    }
-    const normalizedPath = normalizePathSeparators(skill.path).toLowerCase();
-    if (
-      (normalizedPath.includes("/.agents/skills/moorage-") ||
-        normalizedPath.includes("/moorage/skills/")) &&
-      managedLower.has(lowerName)
-    ) {
-      return false;
-    }
-    return true;
+export function mergeMoorageSkillsIntoProviderSkills<Skill extends ProviderMentionSkill>(
+  providerSkills: ReadonlyArray<Skill>,
+  managed: Pick<MoorageThreadSkills, "skills"> | null | undefined,
+): Array<Skill | ServerProviderSkill> {
+  if (!managed || managed.skills.length === 0) return [...providerSkills];
+  const names = new Set<string>(managed.skills.map((skill) => skill.name));
+  const own = providerSkills.filter(({ name, path }) => {
+    const staged = STAGED_SKILL.exec(normalizePathSeparators(path ?? ""))?.[1];
+    if (staged !== undefined && staged === name) return !names.has(name);
+    return !(name.startsWith("moorage:") && names.has(name.slice("moorage:".length)));
   });
-  const managedEntries: ServerProviderSkill[] = resolved.skills.map((skill) => ({
-    name: `moorage:${skill.name}`,
-    displayName: `moorage:${skill.name}`,
-    description: skill.description,
-    shortDescription: skill.description,
-    path: `moorage://skills/${skill.name}@v${skill.effectiveRev}`,
-    scope: "moorage",
-    enabled: true,
-    userInvocable: true,
-    ...(skill.mode === "on_request" ? { userInvocationOnly: true } : {}),
-  }));
-  return [...managedEntries, ...filtered];
+  return [
+    ...managed.skills.map((skill): ServerProviderSkill => ({
+      name: `moorage:${skill.name}`,
+      displayName: `moorage:${skill.name}`,
+      description: skill.description,
+      shortDescription: skill.description,
+      path: `moorage://skills/${skill.name}@v${skill.effectiveRev}`,
+      scope: "moorage",
+      enabled: true,
+      userInvocable: true,
+      ...(skill.mode === "on_request" ? { userInvocationOnly: true } : {}),
+    })),
+    ...own,
+  ];
 }
 
 function resolveProviderWorkspaceSnapshot(

@@ -1,10 +1,33 @@
-import type {
-  MoorageSkillActivationMode,
-  MoorageSkillBinding,
-  MoorageSkillBindingTarget,
-  MoorageSkillScope,
-  MoorageSkillSummary,
+import {
+  type MoorageSkillActivationMode,
+  type MoorageSkillBinding,
+  type MoorageSkillBindingTarget,
+  type MoorageSkillFile,
+  type MoorageSkillFileChange,
+  MoorageSkillInvalidBundleError,
+  type MoorageSkillInvalidBundleReason,
+  MoorageSkillLinkError,
+  MoorageSkillNameTakenError,
+  type MoorageSkillNotice,
+  MoorageSkillNotFoundError,
+  type MoorageSkillProposal,
+  MoorageSkillProposalNotFoundError,
+  type MoorageSkillProposalWarning,
+  MoorageSkillRetiredError,
+  MoorageSkillRevisionConflictError,
+  type MoorageSkillScope,
+  MoorageSkillScopeViolationError,
+  type MoorageSkillSource,
+  type MoorageSkillSummary,
+  MoorageSkillUnavailableError,
 } from "@t3tools/contracts/moorageSkills";
+import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
+import { readSkillFrontmatter } from "@t3tools/shared/moorageSkillBundle";
+import * as Schema from "effect/Schema";
+import { msg, type M as MessageResolver, type Msg } from "gt-i18n";
+
+import { errorDisplayMessage } from "./errors/translatable.ts";
+import type { ProductEntry, ProjectEntry } from "./moorageSampleWork.ts";
 
 export interface SkillInheritanceDecision {
   readonly mode: MoorageSkillActivationMode | null;
@@ -103,7 +126,7 @@ export function skillHasStaleOrBrokenPin(skill: MoorageSkillSummary): {
 }
 
 export function skillScopeMatchesContext(input: {
-  readonly skill: MoorageSkillSummary;
+  readonly skill: Pick<MoorageSkillSummary, "scope">;
   readonly productSlug: string | null;
   readonly projectSlug: string | null;
   readonly productProjectSlugs?: ReadonlySet<string> | undefined;
@@ -126,33 +149,358 @@ export function skillScopeMatchesContext(input: {
   return true;
 }
 
-export function buildStarterSkillMd(name: string, description: string): string {
-  const safeDescription = description.includes(": ") ? JSON.stringify(description) : description;
-  return [
-    "---",
-    `name: ${name}`,
-    `description: ${safeDescription}`,
-    "---",
-    "",
-    `# ${name}`,
-    "",
-    "Describe when agents should use this skill and the steps to follow.",
-    "",
-  ].join("\n");
+const YAML_VALUE_NEEDS_QUOTES = /^[^\p{L}\p{N}]|[\r\n]|:(?:\s|$)|\s#|^\s|\s$/u;
+
+/** Plain where YAML reads the same text back, else quoted: JSON's quoting is YAML's too. */
+function yamlValue(value: string): string {
+  if (YAML_VALUE_NEEDS_QUOTES.test(value)) return JSON.stringify(value);
+  const read = readSkillFrontmatter(`---\nvalue: ${value}\n---\n`);
+  return read.problem === null && read.fields.value === value ? value : JSON.stringify(value);
 }
 
-export function resolveSkillScopeSlugName(
+function withFrontmatterValue(skillMd: string, key: string, value: string): string {
+  const entry = `${key}: ${yamlValue(value)}`;
+  const block = /^---\r?\n(?:([\s\S]*?)\r?\n)?---(?=\r?\n|$)/.exec(skillMd);
+  if (block === null) return `---\n${entry}\n---\n\n${skillMd}`;
+  const newline = skillMd.includes("\r\n") ? "\r\n" : "\n";
+  const lines = block[1] === undefined ? [] : block[1].split(/\r?\n/);
+  const keyLine = new RegExp(`^(["']?)${key}\\1[ \\t]*:`);
+  const start = lines.findIndex((line) => keyLine.test(line));
+  let end = start + 1;
+  // A value over several lines goes on for as long as the lines are indented.
+  for (let index = end; index < lines.length; index += 1) {
+    if (/^[ \t]+\S/.test(lines[index]!)) end = index + 1;
+    else if (lines[index]!.trim() !== "") break;
+  }
+  if (start === -1) lines.splice(key === "name" ? 0 : lines.length, 0, entry);
+  else lines.splice(start, end - start, entry);
+  return `---${newline}${lines.join(newline)}${newline}---${skillMd.slice(block[0].length)}`;
+}
+
+/** The same SKILL.md with another description in its frontmatter; everything else stays. */
+export const withSkillDescription = (skillMd: string, description: string): string =>
+  withFrontmatterValue(skillMd, "description", description);
+
+export const withSkillHead = (
+  skillMd: string,
+  head: { readonly name: string; readonly description: string },
+): string =>
+  withSkillDescription(withFrontmatterValue(skillMd, "name", head.name), head.description);
+
+/** What SKILL.md says of itself, empty where it says nothing; null when its frontmatter can't be read. */
+export function skillMdHead(
+  skillMd: string,
+): { readonly name: string; readonly description: string } | null {
+  const read = readSkillFrontmatter(skillMd);
+  if (read.problem !== null) return null;
+  const { name, description } = read.fields;
+  return {
+    name: typeof name === "string" ? name.trim() : "",
+    description: typeof description === "string" ? description.trim() : "",
+  };
+}
+
+export const buildStarterSkillMd = ({
+  name,
+  description,
+}: {
+  readonly name: string;
+  readonly description: string;
+}): string =>
+  withSkillHead(
+    `---\n---\n\n# ${name}\n\nDescribe when agents should use this skill and the steps to follow.\n`,
+    { name, description },
+  );
+
+export interface SkillFileDiff {
+  readonly path: string;
+  /** "changed" with the same text on both sides when only `executable` differs. */
+  readonly kind: "added" | "removed" | "changed";
+  readonly before: string | null;
+  readonly after: string | null;
+  readonly executable: null | "added" | "removed";
+}
+
+/** What differs between two versions of a skill's files, SKILL.md first. */
+export function diffSkillFiles(
+  before: ReadonlyArray<MoorageSkillFile>,
+  after: ReadonlyArray<MoorageSkillFile>,
+): ReadonlyArray<SkillFileDiff> {
+  const old = new Map(before.map((file) => [file.path, file]));
+  const now = new Map(after.map((file) => [file.path, file]));
+  const paths = [...new Set([...old.keys(), ...now.keys()])].sort(
+    (left, right) =>
+      Number(right === "SKILL.md") - Number(left === "SKILL.md") ||
+      (left < right ? -1 : left > right ? 1 : 0),
+  );
+  return paths.flatMap((path): ReadonlyArray<SkillFileDiff> => {
+    const was = old.get(path);
+    const is = now.get(path);
+    if (was === undefined && is === undefined) return [];
+    if (is === undefined)
+      return [{ path, kind: "removed", before: was!.text, after: null, executable: null }];
+    if (was === undefined)
+      return [
+        {
+          path,
+          kind: "added",
+          before: null,
+          after: is.text,
+          executable: is.executable ? "added" : null,
+        },
+      ];
+    if (was.text === is.text && was.executable === is.executable) return [];
+    return [
+      {
+        path,
+        kind: "changed",
+        before: was.text,
+        after: is.text,
+        executable: was.executable === is.executable ? null : is.executable ? "added" : "removed",
+      },
+    ];
+  });
+}
+
+/** The changes to publish that turn the files `before` into `after`. */
+export function skillFileChanges(
+  before: ReadonlyArray<MoorageSkillFile>,
+  after: ReadonlyArray<MoorageSkillFile>,
+): ReadonlyArray<MoorageSkillFileChange> {
+  const now = new Map(after.map((file) => [file.path, file]));
+  return diffSkillFiles(before, after).map(({ path }) => {
+    const file = now.get(path);
+    return file === undefined
+      ? { path, delete: true }
+      : { path, text: file.text, executable: file.executable };
+  });
+}
+
+function placeName(
+  place: { readonly kind: "product" | "project"; readonly slug: string },
+  products: ReadonlyArray<ProductEntry>,
+): string {
+  const entries: ReadonlyArray<ProductEntry | ProjectEntry> =
+    place.kind === "product" ? products : products.flatMap(({ projects }) => projects);
+  return entries.find(({ slug }) => slug === place.slug)?.name ?? place.slug;
+}
+
+/** Who a skill belongs to. */
+export const skillScopeLabel = (
   scope: MoorageSkillScope,
-  resolveName?: (kind: "product" | "project", slug: string) => string | undefined,
-): string | null {
-  if (scope.kind === "shared") return null;
-  return resolveName?.(scope.kind, scope.slug) ?? scope.slug;
+  products: ReadonlyArray<ProductEntry>,
+  resolve: MessageResolver,
+): string =>
+  scope.kind === "shared"
+    ? resolve(msg({ context: "a skill that belongs to no one product" })`Shared`)
+    : placeName(scope, products);
+
+/** Where a skill is set to on, on request or off. */
+export const skillTargetLabel = (
+  target: MoorageSkillBindingTarget,
+  products: ReadonlyArray<ProductEntry>,
+  resolve: MessageResolver,
+): string =>
+  target.kind === "everywhere"
+    ? resolve(msg({ context: "a skill is on in every product and project" })`Everywhere`)
+    : placeName(target, products);
+
+const MODE_LABELS: Record<MoorageSkillActivationMode, string | Msg> = {
+  listed: msg({ context: "a skill agents see" })`On`,
+  on_request: msg({ context: "a skill agents use only when asked" })`On request`,
+  off: msg({ context: "a skill agents do not get" })`Off`,
+};
+export const skillModeLabel = (mode: MoorageSkillActivationMode, resolve: MessageResolver) =>
+  resolve(MODE_LABELS[mode]);
+
+/** An agent is always called one: its account can have a name like a person's. */
+export function skillActorLabel(
+  actor: MoorageWorkActor | null | undefined,
+  resolve: MessageResolver,
+): string {
+  if (!actor) return resolve(msg("Someone"));
+  const name = actor.name?.trim() || null;
+  if (actor.type === "person") return name ?? resolve(msg({ context: "who did it" })`A person`);
+  const agent = name ?? actor.client?.trim();
+  return agent
+    ? resolve(msg`Agent ${{ agent }}`)
+    : resolve(msg({ context: "who did it" })`An agent`);
 }
 
-export function resolveSkillTargetSlugName(
-  target: MoorageSkillBindingTarget,
-  resolveName?: (kind: "product" | "project", slug: string) => string | undefined,
-): string | null {
-  if (target.kind === "everywhere") return null;
-  return resolveName?.(target.kind, target.slug) ?? target.slug;
+const BUNDLE_PROBLEMS: Record<MoorageSkillInvalidBundleReason, string> = {
+  "missing-skill-md": msg("A skill needs a SKILL.md."),
+  "cannot-delete-skill-md": msg("SKILL.md can't be removed."),
+  "too-many-files": msg("A skill can have at most 64 files."),
+  "file-too-large": msg("A file can be at most 256 KB."),
+  "bundle-too-large": msg("A skill can be at most 1 MB."),
+  "binary-content": msg("Only text files can be part of a skill."),
+  "invalid-path": msg("Files go in references/ or scripts/, with names every computer accepts."),
+  "path-conflict": msg("A file has the name another file needs for its folder."),
+  "duplicate-path": msg("Two files have the same name, apart from capitals."),
+  "executable-outside-scripts": msg("Only files in scripts/ can be executable."),
+  "frontmatter-missing": msg("SKILL.md must start with a block between two --- lines."),
+  "frontmatter-invalid": msg("The block at the top of SKILL.md is not valid YAML."),
+  "frontmatter-name-mismatch": msg("The name in SKILL.md must be the skill's name."),
+  "frontmatter-forbidden-yaml": msg(
+    "The block at the top of SKILL.md can't use YAML anchors or tags.",
+  ),
+  "description-missing": msg("SKILL.md needs a description."),
+  "description-too-long": msg("The description can be at most 1,024 characters."),
+  "replace-not-found": msg("The text to replace is not in the file."),
+  "replace-ambiguous": msg("The text to replace is in the file more than once."),
+  "file-not-found": msg("The skill has no such file."),
+};
+
+/** One broken rule, with the file it is about. */
+export function skillBundleProblemText(
+  problem: { readonly path: string; readonly reason: MoorageSkillInvalidBundleReason },
+  resolve: MessageResolver,
+): string {
+  const text = resolve(BUNDLE_PROBLEMS[problem.reason]);
+  return problem.path === "" || problem.path === "." || problem.path === "SKILL.md"
+    ? text
+    : `${problem.path}: ${text}`;
 }
+
+const SCOPE_PROBLEMS: Record<MoorageSkillScopeViolationError["reason"], string> = {
+  "target-above-scope": msg("This skill can't be turned on outside the place it belongs to."),
+  "bindings-above-new-scope": msg("The skill is still set in places outside its new one."),
+  "product-missing": msg("That product does not exist any more."),
+  "project-missing": msg("That project does not exist any more."),
+  "agent-not-allowed": msg("Only a person can do this."),
+  "proposal-not-pending": msg("This suggestion was already decided."),
+  "revision-missing": msg("That version does not exist."),
+  "nothing-changed": msg("This is already the current version."),
+  "too-many-proposals": msg("Too many suggestions are waiting. Decide some of them first."),
+};
+
+const LINK_PROBLEMS: Record<MoorageSkillLinkError["reason"], string> = {
+  "not-github": msg("This is not a link to a GitHub repository."),
+  "not-found": msg("Nothing was found there. The repository may be private, or the link outdated."),
+  "no-skill": msg("There is no skill at that link."),
+  "too-large": msg("That repository is too large to read."),
+  "rate-limited": msg("GitHub takes no more requests right now. Try again in an hour."),
+  unreachable: msg("GitHub did not answer. Try again in a moment."),
+  "no-source": msg("This skill was not added from a link."),
+};
+
+const isNotFound = Schema.is(MoorageSkillNotFoundError);
+const isProposalNotFound = Schema.is(MoorageSkillProposalNotFoundError);
+const isNameTaken = Schema.is(MoorageSkillNameTakenError);
+const isConflict = Schema.is(MoorageSkillRevisionConflictError);
+const isInvalidBundle = Schema.is(MoorageSkillInvalidBundleError);
+const isScopeViolation = Schema.is(MoorageSkillScopeViolationError);
+const isRetired = Schema.is(MoorageSkillRetiredError);
+const isUnavailable = Schema.is(MoorageSkillUnavailableError);
+const isLinkError = Schema.is(MoorageSkillLinkError);
+
+export function skillErrorMessage(error: unknown, resolve: MessageResolver): string {
+  if (isInvalidBundle(error)) return skillBundleProblemText(error, resolve);
+  if (isScopeViolation(error)) return resolve(SCOPE_PROBLEMS[error.reason]);
+  if (isLinkError(error)) return resolve(LINK_PROBLEMS[error.reason]);
+  if (isConflict(error))
+    return resolve(msg("It changed in the meantime. Look at it again, then repeat your change."));
+  if (isNotFound(error)) return resolve(msg`There is no skill named ${{ name: error.skillName }}.`);
+  if (isProposalNotFound(error)) return resolve(msg("This suggestion does not exist any more."));
+  if (isNameTaken(error))
+    return resolve(msg`There already is a skill named ${{ name: error.skillName }}.`);
+  if (isRetired(error)) return resolve(msg("This skill is retired. Bring it back first."));
+  if (isUnavailable(error))
+    return error.operation === "elsewhere"
+      ? resolve(msg("Skills are kept on another server."))
+      : resolve(msg("The server can't read its skills right now."));
+  return (
+    errorDisplayMessage(error, resolve) ?? resolve(msg("That did not work. Try again in a moment."))
+  );
+}
+
+const NOTICE_TEXTS: Record<MoorageSkillNotice["code"], string> = {
+  "frontmatter-colon-scalar": msg(
+    "A value at the top of SKILL.md has a colon in it. Put it in quotes, or some agents can't read it.",
+  ),
+  "frontmatter-fx-header": msg(
+    "The top of SKILL.md has values over several lines, which some agents skip.",
+  ),
+  "frontmatter-allowed-tools": msg(
+    "Lets Claude Code use the tools it lists without asking. Other agents ignore that.",
+  ),
+  "hidden-characters": msg("Has characters you can't see and an agent reads."),
+  "runs-commands": msg("Runs commands by itself when an agent loads it."),
+  "skill-md-long": msg(
+    "SKILL.md is long. Agents follow it better with the details in references/.",
+  ),
+  "script-not-executable": msg(
+    "This script is not executable, so agents must name its interpreter.",
+  ),
+};
+export const skillNoticeText = (notice: MoorageSkillNotice, resolve: MessageResolver): string =>
+  resolve(NOTICE_TEXTS[notice.code]);
+
+const WARNING_TEXTS: Record<MoorageSkillProposalWarning, string> = {
+  scripts: msg("Changes scripts that agents run."),
+  executable: msg("Makes a file executable."),
+  "allowed-tools": msg("Changes which tools Claude Code may use without asking."),
+  "runs-commands": msg("Changes commands that run by themselves when an agent loads the skill."),
+  "hidden-characters": msg("Has characters you can't see and an agent reads."),
+};
+export const skillWarningText = (
+  warning: MoorageSkillProposalWarning,
+  resolve: MessageResolver,
+): string => resolve(WARNING_TEXTS[warning]);
+
+/**
+ * Why a suggestion can't be approved any more, or null. `skill` is the one it names as it is now,
+ * null when there is none.
+ */
+export function skillProposalBlock(
+  proposal: Pick<MoorageSkillProposal, "isNew" | "baseRevision" | "status">,
+  skill: Pick<MoorageSkillSummary, "headRev" | "retiredAt"> | null,
+  resolve: MessageResolver,
+): string | null {
+  if (proposal.status !== "pending") return resolve(SCOPE_PROBLEMS["proposal-not-pending"]);
+  if (proposal.isNew)
+    return skill === null
+      ? null
+      : resolve(
+          msg(
+            "A skill with this name was added in the meantime. Ask the agent to suggest it again.",
+          ),
+        );
+  if (skill === null) return null;
+  if (skill.retiredAt !== null) return resolve(msg("This skill is retired. Bring it back first."));
+  return skill.headRev === proposal.baseRevision
+    ? null
+    : resolve(
+        msg`The skill has changed since: this was made from version ${{ base: proposal.baseRevision }}, and version ${{ current: skill.headRev }} is in use. Ask the agent to suggest it again.`,
+      );
+}
+
+/** The GitHub page of the exact files that were taken, and its short name. */
+export function skillSourceLink(source: MoorageSkillSource): {
+  readonly label: string;
+  readonly url: string;
+} {
+  const path = source.path.split("/").filter(Boolean);
+  const folder = path.length === 0 ? "" : `/${path.map(encodeURIComponent).join("/")}`;
+  return {
+    label: source.repository.replace(/^github\.com\//, ""),
+    url: `https://${source.repository}/tree/${source.commit}${folder}`,
+  };
+}
+
+/** The Projects whose agents can read the skill. */
+export const projectsSeeingSkill = (
+  { scope }: Pick<MoorageSkillSummary, "scope">,
+  products: ReadonlyArray<ProductEntry>,
+): ReadonlyArray<ProjectEntry> =>
+  products.flatMap((product) =>
+    product.projects.filter(
+      (project) =>
+        scope.kind === "shared" ||
+        (scope.kind === "product" ? product.slug : project.slug) === scope.slug,
+    ),
+  );
+
+/** For the agent, so not translated. Without `$`, which would run the skill instead. */
+export const askToEditSkillPrompt = (name: string): string =>
+  `Help me change the managed skill \`${name}\`. Read it with skill_read first, then ask me what to change and suggest the new version with skill_propose. Do not carry out the skill itself. What I want: `;
