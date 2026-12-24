@@ -406,43 +406,47 @@ describe("t3 pair", () => {
   );
 
   // regression: #10516 minting opens the target database with this checkout's
-  // migrations, so a worktree must never fall back to the live install.
-  it.effect("does not fall back to the shared home from a linked worktree", () =>
-    withDescriptorServer((origin) =>
-      Effect.gen(function* () {
-        const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-worktree-test-"));
-        const worktree = NodePath.join(root, "worktree");
-        NodeFS.mkdirSync(worktree);
-        NodeFS.writeFileSync(
-          NodePath.join(worktree, ".git"),
-          `gitdir: ${NodePath.join(root, "repo", ".git", "worktrees", "worktree")}\n`,
-        );
-        const sharedHome = NodePath.join(root, "shared");
-        yield* persistServerRuntimeState({
-          path: NodePath.join(sharedHome, "userdata", "server-runtime.json"),
-          state: yield* makePersistedServerRuntimeState({
-            config: { host: "127.0.0.1", devUrl: undefined },
-            port: Number(new URL(origin).port),
-          }),
-        });
+  // migrations, so no checkout may fall back to the live install.
+  it.effect.each(["linked worktree", "main checkout"])(
+    "does not fall back to the shared home from a %s",
+    (checkout) =>
+      withDescriptorServer((origin) =>
+        Effect.gen(function* () {
+          const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-worktree-test-"));
+          const worktree = NodePath.join(root, "worktree");
+          NodeFS.mkdirSync(worktree);
+          if (checkout === "main checkout") NodeFS.mkdirSync(NodePath.join(worktree, ".git"));
+          else
+            NodeFS.writeFileSync(
+              NodePath.join(worktree, ".git"),
+              `gitdir: ${NodePath.join(root, "repo", ".git", "worktrees", "worktree")}\n`,
+            );
+          const sharedHome = NodePath.join(root, "shared");
+          yield* persistServerRuntimeState({
+            path: NodePath.join(sharedHome, "userdata", "server-runtime.json"),
+            state: yield* makePersistedServerRuntimeState({
+              config: { host: "127.0.0.1", devUrl: undefined },
+              port: Number(new URL(origin).port),
+            }),
+          });
 
-        const error = yield* provideCliTestLayers(
-          runCli(["pair"]).pipe(
-            Effect.provideService(HostProcess.WorkingDirectory, worktree),
-            Effect.provide(
-              ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_HOME: sharedHome } })),
+          const error = yield* provideCliTestLayers(
+            runCli(["pair"]).pipe(
+              Effect.provideService(HostProcess.WorkingDirectory, worktree),
+              Effect.provide(
+                ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_HOME: sharedHome } })),
+              ),
+              Effect.flip,
             ),
-            Effect.flip,
-          ),
-        );
+          );
 
-        assert.include(String(error), "No running T3 Code server found.");
-        assert.notInclude(String(error), sharedHome);
-        assert.deepEqual(NodeFS.readdirSync(NodePath.join(sharedHome, "userdata")), [
-          "server-runtime.json",
-        ]);
-      }),
-    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+          assert.include(String(error), "No running T3 Code server found.");
+          assert.notInclude(String(error), sharedHome);
+          assert.deepEqual(NodeFS.readdirSync(NodePath.join(sharedHome, "userdata")), [
+            "server-runtime.json",
+          ]);
+        }),
+      ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   // regression: #15492 an older CLI minted into a V1 database the protocol 2
