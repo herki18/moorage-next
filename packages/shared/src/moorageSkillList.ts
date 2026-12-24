@@ -1,7 +1,7 @@
 /** What of a skill agents other than Claude see before they read it. The server and the editor use it. */
 
 /** The least room a description gets, whatever else is in the list. */
-export const SKILL_DESCRIPTION_SURE_LENGTH = 160;
+const SKILL_DESCRIPTION_SURE_LENGTH = 160;
 const DESCRIPTION_LENGTHS = [480, 320, 220, SKILL_DESCRIPTION_SURE_LENGTH];
 /** The text around the list stays under what is left of Codex's 4,000 bytes for one entry. */
 export const SKILL_LIST_MAX_BYTES = 2_350;

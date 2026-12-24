@@ -4913,7 +4913,7 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
           sessions.set(
             makeMcpSession(h.threadId, {
               moorageSkills: {
-                skills: [{ name, description: "", mode: "listed", rev: 1 }],
+                skills: [{ name, description: "", mode: "listed", scope: "shared", rev: 1 }],
                 inPlugin: [name],
                 changed: [],
                 pluginDir: `/skills/${name}`,
