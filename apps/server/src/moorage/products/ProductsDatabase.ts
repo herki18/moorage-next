@@ -16,6 +16,7 @@ import Migration0004 from "./migrations/004_ProjectInstructionsStay.ts";
 import Migration0005 from "./migrations/005_DefaultCheckouts.ts";
 import Migration0006 from "./migrations/006_ForgottenCheckouts.ts";
 import Migration0007 from "./migrations/007_NoDefaultCheckout.ts";
+import Migration0008 from "./migrations/008_McpServers.ts";
 
 const MIGRATIONS = {
   "1_Products": Migration0001,
@@ -25,6 +26,7 @@ const MIGRATIONS = {
   "5_DefaultCheckouts": Migration0005,
   "6_ForgottenCheckouts": Migration0006,
   "7_NoDefaultCheckout": Migration0007,
+  "8_McpServers": Migration0008,
 };
 const LATEST_MIGRATION = Object.keys(MIGRATIONS).length;
 const MIGRATIONS_TABLE = "moorage_products_migrations";

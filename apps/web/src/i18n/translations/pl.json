@@ -14683,7 +14683,6 @@
   "656c2590701c5696": "Z Moorage",
   "f0ad4293c110cc87": "Własne umiejętności agenta",
   "12254f87315d9791": "Umiejętności z Moorage i własne umiejętności agenta.",
-  "068f47064586b245": "Wątki na nich dostają stąd instrukcje i umiejętności, także gdy ten serwer jest niedostępny. Każdy komputer przechowuje kopię dla wszystkich Twoich produktów.",
   "a5f06f5dc774a8d6": "Claude przestaje podawać propozycje, gdy konto zbliża się do limitu planu. Włącz, aby otrzymywać je aż do osiągnięcia limitu. Dotyczy tylko Claude. Otwarte wątki mogą wymagać restartu, by uwzględnić zmianę.",
   "eef76cac82ce46b2": "Przywróć domyślne ustawienie propozycji blisko limitu planu",
   "1fdaca16f61dd2a9": "Proponuj także blisko limitu planu",
@@ -14937,5 +14936,10 @@
         "other": [["count"], " projektu dostanie ją z następną wiadomością: ", ["names"]]
       }
     ]
-  ]
+  ],
+  "f3184f5debb9c363": "Wątki na nich dostają stąd instrukcje, umiejętności i serwery MCP, także gdy ten serwer jest niedostępny. Każdy komputer przechowuje kopię dla wszystkich Twoich produktów.",
+  "7a67599d9f7ff7a4": "Serwery MCP produktu",
+  "2e45b1f5a42da914": "narzędzia, które agenci dostają w każdym projekcie produktu",
+  "241a4b8c9006d3d2": "Serwery MCP projektu",
+  "6621bc0a0e11627d": "narzędzia, które agenci dostają w tym projekcie"
 }

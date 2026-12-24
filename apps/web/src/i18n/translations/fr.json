@@ -13947,7 +13947,6 @@
   "656c2590701c5696": "De Moorage",
   "f0ad4293c110cc87": "Propres à l’agent",
   "12254f87315d9791": "De Moorage, et ceux que son agent a déjà.",
-  "068f47064586b245": "Les fils y reçoivent les instructions et les skills d’ici, même quand ce serveur est absent. Chaque ordinateur garde une copie pour tous vos produits.",
   "a5f06f5dc774a8d6": "Claude cesse de faire des suggestions quand un compte approche de la limite de son forfait. Activez cette option pour les conserver jusqu'à ce que la limite soit atteinte. Ne concerne que Claude. Les fils ouverts peuvent nécessiter un redémarrage pour prendre en compte un changement.",
   "eef76cac82ce46b2": "Réinitialiser les suggestions près de la limite du forfait",
   "1fdaca16f61dd2a9": "Continuer à suggérer près de la limite du forfait",
@@ -14157,5 +14156,10 @@
   "f85a699dc59b3411": ["Fichier ", ["kind"]],
   "2adc758372ed7d85": "Ce n’est pas du texte, il ne peut donc pas être affiché ici.",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " projet la reçoit avec son prochain message."], "other": [["count"], " projets la reçoivent avec leur prochain message."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " projet la reçoit avec son prochain message : ", ["names"]], "other": [["count"], " projets la reçoivent avec leur prochain message : ", ["names"]] }]]
+  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " projet la reçoit avec son prochain message : ", ["names"]], "other": [["count"], " projets la reçoivent avec leur prochain message : ", ["names"]] }]],
+  "f3184f5debb9c363": "Les fils y reçoivent les instructions, les skills et les serveurs MCP d’ici, même quand ce serveur est absent. Chaque ordinateur garde une copie pour tous vos produits.",
+  "7a67599d9f7ff7a4": "Serveurs MCP du produit",
+  "2e45b1f5a42da914": "outils que les agents reçoivent dans chaque projet d’un produit",
+  "241a4b8c9006d3d2": "Serveurs MCP du projet",
+  "6621bc0a0e11627d": "outils que les agents reçoivent dans ce projet"
 }

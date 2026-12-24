@@ -13848,7 +13848,6 @@
   "656c2590701c5696": "Do Moorage",
   "f0ad4293c110cc87": "Do próprio agente",
   "12254f87315d9791": "As do Moorage e as que o agente dela já tem por conta própria.",
-  "068f47064586b245": "As threads desses computadores recebem as instruções e skills daqui, mesmo quando este servidor não está disponível. Cada computador guarda uma cópia para todos os seus produtos.",
   "a5f06f5dc774a8d6": "O Claude para de sugerir quando uma conta se aproxima do limite do plano. Ative para manter as sugestões até o limite ser atingido. Afeta apenas o Claude. Threads abertas podem precisar ser reiniciadas para aplicar uma mudança.",
   "eef76cac82ce46b2": "Redefinir sugestões perto do limite do plano para o padrão",
   "1fdaca16f61dd2a9": "Continuar sugerindo perto do limite do plano",
@@ -14062,5 +14061,10 @@
   "f85a699dc59b3411": ["Arquivo ", ["kind"]],
   "2adc758372ed7d85": "Não é texto, então não pode ser mostrado aqui.",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " projeto a recebe com a próxima mensagem."], "other": [["count"], " projetos a recebem com a próxima mensagem."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " projeto a recebe com a próxima mensagem: ", ["names"]], "other": [["count"], " projetos a recebem com a próxima mensagem: ", ["names"]] }]]
+  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " projeto a recebe com a próxima mensagem: ", ["names"]], "other": [["count"], " projetos a recebem com a próxima mensagem: ", ["names"]] }]],
+  "f3184f5debb9c363": "As threads desses computadores recebem as instruções, skills e servidores MCP daqui, mesmo quando este servidor não está disponível. Cada computador guarda uma cópia para todos os seus produtos.",
+  "7a67599d9f7ff7a4": "Servidores MCP do produto",
+  "2e45b1f5a42da914": "ferramentas que os agentes recebem em todos os projetos de um produto",
+  "241a4b8c9006d3d2": "Servidores MCP do projeto",
+  "6621bc0a0e11627d": "ferramentas que os agentes recebem neste projeto"
 }

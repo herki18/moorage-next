@@ -297,6 +297,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   moorageCopies: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Moorage Next: says at `moorage.instructions.ofThread` what a thread was told of its Product. */
   moorageInstructions: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: keeps the MCP servers of Products and Projects, at `moorage.mcp.*`. */
+  moorageMcpServers: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the Work Items, Milestones and Goals every app shows, at `moorage.work.*`. */
   moorageWork: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps versioned agent skills and Product/Project bindings, at `moorage.skills.*`. */

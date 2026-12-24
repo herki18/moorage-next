@@ -564,6 +564,7 @@ import {
 } from "./moorageThreadFolders.ts";
 import { MOORAGE_COPIES_WS_METHODS, MoorageCopiesRpcs } from "./moorageCopies.ts";
 import { MOORAGE_INSTRUCTIONS_WS_METHODS, MoorageInstructionsRpcs } from "./moorageInstructions.ts";
+import { MOORAGE_MCP_WS_METHODS, MoorageMcpRpcs } from "./moorageMcpServers.ts";
 import { MOORAGE_MEMORY_WS_METHODS, MoorageMemoryRpcs } from "./moorageMemory.ts";
 import { MOORAGE_PRODUCTS_WS_METHODS, MoorageProductsRpcs } from "./moorageProducts.ts";
 import { MOORAGE_SKILLS_WS_METHODS, MoorageSkillsRpcs } from "./moorageSkills.ts";
@@ -577,6 +578,7 @@ export const WS_METHODS = {
   ...MOORAGE_THREAD_FOLDERS_WS_METHODS,
   ...MOORAGE_COPIES_WS_METHODS,
   ...MOORAGE_INSTRUCTIONS_WS_METHODS,
+  ...MOORAGE_MCP_WS_METHODS,
   ...MOORAGE_MEMORY_WS_METHODS,
   ...MOORAGE_PRODUCTS_WS_METHODS,
   ...MOORAGE_SKILLS_WS_METHODS,
@@ -3237,6 +3239,7 @@ export const WsRpcGroup = RpcGroup.make(
   ...MoorageThreadFoldersRpcs,
   ...MoorageCopiesRpcs,
   ...MoorageInstructionsRpcs,
+  ...MoorageMcpRpcs,
   ...MoorageProductsRpcs,
   ...MoorageSkillsRpcs,
   ...MoorageMemoryRpcs,

@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { instructionCopySource } from "../instructions/instructionCopy.ts";
+import { mcpServerCopySource } from "../mcpServers/GivenServers.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import { keepsProducts } from "../products/home.ts";
 import { skillCopySource } from "../skills/skillCopy.ts";
@@ -31,6 +32,7 @@ export const layerSender = Layer.unwrap(
             const { sender } = yield* CopySender.make([
               ...(yield* instructionCopySource),
               ...(yield* skillCopySource),
+              ...(yield* mcpServerCopySource),
             ]);
             return sender;
           }),

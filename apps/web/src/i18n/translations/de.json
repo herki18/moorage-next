@@ -14142,7 +14142,6 @@
   "656c2590701c5696": "Von Moorage",
   "f0ad4293c110cc87": "Vom Agenten selbst",
   "12254f87315d9791": "Von Moorage und was sein Agent selbst mitbringt.",
-  "068f47064586b245": "Threads dort bekommen die Anweisungen und Skills von hier, auch wenn dieser Server nicht erreichbar ist. Jeder Computer behält eine Kopie für alle deine Produkte.",
   "a5f06f5dc774a8d6": "Claude macht keine Vorschläge mehr, wenn ein Konto sich seinem Tariflimit nähert. Aktiviere dies, um Vorschläge bis zum Erreichen des Limits zu behalten. Betrifft nur Claude. Offene Threads übernehmen eine Änderung eventuell erst nach einem Neustart.",
   "eef76cac82ce46b2": "Vorschläge kurz vor dem Tariflimit auf Standard zurücksetzen",
   "1fdaca16f61dd2a9": "Auch kurz vor dem Tariflimit vorschlagen",
@@ -14346,5 +14345,10 @@
   "f85a699dc59b3411": [["kind"], "-Datei"],
   "2adc758372ed7d85": "Sie ist kein Text und kann deshalb hier nicht angezeigt werden.",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " Projekt bekommt sie mit seiner nächsten Nachricht."], "other": [["count"], " Projekte bekommen sie mit ihrer nächsten Nachricht."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " Projekt bekommt sie mit seiner nächsten Nachricht: ", ["names"]], "other": [["count"], " Projekte bekommen sie mit ihrer nächsten Nachricht: ", ["names"]] }]]
+  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " Projekt bekommt sie mit seiner nächsten Nachricht: ", ["names"]], "other": [["count"], " Projekte bekommen sie mit ihrer nächsten Nachricht: ", ["names"]] }]],
+  "f3184f5debb9c363": "Threads dort bekommen die Anweisungen, Skills und MCP-Server von hier, auch wenn dieser Server nicht erreichbar ist. Jeder Computer behält eine Kopie für alle deine Produkte.",
+  "7a67599d9f7ff7a4": "MCP-Server des Produkts",
+  "2e45b1f5a42da914": "Werkzeuge, die Agenten in jedem Projekt eines Produkts bekommen",
+  "241a4b8c9006d3d2": "MCP-Server des Projekts",
+  "6621bc0a0e11627d": "Werkzeuge, die Agenten in diesem Projekt bekommen"
 }

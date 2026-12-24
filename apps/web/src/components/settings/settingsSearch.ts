@@ -292,6 +292,18 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/products",
     searchTerms: [msg("what agents should know and follow in this project")],
   },
+  {
+    id: "product-mcp-servers",
+    title: msg("Product MCP servers"),
+    to: "/settings/products",
+    searchTerms: [msg("tools agents get in every project of a product")],
+  },
+  {
+    id: "project-mcp-servers",
+    title: msg("Project MCP servers"),
+    to: "/settings/products",
+    searchTerms: [msg("tools agents get in this project")],
+  },
   { id: "project-repository", title: msg("Repository"), to: "/settings/products" },
   { id: "project-delivery-branch", title: msg("Delivery branch"), to: "/settings/products" },
   {

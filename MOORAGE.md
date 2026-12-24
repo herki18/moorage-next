@@ -484,6 +484,27 @@ fork's file.
     Muse Code's `adapter.test.ts` check the rules arrive only with the capability.
   - `evals/mcp-tool-use/run.ts` lists the tools and sends the rules for a case whose world sets
     `workAccess`; the cases are in `cases/work.ndjson`.
+- MCP servers of Products and Projects (`apps/server/src/moorage/mcpServers/`). A linked computer learns
+  them from a copy (`GivenServers.ts`) and applies them itself, the same way the server that keeps
+  Products does.
+  - They become servers of the matching T3 Code projects, in `projectSettingsOverrides` of T3 Code's own
+    settings, so T3 Code starts them, keeps their keys and signs in to them. That needs no line in the
+    files that start sessions. An overlay at the place where a session's servers are read would need one
+    in each reader, and Settings > Tools would not show them.
+  - `settle.ts` decides for one server in one project. What a person has, changed or removed there stays
+    as they left it: `placed_mcp_servers` in `moorage.sqlite` holds a digest of what the settings held
+    after the last write, and anything else is theirs.
+  - A clone's project is there before its code, when its folder names no repository yet. So a clone
+    gives it its servers when Git is done (`cloneHooks` in `products/CheckoutClone.ts`), before the
+    thread that waits for it starts.
+  - Products never hold a key, only its name (`withoutKeys` runs on every save). Each computer keeps its
+    own in the secret store, and a server reaches no project before its keys are there. The app hands
+    a key to every computer it is connected to; no server passes one on. When a link ends its projects
+    lose the servers and the keys stay, so linking again asks for nothing.
+  - T3 Code ends a sign-in when a person removes a server in its settings. A round that removes one or
+    changes its address does that itself (`endSignIns`).
+  - Saving one asks for the right to change settings, unlike the other Product calls, as a server is a
+    program that starts on every computer that gets it. No tool of an agent reaches any of it.
 - Managed skills (`apps/server/src/moorage/skills/`, `apps/web/src/moorage/skills/`,
   `packages/client-runtime/src/moorageSkills.ts`, the rules for a skill's files in
   `packages/shared/src/moorageSkillBundle.ts`, which the server and the editor both use).

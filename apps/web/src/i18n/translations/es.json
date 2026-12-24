@@ -13888,7 +13888,6 @@
   "656c2590701c5696": "De Moorage",
   "f0ad4293c110cc87": "Propias del agente",
   "12254f87315d9791": "Las de Moorage y las que su agente ya tiene por su cuenta.",
-  "068f47064586b245": "Los hilos de esos equipos reciben las instrucciones y skills de aquí, incluso cuando este servidor no está disponible. Cada ordenador guarda una copia para todos tus productos.",
   "a5f06f5dc774a8d6": "Claude deja de sugerir cuando una cuenta se acerca al límite de su plan. Activa esto para mantener las sugerencias hasta alcanzar el límite. Solo afecta a Claude. Puede que haya que reiniciar los hilos abiertos para aplicar un cambio.",
   "eef76cac82ce46b2": "Restablecer las sugerencias cerca del límite del plan al valor predeterminado",
   "1fdaca16f61dd2a9": "Seguir sugiriendo cerca del límite del plan",
@@ -14102,5 +14101,10 @@
   "f85a699dc59b3411": ["Archivo ", ["kind"]],
   "2adc758372ed7d85": "No es texto, así que no se puede mostrar aquí.",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " proyecto la recibe con su próximo mensaje."], "other": [["count"], " proyectos la reciben con su próximo mensaje."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " proyecto la recibe con su próximo mensaje: ", ["names"]], "other": [["count"], " proyectos la reciben con su próximo mensaje: ", ["names"]] }]]
+  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " proyecto la recibe con su próximo mensaje: ", ["names"]], "other": [["count"], " proyectos la reciben con su próximo mensaje: ", ["names"]] }]],
+  "f3184f5debb9c363": "Los hilos de esos equipos reciben las instrucciones, skills y servidores MCP de aquí, incluso cuando este servidor no está disponible. Cada ordenador guarda una copia para todos tus productos.",
+  "7a67599d9f7ff7a4": "Servidores MCP del producto",
+  "2e45b1f5a42da914": "herramientas que los agentes reciben en todos los proyectos de un producto",
+  "241a4b8c9006d3d2": "Servidores MCP del proyecto",
+  "6621bc0a0e11627d": "herramientas que los agentes reciben en este proyecto"
 }

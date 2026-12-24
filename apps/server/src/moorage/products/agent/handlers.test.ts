@@ -21,6 +21,7 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as VcsStatusBroadcaster from "../../../vcs/VcsStatusBroadcaster.ts";
 import * as T3ProjectFileLoader from "../../../project/T3ProjectFileLoader.ts";
+import * as ProjectMcpServers from "../../mcpServers/ProjectMcpServers.ts";
 import * as CheckoutSetup from "../CheckoutSetup.ts";
 import * as ProductsDatabase from "../ProductsDatabase.ts";
 import * as ProductStore from "../ProductStore.ts";
@@ -96,6 +97,7 @@ const setup = (options: {
     const started: Array<ProjectCloneStartInput> = [];
     const hooks: Array<ProjectCloneTracker.ProjectCloneHooks> = [];
     const savedScripts: Array<ProjectId> = [];
+    const afterClone: Array<string> = [];
     const activeSessions = new Set([LINK_SESSION]);
     const ended = (input: ProjectCloneStartInput): ProjectCloneSnapshot => ({
       projectId: input.projectId,
@@ -142,7 +144,10 @@ const setup = (options: {
             ...real,
             listPage: () => Effect.succeed({ projects: options.folders ?? [], nextCursor: null }),
             finishClone: (input) =>
-              Effect.succeed(folder(input.projectId, input.workspaceRoot, "github.com/other/tool")),
+              Effect.sync(() => {
+                afterClone.push("repository known");
+                return folder(input.projectId, input.workspaceRoot, "github.com/other/tool");
+              }),
             update: (input) =>
               Effect.sync(() => {
                 savedScripts.push(input.projectId);
@@ -184,6 +189,12 @@ const setup = (options: {
             Layer.succeed(VcsStatusBroadcaster.VcsStatusBroadcaster, {
               refreshStatus: () => Effect.void,
             } as unknown as VcsStatusBroadcaster.VcsStatusBroadcaster["Service"]),
+            Layer.succeed(ProjectMcpServers.ProjectMcpServers, {
+              here: Effect.sync(() => {
+                afterClone.push("MCP servers given");
+                return { servers: [] };
+              }),
+            } as unknown as ProjectMcpServers.ProjectMcpServers["Service"]),
             Layer.succeed(SessionStore.SessionStore, {
               listActive: () =>
                 Effect.sync(() =>
@@ -221,7 +232,7 @@ const setup = (options: {
       branch: "develop",
       setup: "vp i",
     });
-    return { call, products, started, hooks, savedScripts, activeSessions };
+    return { call, products, started, hooks, savedScripts, afterClone, activeSessions };
   });
 
 describe("Project checkout tools", () => {
@@ -384,6 +395,21 @@ describe("Project checkout tools", () => {
       });
       const { products: list } = yield* products.list;
       assert.isEmpty(list[0]!.projects[0]!.defaultCheckouts ?? []);
+    }),
+  );
+
+  it.effect("give the new checkout its Product's MCP servers before the clone counts as done", () =>
+    Effect.gen(function* () {
+      const { call, hooks, afterClone } = yield* setup({});
+      yield* call("project_get_code", { project: "app" });
+
+      yield* hooks[0]!.onCloned({
+        projectId: ProjectId.make("app"),
+        workspaceRoot: CODE,
+        subdirectory: null,
+      });
+
+      assert.deepStrictEqual(afterClone, ["repository known", "MCP servers given"]);
     }),
   );
 

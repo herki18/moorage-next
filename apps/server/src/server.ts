@@ -182,6 +182,7 @@ import * as ArtifactShareHttp from "./moorage/artifacts/artifactShareHttp.ts";
 import * as MoorageCopyHttp from "./moorage/copies/copyHttp.ts";
 import * as MoorageCopiesLayer from "./moorage/copies/layer.ts";
 import * as MoorageInstructionsLayer from "./moorage/instructions/layer.ts";
+import * as MoorageMcpServersLayer from "./moorage/mcpServers/layer.ts";
 import * as MoorageProductsLayer from "./moorage/products/layer.ts";
 import * as MoorageCheckoutSetup from "./moorage/products/CheckoutSetup.ts";
 import * as UnfinishedClones from "./moorage/products/UnfinishedClones.ts";
@@ -921,8 +922,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
         Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
       ),
-      Layer.merge(
+      Layer.mergeAll(
         MoorageWorkLayer.layer,
+        MoorageMcpServersLayer.layer,
         MoorageSkillsLayer.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
       ).pipe(Layer.provideMerge(MoorageProductsLayer.layer)),
       MoorageCheckoutSetup.layer.pipe(Layer.provide(T3ProjectFileLoader.layer)),

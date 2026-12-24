@@ -24,6 +24,7 @@
     "./state/moorage-copies": "./src/state/moorageCopies.ts",
     "./state/moorage-lines": "./src/state/moorageLines.ts",
     "./state/moorage-memory": "./src/state/moorageMemory.ts",
+    "./state/moorage-mcp-servers": "./src/state/moorageMcpServers.ts",
     "./state/moorage-instructions": "./src/state/moorageInstructions.ts",
     "./state/moorage-products": "./src/state/moorageProducts.ts",
     "./state/moorage-project-start": "./src/state/moorageProjectStart.ts",

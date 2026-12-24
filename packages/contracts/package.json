@@ -52,6 +52,7 @@
     "./moorageThreadFolders": "./src/moorageThreadFolders.ts",
     "./moorageCopies": "./src/moorageCopies.ts",
     "./moorageInstructions": "./src/moorageInstructions.ts",
+    "./moorageMcpServers": "./src/moorageMcpServers.ts",
     "./moorageMemory": "./src/moorageMemory.ts",
     "./moorageProducts": "./src/moorageProducts.ts",
     "./moorageSkills": "./src/moorageSkills.ts",

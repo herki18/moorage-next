@@ -26,6 +26,7 @@ import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../../vcs/VcsStatusBroadcaster.ts";
+import * as ProjectMcpServers from "../mcpServers/ProjectMcpServers.ts";
 import * as CheckoutSetup from "./CheckoutSetup.ts";
 import { repositoryKey, repositoryRemote } from "./repository.ts";
 
@@ -52,6 +53,7 @@ export const cloneHooks = Effect.fn("CheckoutClone.hooks")(function* (
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const vcsStatus = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
   const random = yield* SecureRandom.SecureRandom;
+  const mcpServers = yield* Effect.serviceOption(ProjectMcpServers.ProjectMcpServers);
 
   const giveWorktreeSetup = Effect.fn("CheckoutClone.giveWorktreeSetup")(function* (
     project: Project,
@@ -80,6 +82,12 @@ export const cloneHooks = Effect.fn("CheckoutClone.hooks")(function* (
             ? giveWorktreeSetup(project, setup.command ?? null).pipe(
                 Effect.ignoreCause({ log: true }),
               )
+            : Effect.void,
+        ),
+        // The folder had no repository until now, and a thread that waits for it starts right after.
+        Effect.tap(() =>
+          Option.isSome(mcpServers)
+            ? mcpServers.value.here.pipe(Effect.ignoreCause({ log: true }))
             : Effect.void,
         ),
         Effect.flatMap((project) =>

@@ -13628,7 +13628,6 @@
   "656c2590701c5696": "Från Moorage",
   "f0ad4293c110cc87": "Agentens egna",
   "12254f87315d9791": "Från Moorage, och det som dess agent har själv.",
-  "068f47064586b245": "Trådar där får instruktionerna och färdigheterna härifrån, även när den här servern är borta. Varje dator har en kopia för alla dina produkter.",
   "a5f06f5dc774a8d6": "Claude slutar ge förslag när ett konto närmar sig abonnemangets gräns. Slå på för att behålla förslagen tills gränsen är nådd. Gäller bara Claude. Öppna trådar kan behöva startas om för att ta in en ändring.",
   "eef76cac82ce46b2": "Återställ förslag nära abonnemangets gräns till standard",
   "1fdaca16f61dd2a9": "Fortsätt föreslå nära abonnemangets gräns",
@@ -13832,5 +13831,10 @@
   "f85a699dc59b3411": [["kind"], "-fil"],
   "2adc758372ed7d85": "Den är inte text, så den kan inte visas här.",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " projekt får den med sitt nästa meddelande."], "other": [["count"], " projekt får den med sitt nästa meddelande."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " projekt får den med sitt nästa meddelande: ", ["names"]], "other": [["count"], " projekt får den med sitt nästa meddelande: ", ["names"]] }]]
+  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " projekt får den med sitt nästa meddelande: ", ["names"]], "other": [["count"], " projekt får den med sitt nästa meddelande: ", ["names"]] }]],
+  "f3184f5debb9c363": "Trådar där får instruktionerna, färdigheterna och MCP-servrarna härifrån, även när den här servern är borta. Varje dator har en kopia för alla dina produkter.",
+  "7a67599d9f7ff7a4": "Produktens MCP-servrar",
+  "2e45b1f5a42da914": "verktyg som agenter får i varje projekt i en produkt",
+  "241a4b8c9006d3d2": "Projektets MCP-servrar",
+  "6621bc0a0e11627d": "verktyg som agenter får i det här projektet"
 }

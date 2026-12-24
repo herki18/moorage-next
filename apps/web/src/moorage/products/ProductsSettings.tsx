@@ -43,6 +43,7 @@ import { toastManager } from "~/components/ui/toast";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { InstructionsSection } from "./InstructionsSection";
 import { useWaitingSuggestions } from "./instructions";
+import { McpServersSection } from "./McpServersSection";
 import { CrumbIcon } from "./Crumbs";
 import { renameCheckouts } from "./firstStart";
 import { ProjectCheckouts } from "./ProjectCheckouts";
@@ -67,6 +68,8 @@ const FOUND_FIELDS: ReadonlyMap<string, { owner: "product" | "project"; words: s
   ["product-areas", { owner: "product", words: "areas" }],
   ["product-instructions", { owner: "product", words: "instructions" }],
   ["project-instructions", { owner: "project", words: "instructions" }],
+  ["product-mcp-servers", { owner: "product", words: "MCP servers" }],
+  ["project-mcp-servers", { owner: "project", words: "MCP servers" }],
   ["project-repository", { owner: "project", words: "repository" }],
   ["project-delivery-branch", { owner: "project", words: "delivery branch" }],
   ["project-setup-command", { owner: "project", words: "setup command" }],
@@ -336,6 +339,11 @@ function ProjectFields({ project }: { readonly project: ProjectEntry }) {
         slug={project.slug}
         description="What agents should know and follow in every thread of this project, whichever model runs it. The product's instructions apply too; where the two differ, these win."
       />
+      <McpServersSection
+        kind="project"
+        slug={project.slug}
+        description="Tools for agents in this project, next to those of its product."
+      />
       <SettingsSection title="How work is done">
         <SettingsRow
           title="Delivery branch"
@@ -472,8 +480,8 @@ function removalMessage(
             : "Kept: their repositories, their folders on your computers and their threads.",
         ]),
     product
-      ? "Instructions of its projects come back when you add their repositories again. The product's own don't."
-      : "Its instructions come back when you add its repository again.",
+      ? "Instructions and MCP servers of its projects come back when you add their repositories again. The product's own don't."
+      : "Its instructions and MCP servers come back when you add its repository again.",
   ];
 }
 
@@ -521,6 +529,11 @@ function ProductFields({
         kind="product"
         slug={product.slug}
         description="What agents should know and follow in every project of this product, whichever model runs them. A project can have its own; where the two differ, the project's win."
+      />
+      <McpServersSection
+        kind="product"
+        slug={product.slug}
+        description="Tools for agents. Add one here once, and every project of this product gets it."
       />
       <SettingsSection title="Name and areas">
         <SettingsRow

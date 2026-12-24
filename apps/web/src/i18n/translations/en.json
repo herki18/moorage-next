@@ -13351,7 +13351,6 @@
   "656c2590701c5696": "From Moorage",
   "f0ad4293c110cc87": "The agent's own",
   "12254f87315d9791": "From Moorage, and what its agent has by itself.",
-  "068f47064586b245": "Threads there get the instructions and skills from here, also while this server is away. Each computer keeps a copy for all your products.",
   "a5f06f5dc774a8d6": "Claude stops suggesting when an account gets close to its plan limit. Turn this on to keep suggestions until the limit is reached. Only affects Claude. Open threads may need a restart to pick up a change.",
   "eef76cac82ce46b2": "Reset keep suggesting near the plan limit to default",
   "1fdaca16f61dd2a9": "Keep suggesting near the plan limit",
@@ -13555,5 +13554,10 @@
   "f85a699dc59b3411": [["kind"], " file"],
   "2adc758372ed7d85": "It is not text, so it can't be shown here.",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " project gets it with its next message."], "other": [["count"], " projects get it with their next message."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " project gets it with its next message: ", ["names"]], "other": [["count"], " projects get it with their next message: ", ["names"]] }]]
+  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " project gets it with its next message: ", ["names"]], "other": [["count"], " projects get it with their next message: ", ["names"]] }]],
+  "f3184f5debb9c363": "Threads there get the instructions, skills and MCP servers from here, also while this server is away. Each computer keeps a copy for all your products.",
+  "7a67599d9f7ff7a4": "Product MCP servers",
+  "2e45b1f5a42da914": "tools agents get in every project of a product",
+  "241a4b8c9006d3d2": "Project MCP servers",
+  "6621bc0a0e11627d": "tools agents get in this project"
 }
