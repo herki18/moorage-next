@@ -5,6 +5,8 @@ import { EnvironmentAuthorizationError } from "./auth.ts";
 import {
   NonNegativeInt,
   PositiveInt,
+  ProjectId,
+  ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
@@ -24,9 +26,14 @@ export const MOORAGE_SKILLS_WS_METHODS = {
   moorageSkillsRetire: "moorage.skills.retire",
   moorageSkillsUnretire: "moorage.skills.unretire",
   moorageSkillsProposalsList: "moorage.skills.proposalsList",
+  moorageSkillsProposalGet: "moorage.skills.proposalGet",
   moorageSkillsProposalApprove: "moorage.skills.proposalApprove",
   moorageSkillsProposalReject: "moorage.skills.proposalReject",
   moorageSkillsResolve: "moorage.skills.resolve",
+  moorageSkillsForThread: "moorage.skills.forThread",
+  moorageSkillsLinkRead: "moorage.skills.linkRead",
+  moorageSkillsLinkAdd: "moorage.skills.linkAdd",
+  moorageSkillsLinkCheck: "moorage.skills.linkCheck",
 } as const;
 
 export const MOORAGE_SKILL_NAME_MAX_LENGTH = 64;
@@ -43,6 +50,7 @@ const Note = TrimmedString.check(Schema.isMaxLength(2048));
 const Description = TrimmedString.check(Schema.isMaxLength(MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH));
 const FilePath = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 const ProposalId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/));
 
 export const MoorageSkillName = Schema.String.check(
   Schema.isMaxLength(MOORAGE_SKILL_NAME_MAX_LENGTH),
@@ -102,6 +110,10 @@ export const MoorageSkillNotice = Schema.Struct({
     "frontmatter-colon-scalar",
     "frontmatter-fx-header",
     "frontmatter-allowed-tools",
+    /** Characters a person does not see, and a model reads. */
+    "hidden-characters",
+    /** Commands that run by themselves: `hooks` in the frontmatter, or an inline command. */
+    "runs-commands",
     "skill-md-long",
     "script-not-executable",
   ]),
@@ -115,6 +127,7 @@ export const MoorageSkillBinding = Schema.Struct({
   target: MoorageSkillBindingTarget,
   mode: MoorageSkillActivationMode,
   pinnedRev: Schema.NullOr(PositiveInt),
+  /** Never used twice for one skill, also after a reset: send it back with a change. */
   revision: PositiveInt,
   updatedAt: Time,
 });
@@ -148,6 +161,20 @@ export const MoorageSkillRevisionDetail = Schema.Struct({
 });
 export type MoorageSkillRevisionDetail = typeof MoorageSkillRevisionDetail.Type;
 
+/** Where a skill was added from, and which of its versions this server has. */
+export const MoorageSkillSource = Schema.Struct({
+  /** `github.com/owner/name`. */
+  repository: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  /** The skill's folder in it; empty for the top. */
+  path: Schema.String.check(Schema.isMaxLength(512)),
+  /** The branch or tag it follows. */
+  ref: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  commit: Commit,
+  /** The revision that commit became here. A later one is a change of this server's own. */
+  takenRev: PositiveInt,
+});
+export type MoorageSkillSource = typeof MoorageSkillSource.Type;
+
 export const MoorageSkillProposalStatus = Schema.Literals([
   "pending",
   "approved",
@@ -156,20 +183,37 @@ export const MoorageSkillProposalStatus = Schema.Literals([
 ]);
 export type MoorageSkillProposalStatus = typeof MoorageSkillProposalStatus.Type;
 
+/** What a proposal changes, against the version it was made from, that can run by itself. */
+export const MoorageSkillProposalWarning = Schema.Literals([
+  "scripts",
+  "executable",
+  "allowed-tools",
+  "runs-commands",
+  "hidden-characters",
+]);
+export type MoorageSkillProposalWarning = typeof MoorageSkillProposalWarning.Type;
+
 export const MoorageSkillProposal = Schema.Struct({
   id: ProposalId,
   skillName: MoorageSkillName,
   isNew: Schema.Boolean,
   baseRevision: Schema.NullOr(PositiveInt),
+  /** The skill's own scope now; for a new skill, where it would go. */
   scope: MoorageSkillScope,
   description: Description,
   note: Note,
   digest: Digest,
-  files: Schema.Array(MoorageSkillFile),
   notices: Schema.Array(MoorageSkillNotice),
-  hasScripts: Schema.Boolean,
-  touchesAllowedTools: Schema.Boolean,
+  warnings: Schema.Array(MoorageSkillProposalWarning),
   actor: MoorageWorkActor,
+  /** A newer version from where the skill was added, which a person asked for. */
+  fromSource: Schema.NullOr(
+    Schema.Struct({
+      commit: Commit,
+      /** The skill was also changed here since it was taken, and approving replaces that. */
+      changedHere: Schema.Boolean,
+    }),
+  ),
   status: MoorageSkillProposalStatus,
   createdAt: Time,
   resolvedAt: Schema.NullOr(Time),
@@ -178,6 +222,15 @@ export const MoorageSkillProposal = Schema.Struct({
   publishedRev: Schema.NullOr(PositiveInt),
 });
 export type MoorageSkillProposal = typeof MoorageSkillProposal.Type;
+
+/** A proposal with its files, read when a person opens it. Decided ones no longer have any. */
+export const MoorageSkillProposalDetail = Schema.Struct({
+  proposal: MoorageSkillProposal,
+  files: Schema.Array(MoorageSkillFile),
+  /** The files of `baseRevision`; empty for a new skill. */
+  baseFiles: Schema.Array(MoorageSkillFile),
+});
+export type MoorageSkillProposalDetail = typeof MoorageSkillProposalDetail.Type;
 
 export const MoorageSkillSummary = Schema.Struct({
   name: MoorageSkillName,
@@ -195,6 +248,7 @@ export const MoorageSkillSummary = Schema.Struct({
   bindings: Schema.Array(MoorageSkillBinding),
   pendingProposalCount: NonNegativeInt,
   notices: Schema.Array(MoorageSkillNotice),
+  source: Schema.NullOr(MoorageSkillSource),
 });
 export type MoorageSkillSummary = typeof MoorageSkillSummary.Type;
 
@@ -202,6 +256,7 @@ export const MoorageSkillDetail = Schema.Struct({
   skill: MoorageSkillSummary,
   revisions: Schema.Array(MoorageSkillRevisionSummary),
   headFiles: Schema.Array(MoorageSkillFile),
+  /** Those still waiting. */
   proposals: Schema.Array(MoorageSkillProposal),
 });
 export type MoorageSkillDetail = typeof MoorageSkillDetail.Type;
@@ -232,11 +287,11 @@ export const MoorageResolvedSkill = Schema.Struct({
 });
 export type MoorageResolvedSkill = typeof MoorageResolvedSkill.Type;
 
+/** A pin on a skill that is retired since. */
 export const MoorageBrokenSkillPin = Schema.Struct({
   name: MoorageSkillName,
   target: MoorageSkillBindingTarget,
   pinnedRev: PositiveInt,
-  reason: Schema.Literals(["retired", "missing-revision"]),
 });
 export type MoorageBrokenSkillPin = typeof MoorageBrokenSkillPin.Type;
 
@@ -274,7 +329,6 @@ export const MoorageSkillCreateInput = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(MOORAGE_SKILL_MAX_FILES),
   ),
-  description: Schema.optionalKey(Description),
   note: Schema.optionalKey(Note),
   initialMode: Schema.optionalKey(MoorageSkillActivationMode),
 });
@@ -282,18 +336,21 @@ export type MoorageSkillCreateInput = typeof MoorageSkillCreateInput.Type;
 
 export const MoorageSkillPublishInput = Schema.Struct({
   name: MoorageSkillName,
-  expectedRevision: PositiveInt,
+  /** The `headRev` the change was made from. */
+  expectedHeadRev: PositiveInt,
   changes: Schema.Array(MoorageSkillFileChange).check(
     Schema.isMinLength(1),
-    Schema.isMaxLength(MOORAGE_SKILL_MAX_FILES),
+    // Every file of one version removed and every file of another added.
+    Schema.isMaxLength(2 * MOORAGE_SKILL_MAX_FILES),
   ),
-  description: Schema.optionalKey(Description),
   note: Schema.optionalKey(Note),
 });
 export type MoorageSkillPublishInput = typeof MoorageSkillPublishInput.Type;
 
 export const MoorageSkillPublishResult = Schema.Struct({
-  detail: MoorageSkillDetail,
+  skill: MoorageSkillSummary,
+  /** As the server keeps them now. */
+  files: Schema.Array(MoorageSkillFile),
   changed: Schema.Boolean,
 });
 export type MoorageSkillPublishResult = typeof MoorageSkillPublishResult.Type;
@@ -303,14 +360,15 @@ export const MoorageSkillSetBindingInput = Schema.Struct({
   target: MoorageSkillBindingTarget,
   mode: MoorageSkillActivationMode,
   pinnedRev: Schema.NullOr(PositiveInt),
-  expectedRevision: Schema.optionalKey(PositiveInt),
+  /** The binding's `revision`; null for a target that had none. */
+  expectedRevision: Schema.NullOr(PositiveInt),
 });
 export type MoorageSkillSetBindingInput = typeof MoorageSkillSetBindingInput.Type;
 
 export const MoorageSkillResetBindingInput = Schema.Struct({
   name: MoorageSkillName,
   target: MoorageSkillBindingTarget,
-  expectedRevision: Schema.optionalKey(PositiveInt),
+  expectedRevision: PositiveInt,
 });
 export type MoorageSkillResetBindingInput = typeof MoorageSkillResetBindingInput.Type;
 
@@ -318,6 +376,11 @@ export const MoorageSkillSetScopeInput = Schema.Struct({
   name: MoorageSkillName,
   scope: MoorageSkillScope,
   expectedRevision: PositiveInt,
+  /**
+   * Also removes the bindings above the new scope, in the same step. The skill then stays on for the
+   * whole new scope, in the mode and at the pin it had.
+   */
+  resetBlocking: Schema.optionalKey(Schema.Boolean),
 });
 export type MoorageSkillSetScopeInput = typeof MoorageSkillSetScopeInput.Type;
 
@@ -338,6 +401,9 @@ export const MoorageSkillProposalsList = Schema.Struct({
 });
 export type MoorageSkillProposalsList = typeof MoorageSkillProposalsList.Type;
 
+export const MoorageSkillProposalGetInput = Schema.Struct({ proposalId: ProposalId });
+export type MoorageSkillProposalGetInput = typeof MoorageSkillProposalGetInput.Type;
+
 export const MoorageSkillProposalDecisionInput = Schema.Struct({
   proposalId: ProposalId,
   note: Schema.optionalKey(Note),
@@ -346,7 +412,7 @@ export type MoorageSkillProposalDecisionInput = typeof MoorageSkillProposalDecis
 
 export const MoorageSkillProposalApproveResult = Schema.Struct({
   proposal: MoorageSkillProposal,
-  detail: MoorageSkillDetail,
+  skill: MoorageSkillSummary,
 });
 export type MoorageSkillProposalApproveResult = typeof MoorageSkillProposalApproveResult.Type;
 
@@ -354,6 +420,103 @@ export const MoorageSkillResolveInput = Schema.Struct({
   project: MoorageProductSlug,
 });
 export type MoorageSkillResolveInput = typeof MoorageSkillResolveInput.Type;
+
+export const MoorageSkillsForThreadInput = Schema.Struct({
+  /** The thread, or for a draft the project it would start in. */
+  threadId: Schema.optionalKey(ThreadId),
+  projectId: Schema.optionalKey(ProjectId),
+});
+export type MoorageSkillsForThreadInput = typeof MoorageSkillsForThreadInput.Type;
+
+/** The managed skills a thread's next turn gets from the server that runs it. */
+export const MoorageThreadSkills = Schema.Struct({
+  /** False where the server has none to give: it keeps no skills and holds no copy. */
+  kept: Schema.Boolean,
+  /** The Moorage Projects its folders belong to; empty where none matches, and then no skills. */
+  projects: Schema.Array(MoorageProductSlug),
+  setDigest: Schema.NullOr(Digest),
+  skills: Schema.Array(MoorageResolvedSkill),
+  /** What its last turn worked with; null before one did. */
+  given: Schema.NullOr(Schema.Array(Schema.Struct({ name: MoorageSkillName, rev: PositiveInt }))),
+  /** Set where the skills came from another computer: its name, and when it last confirmed them. */
+  copy: Schema.NullOr(Schema.Struct({ from: Schema.String, confirmedAt: Time })),
+});
+export type MoorageThreadSkills = typeof MoorageThreadSkills.Type;
+
+export const MoorageSkillLink = TrimmedNonEmptyString.check(Schema.isMaxLength(2048));
+
+/** A skill found behind a link, before anything is added. */
+export const MoorageSkillLinkEntry = Schema.Struct({
+  path: Schema.String.check(Schema.isMaxLength(512)),
+  name: Schema.String,
+  description: Schema.String,
+  files: Schema.Array(MoorageSkillFile),
+  notices: Schema.Array(MoorageSkillNotice),
+  /** Files a skill can't hold, which are left out: not text, or outside the folders it may have. */
+  leftOut: Schema.Array(Schema.String),
+  /** Why it can't be added; null when it can. */
+  problem: Schema.NullOr(Schema.Literals(["name-taken", "invalid", "too-large"])),
+  /** The rule it breaks, for `invalid`. */
+  detail: Schema.NullOr(Schema.String),
+});
+export type MoorageSkillLinkEntry = typeof MoorageSkillLinkEntry.Type;
+
+export const MoorageSkillLinkContent = Schema.Struct({
+  repository: TrimmedNonEmptyString,
+  ref: TrimmedNonEmptyString,
+  commit: Commit,
+  skills: Schema.Array(MoorageSkillLinkEntry),
+});
+export type MoorageSkillLinkContent = typeof MoorageSkillLinkContent.Type;
+
+export const MoorageSkillLinkReadInput = Schema.Struct({ link: MoorageSkillLink });
+export type MoorageSkillLinkReadInput = typeof MoorageSkillLinkReadInput.Type;
+
+export const MoorageSkillLinkAddInput = Schema.Struct({
+  link: MoorageSkillLink,
+  /** The commit that was shown, so nothing else is added. */
+  commit: Commit,
+  paths: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+  scope: MoorageSkillScope,
+  initialMode: Schema.optionalKey(MoorageSkillActivationMode),
+});
+export type MoorageSkillLinkAddInput = typeof MoorageSkillLinkAddInput.Type;
+
+export const MoorageSkillLinkAddResult = Schema.Struct({
+  skills: Schema.Array(MoorageSkillSummary),
+});
+export type MoorageSkillLinkAddResult = typeof MoorageSkillLinkAddResult.Type;
+
+export const MoorageSkillLinkCheckInput = Schema.Struct({ name: MoorageSkillName });
+export type MoorageSkillLinkCheckInput = typeof MoorageSkillLinkCheckInput.Type;
+
+export const MoorageSkillLinkCheckResult = Schema.Struct({
+  /** Null when this server has the newest version. */
+  proposal: Schema.NullOr(MoorageSkillProposal),
+});
+export type MoorageSkillLinkCheckResult = typeof MoorageSkillLinkCheckResult.Type;
+
+export class MoorageSkillLinkError extends Schema.TaggedError<MoorageSkillLinkError>()(
+  "MoorageSkillLinkError",
+  {
+    reason: Schema.Literals([
+      /** Not a link to a repository on GitHub. */
+      "not-github",
+      /** No such repository, branch, folder or commit, or a private one. */
+      "not-found",
+      "no-skill",
+      "too-large",
+      "rate-limited",
+      "unreachable",
+      /** The skill was not added from a link. */
+      "no-source",
+    ]),
+  },
+) {
+  override get message(): string {
+    return `The link could not be used (${this.reason}).`;
+  }
+}
 
 export class MoorageSkillNotFoundError extends Schema.TaggedError<MoorageSkillNotFoundError>()(
   "MoorageSkillNotFoundError",
@@ -403,14 +566,16 @@ export const MoorageSkillInvalidBundleReason = Schema.Literals([
   "bundle-too-large",
   "binary-content",
   "invalid-path",
+  /** A file where another path needs a folder. */
+  "path-conflict",
   "duplicate-path",
   "executable-outside-scripts",
   "frontmatter-missing",
   "frontmatter-invalid",
   "frontmatter-name-mismatch",
   "frontmatter-forbidden-yaml",
-  "frontmatter-allowed-tools-forbidden",
   "description-missing",
+  "description-too-long",
   "replace-not-found",
   "replace-ambiguous",
   "file-not-found",
@@ -441,6 +606,9 @@ export class MoorageSkillScopeViolationError extends Schema.TaggedError<MoorageS
       "agent-not-allowed",
       "proposal-not-pending",
       "revision-missing",
+      /** The proposal is the version in use, word for word. */
+      "nothing-changed",
+      "too-many-proposals",
     ]),
     blockingTargets: Schema.optionalKey(Schema.Array(MoorageSkillBindingTarget)),
   },
@@ -456,25 +624,6 @@ export class MoorageSkillRetiredError extends Schema.TaggedError<MoorageSkillRet
 ) {
   override get message(): string {
     return `Skill '${this.skillName}' is retired. Unretire it before making changes.`;
-  }
-}
-
-export class MoorageSkillNeedsApprovalError extends Schema.TaggedError<MoorageSkillNeedsApprovalError>()(
-  "MoorageSkillNeedsApprovalError",
-  {
-    skillName: MoorageSkillName,
-    proposalId: ProposalId,
-    reason: Schema.Literals([
-      "default-proposal",
-      "shared-or-product-scope",
-      "touches-scripts",
-      "touches-allowed-tools",
-      "new-skill",
-    ]),
-  },
-) {
-  override get message(): string {
-    return `Skill change for '${this.skillName}' was saved as pending proposal '${this.proposalId}' (${this.reason}).`;
   }
 }
 
@@ -501,6 +650,8 @@ export const MoorageSkillChangeError = Schema.Union([
   MoorageSkillUnavailableError,
   EnvironmentAuthorizationError,
 ]);
+
+const linkError = Schema.Union([MoorageSkillLinkError, MoorageSkillChangeError]);
 
 export const MoorageSkillsRpcs = [
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsList, {
@@ -535,7 +686,7 @@ export const MoorageSkillsRpcs = [
   }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsCreate, {
     payload: MoorageSkillCreateInput,
-    success: MoorageSkillDetail,
+    success: MoorageSkillSummary,
     error: MoorageSkillChangeError,
   }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsPublish, {
@@ -545,33 +696,42 @@ export const MoorageSkillsRpcs = [
   }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsSetBinding, {
     payload: MoorageSkillSetBindingInput,
-    success: MoorageSkillDetail,
+    success: MoorageSkillSummary,
     error: MoorageSkillChangeError,
   }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsResetBinding, {
     payload: MoorageSkillResetBindingInput,
-    success: MoorageSkillDetail,
+    success: MoorageSkillSummary,
     error: MoorageSkillChangeError,
   }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsSetScope, {
     payload: MoorageSkillSetScopeInput,
-    success: MoorageSkillDetail,
+    success: MoorageSkillSummary,
     error: MoorageSkillChangeError,
   }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsRetire, {
     payload: MoorageSkillLifecycleInput,
-    success: MoorageSkillDetail,
+    success: MoorageSkillSummary,
     error: MoorageSkillChangeError,
   }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsUnretire, {
     payload: MoorageSkillLifecycleInput,
-    success: MoorageSkillDetail,
+    success: MoorageSkillSummary,
     error: MoorageSkillChangeError,
   }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsProposalsList, {
     payload: MoorageSkillProposalsListInput,
     success: MoorageSkillProposalsList,
     error: Schema.Union([MoorageSkillUnavailableError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsProposalGet, {
+    payload: MoorageSkillProposalGetInput,
+    success: MoorageSkillProposalDetail,
+    error: Schema.Union([
+      MoorageSkillProposalNotFoundError,
+      MoorageSkillUnavailableError,
+      EnvironmentAuthorizationError,
+    ]),
   }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsProposalApprove, {
     payload: MoorageSkillProposalDecisionInput,
@@ -588,21 +748,24 @@ export const MoorageSkillsRpcs = [
     success: MoorageResolvedSkillSet,
     error: Schema.Union([MoorageSkillUnavailableError, EnvironmentAuthorizationError]),
   }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsForThread, {
+    payload: MoorageSkillsForThreadInput,
+    success: MoorageThreadSkills,
+    error: Schema.Union([MoorageSkillUnavailableError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsLinkRead, {
+    payload: MoorageSkillLinkReadInput,
+    success: MoorageSkillLinkContent,
+    error: linkError,
+  }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsLinkAdd, {
+    payload: MoorageSkillLinkAddInput,
+    success: MoorageSkillLinkAddResult,
+    error: linkError,
+  }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsLinkCheck, {
+    payload: MoorageSkillLinkCheckInput,
+    success: MoorageSkillLinkCheckResult,
+    error: linkError,
+  }),
 ] as const;
-
-export function skillCreateOrPublishTouchesScripts(input: unknown): boolean {
-  if (typeof input !== "object" || input === null) return false;
-  const record = input as {
-    readonly files?: ReadonlyArray<{ readonly path?: unknown; readonly executable?: unknown }>;
-    readonly changes?: ReadonlyArray<{ readonly path?: unknown; readonly executable?: unknown }>;
-  };
-  const entries = record.files ?? record.changes;
-  if (!Array.isArray(entries)) return false;
-  return entries.some(
-    (entry) =>
-      typeof entry === "object" &&
-      entry !== null &&
-      (entry.executable === true ||
-        (typeof entry.path === "string" && entry.path.startsWith("scripts/"))),
-  );
-}
