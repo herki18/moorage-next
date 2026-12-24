@@ -173,7 +173,7 @@ and desktop app.
   repository, one row for each however many agents have a copy. Tick the ones to add. A folder or zip
   with several skills can be imported at once. Where agents get a skill from here, the old copy can be
   hidden from Claude, Codex and OpenCode; its files stay.
-  (Story 10642)
+  (Story 10642, [#110](https://github.com/herki18/moorage-next/pull/110))
 - Skills can be added from a link to a public GitHub repository. A newer version there arrives as a
   suggestion.
   (Story 10598, [#100](https://github.com/herki18/moorage-next/pull/100))
