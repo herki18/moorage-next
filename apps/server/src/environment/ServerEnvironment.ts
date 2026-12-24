@@ -250,7 +250,13 @@ export const make = Effect.gen(function* () {
       moorageMemory: true,
       moorageThreadSkills: true,
       ...((yield* keepsProducts)
-        ? { moorageProducts: true, moorageWork: true, moorageSkills: true, moorageCopies: [] }
+        ? {
+            moorageProducts: true,
+            moorageWork: true,
+            moorageSkills: true,
+            moorageMcpServers: true,
+            moorageCopies: [],
+          }
         : { moorageCopies: [...RECEIVED_COPIES.keys()] }),
       ...((yield* showsExampleWork) ? { moorageExampleWork: true } : {}),
       sideChats: true,

@@ -188,6 +188,7 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import { makeArtifactRpcHandlers } from "./moorage/artifacts/artifactRpc.ts";
 import { connectionCopySender, makeCopyRpcHandlers } from "./moorage/copies/copyRpc.ts";
+import { makeMcpServerRpcHandlers } from "./moorage/mcpServers/mcpServerRpc.ts";
 import { makeInstructionRpcHandlers } from "./moorage/products/instructionRpc.ts";
 import { makeProductRpcHandlers } from "./moorage/products/productRpc.ts";
 import { makeSkillRpcHandlers } from "./moorage/skills/skillRpc.ts";
@@ -3760,6 +3761,7 @@ const layerWsRpc = (
           ...(yield* makeArtifactRpcHandlers),
           ...(yield* makeCopyRpcHandlers),
           ...(yield* makeInstructionRpcHandlers),
+          ...(yield* makeMcpServerRpcHandlers),
           ...(yield* makeProductRpcHandlers),
           ...(yield* makeSkillRpcHandlers),
           ...(yield* makeMemoryRpcHandlers(currentSession.scopes)),

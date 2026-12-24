@@ -43,6 +43,7 @@ import { toastManager } from "~/components/ui/toast";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { InstructionsSection } from "./InstructionsSection";
 import { useWaitingSuggestions } from "./instructions";
+import { McpServersSection } from "./McpServersSection";
 import { CrumbIcon } from "./Crumbs";
 import { LinkedCopies } from "./LinkedCopies";
 import type { ProductEntry, ProjectEntry } from "./data";
@@ -330,6 +331,11 @@ function ProjectFields({ project }: { readonly project: ProjectEntry }) {
         slug={project.slug}
         description="What agents should know and follow in every thread of this project, whichever model runs it. The product's instructions apply too; where the two differ, these win."
       />
+      <McpServersSection
+        kind="project"
+        slug={project.slug}
+        description="Tools for agents in this project, next to those of its product."
+      />
       <SettingsSection title="How work is done">
         <SettingsRow
           title="Delivery branch"
@@ -515,6 +521,11 @@ function ProductFields({
         kind="product"
         slug={product.slug}
         description="What agents should know and follow in every project of this product, whichever model runs them. A project can have its own; where the two differ, the project's win."
+      />
+      <McpServersSection
+        kind="product"
+        slug={product.slug}
+        description="Tools for agents. Add one here once, and every project of this product gets it."
       />
       <SettingsSection title="Name and areas">
         <SettingsRow

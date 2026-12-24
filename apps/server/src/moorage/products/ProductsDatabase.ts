@@ -13,12 +13,14 @@ import Migration0001 from "./migrations/001_Products.ts";
 import Migration0002 from "./migrations/002_Instructions.ts";
 import Migration0003 from "./migrations/003_RemovedSlugs.ts";
 import Migration0004 from "./migrations/004_ProjectInstructionsStay.ts";
+import Migration0005 from "./migrations/005_McpServers.ts";
 
 const MIGRATIONS = {
   "1_Products": Migration0001,
   "2_Instructions": Migration0002,
   "3_RemovedSlugs": Migration0003,
   "4_ProjectInstructionsStay": Migration0004,
+  "5_McpServers": Migration0005,
 };
 const LATEST_MIGRATION = Object.keys(MIGRATIONS).length;
 const MIGRATIONS_TABLE = "moorage_products_migrations";
