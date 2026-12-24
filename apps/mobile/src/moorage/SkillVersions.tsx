@@ -1,6 +1,7 @@
 import { skillActorLabel } from "@t3tools/client-runtime/moorage-skills";
 import type {
   MoorageSkillDetail,
+  MoorageSkillFile,
   MoorageSkillRevisionSummary,
 } from "@t3tools/contracts/moorageSkills";
 import { formatBytes } from "@t3tools/shared/formatBytes";
@@ -16,9 +17,20 @@ import { Button } from "../components/ui/Button";
 import * as Dialog from "../components/ui/Dialog";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { cn } from "../lib/cn";
-import { SkillFileDiffs } from "./SkillFileDiffs";
+import { SkillFileDiffs, useSkillFileDiffs } from "./SkillFileDiffs";
 import { SkillFileList } from "./SkillFiles";
 import { restoreSkillVersion, useSkillVersion } from "./skillsServer";
+
+function RestoreChanges({
+  before,
+  after,
+}: {
+  readonly before: ReadonlyArray<MoorageSkillFile>;
+  readonly after: ReadonlyArray<MoorageSkillFile>;
+}) {
+  const { files, show } = useSkillFileDiffs(before, after);
+  return <SkillFileDiffs files={files} show={show} />;
+}
 
 function OpenVersion({
   detail,
@@ -82,7 +94,7 @@ function OpenVersion({
       {view === "files" || current ? (
         <SkillFileList files={files} />
       ) : (
-        <SkillFileDiffs key={skill.headDigest} before={headFiles} after={files} />
+        <RestoreChanges key={skill.headDigest} before={headFiles} after={files} />
       )}
       {!current && mayRestore ? (
         <Button

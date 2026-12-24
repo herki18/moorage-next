@@ -17,6 +17,8 @@ const MAX_REFS_BYTES = 4 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024;
 const MAX_REF_LENGTH = 256;
 const COMMIT = /^[0-9a-f]{40}$/i;
+/** Whole, or shortened as GitHub shows it. */
+const WRITTEN_COMMIT = /^[0-9a-f]{7,40}$/i;
 const USER_AGENT = { "user-agent": "t3code" };
 
 export type GitHubRepository = Pick<SkillLinkTarget, "owner" | "name">;
@@ -135,7 +137,11 @@ export const make = Effect.gen(function* () {
   });
 
   return {
-    /** `rest` is a ref and then a path; a branch name may hold slashes, so the longest ref wins. */
+    /**
+     * `rest` is a ref and then a path; a branch name may hold slashes, so the longest ref wins. A
+     * commit must be the newest of a branch or tag, which it then stands for: GitHub answers for
+     * the commits of pull requests and forks too, as if they were the repository's own.
+     */
     resolve: Effect.fn("GitHubSkillSource.resolve")(function* (
       repository: GitHubRepository,
       rest: ReadonlyArray<string>,
@@ -147,10 +153,6 @@ export const make = Effect.gen(function* () {
         if (commit === undefined || defaultRef.length > MAX_REF_LENGTH)
           return yield* failed("not-found");
         return { ref: defaultRef, commit, path: rest.slice(1).join("/") };
-      }
-      if (COMMIT.test(first)) {
-        const commit = first.toLowerCase();
-        return { ref: commit, commit, path: rest.slice(1).join("/") };
       }
       const kind = first === "refs" && (rest[1] === "heads" || rest[1] === "tags") ? rest[1] : null;
       const named = kind === null ? rest : rest.slice(2);
@@ -168,7 +170,19 @@ export const make = Effect.gen(function* () {
           if (commit !== undefined) return { ref, commit, path: named.slice(length).join("/") };
         }
       }
-      return yield* failed("not-found");
+      if (kind !== null || !WRITTEN_COMMIT.test(first)) return yield* failed("not-found");
+      const all = yield* refs(repository, ["HEAD", "refs/heads/", "refs/tags/"]);
+      const newest = [...all.commits].filter(
+        ([ref, commit]) =>
+          /^refs\/(?:heads|tags)\//.test(ref) && commit.startsWith(first.toLowerCase()),
+      );
+      const [ref, commit] =
+        newest.find(([each]) => each === `refs/heads/${all.defaultRef}`) ?? newest[0] ?? [];
+      if (ref === undefined || commit === undefined || newest.some((each) => each[1] !== commit))
+        return yield* failed("not-on-a-branch");
+      const branch = ref.replace(/^refs\/(?:heads|tags)\//, "");
+      if (branch.length > MAX_REF_LENGTH) return yield* failed("not-on-a-branch");
+      return { ref: branch, commit, path: rest.slice(1).join("/") };
     }),
 
     /** The skills at or below a folder at one commit; with `only`, the one of that folder. */

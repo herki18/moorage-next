@@ -113,7 +113,9 @@ describe("listAgentTools", () => {
         ]),
         provider(codex, [
           at("lint", "/state/moorage/skills/bundles/ab/SKILL.md"),
-          at("ended", "/worktree/.agents/skills/moorage-ended/SKILL.md"),
+          at("lint", "/worktree/.agents/skills/moorage-lint/SKILL.md"),
+          at("moorage-notes", "/worktree/.agents/skills/moorage-notes/SKILL.md"),
+          at("moorage-lint", "/other/.agents/skills/moorage-lint/SKILL.md"),
           at("audit", "/repo/.agents/skills/audit/SKILL.md"),
         ]),
       ],
@@ -121,6 +123,8 @@ describe("listAgentTools", () => {
     });
     expect(listed.skills.map((skill) => [skill.name, skill.providers])).toEqual([
       ["audit", [codex]],
+      ["moorage-lint", [codex]],
+      ["moorage-notes", [codex]],
       ["moorage:audit", [claude, codex]],
       ["moorage:lint", [claude, codex]],
     ]);

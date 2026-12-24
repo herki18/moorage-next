@@ -26,7 +26,13 @@ import type { MessageResolver } from "~/i18n/messages";
 import type { ProductEntry, WorkScope } from "../products/data";
 import { useProducts } from "../products/store";
 
-/** A labelled field; its child gets the id its input takes, so the label names it. */
+/** What ties an input to its label, and to the hint or problem under it. */
+export interface FieldControl {
+  readonly id: string;
+  readonly "aria-describedby": string | undefined;
+}
+
+/** A labelled field, whose child spreads `control` on its input. */
 export function Field({
   label,
   hint,
@@ -37,19 +43,22 @@ export function Field({
   readonly hint?: string | undefined;
   /** Shown in place of the hint. */
   readonly problem?: string | null | undefined;
-  readonly children: (id: string) => ReactNode;
+  readonly children: (control: FieldControl) => ReactNode;
 }) {
   const id = useId();
+  const underId = `${id}-under`;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      {children(id)}
+      {children({ id, "aria-describedby": problem || hint ? underId : undefined })}
       {problem ? (
-        <p role="alert" className="text-xs text-destructive-foreground">
+        <p id={underId} role="alert" className="text-xs text-destructive-foreground">
           {problem}
         </p>
       ) : hint ? (
-        <p className="text-xs text-muted-foreground">{hint}</p>
+        <p id={underId} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
       ) : null}
     </div>
   );
@@ -94,9 +103,9 @@ export function SkillNameField({
       problem={problem}
       hint={gt`In a message you write $moorage:${{ name: name || "name" }}.`}
     >
-      {(id) => (
+      {(control) => (
         <Input
-          id={id}
+          {...control}
           font="mono"
           autoFocus={autoFocus}
           autoComplete="off"
@@ -125,9 +134,9 @@ export function SkillDescriptionField({
       label={gt`Description`}
       hint={gt`Agents read only this to decide whether to use the skill. It is kept in SKILL.md.`}
     >
-      {(id) => (
+      {(control) => (
         <Textarea
-          id={id}
+          {...control}
           rows={2}
           maxLength={MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH}
           value={description}
@@ -164,13 +173,13 @@ function scopeChoiceLabel(
 
 /** Shared, a Product or a Project. */
 export function SkillScopeSelect({
-  id,
+  control,
   label,
   scope,
   disabled = false,
   onChange,
 }: {
-  readonly id?: string;
+  readonly control?: FieldControl;
   readonly label: string;
   readonly scope: MoorageSkillScope;
   readonly disabled?: boolean;
@@ -196,7 +205,7 @@ export function SkillScopeSelect({
         if (chosen) onChange(chosen);
       }}
     >
-      <SelectTrigger id={id} size="sm" aria-label={label}>
+      <SelectTrigger {...control} size="sm" aria-label={label}>
         <SelectValue>{scopeChoiceLabel(scope, products, m)}</SelectValue>
       </SelectTrigger>
       <SelectPopup alignItemWithTrigger={false}>
@@ -224,14 +233,14 @@ const MODE_HINTS: Record<MoorageSkillActivationMode, string> = {
 };
 
 export function SkillModeSelect({
-  id,
+  control,
   label,
   mode,
   size = "sm",
   disabled = false,
   onChange,
 }: {
-  readonly id?: string;
+  readonly control?: FieldControl;
   readonly label: string;
   readonly mode: MoorageSkillActivationMode;
   readonly size?: "xs" | "sm";
@@ -245,7 +254,7 @@ export function SkillModeSelect({
       value={mode}
       onValueChange={(next) => (next === null ? undefined : onChange(next))}
     >
-      <SelectTrigger id={id} size={size} aria-label={label}>
+      <SelectTrigger {...control} size={size} aria-label={label}>
         <SelectValue>{skillModeLabel(mode, m)}</SelectValue>
       </SelectTrigger>
       <SelectPopup alignItemWithTrigger={false}>
@@ -286,9 +295,9 @@ export function SkillPlaceFields({
             : gt`It can be on only here.`
         }
       >
-        {(id) => (
+        {(control) => (
           <SkillScopeSelect
-            id={id}
+            control={control}
             label={belongsTo}
             scope={scope}
             onChange={(next) => onChange({ scope: next, mode })}
@@ -296,9 +305,9 @@ export function SkillPlaceFields({
         )}
       </Field>
       <Field label={state} hint={m(MODE_HINTS[mode])}>
-        {(id) => (
+        {(control) => (
           <SkillModeSelect
-            id={id}
+            control={control}
             label={state}
             mode={mode}
             onChange={(next) => onChange({ scope, mode: next })}

@@ -4256,6 +4256,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
           return sessionEntity;
         },
         canResumeAfterRestart: true,
+        launchedMoorageSkills: { pluginDir: mcpSession?.moorageSkills?.pluginDir },
         idleTimeoutMs: PI_IDLE_CACHE_WARMING_MS,
         events: Stream.fromQueue(events),
         backgroundTasksEndWithProcess: true,

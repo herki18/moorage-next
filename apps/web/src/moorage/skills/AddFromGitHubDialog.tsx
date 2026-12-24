@@ -1,4 +1,4 @@
-import { skillBundleProblemText, skillNoticeText } from "@t3tools/client-runtime/moorage-skills";
+import { skillBundleProblemText } from "@t3tools/client-runtime/moorage-skills";
 import {
   MoorageSkillInvalidBundleReason,
   type MoorageSkillLinkContent,
@@ -7,8 +7,8 @@ import {
 import { isSkillScript } from "@t3tools/shared/moorageSkillBundle";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon, TerminalIcon, TriangleAlertIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { ChevronDownIcon, ChevronRightIcon, TerminalIcon } from "lucide-react";
+import { useId, useRef, useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -31,6 +31,7 @@ import { SkillBundleDiffView } from "./bundleDiff";
 import { skillProblem } from "./data";
 import { LeftOutFiles } from "./ImportSkillDialog";
 import type { AddSkillDialogProps } from "./NewSkillDialog";
+import { SkillNotices } from "./SkillNotices";
 import { Field, Problem, scopeOfPage, SkillPlaceFields, type SkillPlace } from "./SkillFields";
 
 /** The most the server adds in one step. */
@@ -101,7 +102,7 @@ function FoundSkill({
             ) : null}
           </div>
           {description ? (
-            <p dir="auto" className="text-sm text-muted-foreground">
+            <p dir="auto" className={cn("text-sm text-muted-foreground", !open && "line-clamp-2")}>
               {description}
             </p>
           ) : null}
@@ -109,20 +110,7 @@ function FoundSkill({
             <p className="font-mono text-xs text-muted-foreground wrap-anywhere">{path}</p>
           ) : null}
           {problem ? <p className="text-xs text-destructive-foreground">{problem}</p> : null}
-          {notices.map((notice) => (
-            <p
-              key={`${notice.code}:${notice.path}`}
-              className={cn(
-                "flex items-start gap-1.5 text-xs text-muted-foreground",
-                notice.severity === "warning" && "text-warning-foreground",
-              )}
-            >
-              <TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0" />
-              <span>
-                <span className="font-mono">{notice.path}</span>: {skillNoticeText(notice, m)}
-              </span>
-            </p>
-          ))}
+          <SkillNotices notices={notices} />
         </div>
         <Button
           size="xs"
@@ -168,11 +156,15 @@ export function AddFromGitHubDialog({
   const [placed, setPlaced] = useState<SkillPlace | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<"reading" | "adding" | null>(null);
+  /** The link being looked at. Cancel forgets it, so its late answer does not show. */
+  const asked = useRef<{ readonly link: string } | null>(null);
   const place = placed ?? { scope: scopeOfPage(page), mode: "listed" };
   const usable = found?.skills.filter((entry) => entry.problem === null) ?? [];
   const allChosen = usable.length > 0 && usable.every(({ path }) => chosen.has(path));
 
   const clear = () => {
+    asked.current = null;
+    setBusy(null);
     setLink("");
     setFound(null);
     setChosen(new Set());
@@ -181,15 +173,17 @@ export function AddFromGitHubDialog({
     onClose();
   };
   const read = async () => {
-    const asked = link.trim();
+    const request = { link: link.trim() };
+    asked.current = request;
     setBusy("reading");
     setProblem(null);
     setFound(null);
     setChosen(new Set());
-    const sent = await send(skillsEnvironment.linkRead, { link: asked });
+    const sent = await send(skillsEnvironment.linkRead, request);
+    if (asked.current !== request) return;
     setBusy(null);
     if ("problem" in sent) return setProblem(skillProblem(sent, m));
-    setFound({ ...sent.value, link: asked });
+    setFound({ ...sent.value, ...request });
     const [only, more] = sent.value.skills;
     if (only?.problem === null && more === undefined) setChosen(new Set([only.path]));
   };
@@ -248,11 +242,11 @@ export function AddFromGitHubDialog({
               }}
             >
               <Field label={gt`Link`}>
-                {(id) => (
+                {(control) => (
                   <div className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <Input
-                        id={id}
+                        {...control}
                         autoFocus
                         dir="ltr"
                         autoComplete="off"

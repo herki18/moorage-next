@@ -291,7 +291,15 @@ export function SkillsPage({
             </PageStale>
           )}
 
-          {connected && suggested.error !== null ? (
+          {connected && list.error !== null && list.skills.length > 0 ? (
+            <PageStale onRetry={list.retry}>
+              <T>
+                This may be out of date: <Var>{list.error}</Var>
+              </T>
+            </PageStale>
+          ) : null}
+
+          {connected && list.error === null && suggested.error !== null ? (
             <PageStale onRetry={suggested.retry}>
               <T>
                 The suggestions could not be read: <Var>{suggested.error}</Var>
@@ -390,7 +398,7 @@ export function SkillsPage({
       <NewSkillSuggestionDialog
         proposal={proposal}
         skill={list.skills.find(({ name }) => name === proposal?.skillName) ?? null}
-        mayChange={mayChange}
+        mayChange={mayChange && connected}
         onClose={() => setReviewing(null)}
         onApproved={({ name }) => {
           setReviewing(null);

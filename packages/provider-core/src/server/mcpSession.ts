@@ -35,12 +35,14 @@ export interface McpProviderSessionMoorageSkills {
     readonly mode: "listed" | "on_request";
     readonly rev: number;
   }>;
-  /** The names the agent finds by itself: in its plugin, its launch flags or its worktree. */
-  readonly native: ReadonlyArray<string>;
-  /** A Claude plugin with every skill at `skills/<name>`. Another set is another folder. */
+  /** For Claude and Pi, a Claude plugin with skills at `skills/<name>`. Another set is another folder. */
   readonly pluginDir?: string | undefined;
+  /** The names in it. */
+  readonly inPlugin: ReadonlyArray<string>;
   /** A skill the thread had is gone, or was for a while: its conversation can say otherwise. */
   readonly ended: boolean;
+  /** The names of those the thread had in another version, which its agent may have read. */
+  readonly changed: ReadonlyArray<string>;
 }
 
 /**

@@ -366,6 +366,8 @@ describe("mergeMoorageSkillsIntoProviderSkills", () => {
       [
         ...own,
         skill("deploy", "/work/repo/.agents/skills/moorage-deploy/SKILL.md"),
+        skill("deploy", "/data/userdata/moorage/skills/bundles/d2c93fadff45f502/SKILL.md"),
+        skill("deploy", "C:\\data\\moorage\\skills\\bundles\\a251c93fadff45f5-r\\SKILL.md"),
         skill("moorage:deploy", "/cache/plugin/skills/deploy/SKILL.md"),
       ],
       managed,

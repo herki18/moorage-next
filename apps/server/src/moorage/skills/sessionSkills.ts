@@ -25,10 +25,7 @@ type Runtime = ProviderAdapter.ProviderAdapterSessionRuntime;
 type RuntimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy;
 type Skills = McpProviderSessionMoorageSkills;
 
-/**
- * How an agent finds skills by itself. Claude and Pi are started with them; all others look in the
- * worktree, and read a skill with `skill_read` where they find none.
- */
+/** Claude and Pi are started with the skills. Others can find them in the worktree. */
 const startedWithSkills = (driver: string) => driver === "claudeAgent" || driver === "pi";
 
 /** The Moorage Projects' skills in provider sessions: what a session manager needs to know of them. */
@@ -48,8 +45,6 @@ export const make = Effect.fnUntraced(function* (options: {
   const canPropose = Option.isSome(yield* Effect.serviceOption(SkillStore.SkillStore));
   // Only a server that has skills to give, its own or a copy, puts them on disk.
   const canRead = Option.isSome(materializer);
-  /** What each Pi process was started with, by session. */
-  const launched = new Map<string, Skills | undefined>();
 
   const current = (threadId: ThreadId) =>
     Effect.map(mcpSessions.read(threadId), (session) => session?.moorageSkills);
@@ -73,7 +68,7 @@ export const make = Effect.fnUntraced(function* (options: {
         } as const);
   });
 
-  /** The set for the thread's next turn, on disk. When it can't be read, the thread keeps its own. */
+  /** The set for the thread's next turn, on disk. None when it can't be read. */
   const prepare = Effect.fn("sessionSkills.prepare")(
     function* (input: {
       readonly threadId: ThreadId;
@@ -88,38 +83,31 @@ export const make = Effect.fnUntraced(function* (options: {
         ...(cwd === null ? [] : [cwd]),
         ...(workspace?.folders ?? []).map(({ path }) => path),
       ]);
-      const skills = found?.set.skills ?? [];
+      const set = found?.set.skills ?? [];
+      const skills = set.map(({ name, description, mode, effectiveRev }) => ({
+        name,
+        description,
+        mode,
+        rev: effectiveRev,
+      }));
       const prepared = yield* materializer.value.prepare({
-        skills,
+        skills: set,
         check: input.check,
         place: yield* placeOf(input.driver, thread),
       });
-      const ended = yield* threadSkills.value.hasEnded({
-        threadId: input.threadId,
-        forkedFrom:
-          thread.lineage.relationshipToParent === "fork"
-            ? (thread.lineage.parentThreadId ?? undefined)
-            : undefined,
-        names: skills.map(({ name }) => name),
-      });
-      if (skills.length === 0 && !ended) return undefined;
-      return {
-        skills: skills.map(({ name, description, mode, effectiveRev }) => ({
-          name,
-          description,
-          mode,
-          rev: effectiveRev,
-        })),
-        ...prepared,
-        ended,
-      } satisfies Skills;
+      const outOfDate = yield* threadSkills.value.outOfDate({ thread, skills });
+      if (skills.length === 0 && !outOfDate.ended) return undefined;
+      return { skills, ...prepared, ...outOfDate } satisfies Skills;
     },
     (effect, { threadId }) =>
-      Effect.catch(effect, (cause) =>
-        Effect.logWarning("Could not read the skills for a thread, so it keeps what it had.", {
-          threadId,
-          cause,
-        }).pipe(Effect.andThen(current(threadId))),
+      effect.pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("Could not read the skills for a thread, so it keeps what it had.", {
+            threadId,
+            cause,
+          }),
+        ),
+        Effect.option,
       ),
   );
 
@@ -133,28 +121,30 @@ export const make = Effect.fnUntraced(function* (options: {
       ),
     );
 
-  /** An agent finds a picked skill by itself only in the version its process runs with. */
-  const translated = <Message extends { readonly text: string }>(
-    runtime: Runtime,
+  const withPicks = <Message extends { readonly text: string }>(
     message: Message,
     input: {
-      readonly next: ReadonlyArray<{ readonly name: string; readonly rev: number }>;
-      readonly inUse: Skills | undefined;
+      readonly inPlugin: Skills | undefined;
+      readonly now: ReadonlyArray<{ readonly name: string; readonly rev: number }>;
       readonly from?: number | undefined;
     },
   ): Message => {
-    const { native = [], skills = [] } =
-      (runtime.driver === "pi" ? launched.get(runtime.providerSessionId) : input.inUse) ?? {};
-    const same = (name: string, rev: number) =>
-      native.includes(name) && skills.some((skill) => skill.name === name && skill.rev === rev);
+    const { inPlugin, now } = input;
+    const isCurrent = (name: string) =>
+      inPlugin?.skills.some(
+        (skill) =>
+          skill.name === name &&
+          now.some((other) => other.name === name && other.rev === skill.rev),
+      );
     const text = withPickedSkills(message.text, {
-      active: input.next.map(({ name }) => name),
-      native: input.next.flatMap(({ name, rev }) => (same(name, rev) ? [name] : [])),
-      plugin: runtime.driver === "claudeAgent",
+      loaded: new Set(inPlugin?.inPlugin.filter(isCurrent)),
       from: input.from,
     });
     return text === message.text ? message : { ...message, text };
   };
+  /** Only Claude has the managed skills under a name of their own. */
+  const pluginOf = (runtime: Runtime, inUse: Skills | undefined) =>
+    runtime.driver === "claudeAgent" ? inUse : undefined;
 
   return {
     capabilities: [
@@ -165,14 +155,12 @@ export const make = Effect.fnUntraced(function* (options: {
     /** Before a session's process starts. What it answers puts the skills on its MCP session. */
     opening: Effect.fn("sessionSkills.opening")(function* (input: {
       readonly threadId: ThreadId;
-      readonly providerSessionId: string;
       readonly driver: ProviderDriverKind;
       readonly runtimePolicy: RuntimePolicy;
     }) {
       if (!canRead) return Effect.void;
-      const skills = yield* prepare({ ...input, check: true });
-      if (input.driver === "pi") launched.set(input.providerSessionId, skills);
-      return give(input.threadId, skills);
+      const next = yield* prepare({ ...input, check: true });
+      return Option.isNone(next) ? Effect.void : give(input.threadId, next.value);
     }),
 
     /** Whether a live process has skills it reads only when it starts, and they changed since. */
@@ -180,9 +168,10 @@ export const make = Effect.fnUntraced(function* (options: {
       runtime: Runtime,
       input: { readonly threadId: ThreadId; readonly runtimePolicy: RuntimePolicy },
     ) {
-      if (!canRead || runtime.driver !== "pi") return false;
+      const { launchedMoorageSkills } = runtime;
+      if (!canRead || launchedMoorageSkills === undefined) return false;
       const next = yield* prepare({ ...input, driver: runtime.driver, check: false });
-      return next?.pluginDir !== launched.get(runtime.providerSessionId)?.pluginDir;
+      return Option.isSome(next) && next.value?.pluginDir !== launchedMoorageSkills.pluginDir;
     }),
 
     /** The turn with its skills: their text beside the instructions, and picks the agent understands. */
@@ -193,11 +182,15 @@ export const make = Effect.fnUntraced(function* (options: {
       > & { readonly message?: ProviderAdapter.ProviderAdapterTurnMessage },
     >(runtime: Runtime, input: Input): Effect.fn.Return<Input> {
       if (!canRead || Option.isNone(threadSkills)) return input;
-      const next = yield* prepare({ ...input, driver: runtime.driver, check: false });
+      const read = yield* prepare({ ...input, driver: runtime.driver, check: false });
+      const next = Option.isSome(read) ? read.value : yield* current(input.threadId);
       const kept = yield* runtime.keptMoorageSkills ?? Effect.succeed(null);
       const skills = kept === null ? next : kept.skills;
       yield* give(input.threadId, skills);
-      yield* threadSkills.value.received(input.threadId, skills?.skills ?? []);
+      // After a restart the thread has nothing to keep, and that does not mean that its skills ended.
+      if (Option.isSome(read)) {
+        yield* threadSkills.value.received(input.threadId, skills?.skills ?? []);
+      }
       const text =
         skills === undefined
           ? ""
@@ -215,9 +208,9 @@ export const make = Effect.fnUntraced(function* (options: {
         ...(message === undefined
           ? {}
           : {
-              message: translated(runtime, message, {
-                next: next?.skills ?? [],
-                inUse: skills,
+              message: withPicks(message, {
+                inPlugin: pluginOf(runtime, skills),
+                now: next?.skills ?? [],
                 from: inlineContextLength,
               }),
             }),
@@ -242,14 +235,14 @@ export const make = Effect.fnUntraced(function* (options: {
       if (Option.isNone(threadSkills) || !input.message.text.includes(MANAGED_SKILL_PREFIX)) {
         return input;
       }
-      const inUse = yield* current(input.threadId);
-      const next = yield* threadSkills.value.forThread({ threadId: input.threadId }).pipe(
+      const inPlugin = pluginOf(runtime, yield* current(input.threadId));
+      const now = yield* threadSkills.value.forThread({ threadId: input.threadId }).pipe(
         Effect.map(({ skills }) =>
           skills.map(({ name, effectiveRev }) => ({ name, rev: effectiveRev })),
         ),
-        Effect.orElseSucceed(() => inUse?.skills ?? []),
+        Effect.orElseSucceed(() => inPlugin?.skills ?? []),
       );
-      return { ...input, message: translated(runtime, input.message, { next, inUse }) };
+      return { ...input, message: withPicks(input.message, { inPlugin, now }) };
     }),
   };
 });

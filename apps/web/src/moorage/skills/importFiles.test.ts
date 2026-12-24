@@ -82,8 +82,12 @@ describe("importing a skill", () => {
       entry("repo-main/skills/release/examples/other/SKILL.md", SKILL),
     );
     expect(found.folder).toBe("release");
-    expect(found.paths).toEqual(["SKILL.md", "examples/other/SKILL.md"]);
-    expect(found.left).toEqual(["repo-main/README.md: outside", "repo-main/src/: outside"]);
+    expect(found.paths).toEqual(["SKILL.md"]);
+    expect(found.left).toEqual([
+      "examples/other/SKILL.md: second",
+      "repo-main/README.md: outside",
+      "repo-main/src/: outside",
+    ]);
     expect(
       await readSkillImport([entry("skills/a/SKILL.md", SKILL), entry("skills/b/SKILL.md", SKILL)]),
     ).toEqual({ problem: "several-skills" });

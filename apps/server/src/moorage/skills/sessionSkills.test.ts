@@ -55,12 +55,13 @@ const layerThread = Layer.effect(
   Layer.provide(NodeCrypto.layer),
 );
 
-/** `now.skills` null is storage that does not answer. */
-const setup = Effect.fnUntraced(function* (driver: string) {
-  const now: { skills: ReadonlyArray<MoorageResolvedSkill> | null } = {
-    skills: [skill("alpha", 1)],
-  };
-  const given: Array<string> = [];
+/** Skills that are null are storage that does not answer. */
+const setup = Effect.fnUntraced(function* (
+  driver: string,
+  first: ReadonlyArray<MoorageResolvedSkill> | null = [skill("alpha", 1)],
+) {
+  const now = { skills: first };
+  const given: Array<ReadonlyArray<{ readonly name: string; readonly rev: number }>> = [];
   const live: { work: { skills: McpProviderSessionMoorageSkills | undefined } | null } = {
     work: null,
   };
@@ -78,10 +79,16 @@ const setup = Effect.fnUntraced(function* (driver: string) {
                 set: { setDigest: "0".repeat(64), skills: now.skills },
               }),
         forThread: () => Effect.die("unused"),
-        hasEnded: () => Effect.succeed(false),
+        outOfDate: ({ skills }) =>
+          Effect.succeed({
+            ended: false,
+            changed: skills.flatMap(({ name, rev }) =>
+              given.flat().some((other) => other.name === name && other.rev !== rev) ? [name] : [],
+            ),
+          }),
         received: (_, skills) =>
           Effect.sync(() => {
-            given.push(skills.map(({ name, rev }) => `${name} ${rev}`).join());
+            given.push(skills);
           }),
       }),
     ),
@@ -90,7 +97,7 @@ const setup = Effect.fnUntraced(function* (driver: string) {
       SkillMaterializer.SkillMaterializer.of({
         prepare: ({ skills }) =>
           Effect.succeed({
-            native: skills.map(({ name }) => name),
+            inPlugin: skills.map(({ name }) => name),
             pluginDir: `/plugins/${skills.map((entry) => `${entry.name}${entry.effectiveRev}`).join("-")}`,
           }),
         bundleFolder: () => Effect.die("unused"),
@@ -103,10 +110,10 @@ const setup = Effect.fnUntraced(function* (driver: string) {
   const skills = yield* SessionSkills.make({ withSessionLock: (_, effect) => effect }).pipe(
     Effect.provideContext(context),
   );
-  const providerSessionId = ProviderSessionId.make("session");
   const runtime = {
     driver: ProviderDriverKind.make(driver),
-    providerSessionId,
+    providerSessionId: ProviderSessionId.make("session"),
+    ...(driver === "pi" ? { launchedMoorageSkills: { pluginDir: "/plugins/alpha1" } } : {}),
     keptMoorageSkills: Effect.sync(() => live.work),
   } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
   const runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy = {
@@ -114,9 +121,7 @@ const setup = Effect.fnUntraced(function* (driver: string) {
     interactionMode: "default",
     cwd: "/worktree",
   };
-  yield* Effect.flatten(
-    skills.opening({ threadId, providerSessionId, driver: runtime.driver, runtimePolicy }),
-  );
+  yield* Effect.flatten(skills.opening({ threadId, driver: runtime.driver, runtimePolicy }));
   const turn = Effect.fnUntraced(function* (text: string) {
     const message = {
       messageId: MessageId.make("message"),
@@ -130,7 +135,7 @@ const setup = Effect.fnUntraced(function* (driver: string) {
       text: started.message.text,
       told: (started.runtimePolicy.productInstructions ?? []).map((entry) => entry.text).join(),
       plugin: (yield* sessions.read(threadId))?.moorageSkills?.pluginDir,
-      given: given.at(-1),
+      given: given.map((set) => set.map(({ name, rev }) => `${name} ${rev}`).join()),
     };
   });
   const outdated = skills.outdated(runtime, { threadId, runtimePolicy });
@@ -142,46 +147,67 @@ describe("sessionSkills", () => {
   it.effect("keeps the skills of a thread while they can't be read", () =>
     Effect.gen(function* () {
       const { now, turn } = yield* setup("codex");
-      const before = yield* turn("Use $moorage:alpha");
-      assert.strictEqual(before.text, "Use $alpha");
-      assert.include(before.told, "`alpha`: About alpha.");
+      const before = yield* turn("Go");
+      assert.include(before.told, "`alpha` (v1): About alpha.");
       now.skills = null;
-      assert.deepEqual(yield* turn("Use $moorage:alpha"), before);
-      now.skills = [];
-      assert.deepEqual(yield* turn("Go on"), {
-        text: "Go on",
-        told: "",
-        plugin: undefined,
-        given: "",
-      });
+      assert.deepEqual(yield* turn("Go"), before);
+
+      // As after a restart: a thread without skills now, and no word that it lost any.
+      const restarted = yield* setup("claudeAgent", null);
+      assert.deepInclude(yield* restarted.turn("Go"), { told: "", given: [] });
+      restarted.now.skills = [skill("alpha", 1)];
+      assert.deepInclude(yield* restarted.turn("Go"), { told: "", given: ["alpha 1"] });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("tells every agent that only the text of a skill changed", () =>
+    Effect.gen(function* () {
+      for (const [driver, told] of [
+        ["claudeAgent", "`moorage:alpha` (now version 2)"],
+        ["codex", "`alpha` (v2): About alpha."],
+        ["pi", "`alpha` (v2): About alpha."],
+      ] as const) {
+        const { now, turn } = yield* setup(driver);
+        const before = yield* turn("Go");
+        now.skills = [skill("alpha", 2)];
+        const after = yield* turn("Go");
+        assert.notInclude(before.told, "2");
+        assert.include(after.told, told);
+        // The same text again: a provider sends it once.
+        assert.strictEqual((yield* turn("Go")).told, after.told);
+        now.skills = [skill("alpha", 1)];
+        assert.notStrictEqual((yield* turn("Go")).told, after.told);
+      }
     }).pipe(Effect.scoped),
   );
 
   it.effect("leaves a Claude process that holds work on the skills it started with", () =>
     Effect.gen(function* () {
       const { now, live, turn, inUse } = yield* setup("claudeAgent");
-      assert.strictEqual((yield* turn("Go")).told, "");
+      yield* turn("Go");
       live.work = { skills: yield* inUse };
       now.skills = [skill("alpha", 2), skill("beta", 1)];
       const held = yield* turn("Use $moorage:beta");
-      assert.deepInclude(held, { plugin: "/plugins/alpha1", given: "alpha 1" });
+      assert.deepInclude(held, { told: "", plugin: "/plugins/alpha1" });
       assert.include(held.text, "`skill_read`");
+      assert.strictEqual(held.given.at(-1), "alpha 1");
       live.work = null;
       const next = yield* turn("Use $moorage:beta");
-      assert.deepInclude(next, { plugin: "/plugins/alpha2-beta1", given: "alpha 2,beta 1" });
-      assert.strictEqual(next.text, "Use $moorage:beta");
+      assert.deepInclude(next, { text: "Use $moorage:beta", plugin: "/plugins/alpha2-beta1" });
+      assert.strictEqual(next.given.at(-1), "alpha 2,beta 1");
     }).pipe(Effect.scoped),
   );
 
-  it.effect("wants a new Pi for a changed set, and has a busy one read what it lacks", () =>
+  it.effect("wants a new Pi for a changed set only", () =>
     Effect.gen(function* () {
       const { now, turn, outdated } = yield* setup("pi");
       assert.isFalse(yield* outdated);
+      now.skills = null;
+      assert.isFalse(yield* outdated);
       now.skills = [skill("alpha", 1), skill("beta", 1)];
       assert.isTrue(yield* outdated);
-      const { text } = yield* turn("$moorage:alpha and $moorage:beta");
-      assert.isTrue(text.startsWith("$alpha and $moorage:beta\n\n"));
-      assert.include(text, "`skill_read`");
+      // Pi has it under the bare name, where a skill of the repository can be too.
+      assert.include((yield* turn("$moorage:alpha")).text, "`skill_read`");
     }).pipe(Effect.scoped),
   );
 });

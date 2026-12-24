@@ -406,20 +406,31 @@ fork's file.
     Muse Code's `adapter.test.ts` check the rules arrive only with the capability.
   - `evals/mcp-tool-use/run.ts` lists the tools and sends the rules for a case whose world sets
     `workAccess`; the cases are in `cases/work.ndjson`.
-- Managed Skills (`apps/server/src/moorage/skills/`, `packages/contracts/src/moorageSkills.ts`,
-  `packages/client-runtime/src/{moorageSkills.ts,state/moorageSkills.ts}`,
-  `apps/web/src/moorage/skills/`, `apps/mobile/src/moorage/{skillsServer.ts,SkillsScreen.tsx,SkillDetailScreen.tsx}`).
-  All `moorage.*` WS RPC handlers share one entry point (`apps/server/src/moorage/moorageRpc.ts`)
-  in `ws.ts`. Agent skill tools (`skill_list`, `skill_read`, `skill_propose`) are gated behind the
-  `"skills"` MCP capability and enforce pending-proposal approval inside `SkillStore` (eval cases in
-  `evals/mcp-tool-use/cases/skills.ndjson`). Active skills materialize via `SkillMaterializer` into
-  a read-only content-addressed cache (`<userdata>/moorage/skills/`), staged natively as a Claude
-  local plugin (`moorage:<name>`), Pi `--skill` flags, or git-excluded `.agents/skills/moorage-*`
-  links in isolated worktrees, with a size-capped context index fallback. Capability: `moorageSkills`. A linked computer reads
-  them from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`): each skill is in it once and
-  repositories point to it, and one blob holds one version's files. The receiver checks new files with
-  `validateSkillBundle` before it takes a copy, so one bad skill refuses the copy and the last good one
-  stays.
+- Managed skills (`apps/server/src/moorage/skills/`, `apps/web/src/moorage/skills/`,
+  `packages/client-runtime/src/moorageSkills.ts`, the rules for a skill's files in
+  `packages/shared/src/moorageSkillBundle.ts`, which the server and the editor both use).
+  - `SkillSource` is where a server gets finished sets from: its own store, or the copy another server
+    sent. `ThreadSkills` finds a thread's Projects the way the instructions do, so both always belong to
+    the same Projects, and remembers what each turn was given in `moorage.sqlite`, which every server
+    has. Clients ask the thread's own server (`moorage.skills.forThread`) and never match repositories.
+  - Claude gets the skills as a plugin and no list, since it keeps the prompt a conversation started
+    with. It announces new skills by itself, but neither ended nor changed ones, so a note goes beside
+    the next message. Other agents get a list with version numbers each turn, as one more entry in
+    `productInstructions`.
+  - The set is its own field on the MCP session, not part of `tools`: there, every published skill would
+    look like changed settings and block threads whose background work still runs.
+  - `worktreeStaging.ts` puts links into `.agents/skills` of linked worktrees. A branch can turn that
+    folder into a link that leads anywhere, and people keep `moorage-*` folders of their own, so it
+    removes only links into our `bundles` folder and checks the place again right before each step.
+    Windows needs special rights for such links and copies could be taken for a person's folder, so
+    nothing is put there.
+  - The short name of a removed Product or Project is never given to another one (`removed_slugs`):
+    skills and Work Items know their owner by it.
+  - The evals for the tools (`evals/mcp-tool-use/cases/skills.ndjson`) have only had dry runs.
+  - A linked computer reads its skills from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`):
+    each skill is in it once and repositories point to it, and one blob holds one version's files. New
+    files are checked with `validateSkillBundle` before a copy is taken, so one bad skill refuses the
+    whole copy and the last good one stays.
 - A thread's Work Items show in T3 Code's Linked items, drawn by
   `apps/web/src/moorage/panel/ThreadWorkItems.tsx`. T3 Code's files hold a line or two each:
   `ChatView.tsx` (Linked items is offered when the thread holds an item), `CommandPalette.tsx`

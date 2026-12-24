@@ -1,7 +1,6 @@
 import {
   skillBundleProblemText,
   skillMdHead,
-  skillNoticeText,
   withSkillHead,
 } from "@t3tools/client-runtime/moorage-skills";
 import {
@@ -10,7 +9,7 @@ import {
 } from "@t3tools/contracts/moorageSkills";
 import { checkSkillBundle, isSkillScript } from "@t3tools/shared/moorageSkillBundle";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
-import { FileArchiveIcon, FolderUpIcon, TriangleAlertIcon, UploadIcon } from "lucide-react";
+import { FileArchiveIcon, FolderUpIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -48,10 +47,12 @@ import {
   SkillPlaceFields,
   type SkillPlace,
 } from "./SkillFields";
+import { SkillNotices } from "./SkillNotices";
 
 const LEFT_OUT: Record<LeftOutReason, string> = {
   outside: msg("outside the skill's folder"),
   name: msg("its name starts with a dot, or some computers do not allow it"),
+  second: msg("a skill has only one SKILL.md, at its top"),
   "not-text": msg("not a text file"),
   "too-large": msg("larger than 256 KB"),
   unreadable: msg("could not be read"),
@@ -167,6 +168,8 @@ export function ImportSkillDialog({
   const m = useMessages();
   const folderInput = useRef<HTMLInputElement>(null);
   const zipInput = useRef<HTMLInputElement>(null);
+  /** The files being read. Cancel forgets them, so they do not show up afterwards. */
+  const taken = useRef<Promise<unknown> | null>(null);
   const [read, setRead] = useState<Read | null>(null);
   const [typed, setTyped] = useState(NOTHING);
   const [problem, setProblem] = useState<string | null>(null);
@@ -183,10 +186,12 @@ export function ImportSkillDialog({
   const blocked = complete && check?.problem ? skillBundleProblemText(check.problem, m) : null;
 
   const take = async (reading: Promise<ReadonlyArray<ImportEntry> | null>) => {
+    taken.current = reading;
     setBusy("reading");
     setProblem(null);
     const entries = await reading;
     const found = entries === null ? null : await readSkillImport(entries);
+    if (taken.current !== reading) return;
     setBusy(null);
     if (found === null)
       return setProblem(
@@ -207,6 +212,8 @@ export function ImportSkillDialog({
     });
   };
   const clear = () => {
+    taken.current = null;
+    setBusy(null);
     setRead(null);
     setTyped(NOTHING);
     setProblem(null);
@@ -366,23 +373,7 @@ export function ImportSkillDialog({
                     why: m(LEFT_OUT[reason]),
                   }))}
                 />
-                {check?.notices.map((notice) => (
-                  <p
-                    key={`${notice.code}:${notice.path}`}
-                    className="flex items-start gap-2 text-xs text-muted-foreground"
-                  >
-                    <TriangleAlertIcon
-                      aria-hidden
-                      className={cn(
-                        "mt-px size-3.5 shrink-0",
-                        notice.severity === "warning" && "text-warning-foreground",
-                      )}
-                    />
-                    <span>
-                      <span className="font-mono">{notice.path}</span>: {skillNoticeText(notice, m)}
-                    </span>
-                  </p>
-                ))}
+                <SkillNotices notices={check?.notices ?? []} />
               </>
             )}
             <Problem text={problem ?? blocked} />

@@ -1,5 +1,6 @@
 import type { ProductEntry, ProjectEntry } from "@t3tools/client-runtime/moorage-sample-work";
 import {
+  newerSkill,
   resolveSkillInheritanceAt,
   skillModeLabel,
   skillTargetLabel,
@@ -9,6 +10,7 @@ import type {
   MoorageSkillBindingTarget,
   MoorageSkillDetail,
   MoorageSkillScope,
+  MoorageSkillSummary,
 } from "@t3tools/contracts/moorageSkills";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -151,7 +153,10 @@ export function SkillPlaces({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { skill, revisions } = detail;
+  const { revisions } = detail;
+  const [saved, setSaved] = useState<MoorageSkillSummary | null>(null);
+  // A second change right after the first must build on what the first one made.
+  const skill = newerSkill(detail.skill, saved);
   const retired = skill.retiredAt !== null;
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -163,56 +168,33 @@ export function SkillPlaces({
     skillTargetLabel({ kind: "everywhere" }, products, m),
   );
 
-  const reportError = (problem: string | null) => {
-    if (problem !== null) Dialog.alert(gt`Not saved`, problem);
+  const run = async (key: string, sent: ReturnType<typeof setSkillBinding>) => {
+    setBusyKey(key);
+    const result = await sent;
+    if (result.problem === null) setSaved(result.value);
+    setBusyKey(null);
+    if (result.problem !== null) Dialog.alert(gt`Not saved`, result.problem);
   };
 
-  const handleSetBinding = async (
+  const handleSetBinding = (
     target: MoorageSkillBindingTarget,
     mode: MoorageSkillActivationMode,
     pinnedRev: number | null,
     expectedRevision: number | null,
-  ) => {
-    const key = targetKey(target);
-    setBusyKey(key);
-    const problem = await setSkillBinding({
-      name: skill.name,
-      target,
-      mode,
-      pinnedRev,
-      expectedRevision,
-    });
-    setBusyKey(null);
-    reportError(problem);
-  };
+  ) =>
+    run(
+      targetKey(target),
+      setSkillBinding({ name: skill.name, target, mode, pinnedRev, expectedRevision }),
+    );
 
-  const handleResetBinding = async (
-    target: MoorageSkillBindingTarget,
-    expectedRevision: number,
-  ) => {
-    const key = targetKey(target);
-    setBusyKey(key);
-    const problem = await resetSkillBinding({
-      name: skill.name,
-      target,
-      expectedRevision,
-    });
-    setBusyKey(null);
-    reportError(problem);
-  };
+  const handleResetBinding = (target: MoorageSkillBindingTarget, expectedRevision: number) =>
+    run(targetKey(target), resetSkillBinding({ name: skill.name, target, expectedRevision }));
 
   const handleToggleRetire = () => {
     if (busyKey !== null) return;
-    const run = async () => {
-      setBusyKey("lifecycle");
-      const problem = retired
-        ? await unretireSkill({ name: skill.name, expectedRevision: skill.revision })
-        : await retireSkill({ name: skill.name, expectedRevision: skill.revision });
-      setBusyKey(null);
-      reportError(problem);
-    };
+    const input = { name: skill.name, expectedRevision: skill.revision };
     if (retired) {
-      void run();
+      void run("lifecycle", unretireSkill(input));
       return;
     }
     void Dialog.confirm({
@@ -221,7 +203,7 @@ export function SkillPlaces({
       confirmText: gt`Retire`,
       destructive: true,
       onConfirm: () => {
-        void run();
+        void run("lifecycle", retireSkill(input));
       },
     });
   };
@@ -359,7 +341,7 @@ export function SkillPlaces({
                       void handleSetBinding(
                         row.target,
                         mode,
-                        explicit?.pinnedRev ?? null,
+                        decision.pinnedRev,
                         explicit?.revision ?? null,
                       )
                     }

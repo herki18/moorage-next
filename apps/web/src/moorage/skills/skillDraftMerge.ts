@@ -142,3 +142,20 @@ export function mergeSkillFiles(
   }
   return { files: sortSkillFiles(files), clashes: clashes.toSorted() };
 }
+
+/** New names both sides gave to the same file: a merge keeps both, so the text is there twice. */
+export function renamedTwice(
+  base: ReadonlyArray<MoorageSkillFile>,
+  mine: ReadonlyArray<MoorageSkillFile>,
+  theirs: ReadonlyArray<MoorageSkillFile>,
+): ReadonlyArray<string> {
+  const known = byPath(base);
+  const renamed = (files: ReadonlyArray<MoorageSkillFile>, text: string) =>
+    files.filter((file) => !known.has(file.path) && file.text === text).map(({ path }) => path);
+  const gone = base.filter(({ path }) => !byPath(mine).has(path) && !byPath(theirs).has(path));
+  return gone.flatMap(({ text }) => {
+    const [here] = renamed(mine, text);
+    const [there] = renamed(theirs, text);
+    return here === undefined || there === undefined || here === there ? [] : [here, there];
+  });
+}

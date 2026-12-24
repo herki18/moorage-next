@@ -60,6 +60,9 @@ export type SkillPublishOutcome =
   /** `error` is undefined when nothing was sent, and `problem` says why. */
   | { readonly state: "failed"; readonly error: unknown; readonly problem: string };
 
+/** Puts back what an action took off the screen. Where that replaced text typed since, it answers with the way back. */
+export type SkillUndo = () => SkillUndo | null;
+
 export type SkillPathOutcome = { readonly path: string } | { readonly problem: string | Msg };
 
 type Content = Pick<MoorageSkillFile, "text" | "executable"> | null;
@@ -159,6 +162,8 @@ function withStored(files: Files, changes: ReadonlyArray<StoredChange>, side: "w
   return sortSkillFiles([...byPath.values()]);
 }
 
+const fileAt = (files: Files, path: string) => files.find((file) => file.path === path);
+
 const sameFiles = (left: Files, right: Files) => diffSkillFiles(left, right).length === 0;
 
 /**
@@ -180,8 +185,8 @@ export class SkillDraft {
   #other: PublishedVersion | null = null;
   #clashes: ReadonlyArray<string> = [];
   #publishing = false;
-  /** Sent, and its answer not seen: a new version with these files is this draft's own. */
-  #sent: Files | null = null;
+  /** Sent from this draft without an answer: a newer version with the files of one is its own. */
+  #unanswered: ReadonlyArray<Files> = [];
   #kept: SkillDraftState["kept"] = "yes";
   #stored: string | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -210,12 +215,9 @@ export class SkillDraft {
 
   readonly subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
-    drafts.set(this.#storeKey, this);
     return () => {
       this.#listeners.delete(listener);
-      if (this.#listeners.size > 0) return;
-      this.store();
-      this.#letGo();
+      if (this.#listeners.size === 0) this.store();
     };
   };
 
@@ -256,62 +258,45 @@ export class SkillDraft {
     return checked;
   }
 
-  /** This and all below that take text off the screen answer with what puts it back. */
-  deleteFile(path: string): () => void {
-    return this.#undoable(() => {
-      this.#files = this.#files.filter((file) => file.path !== path || path === "SKILL.md");
+  deleteFile(path: string): SkillUndo {
+    return this.#undoableFile(path, () => {
+      if (path !== "SKILL.md") this.#setFile(path, undefined);
     });
   }
 
   /** Back to the newest version. */
-  readonly discard = (): (() => void) =>
-    this.#undoable(() => {
-      this.#base = this.#latest;
-      this.#files = this.#latest.files;
-      this.#other = null;
-      this.#clashes = [];
-    });
+  readonly discard = (): SkillUndo =>
+    this.#undoable(() => this.#restart(this.#latest, this.#latest.files));
 
   /** Puts the newer version's changes under the ones made here. */
-  readonly combine = (): (() => void) =>
+  readonly combine = (): SkillUndo =>
     this.#undoable(() => {
       const other = this.#other;
       if (other === null) return;
       const merged = mergeSkillFiles(this.#base.files, this.#files, other.files);
-      this.#base = other;
-      this.#files = merged.files;
-      this.#other = null;
-      this.#clashes = [...new Set([...this.#clashes, ...merged.clashes])];
+      this.#restart(other, merged.files, [...new Set([...this.#clashes, ...merged.clashes])]);
     });
 
-  choose(path: string, side: "mine" | "theirs"): () => void {
-    return this.#undoable(() => {
+  choose(path: string, side: "mine" | "theirs"): SkillUndo {
+    return this.#undoableFile(path, () => {
       this.#clashes = this.#clashes.filter((clash) => clash !== path);
-      if (side === "mine") return;
-      this.#files = sortSkillFiles([
-        ...this.#files.filter((file) => file.path !== path),
-        ...this.#base.files.filter((file) => file.path === path),
-      ]);
+      if (side === "theirs") this.#setFile(path, fileAt(this.#base.files, path));
     });
   }
 
   /** Goes on with files made from another version, such as a suggestion's. */
-  open(files: Files, base: SkillVersion): () => void {
-    return this.#undoable(() => {
-      this.#base = { rev: base.rev, files: sortSkillFiles(base.files) };
-      this.#files = sortSkillFiles(files);
-      this.#other = null;
-      this.#clashes = [];
-      this.#meet();
-    });
+  open(files: Files, base: SkillVersion): SkillUndo {
+    return this.#undoable(() =>
+      this.#restart({ rev: base.rev, files: sortSkillFiles(base.files) }, sortSkillFiles(files)),
+    );
   }
 
-  readonly openOtherTabs = (): (() => void) => {
+  readonly openOtherTabs = (): SkillUndo => {
     const undo = this.#undoable(() => this.#openStored());
     return () => {
       // The stored draft is the other tab's again, so this one must not write over it.
       this.#stored = null;
-      undo();
+      return undo();
     };
   };
 
@@ -329,16 +314,17 @@ export class SkillDraft {
       return text === file.text ? file : { ...file, text };
     });
     const sent = this.#files;
+    const from = this.#base;
     const changes = skillFileChanges(this.#base.files, sent);
     if (changes.length === 0) return { state: "unchanged" };
 
     this.#publishing = true;
-    this.#sent = sent;
+    this.#unanswered = [...this.#unanswered, sent];
     this.#show();
     const trimmedNote = note?.trim();
     const result = await this.#send({
       name: this.#name,
-      expectedHeadRev: this.#base.rev,
+      expectedHeadRev: from.rev,
       changes,
       ...(trimmedNote ? { note: trimmedNote } : {}),
     });
@@ -348,7 +334,8 @@ export class SkillDraft {
       const { skill, files, changed } = result.value;
       const published = { rev: skill.headRev, files: sortSkillFiles(files), actor: null };
       if (published.rev > this.#latest.rev) this.#latest = published;
-      this.#settle(published);
+      // After an Undo in the meantime the draft is no longer made from what was sent.
+      if (this.#base === from) this.#settle(published, sent);
       this.#meet();
       this.#edited();
       return changed ? { state: "published", rev: skill.headRev } : { state: "unchanged" };
@@ -359,11 +346,14 @@ export class SkillDraft {
       if (now !== null && now.skill.headRev >= this.#latest.rev) this.#latest = publishedOf(now);
     }
     this.#publishing = false;
+    // An earlier publish got through and only its answer was lost.
+    const got = this.#base === from ? this.#ownVersion() : undefined;
     this.#meet();
     this.#edited();
     if (this.#other !== null) return { state: "changed-elsewhere" };
-    // An earlier publish got through and only its answer was lost.
-    if (this.#sent === null) return { state: "published", rev: this.#base.rev };
+    if (got !== undefined && sameFiles(got, sent))
+      return { state: "published", rev: this.#base.rev };
+    if (got !== undefined && sameFiles(this.#files, sent)) return this.publish(note);
     return { state: "failed", error: result.error, problem: result.problem };
   };
 
@@ -390,7 +380,9 @@ export class SkillDraft {
     const path = normalizeSkillPath(rawPath);
     if (path === null || path === "SKILL.md" || from === "SKILL.md")
       return {
-        problem: msg("A file has a name that some computers do not accept, or that starts with a dot."),
+        problem: msg(
+          "A file has a name that some computers do not accept, or that starts with a dot.",
+        ),
       };
     const folded = path.toLowerCase();
     if (this.#files.some((file) => file.path !== from && file.path.toLowerCase() === folded))
@@ -398,29 +390,63 @@ export class SkillDraft {
     return { path };
   }
 
-  #undoable(change: () => void): () => void {
-    const before = {
-      base: this.#base,
-      files: this.#files,
-      other: this.#other,
-      clashes: this.#clashes,
-    };
+  #restart(base: SkillVersion, files: Files, clashes: ReadonlyArray<string> = []): void {
+    this.#base = base;
+    this.#files = files;
+    this.#clashes = clashes;
+    this.#other = null;
+    this.#unanswered = [];
+    if (!this.#publishing) this.#meet();
+  }
+
+  #setFile(path: string, file: MoorageSkillFile | undefined): void {
+    const others = this.#files.filter((entry) => entry.path !== path);
+    this.#files = file === undefined ? others : sortSkillFiles([...others, file]);
+  }
+
+  /** For what changes the whole draft: Undo brings it back on the version it was made from. */
+  #undoable(change: () => void): SkillUndo {
+    const before = { base: this.#base, files: this.#files, clashes: this.#clashes };
     change();
     const after = { base: this.#base, files: this.#files };
     this.#replaced += 1;
     this.#edited();
     return () => {
-      // What was typed since stays, over what comes back.
-      this.#files = mergeSkillFiles(after.files, this.#files, before.files).files;
-      if (this.#base === after.base) {
-        this.#base = before.base;
-        this.#other = before.other;
-        this.#clashes = before.clashes;
-        this.#meet();
-      }
-      this.#replaced += 1;
-      this.#edited();
+      const typedOver = this.#base === after.base ? after.files : this.#base.files;
+      const merged = mergeSkillFiles(typedOver, before.files, this.#files);
+      const back = this.#undoable(() => this.#restart(before.base, merged.files, before.clashes));
+      return merged.clashes.length === 0 ? null : back;
     };
+  }
+
+  /** For what changes one file: Undo touches no other, and asks where the version has a newer one. */
+  #undoableFile(path: string, change: () => void): SkillUndo {
+    const before = {
+      file: fileAt(this.#files, path),
+      published: fileAt(this.#base.files, path),
+      clashed: this.#clashes.includes(path),
+    };
+    change();
+    const after = fileAt(this.#files, path);
+    this.#replaced += 1;
+    this.#edited();
+    return () => {
+      const typed = !sameSkillFile(fileAt(this.#files, path), after);
+      const back = this.#undoableFile(path, () => {
+        this.#setFile(path, before.file);
+        const published = fileAt(this.#base.files, path);
+        const newer = published !== undefined && !sameSkillFile(published, before.published);
+        if ((before.clashed || newer) && !this.#clashes.includes(path))
+          this.#clashes = [...this.#clashes, path];
+      });
+      return typed ? back : null;
+    };
+  }
+
+  /** The files this draft sent that became the newest version, if they did. */
+  #ownVersion(): Files | undefined {
+    if (this.#latest.rev <= this.#base.rev) return undefined;
+    return this.#unanswered.find((files) => sameFiles(files, this.#latest.files));
   }
 
   /** Brings the draft up to the newest version where nobody has to choose. */
@@ -444,7 +470,8 @@ export class SkillDraft {
       this.#edited();
       return;
     }
-    if (this.#sent !== null && sameFiles(this.#sent, latest.files)) this.#settle(latest);
+    const own = this.#ownVersion();
+    if (own !== undefined) this.#settle(latest, own);
     else if (sameFiles(this.#files, latest.files) || sameFiles(this.#files, this.#base.files)) {
       if (!sameFiles(this.#files, latest.files)) this.#replaced += 1;
       this.#base = latest;
@@ -456,15 +483,14 @@ export class SkillDraft {
   }
 
   /** The sent files became `published`; what was typed since is still a draft. */
-  #settle(published: SkillVersion): void {
-    const sent = this.#sent ?? this.#files;
+  #settle(published: SkillVersion, sent: Files): void {
     const merged = mergeSkillFiles(sent, this.#files, published.files);
     if (!sameFiles(merged.files, this.#files)) this.#replaced += 1;
     this.#base = published;
     this.#files = merged.files;
     this.#clashes = merged.clashes;
     this.#other = null;
-    this.#sent = null;
+    this.#unanswered = [];
   }
 
   #edited(): void {
@@ -486,11 +512,11 @@ export class SkillDraft {
     this.#stored = raw;
     if (draft === null) return;
     const { files } = this.#latest;
-    this.#base = { rev: draft.rev, files: withStored(files, draft.changes, "was") };
-    this.#files = withStored(files, draft.changes, "now");
-    this.#clashes = draft.clashes;
-    this.#other = null;
-    this.#meet();
+    this.#restart(
+      { rev: draft.rev, files: withStored(files, draft.changes, "was") },
+      withStored(files, draft.changes, "now"),
+      draft.clashes,
+    );
   }
 
   #write(): SkillDraftState["kept"] {
@@ -548,15 +574,10 @@ export class SkillDraft {
   #show(): void {
     this.#state = this.#buildState();
     for (const listener of this.#listeners) listener();
-    this.#letGo();
-  }
-
-  #letGo(): void {
-    const idle = this.#listeners.size === 0 && !this.#publishing && this.#timer === undefined;
-    if (idle && !this.#state.dirty && this.#other === null) drafts.delete(this.#storeKey);
   }
 }
 
+/** Kept as long as the page: an Undo can still be on screen for a skill that was closed. */
 const drafts = new Map<string, SkillDraft>();
 
 globalThis.window?.addEventListener("pagehide", () => {
@@ -566,7 +587,7 @@ globalThis.window?.addEventListener("storage", ({ key }) => {
   if (key !== null) drafts.get(key)?.store();
 });
 
-function draftOf(environmentId: EnvironmentId, detail: MoorageSkillDetail): SkillDraft {
+export function skillDraftOf(environmentId: EnvironmentId, detail: MoorageSkillDetail): SkillDraft {
   const key = storeKeyOf(environmentId, detail.skill.name);
   const known = drafts.get(key);
   if (known) return known;
@@ -577,7 +598,7 @@ function draftOf(environmentId: EnvironmentId, detail: MoorageSkillDetail): Skil
 
 /** One per skill and server: key its reader by both. */
 export function useSkillDraft(environmentId: EnvironmentId, detail: MoorageSkillDetail) {
-  const [draft] = useState(() => draftOf(environmentId, detail));
+  const [draft] = useState(() => skillDraftOf(environmentId, detail));
   const state = useSyncExternalStore(draft.subscribe, draft.read);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the draft, which lives outside React, what the server holds now
   useEffect(() => draft.follow(detail), [draft, detail]);

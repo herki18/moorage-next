@@ -26,12 +26,16 @@ function wholeText(text: string, change: "add" | "delete"): ReadonlyArray<SkillD
     }));
 }
 
+const known = new WeakMap<SkillFileDiff, ReadonlyArray<SkillDiffLine>>();
+
 /** The changed lines with some around them; all of a file that is new or gone. */
-export function skillDiffLines({
-  path,
-  before,
-  after,
-}: SkillFileDiff): ReadonlyArray<SkillDiffLine> {
+export function skillDiffLines(diff: SkillFileDiff): ReadonlyArray<SkillDiffLine> {
+  const lines = known.get(diff) ?? compare(diff);
+  known.set(diff, lines);
+  return lines;
+}
+
+function compare({ path, before, after }: SkillFileDiff): ReadonlyArray<SkillDiffLine> {
   if (before === after) return [];
   const patch =
     before === null || after === null

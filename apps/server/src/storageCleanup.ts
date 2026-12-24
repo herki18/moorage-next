@@ -53,6 +53,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "./config.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import { PATHS_WITHOUT_OURS } from "./moorage/skills/worktreeStaging.ts";
 import { isHeld } from "./moorage/storage/removalNotes.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import { scratchFolderRoot } from "./project/ManagedProjectFolders.ts";
@@ -1252,6 +1253,8 @@ const make = Effect.gen(function* () {
               "--ignored",
               "--exclude-standard",
               "--directory",
+              "--",
+              ...PATHS_WITHOUT_OURS,
             ],
             maxOutputBytes: 64 * 1024,
             appendTruncationMarker: true,

@@ -18464,10 +18464,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           keptMoorageSkills: Effect.gen(function* () {
             const live = yield* Ref.get(queryContext);
             if (live === null || live.stopping || live.streamEnded) return null;
+            const { nativeThreadId } = live;
+            // As openQuery decides whether it may replace the process.
             const holdsWork =
-              (yield* runtime.hasPendingBackgroundWork!) ||
-              goalsByNativeThread.get(live.nativeThreadId)?.status === "active" ||
-              (yield* owedWakeTasksForNativeThread(live.nativeThreadId)).length > 0 ||
+              (yield* liveProcessRunsBackgroundWork(live)) ||
+              scheduledWakeupsByNativeThread.has(nativeThreadId) ||
+              sessionCronsByNativeThread.has(nativeThreadId) ||
+              heldTurnNotificationsByNativeThread.has(nativeThreadId) ||
+              goalsByNativeThread.get(nativeThreadId)?.status === "active" ||
+              (yield* owedWakeTasksForNativeThread(nativeThreadId)).length > 0 ||
+              (yield* holdsBufferedWake(
+                nativeThreadId,
+                (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [],
+              )) ||
               (yield* live.query.hasListeningServer);
             return holdsWork ? { skills: live.moorageSkills } : null;
           }),

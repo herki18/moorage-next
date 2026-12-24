@@ -7,6 +7,7 @@ import {
   MoorageSkillUnavailableError,
   type MoorageThreadSkills,
 } from "@t3tools/contracts/moorageSkills";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -45,16 +46,16 @@ export class ThreadSkills extends Context.Service<
     readonly forThread: (
       input: MoorageSkillsForThreadInput,
     ) => Effect.Effect<MoorageThreadSkills, MoorageSkillUnavailableError>;
-    /**
-     * Whether a skill the thread once had was gone later, also when it is back in `names`: its
-     * conversation then says something about skills that no longer holds.
-     */
-    readonly hasEnded: (input: {
-      readonly threadId: ThreadId;
-      /** The thread it was forked from, whose conversation it starts with. */
-      readonly forkedFrom: ThreadId | undefined;
-      readonly names: ReadonlyArray<string>;
-    }) => Effect.Effect<boolean>;
+    /** What the thread's conversation can say about skills that no longer holds for `skills`. */
+    readonly outOfDate: (input: {
+      readonly thread: Pick<OrchestrationV2AppThread, "id" | "lineage">;
+      readonly skills: GivenSkills;
+    }) => Effect.Effect<{
+      /** A skill it had is gone, or was for a while. */
+      readonly ended: boolean;
+      /** The names of those it had in another version. */
+      readonly changed: ReadonlyArray<string>;
+    }>;
     /** Remembers what a turn that starts works with. */
     readonly received: (threadId: ThreadId, skills: GivenSkills) => Effect.Effect<void>;
   }
@@ -125,6 +126,21 @@ const make = Effect.gen(function* () {
     return row;
   });
 
+  /** The thread after those it was forked from: it starts with their conversation. */
+  const conversationOf = Effect.fnUntraced(function* (
+    thread: Pick<OrchestrationV2AppThread, "id" | "lineage">,
+  ) {
+    const ids = [thread.id];
+    let at: typeof thread | null = thread;
+    while (at !== null && at.lineage.relationshipToParent === "fork") {
+      const parent: ThreadId | null = at.lineage.parentThreadId;
+      if (parent === null || ids.includes(parent)) break;
+      ids.unshift(parent);
+      at = yield* threads.findThread(parent);
+    }
+    return ids;
+  });
+
   return ThreadSkills.of({
     resolve,
     forThread: Effect.fn("ThreadSkills.forThread")(
@@ -152,26 +168,32 @@ const make = Effect.gen(function* () {
         ),
       ),
     ),
-    hasEnded: Effect.fn("ThreadSkills.hasEnded")(
-      function* ({ threadId, forkedFrom, names }) {
-        if (Option.isNone(database)) return false;
-        const rows = yield* database.value.sql<{ readonly given_json: string }>`
-          SELECT given_json FROM thread_skills
-          WHERE thread_id = ${threadId} OR thread_id = ${forkedFrom ?? threadId}
-          ORDER BY thread_id = ${threadId}, sequence
-        `;
-        const given = yield* Effect.forEach(rows, (row) => decodeGiven(row.given_json));
-        const seen = new Set<string>();
-        for (const turn of [...given.map((skills) => skills.map(({ name }) => name)), names]) {
-          const now = new Set<string>(turn);
-          if ([...seen].some((name) => !now.has(name))) return true;
-          for (const name of now) seen.add(name);
-        }
-        return false;
+    outOfDate: Effect.fn("ThreadSkills.outOfDate")(
+      function* ({ thread, skills }) {
+        if (Option.isNone(database)) return { ended: false, changed: [] };
+        const { sql } = database.value;
+        const rows = yield* Effect.forEach(
+          yield* conversationOf(thread),
+          (id) => sql<{ readonly given_json: string }>`
+            SELECT given_json FROM thread_skills WHERE thread_id = ${id} ORDER BY sequence
+          `,
+        );
+        const before = yield* Effect.forEach(rows.flat(), (row) => decodeGiven(row.given_json));
+        const turns = [...before, skills].map(
+          (turn) => new Set<string>(turn.map(({ name }) => name)),
+        );
+        const isMissingLater = (name: string, at: number) =>
+          turns.slice(at + 1).some((later) => !later.has(name));
+        return {
+          ended: turns.some((turn, at) => [...turn].some((name) => isMissingLater(name, at))),
+          changed: skills.flatMap(({ name, rev }) =>
+            before.flat().some((other) => other.name === name && other.rev !== rev) ? [name] : [],
+          ),
+        };
       },
       Effect.catch((cause) =>
         Effect.logWarning("Could not read the skills a thread had.", { cause }).pipe(
-          Effect.as(false),
+          Effect.as({ ended: false, changed: [] }),
         ),
       ),
     ),

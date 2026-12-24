@@ -7,6 +7,7 @@ import {
   type MoorageResolvedSkill,
   MoorageSkillUnavailableError,
 } from "@t3tools/contracts/moorageSkills";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -75,7 +76,29 @@ const layerSource = Layer.succeed(
 );
 
 const projectId = ProjectId.make("project:skills");
-const layerStores = Layer.merge(ProjectStore.layer, ProjectionStore.layer).pipe(
+const threadId = ThreadId.make("thread:one");
+const thread = (id: string, parent: string | null) => ({
+  id: ThreadId.make(id),
+  lineage: {
+    parentThreadId: parent === null ? null : ThreadId.make(parent),
+    relationshipToParent: parent === null ? null : ("fork" as const),
+    rootThreadId: threadId,
+  },
+});
+/** The real store, but for one fork of the thread. */
+const layerThread = Layer.effect(
+  ProjectionStore.ProjectionStoreV2,
+  Effect.map(ProjectionStore.ProjectionStoreV2, (real) =>
+    ProjectionStore.ProjectionStoreV2.of({
+      ...real,
+      findThread: (id) =>
+        id === "thread:fork"
+          ? Effect.succeed(thread(id, threadId) as OrchestrationV2AppThread)
+          : real.findThread(id),
+    }),
+  ),
+).pipe(Layer.provide(ProjectionStore.layer));
+const layerStores = Layer.merge(ProjectStore.layer, layerThread).pipe(
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 const layerThreads = ThreadSkills.layer.pipe(
@@ -157,29 +180,39 @@ describe("ThreadSkills", () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  it.effect("knows what the last turn got, and that a skill it had has ended", () =>
+  it.effect("knows what the last turn got, and what a conversation says that no longer holds", () =>
     Effect.gen(function* () {
       const threads = yield* ThreadSkills.ThreadSkills;
-      const threadId = ThreadId.make("thread:one");
-      const fork = ThreadId.make("thread:fork");
-      const ended = (id: ThreadId, ...names: ReadonlyArray<string>) =>
-        threads.hasEnded({ threadId: id, forkedFrom: id === fork ? threadId : undefined, names });
-      assert.isFalse(yield* ended(threadId));
+      const one = thread(threadId, null);
+      const check = (of: typeof one, ...skills: ReadonlyArray<readonly [string, number]>) =>
+        threads.outOfDate({ thread: of, skills: skills.map(([name, rev]) => ({ name, rev })) });
+      const fine = { ended: false, changed: [] };
+      assert.deepEqual(yield* check(one, ["lint", 1]), fine);
       yield* threads.received(threadId, [{ name: "lint", rev: 1 }]);
       yield* threads.received(threadId, [
         { name: "ship", rev: 1 },
-        { name: "lint", rev: 2 },
+        { name: "lint", rev: 1 },
       ]);
       assert.deepEqual((yield* threads.forThread({ threadId })).given, [
+        { name: "lint", rev: 1 },
+        { name: "ship", rev: 1 },
+      ]);
+      assert.deepEqual(yield* check(one, ["lint", 1], ["ship", 1], ["new", 1]), fine);
+      assert.deepEqual(yield* check(one, ["lint", 1]), { ended: true, changed: [] });
+      yield* threads.received(threadId, [
         { name: "lint", rev: 2 },
         { name: "ship", rev: 1 },
       ]);
-      assert.isFalse(yield* ended(threadId, "lint", "ship", "new"));
-      assert.isTrue(yield* ended(threadId, "lint"));
-      assert.isTrue(yield* ended(fork, "lint"));
+      const changed = { ended: false, changed: ["lint"] };
+      assert.deepEqual(yield* check(one, ["lint", 2], ["ship", 1]), changed);
+      // A pin back to the first version, which the thread read before the second.
+      assert.deepEqual(yield* check(one, ["lint", 1], ["ship", 1]), changed);
+      for (const fork of [thread("thread:fork", threadId), thread("thread:third", "thread:fork")]) {
+        assert.deepEqual(yield* check(fork, ["lint", 2]), { ended: true, changed: ["lint"] });
+      }
       yield* threads.received(threadId, []);
       // Back on, while the conversation still says that it ended.
-      assert.isTrue(yield* ended(threadId, "lint", "ship"));
+      assert.isTrue((yield* check(one, ["lint", 2], ["ship", 1])).ended);
       assert.deepEqual((yield* threads.forThread({ threadId })).given, []);
     }).pipe(Effect.provide(layer)),
   );

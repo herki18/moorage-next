@@ -266,6 +266,75 @@ describe("SkillLinks", () => {
     }),
   );
 
+  it.effect("takes a commit only when it is the newest of a branch or tag", () =>
+    Effect.gen(function* () {
+      const { github, links, store } = yield* makeSetup;
+      const files = [{ path: "skills/lint/SKILL.md", content: skillMd("lint") }];
+      // GitHub answers for a stranger's pull request as if it were the repository's own commit.
+      github.commits.set(FIRST, files);
+      github.commits.set(SECOND, files);
+      github.refs.set("refs/pull/999/head", SECOND);
+      const stranger = `https://github.com/acme/skills/tree/${SECOND}`;
+      for (const link of [stranger, stranger.slice(0, -30)]) {
+        const refused = yield* links.read({ link }).pipe(Effect.flip);
+        assert.deepInclude(refused, { reason: "not-on-a-branch" });
+      }
+      for (const link of [stranger, "acme/skills"]) {
+        const refused = yield* links
+          .add({ link, commit: SECOND, paths: ["skills/lint"], scope: { kind: "shared" } }, PERSON)
+          .pipe(Effect.flip);
+        assert.deepInclude(refused, { reason: "not-on-a-branch" });
+      }
+      assert.deepStrictEqual((yield* store.list()).skills, []);
+
+      // The branch is what later versions are looked for on.
+      const own = yield* links.read({ link: `https://github.com/acme/skills/tree/${FIRST}` });
+      assert.deepInclude(own, { ref: "main", commit: FIRST });
+      github.refs.set("refs/tags/v1", SECOND);
+      assert.strictEqual((yield* links.read({ link: stranger })).ref, "v1");
+    }),
+  );
+
+  it.effect(
+    "keeps a skill inside another one apart, and says what a newer version leaves out",
+    () =>
+      Effect.gen(function* () {
+        const { github, links, store } = yield* makeSetup;
+        const files = [
+          { path: "skills/lint/SKILL.md", content: skillMd("lint") },
+          { path: "skills/lint/rules.md", content: "Rules" },
+          { path: "skills/lint/run.ps1", content: "\ufeffWrite-Output 1\n" },
+          { path: "skills/lint/sub/SKILL.md", content: skillMd("sub") },
+          { path: "skills/lint/sub/run.sh", content: "echo sub\n" },
+        ];
+        github.commits.set(FIRST, files);
+        github.commits.set(SECOND, files);
+        const { skills } = yield* links.read({ link: "acme/skills" });
+        assert.deepStrictEqual(skills[0]?.leftOut, ["sub/"]);
+        yield* addLint(links);
+        const kept = (yield* store.get("lint")).headFiles;
+        assert.deepStrictEqual(
+          kept.map((file) => file.path),
+          ["SKILL.md", "rules.md", "run.ps1"],
+        );
+        assert.isTrue(kept[2]!.text.startsWith("\ufeff"));
+
+        github.refs.set("refs/heads/main", SECOND);
+        assert.isNull((yield* links.check({ name: "lint" }, PERSON)).proposal);
+
+        const third = "3".repeat(40);
+        github.commits.set(
+          third,
+          files.map((file) =>
+            file.path === "skills/lint/rules.md" ? { ...file, mode: SYMLINK } : file,
+          ),
+        );
+        github.refs.set("refs/heads/main", third);
+        const { proposal } = yield* links.check({ name: "lint" }, PERSON);
+        assert.include(proposal?.note, "rules.md");
+      }),
+  );
+
   it.effect("adds the commit that was shown, and all chosen skills or none", () =>
     Effect.gen(function* () {
       const { github, links, store } = yield* makeSetup;
@@ -276,6 +345,7 @@ describe("SkillLinks", () => {
       github.commits.set(SECOND, [
         { path: "skills/lint/SKILL.md", content: skillMd("lint", "Not shown.") },
       ]);
+      yield* links.read({ link: "acme/skills" });
       github.refs.set("refs/heads/main", SECOND);
 
       yield* links

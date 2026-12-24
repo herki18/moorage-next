@@ -65,8 +65,9 @@ const SkillListEntry = Schema.Struct({
 const SkillReadBundle = Schema.Struct({
   name: MoorageSkillName,
   rev: PositiveInt,
-  headRev: PositiveInt,
   description: Schema.String,
+  /** Set where the thread has an older version than the newest. */
+  newer: Schema.optionalKey(Schema.String),
   /** Null when the copy could not be written; the files can still be read one by one. */
   folder: Schema.NullOr(Schema.String),
   files: Schema.Array(Schema.Struct({ path: Schema.String, executable: Schema.Boolean })),
@@ -126,7 +127,7 @@ const ReadTool = Tool.make("skill_read", {
 
 const ProposeTool = Tool.make("skill_propose", {
   description:
-    "Suggest a change to a Moorage skill, or a new one; a person approves it first. Never edit a skill's files on disk instead. To change one, set baseRevision to the headRev you read. A new one needs a SKILL.md with name and description in its frontmatter and goes to this Project; set scope only when the person asks for another, shared meaning everywhere. Suggesting again replaces your last one for that skill; withdraw: true takes it back.",
+    "Suggest a change to a Moorage skill, or a new one; a person approves it first. Never edit a skill's files on disk instead. To change one, send as baseRevision the rev you read. A new one needs a SKILL.md with name and description in its frontmatter and goes to this Project; set scope only when the person asks for another, shared meaning everywhere. Suggesting again replaces your last one for that skill; withdraw: true takes it back.",
   parameters: Schema.Struct({
     name: SkillNameInput,
     baseRevision: Schema.optionalKey(PositiveInt),

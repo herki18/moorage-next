@@ -56,6 +56,16 @@ export class SkillLinks extends Context.Service<
 >()("t3/moorage/skills/github/SkillLinks") {}
 
 const HOST = "github.com";
+const REMEMBERED_LINKS = 50;
+const NAMED_LEFT_OUT = 20;
+
+/** Kept with the suggestion, for the person who decides on it. */
+function leftOutNote(leftOut: ReadonlyArray<string>): string | undefined {
+  if (leftOut.length === 0) return undefined;
+  const named = leftOut.slice(0, NAMED_LEFT_OUT).map((path) => path.slice(0, 80));
+  const more = leftOut.length - named.length;
+  return `Left out, because a skill can't hold them: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
+}
 
 const isTooLarge = (reason: MoorageSkillInvalidBundleReason) =>
   reason === "too-many-files" || reason === "file-too-large" || reason === "bundle-too-large";
@@ -102,10 +112,24 @@ const make = Effect.gen(function* () {
     return { target, ref, commit, within: { folder, only: true } };
   });
 
+  type OpenedLink = Effect.Success<ReturnType<typeof open>>;
+  /** What `read` showed: its branch may have moved on by the time a person adds from it. */
+  const shown = new Map<string, OpenedLink>();
+  const shownKey = (link: string, commit: string) => `${commit} ${link}`;
+  const remember = (link: string, opened: OpenedLink) => {
+    const key = shownKey(link, opened.commit);
+    shown.delete(key);
+    shown.set(key, opened);
+    const [oldest] = shown.keys();
+    if (shown.size > REMEMBERED_LINKS && oldest !== undefined) shown.delete(oldest);
+  };
+
   return SkillLinks.of({
     read: Effect.fn("SkillLinks.read")(function* ({ link }) {
-      const { target, ref, commit, within } = yield* open(link);
+      const opened = yield* open(link);
+      const { target, ref, commit, within } = opened;
       const folders = yield* github.skills(target, commit, within);
+      remember(link, opened);
       const { skills } = yield* store.list({ includeRetired: true });
       const taken = new Set<string>(skills.map((skill) => skill.name));
       return {
@@ -122,7 +146,10 @@ const make = Effect.gen(function* () {
     }),
 
     add: Effect.fn("SkillLinks.add")(function* (input, by) {
-      const { target, ref, within } = yield* open(input.link);
+      const opened = shown.get(shownKey(input.link, input.commit)) ?? (yield* open(input.link));
+      const { target, ref, within } = opened;
+      if (opened.commit !== input.commit)
+        return yield* new MoorageSkillLinkError({ reason: "not-on-a-branch" });
       const folders = yield* github.skills(target, input.commit, within);
       const inputs = yield* Effect.forEach(
         new Set(input.paths),
@@ -192,6 +219,7 @@ const make = Effect.gen(function* () {
           commit,
           changedHere: skill.headDigest !== takenDigest,
           expectedHeadRev: skill.headRev,
+          note: leftOutNote(folder.leftOut),
         },
         by,
       );

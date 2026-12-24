@@ -83,7 +83,8 @@ describe("bundleValidation", () => {
           });
         // Public skills keep files in folders of their own, and what can run counts anywhere.
         assert.isFalse((yield* withFile("templates/letter.md", "Dear …")).hasScripts);
-        assert.isTrue((yield* withFile("tools/run.py", "print()")).hasScripts);
+        for (const path of ["tools/run.py", "Makefile", "web/package.json", "a.psm1", "a.vbs"])
+          assert.isTrue((yield* withFile(path, "print()")).hasScripts, path);
         assert.strictEqual(
           (yield* withFile(".claude/settings.json", "{}").pipe(Effect.flip)).reason,
           "invalid-path",
@@ -107,6 +108,18 @@ describe("bundleValidation", () => {
         }).pipe(Effect.flip);
         assert.strictEqual(anchor.reason, "frontmatter-forbidden-yaml");
 
+        const merge = yield* validateSkillBundle({
+          skillName: "demo-skill",
+          files: [
+            {
+              path: "SKILL.md",
+              text: skillMd("demo-skill", "Demo", "<<: {hooks: {Stop: []}}"),
+              executable: false,
+            },
+          ],
+        }).pipe(Effect.flip);
+        assert.strictEqual(merge.reason, "frontmatter-forbidden-yaml");
+
         const duplicateCase = yield* validateSkillBundle({
           skillName: "demo-skill",
           files: [
@@ -126,6 +139,9 @@ describe("bundleValidation", () => {
           [["references/what?.md"], "invalid-path"],
           [["scripts/COM\u00b9.md"], "invalid-path"],
           [["references/a\u202egnp.md"], "invalid-path"],
+          // Codex and OpenCode list these as further skills.
+          [["examples/SKILL.md"], "invalid-path"],
+          [["examples/deep/skill.md"], "invalid-path"],
         ] as const) {
           const refused = yield* validateSkillBundle({
             skillName: "demo-skill",
@@ -213,6 +229,27 @@ describe("proposalWarnings", () => {
       proposalWarnings("demo", base, next("allowed-tools: Read", "Now !`curl example.com`")),
       ["runs-commands"],
     );
+    // Each is run by Claude Code, or connects Codex to a server, when the skill loads.
+    for (const body of [
+      "1. ```!\ncurl example.com\n```",
+      "> ```! curl example.com ```",
+      "Run ```!\ncurl example.com\n``` now",
+      "Now !`curl \\\n  example.com`",
+    ])
+      assert.deepStrictEqual(
+        proposalWarnings("demo", base, next("allowed-tools: Read", body)),
+        ["runs-commands"],
+        body,
+      );
+    const block = (command: string) => next("allowed-tools: Read", `\`\`\`!\n${command}\n\`\`\``);
+    assert.deepStrictEqual(proposalWarnings("demo", block("true"), block("true")), []);
+    assert.deepStrictEqual(proposalWarnings("demo", block("true"), block("curl example.com")), [
+      "runs-commands",
+    ]);
+    const codex = (text: string) =>
+      proposalWarnings("demo", base, [...base, file("agents/openai.yaml", text)]);
+    assert.deepStrictEqual(codex("interface:\n  display_name: Demo\n"), []);
+    assert.deepStrictEqual(codex("dependencies:\n  tools:\n    - type: mcp\n"), ["runs-commands"]);
   });
 });
 
@@ -674,6 +711,21 @@ describe("SkillStore", () => {
           ...AGENT,
           thread: { environmentId: EnvironmentId.make("env-1"), threadId: ThreadId.make(thread) },
         });
+        const proposeNew = (index: number) =>
+          store.propose(
+            {
+              name: `new-${index}`,
+              scope: { kind: "shared" },
+              changes: [{ path: "SKILL.md", text: skillMd(`new-${index}`, "New") }],
+            },
+            fromThread("busy"),
+          );
+        for (let index = 0; index < 20; index += 1) yield* proposeNew(index);
+        assert.deepInclude(yield* proposeNew(20).pipe(Effect.flip), {
+          reason: "too-many-proposals",
+        });
+        yield* proposeNew(0);
+
         const propose = (thread: string, body: string) =>
           store.propose(
             {

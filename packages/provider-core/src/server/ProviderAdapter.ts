@@ -931,6 +931,8 @@ export interface ProviderAdapterSessionRuntime {
    * resume the conversation, and T3 sees the background work and dev servers it started.
    */
   readonly releaseOnNetworkChange?: Effect.Effect<boolean>;
+  /** Moorage Next: what a process has of the managed skills when it reads them only as it starts. */
+  readonly launchedMoorageSkills?: Pick<McpProviderSessionMoorageSkills, "pluginDir">;
   /**
    * Moorage Next: the managed skills a process goes on with while it holds work that ends with it.
    * Null when a changed set may replace the process.

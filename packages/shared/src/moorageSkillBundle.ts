@@ -20,11 +20,21 @@ const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const DOCUMENT_SEPARATOR = /^(?:---|\.\.\.)[ \t]*$/m;
 const SCRIPT_EXTENSION =
   /\.(?:sh|bash|zsh|fish|ps1|bat|cmd|py|ts|mts|cts|js|mjs|cjs|rb|pl|php|lua)$/i;
-/** Claude Code runs these before the model reads the skill. */
-const INLINE_COMMAND = /(?:^|\s)!`[^`\n]+`|^[ \t]*```!/m;
+/** Files that a tool runs or that hold commands, though they are not marked as scripts. */
+const RUNNABLE =
+  /\.(?:psm1|psd1|vbs|vbe|wsf|ksh|csh|jsx|tsx|r|jl|groovy|kts|go|swift|awk|mk)$|(?:^|\/)(?:(?:gnu)?makefile|justfile|rakefile|dockerfile|package\.json)$/i;
+/**
+ * What Claude Code runs before the model reads the skill, by its own patterns: anywhere in a line,
+ * and over several. A block counts to the end of the file when nothing closes it.
+ */
+const COMMANDS = [/(?:^|\s)!`[^`]+`/gm, /```!(?:(?!```)[\s\S])*/g];
+/** Codex reads from it which servers a skill wants to be connected to. */
+const CODEX_SETTINGS = /^agents\/openai\.ya?ml$/i;
+const NESTED_SKILL_MD = /\/skill\.md$/i;
 
 const encoder = new TextEncoder();
-const compareAscii = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+export const compareAscii = (left: string, right: string) =>
+  left < right ? -1 : left > right ? 1 : 0;
 
 export const sortSkillFiles = (
   files: ReadonlyArray<MoorageSkillFile>,
@@ -39,7 +49,11 @@ export const isLikelyExecutableScript = (path: string, text: string): boolean =>
 
 /** What an agent can run, wherever in the skill it is: people are told so before they approve. */
 export const isSkillScript = ({ path, text, executable }: MoorageSkillFile): boolean =>
-  executable || path.startsWith("scripts/") || SCRIPT_EXTENSION.test(path) || text.startsWith("#!");
+  executable ||
+  path.startsWith("scripts/") ||
+  SCRIPT_EXTENSION.test(path) ||
+  RUNNABLE.test(path) ||
+  text.startsWith("#!");
 
 /** One spelling for names that Windows and macOS take for the same. */
 const foldPath = (path: string): string => path.toLowerCase().toUpperCase();
@@ -69,6 +83,8 @@ export function normalizeSkillText(path: string, text: string): string {
 export function normalizeSkillPath(rawPath: string): string | null {
   const path = rawPath.normalize("NFC");
   if (path.length > MAX_PATH_LENGTH || path !== path.trim() || !path.isWellFormed()) return null;
+  // Agents would list it as a skill of its own, which nobody named, pinned or can turn off.
+  if (NESTED_SKILL_MD.test(path)) return null;
   const segments = path.split("/");
   const badSegment = segments.some(
     (segment) =>
@@ -97,6 +113,12 @@ function usesForbiddenYaml(document: YAML.Document.Parsed): boolean {
   let forbidden = false;
   YAML.visit(document, {
     Alias() {
+      forbidden = true;
+      return YAML.visit.BREAK;
+    },
+    // `<<: {hooks: …}` is a key of its own to this reader, and `hooks` to others.
+    Pair(_key, { key }) {
+      if (!YAML.isScalar(key) || key.value !== "<<") return undefined;
       forbidden = true;
       return YAML.visit.BREAK;
     },
@@ -147,6 +169,16 @@ const spansLines = (frontmatter: string): boolean =>
     );
   });
 
+/** Codex settings that name servers or tools, or that can't be read for sure; null for others. */
+function codexDependencies({ path, text }: MoorageSkillFile): string | null {
+  if (!CODEX_SETTINGS.test(path)) return null;
+  const document = YAML.parseDocument(text);
+  if (document.errors.length > 0 || usesForbiddenYaml(document)) return text;
+  const fields: unknown = document.toJS();
+  if (typeof fields !== "object" || fields === null || !("dependencies" in fields)) return null;
+  return JSON.stringify(fields.dependencies);
+}
+
 interface FileFacts {
   readonly bytes: number;
   readonly hidden: number;
@@ -178,7 +210,7 @@ export interface SkillBundleCheck {
   readonly hasScripts: boolean;
   /** `allowed-tools` as written, to compare with another version; null without one. */
   readonly allowedTools: string | null;
-  /** `hooks` and inline commands as written, to compare with another version; null without any. */
+  /** What runs or connects by itself as written, to compare with another version; null without. */
   readonly commands: string | null;
 }
 
@@ -269,8 +301,13 @@ export function checkSkillBundle(
   const fields = head.problem === null ? head.fields : {};
   const description = typeof fields.description === "string" ? fields.description.trim() : "";
   const allowed = fields["allowed-tools"] ?? fields.allowedTools;
-  const inline = skillMd.match(new RegExp(INLINE_COMMAND.source, "gm")) ?? [];
-  const runs = fields.hooks !== undefined || inline.length > 0;
+  const body = skillMd;
+  const inline = COMMANDS.flatMap((pattern) => body.match(pattern) ?? []);
+  const settings = files.flatMap((file) => {
+    const wants = codexDependencies(file);
+    return wants === null ? [] : [{ path: file.path, wants }];
+  });
+  const runsInSkillMd = fields.hooks !== undefined || inline.length > 0;
 
   if (head.problem !== null) refuse("SKILL.md", head.problem);
   else {
@@ -302,11 +339,14 @@ export function checkSkillBundle(
       message:
         "`allowed-tools` grants tool permissions in Claude Code and is ignored by other providers.",
     });
-  if (runs)
+  for (const path of [
+    ...(runsInSkillMd ? ["SKILL.md"] : []),
+    ...settings.map((setting) => setting.path),
+  ])
     notices.push({
       code: "runs-commands",
       severity: "warning",
-      path: "SKILL.md",
+      path,
       message: "Runs commands by itself when an agent loads it.",
     });
 
@@ -316,6 +356,9 @@ export function checkSkillBundle(
     notices,
     description,
     allowedTools: allowed === undefined ? null : JSON.stringify(allowed),
-    commands: runs ? JSON.stringify([fields.hooks ?? null, inline]) : null,
+    commands:
+      runsInSkillMd || settings.length > 0
+        ? JSON.stringify([fields.hooks ?? null, inline, settings])
+        : null,
   };
 }

@@ -86,7 +86,13 @@ describe("pi T3 MCP injection", () => {
       extensionPath: "/tmp/extension.ts",
       mcpSession: {
         ...mcpSession,
-        moorageSkills: { skills: [], native: ["lint"], pluginDir: "/plugins/1", ended: false },
+        moorageSkills: {
+          skills: [],
+          inPlugin: ["lint"],
+          pluginDir: "/plugins/1",
+          ended: false,
+          changed: [],
+        },
       },
     });
     assert.deepEqual(withSkills.args.slice(-2), ["--skill", "/plugins/1/skills/lint"]);

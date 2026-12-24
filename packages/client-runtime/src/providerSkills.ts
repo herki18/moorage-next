@@ -119,12 +119,19 @@ export function dedupeSlashMenuItems<
   return items.filter((item) => !item.skill || !commands.has(skillNameKey(item.skill)));
 }
 
+/** Where a server keeps managed skills. An agent that follows the link lists them by this path. */
+const MANAGED_SKILL_STORE = /\/moorage\/skills\/(?:bundles|claude)\/[0-9a-f]{16,}(?:-r)?\//;
+
 export function resolveProviderSkillSourceKind(
   skill: Pick<ServerProviderSkill, "path" | "scope"> & { readonly name?: string | undefined },
 ): ProviderSkillSourceKind {
   const normalizedPath = normalizePathSeparators(skill.path);
   const normalizedScope = skill.scope?.trim().toLowerCase();
-  if (normalizedScope === "moorage" || skill.name?.toLowerCase().startsWith("moorage:")) {
+  if (
+    normalizedScope === "moorage" ||
+    skill.name?.toLowerCase().startsWith("moorage:") ||
+    MANAGED_SKILL_STORE.test(normalizedPath)
+  ) {
     return "moorage";
   }
   if (normalizedPath.includes("/.codex/plugins/") || normalizedPath.includes("/.agents/plugins/")) {
@@ -152,7 +159,7 @@ export function resolveProviderSkillSourceKind(
   }
 }
 
-/** The copy a thread's folder holds of a managed skill, which its agent lists as its own. */
+/** The link to a managed skill in a thread's folder, or the copy of it that Windows gets. */
 const STAGED_SKILL = /\/\.agents\/skills\/moorage-([a-z0-9-]+)\/SKILL\.md$/i;
 
 /**
@@ -164,12 +171,14 @@ export function mergeMoorageSkillsIntoProviderSkills<Skill extends ProviderMenti
   providerSkills: ReadonlyArray<Skill>,
   managed: Pick<MoorageThreadSkills, "skills"> | null | undefined,
 ): Array<Skill | ServerProviderSkill> {
-  if (!managed || managed.skills.length === 0) return [...providerSkills];
+  if (!managed) return [...providerSkills];
   const names = new Set<string>(managed.skills.map((skill) => skill.name));
-  const own = providerSkills.filter(({ name, path }) => {
-    const staged = STAGED_SKILL.exec(normalizePathSeparators(path ?? ""))?.[1];
-    if (staged !== undefined && staged === name) return !names.has(name);
-    return !(name.startsWith("moorage:") && names.has(name.slice("moorage:".length)));
+  const own = providerSkills.filter((skill) => {
+    const path = normalizePathSeparators(skill.path ?? "");
+    if (MANAGED_SKILL_STORE.test(path)) return false;
+    const staged = STAGED_SKILL.exec(path)?.[1];
+    if (staged !== undefined && staged === skill.name) return !names.has(skill.name);
+    return !(skill.name.startsWith("moorage:") && names.has(skill.name.slice("moorage:".length)));
   });
   return [
     ...managed.skills.map((skill): ServerProviderSkill => ({

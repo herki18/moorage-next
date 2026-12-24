@@ -1,6 +1,7 @@
 import {
+  SKILL_REJECT_QUESTION,
   skillActorLabel,
-  skillNoticeText,
+  skillNewPlaceText,
   skillProposalBlock,
   skillScopeLabel,
   skillWarningText,
@@ -12,7 +13,14 @@ import type {
 } from "@t3tools/contracts/moorageSkills";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { CheckIcon, PencilIcon, ShieldAlertIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import {
+  CheckIcon,
+  PencilIcon,
+  ShieldAlertIcon,
+  TriangleAlertIcon,
+  XIcon,
+  ZapIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -28,11 +36,13 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
+import { requestConfirmDialog } from "~/confirmDialog";
 import { ArtifactAge } from "../artifacts/ArtifactAge";
 import { send, skillsEnvironment, useProducts } from "../products/store";
 import { SkillBundleDiffView } from "./bundleDiff";
 import { skillProblem, useSkillSuggestion } from "./data";
 import { Field, Problem } from "./SkillFields";
+import { SkillNotices } from "./SkillNotices";
 
 /** Who suggested it, with the thread it came from: an agent's name alone can read like a person's. */
 export function SuggestedBy({ proposal }: { readonly proposal: MoorageSkillProposal }) {
@@ -102,8 +112,13 @@ export function SuggestionReview({
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const { fromSource, isNew, warnings, notices } = proposal;
-  const blocked = skillProposalBlock(proposal, skill, m);
+  const { fromSource, isNew, warnings } = proposal;
+  // A warning already says what the notice of the same name would.
+  const notices = proposal.notices.filter(({ code }) => !warnings.some((one) => one === code));
+  // The answer with the files is newer than the list: somebody else may have decided since.
+  const { status } = read.data?.proposal ?? proposal;
+  const waiting = status === "pending";
+  const blocked = skillProposalBlock({ ...proposal, status }, skill, m);
   const changedHere = fromSource?.changedHere === true;
   const editable = onEdit && read.data && !isNew && skill?.retiredAt === null ? read.data : null;
   const decision = () => ({
@@ -127,6 +142,10 @@ export function SuggestionReview({
     onApproved?.(kept);
   };
   const reject = async () => {
+    const question = `${m(SKILL_REJECT_QUESTION.title)}\n${m(SKILL_REJECT_QUESTION.detail)}`;
+    const sure = await (requestConfirmDialog(question, { variant: "destructive" }) ??
+      window.confirm(question));
+    if (!sure) return;
     setBusy("reject");
     setProblem(null);
     const sent = await send(skillsEnvironment.rejectProposal, decision());
@@ -241,7 +260,7 @@ export function SuggestionReview({
         </Alert>
       )}
 
-      {read.data ? (
+      {!waiting ? null : read.data ? (
         <SkillBundleDiffView
           oldFiles={read.data.baseFiles}
           newFiles={read.data.files}
@@ -260,24 +279,22 @@ export function SuggestionReview({
         </div>
       )}
 
-      {notices.length === 0 ? null : (
-        <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {notices.map((notice) => (
-            <li key={`${notice.code}:${notice.path}`} className="wrap-anywhere">
-              <span className="font-mono">{notice.path}</span>: {skillNoticeText(notice, m)}
-            </li>
-          ))}
-        </ul>
-      )}
+      <SkillNotices notices={notices} />
 
       <Problem text={problem} />
-      {mayChange ? (
+      {mayChange && waiting ? (
         <div className="flex flex-wrap items-end gap-2 border-t pt-4">
+          {isNew && blocked === null ? (
+            <p className="flex w-full items-start gap-2 text-sm font-medium">
+              <ZapIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              {skillNewPlaceText(proposal.scope, products, m)}
+            </p>
+          ) : null}
           <div className="min-w-56 flex-1">
             <Field label={gt`Your note (optional)`}>
-              {(id) => (
+              {(control) => (
                 <Input
-                  id={id}
+                  {...control}
                   value={note}
                   maxLength={2048}
                   onChange={(event) => setNote(event.target.value)}
