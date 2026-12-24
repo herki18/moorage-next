@@ -51,18 +51,40 @@ function FolderRow({
   const canDelete = useAtomValue(vcsEnvironment.removeWorktree.permissionAtom(environmentId));
   const [deleting, setDeleting] = useState(false);
   const count = folder.unpushedCommits ?? 0;
+  const stashes = folder.stashes ?? 0;
+  const worktrees = folder.worktrees ?? 0;
+  const unknown =
+    folder.unpushedCommits === null ||
+    folder.localChanges === null ||
+    folder.stashes === null ||
+    folder.worktrees === null;
   const state = [
     ...(folder.archived ? [gt`Archived`] : []),
     ...(folder.localChanges === true ? [gt`Changes not committed`] : []),
-    count > 0
-      ? gt`${plural({ count }, { one: part`1 commit not pushed`, other: part`${{ count }} commits not pushed` })}`
-      : folder.unpushedCommits === null || folder.localChanges === null
-        ? gt`Could not check for unsaved work`
+    ...(count > 0
+      ? [
+          gt`${plural({ count }, { one: part`1 commit not pushed`, other: part`${{ count }} commits not pushed` })}`,
+        ]
+      : []),
+    ...(stashes > 0
+      ? [
+          gt`${plural({ count: stashes }, { one: part`1 stashed change`, other: part`${{ count: stashes }} stashed changes` })}`,
+        ]
+      : []),
+    ...(worktrees > 0
+      ? [
+          gt`${plural({ count: worktrees }, { one: part`1 other worktree needs it`, other: part`${{ count: worktrees }} other worktrees need it` })}`,
+        ]
+      : []),
+    unknown
+      ? gt`Could not check for unsaved work`
+      : count > 0 || stashes > 0 || worktrees > 0
+        ? null
         : folder.merged
           ? gt`Merged`
-          : folder.localChanges === false
-            ? gt`Everything pushed`
-            : null,
+          : folder.localChanges
+            ? null
+            : gt`Everything pushed`,
     folder.madeAs === "copy" ? gt`Full copy` : gt`Worktree`,
   ].filter((part) => part !== null);
 
@@ -105,6 +127,21 @@ function FolderRow({
       }),
     );
     if (!(confirmed._tag === "Success" && confirmed.value)) return;
+    // The question can stay open for long. It was only about what it named.
+    const latest = await inspectFolder(environmentId, folder.path);
+    if (
+      latest === null ||
+      latest.threads.some((user) => user.working) ||
+      freshFolderDeleteQuestion(folder.path, latest, m).message !== question.message
+    ) {
+      toastManager.add({
+        type: "error",
+        title: gt`The folder was not deleted`,
+        description: gt`It changed while the question was open. Look at it again and delete it then.`,
+      });
+      onDeleted();
+      return;
+    }
     const removed = await runAtomCommand(
       appAtomRegistry,
       vcsEnvironment.removeWorktree,

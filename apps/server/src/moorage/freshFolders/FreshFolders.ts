@@ -34,6 +34,7 @@ import {
   isFreshFolderCopy,
   isFullCopyOf,
 } from "./freshFolderPaths.ts";
+import { readFreshFolderWork } from "./freshFolderWork.ts";
 
 const CHECKOUT_PROGRESS_LINE = /Updating files:\s+(\d+)%\s+\((\d+)\/(\d+)\)/;
 
@@ -481,34 +482,18 @@ const make = Effect.gen(function* () {
     });
   });
 
-  /**
-   * Commits on no remote branch, or null when Git cannot tell. A full copy holds every branch it
-   * has, and a detached HEAD; a worktree's other branches live on in the shared copy.
-   */
-  const unpushedCommits = (folder: string, madeAs: FreshFolderMakeAs | "detached-worktree") =>
-    tryRun("unpushedCommits", folder, [
-      "rev-list",
-      "--count",
-      ...(madeAs === "copy" ? ["--branches", "HEAD"] : ["HEAD"]),
-      "--not",
-      // A detached worktree's commits on a branch stay in the shared copy; the rest go with it.
-      ...(madeAs === "detached-worktree" ? ["--branches"] : []),
-      "--remotes",
-    ]).pipe(
-      Effect.map((count) => {
-        const parsed = count === null || count === "" ? Number.NaN : Number(count);
-        return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
-      }),
+  /** What deleting the folder loses. */
+  const readWork = (folder: string, madeAs: FreshFolderMakeAs) =>
+    readFreshFolderWork({ execute: git.execute, folder, madeAs }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
     );
 
-  /** Whether files are changed or added and not committed, or null when Git cannot tell. */
-  const localChanges = (folder: string) =>
-    tryRun("localChanges", folder, [
-      "status",
-      "--porcelain",
-      "--untracked-files=normal",
-      "--ignore-submodules=none",
-    ]).pipe(Effect.map((status) => (status === null ? null : status !== "")));
+  /** A worktree's commits on no remote. They stay on its branch, so deleting it loses none. */
+  const unpushedOnBranch = (folder: string) =>
+    tryRun("unpushedOnBranch", folder, ["rev-list", "--count", "HEAD", "--not", "--remotes"]).pipe(
+      Effect.map((count) => (count === null || count === "" ? null : Number(count))),
+    );
 
   const currentBranch = (folder: string) =>
     tryRun("currentBranch", folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
@@ -617,14 +602,20 @@ const make = Effect.gen(function* () {
             if (!(yield* ofThisProject(folder, copy))) return null;
             const threadId = bound.get(yield* keyOf(folder)) ?? null;
             const branch = yield* currentBranch(folder);
+            const work = yield* readWork(folder, copy ? "copy" : "worktree");
             const entry: MoorageFreshFolder = {
               path: folder,
               madeAs: copy ? "copy" : "worktree",
               threadId,
               archived: threadId !== null && !live.some((binding) => binding.threadId === threadId),
               branch,
-              unpushedCommits: yield* unpushedCommits(folder, copy ? "copy" : "worktree"),
-              localChanges: yield* localChanges(folder),
+              unpushedCommits:
+                copy || branch === null || work.unpushedCommits !== 0
+                  ? work.unpushedCommits
+                  : yield* unpushedOnBranch(folder),
+              localChanges: work.localChanges,
+              stashes: work.stashes,
+              worktrees: work.worktrees,
               merged: yield* isMerged(folder, branch),
             };
             return entry;
@@ -651,6 +642,10 @@ const make = Effect.gen(function* () {
           branch: null,
           unpushedCommits: null,
           localChanges: null,
+          stashes: null,
+          worktrees: null,
+          ignoredFiles: [],
+          ignoredFileCount: null,
           threads: [],
         };
       const branch = yield* currentBranch(resolved);
@@ -658,14 +653,7 @@ const make = Effect.gen(function* () {
         freshFolder: true,
         madeAs: made,
         branch,
-        // A worktree's branch stays in the shared copy when the folder goes.
-        unpushedCommits:
-          made === "copy"
-            ? yield* unpushedCommits(resolved, "copy")
-            : branch === null
-              ? yield* unpushedCommits(resolved, "detached-worktree")
-              : 0,
-        localChanges: yield* localChanges(resolved),
+        ...(yield* readWork(resolved, made)),
         threads: yield* usersOf(resolved),
       };
     },

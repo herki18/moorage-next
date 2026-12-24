@@ -135,11 +135,23 @@ export async function inspectFolder(
   return result._tag === "Success" ? result.value : null;
 }
 
+/** Whether something about the folder is unknown, so it must not pass for saved. */
+const couldNotCheck = (work: MoorageFreshFolderInspection | null) =>
+  work === null ||
+  work.localChanges === null ||
+  work.unpushedCommits === null ||
+  work.stashes === null ||
+  work.worktrees === null ||
+  work.ignoredFileCount === null;
+
 /** The warnings a delete question carries for work only the folder holds. */
 function workWarnings(inspection: MoorageFreshFolderInspection | null, m: M): string[] {
   const count = inspection?.unpushedCommits ?? 0;
-  const unknown =
-    inspection === null || inspection.localChanges === null || inspection.unpushedCommits === null;
+  const stashes = inspection?.stashes ?? 0;
+  const worktrees = inspection?.worktrees ?? 0;
+  const ignored = inspection?.ignoredFiles ?? [];
+  const names = ignored.join(", ");
+  const more = (inspection?.ignoredFileCount ?? 0) - ignored.length;
   // Counted across every branch, so no one branch is named.
   return [
     ...(count === 0
@@ -158,7 +170,48 @@ function workWarnings(inspection: MoorageFreshFolderInspection | null, m: M): st
     ...(inspection?.localChanges === true
       ? [m(msg("It has changes that are not committed. Deleting the folder loses them."))]
       : []),
-    ...(unknown
+    ...(stashes === 0
+      ? []
+      : [
+          m(
+            msg`${plural(
+              { count: stashes },
+              {
+                one: part`It has 1 stashed change. Deleting the folder loses it.`,
+                other: part`It has ${{ count: stashes }} stashed changes. Deleting the folder loses them.`,
+              },
+            )}`,
+          ),
+        ]),
+    ...(worktrees === 0
+      ? []
+      : [
+          m(
+            msg`${plural(
+              { count: worktrees },
+              {
+                one: part`1 other worktree needs this folder. It is lost or stops working.`,
+                other: part`${{ count: worktrees }} other worktrees need this folder. They are lost or stop working.`,
+              },
+            )}`,
+          ),
+        ]),
+    ...(ignored.length === 0
+      ? []
+      : [
+          more > 0
+            ? m(
+                msg`${plural(
+                  { count: more },
+                  {
+                    one: part`Files Git ignores go too: ${{ names }} and 1 more.`,
+                    other: part`Files Git ignores go too: ${{ names }} and ${{ count: more }} more.`,
+                  },
+                )}`,
+              )
+            : m(msg`Files Git ignores go too: ${{ names }}.`),
+        ]),
+    ...(couldNotCheck(inspection)
       ? [
           m(
             msg(
@@ -172,7 +225,11 @@ function workWarnings(inspection: MoorageFreshFolderInspection | null, m: M): st
 
 /** Whether deleting the folder could lose work, as far as anyone can tell. */
 const mayLoseWork = (inspection: MoorageFreshFolderInspection | null) =>
-  inspection === null || inspection.localChanges !== false || inspection.unpushedCommits !== 0;
+  inspection === null ||
+  inspection.localChanges !== false ||
+  inspection.unpushedCommits !== 0 ||
+  inspection.stashes !== 0 ||
+  inspection.worktrees !== 0;
 
 function deleteQuestion(
   intro: ReadonlyArray<string>,

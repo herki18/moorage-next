@@ -5,40 +5,21 @@ import * as Path from "effect/Path";
 
 import type * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { isFullCopyOf } from "./freshFolderPaths.ts";
-
-const STATUS_CHECK_MAX_BYTES = 64 * 1024;
-const CHECK_TIMEOUT_MS = 60_000;
+import { holdsNoWork, readFreshFolderWork } from "./freshFolderWork.ts";
 
 /** Why a full copy stays when removal is not forced: its work exists nowhere else. */
-const keepReason = Effect.fn("FreshFolderRemoval.keepReason")(
-  function* (
-    input: {
-      readonly operation: string;
-      readonly execute: GitVcsDriver.GitVcsDriver["Service"]["execute"];
-    },
-    folder: string,
-  ) {
-    const status = yield* input.execute({
-      operation: input.operation,
-      cwd: folder,
-      args: ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"],
-      maxOutputBytes: STATUS_CHECK_MAX_BYTES,
-      appendTruncationMarker: true,
-      timeoutMs: CHECK_TIMEOUT_MS,
-    });
-    if (status.stdout !== "" || status.stdoutTruncated)
-      return "contains modified or untracked files";
-    const unpushed = yield* input.execute({
-      operation: input.operation,
-      cwd: folder,
-      // HEAD counts commits made on a detached HEAD; an unborn one fails, so it is not checked.
-      args: ["rev-list", "--count", "--branches", "HEAD", "--not", "--remotes"],
-      timeoutMs: CHECK_TIMEOUT_MS,
-    });
-    return unpushed.stdout.trim() === "0" ? null : "has commits that are not pushed";
-  },
-  Effect.orElseSucceed(() => "could not be checked"),
-);
+const keepReason = Effect.fn("FreshFolderRemoval.keepReason")(function* (
+  execute: GitVcsDriver.GitVcsDriver["Service"]["execute"],
+  folder: string,
+) {
+  const work = yield* readFreshFolderWork({ execute, folder, madeAs: "copy" });
+  if (work.localChanges === true) return "contains modified or untracked files";
+  if ((work.unpushedCommits ?? 0) > 0) return "has commits that are not pushed";
+  if ((work.stashes ?? 0) > 0) return "has stashed changes";
+  if ((work.worktrees ?? 0) > 0) return "holds the repository of other worktrees";
+  if (!holdsNoWork(work) || work.ignoredFileCount === null) return "could not be checked";
+  return work.ignoredFileCount > 0 ? `has ignored files (${work.ignoredFiles.join(", ")})` : null;
+});
 
 /**
  * Moorage Next: a fresh folder made as a full copy of `cwd` is a clone of its own, so it goes
@@ -66,7 +47,7 @@ export const removeFullCopy = Effect.fn("FreshFolderRemoval.removeFullCopy")(fun
 ) {
   const path = yield* Path.Path;
   if (!(yield* isFullCopyOf(path, folder, input.cwd))) return Option.none<A>();
-  const kept = input.force ? null : yield* keepReason(input, folder);
+  const kept = input.force ? null : yield* keepReason(input.execute, folder);
   if (kept !== null) return yield* refuse(`'${folder}' ${kept}, use --force to delete it`);
   const failure = yield* removeFolder(folder).pipe(
     Effect.mapError((cause) => refuse(`failed to delete '${folder}'`, cause)),
