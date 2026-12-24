@@ -96,6 +96,10 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
   const read = Effect.fnUntraced(function* () {
     const now = yield* Clock.currentTimeMillis;
     for (const event of input.events()) {
+      if (event.type === "not-held") {
+        yield* Effect.logWarning("A program an agent started runs outside its limits", event);
+        continue;
+      }
       const unit = units.get(event.unit);
       if (event.type === "refused") {
         if (unit === undefined) {
