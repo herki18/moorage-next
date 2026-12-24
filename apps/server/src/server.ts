@@ -179,6 +179,9 @@ import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as MoorageLayer from "./moorage/layer.ts";
 import * as ArtifactShareHttp from "./moorage/artifacts/artifactShareHttp.ts";
 import * as MoorageProductsLayer from "./moorage/products/layer.ts";
+import * as FreshFolders from "./moorage/freshFolders/FreshFolders.ts";
+import * as UnfinishedClones from "./moorage/products/UnfinishedClones.ts";
+import * as MoorageCheckoutSetup from "./moorage/products/CheckoutSetup.ts";
 import * as MoorageWorkLayer from "./moorage/work/layer.ts";
 import * as MoorageWorkBranchMerges from "./moorage/work/WorkBranchMerges.ts";
 import * as MoorageWorkPullRequests from "./moorage/work/WorkPullRequests.ts";
@@ -568,6 +571,7 @@ const layerSourceControlRepositoryService = SourceControlRepositoryService.layer
 
 const layerProjectCloneTracker = ProjectCloneTracker.layer.pipe(
   Layer.provide(layerSourceControlRepositoryService),
+  Layer.provide(UnfinishedClones.layer.pipe(Layer.provide(GitVcsDriver.layer))),
 );
 
 const layerKnownWorkspaces = KnownWorkspaces.layer.pipe(
@@ -903,14 +907,23 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
-  Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
   Layer.provideMerge(
-    Layer.merge(
+    Layer.mergeAll(
+      layerTaskFolders,
+      LayoutCommandApprovalWrites.layer,
+      FreshFolders.layer.pipe(
+        Layer.provide(Layer.mergeAll(ProjectStore.layer, ProjectionStoreV2.layer)),
+      ),
+    ),
+  ),
+  Layer.provideMerge(
+    Layer.mergeAll(
       MoorageLayer.layer.pipe(
         Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
         Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
       ),
       MoorageWorkLayer.layer.pipe(Layer.provideMerge(MoorageProductsLayer.layer)),
+      MoorageCheckoutSetup.layer.pipe(Layer.provide(T3ProjectFileLoader.layer)),
     ),
   ),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.

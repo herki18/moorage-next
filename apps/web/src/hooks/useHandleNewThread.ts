@@ -1,3 +1,4 @@
+import { newThreadEnvMode } from "~/moorage/freshFolders/freshFoldersOn";
 import {
   scopedProjectKey,
   scopeProjectRef,
@@ -213,26 +214,30 @@ export function createNewThreadHandler(router: AnyRouter) {
         destinationDraftId,
       });
     const envModeFor = (projectFile: T3ProjectFile | null): DraftThreadEnvMode =>
-      resolveNewThreadEnvMode({
-        projectSettings: resolveProjectSettings(
-          targetServerSettings,
-          project?.id ?? null,
-          project,
-          projectFile,
-        ),
-        workspaceRoot: project?.workspaceRoot ?? null,
-        newProjectsRoot: environmentServerConfigs.get(projectRef.environmentId)?.newProjectsRoot,
-        projectHasThreads:
-          readThreadShells().some(
-            (thread) =>
-              thread.environmentId === projectRef.environmentId &&
-              thread.projectId === projectRef.projectId,
-          ) ||
-          readUnloadedThreadCount(
-            [{ environmentId: projectRef.environmentId, id: projectRef.projectId }],
-            [],
-          ) > 0,
-      });
+      // Moorage Next: a Project's thread gets a fresh folder, unless a default was chosen.
+      newThreadEnvMode(
+        project,
+        resolveNewThreadEnvMode({
+          projectSettings: resolveProjectSettings(
+            targetServerSettings,
+            project?.id ?? null,
+            project,
+            projectFile,
+          ),
+          workspaceRoot: project?.workspaceRoot ?? null,
+          newProjectsRoot: environmentServerConfigs.get(projectRef.environmentId)?.newProjectsRoot,
+          projectHasThreads:
+            readThreadShells().some(
+              (thread) =>
+                thread.environmentId === projectRef.environmentId &&
+                thread.projectId === projectRef.projectId,
+            ) ||
+            readUnloadedThreadCount(
+              [{ environmentId: projectRef.environmentId, id: projectRef.projectId }],
+              [],
+            ) > 0,
+        }),
+      );
     const startFromOriginFor = (envMode: DraftThreadEnvMode) =>
       resolveNewDraftStartFromOrigin({
         envMode,

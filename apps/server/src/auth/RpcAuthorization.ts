@@ -51,6 +51,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.moorageArtifactsList]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageFreshFoldersList]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageFreshFoldersInspect]: AuthOrchestrationReadScope,
   // Whose agents they are is only sent to people who may change their limits.
   [WS_METHODS.moorageMemoryPage]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageProductsList]: AuthOrchestrationReadScope,
@@ -228,6 +230,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsCreateNew]: AuthOrchestrationOperateScope,
   [WS_METHODS.shellOpenInEditor]: AuthOrchestrationOperateScope,
   [WS_METHODS.filesystemBrowse]: AuthFilesystemReadScope,
+  [WS_METHODS.filesystemRoots]: AuthFilesystemReadScope,
   [WS_METHODS.workspaceListFolders]: AuthFilesystemReadScope,
   // The command text comes out of a file in the project folder.
   [WS_METHODS.workspaceLayoutCommands]: AuthFilesystemReadScope,

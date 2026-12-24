@@ -4,6 +4,11 @@
  * examples put on its server (scripts/moorage-next/example-work.ts). The pages read the server's
  * own items, turned into these shapes by moorageWork.ts.
  */
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  MoorageCheckoutRef,
+  MoorageDefaultCheckout,
+} from "@t3tools/contracts/moorageProducts";
 import type { MoorageWorkItem, MoorageWorkThreadTie } from "@t3tools/contracts/moorageWork";
 
 import {
@@ -86,6 +91,12 @@ export interface ProjectEntry {
   readonly checks: string;
   readonly items: ReadonlyArray<WorkRow>;
   readonly milestones: ReadonlyArray<Milestone>;
+  /** The checkout each computer starts new threads in. */
+  readonly defaultCheckouts?: ReadonlyArray<MoorageDefaultCheckout>;
+  /** Checkouts taken off the Project, which stay on disk with their threads. */
+  readonly forgottenCheckouts?: ReadonlyArray<MoorageCheckoutRef>;
+  /** Computers where the person chose no default, so a found checkout does not become it. */
+  readonly noDefaultOn?: ReadonlyArray<EnvironmentId>;
   /** The server's; send it back with a change. */
   readonly revision: number;
 }

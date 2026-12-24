@@ -65,5 +65,21 @@ export function createMoorageProductsEnvironmentAtoms<R, E>(
       label: "environment-command:moorage-products:remove-project",
       tag: WS_METHODS.moorageProductsRemoveProject,
     }),
+    claimDefaultCheckout: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-products:claim-default-checkout",
+      tag: WS_METHODS.moorageProductsClaimDefaultCheckout,
+    }),
+    chooseDefaultCheckout: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-products:choose-default-checkout",
+      tag: WS_METHODS.moorageProductsChooseDefaultCheckout,
+    }),
+    forgetCheckout: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-products:forget-checkout",
+      tag: WS_METHODS.moorageProductsForgetCheckout,
+    }),
+    bringBackCheckout: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-products:bring-back-checkout",
+      tag: WS_METHODS.moorageProductsBringBackCheckout,
+    }),
   };
 }

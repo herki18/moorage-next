@@ -11,8 +11,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
-import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { MoorageProductsList } from "@t3tools/contracts/moorageProducts";
+import { EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  MoorageCheckoutRef,
+  MoorageDefaultCheckout,
+  MoorageProductsList,
+} from "@t3tools/contracts/moorageProducts";
 import type { MoorageWorkList, MoorageWorkSummary } from "@t3tools/contracts/moorageWork";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -282,7 +286,7 @@ appAtomRegistry.subscribe(
 );
 
 const readProductsState = () => appAtomRegistry.get(productsStateAtom);
-const readProducts = () => readProductsState().products;
+export const readProducts = () => readProductsState().products;
 
 export const useProductsState = () => useAtomValue(productsStateAtom);
 
@@ -455,6 +459,65 @@ export async function addProject(input: {
     allProjects(products).some((entry) => entry.slug === sent.value.slug),
   );
   return { slug: sent.value.slug };
+}
+
+/**
+ * Makes the checkout its computer's default for the Project unless it has one. Answers with the
+ * computer's default, or null when it has none or the server that keeps Products could not be
+ * asked. `made` is a checkout just made there, which also ends a choice of no default.
+ */
+export async function claimDefaultCheckout(
+  project: string,
+  checkout: MoorageDefaultCheckout,
+  options: { readonly replaces?: ProjectId | undefined; readonly made?: true } = {},
+): Promise<MoorageDefaultCheckout | null> {
+  const sent = await send(productsEnvironment.claimDefaultCheckout, {
+    project,
+    checkout,
+    ...(options.replaces === undefined ? {} : { replaces: options.replaces }),
+    ...(options.made ? { made: options.made } : {}),
+  });
+  return "value" in sent ? sent.value : null;
+}
+
+const sameCheckout = (left: MoorageCheckoutRef) => (right: MoorageCheckoutRef) =>
+  left.environmentId === right.environmentId && left.projectId === right.projectId;
+
+const listedProject = (products: ReadonlyArray<ProductEntry>, slug: string) =>
+  allProjects(products).find((entry) => entry.slug === slug);
+
+/** Makes the checkout its computer's default, whatever it had. Null once the list shows it. */
+export async function chooseDefaultCheckout(
+  project: string,
+  checkout: MoorageDefaultCheckout,
+): Promise<Problem> {
+  const sent = await send(productsEnvironment.chooseDefaultCheckout, { project, checkout });
+  return saved(sent, (products) =>
+    (listedProject(products, project)?.defaultCheckouts ?? []).some(sameCheckout(checkout)),
+  );
+}
+
+/** Takes the checkout off the Project. Its folder and threads stay. Null once the list shows it. */
+export async function forgetCheckout(
+  project: string,
+  checkout: MoorageCheckoutRef,
+): Promise<Problem> {
+  const sent = await send(productsEnvironment.forgetCheckout, { project, checkout });
+  return saved(sent, (products) =>
+    (listedProject(products, project)?.forgottenCheckouts ?? []).some(sameCheckout(checkout)),
+  );
+}
+
+export async function bringBackCheckout(
+  project: string,
+  checkout: MoorageCheckoutRef,
+): Promise<Problem> {
+  const sent = await send(productsEnvironment.bringBackCheckout, { project, checkout });
+  return saved(
+    sent,
+    (products) =>
+      !(listedProject(products, project)?.forgottenCheckouts ?? []).some(sameCheckout(checkout)),
+  );
 }
 
 /** Closes the Work items, lists and Milestones of removed Projects, wherever they were docked. */

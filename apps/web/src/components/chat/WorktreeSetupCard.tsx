@@ -1,3 +1,4 @@
+import { setupScriptFailed } from "@t3tools/client-runtime/moorage-fresh-folders";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { type MessageResolver } from "~/i18n/messages";
 import type { WorktreeSetupSnapshot, WorktreeSetupStage } from "@t3tools/contracts/worktreeSetup";
@@ -8,6 +9,7 @@ import {
   CircleAlertIcon,
   CircleIcon,
   LaptopIcon,
+  PlayIcon,
   MinusIcon,
   TerminalIcon,
   XIcon,
@@ -30,6 +32,8 @@ interface WorktreeSetupCardProps {
   projectRoot?: string | undefined;
   onCancel: (() => void) | null;
   onWorkLocally: (() => void) | null;
+  /** Moorage Next: the agent starts in the folder although its setup script failed. */
+  onStartAnyway?: (() => void) | null;
   onOpenTerminal: (() => void) | null;
 }
 
@@ -335,6 +339,7 @@ export function WorktreeSetupCard({
   projectRoot,
   onCancel,
   onWorkLocally,
+  onStartAnyway = null,
   onOpenTerminal,
   embedded = false,
 }: WorktreeSetupCardProps & {
@@ -403,6 +408,12 @@ export function WorktreeSetupCard({
           <Button type="button" size="xs" variant="ghost-muted" onClick={onWorkLocally}>
             <LaptopIcon aria-hidden />
             <T>Work locally</T>
+          </Button>
+        ) : null}
+        {onStartAnyway && setupScriptFailed(snapshot) ? (
+          <Button type="button" size="xs" variant="ghost-muted" onClick={onStartAnyway}>
+            <PlayIcon aria-hidden />
+            <T>Start anyway</T>
           </Button>
         ) : null}
         {onCancel && running && !checkingProject ? (

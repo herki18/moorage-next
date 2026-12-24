@@ -126,6 +126,7 @@ import {
   FilesystemBrowseInput,
   FilesystemBrowseResult,
   FilesystemBrowseError,
+  FilesystemRootsResult,
 } from "./filesystem.ts";
 import {
   WorkspaceFoldersError,
@@ -553,6 +554,10 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { MOORAGE_ARTIFACTS_WS_METHODS, MoorageArtifactsRpcs } from "./moorageArtifacts.ts";
+import {
+  MOORAGE_FRESH_FOLDERS_WS_METHODS,
+  MoorageFreshFoldersRpcs,
+} from "./moorageFreshFolders.ts";
 import { MOORAGE_MEMORY_WS_METHODS, MoorageMemoryRpcs } from "./moorageMemory.ts";
 import { MOORAGE_PRODUCTS_WS_METHODS, MoorageProductsRpcs } from "./moorageProducts.ts";
 import { MOORAGE_STORAGE_WS_METHODS, MoorageStorageRpcs } from "./moorageStorage.ts";
@@ -562,6 +567,7 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
   ...MOORAGE_ARTIFACTS_WS_METHODS,
+  ...MOORAGE_FRESH_FOLDERS_WS_METHODS,
   ...MOORAGE_MEMORY_WS_METHODS,
   ...MOORAGE_PRODUCTS_WS_METHODS,
   ...MOORAGE_STORAGE_WS_METHODS,
@@ -582,6 +588,7 @@ export const WS_METHODS = {
   shellOpenInEditor: "shell.openInEditor",
 
   filesystemBrowse: "filesystem.browse",
+  filesystemRoots: "filesystem.roots",
   workspaceListFolders: "workspace.listFolders",
   workspaceScanFolders: "workspace.scanFolders",
   workspaceTaskFolder: "workspace.taskFolder",
@@ -1963,6 +1970,12 @@ const WsFilesystemBrowseRpc = Rpc.make(WS_METHODS.filesystemBrowse, {
   error: Schema.Union([FilesystemBrowseError, EnvironmentAuthorizationError]),
 });
 
+const WsFilesystemRootsRpc = Rpc.make(WS_METHODS.filesystemRoots, {
+  payload: Schema.Struct({}),
+  success: FilesystemRootsResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsWorkspaceListFoldersRpc = Rpc.make(WS_METHODS.workspaceListFolders, {
   payload: WorkspaceListFoldersInput,
   success: WorkspaceListFoldersResult,
@@ -3048,6 +3061,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,
+  WsFilesystemRootsRpc,
   WsWorkspaceListFoldersRpc,
   WsWorkspaceScanFoldersRpc,
   WsWorkspaceTaskFolderRpc,
@@ -3156,6 +3170,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
   ...MoorageArtifactsRpcs,
+  ...MoorageFreshFoldersRpcs,
   ...MoorageProductsRpcs,
   ...MoorageMemoryRpcs,
   ...MoorageStorageRpcs,

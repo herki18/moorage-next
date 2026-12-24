@@ -1,3 +1,4 @@
+import { setupScriptFailed } from "@t3tools/client-runtime/moorage-fresh-folders";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type HeldWorktreeSetup,
@@ -36,6 +37,8 @@ export interface WorktreeSetupCardProps {
   readonly turnStarted: boolean;
   readonly onCancel: () => void;
   readonly onWorkLocally: (() => void) | null;
+  /** Moorage Next: the agent starts in the folder although its setup script failed. */
+  readonly onStartAnyway?: (() => void) | null;
 }
 
 const NO_SETUP = Atom.make(AsyncResult.initial<WorktreeSetupSnapshot | null>());
@@ -400,7 +403,7 @@ export function WorktreePreparingHeader() {
 }
 
 function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: () => void }) {
-  const { snapshot, turnStarted, onCancel, onWorkLocally, onClose } = props;
+  const { snapshot, turnStarted, onCancel, onWorkLocally, onStartAnyway, onClose } = props;
   const theme = useTheme();
   const m = useMessages();
   const canCancel = snapshot.phase === "running" && !turnStarted;
@@ -457,6 +460,22 @@ function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: (
                 }}
               />
             ) : null}
+          </View>
+        </View>
+      ) : null}
+      {onStartAnyway && setupScriptFailed(snapshot) ? (
+        <View layout={{ marginTop: 12, gap: 12 }}>
+          <View layout={{ height: 1 }} style={{ background: theme.border }} />
+          <View layout={{ flexDirection: "row", justifyContent: "flex-end", gap: 12 }}>
+            <Button
+              label={m(msg("Start anyway"))}
+              tone="secondary"
+              compact
+              onPress={() => {
+                onClose();
+                onStartAnyway();
+              }}
+            />
           </View>
         </View>
       ) : null}

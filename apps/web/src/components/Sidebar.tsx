@@ -12,8 +12,16 @@ import {
   endThreadContextDrag,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
-import { startFirstCheckout } from "../moorage/products/firstStart";
-import { folderKeys, groupsInScope, inScope, useProjectScope } from "../moorage/products/scope";
+import { startInProject } from "../moorage/products/firstStart";
+import {
+  contextInScope,
+  folderKeys,
+  groupsInScope,
+  inScope,
+  newThreadRefIn,
+  useProjectScope,
+} from "../moorage/products/scope";
+import { withMembersInScope } from "../moorage/products/sidebarScope";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
@@ -1415,14 +1423,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
     const [entry] = buildSidebarProjectPickerEntries({
-      groups: [group],
-      preferredProjectRef: resolveThreadActionProjectRef({
-        ...newThreadContext,
-        activeThread: newThreadContext.activeThread ?? undefined,
-      }),
+      groups: [withMembersInScope(moorageScope, group)],
+      preferredProjectRef: resolveThreadActionProjectRef(
+        contextInScope(moorageScope, {
+          ...newThreadContext,
+          activeThread: newThreadContext.activeThread ?? undefined,
+        }),
+      ),
     });
-    const target = entry?.targetProject ?? group;
-    void handleNewThread(readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)));
+    const target = entry?.targetProject ?? (moorageScope === null ? group : null);
+    if (target === null) return;
+    void handleNewThread(
+      newThreadRefIn(moorageScope, scopeProjectRef(target.environmentId, target.id)),
+    );
   });
   const handleProjectFolderContextMenu = useStableCallback(
     (
@@ -3742,34 +3755,36 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectGroups.length,
   );
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
-    if (startFirstCheckout(moorageScope)) {
+    if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread)) {
       if (isMobile) setOpenMobile(false);
       return;
     }
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
-      scopedProjectGroups:
-        hasEnvironmentFilter && scopeGroups.length === 1
-          ? scopeGroups
-          : boringSidebarEnabled
-            ? []
-            : scopedProjectGroups,
+      scopedProjectGroups: (hasEnvironmentFilter && scopeGroups.length === 1
+        ? scopeGroups
+        : boringSidebarEnabled
+          ? []
+          : scopedProjectGroups
+      ).map((group) => withMembersInScope(moorageScope, group)),
       viewed,
     });
     if (scopedProjectRef) {
       if (isMobile) setOpenMobile(false);
-      void handleNewThread(readNewThreadProjectRef(scopedProjectRef));
+      void handleNewThread(newThreadRefIn(moorageScope, scopedProjectRef));
       return;
     }
     if (event?.shiftKey || canReuseCurrentProject) {
       if (isMobile) setOpenMobile(false);
       // With no current or open project, such as when every project is archived, pick one.
-      void startNewThreadFromContext({
-        activeDraftThread: newThreadContext.activeDraftThread,
-        activeThread: newThreadContext.activeThread ?? undefined,
-        defaultProjectRef: newThreadContext.defaultProjectRef,
-        handleNewThread: (ref) => handleNewThread(readNewThreadProjectRef(ref)),
-      }).then((started) => {
+      void startNewThreadFromContext(
+        contextInScope(moorageScope, {
+          activeDraftThread: newThreadContext.activeDraftThread,
+          activeThread: newThreadContext.activeThread ?? undefined,
+          defaultProjectRef: newThreadContext.defaultProjectRef,
+          handleNewThread: (ref) => handleNewThread(newThreadRefIn(moorageScope, ref)),
+        }),
+      ).then((started) => {
         if (!started) openCommandPalette({ open: "new-thread-in" });
       });
       return;

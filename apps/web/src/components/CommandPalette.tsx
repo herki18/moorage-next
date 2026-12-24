@@ -1,5 +1,12 @@
 import { moorageArtifactsPaletteItems, moorageWorkPaletteItem } from "../moorage/panel/palette";
-import { inScope, useProjectScope } from "../moorage/products/scope";
+import { startInProject, startsInProject } from "../moorage/products/firstStart";
+import {
+  contextInScope,
+  inScope,
+  newThreadRefIn,
+  useProjectScope,
+} from "../moorage/products/scope";
+import { withMembersInScope } from "../moorage/products/sidebarScope";
 import { threadWorkCount } from "../moorage/panel/threadWorkCount";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -174,7 +181,6 @@ import {
   startNewThreadFromContext,
   threadHasStarted,
 } from "../lib/chatThreadActions";
-import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import {
   appendBrowsePathSegment,
   findProjectByPath,
@@ -815,14 +821,35 @@ function OpenCommandPaletteDialog(props: {
     },
   });
   const moorageScope = useProjectScope();
-  const pickerProjects = projectPickerEntries.map(({ group, targetProject }) => ({
-    ...targetProject,
-    displayName: group.displayName,
-  }));
+  // A new thread under a Project picks only from its checkouts, never a forgotten one.
+  const newThreadContext = contextInScope(moorageScope, {
+    activeDraftThread,
+    activeThread: activeThread ?? undefined,
+    defaultProjectRef,
+    handleNewThread,
+  });
+  const newThreadProjectRef = resolveThreadActionProjectRef(newThreadContext);
+  const newThreadPickerEntries =
+    moorageScope === null
+      ? projectPickerEntries
+      : buildSidebarProjectPickerEntries({
+          groups: pickableProjectGroups(projectGroups).map((group) =>
+            withMembersInScope(moorageScope, group),
+          ),
+          preferredProjectRef: newThreadProjectRef,
+        });
+  const pickerProjectsOf = (entries: typeof projectPickerEntries) =>
+    entries.map(({ group, targetProject }) => ({
+      ...targetProject,
+      displayName: group.displayName,
+    }));
+  const pickerProjects = pickerProjectsOf(projectPickerEntries);
+  const newThreadProjects = pickerProjectsOf(newThreadPickerEntries);
+  const wholeGroupByKey = new Map(projectGroups.map((group) => [group.projectKey, group]));
   const projectGroupByTargetKey = new Map(
-    projectPickerEntries.map(({ group, targetProject }) => [
+    [...newThreadPickerEntries, ...projectPickerEntries].map(({ group, targetProject }) => [
       `${targetProject.environmentId}:${targetProject.id}`,
-      group,
+      wholeGroupByKey.get(group.projectKey) ?? group,
     ]),
   );
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
@@ -1146,11 +1173,11 @@ function OpenCommandPaletteDialog(props: {
       const isScratch = (project: CommandPaletteProject) =>
         isScratchProject(project, scratchWorkspaceRootFor(project.environmentId));
       const currentEntry =
-        currentProjectId === null
+        (newThreadContext.activeThread ?? newThreadContext.activeDraftThread) == null
           ? undefined
-          : projectPickerEntries.find((entry) => entry.isPreferred);
-      const projectItems = buildNewThreadInProjectItems({
-        projects: pickerProjects.filter(
+          : newThreadPickerEntries.find((entry) => entry.isPreferred);
+      const checkoutItems = buildNewThreadInProjectItems({
+        projects: newThreadProjects.filter(
           (project) =>
             !isScratch(project) &&
             inScope(moorageScope, { environmentId: project.environmentId, projectId: project.id }),
@@ -1162,13 +1189,30 @@ function OpenCommandPaletteDialog(props: {
         locationByEnvironmentId: projectEnvironmentLocationById,
         pin: projectPin,
         runProject: async (project) => {
+          if (startInProject(moorageScope, project.environmentId, handleNewThread)) return;
           await handleNewThread(scopeProjectRef(project.environmentId, project.id));
         },
       });
+      // A Project with no checkout yet is still offered; starting it gets its code.
+      const projectItems =
+        checkoutItems.length > 0 || !startsInProject(moorageScope)
+          ? checkoutItems
+          : [
+              {
+                kind: "action" as const,
+                value: `action:new-thread-in-project:${moorageScope.slug}`,
+                searchTerms: [moorageScope.name],
+                title: moorageScope.name,
+                icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+                run: async () => {
+                  startInProject(moorageScope, null, handleNewThread);
+                },
+              },
+            ];
       if (scratchTargetEnvironmentId === null) return projectItems;
 
       const noProjectIndex = newThreadNoProjectIndex(
-        projectPickerEntries.map(({ group, targetProject, isPreferred }) => ({
+        newThreadPickerEntries.map(({ group, targetProject, isPreferred }) => ({
           isScratch: isScratchProject(
             targetProject,
             scratchWorkspaceRootFor(targetProject.environmentId),
@@ -1626,10 +1670,13 @@ function OpenCommandPaletteDialog(props: {
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
-  if (projects.length > 0) {
+  // A Project in view is offered even before this computer has any of its code.
+  if (projects.length > 0 || startsInProject(moorageScope)) {
     const activeProjectTitle =
-      projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
-      currentProject?.title ??
+      (startsInProject(moorageScope) ? moorageScope.name : null) ??
+      newThreadPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
+      // Under a Project the viewed thread's project may be another or forgotten, so it names nothing.
+      (moorageScope === null ? currentProject?.title : undefined) ??
       null;
 
     if (activeProjectTitle) {
@@ -1649,11 +1696,11 @@ function OpenCommandPaletteDialog(props: {
         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
         shortcutCommand: "chat.newLocal",
         run: async () => {
+          const viewed = activeThread ?? activeDraftThread;
+          if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread)) return;
           await startNewThreadFromContext({
-            activeDraftThread,
-            activeThread: activeThread ?? undefined,
-            defaultProjectRef,
-            handleNewThread: (ref) => handleNewThread(readNewThreadProjectRef(ref)),
+            ...newThreadContext,
+            handleNewThread: (ref) => handleNewThread(newThreadRefIn(moorageScope, ref)),
           });
         },
       });

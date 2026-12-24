@@ -10,8 +10,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../config.ts";
 import { makeLayerFromPath, makeLayerSetup } from "../../persistence/Sqlite.ts";
 import Migration0001 from "./migrations/001_Products.ts";
+import Migration0002 from "./migrations/002_DefaultCheckouts.ts";
+import Migration0003 from "./migrations/003_ForgottenCheckouts.ts";
+import Migration0004 from "./migrations/004_NoDefaultCheckout.ts";
 
-const MIGRATIONS = { "1_Products": Migration0001 };
+const MIGRATIONS = {
+  "1_Products": Migration0001,
+  "2_DefaultCheckouts": Migration0002,
+  "3_ForgottenCheckouts": Migration0003,
+  "4_NoDefaultCheckout": Migration0004,
+};
 const LATEST_MIGRATION = Object.keys(MIGRATIONS).length;
 const MIGRATIONS_TABLE = "moorage_products_migrations";
 const PRODUCTS_DATABASE_FILE = "moorage-products.sqlite";

@@ -11,8 +11,15 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
-import { startFirstCheckout } from "../moorage/products/firstStart";
-import { foldersInScope, groupsInScope, readProjectScope } from "../moorage/products/scope";
+import { startInProject } from "../moorage/products/firstStart";
+import {
+  contextInScope,
+  foldersInScope,
+  groupsInScope,
+  newThreadRefIn,
+  readProjectScope,
+} from "../moorage/products/scope";
+import { withMembersInScope } from "../moorage/products/sidebarScope";
 import {
   resolveScopedNewThreadProjectRef,
   shouldCreateNewThreadInCurrentProject,
@@ -25,7 +32,6 @@ import {
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import {
   pickableProjectGroups,
   selectProjectGroupingSettings,
@@ -106,7 +112,8 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
         selectProjectGroupingSettings(getClientSettings()),
       ),
-      handleNewThread: (ref: ScopedProjectRef) => handleNewThread(readNewThreadProjectRef(ref)),
+      handleNewThread: (ref: ScopedProjectRef) =>
+        handleNewThread(newThreadRefIn(readProjectScope(), ref)),
     };
   };
   // Grouped like the sidebar, so the shortcut and the New thread button agree.
@@ -132,8 +139,12 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
 
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
+    const moorageScope = readProjectScope();
+    const context = readThreadContext();
+    const viewed = context.activeThread ?? context.activeDraftThread;
+    if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread)) return;
     // With no current or open project, such as when every project is archived, pick one.
-    void startNewThreadFromContext(readThreadContext()).then((started) => {
+    void startNewThreadFromContext(contextInScope(moorageScope, context)).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
     });
   };
@@ -164,7 +175,6 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           useUiStateStore.getState();
         const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
         const moorageScope = readProjectScope();
-        if (startFirstCheckout(moorageScope)) return claim(event);
         const groups = groupsInScope(moorageScope, readProjectGroups(excludedEnvironmentIds));
         const settings = getClientSettings();
         const scopeKeys = resolveSidebarProjectScopeKeys({
@@ -173,21 +183,24 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           settings: selectProjectGroupingSettings(settings),
         });
         const { activeThread, activeDraftThread } = readThreadContext();
+        const viewed = activeThread ?? activeDraftThread;
+        if (startInProject(moorageScope, viewed?.environmentId ?? null, handleNewThread))
+          return claim(event);
         const visibleGroups = pickableProjectGroups(groups);
         const hasEnvironmentFilter = excludedEnvironmentIds.size > 0 || moorageScope !== null;
         const scopedProjectRef = resolveScopedNewThreadProjectRef({
           shiftKey: false,
-          scopedProjectGroups:
-            hasEnvironmentFilter && visibleGroups.length === 1
-              ? visibleGroups
-              : settings.boringSidebarEnabled
-                ? []
-                : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
+          scopedProjectGroups: (hasEnvironmentFilter && visibleGroups.length === 1
+            ? visibleGroups
+            : settings.boringSidebarEnabled
+              ? []
+              : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey))
+          ).map((group) => withMembersInScope(moorageScope, group)),
           viewed: activeThread ?? activeDraftThread,
         });
         if (scopedProjectRef) {
           claim(event);
-          void handleNewThread(readNewThreadProjectRef(scopedProjectRef));
+          void handleNewThread(newThreadRefIn(moorageScope, scopedProjectRef));
           return;
         }
         if (

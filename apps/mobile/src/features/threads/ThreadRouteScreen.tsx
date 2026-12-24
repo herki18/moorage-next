@@ -131,6 +131,7 @@ import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-
 import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
 import { threadErrorText, type ThreadSyncError } from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
+import { useStartAnyway } from "../../moorage/freshFolders";
 import { useProjects, useSideChats } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import {
@@ -178,6 +179,11 @@ const selectHasDeferredTurnWork = (rows: ReadonlyArray<ThreadStructureVisibleTur
 const selectRetryablePreparation = (structure: ThreadStructure | null) =>
   structure !== null &&
   workspacePreparationRetryRunIds(structure.runs, structure.turnItems).size > 0;
+
+const selectLastRetryRunId = (structure: ThreadStructure | null) =>
+  structure === null
+    ? null
+    : ([...workspacePreparationRetryRunIds(structure.runs, structure.turnItems)].at(-1) ?? null);
 
 function firstRouteParam(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
@@ -1363,6 +1369,11 @@ function ThreadRouteContent(
       ? worktreeSetup.phase === "running" && !worktreeSetupAgentStarted(worktreeSetup)
       : (selectedThreadDetail?.runs.some((run) => run.status === "preparing") ?? false);
   const cancelWorktreeSetup = useAtomCommand(vcsEnvironment.cancelWorktreeSetup);
+  // Moorage Next: a thread whose setup script failed can start its agent without it.
+  const startAnyway = useStartAnyway(
+    selectedThread ?? null,
+    useThreadStructureValue(selectedThreadDetailRef, selectLastRetryRunId),
+  );
   const handleCancelWorktreeSetup = () => {
     if (!selectedThread) return;
     return cancelWorktreeSetup({
@@ -1697,6 +1708,7 @@ function ThreadRouteContent(
                 turnStarted: setupTurnStartedAt !== null,
                 onCancel: () => void handleCancelWorktreeSetup(),
                 onWorkLocally: setupMessage && selectedThreadProject ? handleWorkLocally : null,
+                onStartAnyway: startAnyway,
               }
             : null
         }

@@ -139,7 +139,7 @@ function ProjectPageFor({
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const folders = useProjects();
   const checkouts = checkoutsOf(projects, folders);
-  const local = defaultCheckout(checkouts, primaryEnvironmentId);
+  const local = defaultCheckout(checkouts, primaryEnvironmentId, projects);
   const { allRows, milestones } = workOf(projects);
   const products = useProducts();
   const openKey = address.item === undefined ? null : keyOfNumber(products, address.item);

@@ -135,6 +135,8 @@ import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
+import * as MoorageCheckoutHandlers from "../moorage/products/agent/handlers.ts";
+import { ProjectCheckoutToolkit as MoorageCheckoutToolkit } from "../moorage/products/agent/tools.ts";
 import * as MoorageWorkHandlers from "../moorage/work/agent/handlers.ts";
 import { WorkToolkit as MoorageWorkToolkit } from "../moorage/work/agent/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
@@ -1790,6 +1792,7 @@ export const layerTools = Layer.mergeAll(
   layerMessageToolkit,
   // Moorage Next's tools; no T3_MCP_TOOLS copy, so their rows show as plain tool calls.
   toolkitRegistration(MoorageWorkToolkit, MoorageWorkHandlers.layer),
+  toolkitRegistration(MoorageCheckoutToolkit, MoorageCheckoutHandlers.layer),
   toolkitRegistration(ArtifactCommentTools.ArtifactCommentToolkit, ArtifactCommentTools.layer),
   toolkitRegistration(SnapTools.SnapToolkit, SnapTools.layer),
 );

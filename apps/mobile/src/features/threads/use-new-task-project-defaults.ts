@@ -1,3 +1,5 @@
+import { freshFolderEnvMode } from "@t3tools/client-runtime/moorage-fresh-folders";
+import { useProducts } from "../../moorage/products";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -66,14 +68,21 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
     t3ProjectFile,
   );
   const projectHasThreads = useProjectHasThreads(project);
+  const { products } = useProducts();
   const defaultWorkspaceMode = isScratch
     ? "local"
-    : resolveNewThreadEnvMode({
-        projectSettings,
-        workspaceRoot: project?.workspaceRoot ?? null,
-        newProjectsRoot: serverConfig?.newProjectsRoot,
-        projectHasThreads,
-      });
+    : // Moorage Next: a Project's thread gets a fresh folder, unless a default was chosen.
+      freshFolderEnvMode(
+        serverConfig,
+        project,
+        products,
+        resolveNewThreadEnvMode({
+          projectSettings,
+          workspaceRoot: project?.workspaceRoot ?? null,
+          newProjectsRoot: serverConfig?.newProjectsRoot,
+          projectHasThreads,
+        }),
+      );
   // While t3.json loads, the environment default is provisional; t3.json may replace it.
   const defaultWorkspaceModeSettled =
     projectSettings.sources.defaultThreadEnvMode !== "environment" ||

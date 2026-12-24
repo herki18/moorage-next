@@ -1,3 +1,9 @@
+import {
+  CODE_FOLDER_REFUSALS,
+  codeFolderRefusalMessage,
+  isCodeFolderRefusal,
+} from "./moorageCheckout.ts";
+import { FreshFolderMakeAs } from "./moorageFreshFolders.ts";
 import { ReadAloudPreference } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -1317,6 +1323,8 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "defaultThreadEnvMode",
   "newWorktreesStartFromOrigin",
   "worktreeSubmodules",
+  "freshFolderPerThread",
+  "freshFolderMakeAs",
   "defaultAutoPull",
   "defaultProjectScripts",
   "enableAgentBrowserAccess",
@@ -1362,6 +1370,8 @@ export const ProjectSettingsOverrides = Schema.Struct({
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
   worktreeSubmodules: ForwardCompatibleOptional(WorktreeSubmodules),
+  freshFolderPerThread: Schema.optionalKey(Schema.Boolean),
+  freshFolderMakeAs: ForwardCompatibleOptional(FreshFolderMakeAs),
   defaultAutoPull: Schema.optionalKey(Schema.Boolean),
   defaultProjectScripts: Schema.optionalKey(Schema.Array(ProjectScript)),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
@@ -1575,6 +1585,13 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Moorage Next: install newer releases of this server by itself (apps/server/src/moorage). */
   automaticServerUpdates: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Moorage Next: each new thread starts in a fresh folder of its own (apps/server/src/moorage/freshFolders). */
+  freshFolderPerThread: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  freshFolderMakeAs: ForwardCompatibleNullable(FreshFolderMakeAs).pipe(
+    Schema.withDecodingDefault(Effect.succeed("worktree" as const)),
+  ),
+  /** Where full copies go; worktrees go where T3 Code puts them. Empty is `threads` in the code folder. */
+  freshFoldersDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Holds an OS sleep inhibitor while any run is active; closing a laptop lid still sleeps it. */
   keepAwakeWhileAgentsWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Moorage Next: workers each test or build of an agent may start. Null follows the computer, 0 is no limit. */
@@ -2301,6 +2318,7 @@ export const ServerSettingsOperation = Schema.Literals([
   "prepare-directory",
   "write-managed-setting",
   "use-disallowed-provider",
+  ...CODE_FOLDER_REFUSALS,
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
 
@@ -2320,10 +2338,15 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
     managedBy: Schema.optional(Schema.String),
     /** For `use-disallowed-provider`: the provider's name as users know it. */
     providerLabel: Schema.optional(Schema.String),
+    /** For a code folder refusal: the folder as it was written. */
+    path: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
+    if (isCodeFolderRefusal(this.operation)) {
+      return codeFolderRefusalMessage(this.operation, this.path ?? "");
+    }
     if (this.operation === "write-managed-setting") {
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
     }
@@ -2417,6 +2440,9 @@ export const ServerSettingsPatch = Schema.Struct({
   autoUpdateProviders: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   automaticServerUpdates: Schema.optionalKey(Schema.Boolean),
+  freshFolderPerThread: Schema.optionalKey(Schema.Boolean),
+  freshFolderMakeAs: Schema.optionalKey(Schema.NullOr(FreshFolderMakeAs)),
+  freshFoldersDirectory: Schema.optionalKey(TrimmedString),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   agentWorkers: Schema.optionalKey(Schema.NullOr(AgentWorkers)),
   turnLimits: Schema.optionalKey(Schema.NullOr(TurnLimits)),

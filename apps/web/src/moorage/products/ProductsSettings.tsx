@@ -41,6 +41,7 @@ import { readLocalApi } from "~/localApi";
 import { toastManager } from "~/components/ui/toast";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { CrumbIcon } from "./Crumbs";
+import { ProjectCheckouts } from "./ProjectCheckouts";
 import type { ProductEntry, ProjectEntry } from "./data";
 import { repositoryLabel, shortRepository } from "./repository";
 import {
@@ -724,6 +725,7 @@ export function ProductsSettings() {
         {project ? (
           <>
             <ProjectFields project={project} />
+            <ProjectCheckouts project={project} />
             <RemoveSection
               kind="project"
               name={project.name}

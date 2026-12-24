@@ -8,8 +8,12 @@ import {
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { selectGroupDefaultProject } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import { isForgottenMoorageCheckout } from "@t3tools/contracts/moorageProducts";
 import { PULL_REQUEST_LIST_PROJECT_LIMIT } from "@t3tools/contracts/pullRequest";
 
+import type { ChatThreadActionContext } from "~/lib/chatThreadActions";
+import { readNewThreadProjectRef } from "~/lib/newThreadProject";
 import {
   ISSUES_PANEL_REF,
   PULL_REQUESTS_PANEL_REF,
@@ -46,13 +50,28 @@ export interface ProjectScope {
 const keysOf = (projects: ReadonlyArray<ProjectEntry>) =>
   projects.flatMap((project) => repositoryKey(project.repository) ?? []);
 
-/** The folders that are checkouts of any of these Projects. */
+/** Whether a person took the folder off one of these Projects. */
+export function isForgotten(
+  projects: ReadonlyArray<ProjectEntry>,
+  folder: { readonly environmentId: EnvironmentId; readonly id: ProjectId },
+): boolean {
+  return projects.some((project) =>
+    isForgottenMoorageCheckout(project, {
+      environmentId: folder.environmentId,
+      projectId: folder.id,
+    }),
+  );
+}
+
+/** The folders that are checkouts of any of these Projects, less those a person forgot. */
 export function checkoutsOf(
   projects: ReadonlyArray<ProjectEntry>,
   folders: ReadonlyArray<EnvironmentProject>,
 ): ReadonlyArray<EnvironmentProject> {
   const keys = keysOf(projects);
-  return folders.filter((folder) => keys.some((key) => isCheckoutOf(key, folder)));
+  return folders.filter(
+    (folder) => keys.some((key) => isCheckoutOf(key, folder)) && !isForgotten(projects, folder),
+  );
 }
 
 export function scopeOf(
@@ -150,13 +169,34 @@ export function useCheckouts(project: ProjectEntry): ReadonlyArray<EnvironmentPr
   return checkoutsOf([project], useProjects());
 }
 
-/** The checkout a new thread starts in: the primary computer's, at the repository's root. */
+/** A computer's checkout a new thread starts in: the one the Products server keeps, else the first. */
+export function checkoutOn(
+  environmentId: EnvironmentId | null,
+  checkouts: ReadonlyArray<EnvironmentProject>,
+  projects: ReadonlyArray<ProjectEntry>,
+): EnvironmentProject | undefined {
+  const here = checkouts.filter((checkout) => checkout.environmentId === environmentId);
+  const kept = projects.flatMap((project) => project.defaultCheckouts ?? []);
+  return (
+    here.find((checkout) =>
+      kept.some(
+        (entry) =>
+          entry.environmentId === checkout.environmentId && entry.projectId === checkout.id,
+      ),
+    ) ?? selectGroupDefaultProject(here)
+  );
+}
+
+/** The checkout a new thread starts in: the primary computer's default, else another computer's. */
 export function defaultCheckout(
   checkouts: ReadonlyArray<EnvironmentProject>,
   primaryEnvironmentId: EnvironmentId | null,
+  projects: ReadonlyArray<ProjectEntry>,
 ): EnvironmentProject | undefined {
-  const here = checkouts.filter((checkout) => checkout.environmentId === primaryEnvironmentId);
-  return selectGroupDefaultProject(here.length > 0 ? here : checkouts);
+  return (
+    checkoutOn(primaryEnvironmentId, checkouts, projects) ??
+    checkoutOn(checkouts[0]?.environmentId ?? null, checkouts, projects)
+  );
 }
 
 export function inScope(
@@ -171,6 +211,24 @@ export function inScope(
         (ref.environmentId === undefined || checkout.environmentId === ref.environmentId),
     )
   );
+}
+
+/**
+ * The thread in view as the place a new thread starts, dropped when it is outside the scope (another
+ * Project's folder, or a checkout a person forgot), so the new thread starts in one of the scope's own.
+ */
+export function contextInScope(
+  scope: ProjectScope | null,
+  context: ChatThreadActionContext,
+): ChatThreadActionContext {
+  if (scope === null) return context;
+  const { activeThread, activeDraftThread } = context;
+  return {
+    ...context,
+    activeThread: activeThread && inScope(scope, activeThread) ? activeThread : undefined,
+    activeDraftThread:
+      activeDraftThread && inScope(scope, activeDraftThread) ? activeDraftThread : null,
+  };
 }
 
 /**
@@ -191,6 +249,15 @@ export function folderKeys(scope: ProjectScope | null): ReadonlySet<string> | nu
   return scope === null
     ? null
     : new Set(scope.checkouts.map((checkout) => `${checkout.environmentId}:${checkout.id}`));
+}
+
+/**
+ * The checkout a new thread opens in when nobody named a computer, as T3 Code picks it. One it picks
+ * outside the scope, such as a checkout a person forgot, gives way to `ref`.
+ */
+export function newThreadRefIn(scope: ProjectScope | null, ref: ScopedProjectRef) {
+  const target = readNewThreadProjectRef(ref);
+  return inScope(scope, target) ? target : ref;
 }
 
 /** The folders a page picks from: every one of them under All, the Project's checkouts under it. */

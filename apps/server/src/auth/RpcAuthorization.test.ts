@@ -105,6 +105,10 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.moorageProductsAddProject,
       WS_METHODS.moorageProductsChangeProject,
       WS_METHODS.moorageProductsRemoveProject,
+      WS_METHODS.moorageProductsClaimDefaultCheckout,
+      WS_METHODS.moorageProductsChooseDefaultCheckout,
+      WS_METHODS.moorageProductsForgetCheckout,
+      WS_METHODS.moorageProductsBringBackCheckout,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }
@@ -778,6 +782,60 @@ it.effect("answering a secret request with a reference needs provider management
         Effect.flip,
       ),
     ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+  }),
+);
+
+it.effect("a clone that saves setup needs what saving a project script needs", () =>
+  Effect.gen(function* () {
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (
+          tag,
+        ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.projectCloneStart> =>
+          tag !== WS_METHODS.projectCloneStart,
+      ),
+    );
+    let handled = 0;
+    const handler = group.toLayerHandler(WS_METHODS.projectCloneStart, (input) =>
+      Effect.sync(() => {
+        handled++;
+        return {
+          projectId: input.projectId,
+          cwd: input.destinationPath,
+          remoteUrl: "https://github.com/o/n.git",
+          repository: null,
+        };
+      }),
+    );
+    const clientWith = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+      );
+    const clone = {
+      projectId: ProjectId.make("project-1"),
+      title: "n",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      remoteUrl: "https://github.com/o/n.git",
+      destinationPath: "/code/o/n",
+    };
+    const withSetup = { ...clone, setup: { command: "pnpm install" } };
+
+    const operator = yield* clientWith(AuthSourceControlWriteScope, AuthOrchestrationOperateScope);
+    expect(
+      yield* operator[WS_METHODS.projectCloneStart](withSetup).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+    expect(handled).toBe(0);
+    // Without setup the clone stays with the source-control grant alone.
+    yield* (yield* clientWith(AuthSourceControlWriteScope))[WS_METHODS.projectCloneStart](clone);
+    expect(handled).toBe(1);
+
+    const settings = yield* clientWith(
+      AuthSourceControlWriteScope,
+      AuthOrchestrationOperateScope,
+      AuthSettingsWriteScope,
+    );
+    yield* settings[WS_METHODS.projectCloneStart](withSetup);
+    expect(handled).toBe(2);
   }),
 );
 

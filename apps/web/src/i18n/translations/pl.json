@@ -10971,10 +10971,6 @@
   "d0f59e3bd18a620a": "Kiedy kompaktować bezczynny wątek Claude o ponad 200 000 tokenów: po Twoim powrocie, tuż przed wygaśnięciem jego cache promptów albo nigdy. Każdy dostawca Claude może to nadpisać.",
   "c4187917b1a58a7f": "Zresetuj kompaktowanie bezczynnych wątków do domyślnych",
   "e4ca6af30278cfd4": "Nowe projekty",
-  "684552d8719c3a60": "Zostaw puste, aby użyć \"~/\" przy otwarciu okna dodawania projektu.",
-  "45d2bd7dfbb9f73a": "Zresetuj katalog bazowy dodawania projektów do domyślnego",
-  "54eb3ed5fa2972b7": "Klony trafiają do github.com/owner/repo pod powyższym folderem, jak w ghq.",
-  "87925bc70e6eb4fb": "Zresetuj klonowanie do folderów hosta do domyślnego",
   "487cb8e319034ca3": "Uśpij",
   "537b13fd9a0e132a": "Automatycznie wznawiaj wątki po zresetowaniu ich limitów użycia. Automatyczne wznawianie możesz anulować w każdym wątku.",
   "a2311e0445c5d648": "Usypiaj wątki do zresetowania ich limitów użycia. Włącz automatyczne wznawianie, aby kontynuować agenta po resecie.",
@@ -12337,9 +12333,6 @@
   "8eebb69fcd317398": "git submoduł init rekurencyjny najwyższy poziom brak worktree t3.json",
   "1e665270ce85b8a5": "Zaczynaj od zdalnego",
   "67470327cb21eb7f": "nowe worktree start zdalne origin najnowsze pobrane gałąź lokalna",
-  "00c6864b8b2efc98": "Nowe projekty zaczynają się w",
-  "c7b97f0636ba5228": "katalog bazowy folder przeglądarka ścieżka katalog domowy",
-  "3328b44c964ef58d": "ghq klon cel host właściciel repozytorium root układ",
   "346ee1f3b271675a": "pytaj przed wątkiem przypięta sekcja",
   "0c4d2d7a98d21e38": "pytaj przed wątkiem drugie kliknięcie akcja w wierszu",
   "897996e9c77ad677": "pytaj przed wątkiem historia czatu",
@@ -14115,5 +14108,191 @@
   "b5515493e59e3d02": ["Coś innego zajęło miejsce ", ["folder"], " podczas usuwania. Nic w nim nie skasowano i jest teraz tutaj: ", ["now"], ". Odzyska nazwę, gdy tylko to miejsce będzie wolne."],
   "09ca158ede472769": ["Zmierzono ", ["count"], " z ", ["total"], ", więc może pojawić się więcej"],
   "ce6fc0b0556788f0": ["Zmierzono ", ["count"], " z ", ["total"]],
-  "423cfc5776411b5c": ["Nie można odczytać notatki o folderze, który był usuwany: ", ["file"], ". Jeśli brakuje folderu, poszukaj obok jego miejsca takiego z .removing- na końcu nazwy. Usuń notatkę, gdy wszystko będzie w porządku."]
+  "423cfc5776411b5c": ["Nie można odczytać notatki o folderze, który był usuwany: ", ["file"], ". Jeśli brakuje folderu, poszukaj obok jego miejsca takiego z .removing- na końcu nazwy. Usuń notatkę, gdy wszystko będzie w porządku."],
+  "990aadeae0f8efea": ["Folder kodu musi być pełną ścieżką lub zaczynać się od ~/: ", ["folder"]],
+  "e83b55176782e1a3": ["Folder nie istnieje: ", ["folder"]],
+  "a404f2682756dd62": ["To plik, a nie folder: ", ["folder"]],
+  "0c559c01abb1f8da": ["Ten komputer nie może zapisywać w folderze: ", ["folder"]],
+  "0eba8eab6c85aa02": "Usuń worktree",
+  "d5a370c1b2c7f1f9": "Zachowaj worktree",
+  "f1cb2632f5b05a1d": "Folder kodu",
+  "c3f24b7c93840940": "dodaj projekt zaczyna się w katalog bazowy folder przeglądarka ścieżka domowy dysk",
+  "3f3be3854bab8f24": "ghq klonowanie miejsce docelowe host właściciel repozytorium układ folder kodu",
+  "8e90d325ec10fb83": "Ustaw folder kodu i układ folderów hosta dla każdego komputera w sekcji Środowiska.",
+  "a62c37cdf1e6f949": "Nie udało się zapisać folderu kodu.",
+  "2f00d2719ee834b2": ["Klony trafiają do ", ["path"]],
+  "425d095c1f8a0eff": ["Dyski i lokalizacje na ", ["environment"]],
+  "70aa08bdd6b1506e": [["label"], " (", ["path"], ")"],
+  "9b244e57084106da": ["Folder kodu na ", { "i": 1, "v": "v" }],
+  "55c71390801e3e39": "Wybierz dysk lub folder, do którego klonowane są repozytoria projektów na tym komputerze, albo wpisz ścieżkę.",
+  "79a3bca5db39b363": "To połączenie nie może przeglądać folderów. Wpisz lub wklej ścieżkę bezwzględną.",
+  "12b8daff87b95c49": "Brak podfolderów.",
+  "5acaf61225717fe3": "Użyj domyślnego",
+  "2b000aef0fd2e53b": ["Przywróć domyślny folder kodu dla ", ["environment"]],
+  "d8697ffed0c54ac1": ["Klonuj do folderów ", ["pattern"], "."],
+  "afd4d59bebce598e": ["Klonuj do folderów hosta dla ", ["environment"]],
+  "081f21abdf2515bb": "Folder kodu",
+  "eae58180a746ce5a": "Wybierz…",
+  "f4e796b7e74999a7": "Foldery hosta",
+  "c32bc5eb02a741c9": "Połącz się, aby zmienić folder kodu tego komputera.",
+  "fb616f615ca05b17": ["Folder na ", ["computer"]],
+  "b1ccbaadc5f22bb5": "Co powiedział Git",
+  "0b0329ace454ba61": "Komputer nie ma dostępu do tego repozytorium. Zaloguj się na nim kontem, które widzi repozytorium, a potem spróbuj ponownie.",
+  "5cf458151d4d7a1a": "Komputer nie może połączyć się z hostem repozytorium. Sprawdź jego sieć, a potem spróbuj ponownie.",
+  "933568b7b4e07331": "Na komputerze brakuje miejsca. Zwolnij trochę miejsca, a potem spróbuj ponownie.",
+  "34613fb5b3e04075": "W tym folderze już coś jest. Wybierz inny folder, a potem spróbuj ponownie.",
+  "35e8ddb18fb8d1fe": "Ten folder zawiera już kopię roboczą tego repozytorium. Możesz jej użyć bez zmian.",
+  "19f70ac5298c08ad": "Nie udało się pobrać kodu.",
+  "04ea27844d06a34b": ["Trwa konfiguracja: ", { "i": 1, "v": "v" }],
+  "3bd7aa1c559d338b": ["Konfiguracja zakończona: ", { "i": 1, "v": "v" }],
+  "400826fc574d0b8f": "Konfiguracja została zatrzymana. Kod zostaje na miejscu.",
+  "f728d529cc4cc0f2": ["Konfiguracja nie powiodła się z kodem wyjścia ", { "i": 1, "v": "v" }, ". Kod zostaje na miejscu."],
+  "90b0c882e988c2eb": "Nie udało się uruchomić konfiguracji. Kod zostaje na miejscu.",
+  "501491a40c9c2b65": "Otwórz jego pracę",
+  "6f3038c897f1e3b9": "Zatrzymaj konfigurację",
+  "9c432326dd0b87e2": "Anuluj",
+  "bf6369c1104722f3": "Użyj go",
+  "b972acb039e3dff0": "Pobierz kod",
+  "0c7221e60cc8a505": ["Pobierz kod projektu ", { "i": 1, "v": "v" }],
+  "906c362240c48324": "Żaden komputer nie jest połączony. Najpierw połącz jeden, a potem zacznij od nowa.",
+  "b2b04a0494381ff4": ["Nie ma go jeszcze na żadnym połączonym komputerze. Zostanie sklonowany na gałęzi", " ", { "i": 1, "v": "v" }, ", a potem uruchomi się jego konfiguracja."],
+  "9935c06c966cfbe6": "Najpierw wybierz folder.",
+  "bba1e3a22505b87f": "Uruchamianie…",
+  "be48a5d2d6ca760b": "Ten folder jest teraz kodem tego projektu na tym komputerze.",
+  "4f85f7af46f1ade0": ["Kod jest na ", { "i": 1, "v": "v" }, "."],
+  "cf0bf245108a3f38": "Klonowanie zostało anulowane.",
+  "2ff9600d12402ef2": "Klonowanie",
+  "09eceda83cf2e2d6": [["titles"], " i ", ["more"], " więcej"],
+  "bf7c1266e9cde3a9": ["Usunąć ", ["folder"], " z ", ["project"], "?"],
+  "0a6b2a9ce6833221": ["Folder i jego pliki zostają na ", ["computer"], ". „Użyj go” w „Pobierz kod” na tym samym folderze przywraca go."],
+  "922672f569063d48": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Jej wątek też zostaje, w All zamiast w tym projekcie: ", ["named"], "."],
+        "few": ["Jej ", ["count"], " wątki też zostają, w All zamiast w tym projekcie: ", ["named"], "."],
+        "many": ["Jej ", ["count"], " wątków też zostaje, w All zamiast w tym projekcie: ", ["named"], "."],
+        "other": ["Jej ", ["count"], " wątki też zostają, w All zamiast w tym projekcie: ", ["named"], "."]
+      }
+    ]
+  ],
+  "729db3574767cd90": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Jej zarchiwizowany lub starszy wątek też zostaje, w All zamiast w tym projekcie.",
+        "few": ["Jej ", ["count"], " zarchiwizowane lub starsze wątki też zostają, w All zamiast w tym projekcie."],
+        "many": ["Jej ", ["count"], " zarchiwizowanych lub starszych wątków też zostaje, w All zamiast w tym projekcie."],
+        "other": ["Jej ", ["count"], " zarchiwizowanego lub starszego wątku też zostaje, w All zamiast w tym projekcie."]
+      }
+    ]
+  ],
+  "b1780cbd16cb95d8": [
+    ["count", "plural", { "one": "Jej zarchiwizowany lub starszy wątek też.", "few": ["Jej ", ["count"], " zarchiwizowane lub starsze wątki też."], "many": ["Jej ", ["count"], " zarchiwizowanych lub starszych wątków też."], "other": ["Jej ", ["count"], " zarchiwizowanego lub starszego wątku też."] }]
+  ],
+  "f08bb0df3c33db37": "Kopia nie została usunięta",
+  "a82ef5445c127b56": "Brak domyślnej. Wybierz kopię, w której zaczynają się nowe wątki.",
+  "973e279a41de3c8e": "Nie ma tu jeszcze kodu",
+  "3f6a648807caf22c": "Domyślna nie została zmieniona",
+  "54c868ac96d48759": "Usunięta z tego projektu. Folder i jego wątki nadal tam są.",
+  "7d4eb76c741a4588": "Kopia nie została przywrócona",
+  "d11277ebd78fed5a": "Domyślna",
+  "01a07a3e26c3af43": "Ustaw jako domyślną",
+  "7304cb919ff7edfe": "Usuń",
+  "9bd31b8911a11607": "Przywróć",
+  "c9996d83d5562ae3": "Nowy wątek w tym folderze",
+  "b1300aafd1f80e70": "Uruchom mimo to",
+  "05f27e2b82cdecc4": "Świeży folder dla każdego wątku",
+  "90e28574022a1f20": "Świeże foldery",
+  "64d2e29a8b59744a": "nowy wątek własny folder czysta kopia klon najnowszy main",
+  "444bcc365fe77057": "Twórz świeże foldery jako",
+  "7f11277262928cac": "pełna kopia klon worktree",
+  "33289665df55fac0": "Lokalizacja pełnych kopii",
+  "9f21a3ecc171db5f": "threads folder katalog ścieżka folder kodu",
+  "2ad8e9ee6185a317": "Kontynuuj w",
+  "23148db9762805ed": "Pełna kopia",
+  "f7a43ae38cbd0986": "Worktree: współdzieli historię projektu, powstaje szybko i podlega ustawieniom poniżej. Pełna kopia: osobny klon tworzony na tym komputerze dla każdego nowego worktree. Wciąż testowane: agenci nie mogą utworzyć z niej osobnego folderu dla pomocnika, a kopia pozostaje, dopóki jej nie usuniesz.",
+  "d254b3cfd48d9d27": "Tu trafiają pełne kopie. Zostaw puste, aby używać threads/ w folderze kodu tego komputera.",
+  "6deb98fb276827c4": "Przywróć domyślną lokalizację pełnych kopii",
+  "eb97043dd263ff13": "Nowy wątek w jednym z Twoich projektów zaczyna we własnym folderze utworzonym z najnowszego main. Nadal możesz wybrać bieżący checkout lub folder innego wątku. Po wyłączeniu oraz w folderach bez projektu wątki zaczynają się tak, jak uruchamia je T3 Code.",
+  "22b5c5557c023abf": "Przywróć domyślne ustawienie świeżego folderu dla każdego wątku",
+  "c2e5434587da5be1": "Wątek usunięty",
+  "512c0fd8ae5f4b68": "Zarchiwizowany",
+  "beec1fb906fa551c": [["count", "plural", { "few": [["count"], " commity niewypchnięte"], "many": [["count"], " commitów niewypchniętych"], "one": "1 commit niewypchnięty", "other": [["count"], " commita niewypchniętego"] }]],
+  "fe3ab359973afbaf": [["count", "plural", { "one": "1 zmiana w stashu", "few": [["count"], " zmiany w stashu"], "many": [["count"], " zmian w stashu"], "other": [["count"], " zmiany w stashu"] }]],
+  "f1a6e00a9cf256e6": [["count", "plural", { "one": "1 inny worktree go potrzebuje", "few": [["count"], " inne worktree go potrzebują"], "many": [["count"], " innych worktree go potrzebuje"], "other": [["count"], " innego worktree go potrzebuje"] }]],
+  "d60b6b409d88cae5": "Scalony",
+  "ccb5b214c0d1d3e7": "Wszystko wypchnięte",
+  "32919ef58e991aec": "Folder nie został usunięty",
+  "fe95275930a0c580": "Nie udało się sprawdzić, które wątki używają tego folderu. Spróbuj ponownie.",
+  "523a5c84fb2290ab": ["Foldery wątków na ", ["computer"]],
+  "7bd14d22a3f4b258": [["count", "plural", { "few": [["count"], " foldery"], "many": [["count"], " folderów"], "one": "1 folder", "other": [["count"], " folderu"] }]],
+  "ded43a280aed9f20": "Otwórz wątek",
+  "6de1b6bd08149452": "Usuń",
+  "e6fcbe88bc563e2d": "Świeży folder",
+  "d39ec9c5e3158187": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " commity nie są wypchnięte. Usunięcie folderu je utraci."],
+        "many": [["count"], " commitów nie jest wypchniętych. Usunięcie folderu je utraci."],
+        "one": "1 commit nie jest wypchnięty. Usunięcie folderu go utraci.",
+        "other": [["count"], " commita nie jest wypchnięte. Usunięcie folderu je utraci."]
+      }
+    ]
+  ],
+  "faf6945c561ee7cb": "Tylko ten wątek używa tego folderu:",
+  "ed1d5dd7eded6b2f": "Usunąć również świeży folder?",
+  "84fcf963ae9e83d0": "Usuń folder",
+  "2ea7791af2a7a1d5": "Zachowaj folder",
+  "5c5cb83fa1af034b": "Niezatwierdzone zmiany",
+  "710881f360e2b6f1": "Nie udało się sprawdzić niezapisanej pracy",
+  "58e21274f87c6ca1": [["title"], " pracuje w tym folderze. Usuń go, gdy agent skończy."],
+  "dbb1217b2892e994": "Folder zmienił się, gdy pytanie było otwarte. Sprawdź go ponownie i wtedy usuń.",
+  "5cbe38722930211e": "Zawiera niezatwierdzone zmiany. Usunięcie folderu je utraci.",
+  "54871765b68251aa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Zawiera 1 zmianę w stashu. Usunięcie folderu ją skasuje.",
+        "few": ["Zawiera ", ["count"], " zmiany w stashu. Usunięcie folderu je skasuje."],
+        "many": ["Zawiera ", ["count"], " zmian w stashu. Usunięcie folderu je skasuje."],
+        "other": ["Zawiera ", ["count"], " zmiany w stashu. Usunięcie folderu je skasuje."]
+      }
+    ]
+  ],
+  "b2e37aeda5d25159": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 inny worktree potrzebuje tego folderu. Zostanie utracony lub przestanie działać.",
+        "few": [["count"], " inne worktree potrzebują tego folderu. Zostaną utracone lub przestaną działać."],
+        "many": [["count"], " innych worktree potrzebuje tego folderu. Zostaną utracone lub przestaną działać."],
+        "other": [["count"], " innego worktree potrzebuje tego folderu. Zostaną utracone lub przestaną działać."]
+      }
+    ]
+  ],
+  "91bd6ecb86f7dfbf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Znikną też pliki ignorowane przez Git: ", ["names"], " i 1 inny."],
+        "few": ["Znikną też pliki ignorowane przez Git: ", ["names"], " i ", ["count"], " inne."],
+        "many": ["Znikną też pliki ignorowane przez Git: ", ["names"], " i ", ["count"], " innych."],
+        "other": ["Znikną też pliki ignorowane przez Git: ", ["names"], " i ", ["count"], " innego."]
+      }
+    ]
+  ],
+  "5e6899fd77013fc9": ["Znikną też pliki ignorowane przez Git: ", ["names"], "."],
+  "38a0e4f008de618d": "Nie udało się sprawdzić, czy folder zawiera niezatwierdzoną lub niewypchniętą pracę. Usunięcie go może ją utracić.",
+  "156b51f428cd39f7": "Żaden wątek nie używa tego folderu:",
+  "9142522afebc041f": "Ten folder jest używany przez te wątki:",
+  "f00d7aef855de9f8": [["title"], " (zarchiwizowany)"],
+  "c165ea79ca54ecb0": "Usunąć ten świeży folder?"
 }

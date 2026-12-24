@@ -1426,7 +1426,7 @@ export default function ChatView(props: ChatViewProps) {
     activeProject ?? undefined,
   );
   const activeProjectScripts = activeProject ? resolveProjectScripts(settings, activeProject) : [];
-  const { projectCloneBannerItem, projectCloneSendBlockReason } =
+  const { projectCloneBannerItem, projectCloneSendBlockReason, projectCloning } =
     useProjectCloneBanner(activeProjectRef);
   const activeProjectDefaultModelSelection =
     !isServerThread && draftFallback
@@ -2150,7 +2150,10 @@ export default function ChatView(props: ChatViewProps) {
       rememberCheckoutIsRepo(environmentId, gitStatusCwd, liveIsGitRepo);
     }
   }, [environmentId, gitStatusCwd, liveIsGitRepo]);
-  const knownIsGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd);
+  // A clone's folder is no repository until it ends; the server then gives its worktree a base.
+  const knownIsGitRepo = projectCloning
+    ? undefined
+    : (liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd));
   const isGitRepo = knownIsGitRepo ?? true;
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
   const diffAvailable =
@@ -3310,6 +3313,9 @@ export default function ChatView(props: ChatViewProps) {
       ),
     ];
   })() as ComposerBannerStackItem[];
+  // A new thread in a Project that is still being fetched says so before its first message.
+  const draftHeroBannerItems =
+    projectCloneBannerItem === null ? EMPTY_COMPOSER_BANNER_ITEMS : [projectCloneBannerItem];
 
   if (
     terminalUiLaunchContext !== null &&
@@ -4578,14 +4584,18 @@ export default function ChatView(props: ChatViewProps) {
                                               ? gt`Messages loading`
                                               : worktreeSetupBlocksSend
                                                 ? gt`Preparing worktree`
-                                                : projectCloneSendBlockReason))
+                                                : projectCloneSendBlockReason(
+                                                    sendEnvMode === "worktree",
+                                                  )))
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
                                 bannerItems={
-                                  isDraftHeroState || composerBannerItems.length === 0
-                                    ? EMPTY_COMPOSER_BANNER_ITEMS
-                                    : composerBannerItems
+                                  isDraftHeroState
+                                    ? draftHeroBannerItems
+                                    : composerBannerItems.length === 0
+                                      ? EMPTY_COMPOSER_BANNER_ITEMS
+                                      : composerBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}

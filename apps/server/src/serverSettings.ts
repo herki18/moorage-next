@@ -86,6 +86,7 @@ import {
   SECRET_REDACTED,
   type SettingsSecret,
 } from "./settingsSecrets.ts";
+import { validateCodeFolder } from "./moorage/validateCodeFolder.ts";
 
 export {
   resolveReviewGuideModelSelection,
@@ -1651,6 +1652,15 @@ const make = Effect.gen(function* () {
             providerLabel: vettedProviders.label,
             managedBy: managedPolicy?.organization,
           });
+        }
+        if (vettedProviders.settings.addProjectBaseDirectory !== current.addProjectBaseDirectory) {
+          yield* validateCodeFolder(
+            vettedProviders.settings.addProjectBaseDirectory,
+            settingsPath,
+          ).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, pathService),
+          );
         }
         // After vetting, which can keep stored variables a policy hides from clients.
         const persisted = yield* persistSettingsSecrets(

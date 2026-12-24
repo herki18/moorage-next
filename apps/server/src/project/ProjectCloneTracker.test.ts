@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectCloneSnapshot } from "@t3tools/contracts/projectClone";
@@ -9,11 +11,15 @@ import {
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerConfig from "../config.ts";
+import * as UnfinishedClones from "../moorage/products/UnfinishedClones.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
 import { ProjectConflictError } from "./ProjectService.ts";
@@ -68,6 +74,7 @@ function makeHarness(options?: {
         created.push({ projectId: input.projectId, workspaceRoot: input.workspaceRoot });
       }),
     onCloned: (input) => Effect.sync(() => void cloned.push(input.projectId)),
+    runSetup: () => Effect.succeed(null),
   };
   const layer = ProjectCloneTracker.layer.pipe(
     Layer.provide(
@@ -102,6 +109,69 @@ const hangingClone = () => {
 };
 
 describe("ProjectCloneTracker", () => {
+  it.effect("a clone the server did not finish can be tried again after a restart", () => {
+    const waiting = hangingClone();
+    const first = makeHarness({ clone: waiting.clone });
+    const second = makeHarness();
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "unfinished-clones-" });
+      const destinationPath = `${root}/app`;
+      yield* fileSystem.makeDirectory(destinationPath);
+      const server = (harness: ReturnType<typeof makeHarness>) =>
+        harness.layer.pipe(
+          Layer.provide(UnfinishedClones.layer),
+          Layer.provide(GitVcsDriver.layer),
+          Layer.provide(ServerConfig.layerTest(root, root)),
+        );
+      const setup = { command: "pnpm install", inCheckout: false };
+      yield* Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        yield* tracker.start(
+          {
+            ...startInput,
+            remoteUrl: "https://me:secret@example.test/o/app.git",
+            destinationPath,
+            branch: "main",
+            setup,
+          },
+          first.hooks,
+        );
+        yield* Deferred.await(waiting.started);
+      }).pipe(Effect.provide(server(first)));
+
+      const files = yield* fileSystem.readDirectory(root, { recursive: true });
+      const record = files.find((name) => name.endsWith("moorage-unfinished-clones.json"));
+      const written = yield* fileSystem.readFileString(`${root}/${record}`);
+      expect(written).toContain("example.test/o/app.git");
+
+      yield* Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        expect(yield* tracker.get(projectId)).toMatchObject({ phase: "failed", destinationPath });
+        const waitingThread = yield* tracker
+          .awaitCloned(projectId)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const asked: Array<unknown> = [];
+        expect(
+          yield* tracker.retry(projectId, (request) => {
+            asked.push(request);
+            return Effect.succeed(second.hooks);
+          }),
+        ).toBe(true);
+        expect(yield* Fiber.join(waitingThread)).toBe("done");
+        expect(asked).toEqual([setup]);
+        expect(second.discarded).toEqual([destinationPath]);
+        expect(second.cloned).toEqual([projectId]);
+      }).pipe(Effect.provide(server(second)));
+
+      // Once it is done, the next start of the server has nothing left to finish.
+      yield* Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        expect(yield* tracker.get(projectId)).toBeNull();
+      }).pipe(Effect.provide(server(second)));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  });
+
   it.effect("creates the project first and reports the clone through the stream", () => {
     const progressed = Deferred.makeUnsafe<void>();
     const release = Deferred.makeUnsafe<void>();
@@ -171,7 +241,7 @@ describe("ProjectCloneTracker", () => {
       const failed = yield* awaitPhase(tracker, projectId, "failed");
       expect(failed).toMatchObject({ phase: "failed", error: "fatal: repository not found" });
 
-      expect(yield* tracker.retry(projectId)).toBe(true);
+      expect(yield* tracker.retry(projectId, () => Effect.succeed(harness.hooks))).toBe(true);
       expect(harness.discarded).toEqual(["/workspace/t3code"]);
       expect((yield* awaitPhase(tracker, projectId, "done")).phase).toBe("done");
       expect(protocols).toEqual(["ssh", "ssh"]);
@@ -209,9 +279,58 @@ describe("ProjectCloneTracker", () => {
       expect((yield* tracker.get(projectId))?.phase).toBe("cancelled");
       expect(harness.discarded).toEqual(["/workspace/t3code"]);
       expect(yield* tracker.cancel(projectId)).toBe(false);
-      expect(yield* tracker.retry(projectId)).toBe(true);
+      expect(yield* tracker.retry(projectId, () => Effect.succeed(harness.hooks))).toBe(true);
     }).pipe(Effect.provide(harness.layer));
   });
+
+  it.effect(
+    "a launch waits through Cancel until a retry is done, and ends when it is removed",
+    () => {
+      // The first clone and any later one hang.
+      const first = hangingClone();
+      const release = Deferred.makeUnsafe<void>();
+      let attempts = 0;
+      const harness = makeHarness({
+        // Only the retry gets through.
+        clone: (input) =>
+          ++attempts !== 2
+            ? first.clone()
+            : Deferred.await(release).pipe(
+                Effect.as({
+                  cwd: input.destinationPath,
+                  remoteUrl: input.remoteUrl ?? "",
+                  repository: null,
+                }),
+              ),
+      });
+      return Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        expect(yield* tracker.awaitCloned(projectId)).toBe("done");
+        yield* tracker.start(startInput, harness.hooks);
+        yield* Deferred.await(first.started);
+        const waiting = yield* tracker
+          .awaitCloned(projectId)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* tracker.cancel(projectId);
+        yield* tracker.retry(projectId, () => Effect.succeed(harness.hooks));
+        yield* Effect.yieldNow;
+        expect(waiting.pollUnsafe()).toBeUndefined();
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* Fiber.join(waiting)).toBe("done");
+
+        const other = ProjectId.make("project-2");
+        yield* tracker.start(
+          { ...startInput, projectId: other, destinationPath: "/workspace/other" },
+          harness.hooks,
+        );
+        const gone = yield* tracker
+          .awaitCloned(other)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* tracker.discard(other);
+        expect(yield* Fiber.join(gone)).toBe("removed");
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
 
   it.effect("reports done only after the project settles, and a late cancel keeps it", () => {
     const settling = Deferred.makeUnsafe<void>();
@@ -360,6 +479,111 @@ describe("ProjectCloneTracker", () => {
       expect(error.message).toContain("not empty");
       expect(harness.created).toEqual([]);
       expect(yield* tracker.get(projectId)).toBeNull();
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("records why a clone failed in plain terms", () => {
+    const harness = makeHarness({
+      clone: () =>
+        Effect.fail(
+          new SourceControlRepositoryError({
+            operation: "cloneRepository",
+            provider: SourceControlProviderKind.make("unknown"),
+            detail: "remote: Repository not found.",
+            reason: "no-access",
+          }),
+        ),
+    });
+    return Effect.gen(function* () {
+      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+      yield* tracker.start(startInput, harness.hooks);
+      const failed = yield* awaitPhase(tracker, projectId, "failed");
+      expect(failed).toMatchObject({
+        failure: "no-access",
+        error: "remote: Repository not found.",
+      });
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("runs setup after the clone, shows its output and stops it on Cancel", () => {
+    const harness = makeHarness();
+    const printed = Deferred.makeUnsafe<void>();
+    const asked: Array<{ workspaceRoot: string; command: string | null }> = [];
+    const hooks: ProjectCloneTracker.ProjectCloneHooks = {
+      ...harness.hooks,
+      runSetup: (input) =>
+        // PowerShell prints before the terminal call returns; that line must not be lost.
+        input.onOutputLine("resolving").pipe(
+          Effect.as({
+            command: "vp i",
+            close: Effect.void,
+            completion: input
+              .onOutputLine("installing")
+              .pipe(
+                Effect.andThen(Deferred.succeed(printed, undefined)),
+                Effect.andThen(Effect.never),
+              ),
+          }),
+          Effect.tap(() =>
+            Effect.sync(() =>
+              asked.push({ workspaceRoot: input.workspaceRoot, command: input.command }),
+            ),
+          ),
+        ),
+    };
+    return Effect.gen(function* () {
+      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+      yield* tracker.start({ ...startInput, setup: { command: "vp i" } }, hooks);
+      yield* Deferred.await(printed);
+      yield* TestClock.adjust("200 millis");
+      expect(yield* tracker.get(projectId)).toMatchObject({
+        phase: "done",
+        setup: { phase: "running", command: "vp i", output: ["resolving", "installing"] },
+      });
+
+      expect(yield* tracker.cancel(projectId)).toBe(true);
+      expect(yield* tracker.get(projectId)).toMatchObject({
+        phase: "done",
+        setup: { phase: "cancelled" },
+      });
+      expect(asked).toEqual([{ workspaceRoot: "/workspace/t3code", command: "vp i" }]);
+      expect(harness.discarded).toEqual([]);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("deleting the project as git finishes still stops the setup it starts", () => {
+    const harness = makeHarness();
+    const inTail = Deferred.makeUnsafe<void>();
+    const gate = Deferred.makeUnsafe<void>();
+    let opened = 0;
+    let closed = 0;
+    const hooks: ProjectCloneTracker.ProjectCloneHooks = {
+      ...harness.hooks,
+      onCloned: () =>
+        Deferred.succeed(inTail, undefined).pipe(Effect.andThen(Deferred.await(gate))),
+      runSetup: () =>
+        Effect.sync(() => {
+          opened += 1;
+          return {
+            command: "vp i",
+            close: Effect.sync(() => void (closed += 1)),
+            completion: Effect.never,
+          };
+        }),
+    };
+    return Effect.gen(function* () {
+      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+      yield* tracker.start({ ...startInput, setup: { command: "vp i" } }, hooks);
+      yield* Deferred.await(inTail);
+      const discarding = yield* tracker
+        .discard(projectId)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(discarding);
+      yield* TestClock.adjust("1 second");
+      expect(yield* tracker.get(projectId)).toBeNull();
+      // A setup that opened its terminal closed it again.
+      expect(opened).toBe(closed);
     }).pipe(Effect.provide(harness.layer));
   });
 });

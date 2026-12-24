@@ -28,6 +28,42 @@ and desktop app.
   has, and two defaults are refused too. (Bug 10005,
   [#35](https://github.com/herki18/moorage-next/pull/35),
   [#89](https://github.com/herki18/moorage-next/pull/89))
+- Get the code clones a Project onto a connected computer you choose, into its code folder by
+  host/owner/name, on the Project's branch, then runs setup (the repository's t3.json setup script,
+  else the Project's setup command) and shows its output. Progress and Cancel are live, failures
+  say why in plain words with Try again, and a folder that already holds the repository can be
+  used as it is. (Story 10011)
+- Each computer has one default checkout of each Project, kept with the Products: the first one
+  made or found there. A new thread in a Project (sidebar, shortcut, command palette, a Work Item's
+  Work on it) starts in that computer's default checkout in its own worktree, where setup runs
+  (the checkout's own t3.json setup script, else the Project's). With no checkout there yet, the
+  thread clones one and shows Cloning; the server keeps its first message and sends it once the
+  code is there, even if the page reloads. The phone does not start threads in a Project yet. (Story 10012)
+- A Project's settings list each connected computer with its checkouts of the Project and its
+  default, with Get the code where it has none. Make default picks another checkout there. Remove
+  only forgets a checkout: its folder, files and threads stay, and its threads show under All
+  instead of the Project. A forgotten checkout comes back with Bring back, or with Get the code's
+  Use it on its folder. Forgetting a computer's default leaves it with none until one is chosen or
+  a new checkout is made. Not on the phone apps yet. (Story 10013)
+- Agents on the server that keeps Products read where a Project's code is (`project_checkouts`:
+  each computer, its checkouts and its default) and get it onto this computer or a linked one
+  (`project_get_code`), the way Get the code does. Only a full-access turn may clone; others are
+  told why. A computer that is not linked to the server cannot be read or cloned onto by an agent.
+  (Story 10014)
+- A new thread in a Project starts in a fresh folder of its own: T3 Code's worktree of the Project's
+  checkout, on a new branch from the latest base branch, in the folder this computer keeps
+  worktrees in. When the remote can't be reached it starts from the last version downloaded, and
+  the setup card says so. The Workspace menu says Fresh folder, and Continue in starts a thread in
+  another thread's folder. Threads in folders of no Project start as in T3 Code. Settings >
+  Worktrees turns it off per computer or project. It can also make full copies instead of
+  worktrees, in `threads/` inside the code folder; that is still being tried out, and a full copy
+  stays until it is deleted. A Project's page lists them. A failed setup script offers Start anyway,
+  on the phones too. (Story 10196)
+- Deleting a thread's folder names everything that would go with it: changes, commits that are not
+  pushed (also on tags, on no branch and in submodules), stashes, other worktrees that need it, and
+  ignored files such as `.env`. What can't be checked is said to be unknown. (Bug 10595)
+- A download of a Project's code that a restart cut off can be tried again, from its own banner or
+  from the thread that waits for it, whose first message is then sent. (Bug 10596)
 
 ## Work
 

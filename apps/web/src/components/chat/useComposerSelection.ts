@@ -1,3 +1,4 @@
+import { readFreshFoldersOn } from "~/moorage/freshFolders/freshFoldersOn";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -265,6 +266,12 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           newWorktreesStartFromOrigin: activeProjectSettings.settings.newWorktreesStartFromOrigin,
         }),
         ...(mode === "worktree" && draftThread?.worktreePath ? { worktreePath: null } : {}),
+        // Moorage Next: leaving another thread's folder leaves its branch too, which may exist only
+        // there. Both ways out then start from the project's default branch.
+        ...(draftThread?.worktreePath &&
+        readFreshFoldersOn(draftThread.environmentId, draftThread.projectId)
+          ? { worktreePath: null, branch: null }
+          : {}),
       });
     }
     scheduleComposerFocus();

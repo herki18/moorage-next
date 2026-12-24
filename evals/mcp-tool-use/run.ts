@@ -91,6 +91,7 @@ import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { ArtifactCommentToolkit } from "../../apps/server/src/moorage/artifacts/artifactCommentTools.ts";
 import { WorkToolkit } from "../../apps/server/src/moorage/work/agent/tools.ts";
+import { ProjectCheckoutToolkit } from "../../apps/server/src/moorage/products/agent/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
@@ -592,6 +593,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   HtmlToolkit,
   MessageToolkit,
   WorkToolkit,
+  ProjectCheckoutToolkit,
   ArtifactCommentToolkit,
   SnapToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
@@ -652,9 +654,11 @@ const defaultAgentFeedback = DEFAULT_SERVER_SETTINGS.agentFeedback.mode;
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
-// Moorage Next lists its Work tools only on the server that keeps Work.
+// Moorage Next lists its Work and Project checkout tools only on the server that keeps Work.
 const workTools = new Set(
-  Object.values(WorkToolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
+  [...Object.values(WorkToolkit.tools), ...Object.values(ProjectCheckoutToolkit.tools)].map(
+    (tool: Tool.Any) => `${T3_PREFIX}${tool.name}`,
+  ),
 );
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,

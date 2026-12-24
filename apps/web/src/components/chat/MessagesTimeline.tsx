@@ -1,3 +1,5 @@
+import { markStartAnyway } from "~/moorage/freshFolders/freshFolders";
+import { readFreshFoldersServed } from "~/moorage/freshFolders/freshFoldersOn";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
@@ -2233,8 +2235,20 @@ function WorktreeSetupTimelineRow({
   const terminalId = row.snapshot.setupScript?.terminalId ?? null;
   const openTerminal = ctx.onOpenWorktreeSetupTerminal;
   const onOpenTerminal = openTerminal && terminalId ? () => openTerminal(terminalId) : null;
+  // Moorage Next: a thread whose setup script failed can start its agent without it.
+  const retryRunId = [...ctx.retryableWorkspacePreparationRunIds].at(-1) ?? null;
+  const retry = ctx.onRetryWorkspacePreparation;
+  const threadRef = ctx.threadRef;
+  const onStartAnyway =
+    retryRunId !== null && retry && threadRef && readFreshFoldersServed(threadRef.environmentId)
+      ? () =>
+          void markStartAnyway(threadRef.environmentId, threadRef.threadId).then((marked) => {
+            if (marked) retry(retryRunId);
+          })
+      : null;
   return (
     <WorktreeSetupCard
+      onStartAnyway={onStartAnyway}
       snapshot={row.snapshot}
       projectRoot={ctx.workspaceRoot}
       embedded={row.embedded}

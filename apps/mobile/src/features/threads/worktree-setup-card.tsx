@@ -1,3 +1,4 @@
+import { setupScriptFailed } from "@t3tools/client-runtime/moorage-fresh-folders";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 
@@ -24,6 +25,8 @@ export interface WorktreeSetupCardProps {
   turnStarted: boolean;
   onCancel: () => void;
   onWorkLocally: (() => void) | null;
+  /** Moorage Next: the agent starts in the folder although its setup script failed. */
+  onStartAnyway?: (() => void) | null;
 }
 
 function Elapsed({
@@ -287,6 +290,7 @@ export function WorktreeSetupDetails({
   turnStarted,
   onCancel,
   onWorkLocally,
+  onStartAnyway,
   onClose,
 }: WorktreeSetupCardProps & { readonly onClose: () => void }) {
   const gt = useGT();
@@ -344,6 +348,19 @@ export function WorktreeSetupDetails({
                 }}
               />
             ) : null}
+          </View>
+        ) : null}
+        {onStartAnyway && setupScriptFailed(snapshot) ? (
+          <View className="mt-3 flex-row items-center justify-end gap-4 border-t border-border pt-1">
+            <Button
+              label={gt`Start anyway`}
+              tone="secondary"
+              icon="play"
+              onPress={() => {
+                onClose();
+                onStartAnyway();
+              }}
+            />
           </View>
         ) : null}
       </ScrollView>

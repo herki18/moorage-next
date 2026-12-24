@@ -79,6 +79,8 @@ export interface SettingsSearchItem {
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly deleteOldToolCallsOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
+  /** Moorage Next: shown where a connected computer makes fresh folders. */
+  readonly freshFoldersOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
@@ -97,6 +99,7 @@ export interface SettingsSearchAvailability {
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasDeleteOldToolCallsEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
+  readonly hasFreshFoldersEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
@@ -326,6 +329,30 @@ const SETTINGS_SEARCH_ITEMS = [
         "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom",
       ),
     ],
+  },
+  {
+    id: "fresh-folder-per-thread",
+    freshFoldersOnly: true,
+    title: msg("Fresh folder for each thread"),
+    to: "/settings/worktrees",
+    scope: "project-defaults",
+    searchTerms: [msg("Fresh folders"), msg("new thread own folder clean copy clone latest main")],
+  },
+  {
+    id: "fresh-folder-make-as",
+    freshFoldersOnly: true,
+    title: msg("Make fresh folders as"),
+    to: "/settings/worktrees",
+    scope: "project-defaults",
+    searchTerms: [msg("Fresh folders"), msg("full copy clone worktree")],
+  },
+  {
+    id: "fresh-folder-location",
+    freshFoldersOnly: true,
+    title: msg("Full copy location"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    searchTerms: [msg("Fresh folders"), msg("threads folder directory path code folder")],
   },
   {
     id: "storage-worktrees-location",
@@ -1109,19 +1136,22 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "add-project-starts-in",
-    title: msg("Add project starts in"),
-    to: "/settings/threads",
-    scope: "environment-defaults",
-    searchTerms: [msg("New projects"), msg("base directory folder browser path home")],
+    title: msg("Code folder"),
+    to: "/settings/connections",
+    scope: "connections",
+    searchTerms: [
+      msg("New projects"),
+      msg("add project starts in base directory folder browser path home disk"),
+    ],
   },
   {
     id: "ghq-clone-layout",
     title: msg("Clone into host folders"),
-    to: "/settings/threads",
-    scope: "environment-defaults",
+    to: "/settings/connections",
+    scope: "connections",
     searchTerms: [
       msg("New projects"),
-      msg("ghq clone destination host owner repository root layout"),
+      msg("ghq clone destination host owner repository root layout code folder"),
     ],
   },
   {
@@ -1963,6 +1993,7 @@ export function filterAvailableSettingsSearchItems(
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.deleteOldToolCallsOnly || availability.hasDeleteOldToolCallsEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
+      (!item.freshFoldersOnly || availability.hasFreshFoldersEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true),
   );

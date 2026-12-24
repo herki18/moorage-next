@@ -299,6 +299,40 @@ fork's file.
   capabilities `moorageProducts` and `moorageExampleWork`), and in `packages/contracts/src` `rpc.ts`,
   `environment.ts`, `clientRpcPermissions.ts` and `index.ts`; `rpc/client.ts` and `package.json`
   in `packages/client-runtime`.
+- Agents and Projects' code. `products/agent/` holds `project_checkouts` and `project_get_code`,
+  registered in `mcp/McpHttpServer.ts` like the Work tools, listed in `evals/mcp-tool-use/run.ts`
+  and counted in `provider/agentContextBudget.json`. A clone, the app's or an agent's, goes through
+  `products/CheckoutClone.ts`, which `ws.ts` calls for `projectCloneStart` and Retry, so both get the
+  same folder, branch and setup. Another computer is reached only through a peer link: the server
+  that keeps Products asks the linked environment's own `project_get_code` with the Project's
+  repository, branch and setup (`code`), since only it knows them, then keeps the default. A linked
+  environment clones the `code` it is sent even when it keeps Products of its own, and refuses
+  `code` from anyone but a peer link. Whether a folder is a Project's checkout is decided once,
+  `isMoorageCheckoutOf` in contracts, for the apps and the server alike; the code folder's setting
+  is read by `codeFolderSetting` there too, and the folders a clone goes in below it by
+  `codeFolderBelow`.
+- Fresh folders, a new thread's folder of its own. Ours alone: `apps/server/src/moorage/freshFolders/`,
+  `packages/contracts/src/moorageFreshFolders.ts`, `packages/client-runtime/src/moorageFreshFolders.ts`
+  and `state/moorageFreshFolders.ts`, and `apps/web/src/moorage/freshFolders/`. A fresh folder is T3
+  Code's own worktree, which T3 Code makes, places, restores and cleans up; ours is only the choice
+  to start in one. The apps make it (`freshFolderEnvMode`), since only they know the Products: a
+  thread in a Project's checkout starts in the worktree mode unless a default workspace was chosen.
+  Don't move that to the server or fetch there: a helper's worktree starts from its parent's commit,
+  which a forced fetch would replace. When the fetch T3 Code asks for fails, `lastFetched` gives the
+  launch the remote branch as it was last seen.
+- Full copies, the option beside worktrees and not finished: a helper's worktree is made in the
+  Project's checkout, which lacks the commits of a parent in a full copy. `FreshFolders.plan` gives a
+  `worktree` launch in `ThreadLaunchService.ts` the copy's folder, made at once so two launches never
+  share a path. A marker in its `.git` names its checkout; `vcs/worktreeRemoval.ts` hands such a
+  folder to `freshFolderRemoval.ts`, which removes it whole, and `workspace/KnownWorkspaces.ts`
+  accepts it. The clean-up rules never remove one.
+- What deleting a thread's folder loses is read in one place, `freshFolders/freshFolderWork.ts`, for
+  the question, the list and an unforced removal. A worktree's branches and stashes stay in its
+  checkout, but a submodule keeps a repository inside the worktree, and that goes.
+- Clones that outlive a restart: `products/UnfinishedClones.ts` keeps what `ProjectCloneTracker.ts`
+  only holds in memory. They come back as failed, never by themselves, because a retry runs with the
+  rights of whoever asks for it. A thread's Try again also retries the clone it waits for
+  (`CheckoutClone.resumeForThread`).
 - Where Products live. Every app shows the list of one server, its home: the app's primary server
   when that one keeps Products (also while it restarts), else the one it used before while that is
   still in the app, else, once no server is still connecting, the first that keeps them and is not

@@ -3,6 +3,9 @@ import {
   type MoorageAddProjectInput,
   type MoorageChangeProductInput,
   type MoorageChangeProjectInput,
+  type MoorageCheckoutInput,
+  type MoorageChooseDefaultCheckoutInput,
+  type MoorageClaimDefaultCheckoutInput,
   MoorageProductsUnavailableError,
   type MoorageRemoveInput,
 } from "@t3tools/contracts/moorageProducts";
@@ -44,5 +47,13 @@ export const makeProductRpcHandlers = Effect.gen(function* () {
       withStore((service) => service.changeProject(input)),
     [WS_METHODS.moorageProductsRemoveProject]: (input: MoorageRemoveInput) =>
       withStore((service) => service.removeProject(input)),
+    [WS_METHODS.moorageProductsClaimDefaultCheckout]: (input: MoorageClaimDefaultCheckoutInput) =>
+      withStore((service) => service.claimDefaultCheckout(input)),
+    [WS_METHODS.moorageProductsChooseDefaultCheckout]: (input: MoorageChooseDefaultCheckoutInput) =>
+      withStore((service) => service.chooseDefaultCheckout(input)),
+    [WS_METHODS.moorageProductsForgetCheckout]: (input: MoorageCheckoutInput) =>
+      withStore((service) => service.forgetCheckout(input)),
+    [WS_METHODS.moorageProductsBringBackCheckout]: (input: MoorageCheckoutInput) =>
+      withStore((service) => service.bringBackCheckout(input)),
   };
 });
