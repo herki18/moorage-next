@@ -220,6 +220,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
           </Text>
         ) : (
           <>
+            {config && !outdated ? <ServerUpdateSection environmentId={environmentId} /> : null}
             <SettingsSection title={gt`Connection`}>
               <ConnectionEnvironmentRow
                 environment={environment}
@@ -288,7 +289,6 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
             {config && !outdated ? (
               <>
-                <ServerUpdateSection environmentId={environmentId} />
                 <SettingsSection title="T3 Code">
                   <View className="gap-1 p-4">
                     <Text className="text-base text-foreground">

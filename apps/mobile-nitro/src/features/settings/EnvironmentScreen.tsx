@@ -67,6 +67,9 @@ export function EnvironmentScreen() {
 
   return (
     <SettingsPage>
+      {presentation.serverConfig !== null && !outdated ? (
+        <HeldUpdateSection environmentId={environmentId} />
+      ) : null}
       <GroupedSection title={m(msg("Connection"))}>
         <ConnectionEnvironmentRow
           presentation={presentation}
@@ -95,9 +98,6 @@ export function EnvironmentScreen() {
         <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />
       ) : null}
       {permissionNotice === null ? null : <Note>{permissionNotice}</Note>}
-      {presentation.serverConfig !== null && !outdated ? (
-        <HeldUpdateSection environmentId={environmentId} />
-      ) : null}
       {presentation.serverConfig !== null && !outdated ? (
         <ServerUpdateSection environmentId={environmentId} connected={connected} outdated={false} />
       ) : null}
