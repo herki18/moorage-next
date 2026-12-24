@@ -4798,14 +4798,14 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     () =>
       Effect.gen(function* () {
         const h = yield* makeClaudeHarness();
-        const turn = Effect.fnUntraced(function* (request: string, version: number, text: string) {
-          yield* h.startTurn(request, {
+        const start = (request: string, version: number, text: string) =>
+          h.startTurn(request, {
             runtimePolicy: {
               productInstructions: [{ kind: "project", slug: "app", name: "App", version, text }],
             },
           });
-          yield* h.finishTurn("Understood.");
-        });
+        const turn = (request: string, version: number, text: string) =>
+          Effect.andThen(start(request, version, text), h.finishTurn("Understood."));
         const sent = () =>
           h.claude.offers().map((offer) => {
             const said = JSON.stringify(offer);
@@ -4832,6 +4832,30 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
           }),
         );
         assert.include(JSON.stringify(told), "Use spaces.");
+
+        yield* start("Request 5", 2, "Use spaces.");
+        yield* h.claude.emitAndWait(
+          F.compactBoundary({ trigger: "auto", pre_tokens: 1500, post_tokens: 400 }),
+        );
+        yield* h.finishTurn();
+        yield* turn("Request 6", 2, "Use spaces.");
+        // The process started with this text, but the conversation holds the later one now.
+        yield* turn("Request 7", 3, "Use tabs.");
+        assert.deepEqual(sent().slice(4), ["", "", "tabs"]);
+
+        // Claude may have read what an interrupted turn carried.
+        yield* start("Request 8", 4, "Use spaces.");
+        const running = yield* h.harness.awaitEventOf(
+          "provider_turn.updated",
+          ({ providerTurn }) => providerTurn.ordinal === 8,
+        );
+        yield* h.runtime.interruptTurn({
+          providerThread: h.providerThread,
+          providerTurnId: running.providerTurn.id,
+        });
+        yield* h.awaitTerminal(8);
+        yield* turn("Request 9", 5, "Use tabs.");
+        assert.deepEqual(sent().slice(7), ["spaces", "tabs"]);
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 

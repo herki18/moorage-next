@@ -23,6 +23,8 @@ export class ThreadInstructions extends Context.Service<
      */
     readonly forTurn: (input: {
       readonly threadId: ThreadId;
+      /** The thread it was forked from, whose conversation it starts with. */
+      readonly forkedFrom?: ThreadId | undefined;
       readonly folders: ReadonlyArray<string>;
     }) => Effect.Effect<ReadonlyArray<ProductInstructions>>;
     /** Remembers what a turn that starts was given. */
@@ -55,6 +57,14 @@ const make = Effect.gen(function* () {
     return row;
   });
 
+  /** What the thread's conversation holds: its own, or what a new fork starts with. */
+  const held = Effect.fnUntraced(function* (threadId: ThreadId, forkedFrom: ThreadId | undefined) {
+    const row =
+      (yield* latest(threadId)) ??
+      (forkedFrom === undefined ? undefined : yield* latest(forkedFrom));
+    return row === undefined ? [] : yield* decodeReceived(row.received_json);
+  });
+
   const current = Effect.fnUntraced(function* (
     from: InstructionStore.InstructionStore["Service"],
     folders: ReadonlyArray<string>,
@@ -72,11 +82,8 @@ const make = Effect.gen(function* () {
   });
 
   return ThreadInstructions.of({
-    forTurn: Effect.fn("ThreadInstructions.forTurn")(function* ({ threadId, folders }) {
-      const before = yield* latest(threadId).pipe(
-        Effect.flatMap((row) =>
-          row === undefined ? Effect.succeed([]) : decodeReceived(row.received_json),
-        ),
+    forTurn: Effect.fn("ThreadInstructions.forTurn")(function* ({ threadId, forkedFrom, folders }) {
+      const before = yield* held(threadId, forkedFrom).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Could not read the instructions a thread has.", { cause }).pipe(
             Effect.as([]),
@@ -86,8 +93,8 @@ const make = Effect.gen(function* () {
       if (Option.isNone(store)) return before;
       return yield* current(store.value, folders).pipe(
         Effect.map((now) => {
-          const held = new Set(now.map(ownerKey));
-          const ended = before.filter((entry) => !held.has(ownerKey(entry)));
+          const owners = new Set(now.map(ownerKey));
+          const ended = before.filter((entry) => !owners.has(ownerKey(entry)));
           return [...now, ...ended.map((entry) => ({ ...entry, version: 0, text: "" }))];
         }),
         Effect.catch((cause) =>

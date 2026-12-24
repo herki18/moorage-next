@@ -4,6 +4,7 @@ import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { MOORAGE_INSTRUCTIONS_MAX_BYTES } from "@t3tools/contracts/moorageInstructions";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
+import type { ProductInstructions } from "@t3tools/provider-core/server/moorageInstructions";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -73,16 +74,19 @@ const setup = Effect.gen(function* () {
   const write = (owner: typeof PRODUCT | typeof APP | typeof API, text: string, from = 0) =>
     store.save({ owner, text, expectedVersion: from }, PERSON);
   const id = ThreadId.make("thread:one");
+  const shown = Effect.map((found: ReadonlyArray<ProductInstructions>) =>
+    found.map(({ slug, version, text }) => [slug, version, text]),
+  );
   const forTurn = (...folders: ReadonlyArray<string>) =>
-    Effect.map(threads.forTurn({ threadId: id, folders }), (found) =>
-      found.map(({ slug, version, text }) => [slug, version, text]),
-    );
+    shown(threads.forTurn({ threadId: id, folders }));
+  const forkTurn = (...folders: ReadonlyArray<string>) =>
+    shown(threads.forTurn({ threadId: ThreadId.make("thread:fork"), forkedFrom: id, folders }));
   /** As a turn that starts there. */
   const turn = Effect.fnUntraced(function* (...folders: ReadonlyArray<string>) {
     yield* threads.received(id, yield* threads.forTurn({ threadId: id, folders }));
     return yield* forTurn(...folders);
   });
-  return { products, store, write, forTurn, turn };
+  return { products, store, write, forTurn, forkTurn, turn };
 });
 
 describe("ThreadInstructions", () => {
@@ -114,7 +118,7 @@ describe("ThreadInstructions", () => {
     "tells a thread that a text it got has ended, and keeps it when Git does not answer",
     () =>
       Effect.gen(function* () {
-        const { products, write, forTurn, turn } = yield* setup;
+        const { products, write, forTurn, forkTurn, turn } = yield* setup;
         yield* write(PRODUCT, "Plain words.");
         yield* write(APP, "Tabs.");
         const both = yield* turn("/app");
@@ -126,6 +130,8 @@ describe("ThreadInstructions", () => {
           ["app", 0, ""],
         ];
         assert.deepEqual(yield* turn("/app"), ended);
+        // A fork made now starts with the conversation that got the text.
+        assert.deepEqual(yield* forkTurn("/app"), ended);
         // Still said on later turns: a compaction can bring the old text back into a summary.
         assert.deepEqual(yield* turn("/app"), ended);
         yield* write(APP, "Spaces.", 2);

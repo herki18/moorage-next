@@ -4008,6 +4008,9 @@ const withClaudeAppContext = (
 const PRODUCT_INSTRUCTIONS_KEY = "product_instructions";
 const productInstructionsDigest = (text: string) =>
   NodeCrypto.createHash("sha256").update(text).digest("hex");
+/** For a conversation that starts over with this text and without any app note. */
+const heldInstructions = (text: string): ReadonlyMap<string, string> =>
+  new Map(text === "" ? [] : [[PRODUCT_INSTRUCTIONS_KEY, productInstructionsDigest(text)]]);
 
 // As above, a slash command stays alone.
 const withProductInstructions = (message: SDKUserMessage, instructions: string): SDKUserMessage => {
@@ -6279,6 +6282,8 @@ interface ActiveClaudeTurnContext {
   promptEcho: "pending" | "confirmed";
   // MCP app notes this turn's prompt carries, recorded as delivered only if the turn completes.
   appContextOffered?: ReadonlyMap<string, string> | undefined;
+  /** Its message carried Product instructions. */
+  instructionsSent?: boolean;
   promptStarted: boolean;
   nativeWakeStarted: boolean;
   gatedFramesBeforeEcho: number;
@@ -6358,8 +6363,8 @@ interface ClaudeLiveQueryContext {
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
   readonly told: ClaudeToldInstructions;
-  /** Of the text in the system prompt this process started with. */
-  readonly promptInstructionsDigest: string;
+  /** As the system prompt this process started with has them. */
+  readonly promptInstructions: string;
   /** Leaves out what may change without ending background work: folders and renewed tokens. */
   readonly backgroundWorkPolicyKey: string;
   readonly mcpToolsFingerprint: string | undefined;
@@ -11764,6 +11769,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
           if (input.status === "completed" && input.context.appContextOffered !== undefined) {
             deliveredAppContext.set(input.context.nativeThreadId, input.context.appContextOffered);
+          } else if (input.status !== "completed" && input.context.instructionsSent === true) {
+            // Claude may have read them or not, so the next turn says what holds then.
+            deliveredAppContext.set(
+              input.context.nativeThreadId,
+              new Map(deliveredAppContext.get(input.context.nativeThreadId)).set(
+                PRODUCT_INSTRUCTIONS_KEY,
+                "",
+              ),
+            );
           }
           // A live Claude still runs a steer queued at a completed result, and Stop drops them unread
           // with a notice below. A steer whose process exited stays pending: nothing can read it now,
@@ -13850,7 +13864,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
           // Every trigger discards the conversation, so reset whatever the trigger is.
           if (message.type === "conversation_reset") {
-            deliveredAppContext.set(context.nativeThreadId, new Map());
+            deliveredAppContext.set(
+              context.nativeThreadId,
+              heldInstructions((yield* Ref.get(queryContext))?.promptInstructions ?? ""),
+            );
             context.appContextOffered = undefined;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             context.compactionTokens = 0;
@@ -13925,8 +13942,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               budget.compacting = null;
               yield* persistAttachmentBudget(context.nativeThreadId);
             }
-            deliveredAppContext.set(context.nativeThreadId, new Map());
+            // The prompt or the hook that runs after a compaction hands these over.
+            deliveredAppContext.set(
+              context.nativeThreadId,
+              heldInstructions(
+                buildProductInstructions((yield* Ref.get(queryContext))?.told.instructions),
+              ),
+            );
             context.appContextOffered = undefined;
+            context.instructionsSent = false;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             const postTokens = message.compact_metadata.post_tokens;
             const afterTokenCount =
@@ -16633,9 +16657,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
             told,
-            promptInstructionsDigest: productInstructionsDigest(
-              buildProductInstructions(told.instructions),
-            ),
+            promptInstructions: buildProductInstructions(told.instructions),
             backgroundWorkPolicyKey,
             mcpToolsFingerprint: mcpSession?.tools?.fingerprint,
             selection: compiledSelection,
@@ -17025,7 +17047,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const instructionsDigest = productInstructionsDigest(instructionsText);
             const seenInstructions =
               delivered?.get(PRODUCT_INSTRUCTIONS_KEY) ??
-              (querySession.resumed ? undefined : querySession.promptInstructionsDigest);
+              (querySession.resumed
+                ? undefined
+                : productInstructionsDigest(querySession.promptInstructions));
             const offeredMessage =
               userMessage === null || turnInput.resume || seenInstructions === instructionsDigest
                 ? userMessage
@@ -17233,6 +17257,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     : []),
                 ]);
               }
+              context.instructionsSent = offeredMessage !== userMessage;
               querySession.told.instructions = productInstructions;
             };
             const offerUserMessage =

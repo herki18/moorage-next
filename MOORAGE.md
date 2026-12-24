@@ -278,6 +278,8 @@ fork's file.
     the first text in its system prompt and each later one beside a message, tracked with the app
     notes' digests. A `SessionStart` hook for `compact` hands over the newest text, as a compaction
     builds the prompt from what the process started with. `SubagentStart` does it for its subagents.
+  - A turn that is only a slash command goes without a text that changed since the last message, on
+    Claude and the ACP agents alike; the next message brings it.
   - `isT3RuntimeBlock` in `orchestrationInstructions.ts` must know every section that
     `buildRuntimeInstructions` writes, or a replayed prompt shows it as the person's words.
   - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without

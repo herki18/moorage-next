@@ -743,8 +743,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
       const preparedHandOffPermit = Semaphore.makeUnsafe(1);
       // Whether this adapter turned on the extension's compaction point reports.
       let compactionPointReporting = false;
-      // What this connection's extension was told; "" is how it starts.
-      let toldInstructions = "";
+      let instructionsMayBeSet = false;
       const heldPrompts: Array<PiPromptSend> = [];
       // Prompts sent before the pump observed compaction_start are rejected
       // after it; they precede every prompt held since.
@@ -934,7 +933,6 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             nativeCompacting = false;
             preparedMayBeInstalled = false;
             compactionPointReporting = false;
-            toldInstructions = "";
             rejectedHeldCount = 0;
             heldPrompts.length = 0;
             if (threadState !== null) threadState.settledTurn = null;
@@ -4210,12 +4208,13 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         instructions: ProviderAdapter.ProviderAdapterRuntimePolicy["productInstructions"],
       ) {
         const text = buildProductInstructions(instructions);
-        if (text === toldInstructions) return;
+        if (text === "" && !instructionsMayBeSet) return;
+        instructionsMayBeSet = text !== "";
+        // Before every turn: a fork or another session starts the extension over without them.
         yield* request({
           type: "prompt",
           message: `/${PI_T3_PRODUCT_INSTRUCTIONS_COMMAND} ${encodeURIComponent(text)}`.trimEnd(),
         }).pipe(
-          Effect.tap(() => Effect.sync(() => (toldInstructions = text))),
           Effect.catch((cause) =>
             Effect.logWarning("Pi did not take the instructions of a thread's Product.", { cause }),
           ),
