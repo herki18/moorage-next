@@ -45,7 +45,7 @@ import { Field, Problem } from "./SkillFields";
 import { SkillNotices } from "./SkillNotices";
 
 /** Who suggested it, with the thread it came from: an agent's name alone can read like a person's. */
-export function SuggestedBy({ proposal }: { readonly proposal: MoorageSkillProposal }) {
+function SuggestedBy({ proposal }: { readonly proposal: MoorageSkillProposal }) {
   const m = useMessages();
   const { actor, createdAt, fromSource } = proposal;
   const who = <bdi className="font-medium text-foreground">{skillActorLabel(actor, m)}</bdi>;
