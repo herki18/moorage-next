@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
+import { workStateLabel } from "@t3tools/client-runtime/moorage-work";
 import {
   workMentionsIn,
   type WrittenWorkMention,
@@ -11,6 +12,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useMemo } from "react";
 
+import { useScreenReaderEnabled } from "../lib/appState";
 import type { SelectableMarkdownWorkItem } from "../native/SelectableMarkdownText.types";
 import { workEnvironment, workHomeAtom } from "./products";
 import { STATE_COLOR } from "./work";
@@ -32,9 +34,10 @@ const colorOf = ({ kind, state }: MoorageWorkSummary) =>
 interface Named {
   readonly source: string;
   readonly before: string;
-  readonly label: string;
   readonly icon: SelectableMarkdownWorkItem["icon"];
   readonly color: string;
+  readonly status: string;
+  readonly title: string;
   /** What the pill opens: a Task's own Story or Bug. */
   readonly opens: { readonly slug: string; readonly number: number };
 }
@@ -70,10 +73,10 @@ const namedAtom = Atom.family((key: string) => {
         {
           source: mention.written,
           before: mention.before,
-          // As written, so the pill reads as the sentence does.
-          label: mention.written,
           icon: KIND_ICON[item.kind],
           color: colorOf(item),
+          status: workStateLabel(item.state),
+          title: item.title,
           opens: { slug: opened.project, number: opened.number },
         },
       ];
@@ -86,6 +89,8 @@ const namedAtom = Atom.family((key: string) => {
           entry.source === named[index]!.source &&
           entry.before === named[index]!.before &&
           entry.color === named[index]!.color &&
+          entry.status === named[index]!.status &&
+          entry.title === named[index]!.title &&
           entry.opens.number === named[index]!.opens.number &&
           entry.opens.slug === named[index]!.opens.slug,
       )
@@ -102,10 +107,12 @@ export function useWorkMentions(
   environmentId: EnvironmentId | undefined,
   markdown: string,
   streaming: boolean,
+  /** The item the text belongs to: its own name leads nowhere new. */
+  own?: number,
 ): ReadonlyArray<SelectableMarkdownWorkItem> | undefined {
   const text = markdown.trimEnd();
   const mentions = workMentionsIn(text).filter(
-    ({ written }) => !streaming || !text.endsWith(written),
+    ({ written, number }) => number !== own && (!streaming || !text.endsWith(written)),
   );
   const named = useAtomValue(
     environmentId && mentions.length
@@ -113,14 +120,18 @@ export function useWorkMentions(
       : noneAtom,
   );
   const navigation = useNavigation();
+  const screenReader = useScreenReaderEnabled();
   return useMemo(
     () =>
       named.length === 0
         ? undefined
         : named.map(({ opens, ...item }) => ({
             ...item,
+            // As written, so the pill reads as the sentence does. A screen reader reads the label,
+            // and can't see the color that tells the status.
+            label: screenReader ? `${item.source}, ${item.status}` : item.source,
             open: () => navigation.dispatch(StackActions.push("WorkItem", opens)),
           })),
-    [named, navigation],
+    [named, navigation, screenReader],
   );
 }

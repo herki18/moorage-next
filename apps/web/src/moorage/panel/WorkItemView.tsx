@@ -8,11 +8,12 @@ import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { useQuietThreadShell } from "~/state/entities";
+import { WorkTextOf } from "../mentions/WorkText";
 import type { WorkRowView } from "../products/model";
 import { useProducts } from "../products/store";
 import { StatusBadge } from "../shared/WorkItemRow";
 import type { OpenMode } from "./openMode";
-import { PanelHeader } from "./PanelHeader";
+import { PanelHeader, type CameFrom } from "./PanelHeader";
 import { itemKey, itemName } from "./workItem";
 import { isBare, NothingWritten, WorkItemFolds, WorkItemMain } from "./WorkItemOverview";
 import { WorkItemStrip } from "./WorkItemStrip";
@@ -92,6 +93,7 @@ export function WorkItemView({
   list,
   mode,
   covers = false,
+  cameFrom,
   threadRef,
   onMode,
   onMove,
@@ -107,6 +109,8 @@ export function WorkItemView({
   readonly mode: OpenMode | null;
   /** It stands in the place of the list, so its way out is back to it. */
   readonly covers?: boolean;
+  /** The item whose link opened this one. */
+  readonly cameFrom?: CameFrom | undefined;
   readonly onMode: (mode: OpenMode) => void;
   readonly onMove: (row: WorkRowView) => void;
   readonly onClose: () => void;
@@ -134,6 +138,7 @@ export function WorkItemView({
           onNext={next && (() => onMove(next))}
           mode={mode}
           covers={covers}
+          cameFrom={cameFrom}
           onMode={onMode}
           onClose={onClose}
           actions={
@@ -149,34 +154,39 @@ export function WorkItemView({
         <MilestoneDialog row={row} open={opened === "milestone"} onClose={() => setOpened(null)} />
         <RejectDialog row={row} open={opened === "reject"} onClose={() => setOpened(null)} />
 
-        <div key={key} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-          <header className="px-4 pt-1 pb-4 @lg/item:px-5">
-            <h2 className="text-xl leading-snug font-semibold [overflow-wrap:anywhere]">
-              {row.title}
-            </h2>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground sm:text-xs">
-              <StatusBadge row={row} />
-              <span>{PRIORITY[row.priority]}</span>
-              {row.size ? <span>Size {row.size.toUpperCase()}</span> : null}
-              {area ? <span>{area.charAt(0).toUpperCase() + area.slice(1)}</span> : null}
-            </div>
-          </header>
-          <WorkItemStrip row={row} />
-          <div className="flex-1 @3xl/item:grid @3xl/item:grid-cols-[minmax(0,1fr)_21rem] @3xl/item:grid-rows-[auto_1fr]">
-            <div className="min-w-0">
-              {!loading && isBare(row) ? <NothingWritten row={row} /> : null}
-              <WorkItemMain row={row} onOpen={where.onOpen} />
-            </div>
-            {places.length > 0 ? (
-              <div className="min-w-0 border-t px-4 py-4 @lg/item:px-5 @3xl/item:col-start-2 @3xl/item:row-span-2 @3xl/item:row-start-1 @3xl/item:border-t-0 @3xl/item:border-l">
-                <WorkItemWhere places={places} />
+        <WorkTextOf number={row.number} onOpen={where.onOpen}>
+          <div
+            key={key}
+            className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+          >
+            <header className="px-4 pt-1 pb-4 @lg/item:px-5">
+              <h2 className="text-xl leading-snug font-semibold [overflow-wrap:anywhere]">
+                {row.title}
+              </h2>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground sm:text-xs">
+                <StatusBadge row={row} />
+                <span>{PRIORITY[row.priority]}</span>
+                {row.size ? <span>Size {row.size.toUpperCase()}</span> : null}
+                {area ? <span>{area.charAt(0).toUpperCase() + area.slice(1)}</span> : null}
               </div>
-            ) : null}
-            <div className="min-w-0 pb-6 @3xl/item:col-start-1">
-              <WorkItemFolds row={row} onOpen={where.onOpen} />
+            </header>
+            <WorkItemStrip row={row} />
+            <div className="flex-1 @3xl/item:grid @3xl/item:grid-cols-[minmax(0,1fr)_21rem] @3xl/item:grid-rows-[auto_1fr]">
+              <div className="min-w-0">
+                {!loading && isBare(row) ? <NothingWritten row={row} /> : null}
+                <WorkItemMain row={row} onOpen={where.onOpen} />
+              </div>
+              {places.length > 0 ? (
+                <div className="min-w-0 border-t px-4 py-4 @lg/item:px-5 @3xl/item:col-start-2 @3xl/item:row-span-2 @3xl/item:row-start-1 @3xl/item:border-t-0 @3xl/item:border-l">
+                  <WorkItemWhere places={places} />
+                </div>
+              ) : null}
+              <div className="min-w-0 pb-6 @3xl/item:col-start-1">
+                <WorkItemFolds row={row} onOpen={where.onOpen} />
+              </div>
             </div>
           </div>
-        </div>
+        </WorkTextOf>
       </div>
     </article>
   );

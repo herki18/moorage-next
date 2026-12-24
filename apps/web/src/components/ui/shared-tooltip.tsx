@@ -500,6 +500,8 @@ export function useSharedTooltip(
       );
     },
     onPointerLeave: (event) => {
+      // A finger lifted after a hold leaves too; its tooltip stays to be read.
+      if (event.pointerType === "touch") return;
       awaitingPointerMove.current = false;
       hoveredWhileDisabled.current = false;
       api.leave(event.currentTarget, {
@@ -521,6 +523,19 @@ export function useSharedTooltip(
     },
     onBlur: (event) => api.blur(event.currentTarget, event.relatedTarget),
     onPointerDown: (event) => api.dismiss(event.currentTarget),
+  };
+}
+
+/**
+ * Shows a label on the shared tooltip at once, for a trigger that a touch was held on. The next
+ * touch anywhere closes it.
+ */
+export function useShowSharedTooltip() {
+  const api = use(SharedTooltipContext);
+  const scrollTracker = useTooltipScrollTracker();
+  return (anchor: HTMLElement, label: string) => {
+    api?.show(anchor, { render: () => label, contentKey: label }, true);
+    if (api) scrollTracker?.hover(anchor, api, () => api.dismiss(anchor));
   };
 }
 
