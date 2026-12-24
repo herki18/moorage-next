@@ -137,8 +137,8 @@ and desktop app.
 - A line under such a message says how many subagents started, still work and finished, opens the
   list of them, and warns when fewer started or one ran on another model or effort. (Story 10652,
   [#105](https://github.com/herki18/moorage-next/pull/105))
-- The phone apps have the same list, chip and line. Changing a chip there means typing it again,
-  and it has not been tried on a phone yet. (Story 10653,
+- The phone apps have the same list, chip and line. Changing a chip there means typing it again. Seen
+  on an iPhone simulator, not yet on Android. (Story 10653,
   [#105](https://github.com/herki18/moorage-next/pull/105))
 
 ## Artifacts

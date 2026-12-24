@@ -198,7 +198,8 @@ for runtime in sorted(runtimes, key=lambda r: [int(n) for n in re.findall(r"\d+"
   picture "5-milestone"
   open_page "threads/$environment/$thread" "Starts after the update"
   picture_light_and_dark "6-held-message"
-  if tap "Ask anything"; then
+  # On the iPad AXe stops in the middle of typing and leaves a key held down.
+  if [ "$name" = iphone ] && tap "Ask anything"; then
     axe type "Use /delegate 3 wayfarer" --udid "$udid"
     sleep 3
     picture "9-delegate-list"

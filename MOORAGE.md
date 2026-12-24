@@ -473,8 +473,8 @@ fork's file.
   it, and `moorageDelegationRuns.ts` beside it matches it with the subagents that ran;
   `moorageDelegationText.ts` words it, all for every client. `apps/web/src/moorage/delegate/` draws
   the list, chip, card and line; the phone apps draw all but the card, in
-  `apps/mobile/src/moorage/delegate/` and `apps/mobile-nitro/src/moorage/`. The phone apps have not
-  been tried on a phone.
+  `apps/mobile/src/moorage/delegate/` and `apps/mobile-nitro/src/moorage/`. The first
+  has been seen on an iPhone simulator; Android and the second have not been tried.
   - "Any account" is an account id the server makes up (`any-claudeAgent`), so an agent only copies
     it. `packages/shared/src/moorageAnyAccount.ts` holds the rule, and
     `apps/server/src/moorage/delegation/askedTarget.ts` applies it for `delegate_task` and
