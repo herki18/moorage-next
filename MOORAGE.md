@@ -341,7 +341,7 @@ fork's file.
 - That folder's own branch (`threadFolders/mainFolder.ts`). The app compares it with the Project's
   delivery branch and offers to put it back. Putting back only switches and moves forward: it asks
   T3 Code's `assertCheckoutIdle`, refuses anything `threadFolderWork.ts` finds unsaved, and never lets
-  Git replace an ignored file (`--no-overwrite-ignore`). Nothing puts a folder back by itself.
+  Git replace an ignored file (`--no-overwrite-ignore`), which is also why submodules stay as they are. Nothing puts a folder back by itself.
   Nothing is said where threads work in the folder itself, for a worktree of another checkout, or for
   a branch the computer has never seen: those would be false alarms (`moorageMainFolder.ts`).
   The phone apps list such Projects per computer (`createMisplacedProjects`), not per Project, as they

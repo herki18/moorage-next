@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts/worktreeSetup";
 import {
   worktreeReadyLabel,
+  worktreeSetupAftermath,
   worktreeSetupAgentStarted,
 } from "@t3tools/client-runtime/worktree-setup";
 import { formatDuration, formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -103,6 +104,7 @@ export function WorktreeSetupCard(
 function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsControl) {
   const { snapshot, detailsOpen } = props;
   const gt = useGT();
+  const m = useMessages();
   const running = snapshot.phase === "running";
   const failed =
     snapshot.phase === "failed" || snapshot.stages.some((stage) => stage.status === "failed");
@@ -114,7 +116,7 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
         ? gt`Worktree setup failed`
         : failed
           ? gt`Setup script failed`
-          : gt`Worktree ready`;
+          : worktreeReadyLabel(snapshot, m);
 
   return (
     <View accessibilityLabel={gt`Worktree setup`} className="py-1">
@@ -208,6 +210,7 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsCon
       : snapshot.phase === "cancelled"
         ? gt`Worktree setup cancelled`
         : worktreeReadyLabel(snapshot, m);
+  const failed = worktreeSetupAftermath(snapshot) === "failed";
   return (
     <Pressable
       accessibilityRole="button"
@@ -217,9 +220,20 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsCon
       style={{ columnGap: 8 }}
     >
       <View className="w-6 items-center">
-        <SymbolView name="xmark" size={14} tintColorClassName="accent-danger-foreground" />
+        <SymbolView
+          name={failed ? "xmark" : "exclamationmark.triangle"}
+          size={14}
+          tintColorClassName={failed ? "accent-danger-foreground" : "accent-warning-foreground"}
+        />
       </View>
-      <Text numberOfLines={1} className="flex-1 text-sm text-danger-foreground">
+      <Text
+        numberOfLines={1}
+        className={
+          failed
+            ? "flex-1 text-sm text-danger-foreground"
+            : "flex-1 text-sm text-warning-foreground"
+        }
+      >
         {label}
       </Text>
       <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={false} />

@@ -65,6 +65,7 @@ export const { projectsToGetAtom, getCode, watchFoundCheckouts } = createProject
   projectClones: sourceControlEnvironment.projectClones,
   startProjectClone: sourceControlEnvironment.startProjectClone,
   claimDefaultCheckout: productsEnvironment.claimDefaultCheckout,
+  productsList: productsEnvironment.list,
   newProjectId: () => ProjectId.make(randomUUID()),
   readFile: projectEnvironment.readFile,
   updateProject: projectEnvironment.update,

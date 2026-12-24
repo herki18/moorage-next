@@ -12,7 +12,11 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  type AtomCommandResult,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -368,8 +372,8 @@ function threadOperationFailure(target: ScopedThreadRef, m: M) {
 /** What a cancelled delete answers. Interrupted, so deleting several stops there and nothing is reported. */
 const DELETE_CANCELLED = AsyncResult.failure(Cause.interrupt());
 
-/** Threads whose delete is asked about or on its way. */
-const deletingThreads = new Set<string>();
+/** Deletes that are asked about or on their way. A second one of the same thread joins it. */
+const deletingThreads = new Map<string, Promise<AtomCommandResult<unknown, unknown>>>();
 
 export function useThreadActions() {
   const m = useMessages();
@@ -567,13 +571,11 @@ export function useThreadActions() {
   ) => {
     // Looking at the folder takes a moment in which nothing shows, so people click again.
     const key = scopedThreadKey(target);
-    if (deletingThreads.has(key)) return DELETE_CANCELLED;
-    deletingThreads.add(key);
-    try {
-      return await deleteThreadOnce(target, opts);
-    } finally {
-      deletingThreads.delete(key);
-    }
+    const running = deletingThreads.get(key);
+    if (running) return running;
+    const deleting = deleteThreadOnce(target, opts).finally(() => deletingThreads.delete(key));
+    deletingThreads.set(key, deleting);
+    return deleting;
   };
 
   const deleteThreadOnce = async (

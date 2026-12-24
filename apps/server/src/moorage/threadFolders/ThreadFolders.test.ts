@@ -338,6 +338,39 @@ it.layer(layer)("ThreadFolders", (it) => {
         yield* fileSystem.realPath(path.join(root, "elsewhere")),
       ]);
 
+      // A submodule is left alone, since Git would replace ignored files in it.
+      const library = yield* checkoutOf(root, "library");
+      const local = ["-c", "protocol.file.allow=always"];
+      const moving = path.join(root, "moving");
+      const pushed = Effect.fnUntraced(function* (message: string) {
+        yield* commit(other, "-a", "-m", message);
+        yield* git(other, "push", "origin", "main");
+      });
+      yield* git(other, ...local, "submodule", "add", path.join(root, "library-remote.git"), "lib");
+      yield* pushed("a submodule");
+      yield* git(
+        root,
+        ...local,
+        "clone",
+        "--recurse-submodules",
+        path.join(root, "app-remote.git"),
+        moving,
+      );
+      yield* git(moving, "switch", "-c", "feature");
+      yield* commit(library, "--allow-empty", "-m", "newer");
+      yield* git(library, "push", "origin", "main");
+      yield* git(path.join(other, "lib"), "pull", "origin", "main");
+      yield* pushed("a newer submodule");
+      const before = yield* git(path.join(moving, "lib"), "rev-parse", "HEAD");
+      const { problem } = yield* putMainFolderBack({
+        folder: moving,
+        branch: "main",
+        checks,
+        idle: Effect.void,
+      });
+      assert.include(problem, "lib");
+      assert.strictEqual(yield* git(path.join(moving, "lib"), "rev-parse", "HEAD"), before);
+
       // A clone of one branch knows no other, and still gets the Project's.
       const single = path.join(root, "single");
       yield* git(shared, "push", "origin", "land/old-work");

@@ -124,22 +124,31 @@ it("a folder that was there first keeps what was chosen, and is tried again unti
     scripts: [],
   };
   const adopt = async (input: Parameters<typeof setup>[0], title = found.title) => {
-    const { adoptFound, claimed, updated } = setup({ scopes: false, ...input });
+    const { adoptFound, claimed, updated } = setup(input);
     await adoptFound(project(), { ...found, title });
     return { claimed: claimed.length, updated };
   };
 
   expect(await adopt({})).toEqual({
     claimed: 1,
-    updated: [{ title: "App", defaultThreadEnvMode: "worktree" }],
+    updated: [
+      {
+        title: "App",
+        defaultThreadEnvMode: "worktree",
+        scripts: [expect.objectContaining({ command: "make setup", runOnWorktreeCreate: true })],
+      },
+    ],
   });
-  expect(await adopt({ file: { defaultThreadEnvMode: "local" } }, "My name for it")).toEqual({
+  const own = { name: "Own", command: "own setup", runOnWorktreeCreate: true };
+  const file = { defaultThreadEnvMode: "local" as const, scripts: [own] };
+  expect(await adopt({ file }, "My name for it")).toEqual({
     claimed: 1,
-    updated: [],
+    updated: [{ scripts: [expect.objectContaining({ command: "own setup" })] }],
   });
   // With a default kept, no later start would look at the folder again.
   expect(await adopt({ saves: false })).toMatchObject({ claimed: 0 });
   expect(await adopt({ file: undefined })).toEqual({ claimed: 0, updated: [] });
+  expect(await adopt({ scopes: false })).toEqual({ claimed: 0, updated: [] });
 });
 
 it("offers no Project whose code is still on its way", () => {

@@ -4,6 +4,7 @@ import {
   type HeldWorktreeSetup,
   resolveVisibleWorktreeSetup,
   worktreeReadyLabel,
+  worktreeSetupAftermath,
   worktreeSetupAgentStarted,
 } from "@t3tools/client-runtime/worktree-setup";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -231,7 +232,7 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps) {
         ? m(msg("Worktree setup failed"))
         : failed
           ? m(msg("Setup script failed"))
-          : m(msg("Worktree ready"));
+          : worktreeReadyLabel(snapshot, m);
 
   return (
     <View layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 4, paddingBottom: 4 }}>
@@ -332,6 +333,8 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
       : snapshot.phase === "cancelled"
         ? m(msg("Worktree setup cancelled"))
         : worktreeReadyLabel(snapshot, m);
+  const failed = worktreeSetupAftermath(snapshot) === "failed";
+  const color = failed ? theme.danger : theme.warningForeground;
 
   return (
     <Pressable
@@ -347,15 +350,9 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
       }}
     >
       <View layout={{ width: 20, alignItems: "center" }}>
-        <Icon name="xmark" size={14} color={theme.danger} />
+        <Icon name={failed ? "xmark" : "exclamationmark.triangle"} size={14} color={color} />
       </View>
-      <Text
-        fontSize={14}
-        color={theme.danger}
-        numberOfLines={1}
-        iosRenderer="label"
-        layout={{ flex: 1 }}
-      >
+      <Text fontSize={14} color={color} numberOfLines={1} iosRenderer="label" layout={{ flex: 1 }}>
         {label}
       </Text>
       <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={false} />

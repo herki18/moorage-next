@@ -90,7 +90,6 @@ export const putMainFolderBack = Effect.fn("MainFolder.putBack")(function* (inpu
       return yield* refuse("loose-commits", String(work.looseCommits ?? ""));
     if (work.halfDone !== false) return yield* refuse("half-done");
     yield* idle;
-    return work;
   });
   /** Null when it worked, else what Git said. */
   const run = (args: ReadonlyArray<string>) =>
@@ -113,7 +112,7 @@ export const putMainFolderBack = Effect.fn("MainFolder.putBack")(function* (inpu
   yield* git
     .fetchRemoteTrackingBranch({ cwd: folder, remoteName: REMOTE, remoteBranch: branch })
     .pipe(Effect.catch((error) => refuse("unreachable", error.detail)));
-  const { submoduleWork } = yield* mayMove;
+  yield* mayMove;
 
   const remote = `refs/remotes/${REMOTE}/${branch}`;
   // Without the flag Git replaces ignored files, such as a `.env` that the other branch tracks.
@@ -143,11 +142,16 @@ export const putMainFolderBack = Effect.fn("MainFolder.putBack")(function* (inpu
     if (isNew) yield* run(["branch", `--set-upstream-to=${REMOTE}/${branch}`, branch]);
     const ownCommits = (yield* countOf(folder, `${remote}..HEAD`)) ?? 0;
     const behind = ownCommits > 0 ? null : yield* run(["merge", "--ff-only", ...safely, remote]);
-    // Each was as its branch had it, so it moves along; one with commits of its own stays.
-    const submodules =
-      submoduleWork === false
-        ? yield* run(["submodule", "--quiet", "update", "--recursive"])
-        : null;
-    return { ownCommits, problem: behind ?? submodules } satisfies MoorageMainFolderPutBack;
+    // Git would replace ignored files in a submodule that it moves, so they are left to the person.
+    const moved = yield* readGit(folder, ["submodule", "status", "--recursive"]).pipe(
+      Effect.map(({ stdout }) =>
+        stdout.split("\n").flatMap((line) => /^\+\S+ (.+?)(?: \(.*\))?$/.exec(line)?.[1] ?? []),
+      ),
+      Effect.orElseSucceed(() => []),
+    );
+    const problem =
+      behind ??
+      (moved.length === 0 ? null : `Submodules still at the old version: ${moved.join(", ")}.`);
+    return { ownCommits, problem } satisfies MoorageMainFolderPutBack;
   }).pipe(Effect.uninterruptible);
 });

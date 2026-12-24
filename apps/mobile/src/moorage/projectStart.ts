@@ -36,6 +36,7 @@ const projectStart = createProjectStartAtoms({
   projectClones: sourceControlEnvironment.projectClones,
   startProjectClone: sourceControlEnvironment.startProjectClone,
   claimDefaultCheckout: productsEnvironment.claimDefaultCheckout,
+  productsList: productsEnvironment.list,
   newProjectId: () => ProjectId.make(uuidv4()),
   readFile: projectEnvironment.readFile,
   updateProject: projectEnvironment.update,

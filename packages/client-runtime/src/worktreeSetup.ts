@@ -40,6 +40,23 @@ export function resolveVisibleWorktreeSetup(input: {
 const startedFromLastDownload = (snapshot: WorktreeSetupSnapshot) =>
   snapshot.stages.some(({ id, status }) => id === "fetch" && status === "warning");
 
+/**
+ * What a phone still says of a setup once the agent has started: that it failed, or that the thread
+ * started from the last download.
+ */
+export function worktreeSetupAftermath(
+  snapshot: WorktreeSetupSnapshot,
+): "failed" | "last-download" | null {
+  if (
+    snapshot.phase === "failed" ||
+    snapshot.phase === "cancelled" ||
+    (snapshot.phase === "done" &&
+      snapshot.stages.some((stage) => stage.id === "setup-script" && stage.status === "failed"))
+  )
+    return "failed";
+  return snapshot.phase === "done" && startedFromLastDownload(snapshot) ? "last-download" : null;
+}
+
 /** What the card of a finished setup is called. */
 export function worktreeReadyLabel(snapshot: WorktreeSetupSnapshot, resolve: M): string {
   if (snapshot.stages.some((stage) => stage.status === "failed"))

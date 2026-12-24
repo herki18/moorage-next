@@ -121,6 +121,11 @@ export function createProjectStartAtoms(app: {
     MoorageDefaultCheckout | null
   >;
   readonly newProjectId: ProjectStartApp["newProjectId"];
+  /** The list `projectsAtom` is made from, which can be a copy kept from before. */
+  readonly productsList: (target: {
+    readonly environmentId: EnvironmentId;
+    readonly input: {};
+  }) => Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>;
   readonly readFile: (target: {
     readonly environmentId: EnvironmentId;
     readonly input: ProjectReadFileInput;
@@ -196,8 +201,12 @@ export function createProjectStartAtoms(app: {
     const connected = get(app.environmentsAtom).filter(
       ({ connectionState }) => connectionState === "connected",
     );
+    // An old copy may not know that a person chose no default, or another folder, since.
+    const list = get(app.productsList({ environmentId: home, input: {} }));
     return (
-      connected.length > 0 &&
+      list._tag === "Success" &&
+      !list.waiting &&
+      connected.some(({ environmentId }) => environmentId === home) &&
       connected.every(
         ({ environmentId }) =>
           get(app.hasSnapshotAtom(environmentId)) &&

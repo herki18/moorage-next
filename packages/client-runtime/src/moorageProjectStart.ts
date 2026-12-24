@@ -354,12 +354,12 @@ export function createProjectStart(app: ProjectStartApp) {
     const file = await app.projectFile(environmentId, checkout.workspaceRoot);
     const settings = app.settingsOf(environmentId);
     if (!settings || file === undefined) return false;
-    const scripts = maySaveSetup(environmentId)
-      ? withMoorageWorktreeSetup(
-          resolveProjectScripts(settings, checkout),
-          moorageWorktreeSetup(file, project.setup),
-        )
-      : null;
+    const scripts = withMoorageWorktreeSetup(
+      resolveProjectScripts(settings, checkout),
+      moorageWorktreeSetup(file, project.setup),
+    );
+    // Left whole for an app that may save the setup too, which would not look at it again.
+    if (scripts !== null && !maySaveSetup(environmentId)) return false;
     const patch = {
       ...(scripts === null ? {} : { scripts }),
       ...(choseNoWorkspace(checkout, file) ? { defaultThreadEnvMode: "worktree" as const } : {}),
