@@ -25,7 +25,7 @@ import type {
 import type { ClientServerSettingsPatch } from "@t3tools/contracts/settings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { msg } from "gt-i18n";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { copyText } from "../../platform/native.ts";
@@ -42,6 +42,7 @@ import {
   LineSearch,
   NoMatches,
   ShowMore,
+  useNowSeconds,
   useOpenLines,
   useThreadTitles,
 } from "./PageLines.tsx";
@@ -196,16 +197,6 @@ function SettingsPart(props: {
   );
 }
 
-/** Seconds, so that "measured" and "last used" go on while the page is open. */
-function useNowSeconds() {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(id);
-  }, []);
-  return now / 1000;
-}
-
 /** What agents left on the disks of a computer, and where new things go. */
 export function StoragePart({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const m = useMessages();
@@ -215,7 +206,7 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
   const [settingsChoice, setSettingsChoice] = useState<boolean | null>(null);
   const [shownCount, setShownCount] = useState(STORAGE_SHOWN);
   const [askingId, setAskingId] = useState<string | null>(null);
-  const now = useNowSeconds();
+  const now = useNowSeconds(true, 30_000);
   const [query, setQuery] = useState("");
   const open = useOpenLines();
   const entriesInView = view.state === "ok" ? view.entries : NO_ENTRIES;
@@ -287,7 +278,11 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
         value={query}
         onChange={setQuery}
       />
-      <Note>{`${meaning}\n${overview.isSearching ? m(STORAGE_COPY.searching) : sum}`}</Note>
+      <Note>
+        {[meaning, overview.isSearching ? m(STORAGE_COPY.searching) : sum]
+          .filter((text) => text !== null)
+          .join("\n")}
+      </Note>
       {shown.length > 0 ? (
         <GroupedSection>
           <LineRows

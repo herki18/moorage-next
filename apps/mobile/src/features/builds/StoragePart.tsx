@@ -23,7 +23,7 @@ import type {
 } from "@t3tools/contracts/moorageStorage";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -46,6 +46,7 @@ import {
   LineSearch,
   NoMatches,
   ShowMore,
+  useNowSeconds,
   useOpenLines,
   useThreadTitles,
 } from "./PageLines";
@@ -171,17 +172,6 @@ function SettingsPart(props: {
   );
 }
 
-/** Seconds, so that "measured" and "last used" go on while the page is open. */
-function useNowSeconds() {
-  const [now, setNow] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer moves the shown times on
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(id);
-  }, []);
-  return now / 1000;
-}
-
 /** What agents left on the disks of a computer, and where new things go. */
 export function StoragePart(props: {
   readonly environmentId: EnvironmentId;
@@ -198,7 +188,7 @@ export function StoragePart(props: {
   const [settingsChoice, setSettingsChoice] = useState<boolean | null>(null);
   const [shownCount, setShownCount] = useState(STORAGE_SHOWN);
   const [isAsking, setIsAsking] = useState(false);
-  const now = useNowSeconds();
+  const now = useNowSeconds(true, 30_000);
   const [query, setQuery] = useState("");
   const open = useOpenLines();
   const entriesInView = view.state === "ok" ? view.entries : NO_ENTRIES;
@@ -295,7 +285,9 @@ export function StoragePart(props: {
       />
       <LineSearch label={gt`Find a folder, project or branch`} value={query} onChange={setQuery} />
       <Text className="px-2 text-xs tabular-nums text-foreground-muted">
-        {`${meaning}\n${overview.isSearching ? m(STORAGE_COPY.searching) : sum}`}
+        {[meaning, overview.isSearching ? m(STORAGE_COPY.searching) : sum]
+          .filter((text) => text !== null)
+          .join("\n")}
       </Text>
       {shown.length === 0 && query.trim() !== "" ? (
         <NoMatches query={query} />

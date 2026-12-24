@@ -20,6 +20,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -1022,8 +1023,18 @@ describe("the one folder", () => {
       expect(yield* temporaryOf).toEqual([null, `${t.root}/two/moorage-tmp`]);
       yield* t.temporaryOf("thread-1");
       expect((yield* t.fs.stat(`${t.root}/two/tmp`)).mode & 0o777).toBe(0o775);
+      const problems = yield* Queue.unbounded<string | null>();
+      yield* t.storage.page({ showsFolders: false, isBrief: true }).pipe(
+        Stream.runForEach(({ overview }) =>
+          Queue.offer(problems, overview?.temporary.problem ?? null),
+        ),
+        Effect.forkScoped,
+      );
+      expect(yield* Queue.take(problems)).toBe(null);
       const long = `${t.root}/${"long".repeat(12)}`;
       yield* t.storage.setFolder({ folder: long });
+      // Who only sees the mark hears of it at once.
+      expect(yield* Queue.take(problems)).toBe("too-long");
       expect(yield* temporaryOf).toEqual(["too-long", null]);
       const values = yield* t.agentFolder.environmentFor(
         threadIn(ThreadId.make("thread-1"), t.repo),

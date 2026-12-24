@@ -34,6 +34,17 @@ const dotColor = (theme: Theme, tone: LineTone) =>
     quiet: theme.tertiary,
   })[tone];
 
+/** Seconds, ticking only while a time is shown that goes on. */
+export function useNowSeconds(isTicking: boolean, everyMs = 1_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!isTicking) return;
+    const id = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(id);
+  }, [isTicking, everyMs]);
+  return now / 1000;
+}
+
 export function useOpenLines() {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   return {
@@ -165,11 +176,15 @@ function LineRow(props: {
     <View layout={{ paddingRight: 12, paddingTop: 4, paddingBottom: 4 }}>
       <View layout={{ flexDirection: "row", alignItems: "center" }}>
         <Pressable
-          accessibilityTitle={
+          // Neither the dot nor the arrow says anything there by itself.
+          accessibilityTitle={[
             isOpen
-              ? m(msg`Close the details of ${{ name: title }}`)
-              : m(msg`Details of ${{ name: title }}`)
-          }
+              ? m(msg`Hide the details of ${{ name: title }}`)
+              : m(msg`Show the details of ${{ name: title }}`),
+            line.status,
+          ]
+            .filter(Boolean)
+            .join(", ")}
           onPress={props.onToggle}
           layout={{
             flexDirection: "row",

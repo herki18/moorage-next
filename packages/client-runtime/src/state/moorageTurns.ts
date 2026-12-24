@@ -282,13 +282,23 @@ function describeWhy(why: TurnWhy, resolve: M): string | null {
 }
 
 /** The same in a few words, for a narrow column. */
-export function describeTurnWaitShortly(why: TurnWhy | null, resolve: M): string {
+export function describeTurnWaitShortly(
+  { why, kind, project }: Pick<TurnCommand, "why" | "kind" | "project">,
+  resolve: M,
+): string {
   const { used = 0, allowed = 0, needs = 0 } = why ?? {};
   switch (why?.code) {
     case "kind-full":
     case "total-full":
-    case "project-full":
-      return resolve(msg`${{ used }} of ${{ allowed }} running`);
+    case "project-full": {
+      const name =
+        why.code === "kind-full"
+          ? kind
+          : why.code === "project-full"
+            ? project
+            : resolve(msg("all kinds"));
+      return resolve(msg`${{ name }}: ${{ used }} of ${{ allowed }} running`);
+    }
     case "needs-memory":
     case "memory-full":
       return resolve(msg`needs ${{ size: formatBuildBytes(needs) }}`);

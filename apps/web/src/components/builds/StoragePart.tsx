@@ -25,7 +25,7 @@ import type {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
@@ -54,6 +54,7 @@ import {
   LineTable,
   NoMatches,
   ShowMore,
+  useNowSeconds,
   useOpenLines,
   useThreadTitles,
 } from "./PageLines";
@@ -276,17 +277,6 @@ function CopyPath({ path }: { readonly path: string }) {
   );
 }
 
-/** Seconds, so that "measured" and "last used" go on while the page is open. */
-function useNowSeconds() {
-  const [now, setNow] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer moves the shown times on
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-  return now / 1000;
-}
-
 /** What agents left on the disks of a computer, and where new things go. */
 export function StoragePart({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
@@ -301,7 +291,7 @@ export function StoragePart({ environmentId }: { readonly environmentId: Environ
   const [askingId, setAskingId] = useState<string | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const now = useNowSeconds();
+  const now = useNowSeconds(true, 30_000);
   const [query, setQuery] = useState("");
   const open = useOpenLines();
   const entriesInView = view.state === "ok" ? view.entries : NO_ENTRIES;

@@ -36,6 +36,18 @@ const ALARM: Partial<Record<LineTone, string>> = {
   warning: "text-warning-foreground",
 };
 
+/** Seconds, ticking only while a time is shown that goes on. */
+export function useNowSeconds(isTicking: boolean, everyMs = 1_000) {
+  const [now, setNow] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer moves the shown times on
+  useEffect(() => {
+    if (!isTicking) return;
+    const id = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(id);
+  }, [isTicking, everyMs]);
+  return now / 1000;
+}
+
 export function useOpenLines() {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   return {
@@ -167,8 +179,8 @@ function LineRow(props: {
         </Pressable>
         <View
           className="h-5 flex-row items-center gap-1.5"
-          accessible
-          accessibilityLabel={line.status}
+          accessible={line.status !== ""}
+          accessibilityLabel={line.place === null ? line.status : `${line.place}, ${line.status}`}
         >
           {line.place === null ? null : (
             <Text className="text-xs tabular-nums text-foreground-muted">{line.place}</Text>

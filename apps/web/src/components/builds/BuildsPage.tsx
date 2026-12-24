@@ -39,7 +39,7 @@ import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environm
 import type { TurnProject, TurnsPage } from "@t3tools/contracts/moorageTurns";
 import { msg, T, Var, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { memoryEnvironment, storageEnvironment, turnsEnvironment } from "../../state/builds";
 import { environmentPresentations } from "../../state/presentation";
@@ -69,6 +69,7 @@ import {
   LineTable,
   NoMatches,
   ShowMore,
+  useNowSeconds,
   useOpenLines,
   useThreadTitles,
 } from "./PageLines";
@@ -234,18 +235,6 @@ function MemorySection(props: { readonly environmentId: EnvironmentId; readonly 
       </div>
     </section>
   );
-}
-
-/** Seconds, ticking only while something's time is shown running. */
-function useNowSeconds(isTicking: boolean, everyMs = 1_000) {
-  const [now, setNow] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer moves the shown times on, only while a command runs or waits
-  useEffect(() => {
-    if (!isTicking) return;
-    const id = window.setInterval(() => setNow(Date.now()), everyMs);
-    return () => window.clearInterval(id);
-  }, [isTicking, everyMs]);
-  return now / 1000;
 }
 
 function NowPart(props: {

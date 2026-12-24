@@ -169,7 +169,7 @@ export const waitingLines = (
   page.commands
     .filter(({ started }) => started === null)
     .map((command, index) => {
-      const why = describeTurnWaitShortly(command.why, resolve);
+      const why = describeTurnWaitShortly(command, resolve);
       const waited = formatTurnSeconds(nowSeconds - command.asked);
       return {
         ...NOTHING_MORE,
@@ -477,9 +477,9 @@ export interface PartMark {
   readonly label: string | null;
 }
 
-/** For a control that takes only words. */
-export const markedName = (name: string, { count, hasDot, label }: PartMark) => ({
-  label: without([name, count, hasDot ? "•" : null]).join(" "),
+/** For the narrow control on phones. The numbers stand above the lists there. */
+export const markedName = (name: string, { hasDot, label }: PartMark) => ({
+  label: hasDot ? `${name} •` : name,
   accessibilityLabel: without([name, label]).join(", "),
 });
 
@@ -570,7 +570,7 @@ export interface AskedTwice {
   readonly at: number;
 }
 export const ASK_AGAIN_FOR_MS = 4_000;
-const DOUBLE_CLICK_MS = 350;
+const DOUBLE_CLICK_MS = 500;
 /**
  * A button asks once in its place, for that very command and that very action: a line that moved up
  * under the pointer only asks as well. The second click of a double click means nothing.

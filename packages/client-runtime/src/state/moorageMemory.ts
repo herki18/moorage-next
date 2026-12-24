@@ -83,8 +83,10 @@ export interface MemoryLimitRow {
   readonly facts: string;
   readonly chosen: MemoryLimitChoice;
   readonly choices: ReadonlyArray<MemoryLimitChoice>;
-  /** Why nobody can change it here. */
-  /** Null where it can be changed here, and empty where the page says why above all limits. */
+  /**
+   * Why nobody can change it here. Null where somebody can, and empty where the page says why above
+   * all limits.
+   */
   readonly fixedBy: string | null;
 }
 

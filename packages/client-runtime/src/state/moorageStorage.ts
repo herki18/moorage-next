@@ -228,7 +228,9 @@ export function describeStorageSize(
 ): string {
   if (couldNotMeasure) return resolve(msg("Couldn't measure"));
   if (measured === null)
-    return now === "measuring" ? resolve(msg("Measuring…")) : resolve(msg("Not measured yet"));
+    return now === "measuring"
+      ? resolve(msg("Measuring…"))
+      : resolve(msg({ context: "the size of a folder, not measured yet" })`not yet`);
   const size = formatBuildBytes(measured.bytes);
   return measured.isUpTo ? resolve(msg`up to ${{ size }}`) : size;
 }
@@ -300,7 +302,9 @@ export function describeStorageFacts(
       ...(entry.threadState === "deleted" ? [resolve(msg("Thread was deleted"))] : []),
     ],
     measured === null
-      ? []
+      ? entry.couldNotMeasure || entry.now === "measuring"
+        ? []
+        : [resolve(msg("Not measured yet"))]
       : [
           ...(measured.builds > 0 && entry.kind !== "builds"
             ? [resolve(msg`Builds: ${{ size: formatBuildBytes(measured.builds) }}`)]

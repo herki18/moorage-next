@@ -118,7 +118,7 @@ it("puts what is stuck first, and finds a line by the title of its thread", () =
 it("does something only when the same line is pressed again, and not by a double click", () => {
   const asked = { key: "stop 1", at: 1_000 };
   expect(pressTwice(null, "stop 1", 1_000)).toBe("ask");
-  expect(pressTwice(asked, "stop 1", 1_100)).toBe("wait");
+  expect(pressTwice(asked, "stop 1", 1_450)).toBe("wait");
   expect(pressTwice(asked, "stop 1", 2_000)).toBe("do");
   expect(pressTwice(asked, "stop 2", 2_000)).toBe("ask");
   expect(pressTwice(asked, "stop 1", 9_000)).toBe("ask");

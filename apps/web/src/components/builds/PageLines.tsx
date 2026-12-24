@@ -39,6 +39,18 @@ const ALARM: Partial<Record<LineTone, string>> = {
   warning: "text-warning-foreground",
 };
 
+/** Seconds, ticking only while a time is shown that goes on. */
+export function useNowSeconds(isTicking: boolean, everyMs = 1_000) {
+  const [now, setNow] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer moves the shown times on
+  useEffect(() => {
+    if (!isTicking) return;
+    const id = window.setInterval(() => setNow(Date.now()), everyMs);
+    return () => window.clearInterval(id);
+  }, [isTicking, everyMs]);
+  return now / 1000;
+}
+
 export function useOpenLines() {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   return {
@@ -115,6 +127,10 @@ export function AskTwiceButton(props: {
       variant={isAsking ? "destructive" : "outline"}
       disabled={props.disabled}
       aria-label={`${isAsking ? question : label} ${props.name}`}
+      onKeyDown={(event) => {
+        // A key that is held presses again and again.
+        if (event.repeat) event.preventDefault();
+      }}
       onClick={handleClick}
     >
       <span className="grid justify-items-center *:col-start-1 *:row-start-1">
@@ -215,7 +231,7 @@ export function LineTable(props: {
         <colgroup>
           {hasPlace ? <col className="w-8" /> : null}
           <col />
-          <col className="w-24" />
+          <col className={hasActions ? "w-26" : "w-24"} />
         </colgroup>
       ) : null}
       <TableHeader className={cn(isNarrow && "sr-only")}>
@@ -315,22 +331,29 @@ export function LineTable(props: {
                 </TableCell>
                 {isNarrow ? (
                   <TableCell className="text-right align-top">
-                    <div className={cn("leading-5 tabular-nums", line.alarm === "amount" && alarm)}>
+                    <div
+                      className={cn(
+                        "leading-5 whitespace-normal tabular-nums",
+                        line.alarm === "amount" && alarm,
+                      )}
+                    >
                       {line.corner}
                     </div>
-                    {actions}
+                    {/* The longest question in any language still fits. */}
+                    <div className="-ms-2">{actions}</div>
                   </TableCell>
                 ) : (
                   <>
                     <TableCell className="align-top">
-                      <div className="truncate leading-5">
+                      <div className={cn("leading-5", cut)}>
                         <LineCommand line={line} />
                       </div>
                     </TableCell>
                     <TableCell className="align-top">
                       <div
                         className={cn(
-                          "truncate leading-5 tabular-nums",
+                          "leading-5 tabular-nums",
+                          cut,
                           line.alarm === "fact" ? alarm : "text-muted-foreground",
                         )}
                       >
@@ -339,15 +362,20 @@ export function LineTable(props: {
                     </TableCell>
                     {hasStarted ? (
                       <TableCell className="text-right align-top">
-                        <span className="leading-5 tabular-nums">{line.started}</span>
+                        <div className="leading-5 whitespace-normal tabular-nums">
+                          {line.started}
+                        </div>
                       </TableCell>
                     ) : null}
                     <TableCell className="text-right align-top">
-                      <span
-                        className={cn("leading-5 tabular-nums", line.alarm === "amount" && alarm)}
+                      <div
+                        className={cn(
+                          "leading-5 whitespace-normal tabular-nums",
+                          line.alarm === "amount" && alarm,
+                        )}
                       >
                         {line.amount}
-                      </span>
+                      </div>
                     </TableCell>
                     {hasActions ? (
                       <TableCell className="text-right align-top">

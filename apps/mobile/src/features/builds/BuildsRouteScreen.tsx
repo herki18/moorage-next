@@ -39,8 +39,8 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
 import type { TurnProject, TurnsPage } from "@t3tools/contracts/moorageTurns";
 import { T, Var, msg, useGT, useMessages } from "gt-react-native";
-import { use, useEffect, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { use, useState, type ReactNode } from "react";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -68,6 +68,7 @@ import {
   LineSearch,
   NoMatches,
   ShowMore,
+  useNowSeconds,
   useOpenLines,
   useThreadTitles,
 } from "./PageLines";
@@ -222,18 +223,6 @@ function useReport(onError: PartProps["onError"]) {
     const description = turnsFailureText(result, m);
     if (description !== null) onError({ message, description });
   };
-}
-
-/** Seconds, ticking only while something's time is shown running. */
-function useNowSeconds(isTicking: boolean, everyMs = 1_000) {
-  const [now, setNow] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer moves the shown times on, only while a command runs or waits
-  useEffect(() => {
-    if (!isTicking) return;
-    const id = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(id);
-  }, [isTicking, everyMs]);
-  return now / 1000;
 }
 
 function LinesSection(props: {
@@ -711,15 +700,23 @@ function PartTabs(props: {
   if (newest !== null && newest !== seenEnd && (seenEnd === null || part === "ended"))
     setSeenEnd(newest);
   const marks = partMarks(page, overview, seenEnd, m);
+  const options = PARTS.map(({ value, label }) => ({
+    value,
+    ...(value === "limits" ? { label: m(label) } : markedName(m(label), marks[value])),
+  }));
+  const spoken = PARTS.flatMap(({ value, label }) =>
+    value === "limits" || !marks[value].hasDot
+      ? []
+      : [markedName(m(label), marks[value]).accessibilityLabel],
+  ).join(". ");
   return (
-    <SegmentedControl
-      options={PARTS.map(({ value, label }) => ({
-        value,
-        ...(value === "limits" ? { label: m(label) } : markedName(m(label), marks[value])),
-      }))}
-      selected={part}
-      onSelect={props.onSelect}
-    />
+    <View>
+      <SegmentedControl options={options} selected={part} onSelect={props.onSelect} />
+      {/* The control of iOS reads only the words on it, so the dots are explained behind it. */}
+      {Platform.OS === "ios" && spoken !== "" ? (
+        <View accessible accessibilityLabel={spoken} className="h-px" />
+      ) : null}
+    </View>
   );
 }
 

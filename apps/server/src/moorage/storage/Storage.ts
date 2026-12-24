@@ -622,9 +622,16 @@ export const make = Effect.gen(function* () {
   const pages = yield* Stream.unwrap(readPages).pipe(
     Stream.share({ capacity: 1, strategy: "sliding", replay: 1 }),
   );
-  const briefs = Stream.fromEffect(
-    Effect.map(readOverview(), (overview): Page => ({ overview, entries: new Map() })),
-  ).pipe(Stream.repeat(Schedule.spaced(LOOK_AGAIN)));
+  /** Begins at once, and looks again after each change as well as from time to time. */
+  const briefs = Stream.merge(
+    SubscriptionRef.changes(changed),
+    Stream.fromSchedule(Schedule.spaced(LOOK_AGAIN)),
+  ).pipe(
+    Stream.buffer({ capacity: 1, strategy: "sliding" }),
+    Stream.mapEffect(() =>
+      Effect.map(readOverview(), (overview): Page => ({ overview, entries: new Map() })),
+    ),
+  );
   const page: Storage["Service"]["page"] = ({ showsFolders, isBrief = false }) =>
     (isBrief ? briefs : pages).pipe(
       Stream.map((next) => (showsFolders ? next : withoutFolders(next))),
@@ -820,6 +827,7 @@ export const make = Effect.gen(function* () {
     }
     yield* settings.updateSettings({ agentFolder: text });
     yield* Queue.offer(wake, undefined);
+    yield* announce;
   }, mapFailure);
 
   /** Folders that stay for a reason that doesn't go away by itself, and until when. */

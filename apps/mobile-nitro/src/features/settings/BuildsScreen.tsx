@@ -39,7 +39,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
 import type { TurnProject, TurnsPage } from "@t3tools/contracts/moorageTurns";
 import { msg } from "gt-i18n";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -65,6 +65,7 @@ import {
   LineSearch,
   NoMatches,
   ShowMore,
+  useNowSeconds,
   useOpenLines,
   useThreadTitles,
 } from "./PageLines.tsx";
@@ -225,17 +226,6 @@ const switchOff = async (
   const result = await runAtomCommand(appAtomRegistry, turnsEnvironment.setOff, target);
   report(result, mNow(msg("Could not switch it")));
 };
-
-/** Seconds, ticking only while something's time is shown running. */
-function useNowSeconds(isTicking: boolean, everyMs = 1_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!isTicking) return;
-    const id = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(id);
-  }, [isTicking, everyMs]);
-  return now / 1000;
-}
 
 interface PartProps {
   readonly environmentId: EnvironmentId;
@@ -703,15 +693,34 @@ function PartTabs(props: {
   if (newest !== null && newest !== seenEnd && (seenEnd === null || part === "ended"))
     setSeenEnd(newest);
   const marks = partMarks(page, overview, seenEnd, m);
+  const spoken = PARTS.flatMap(({ value, label }) =>
+    value === "limits" || !marks[value].hasDot
+      ? []
+      : [markedName(m(label), marks[value]).accessibilityLabel],
+  ).join(". ");
   return (
-    <SegmentedControl
-      options={PARTS.map(({ value, label }) => ({
-        value,
-        label: value === "limits" ? m(label) : markedName(m(label), marks[value]).label,
-      }))}
-      selected={part}
-      onSelect={props.onSelect}
-    />
+    <View>
+      <SegmentedControl
+        options={PARTS.map(({ value, label }) => ({
+          value,
+          label: value === "limits" ? m(label) : markedName(m(label), marks[value]).label,
+        }))}
+        selected={part}
+        onSelect={props.onSelect}
+      />
+      {/* The control reads only the words on it, so clear text behind it explains the dots. */}
+      {spoken === "" ? null : (
+        <Text
+          fontSize={12}
+          numberOfLines={1}
+          iosRenderer="label"
+          color="#00000000"
+          layout={{ height: 1 }}
+        >
+          {spoken}
+        </Text>
+      )}
+    </View>
   );
 }
 
