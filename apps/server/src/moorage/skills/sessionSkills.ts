@@ -185,19 +185,23 @@ export const make = Effect.fnUntraced(function* (options: {
       const read = yield* prepare({ ...input, driver: runtime.driver, check: false });
       const next = Option.isSome(read) ? read.value : yield* current(input.threadId);
       const kept = yield* runtime.keptMoorageSkills ?? Effect.succeed(null);
-      const skills = kept === null ? next : kept.skills;
-      yield* give(input.threadId, skills);
+      const inUse = kept === null ? next : kept.skills;
+      yield* give(input.threadId, inUse);
       // After a restart the thread has nothing to keep, and that does not mean that its skills ended.
       if (Option.isSome(read)) {
-        yield* threadSkills.value.received(input.threadId, skills?.skills ?? []);
+        yield* threadSkills.value.received(input.threadId, next?.skills ?? []);
       }
+      const held = kept?.skills?.skills;
       const text =
-        skills === undefined
-          ? ""
-          : runtime.driver === "claudeAgent"
-            ? claudeSkillsNote(skills)
+        runtime.driver === "claudeAgent"
+          ? claudeSkillsNote(
+              next ?? { skills: [], ended: held !== undefined && held.length > 0, changed: [] },
+              held,
+            )
+          : next === undefined
+            ? ""
             : skillsIndex({
-                ...skills,
+                ...next,
                 propose: canPropose,
                 toolSearch: runtime.driver === "pi",
                 windows,
@@ -209,7 +213,7 @@ export const make = Effect.fnUntraced(function* (options: {
           ? {}
           : {
               message: withPicks(message, {
-                inPlugin: pluginOf(runtime, skills),
+                inPlugin: pluginOf(runtime, inUse),
                 now: next?.skills ?? [],
                 from: inlineContextLength,
               }),

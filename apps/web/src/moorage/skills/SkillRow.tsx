@@ -175,7 +175,7 @@ export function SkillRow({
       name={name}
       description={skill.description}
       belongs={skillScopeLabel(skill.scope, products, m)}
-      version={String(headRev)}
+      version={String(state.rev)}
       changedAt={skill.updatedAt}
       selected={selected}
       onOpen={() => onOpen(name)}
@@ -209,7 +209,11 @@ export function SkillRow({
           {pin.stale ? (
             <Mark
               icon={PinIcon}
-              label={gt`Somewhere it stays at an older version than ${{ version: headRev }}`}
+              label={
+                state.rev === headRev
+                  ? gt`Somewhere it stays at an older version than ${{ version: headRev }}`
+                  : gt`Version ${{ version: headRev }} is newer`
+              }
               className="text-warning-foreground"
             />
           ) : null}

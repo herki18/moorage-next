@@ -56,6 +56,8 @@ export interface SkillStateOnPage {
    * they all have it only on request, `mode` says that instead.
    */
   readonly projects: number;
+  /** The version agents get there, or the newest one where it is off. */
+  readonly rev: number;
 }
 
 export function skillStateOnPage(
@@ -63,25 +65,27 @@ export function skillStateOnPage(
   page: WorkScope,
   products: ReadonlyArray<ProductEntry>,
 ): SkillStateOnPage {
-  const mode =
-    resolveSkillInheritanceAt({
-      skill,
-      target:
-        page.project !== null
-          ? { kind: "project", slug: page.project.slug }
-          : page.product !== null
-            ? { kind: "product", slug: page.product.slug }
-            : { kind: "everywhere" },
-      parentProductSlug: page.product?.slug ?? null,
-    }).mode ?? "off";
-  if (mode !== "off" || page.project !== null) return { mode, projects: 0 };
+  const here = resolveSkillInheritanceAt({
+    skill,
+    target:
+      page.project !== null
+        ? { kind: "project", slug: page.project.slug }
+        : page.product !== null
+          ? { kind: "product", slug: page.product.slug }
+          : { kind: "everywhere" },
+    parentProductSlug: page.product?.slug ?? null,
+  });
+  const mode = here.mode ?? "off";
+  if (mode !== "off") return { mode, projects: 0, rev: here.pinnedRev ?? skill.headRev };
+  const rev = skill.headRev;
+  if (page.project !== null) return { mode, projects: 0, rev };
   const inside = new Set(page.projects.map(({ slug }) => slug));
   const having = projectsByMode(skill, products).filter(
     (entry) => entry.mode !== "off" && inside.has(entry.project.slug),
   );
   if (having.length > 0 && having.every((entry) => entry.mode === "on_request"))
-    return { mode: "on_request", projects: 0 };
-  return { mode, projects: having.length };
+    return { mode: "on_request", projects: 0, rev };
+  return { mode, projects: having.length, rev };
 }
 
 export interface SkillOfThread {

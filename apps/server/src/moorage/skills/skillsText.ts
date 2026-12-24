@@ -78,15 +78,24 @@ Written for this project by its people. This is the current list and replaces an
  * Claude gets the skills from its plugin, and Claude Code tells a running conversation of a new one or
  * a new description by itself. It never says that a skill is gone, or that only its text changed.
  */
-export function claudeSkillsNote({
-  skills,
-  ended,
-  changed,
-}: Pick<McpProviderSessionMoorageSkills, "skills" | "ended" | "changed">): string {
+export function claudeSkillsNote(
+  { skills, ended, changed }: Pick<McpProviderSessionMoorageSkills, "skills" | "ended" | "changed">,
+  /** What a process goes on with that may not be replaced yet. Its plugin stays as it is. */
+  held?: Skills,
+): string {
   const named = ({ name }: { readonly name: string }) => `\`${MANAGED_SKILL_PREFIX}${name}\``;
+  const versioned = (skill: Skills[number]) => `${named(skill)} (now version ${skill.rev})`;
+  const heldRev = new Map(held?.map(({ name, rev }) => [name, rev]));
+  const stale = skills.filter(({ name, rev }) => (heldRev.get(name) ?? rev) !== rev).map(versioned);
+  const added =
+    held === undefined
+      ? []
+      : skills
+          .filter(({ name, mode }) => mode === "listed" && !heldRev.has(name))
+          .map((skill) => `${named(skill)} (${oneLine(skill.description)})`);
   const newer = skills
-    .filter(({ name }) => changed.includes(name))
-    .map((skill) => `${named(skill)} (now version ${skill.rev})`);
+    .filter(({ name, rev }) => changed.includes(name) && (heldRev.get(name) ?? rev) === rev)
+    .map(versioned);
   return [
     !ended
       ? ""
@@ -96,6 +105,12 @@ export function claudeSkillsNote({
     newer.length === 0
       ? ""
       : `Changed since you could have read it: ${newer.join(", ")}. What you read of it before is out of date, and so is its folder. Load it again before you use it.`,
+    stale.length === 0
+      ? ""
+      : `Changed, but loading it still gives you the old version: ${stale.join(", ")}. Read it with \`skill_read\` instead before you use it.`,
+    added.length === 0
+      ? ""
+      : `New, and for now only there through \`skill_read\`: ${added.join(", ")}.`,
   ]
     .filter((part) => part !== "")
     .join(" ");

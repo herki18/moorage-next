@@ -181,16 +181,23 @@ describe("sessionSkills", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("leaves a Claude process that holds work on the skills it started with", () =>
+  it.effect("tells a Claude process that holds work what changed, and leaves it running", () =>
     Effect.gen(function* () {
       const { now, live, turn, inUse } = yield* setup("claudeAgent");
       yield* turn("Go");
       live.work = { skills: yield* inUse };
       now.skills = [skill("alpha", 2), skill("beta", 1)];
       const held = yield* turn("Use $moorage:beta");
-      assert.deepInclude(held, { told: "", plugin: "/plugins/alpha1" });
+      assert.strictEqual(held.plugin, "/plugins/alpha1");
+      assert.include(held.told, "old version: `moorage:alpha` (now version 2)");
+      assert.include(held.told, "`skill_read`: `moorage:beta` (About beta.)");
       assert.include(held.text, "`skill_read`");
-      assert.strictEqual(held.given.at(-1), "alpha 1");
+      assert.strictEqual(held.given.at(-1), "alpha 2,beta 1");
+      now.skills = [];
+      const none = yield* turn("Go on");
+      assert.strictEqual(none.plugin, "/plugins/alpha1");
+      assert.include(none.told, "no managed skills any more");
+      now.skills = [skill("alpha", 2), skill("beta", 1)];
       live.work = null;
       const next = yield* turn("Use $moorage:beta");
       assert.deepInclude(next, { text: "Use $moorage:beta", plugin: "/plugins/alpha2-beta1" });

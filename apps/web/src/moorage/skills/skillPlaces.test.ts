@@ -21,13 +21,15 @@ const SHOP = page(productScope({ slug: "shop" }));
 
 const skill = (
   scope: MoorageSkillSummary["scope"],
-  ...bindings: ReadonlyArray<Pick<MoorageSkillBinding, "target" | "mode">>
+  ...bindings: ReadonlyArray<
+    Pick<MoorageSkillBinding, "target" | "mode"> & { readonly pinnedRev?: number }
+  >
 ) =>
   ({
     scope,
-    headRev: 1,
+    headRev: 3,
     retiredAt: null,
-    bindings: bindings.map((binding) => ({ ...binding, pinnedRev: null, revision: 1 })),
+    bindings: bindings.map((binding) => ({ pinnedRev: null, ...binding, revision: 1 })),
   }) as unknown as MoorageSkillSummary;
 
 describe("where a skill is on", () => {
@@ -38,15 +40,35 @@ describe("where a skill is on", () => {
       { target: { kind: "project", slug: "api" }, mode: "off" },
     );
     expect(projectsWithSkill(shared, PRODUCTS).map(({ slug }) => slug)).toEqual(["web"]);
-    expect(skillStateOnPage(shared, ALL, PRODUCTS)).toEqual({ mode: "off", projects: 1 });
-    expect(skillStateOnPage(shared, SHOP, PRODUCTS)).toEqual({ mode: "listed", projects: 0 });
-    expect(skillStateOnPage(shared, page("api"), PRODUCTS)).toEqual({ mode: "off", projects: 0 });
+    expect(skillStateOnPage(shared, ALL, PRODUCTS)).toEqual({ mode: "off", projects: 1, rev: 3 });
+    expect(skillStateOnPage(shared, SHOP, PRODUCTS)).toEqual({
+      mode: "listed",
+      projects: 0,
+      rev: 3,
+    });
+    expect(skillStateOnPage(shared, page("api"), PRODUCTS)).toEqual({
+      mode: "off",
+      projects: 0,
+      rev: 3,
+    });
+
+    const held = skill(
+      { kind: "shared" },
+      { target: { kind: "everywhere" }, mode: "listed" },
+      { target: { kind: "project", slug: "api" }, mode: "listed", pinnedRev: 2 },
+    );
+    expect(skillStateOnPage(held, page("api"), PRODUCTS).rev).toBe(2);
+    expect(skillStateOnPage(held, SHOP, PRODUCTS).rev).toBe(3);
 
     const asked = skill(
       { kind: "product", slug: "shop" },
       { target: { kind: "product", slug: "shop" }, mode: "on_request" },
     );
-    expect(skillStateOnPage(asked, ALL, PRODUCTS)).toEqual({ mode: "on_request", projects: 0 });
+    expect(skillStateOnPage(asked, ALL, PRODUCTS)).toEqual({
+      mode: "on_request",
+      projects: 0,
+      rev: 3,
+    });
   });
 
   it("leaves out a project the skill may not be on in, whatever is still set there", () => {
