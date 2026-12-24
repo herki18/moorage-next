@@ -7,7 +7,12 @@ import {
   type MoorageSkillScope,
 } from "@t3tools/contracts/moorageSkills";
 import { isReservedSkillName } from "@t3tools/shared/moorageSkillBundle";
-import { msg, useGT, useMessages } from "gt-react";
+import {
+  listSkillsForAgents,
+  skillDescriptionForAgents,
+  type ListedSkill,
+} from "@t3tools/shared/moorageSkillList";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useId, type ReactNode } from "react";
 
 import { Input } from "~/components/ui/input";
@@ -23,6 +28,7 @@ import {
 } from "~/components/ui/select";
 import { Textarea } from "~/components/ui/textarea";
 import type { MessageResolver } from "~/i18n/messages";
+import { cn } from "~/lib/utils";
 import type { ProductEntry, WorkScope } from "../products/data";
 import { useProducts } from "../products/store";
 
@@ -121,6 +127,50 @@ export function SkillNameField({
   );
 }
 
+/** What is left of a long description where the list of skills is full. Nothing for a short one. */
+export function DescriptionSeen({
+  description,
+  className,
+}: {
+  readonly description: string;
+  readonly className?: string;
+}) {
+  const seen = skillDescriptionForAgents(description);
+  if (seen === skillDescriptionForAgents(description, Infinity)) return null;
+  return (
+    <p className={cn("text-xs text-muted-foreground", className)}>
+      <T>
+        When many skills are on, agents other than Claude see only:{" "}
+        <Var>
+          <span className="text-foreground" dir="auto">
+            {seen}
+          </span>
+        </Var>
+      </T>
+    </p>
+  );
+}
+
+/** Names a Project's skills that do not fit in the list its agents get. */
+export function SkillsWithoutDescription({
+  skills,
+  className,
+}: {
+  readonly skills: ReadonlyArray<ListedSkill>;
+  readonly className?: string;
+}) {
+  const { left } = listSkillsForAgents(skills);
+  if (left.length === 0) return null;
+  return (
+    <p className={cn("text-xs text-warning-foreground", className)}>
+      <T>
+        More skills are on here than fit in the list agents get. Agents other than Claude see at
+        most the names of these: <Var>{left.join(", ")}</Var>
+      </T>
+    </p>
+  );
+}
+
 export function SkillDescriptionField({
   description,
   onChange,
@@ -130,21 +180,24 @@ export function SkillDescriptionField({
 }) {
   const gt = useGT();
   return (
-    <Field
-      label={gt`Description`}
-      hint={gt`Agents read only this to decide whether to use the skill. It is kept in SKILL.md.`}
-    >
-      {(control) => (
-        <Textarea
-          {...control}
-          rows={2}
-          maxLength={MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH}
-          value={description}
-          placeholder={gt`What it helps with, and when to use it`}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      )}
-    </Field>
+    <div className="flex flex-col gap-1.5">
+      <Field
+        label={gt`Description`}
+        hint={gt`Agents read only this to decide whether to use the skill. It is kept in SKILL.md.`}
+      >
+        {(control) => (
+          <Textarea
+            {...control}
+            rows={2}
+            maxLength={MOORAGE_SKILL_DESCRIPTION_MAX_LENGTH}
+            value={description}
+            placeholder={gt`What it helps with, and when to use it`}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        )}
+      </Field>
+      <DescriptionSeen description={description} />
+    </div>
   );
 }
 

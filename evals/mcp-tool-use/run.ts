@@ -944,6 +944,7 @@ const decodeListedSkills = Schema.decodeUnknownOption(
         description: Schema.String,
         mode: Schema.Literals(["listed", "on_request"]),
         effectiveRev: Schema.Int,
+        scope: Schema.Struct({ kind: Schema.Literals(["project", "product", "shared"]) }),
       }),
     ),
   }),
@@ -956,7 +957,11 @@ const withSkillsIndex = (base: Base, { setup }: McpToolUseCase): Base => {
   const index = Option.isNone(listed)
     ? ""
     : skillsIndex({
-        skills: listed.value.skills.map((skill) => ({ ...skill, rev: skill.effectiveRev })),
+        skills: listed.value.skills.map((skill) => ({
+          ...skill,
+          rev: skill.effectiveRev,
+          scope: skill.scope.kind,
+        })),
         propose: true,
       });
   if (index === "") return base;

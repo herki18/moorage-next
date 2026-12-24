@@ -1,23 +1,17 @@
 import type { McpProviderSessionMoorageSkills } from "@t3tools/provider-core/server/mcpSession";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
+import { listSkillsForAgents, skillDescriptionForAgents } from "@t3tools/shared/moorageSkillList";
 
-/** Codex cuts an entry over 4,000 bytes without saying so, and ours adds its tags. */
-const SKILLS_INDEX_MAX_BYTES = 3_499;
-const DESCRIPTION_MAX_LENGTH = 160;
 /** In a message a managed skill is `$moorage:<name>`, as its Claude plugin has it. */
 export const MANAGED_SKILL_PREFIX = "moorage:";
 
 type Skills = McpProviderSessionMoorageSkills["skills"];
 
-const encoder = new TextEncoder();
-const byteLength = (text: string) => encoder.encode(text).byteLength;
-
-const oneLine = (text: string) => {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length <= DESCRIPTION_MAX_LENGTH
-    ? line
-    : `${line.slice(0, DESCRIPTION_MAX_LENGTH - 1).trimEnd()}…`;
-};
+/** Small models see no good moment by themselves, and bend the work to make a wrong check pass. */
+const WRONG_SKILL =
+  "If a skill contradicts itself or its script fails, say so in your reply; don't bend the work to make its check pass.";
+const WHEN_TO_PROPOSE =
+  "Suggest a change or a new skill with `skill_propose` when the user corrects you with a rule that will hold next time, when a skill is wrong, or when they describe steps they repeat: first finish the task, then suggest it once and say so in one sentence. Not for a wish about this one task.";
 
 /**
  * Sent each turn to every agent but Claude. Empty for a thread without skills, unless it had some.
@@ -28,8 +22,6 @@ export function skillsIndex(input: {
   readonly propose: boolean;
   readonly ended?: boolean;
   readonly changed?: ReadonlyArray<string>;
-  /** For an agent that finds the tools through a search. */
-  readonly toolSearch?: boolean;
   /** Nothing is put into worktrees there, and a shell does not run `.sh` files by itself. */
   readonly windows?: boolean;
 }): string {
@@ -38,15 +30,10 @@ export function skillsIndex(input: {
       ? "This thread has no managed skills any more. Don't follow one that was listed or read earlier."
       : "";
   }
-  const lines = input.skills
-    .filter((skill) => skill.mode === "listed")
-    .map((skill) => `- \`${skill.name}\` (v${skill.rev}): ${oneLine(skill.description)}`)
-    .toSorted();
+  const { lines } = listSkillsForAgents(input.skills.filter(({ mode }) => mode === "listed"));
   const head = `## Managed skills
 
-Written for this project by its people. This is the current list and replaces any earlier one. Before work that one fits, read it with \`skill_read\` and follow it. Once is enough until its version here changes: then read it again.${
-    input.toolSearch === true ? " When `skill_read` is not listed, find it with `tool_search`." : ""
-  } In a message, \`$moorage:name\` picks one.`;
+Written for this project by its people. This is the current list and replaces any earlier one. Before work that one fits, read it with \`skill_read\` and follow it (not among your tools? Find it with \`tool_search\`). Once is enough until its version here changes: then read it again. In a message, \`$moorage:name\` picks one.`;
   // Not in the list, but a message may have picked one before.
   const alsoChanged = input.skills
     .filter((skill) => skill.mode === "on_request" && input.changed?.includes(skill.name))
@@ -59,19 +46,8 @@ Written for this project by its people. This is the current list and replaces an
       : ", also under `.agents/skills/moorage-*`."
   }${
     alsoChanged === "" ? "" : ` Changed, so read again if you did before: ${alsoChanged}.`
-  }${input.propose ? " Suggest a change or a new skill with `skill_propose`." : ""}`;
-  let list = "";
-  for (const [index, line] of lines.entries()) {
-    const more = `\n- and ${lines.length - index} more: call \`skill_list\``;
-    const last = index === lines.length - 1;
-    const next = `${list}\n${line}`;
-    if (byteLength(`${head}\n${next}${last ? "" : more}\n\n${foot}`) > SKILLS_INDEX_MAX_BYTES) {
-      list += more;
-      break;
-    }
-    list = next;
-  }
-  return `${head}\n${list === "" ? "" : `${list}\n`}\n${foot}`;
+  } ${WRONG_SKILL}${input.propose ? ` ${WHEN_TO_PROPOSE}` : ""}`;
+  return `${head}\n${lines.length === 0 ? "" : `\n${lines.join("\n")}\n`}\n${foot}`;
 }
 
 /**
@@ -92,7 +68,7 @@ export function claudeSkillsNote(
       ? []
       : skills
           .filter(({ name, mode }) => mode === "listed" && !heldRev.has(name))
-          .map((skill) => `${named(skill)} (${oneLine(skill.description)})`);
+          .map((skill) => `${named(skill)} (${skillDescriptionForAgents(skill.description)})`);
   const newer = skills
     .filter(({ name, rev }) => changed.includes(name) && (heldRev.get(name) ?? rev) === rev)
     .map(versioned);
@@ -122,9 +98,10 @@ const CLAUDE_TOOLS = ["skill_list", "skill_read", "skill_propose"];
 export const claudeSkillsRule = (propose: boolean): string =>
   `## Managed skills
 
-Skills named \`moorage:<name>\` are written for this project by its people. Their files are read-only copies; \`skill_read\` reads one.${
-    propose ? " Suggest a change or a new skill with `skill_propose`." : ""
-  } Load the tools with ToolSearch \`select:${CLAUDE_TOOLS.slice(0, propose ? 3 : 2)
+Skills named \`moorage:<name>\` are written for this project by its people. Their files are read-only copies; \`skill_read\` reads one. ${WRONG_SKILL}${propose ? ` ${WHEN_TO_PROPOSE}` : ""} Load the tools with ToolSearch \`select:${CLAUDE_TOOLS.slice(
+    0,
+    propose ? 3 : 2,
+  )
     .map((tool) => `mcp__t3-code__${tool}`)
     .join(",")}\`.`;
 
