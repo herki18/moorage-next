@@ -64,7 +64,13 @@ import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { WorkScope } from "../products/data";
 import { send, skillsEnvironment, useProducts } from "../products/store";
 import { downloadSkillZip } from "./bundleHelpers";
-import { skillProblem, useMayChangeSkills, useSkillDetail, useSkillsHome } from "./data";
+import {
+  skillProblem,
+  useMayChangeSkills,
+  useSkillDetail,
+  useSkillsHome,
+  useSkillSuggestions,
+} from "./data";
 import { SkillBundleEditor } from "./SkillBundleEditor";
 import { useSkillDraft } from "./skillDraft";
 import { Field } from "./SkillFields";
@@ -313,7 +319,18 @@ function LoadedSkillWorkspace({
   const mayChangeNow = mayChange && home.connected;
 
   const { draft, state } = useSkillDraft(environmentId, detail);
-  const [tab, setTab] = useState<WorkspaceTab>("edit");
+  const suggested = useSkillSuggestions();
+  const opensAt: WorkspaceTab = (
+    suggested.error === null
+      ? suggested.suggestions.some(({ isNew, skillName }) => !isNew && skillName === skill.name)
+      : proposals.length > 0
+  )
+    ? "versions"
+    : "edit";
+  const [chosenTab, setTab] = useState<WorkspaceTab | null>(null);
+  // Decided once, on a fresh answer: a suggestion that comes later must not take the editor away.
+  if (chosenTab === null && !suggested.refreshing) setTab(opensAt);
+  const tab = chosenTab ?? opensAt;
   const [comparing, setComparing] = useState(false);
   const [dialog, setDialog] = useState<"note" | "first" | null>(null);
   const [note, setNote] = useState("");
@@ -577,6 +594,7 @@ function LoadedSkillWorkspace({
             detail={detail}
             mayChange={mayChangeNow}
             onEditSuggestion={editSuggestion}
+            editor={canEdit ? { hasDraft: state.dirty, open: () => setTab("edit") } : null}
           />
         )}
       </div>

@@ -2,6 +2,7 @@ import { moorageArtifactsPaletteItems, moorageWorkPaletteItem } from "../moorage
 import { inScope, useProjectScope } from "../moorage/products/scope";
 import { lastScopeSlug, skillsServerAtom } from "../moorage/products/store";
 import { threadWorkCount } from "../moorage/panel/threadWorkCount";
+import { SkillSuggestionCount } from "../moorage/skills/SkillSuggestionCount";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -2154,6 +2155,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:moorage-skills",
       searchTerms: ["skills", "skill", "prompts", "instructions", "moorage"],
       title: gt`Open skills`,
+      titleTrailingContent: <SkillSuggestionCount />,
       icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({

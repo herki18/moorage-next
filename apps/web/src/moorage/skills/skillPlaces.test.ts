@@ -1,6 +1,7 @@
 import {
   placesFixedToHead,
   projectsWithSkill,
+  skillNextMessageText,
   skillStateOnPage,
   skillTrialText,
 } from "@t3tools/client-runtime/moorage-skills";
@@ -66,6 +67,9 @@ describe("where a skill is on", () => {
     );
     expect(skillStateOnPage(held, page("api"), PRODUCTS).rev).toBe(2);
     expect(skillStateOnPage(held, SHOP, PRODUCTS).rev).toBe(3);
+    expect(skillNextMessageText(held, PRODUCTS, mSource)).toBe(
+      "2 projects get it with their next message: web, probe",
+    );
 
     const tried = {
       ...skill({ kind: "shared" }, { target: { kind: "everywhere" }, mode: "listed" }),
@@ -75,6 +79,7 @@ describe("where a skill is on", () => {
     expect(skillStateOnPage(tried, page("web"), PRODUCTS).rev).toBe(2);
     expect(skillStateOnPage(tried, ALL, PRODUCTS).rev).toBe(2);
     expect(skillTrialText(tried, PRODUCTS, mSource)).toContain("only for api");
+    expect(skillNextMessageText(tried, PRODUCTS, mSource)).toContain("Only api gets it");
     const elsewhere = { ...tried, scope: { kind: "product", slug: "lab" } as const };
     expect(skillTrialText(elsewhere, PRODUCTS, mSource)).toContain("No project gets version 3");
     const fixed = {

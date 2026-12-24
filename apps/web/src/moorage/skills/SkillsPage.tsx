@@ -49,7 +49,7 @@ import { SkillsWithoutDescription } from "./SkillFields";
 import { isOnPage } from "./skillPlaces";
 import { SkillHead, SkillRow, SuggestedSkillRow } from "./SkillRow";
 import { SkillWorkspace } from "./SkillWorkspace";
-import { NewSkillSuggestionDialog } from "./SuggestionReview";
+import { SuggestionDialog } from "./SuggestionReview";
 
 type SkillsFilter = "all" | "on" | "suggestions" | "shared" | "product" | "project" | "retired";
 type Adding = "new" | "import" | "github";
@@ -412,7 +412,7 @@ export function SkillsPage({
       <NewSkillDialog open={adding === "new"} names={names} {...addSkill} />
       <ImportSkillDialog open={adding === "import"} names={names} {...addSkill} />
       <AddFromGitHubDialog open={adding === "github"} {...addSkill} />
-      <NewSkillSuggestionDialog
+      <SuggestionDialog
         proposal={proposal}
         skill={list.skills.find(({ name }) => name === proposal?.skillName) ?? null}
         mayChange={mayChange && connected}
