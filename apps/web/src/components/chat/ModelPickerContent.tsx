@@ -1170,6 +1170,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               <PickerUsageBlock
                 usage={accountUsage.byInstance.get(selectedInstanceId)}
                 now={accountUsage.now}
+                onRequestClose={onRequestClose}
               />
             ) : null}
 
