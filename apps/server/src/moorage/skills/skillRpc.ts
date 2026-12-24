@@ -2,7 +2,11 @@ import {
   type MoorageSkillCreateInput,
   type MoorageSkillGetInput,
   type MoorageSkillLifecycleInput,
+  type MoorageSkillLinkAddInput,
+  type MoorageSkillLinkCheckInput,
+  type MoorageSkillLinkReadInput,
   type MoorageSkillProposalDecisionInput,
+  type MoorageSkillProposalGetInput,
   type MoorageSkillProposalsListInput,
   type MoorageSkillPublishInput,
   type MoorageSkillResetBindingInput,
@@ -10,6 +14,7 @@ import {
   type MoorageSkillRevisionInput,
   type MoorageSkillSetBindingInput,
   type MoorageSkillSetScopeInput,
+  type MoorageSkillsForThreadInput,
   type MoorageSkillsListInput,
   MoorageSkillUnavailableError,
 } from "@t3tools/contracts/moorageSkills";
@@ -20,7 +25,9 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import { keepsProducts } from "../products/home.ts";
+import * as SkillLinks from "./github/SkillLinks.ts";
 import * as SkillStore from "./SkillStore.ts";
+import * as ThreadSkills from "./ThreadSkills.ts";
 
 /** A call over the app's connection is the server's own person; agents use the Skills MCP tools. */
 const PERSON: MoorageWorkActor = { type: "person", name: null };
@@ -31,13 +38,16 @@ export const makeSkillRpcHandlers = Effect.gen(function* () {
   const missing = new MoorageSkillUnavailableError({
     operation: (yield* keepsProducts) ? "open" : "elsewhere",
   });
-  const withStore = <A, E, R>(
-    use: (service: SkillStore.SkillStore["Service"]) => Effect.Effect<A, E, R>,
-  ) =>
-    Option.match(store, {
-      onNone: (): Effect.Effect<A, E | MoorageSkillUnavailableError, R> => Effect.fail(missing),
-      onSome: use,
-    });
+  const using =
+    <S>(service: Option.Option<S>) =>
+    <A, E, R>(use: (service: S) => Effect.Effect<A, E, R>) =>
+      Option.match(service, {
+        onNone: (): Effect.Effect<A, E | MoorageSkillUnavailableError, R> => Effect.fail(missing),
+        onSome: use,
+      });
+  const withStore = using(store);
+  const withThreads = using(yield* Effect.serviceOption(ThreadSkills.ThreadSkills));
+  const withLinks = using(yield* Effect.serviceOption(SkillLinks.SkillLinks));
 
   return {
     [WS_METHODS.moorageSkillsList]: (input: MoorageSkillsListInput) =>
@@ -64,11 +74,21 @@ export const makeSkillRpcHandlers = Effect.gen(function* () {
       withStore((service) => service.unretire(input, PERSON)),
     [WS_METHODS.moorageSkillsProposalsList]: (input: MoorageSkillProposalsListInput) =>
       withStore((service) => service.listProposals(input)),
+    [WS_METHODS.moorageSkillsProposalGet]: (input: MoorageSkillProposalGetInput) =>
+      withStore((service) => service.getProposal(input.proposalId)),
     [WS_METHODS.moorageSkillsProposalApprove]: (input: MoorageSkillProposalDecisionInput) =>
       withStore((service) => service.approveProposal(input, PERSON)),
     [WS_METHODS.moorageSkillsProposalReject]: (input: MoorageSkillProposalDecisionInput) =>
       withStore((service) => service.rejectProposal(input, PERSON)),
     [WS_METHODS.moorageSkillsResolve]: (input: MoorageSkillResolveInput) =>
       withStore((service) => service.resolveForProject(input.project)),
+    [WS_METHODS.moorageSkillsForThread]: (input: MoorageSkillsForThreadInput) =>
+      withThreads((service) => service.forThread(input)),
+    [WS_METHODS.moorageSkillsLinkRead]: (input: MoorageSkillLinkReadInput) =>
+      withLinks((service) => service.read(input)),
+    [WS_METHODS.moorageSkillsLinkAdd]: (input: MoorageSkillLinkAddInput) =>
+      withLinks((service) => service.add(input, PERSON)),
+    [WS_METHODS.moorageSkillsLinkCheck]: (input: MoorageSkillLinkCheckInput) =>
+      withLinks((service) => service.check(input, PERSON)),
   };
 });

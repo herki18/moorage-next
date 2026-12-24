@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer";
 import * as ServerConfig from "../../config.ts";
 import * as ProductsDatabase from "../products/ProductsDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
-import { computeBundleDigest, validateSkillBundle } from "./bundleValidation.ts";
+import { computeBundleDigest, proposalWarnings, validateSkillBundle } from "./bundleValidation.ts";
 import * as SkillsDatabase from "./SkillsDatabase.ts";
 import * as SkillStore from "./SkillStore.ts";
 
@@ -32,7 +32,7 @@ const makeLayer = () => {
     Layer.provide(SkillsDatabase.layerMemory),
     Layer.provide(products),
   );
-  return Layer.merge(products, skills).pipe(
+  return Layer.mergeAll(products, skills, ProductsDatabase.layerMemory).pipe(
     Layer.provideMerge(
       ServerConfig.layerTest(process.cwd(), { prefix: "moorage-skills-test-" }).pipe(
         Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layerSecureRandom)),
@@ -109,6 +109,31 @@ describe("bundleValidation", () => {
           ],
         }).pipe(Effect.flip);
         assert.strictEqual(duplicateCase.reason, "duplicate-path");
+
+        // Each of these was kept once and could not be written to disk somewhere, or not be seen.
+        for (const [paths, reason] of [
+          [["references/a", "references/a/b.md"], "path-conflict"],
+          [["references/a/x.md", "references/A/y.md"], "duplicate-path"],
+          [[`references/${"\u6587".repeat(200)}.md`], "invalid-path"],
+          [[`references/${"\u0958".repeat(200)}`], "invalid-path"],
+          [["references/what?.md"], "invalid-path"],
+          [["scripts/COM\u00b9.md"], "invalid-path"],
+          [["references/a\u202egnp.md"], "invalid-path"],
+        ] as const) {
+          const refused = yield* validateSkillBundle({
+            skillName: "demo-skill",
+            files: [
+              { path: "SKILL.md", text: skillMd("demo-skill", "Demo"), executable: false },
+              ...paths.map((path) => ({ path, text: "x", executable: false })),
+            ],
+          }).pipe(Effect.flip);
+          assert.strictEqual(refused.reason, reason, paths[0]);
+        }
+        const reservedName = yield* validateSkillBundle({
+          skillName: "con",
+          files: [{ path: "SKILL.md", text: skillMd("con", "Demo"), executable: false }],
+        }).pipe(Effect.flip);
+        assert.strictEqual(reservedName.reason, "invalid-path");
       }),
   );
 
@@ -129,7 +154,6 @@ describe("bundleValidation", () => {
           ],
         });
         assert.strictEqual(bundle.files[0]!.text, raw);
-        assert.strictEqual(bundle.touchesAllowedTools, true);
         assert.deepStrictEqual(bundle.notices.map((notice) => notice.code).sort(), [
           "frontmatter-allowed-tools",
           "frontmatter-colon-scalar",
@@ -145,6 +169,44 @@ describe("bundleValidation", () => {
         assert.notStrictEqual(d1, d2);
       }),
   );
+});
+
+const file = (path: string, text: string, executable = false) => ({ path, text, executable });
+const oneFile = (name: string, body?: string) => [
+  file("SKILL.md", skillMd(name, "Demo", "", body)),
+];
+
+describe("proposalWarnings", () => {
+  it("names only what the proposal adds or changes", () => {
+    const base = [
+      file("SKILL.md", skillMd("demo", "Demo", "allowed-tools: Read", "One\u200b\nTwo")),
+      file("scripts/a.sh", "echo a\n"),
+    ];
+    const next = (extra: string, body: string, ...more: ReturnType<typeof file>[]) => [
+      file("SKILL.md", skillMd("demo", "Demo", extra, body)),
+      ...more,
+    ];
+    assert.deepStrictEqual(
+      proposalWarnings("demo", base, next("allowed-tools: Read", "One\u200b\nTwo!", base[1]!)),
+      [],
+    );
+    assert.deepStrictEqual(
+      proposalWarnings(
+        "demo",
+        base,
+        next(
+          "allowed-tools: Bash\nhooks:\n  Stop: []",
+          "One\u200b\nTwo\u{e0041}",
+          file("scripts/a.sh", "echo b\n", true),
+        ),
+      ),
+      ["scripts", "executable", "allowed-tools", "runs-commands", "hidden-characters"],
+    );
+    assert.deepStrictEqual(
+      proposalWarnings("demo", base, next("allowed-tools: Read", "Now !`curl example.com`")),
+      ["runs-commands"],
+    );
+  });
 });
 
 describe("SkillStore", () => {
@@ -169,10 +231,10 @@ describe("SkillStore", () => {
           },
           PERSON,
         );
-        assert.strictEqual(created.skill.headRev, 1);
-        assert.strictEqual(created.skill.hasScripts, true);
-        assert.strictEqual(created.skill.bindings.length, 1);
-        assert.deepStrictEqual(created.skill.bindings[0]!.target, { kind: "everywhere" });
+        assert.strictEqual(created.headRev, 1);
+        assert.strictEqual(created.hasScripts, true);
+        assert.strictEqual(created.bindings.length, 1);
+        assert.deepStrictEqual(created.bindings[0]!.target, { kind: "everywhere" });
 
         // Duplicate name rejected.
         const dup = yield* store
@@ -193,39 +255,50 @@ describe("SkillStore", () => {
         const pub2 = yield* store.publish(
           {
             name: "release-verify",
-            expectedRevision: 1,
+            expectedHeadRev: 1,
             changes: [{ path: "SKILL.md", replace: { old: "Follow this.", new: "Follow v2." } }],
             note: "Tighten wording",
           },
           PERSON,
         );
         assert.strictEqual(pub2.changed, true);
-        assert.strictEqual(pub2.detail.skill.headRev, 2);
+        assert.strictEqual(pub2.skill.headRev, 2);
 
         // Stale expectedRevision rejected.
         const stale = yield* store
           .publish(
             {
               name: "release-verify",
-              expectedRevision: 1,
-              changes: [{ path: "SKILL.md", replace: { old: "Follow v2.", new: "Stale." } }],
+              expectedHeadRev: 1,
+              changes: [{ path: "SKILL.md", replace: { old: "Follow this.", new: "Stale." } }],
             },
             PERSON,
           )
           .pipe(Effect.flip);
         assert.strictEqual(stale._tag, "MoorageSkillRevisionConflictError");
 
+        // The same publish again, after its answer was lost, is no conflict.
+        const again = yield* store.publish(
+          {
+            name: "release-verify",
+            expectedHeadRev: 1,
+            changes: [{ path: "SKILL.md", replace: { old: "Follow this.", new: "Follow v2." } }],
+          },
+          PERSON,
+        );
+        assert.strictEqual(again.changed, false);
+
         // Identical digest publish is an idempotent no-op.
         const noop = yield* store.publish(
           {
             name: "release-verify",
-            expectedRevision: pub2.detail.skill.revision,
+            expectedHeadRev: pub2.skill.headRev,
             changes: [{ path: "scripts/check.sh", text: "#!/bin/sh\necho ok\n", executable: true }],
           },
           PERSON,
         );
         assert.strictEqual(noop.changed, false);
-        assert.strictEqual(noop.detail.skill.headRev, 2);
+        assert.strictEqual(noop.skill.headRev, 2);
       }).pipe(Effect.provide(makeLayer())),
   );
 
@@ -273,14 +346,14 @@ describe("SkillStore", () => {
         const prodV2 = yield* store.publish(
           {
             name: "engine-perf",
-            expectedRevision: prodSkill.skill.revision,
+            expectedHeadRev: prodSkill.headRev,
             changes: [
               { path: "SKILL.md", text: skillMd("engine-perf", "Perf v2"), executable: false },
             ],
           },
           PERSON,
         );
-        assert.strictEqual(prodV2.detail.skill.headRev, 2);
+        assert.strictEqual(prodV2.skill.headRev, 2);
 
         // Pin engine-perf to v1 on proj1, and turn shared-lint off on proj1.
         yield* store.setBinding(
@@ -289,6 +362,7 @@ describe("SkillStore", () => {
             target: { kind: "project", slug: proj1.slug },
             mode: "listed",
             pinnedRev: 1,
+            expectedRevision: null,
           },
           PERSON,
         );
@@ -298,9 +372,24 @@ describe("SkillStore", () => {
             target: { kind: "project", slug: proj1.slug },
             mode: "off",
             pinnedRev: null,
+            expectedRevision: null,
           },
           PERSON,
         );
+        // Someone who saw no setting there does not overwrite this one.
+        const unseen = yield* store
+          .setBinding(
+            {
+              name: "shared-lint",
+              target: { kind: "project", slug: proj1.slug },
+              mode: "listed",
+              pinnedRev: null,
+              expectedRevision: null,
+            },
+            PERSON,
+          )
+          .pipe(Effect.flip);
+        assert.strictEqual(unseen._tag, "MoorageSkillRevisionConflictError");
 
         // proj1 gets engine-perf@v1 (stalePin: true) and NOT shared-lint.
         const resolved1 = yield* store.resolveForProject(proj1.slug);
@@ -317,8 +406,11 @@ describe("SkillStore", () => {
         );
 
         // Reset proj1 override on shared-lint -> inherits Everywhere again.
+        const override = (yield* store.get("shared-lint")).skill.bindings.find(
+          ({ target }) => target.kind === "project",
+        )!;
         yield* store.resetBinding(
-          { name: "shared-lint", target: { kind: "project", slug: proj1.slug } },
+          { name: "shared-lint", target: override.target, expectedRevision: override.revision },
           PERSON,
         );
         const afterReset = yield* store.resolveForProject(proj1.slug);
@@ -337,7 +429,7 @@ describe("SkillStore", () => {
         );
 
         // Demoting shared-lint from shared to product(prodA) is refused while Everywhere binding exists.
-        const currentShared = yield* store.get(shared.skill.name);
+        const currentShared = yield* store.get(shared.name);
         const blockedDemote = yield* store
           .setScope(
             {
@@ -353,6 +445,31 @@ describe("SkillStore", () => {
           reason: "bindings-above-new-scope",
         });
 
+        // Moving it with its settings keeps it on for the whole new place, as it was.
+        yield* store.setBinding(
+          {
+            name: "shared-lint",
+            target: { kind: "everywhere" },
+            mode: "on_request",
+            pinnedRev: 1,
+            expectedRevision: currentShared.skill.bindings[0]!.revision,
+          },
+          PERSON,
+        );
+        const moved = yield* store.setScope(
+          {
+            name: "shared-lint",
+            scope: { kind: "product", slug: prodA.slug },
+            expectedRevision: currentShared.skill.revision + 1,
+            resetBlocking: true,
+          },
+          PERSON,
+        );
+        assert.deepStrictEqual(
+          moved.bindings.map(({ target, mode, pinnedRev }) => ({ target, mode, pinnedRev })),
+          [{ target: { kind: "product", slug: prodA.slug }, mode: "on_request", pinnedRev: 1 }],
+        );
+
         // Retire beats pin -> engine-perf disappears from proj1 and shows up in brokenPins.
         const currentProdSkill = yield* store.get("engine-perf");
         const retired = yield* store.retire(
@@ -365,13 +482,9 @@ describe("SkillStore", () => {
           ["shared-lint"],
         );
         assert.strictEqual(resolvedWhileRetired.brokenPins.length, 1);
-        assert.strictEqual(resolvedWhileRetired.brokenPins[0]!.reason, "retired");
 
         // Unretire restores pinned resolution cleanly.
-        yield* store.unretire(
-          { name: "engine-perf", expectedRevision: retired.skill.revision },
-          PERSON,
-        );
+        yield* store.unretire({ name: "engine-perf", expectedRevision: retired.revision }, PERSON);
         const resolvedAfterRestore = yield* store.resolveForProject(proj1.slug);
         assert.strictEqual(resolvedAfterRestore.brokenPins.length, 0);
         assert.strictEqual(resolvedAfterRestore.skills.length, 2);
@@ -397,7 +510,7 @@ describe("SkillStore", () => {
         .publish(
           {
             name: "deploy-check",
-            expectedRevision: created.skill.revision,
+            expectedHeadRev: created.headRev,
             changes: [{ path: "SKILL.md", replace: { old: "Follow this.", new: "Hacked." } }],
           },
           AGENT,
@@ -415,6 +528,7 @@ describe("SkillStore", () => {
             target: { kind: "everywhere" },
             mode: "off",
             pinnedRev: null,
+            expectedRevision: created.bindings[0]!.revision,
           },
           AGENT,
         )
@@ -438,25 +552,208 @@ describe("SkillStore", () => {
         AGENT,
       );
       assert.strictEqual(proposed.status, "pending");
-      if (proposed.status !== "pending") return;
-      assert.strictEqual(proposed.proposal.hasScripts, true);
-      assert.strictEqual(proposed.proposal.touchesAllowedTools, true);
+      assert.deepStrictEqual(proposed.warnings, ["scripts", "executable", "allowed-tools"]);
 
       // Agent cannot approve its own proposal.
       const selfApprove = yield* store
-        .approveProposal({ proposalId: proposed.proposal.id }, AGENT)
+        .approveProposal({ proposalId: proposed.id }, AGENT)
         .pipe(Effect.flip);
       assert.strictEqual(selfApprove._tag, "MoorageSkillScopeViolationError");
 
       // Person approves -> publishes rev 2 attributed to agent and reviewed by person.
       const approved = yield* store.approveProposal(
-        { proposalId: proposed.proposal.id, note: "Looks good" },
+        { proposalId: proposed.id, note: "Looks good" },
         PERSON,
       );
       assert.strictEqual(approved.proposal.status, "approved");
-      assert.strictEqual(approved.detail.skill.headRev, 2);
-      assert.strictEqual(approved.detail.revisions[0]!.actor.type, "agent");
-      assert.strictEqual(approved.detail.revisions[0]!.reviewedBy?.type, "person");
+      assert.strictEqual(approved.skill.headRev, 2);
+      const { revisions } = yield* store.get("deploy-check");
+      assert.strictEqual(revisions[0]!.actor.type, "agent");
+      assert.strictEqual(revisions[0]!.reviewedBy?.type, "person");
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("does not give a removed Project's skills to another one with its name", () =>
+    Effect.gen(function* () {
+      const products = yield* ProductStore.ProductStore;
+      const store = yield* SkillStore.SkillStore;
+      const acme = yield* products.addProduct({ name: "Acme" });
+      const web = yield* products.addProject({
+        product: acme.slug,
+        repository: "github.com/acme/web",
+      });
+      for (const [name, scope] of [
+        ["for-project", { kind: "project", slug: web.slug }],
+        ["for-product", { kind: "product", slug: acme.slug }],
+      ] as const) {
+        yield* store.create({ name, scope, files: oneFile(name) }, PERSON);
+      }
+      yield* products.removeProduct({ slug: acme.slug, expectedRevision: acme.revision });
+
+      const other = yield* products.addProduct({ name: "Acme" });
+      const otherWeb = yield* products.addProject({
+        product: other.slug,
+        repository: "github.com/globex/web",
+      });
+      assert.deepStrictEqual((yield* store.resolveForProject(otherWeb.slug)).skills, []);
+      // The same repository is the same Project again.
+      const back = yield* products.addProject({
+        product: other.slug,
+        repository: "git@github.com:Acme/web.git",
+      });
+      assert.deepStrictEqual(
+        (yield* store.resolveForProject(back.slug)).skills.map(({ name }) => name),
+        ["for-project"],
+      );
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("fails instead of answering as if there were no Products", () =>
+    Effect.gen(function* () {
+      const { sql } = yield* ProductsDatabase.ProductsDatabase;
+      const store = yield* SkillStore.SkillStore;
+      yield* sql`DROP TABLE projects`;
+      yield* sql`ALTER TABLE products RENAME TO unreadable`;
+      const failed = yield* store.resolveForProject("web").pipe(Effect.flip);
+      assert.strictEqual(failed._tag, "MoorageSkillUnavailableError");
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("keeps byte order marks and batch files, and gives other text LF line endings", () =>
+    Effect.gen(function* () {
+      const store = yield* SkillStore.SkillStore;
+      const windows = skillMd("demo", "Demo").replaceAll("\n", "\r\n");
+      const powershell = '\uFEFFWrite-Host "Gr\u00fc\u00dfe"\n';
+      yield* store.create(
+        {
+          name: "demo",
+          scope: { kind: "shared" },
+          files: [
+            file("SKILL.md", windows),
+            file("scripts/run.bat", "@echo off\r\n"),
+            file("scripts/run.ps1", powershell),
+          ],
+        },
+        PERSON,
+      );
+      const published = yield* store.publish(
+        {
+          name: "demo",
+          expectedHeadRev: 1,
+          changes: [
+            { path: "SKILL.md", replace: { old: "---\r\n\r\nFollow", new: "---\n\nObey" } },
+          ],
+        },
+        PERSON,
+      );
+      assert.deepStrictEqual(
+        published.files.map(({ text }) => text),
+        [skillMd("demo", "Demo", "", "Obey this."), "@echo off\r\n", powershell],
+      );
+      assert.deepStrictEqual((yield* store.get("demo")).headFiles, published.files);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "holds one waiting proposal per thread and skill, and its files only while it waits",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* SkillStore.SkillStore;
+        yield* store.create(
+          { name: "demo", scope: { kind: "shared" }, files: oneFile("demo") },
+          PERSON,
+        );
+        const fromThread = (thread: string): MoorageWorkActor => ({
+          ...AGENT,
+          thread: { environmentId: EnvironmentId.make("env-1"), threadId: ThreadId.make(thread) },
+        });
+        const propose = (thread: string, body: string) =>
+          store.propose(
+            {
+              name: "demo",
+              baseRevision: 1,
+              changes: [{ path: "SKILL.md", text: skillMd("demo", "Demo", "", body) }],
+            },
+            fromThread(thread),
+          );
+        const nothing = yield* propose("t1", "Follow this.").pipe(Effect.flip);
+        assert.deepInclude(nothing, { reason: "nothing-changed" });
+
+        const first = yield* propose("t1", "First");
+        const second = yield* propose("t1", "Second");
+        const { proposals } = yield* store.get("demo");
+        assert.deepStrictEqual(proposals, [second]);
+        const replaced = yield* store.getProposal(first.id);
+        assert.strictEqual(replaced.proposal.status, "withdrawn");
+        assert.deepStrictEqual(replaced.files, []);
+        const waiting = yield* store.getProposal(second.id);
+        assert.strictEqual(waiting.files[0]!.text, skillMd("demo", "Demo", "", "Second"));
+        assert.deepStrictEqual(waiting.baseFiles, oneFile("demo"));
+
+        const notTheirs = yield* store
+          .withdrawProposal(second.id, fromThread("t2"))
+          .pipe(Effect.flip);
+        assert.deepInclude(notTheirs, { reason: "agent-not-allowed" });
+        yield* store.withdrawProposal(second.id, fromThread("t1"));
+
+        for (let index = 0; index < 20; index += 1) yield* propose(`many-${index}`, `${index}`);
+        const tooMany = yield* propose("one-more", "x").pipe(Effect.flip);
+        assert.deepInclude(tooMany, { reason: "too-many-proposals" });
+        yield* propose("many-0", "Replacing its own is fine");
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("adds skills from a source together, and follows it by proposals", () =>
+    Effect.gen(function* () {
+      const store = yield* SkillStore.SkillStore;
+      const commit = (letter: string) => letter.repeat(40);
+      const from = (name: string) => ({
+        name,
+        scope: { kind: "shared" } as const,
+        files: oneFile(name),
+        source: {
+          repository: "github.com/example/skills",
+          path: name,
+          ref: "main",
+          commit: commit("a"),
+        },
+      });
+      yield* store.create(from("taken"), PERSON);
+      const refused = yield* store
+        .createMany([from("demo"), from("taken")], PERSON)
+        .pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "MoorageSkillNameTakenError");
+      assert.strictEqual((yield* store.list()).skills.length, 1);
+
+      yield* store.createMany([from("demo")], PERSON);
+      yield* store.publish(
+        {
+          name: "demo",
+          expectedHeadRev: 1,
+          changes: [{ path: "SKILL.md", text: skillMd("demo", "Demo", "", "Ours") }],
+        },
+        PERSON,
+      );
+      const offer = (letter: string, body?: string) =>
+        store.proposeFromSource(
+          {
+            name: "demo",
+            files: oneFile("demo", body),
+            commit: commit(letter),
+            changedHere: true,
+            expectedHeadRev: 2,
+          },
+          PERSON,
+        );
+      const source = Effect.map(store.get("demo"), ({ skill }) => skill.source);
+      // Nothing new there, so the change made here is not offered to be undone.
+      assert.strictEqual(yield* offer("b"), null);
+      assert.deepInclude(yield* source, { commit: commit("b"), takenRev: 1 });
+
+      const proposal = yield* offer("c", "Theirs");
+      assert.deepStrictEqual(proposal!.fromSource, { commit: commit("c"), changedHere: true });
+      yield* store.approveProposal({ proposalId: proposal!.id }, PERSON);
+      assert.deepInclude(yield* source, { commit: commit("c"), takenRev: 3 });
     }).pipe(Effect.provide(makeLayer())),
   );
 });

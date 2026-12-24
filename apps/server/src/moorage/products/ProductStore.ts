@@ -35,6 +35,10 @@ export class ProductStore extends Context.Service<
   ProductStore,
   {
     readonly list: Effect.Effect<MoorageProductsList, MoorageProductsUnavailableError>;
+    /** The Project with this repository key, as `checkoutKey` writes one; null where none has it. */
+    readonly projectOfRepository: (
+      key: string,
+    ) => Effect.Effect<MoorageProject | null, MoorageProductsUnavailableError>;
     /** The state on subscribing, then one event after each change. */
     readonly changes: Stream.Stream<MoorageProductsChange, MoorageProductsUnavailableError>;
     readonly addProduct: (
@@ -75,6 +79,8 @@ interface ProjectRow {
 const AreasJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const encodeAreas = Schema.encodeSync(AreasJson);
 const decodeAreas = Schema.decodeSync(AreasJson);
+
+const MAX_SLUG_LENGTH = 120;
 
 // SQLite lower-cases ASCII only, so a name is folded here.
 const folded = (text: string) => text.normalize("NFC").toLowerCase();
@@ -166,16 +172,28 @@ const make = Effect.gen(function* () {
     } satisfies MoorageProduct;
   });
 
-  /** The first of `base`, `base-2`, `base-3`… that `taken` says is free. */
-  const freeSlug = Effect.fnUntraced(function* (
-    base: string,
-    taken: (slug: string) => Effect.Effect<boolean, SqlError.SqlError>,
-  ) {
+  /** The first of `base`, `base-2`, `base-3`… that none has or had. */
+  const freeSlug = Effect.fnUntraced(function* (kind: "product" | "project", base: string) {
     for (let n = 1; ; n += 1) {
-      const slug = n === 1 ? base : `${base}-${n}`;
-      if (!(yield* taken(slug))) return slug;
+      const suffix = n === 1 ? "" : `-${n}`;
+      const slug = `${base.slice(0, MAX_SLUG_LENGTH - suffix.length)}${suffix}`;
+      const [taken] = yield* sql<{ readonly slug: string }>`
+        SELECT slug FROM ${sql(kind === "product" ? "products" : "projects")} WHERE slug = ${slug}
+        UNION ALL
+        SELECT slug FROM removed_slugs WHERE kind = ${kind} AND slug = ${slug}
+      `;
+      if (taken === undefined) return slug;
     }
   });
+
+  /** The slug the repository's removed Project had, free again for this one. */
+  const returningSlug = (key: string) =>
+    sql<{ readonly slug: string }>`
+      DELETE FROM removed_slugs WHERE rowid = (
+        SELECT MAX(rowid) FROM removed_slugs WHERE kind = 'project' AND repository_key = ${key}
+      )
+      RETURNING slug
+    `.pipe(Effect.map(([row]) => row?.slug));
 
   const checkedName = Effect.fnUntraced(function* (
     name: string,
@@ -240,6 +258,13 @@ const make = Effect.gen(function* () {
     )
     .pipe(Effect.mapError(unavailable("read")), Effect.withSpan("ProductStore.list"));
 
+  const projectOfRepository = Effect.fn("ProductStore.projectOfRepository")((key: string) =>
+    sql<ProjectRow>`SELECT * FROM projects WHERE repository_key = ${key}`.pipe(
+      Effect.map(([row]) => (row === undefined ? null : projectOf(row))),
+      Effect.mapError(unavailable("read")),
+    ),
+  );
+
   const changes: ProductStore["Service"]["changes"] = Stream.unwrap(
     Effect.gen(function* () {
       // Subscribed before the read, so a change in between is not missed.
@@ -253,9 +278,7 @@ const make = Effect.gen(function* () {
     committing(
       Effect.gen(function* () {
         const name = yield* checkedName(input.name, "product");
-        const slug = yield* freeSlug(slugOf(name) || "product", (slug) =>
-          productRow(slug).pipe(Effect.map((row) => row !== undefined)),
-        );
+        const slug = yield* freeSlug("product", slugOf(name) || "product");
         yield* sql`
           INSERT INTO products ${sql.insert({
             slug,
@@ -323,9 +346,9 @@ const make = Effect.gen(function* () {
         const branch = yield* checkedBranch(input.branch ?? "main");
         // `all` is the scope over every Project, and a Product's scope starts with `~`.
         const base = slugOf(repository.key.split("/").pop() ?? "");
-        const slug = yield* freeSlug(base === "" || base === "all" ? "project" : base, (slug) =>
-          projectRow(slug).pipe(Effect.map((row) => row !== undefined)),
-        );
+        const slug =
+          (yield* returningSlug(repository.key)) ??
+          (yield* freeSlug("project", base === "" || base === "all" ? "project" : base));
         yield* sql`
           INSERT INTO projects ${sql.insert({
             slug,
@@ -396,6 +419,7 @@ const make = Effect.gen(function* () {
 
   return ProductStore.of({
     list,
+    projectOfRepository,
     changes,
     addProduct,
     changeProduct,

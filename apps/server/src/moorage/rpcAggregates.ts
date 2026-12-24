@@ -68,7 +68,12 @@ export const MOORAGE_RPC_AGGREGATES = {
   [WS_METHODS.moorageSkillsRetire]: "moorage",
   [WS_METHODS.moorageSkillsUnretire]: "moorage",
   [WS_METHODS.moorageSkillsProposalsList]: "moorage",
+  [WS_METHODS.moorageSkillsProposalGet]: "moorage",
   [WS_METHODS.moorageSkillsProposalApprove]: "moorage",
   [WS_METHODS.moorageSkillsProposalReject]: "moorage",
   [WS_METHODS.moorageSkillsResolve]: "moorage",
+  [WS_METHODS.moorageSkillsForThread]: "moorage",
+  [WS_METHODS.moorageSkillsLinkRead]: "moorage",
+  [WS_METHODS.moorageSkillsLinkAdd]: "moorage",
+  [WS_METHODS.moorageSkillsLinkCheck]: "moorage",
 } as const;

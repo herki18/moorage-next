@@ -178,9 +178,9 @@ describe("InstructionStore", () => {
       yield* write(PRODUCT, "Old product.");
       yield* write(APP, "Old project.");
       yield* products.removeProduct({ slug: "wayfarer", expectedRevision: 1 });
-      yield* products.addProduct({ name: "Wayfarer" });
-      yield* products.addProject({ product: "wayfarer", repository: "github.com/example/app" });
-      for (const owner of [PRODUCT, APP])
+      const again = yield* products.addProduct({ name: "Wayfarer" });
+      yield* products.addProject({ product: again.slug, repository: "github.com/example/app" });
+      for (const owner of [{ kind: "product", slug: again.slug } as const, APP])
         assert.deepInclude(yield* store.get(owner), { text: "", version: 0, versions: [] });
     }).pipe(Effect.provide(layer)),
   );

@@ -15,7 +15,6 @@ import {
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
-import { skillCreateOrPublishTouchesScripts } from "./moorageSkills.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
@@ -66,8 +65,12 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.moorageSkillsSetScope]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageSkillsRetire]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageSkillsUnretire]: AuthOrchestrationOperateScope,
-  [WS_METHODS.moorageSkillsProposalApprove]: AuthSettingsWriteScope,
+  [WS_METHODS.moorageSkillsProposalApprove]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageSkillsProposalReject]: AuthOrchestrationOperateScope,
+  // The server fetches what the link names, for someone who is about to add it.
+  [WS_METHODS.moorageSkillsLinkRead]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageSkillsLinkAdd]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageSkillsLinkCheck]: AuthOrchestrationOperateScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
@@ -200,16 +203,6 @@ export function clientRpcRequiredScopes(
   }
   if (method === WS_METHODS.guestShareCreate || method === WS_METHODS.moorageArtifactsShare) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
-  }
-  // Publishing executable skill scripts runs code on agent machines, matching host project scripts.
-  if (
-    (method === WS_METHODS.moorageSkillsCreate || method === WS_METHODS.moorageSkillsPublish) &&
-    skillCreateOrPublishTouchesScripts(input)
-  ) {
-    return [AuthOrchestrationOperateScope, AuthSettingsWriteScope];
-  }
-  if (method === WS_METHODS.moorageSkillsProposalApprove) {
-    return [AuthOrchestrationOperateScope, AuthSettingsWriteScope];
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {

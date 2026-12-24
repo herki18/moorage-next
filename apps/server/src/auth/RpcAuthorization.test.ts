@@ -112,29 +112,15 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.moorageSkillsSetScope,
       WS_METHODS.moorageSkillsRetire,
       WS_METHODS.moorageSkillsUnretire,
+      WS_METHODS.moorageSkillsProposalApprove,
       WS_METHODS.moorageSkillsProposalReject,
+      WS_METHODS.moorageSkillsLinkRead,
+      WS_METHODS.moorageSkillsLinkAdd,
+      WS_METHODS.moorageSkillsLinkCheck,
       WS_METHODS.moorageInstructionsSave,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }
-    expect(
-      clientRpcRequiredScopes(WS_METHODS.moorageSkillsCreate, {
-        name: "release-check",
-        scope: { kind: "shared" },
-        files: [
-          {
-            path: "SKILL.md",
-            text: "---\nname: release-check\ndescription: x\n---\n",
-            executable: false,
-          },
-          { path: "scripts/check.sh", text: "#!/bin/sh\necho ok\n", executable: true },
-        ],
-      }),
-    ).toEqual([AuthOrchestrationOperateScope, AuthSettingsWriteScope]);
-    expect(clientRpcRequiredScopes(WS_METHODS.moorageSkillsProposalApprove, undefined)).toEqual([
-      AuthOrchestrationOperateScope,
-      AuthSettingsWriteScope,
-    ]);
     // A share link hands out reading an artifact, so it takes managing access and reading.
     expect(clientRpcRequiredScopes(WS_METHODS.moorageArtifactsShare, undefined)).toEqual([
       AuthAccessWriteScope,

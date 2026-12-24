@@ -22,6 +22,7 @@ export default Effect.gen(function* () {
       head_digest TEXT NOT NULL,
       revision INTEGER NOT NULL DEFAULT 1,
       retired_at INTEGER,
+      source_json TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     )
@@ -73,32 +74,30 @@ export default Effect.gen(function* () {
       target_slug TEXT NOT NULL DEFAULT '',
       mode TEXT NOT NULL CHECK (mode IN ('listed', 'on_request', 'off')),
       pinned_rev INTEGER,
-      revision INTEGER NOT NULL DEFAULT 1,
+      revision INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
-      PRIMARY KEY (skill_name, target_kind, target_slug)
+      PRIMARY KEY (skill_name, target_kind, target_slug),
+      FOREIGN KEY (skill_name, pinned_rev) REFERENCES skill_revisions(skill_name, rev)
     )
   `;
 
-  yield* sql`
-    CREATE INDEX idx_skill_bindings_target
-    ON skill_bindings (target_kind, target_slug)
-  `;
-
+  // `scope_*` only for a new skill, and `files_json` only while it waits: decided ones keep none.
   yield* sql`
     CREATE TABLE skill_proposals (
       id TEXT PRIMARY KEY,
       skill_name TEXT NOT NULL,
       is_new INTEGER NOT NULL DEFAULT 0,
       base_revision INTEGER,
-      scope_kind TEXT NOT NULL CHECK (scope_kind IN ('shared', 'product', 'project')),
-      scope_slug TEXT NOT NULL DEFAULT '',
+      scope_kind TEXT CHECK (scope_kind IN ('shared', 'product', 'project')),
+      scope_slug TEXT,
       description TEXT NOT NULL,
       note TEXT NOT NULL DEFAULT '',
       digest TEXT NOT NULL,
-      files_json TEXT NOT NULL,
+      files_json TEXT,
       notices_json TEXT NOT NULL DEFAULT '[]',
-      has_scripts INTEGER NOT NULL DEFAULT 0,
-      touches_allowed_tools INTEGER NOT NULL DEFAULT 0,
+      warnings_json TEXT NOT NULL DEFAULT '[]',
+      source_commit TEXT,
+      changed_here INTEGER NOT NULL DEFAULT 0,
       actor_json TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'withdrawn')),
       created_at INTEGER NOT NULL,
@@ -112,5 +111,16 @@ export default Effect.gen(function* () {
   yield* sql`
     CREATE INDEX idx_skill_proposals_skill_status
     ON skill_proposals (skill_name, status, created_at DESC)
+  `;
+
+  // A row each time what a thread's turn worked with changes.
+  yield* sql`
+    CREATE TABLE thread_skills (
+      thread_id TEXT NOT NULL,
+      sequence INTEGER NOT NULL,
+      given_json TEXT NOT NULL,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (thread_id, sequence)
+    )
   `;
 });

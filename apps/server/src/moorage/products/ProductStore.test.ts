@@ -58,7 +58,19 @@ describe("ProductStore", () => {
       assert.deepStrictEqual((yield* store.list).products, []);
       // The repository is free again once its Project is gone.
       const again = yield* store.addProduct({ name: "Wayfarer" });
-      yield* store.addProject({ product: again.slug, repository: "github.com/example/app" });
+      const back = yield* store.addProject({
+        product: again.slug,
+        repository: "github.com/example/app",
+      });
+      // Skills and Work Items hang on the short name: only the same repository gets one back.
+      assert.notStrictEqual(again.slug, product.slug);
+      assert.strictEqual(back.slug, project.slug);
+      yield* store.removeProject({ slug: back.slug, expectedRevision: back.revision });
+      const other = yield* store.addProject({
+        product: again.slug,
+        repository: "github.com/another/app",
+      });
+      assert.notStrictEqual(other.slug, project.slug);
     }).pipe(Effect.provide(layer)),
   );
 });
