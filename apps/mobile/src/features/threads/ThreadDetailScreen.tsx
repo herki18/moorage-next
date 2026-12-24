@@ -268,6 +268,7 @@ import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents, useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { HeldMessageBanner } from "../../moorage/HeldMessageBanner";
+import { SkillSuggestionBanner } from "../../moorage/SkillSuggestionBanner";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
@@ -2109,6 +2110,10 @@ function ThreadDetailBody(
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
                     <HeldMessageBanner
+                      environmentId={props.environmentId}
+                      threadId={props.selectedThread.id}
+                    />
+                    <SkillSuggestionBanner
                       environmentId={props.environmentId}
                       threadId={props.selectedThread.id}
                     />

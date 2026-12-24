@@ -63,6 +63,17 @@ describe("diffSkillFiles", () => {
       { path: "scripts/run.sh", text: "echo", executable: true },
     ]);
   });
+
+  // An empty text would replace the picture for good.
+  it("sends a file that is not text by its digest", () => {
+    const picture = (digest: string) => ({
+      ...file("assets/logo.png", ""),
+      binary: { digest: digest.repeat(64), bytes: 9 },
+    });
+    expect(skillFileChanges([picture("a")], [picture("b")])).toEqual([
+      { path: "assets/logo.png", binary: picture("b").binary, executable: false },
+    ]);
+  });
 });
 
 describe("newSkillRisks", () => {

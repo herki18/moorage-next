@@ -534,8 +534,11 @@ const FETCHES = [
   /\b(?:git\s+clone|docker\s+(?:run|pull)|podman\s+(?:run|pull)|chmod\s+\S*[+7]\S*)\s/i,
   /\|\s*(?:sudo\s+)?(?:ba|z|da|fi)?sh\b/i,
 ];
-const LISTED_RISKS = 50;
+/** At most this many of each are listed. */
+export const LISTED_SKILL_RISKS = 50;
 const RISK_LINE_LENGTH = 240;
+const cutRisk = (text: string) =>
+  text.length > RISK_LINE_LENGTH ? `${text.slice(0, RISK_LINE_LENGTH)}…` : text;
 
 const addressesIn = (text: string): ReadonlyArray<string> =>
   (text.match(ADDRESS) ?? []).map((address) => address.replace(/[.,;:!?*_]+$/, ""));
@@ -565,11 +568,11 @@ export function newSkillRisks(
   }
   return {
     addresses: [...addresses]
-      .slice(0, LISTED_RISKS)
-      .map(([address, path]) => ({ address: address.slice(0, RISK_LINE_LENGTH), path })),
+      .slice(0, LISTED_SKILL_RISKS)
+      .map(([address, path]) => ({ address: cutRisk(address), path })),
     commands: [...commands]
-      .slice(0, LISTED_RISKS)
-      .map(([line, path]) => ({ line: line.slice(0, RISK_LINE_LENGTH), path })),
+      .slice(0, LISTED_SKILL_RISKS)
+      .map(([line, path]) => ({ line: cutRisk(line), path })),
   };
 }
 
@@ -780,6 +783,34 @@ export function skillReachText(
     project === null
       ? msg("No project gets it yet.")
       : msg`Only ${{ project: project.name }} gets it for now.`,
+  );
+}
+
+const NAMED_PROJECTS = 4;
+
+/** Who gets a suggested change once it is approved. Null while the Projects are not known. */
+export function skillNextMessageText(
+  skill: MoorageSkillSummary,
+  products: ReadonlyArray<ProductEntry>,
+  resolve: MessageResolver,
+): string | null {
+  if (products.length === 0) return null;
+  const trial = skillReachText(skill, products, resolve);
+  if (trial !== null) return trial;
+  const projects = projectsAtNewest(skill, products);
+  const count = projects.length;
+  if (count === 0) return resolve(msg("No project gets it yet."));
+  if (count > NAMED_PROJECTS)
+    return resolve(msg`${{ count }} projects get it with their next message.`);
+  const names = projects.map(({ name }) => name).join(", ");
+  return resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} project gets it with its next message: ${{ names }}`,
+        other: part`${{ count }} projects get it with their next message: ${{ names }}`,
+      },
+    )}`,
   );
 }
 

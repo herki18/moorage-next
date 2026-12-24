@@ -118,6 +118,29 @@ export function useProposalFiles(proposalId: string) {
   );
 }
 
+/** The bytes of a file that is not text. */
+export function useSkillFileContent(digest: string) {
+  const { environmentId } = useSkillsHome();
+  return useSkillsQuery(
+    environmentId === null ? null : skillsEnvironment.file({ environmentId, input: { digest } }),
+  );
+}
+
+/** What a thread's agent suggested and waits. Out of reach, it may be decided already. */
+export function useThreadSuggestions(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+): ReadonlyArray<MoorageSkillProposal> {
+  const { state } = useSkillsHome();
+  const { proposals } = usePendingProposals();
+  return state === "away"
+    ? NO_PROPOSALS
+    : proposals.filter(
+        ({ actor: { thread } }) =>
+          thread?.environmentId === environmentId && thread.threadId === threadId,
+      );
+}
+
 const NOT_ANSWERED = Atom.make(false);
 
 /** The managed skills a thread's next message can use, from the server that runs the thread. */
