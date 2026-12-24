@@ -326,10 +326,21 @@ fork's file.
     builds the prompt from what the process started with. `SubagentStart` does it for its subagents.
   - A turn that is only a slash command goes without a text that changed since the last message, on
     Claude and the ACP agents alike; the next message brings it.
+  - A server that keeps no Products answers from a copy (below); `instructions/instructionCopy.ts` is
+    both ends of it.
   - `isT3RuntimeBlock` in `orchestrationInstructions.ts` must know every section that
     `buildRuntimeInstructions` writes, or a replayed prompt shows it as the person's words.
   - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without
     that line; each edit then costs Codex a needless `thread/resume`.
+- Copies on linked computers (`apps/server/src/moorage/copies/`). The server that keeps Products works
+  out what a thread in each repository gets and posts that finished table over its links
+  (`CopySender.ts`); the other server only looks a repository up (`ReceivedCopies.ts`) and never
+  learns Products, so two versions can't resolve them differently. It pushes because only the linking
+  side holds an address and a token. A kind of copy is a `CopySource` listed in `copies/layer.ts` and
+  a name in `copies/kinds.ts`, which the capability `moorageCopies` lists: a server that does not
+  name a kind is never asked. A receiver takes copies from one home at a time and holds them only
+  while that link is live. Digests decide what is sent, never version numbers, so a home restored
+  from a backup is still right. No tool of an agent reaches any of it.
 - Work Items, Milestones and Goals, a part of their own, kept on the server that keeps Products
   (the same rule, `products/home.ts`) and apart from it: a Work failure leaves Products and
   Artifacts on. Ours alone: `apps/server/src/moorage/work/`, `packages/contracts/src/moorageWork.ts`,
