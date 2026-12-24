@@ -52,6 +52,13 @@ done
 # Not mapfile: the Mac's own bash is older.
 { read -r environment; read -r label; read -r thread; read -r iphone_link; read -r ipad_link; } <"$home/links"
 
+# A slow Mac can leave a call to the simulator unanswered for good, so each one ends after a while.
+axe() { python3 -c '
+import subprocess, sys
+try: sys.exit(subprocess.run(["axe", *sys.argv[1:]], timeout=45).returncode)
+except subprocess.TimeoutExpired: sys.exit("axe did not answer: " + " ".join(sys.argv[1:]))
+' "$@"; }
+
 # Prints "x y" of the first element whose label starts with the pattern, or nothing.
 centre() {
   axe describe-ui --udid "$udid" 2>/dev/null | python3 -c '
@@ -74,24 +81,28 @@ for node in walk(screen):
 }
 
 # Opens the app on the bundle server. When that answers too slowly the app stays on Expo's own
-# start screen, so it is opened again.
+# start screen, or on an empty one, so it is opened again.
 open_app() {
   for _ in 1 2 3 4 5; do
     xcrun simctl launch --terminate-running-process "$udid" "$bundle" --initialUrl \
       "http://127.0.0.1:$port?disableOnboarding=1&disableFab=1&disableAutoLaunch=1"
-    for try in $(seq 1 60); do
+    local opened=$SECONDS
+    while [ $((SECONDS - opened)) -lt 300 ]; do
       [ -n "$(centre "Work$|Add environment")" ] && return
-      [ "$try" -gt 10 ] && [ -n "$(centre "DEVELOPMENT SERVERS")" ] && break
+      [ $((SECONDS - opened)) -gt 40 ] && [ -n "$(centre "DEVELOPMENT SERVERS")" ] && break
       sleep 2
     done
     echo "Not open yet on $name"
   done
+  picture "missing-app"
+  return 1
 }
 
 # Waits for it, and leaves where it is in $spot. When it never comes, a picture shows what did.
 find_spot() {
   spot=""
-  for _ in $(seq 1 "${2:-30}"); do
+  local asked=$SECONDS
+  while [ $((SECONDS - asked)) -lt "${2:-90}" ]; do
     spot=$(centre "$1")
     [ -n "$spot" ] && return
     sleep 2
@@ -123,7 +134,7 @@ open_page() {
     fi
     sleep 2
   done
-  find_spot "$2" 60 || return 1
+  find_spot "$2" 180 || return 1
   sleep 3
 }
 
@@ -172,7 +183,7 @@ for runtime in sorted(runtimes, key=lambda r: [int(n) for n in re.findall(r"\d+"
     xcrun simctl spawn "$udid" defaults write "$bundle" "EXDevMenu$setting" -bool false
   done
   xcrun simctl spawn "$udid" defaults write "$bundle" EXDevMenuIsOnboardingFinished -bool true
-  open_app
+  open_app || return 1
   xcrun simctl ui "$udid" appearance light
   open_page "connections/new?autoConnect=1&pairingUrl=$(encoded "$3")" ".*(Share links that end|$label)"
   picture "1-connected"
