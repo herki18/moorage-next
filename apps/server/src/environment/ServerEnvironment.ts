@@ -244,6 +244,7 @@ export const make = Effect.gen(function* () {
       reviewFileGroups: true,
       issueTrackerAccounts: true,
       moorageArtifacts: true,
+      moorageThreadFolders: true,
       moorageStorage: true,
       moorageInstructions: true,
       moorageTurns: true,

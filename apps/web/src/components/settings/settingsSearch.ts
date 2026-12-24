@@ -1136,19 +1136,22 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "add-project-starts-in",
-    title: msg("Add project starts in"),
-    to: "/settings/threads",
-    scope: "environment-defaults",
-    searchTerms: [msg("New projects"), msg("base directory folder browser path home")],
+    title: msg("Code folder"),
+    to: "/settings/connections",
+    scope: "connections",
+    searchTerms: [
+      msg("New projects"),
+      msg("add project starts in base directory folder browser path home disk"),
+    ],
   },
   {
     id: "ghq-clone-layout",
     title: msg("Clone into host folders"),
-    to: "/settings/threads",
-    scope: "environment-defaults",
+    to: "/settings/connections",
+    scope: "connections",
     searchTerms: [
       msg("New projects"),
-      msg("ghq clone destination host owner repository root layout"),
+      msg("ghq clone destination host owner repository root layout code folder"),
     ],
   },
   {

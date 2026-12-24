@@ -1,13 +1,16 @@
+import { setupScriptFailed } from "@t3tools/client-runtime/state/moorage-thread-folders";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { type MessageResolver } from "~/i18n/messages";
 import type { WorktreeSetupSnapshot, WorktreeSetupStage } from "@t3tools/contracts/worktreeSetup";
 import { worktreeSetupStageLabel } from "@t3tools/client-runtime/contract-labels";
+import { worktreeReadyLabel } from "@t3tools/client-runtime/worktree-setup";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import {
   CheckIcon,
   CircleAlertIcon,
   CircleIcon,
   LaptopIcon,
+  PlayIcon,
   MinusIcon,
   TerminalIcon,
   XIcon,
@@ -30,6 +33,8 @@ interface WorktreeSetupCardProps {
   projectRoot?: string | undefined;
   onCancel: (() => void) | null;
   onWorkLocally: (() => void) | null;
+  /** Moorage Next: the agent starts in the folder although its setup script failed. */
+  onStartAnyway?: (() => void) | null;
   onOpenTerminal: (() => void) | null;
 }
 
@@ -105,9 +110,7 @@ function headerLabel(snapshot: WorktreeSetupSnapshot, resolve: MessageResolver):
     case "running":
       return resolve(msg("Setting up worktree…"));
     case "done":
-      return snapshot.stages.some((stage) => stage.status === "failed")
-        ? resolve(msg("Worktree ready, setup script failed"))
-        : resolve(msg("Worktree ready"));
+      return worktreeReadyLabel(snapshot, resolve);
     case "failed":
       return resolve(msg("Worktree setup failed"));
     case "cancelled":
@@ -335,6 +338,7 @@ export function WorktreeSetupCard({
   projectRoot,
   onCancel,
   onWorkLocally,
+  onStartAnyway = null,
   onOpenTerminal,
   embedded = false,
 }: WorktreeSetupCardProps & {
@@ -403,6 +407,12 @@ export function WorktreeSetupCard({
           <Button type="button" size="xs" variant="ghost-muted" onClick={onWorkLocally}>
             <LaptopIcon aria-hidden />
             <T>Work locally</T>
+          </Button>
+        ) : null}
+        {onStartAnyway && setupScriptFailed(snapshot) ? (
+          <Button type="button" size="xs" variant="ghost-muted" onClick={onStartAnyway}>
+            <PlayIcon aria-hidden />
+            <T>Start anyway</T>
           </Button>
         ) : null}
         {onCancel && running && !checkingProject ? (

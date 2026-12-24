@@ -13,12 +13,14 @@ import * as Atom from "effect/reactivity/Atom";
 import { useMemo } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
+import { useCodeArrived } from "../../moorage/codeArrived.ts";
 import { composerDraftsAtom } from "../../state/composerDrafts.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { filesystemEnvironment } from "../../state/filesystem.ts";
 import { defaultWorkspaceMode, type NewChatDraft, projectSettingsOf } from "../../state/newChat.ts";
 import { newChatFallbackProject } from "../../state/newThreadProject.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
+import { projectCloneAtom } from "../../state/projectClones.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { workspaceConnections } from "../../state/threadList.ts";
@@ -158,7 +160,12 @@ export function useNewChatContext(draft: NewChatDraft) {
       : NO_RESULT,
   );
   const branchList = AsyncResult.getOrElse(branchesResult, () => null);
-  const isGitRepo = !isScratchDraft && (branchList?.isRepo ?? false);
+  const cloneState = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
+  const clone = cloneState === "pending" ? null : cloneState;
+  const codeArrived = useCodeArrived(project);
+  // A clone's folder is read as no repository until it is moved into place.
+  const isGitRepo =
+    !isScratchDraft && (clone !== null || codeArrived || (branchList?.isRepo ?? false));
   const currentBranch =
     branchList?.refs.find((branch) => !branch.isRemote && branch.current)?.name ?? null;
   // The default may only exist as origin/<default>, so remote refs count too.
@@ -194,6 +201,7 @@ export function useNewChatContext(draft: NewChatDraft) {
     projectLabel,
     branchesResult,
     branchList,
+    clone,
     isGitRepo,
     currentBranch,
     defaultBranch,

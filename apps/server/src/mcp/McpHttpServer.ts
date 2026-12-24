@@ -135,6 +135,8 @@ import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
+import * as MoorageCheckoutHandlers from "../moorage/products/agent/handlers.ts";
+import { ProjectCheckoutToolkit as MoorageCheckoutToolkit } from "../moorage/products/agent/tools.ts";
 import * as MoorageSkillsHandlers from "../moorage/skills/agent/handlers.ts";
 import { MoorageSkillsToolkit } from "../moorage/skills/agent/tools.ts";
 import * as MoorageInstructionsHandlers from "../moorage/instructions/agent/handlers.ts";
@@ -1794,6 +1796,7 @@ export const layerTools = Layer.mergeAll(
   layerMessageToolkit,
   // Moorage Next's tools; no T3_MCP_TOOLS copy, so their rows show as plain tool calls.
   toolkitRegistration(MoorageWorkToolkit, MoorageWorkHandlers.layer),
+  toolkitRegistration(MoorageCheckoutToolkit, MoorageCheckoutHandlers.layer),
   toolkitRegistration(MoorageSkillsToolkit, MoorageSkillsHandlers.layer),
   toolkitRegistration(MoorageInstructionsToolkit, MoorageInstructionsHandlers.layer),
   toolkitRegistration(ArtifactCommentTools.ArtifactCommentToolkit, ArtifactCommentTools.layer),

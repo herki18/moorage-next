@@ -17,6 +17,7 @@ import * as Stream from "effect/Stream";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
@@ -57,6 +58,7 @@ interface LaunchFixtureOptions {
   readonly taskFolders?: Layer.Layer<TaskFolders.TaskFolders>;
   readonly generateBranchName?: TextGeneration.TextGeneration["Service"]["generateBranchName"];
   readonly serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
+  readonly clone?: Pick<ProjectCloneTracker.ProjectCloneTracker["Service"], "get" | "awaitCloned">;
 }
 
 const makeLaunchFixture = (options: LaunchFixtureOptions) => {
@@ -122,6 +124,12 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
         trackedFolders: [],
         thread: null,
       }).pipe(Layer.orDie),
+    Layer.effect(
+      ProjectCloneTracker.ProjectCloneTracker,
+      Effect.map(ProjectCloneTracker.ProjectCloneTracker, (service) =>
+        ProjectCloneTracker.ProjectCloneTracker.of({ ...service, ...options.clone }),
+      ),
+    ),
     Layer.effect(
       ManagedProjectFolders.ManagedProjectFolders,
       Effect.map(ManagedProjectFolders.ManagedProjectFolders, (service) =>
@@ -900,6 +908,96 @@ it.live("refuses a new worktree whose explicit branch already exists", () =>
       }).pipe(Effect.provide(fixture.layer));
     }),
   ),
+);
+
+it.live(
+  "a thread started while its project is cloning keeps its message until the code is there",
+  () =>
+    withGitRepo("launch-awaits-clone-", ({ repo, git }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.writeFileString(
+          path.join(repo, "t3.json"),
+          JSON.stringify({
+            scripts: [{ name: "Install", command: "echo install", runOnWorktreeCreate: true }],
+          }),
+        );
+        yield* git.execute({ operation: "launch-test", cwd: repo, args: ["add", "t3.json"] });
+        yield* git.execute({ operation: "launch-test", cwd: repo, args: ["commit", "-m", "t3"] });
+        const cloned = yield* Deferred.make<void>();
+        const fixture = makeLaunchFixture({
+          workspaceRoot: repo,
+          clone: {
+            get: (id) =>
+              Deferred.isDone(cloned).pipe(
+                Effect.map((done) =>
+                  done || id !== projectId
+                    ? null
+                    : {
+                        projectId,
+                        remoteUrl: "https://github.com/example/app.git",
+                        destinationPath: repo,
+                        repository: null,
+                        phase: "running" as const,
+                        stage: "receiving" as const,
+                        percent: 40,
+                        detail: null,
+                        error: null,
+                        startedAt: "2026-12-16T00:00:00.000Z",
+                        endedAt: null,
+                        sequence: 1,
+                      },
+                ),
+              ),
+            awaitCloned: () => Deferred.await(cloned).pipe(Effect.as("done" as const)),
+          },
+        });
+        yield* Effect.gen(function* () {
+          const launches = yield* ThreadLaunch.ThreadLaunchService;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          // The folder is not a repository yet, so the clone's own branch is the base.
+          const workspaceStrategy = yield* launches.resolveClientWorkspaceStrategy({
+            projectId,
+            workspaceStrategy: { type: "worktree" },
+          });
+          assert.deepEqual(workspaceStrategy, { type: "worktree", baseRef: "HEAD" });
+          yield* launches.checkWorktreeBase({ projectId, workspaceStrategy });
+          // Only a worktree waits; a thread in the folder itself is refused as T3 Code does.
+          const inFolder = yield* launches
+            .launch(
+              launchInput({
+                command: "launch:root-while-cloning",
+                message: "Start",
+                workspace: { type: "root" },
+              }),
+            )
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(inFolder));
+          const launched = yield* launches.launch(
+            launchInput({
+              command: "launch:while-cloning",
+              message: "Start",
+              workspace: workspaceStrategy,
+            }),
+          );
+          const waiting = yield* threads.getThreadProjection(launched.threadId);
+          assert.equal(waiting.runs[0]?.status, "preparing");
+          assert.equal(waiting.messages[0]?.text, "Start");
+          assert.isNull(waiting.thread.worktreePath);
+          assert.equal(fixture.setupCalls.length, 0);
+
+          yield* Deferred.succeed(cloned, undefined);
+          const settled = yield* preparationSettled(launched.threadId);
+          assert.equal(settled.runs[0]?.status, "starting");
+          assert.isNotNull(settled.thread.worktreePath);
+          // Setup runs once in the new worktree. A plain T3 Code project runs its own scripts, not
+          // the t3.json a branch carries.
+          assert.equal(fixture.setupCalls.length, 1);
+          assert.isUndefined(fixture.setupCalls[0]?.script);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+    ),
 );
 
 it.live(

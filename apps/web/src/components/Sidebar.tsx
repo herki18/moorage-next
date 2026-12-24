@@ -12,7 +12,7 @@ import {
   endThreadContextDrag,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
-import { startFirstCheckout } from "../moorage/products/firstStart";
+import { startInFolder, startInProject } from "../moorage/products/firstStart";
 import { askToSaveAsSkill, canSaveAsSkill } from "../moorage/skills/saveAsSkill";
 import { folderKeys, groupsInScope, inScope, useProjectScope } from "../moorage/products/scope";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
@@ -1057,6 +1057,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reorderActiveThread,
     markThreadUnread,
     archiveThread,
+    confirmAndDeleteThread,
     deleteThread,
   } = useThreadActions();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
@@ -1417,7 +1418,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }),
     });
     const target = entry?.targetProject ?? group;
-    void handleNewThread(readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)));
+    startInFolder(
+      readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)),
+      handleNewThread,
+    );
   });
   const handleProjectFolderContextMenu = useStableCallback(
     (
@@ -3621,19 +3625,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "delete": {
-            if (confirmThreadDelete) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(
-                  [
-                    gt`Delete thread "${{ title: thread.title }}"?`,
-                    gt`This permanently clears conversation history for this thread.`,
-                  ].join("\n"),
-                  { variant: "destructive" },
-                ),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
-            }
-            const result = await deleteThread(threadRef);
+            const result = await confirmAndDeleteThread(threadRef);
             if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
               const error = squashAtomCommandFailure(result);
               toastManager.add(
@@ -3742,7 +3734,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectGroups.length,
   );
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
-    if (startFirstCheckout(moorageScope)) {
+    if (startInProject(moorageScope, viewed, handleNewThread)) {
       if (isMobile) setOpenMobile(false);
       return;
     }
@@ -3993,6 +3985,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     <T>Show all projects</T>
                   </button>
                 </>
+              ) : moorageScope !== null && excludedEnvironmentIds.size === 0 ? (
+                gt`No threads in ${{ project: moorageScope.name }} yet`
               ) : hasEnvironmentFilter ? (
                 <>
                   <span>

@@ -48,6 +48,8 @@
     "./model": "./src/model.ts",
     "./modelSelection": "./src/modelSelection.ts",
     "./moorageArtifacts": "./src/moorageArtifacts.ts",
+    "./moorageCheckout": "./src/moorageCheckout.ts",
+    "./moorageThreadFolders": "./src/moorageThreadFolders.ts",
     "./moorageCopies": "./src/moorageCopies.ts",
     "./moorageInstructions": "./src/moorageInstructions.ts",
     "./moorageMcpServers": "./src/moorageMcpServers.ts",

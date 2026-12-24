@@ -1,5 +1,4 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { BoxesIcon, PlusIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -11,8 +10,6 @@ import { SidebarInset } from "~/components/ui/sidebar";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { cn } from "~/lib/utils";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
-import { useProjects } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
 import { goalAddress, goalRows, goalsOf } from "../goals/goal";
 import { GoalsSidebar } from "../goals/GoalsSidebar";
 import { ArtifactServerSelect, ArtifactsPage } from "../artifacts/ArtifactsPage";
@@ -41,10 +38,10 @@ import {
 } from "../shared/workSort";
 import { PageSidebar } from "../sidebar/PageSidebar";
 import { ALL_SCOPE, type WorkScope } from "./data";
-import { setFirstStart } from "./firstStart";
+import { startInProject } from "./firstStart";
 import { workOf, type WorkRowView } from "./model";
 import type { ProjectSearch } from "./projectSearch";
-import { checkoutsOf, chooseScope, defaultCheckout } from "./scope";
+import { chooseScope, readProjectScope } from "./scope";
 import { lastScopeSlug, useProducts, useProductsState, useScope } from "./store";
 import { useOpenItem } from "./useOpenItem";
 
@@ -126,7 +123,7 @@ function ProjectPageFor({
   readonly scope: WorkScope;
   readonly address: ProjectSearch;
 }) {
-  const { project, projects, slug } = scope;
+  const { projects, slug } = scope;
   const view = address.view ?? "work";
   const filter: WorkFilter = address.filter ?? "open";
   const kinds = address.kind ?? [];
@@ -137,10 +134,6 @@ function ProjectPageFor({
   const [adding, setAdding] = useState(false);
   const mayChange = useMayChangeWork();
   const { workLoading, workError } = useProductsState();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const folders = useProjects();
-  const checkouts = checkoutsOf(projects, folders);
-  const local = defaultCheckout(checkouts, primaryEnvironmentId);
   const { allRows, milestones } = workOf(projects);
   const products = useProducts();
   const openKey = address.item === undefined ? null : keyOfNumber(products, address.item);
@@ -220,9 +213,9 @@ function ProjectPageFor({
   };
 
   const newThread = () => {
-    if (scope.product && checkouts.length === 0) setFirstStart(projects);
-    else if (project && local) void handleNewThread(scopeProjectRef(local.environmentId, local.id));
-    else openCommandPalette({ open: "new-thread-in" });
+    // Nothing is in view here, so a Product with several Projects asks which one.
+    if (!startInProject(readProjectScope(slug), null, handleNewThread))
+      openCommandPalette({ open: "new-thread-in" });
   };
 
   if (view === "artifacts")

@@ -18,6 +18,7 @@ import {
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
   type AuthAccessStreamEvent,
   type AuthEnvironmentScope,
@@ -43,6 +44,7 @@ import {
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetTurnDiffError,
 } from "@t3tools/contracts/checkpointDiff";
+import { PROJECT_SCRIPT_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
 import type { EditorId, FileManagerRevealKind } from "@t3tools/contracts/editor";
 import {
   type ExecutionEnvironmentCapabilities,
@@ -191,6 +193,7 @@ import { connectionCopySender, makeCopyRpcHandlers } from "./moorage/copies/copy
 import { makeMcpServerRpcHandlers } from "./moorage/mcpServers/mcpServerRpc.ts";
 import { makeInstructionRpcHandlers } from "./moorage/products/instructionRpc.ts";
 import { makeProductRpcHandlers } from "./moorage/products/productRpc.ts";
+import { makeThreadFolderRpcHandlers } from "./moorage/threadFolders/threadFolderRpc.ts";
 import { makeSkillRpcHandlers } from "./moorage/skills/skillRpc.ts";
 import * as MoorageThreadSkills from "./moorage/skills/ThreadSkills.ts";
 import { makeMemoryRpcHandlers } from "./moorage/agentMemory/AgentMemory.ts";
@@ -306,6 +309,7 @@ import { parseBase64DataUrl } from "./imageMime.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
+import { readFilesystemRoots } from "./moorage/filesystemRoots.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalWrites.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
@@ -327,6 +331,7 @@ import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
+import * as CheckoutClone from "./moorage/products/CheckoutClone.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
@@ -1366,6 +1371,8 @@ const SPLIT_WS_RPC_PREFIXES = [
   "provider",
   "orchestration",
   "moorage.skills",
+  "moorage.products",
+  "moorage.threadFolders",
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
@@ -3276,6 +3283,20 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
   }),
 );
 
+const missingSetupScopeOf = (session: EnvironmentAuth.AuthenticatedSession) =>
+  PROJECT_SCRIPT_SCOPES.find((scope) => !session.scopes.includes(scope));
+
+/** The session that starts or retries a clone is the one its setup runs and is saved as. */
+const cloneStarterOf = (session: EnvironmentAuth.AuthenticatedSession) =>
+  Effect.map(SessionStore.SessionStore, (sessionStore): CheckoutClone.CloneStarter => ({
+    runsCommands: projectCommandsForScopes(session.scopes) === "permitted",
+    savesSetup: missingSetupScopeOf(session) === undefined,
+    stillAllowed: sessionStore.listActive().pipe(
+      Effect.map((active) => active.some((entry) => entry.sessionId === session.sessionId)),
+      Effect.orElseSucceed(() => false),
+    ),
+  }));
+
 export const layerOrchestrationDispatchWsRpc = (options: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
@@ -3292,6 +3313,9 @@ export const layerOrchestrationDispatchWsRpc = (options: {
         | DocumentText.DocumentText
       >();
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+      const cloneStarter = yield* cloneStarterOf(currentSession);
+      const cloneContext =
+        yield* Effect.context<Effect.Services<ReturnType<typeof CheckoutClone.resumeForThread>>>();
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const analytics = yield* AnalyticsService.AnalyticsService;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
@@ -3334,7 +3358,13 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               startup
                 .enqueueCommand(
                   (command.type === "prepared-run.retry"
-                    ? threadLaunch.retryPreparation(command)
+                    ? // Moorage Next: a thread that waits for its project's code needs that first.
+                      (currentSession.scopes.includes(AuthSourceControlWriteScope)
+                        ? CheckoutClone.resumeForThread(command.threadId, cloneStarter).pipe(
+                            Effect.provide(cloneContext),
+                          )
+                        : Effect.void
+                      ).pipe(Effect.andThen(threadLaunch.retryPreparation(command)))
                     : ThreadMessageIntake.dispatchCommand(
                         ThreadManagementService.withCreationProvenance(command, {
                           createdBy: "user",
@@ -3619,6 +3649,10 @@ const layerWsRpc = (
                 tasks: result.tasks.map(({ webhook: _webhook, ...task }) => task),
               };
         const projectCommands = projectCommandsForScopes(currentSession.scopes);
+        const missingSetupScope = missingSetupScopeOf(currentSession);
+        const cloneStarter = yield* cloneStarterOf(currentSession);
+        const cloneContext =
+          yield* Effect.context<Effect.Services<ReturnType<typeof CheckoutClone.start>>>();
         const authorizeEffect = <A, E, R>(
           requiredScope: AuthEnvironmentScope,
           effect: Effect.Effect<A, E, R>,
@@ -3763,6 +3797,7 @@ const layerWsRpc = (
           ...(yield* makeInstructionRpcHandlers),
           ...(yield* makeMcpServerRpcHandlers),
           ...(yield* makeProductRpcHandlers),
+          ...(yield* makeThreadFolderRpcHandlers),
           ...(yield* makeSkillRpcHandlers),
           ...(yield* makeMemoryRpcHandlers(currentSession.scopes)),
           ...(yield* makeStorageRpcHandlers(currentSession.scopes)),
@@ -4707,33 +4742,7 @@ const layerWsRpc = (
           [WS_METHODS.sourceControlStarred]: (input) => sourceControlSignIn.starred(input),
           [WS_METHODS.sourceControlStar]: (input) => sourceControlSignIn.star(input),
           [WS_METHODS.projectCloneStart]: (input) =>
-            projectCloneTracker.start(input, {
-              createProject: (project) =>
-                projectService
-                  .create({
-                    commandId: CommandId.make(`project-clone-create:${project.projectId}`),
-                    projectId: project.projectId,
-                    title: project.title,
-                    workspaceRoot: project.workspaceRoot,
-                    createWorkspaceRootIfMissing: true,
-                  })
-                  .pipe(
-                    Effect.asVoid,
-                    Effect.mapError((cause) =>
-                      cause._tag === "ProjectConflictError"
-                        ? cause
-                        : new OrchestrationDispatchCommandError({
-                            message: "Failed to create clone project.",
-                            cause,
-                          }),
-                    ),
-                  ),
-              onCloned: (clone) =>
-                projectService.finishClone(clone).pipe(
-                  Effect.flatMap((project) => refreshStatusForCwd(project.workspaceRoot)),
-                  Effect.ignoreCause({ log: true }),
-                ),
-            }),
+            CheckoutClone.start(input, cloneStarter).pipe(Effect.provide(cloneContext)),
           [WS_METHODS.projectsEnsureScratch]: () =>
             managedFolders.ensureScratchProject.pipe(
               Effect.mapError(
@@ -4772,7 +4781,15 @@ const layerWsRpc = (
               .cancel(input.projectId)
               .pipe(Effect.map((applied) => ({ applied }))),
           [WS_METHODS.projectCloneRetry]: (input) =>
-            projectCloneTracker.retry(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
+            projectCloneTracker
+              .retry(input.projectId, (setup) =>
+                setup !== undefined && missingSetupScope !== undefined
+                  ? Effect.fail(rpcAuthorizationError(missingSetupScope))
+                  : CheckoutClone.cloneHooks(setup, cloneStarter).pipe(
+                      Effect.provide(cloneContext),
+                    ),
+              )
+              .pipe(Effect.map((applied) => ({ applied }))),
           [WS_METHODS.subscribeProjectClones]: () => projectCloneTracker.stream,
           [WS_METHODS.sourceControlPublishRepository]: (input) =>
             sourceControlRepositories.publishRepository(input).pipe(
@@ -4870,6 +4887,7 @@ const layerWsRpc = (
                   }),
               ),
             ),
+          [WS_METHODS.filesystemRoots]: () => readFilesystemRoots(hostResources),
           [WS_METHODS.workspaceListFolders]: (input) => workspaceFolders.list(input),
           [WS_METHODS.workspaceScanFolders]: (input) => workspaceFolders.scan(input),
           [WS_METHODS.workspaceTaskFolder]: (input) =>

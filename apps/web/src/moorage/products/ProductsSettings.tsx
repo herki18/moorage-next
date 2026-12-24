@@ -45,6 +45,8 @@ import { InstructionsSection } from "./InstructionsSection";
 import { useWaitingSuggestions } from "./instructions";
 import { McpServersSection } from "./McpServersSection";
 import { CrumbIcon } from "./Crumbs";
+import { renameCheckouts } from "./firstStart";
+import { ProjectCheckouts } from "./ProjectCheckouts";
 import { LinkedCopies } from "./LinkedCopies";
 import type { ProductEntry, ProjectEntry } from "./data";
 import { repositoryLabel, shortRepository } from "./repository";
@@ -306,7 +308,11 @@ function ProjectFields({ project }: { readonly project: ProjectEntry }) {
               value={project.name}
               problemOf={(name) => (name ? null : "Give the project a name.")}
               revision={project.revision}
-              onSave={(name, revision) => updateProject(project.slug, { name }, revision)}
+              onSave={async (name, revision) => {
+                const refused = await updateProject(project.slug, { name }, revision);
+                if (refused === null) await renameCheckouts(project, name);
+                return refused;
+              }}
             />
           }
         />
@@ -763,6 +769,7 @@ export function ProductsSettings() {
         {project ? (
           <>
             <ProjectFields project={project} />
+            <ProjectCheckouts project={project} />
             <RemoveSection
               kind="project"
               name={project.name}

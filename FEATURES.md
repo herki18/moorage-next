@@ -38,6 +38,61 @@ and desktop app.
   has, and two defaults are refused too. (Bug 10005,
   [#35](https://github.com/herki18/moorage-next/pull/35),
   [#89](https://github.com/herki18/moorage-next/pull/89))
+- Get the code clones a Project onto a connected computer you choose, into its code folder by
+  host/owner/name, on the Project's branch, then runs setup (the repository's t3.json setup script,
+  else the Project's setup command) and shows its output. Progress and Cancel are live, failures
+  say why in plain words with Try again, and a folder that already holds the repository can be
+  used as it is. (Story 10011,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- Each computer has one default checkout of each Project, kept with the Products: the first one
+  made or found there. A new thread under a Project (sidebar, shortcut, command palette, project
+  page, a Work Item's Work on it) starts in it, on the computer in view, else one that has the code,
+  else the primary one. Under a Product with several Projects it starts in the one in view, else asks
+  which; Projects without code are offered there and under All too. With no code yet, the thread
+  gets it and shows Cloning; the server keeps its first message and sends it once the code is there,
+  even if the page reloads. New threads start from the Project's branch. Both phone apps list the
+  Projects without code where a new task picks its project and get the code the same way, asking for
+  the computer when several are connected. (Story 10012,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- A Project's settings list each connected computer with its checkouts of the Project and its
+  default, with Get the code where it has none. Make default picks another checkout there. Remove
+  only forgets a checkout: its folder, files and threads stay, and its threads show under All
+  instead of the Project. A forgotten checkout comes back with Bring back, or with Get the code's
+  Use it on its folder. Forgetting a computer's default leaves it with none until one is chosen or
+  a new checkout is made. Not on the phone apps yet. (Story 10013,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- Agents on the server that keeps Products read where a Project's code is (`project_checkouts`:
+  each computer, its checkouts and its default) and get it onto this computer or a linked one
+  (`project_get_code`), the way Get the code does. Only a full-access turn may clone; others are
+  told why. A computer that is not linked to the server cannot be read or cloned onto by an agent.
+  (Story 10014,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- A new thread in a Project starts in a folder of its own: T3 Code's worktree of the Project's code, on
+  a new branch from the latest version of the Project's branch, whatever branch the Project's folder
+  itself is on. This is T3 Code's own Workspace setting, saved as New worktree on each folder that is a
+  Project's code, also on one that was there before; Settings changes it per project. When the remote
+  can't be reached the thread starts from the last version downloaded, and the setup card stays and
+  says so. The
+  Workspace menu's Continue in starts a thread in another thread's folder. A failed setup script offers
+  Start anyway, on the phones too. (Story 10196,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- Deleting a thread asks one question for the thread and its folder: Cancel, delete the thread and keep
+  the folder, or delete both. It names what would go with the folder: changed files, also ones hidden
+  from Git, commits on no branch, a merge or rebase that is not finished, work in submodules,
+  worktrees inside it, and files and folders Git ignores, such as `.env`. What can't be checked is
+  said to be unknown, and a folder that changed since the question is kept. (Bug 10595,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- A Project whose own folder is left on another branch than its delivery branch says so: a sign beside
+  its name in the breadcrumb, the branch in the breadcrumb's menu, and on the Project's settings page
+  how far behind it is, with Put back on main. That refuses, and says why, while an agent works there
+  or anything in the folder is not saved. The branch it was on stays. The phone apps say it, with the
+  same Put back, in a computer's settings under Source control & issues. (Bug 10645,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- A folder that becomes a Project's code goes by the Project's name in the app, unless you named it.
+  ([#108](https://github.com/herki18/moorage-next/pull/108))
+- A download of a Project's code that a restart cut off can be tried again, from its own banner or
+  from the thread that waits for it, whose first message is then sent. (Bug 10596,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
 
 ## Work
 

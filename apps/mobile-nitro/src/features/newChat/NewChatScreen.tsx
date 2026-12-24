@@ -5,6 +5,7 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { cloneBlocksSend } from "@t3tools/client-runtime/moorage-project-start";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
@@ -41,7 +42,6 @@ import {
   startNewChat,
   updateNewChat,
 } from "../../state/newChat.ts";
-import { projectCloneAtom } from "../../state/projectClones.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
@@ -177,8 +177,9 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   const { branchesResult, branchList, isGitRepo, currentBranch, workspaceMode, baseBranch } =
     context;
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
-  const clone = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
-  const cloning = clone !== null && clone !== "pending" && clone.phase !== "done";
+  const { clone } = context;
+  // It has no branches yet; the server picks the base of a worktree it makes once the code is there.
+  const cloning = clone?.phase === "running";
   const environmentReady = environmentId !== null && readEnvironmentReady(environmentId);
   const gitMenu = useDraftGitMenu(isScratchDraft ? null : project, navigation);
   const screenFocused = useIsFocused();
@@ -322,9 +323,16 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     mentions: OrchestrationMessageContext | undefined,
   ) => {
     if (submitting) return m(msg("Starting the thread…"));
-    if (cloning) return m(msg("Wait for the project clone to finish."));
+    if (cloneBlocksSend(clone, workspaceMode === "worktree"))
+      return m(msg("Wait for the project clone to finish."));
     const ready = environmentId !== null && readEnvironmentReady(environmentId);
-    if (ready && branchesResult._tag === "Initial" && project !== null && !isScratchDraft)
+    if (
+      ready &&
+      !cloning &&
+      branchesResult._tag === "Initial" &&
+      project !== null &&
+      !isScratchDraft
+    )
       return m(msg("Still reading the project's branches."));
     setSubmitting(true);
     // An incoming share waits for this, so it never lands on the thread being sent.
@@ -400,7 +408,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           )}`,
         )
       : shownBranch === null
-        ? environmentReady && branchesResult._tag === "Initial"
+        ? cloning || (environmentReady && branchesResult._tag === "Initial")
           ? m(msg("Loading branches…"))
           : m(msg("Choose branch"))
         : !worktree
@@ -490,7 +498,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         <InlineControl
           icon="arrow.triangle.branch"
           label={branchLabel}
-          {...(gitRepo ? { onPress: () => openPicker("NewChatBranch") } : {})}
+          {...(gitRepo && !cloning ? { onPress: () => openPicker("NewChatBranch") } : {})}
           chevron
         />
       )}
@@ -622,7 +630,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         )}
         <View layout={{ flexGrow: 2 }} />
       </View>
-      {cloning && project !== null ? (
+      {clone !== null && clone.phase !== "done" && project !== null ? (
         <View
           layout={{
             paddingLeft: insets.left + 12,

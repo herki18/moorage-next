@@ -77,6 +77,7 @@ import * as ExternalLauncher from "../src/process/externalLauncher.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
 import * as ManagedProjectFolders from "../src/project/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../src/project/ProjectCloneTracker.ts";
+import * as CheckoutSetup from "../src/moorage/products/CheckoutSetup.ts";
 import * as ProjectEnrichmentService from "../src/project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../src/project/ProjectFaviconResolver.ts";
 import * as ProjectService from "../src/project/ProjectService.ts";
@@ -322,6 +323,15 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
     ),
     Layer.succeed(TerminalManager.TerminalManager, input.terminalManager),
     Layer.succeed(
+      CheckoutSetup.CheckoutSetup,
+      CheckoutSetup.CheckoutSetup.of({
+        start: Effect.fn("wireBench.CheckoutSetup.start")(() => Effect.succeed(null)),
+        worktreeScripts: Effect.fn("wireBench.CheckoutSetup.worktreeScripts")(() =>
+          Effect.succeed(null),
+        ),
+      }),
+    ),
+    Layer.succeed(
       HostResources.HostResources,
       HostResources.HostResources.of({
         read: Effect.succeed({
@@ -335,6 +345,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
         }),
         pressure: Stream.never,
         readPressure: Effect.succeed(CALM_HOST_PRESSURE),
+        mounts: Effect.succeed([]),
       }),
     ),
     Layer.succeed(

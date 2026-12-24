@@ -89,7 +89,9 @@ function useOpenThreads(open: OpenIn | null) {
       .toSorted((a, b) =>
         (b.latestUserMessageAt ?? "").localeCompare(a.latestUserMessageAt ?? ""),
       )[0];
-    const checkout = scope ? defaultCheckout(scope.checkouts, primaryEnvironmentId) : undefined;
+    const checkout = scope
+      ? defaultCheckout(scope.checkouts, primaryEnvironmentId, scope.projects)
+      : undefined;
     if (latest)
       void navigate({
         to: "/$environmentId/$threadId",

@@ -6,6 +6,10 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   /** Scrolls between the question and the buttons. */
   readonly details?: ReactNode;
+  /** The confirm button's text, for a question with two ways to go ahead. */
+  readonly confirmLabel?: string;
+  /** The other way to go ahead: a button of its own that answers true too, after `onChoose`. */
+  readonly alternative?: { readonly label: string; readonly onChoose: () => void };
 };
 
 type Confirmation = {
@@ -13,6 +17,8 @@ type Confirmation = {
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
   readonly details: ReactNode;
+  readonly confirmLabel: string | undefined;
+  readonly alternative: ConfirmDialogRequestOptions["alternative"];
 };
 
 type ConfirmDialogState =
@@ -34,8 +40,8 @@ function createConfirmDialogQueue() {
   function showNext() {
     const next = pending[0];
     if (!next) return publish(idleState);
-    const { message, variant, initialFocus, details } = next;
-    publish({ status: "confirming", message, variant, initialFocus, details });
+    const { resolve: _resolve, ...confirmation } = next;
+    publish({ status: "confirming", ...confirmation });
   }
 
   function reset() {
@@ -60,6 +66,8 @@ function createConfirmDialogQueue() {
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
           details: options?.details,
+          confirmLabel: options?.confirmLabel,
+          alternative: options?.alternative,
           resolve,
         });
         if (state.status === "idle") showNext();
@@ -70,6 +78,11 @@ function createConfirmDialogQueue() {
       if (state !== shown || state.status !== "confirming") return;
       pending.shift()?.resolve(confirmed);
       publish({ ...state, status: "closing" });
+    },
+    chooseAlternative(shown: ConfirmDialogState) {
+      if (state !== shown || state.status !== "confirming") return;
+      state.alternative?.onChoose();
+      this.respond(shown, true);
     },
     completeClose(shown: ConfirmDialogState) {
       if (state === shown && state.status === "closing") showNext();
