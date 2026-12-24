@@ -1,8 +1,8 @@
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import { HttpRouter } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
 
 import { issueAssetUrl } from "../../assets/AssetAccess.ts";

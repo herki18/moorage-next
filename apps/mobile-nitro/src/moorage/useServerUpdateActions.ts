@@ -11,10 +11,8 @@ import {
 import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useState, useSyncExternalStore } from "react";
 
 import { m } from "../i18n/messages.ts";

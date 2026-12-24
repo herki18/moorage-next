@@ -2,7 +2,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { heldMessageNotice } from "@t3tools/client-runtime/moorage-server-update";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleArrowUpIcon } from "lucide-react";
 

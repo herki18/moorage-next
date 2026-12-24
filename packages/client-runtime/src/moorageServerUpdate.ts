@@ -1,14 +1,12 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Moorage Next's own copy, English only */
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
-  RunId,
   ServerUpdateBlockerTurn,
   ServerUpdateDrainWaitingKind,
   ServerUpdateStatus,
   ServerUpdateSummary,
-  ThreadId,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
 
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./state/connections.ts";
 

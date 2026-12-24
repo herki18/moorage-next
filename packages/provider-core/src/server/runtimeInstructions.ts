@@ -1,4 +1,4 @@
-import type { AgentFeedbackMode } from "@t3tools/contracts";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 
 import { buildQueueInstructions } from "./moorageBuildQueueInstructions.ts";
 import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";

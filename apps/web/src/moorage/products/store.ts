@@ -11,15 +11,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
-import {
-  EnvironmentId,
-  type MoorageProductsList,
-  type MoorageWorkList,
-  type MoorageWorkSummary,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageProductsList } from "@t3tools/contracts/moorageProducts";
+import type { MoorageWorkList, MoorageWorkSummary } from "@t3tools/contracts/moorageWork";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useSyncExternalStore } from "react";
 
 import { toastManager } from "~/components/ui/toast";

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { BuildLogChunkEntry } from "@t3tools/client-runtime/state/builds";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT } from "gt-react";
 import { memo, useEffect, useRef } from "react";

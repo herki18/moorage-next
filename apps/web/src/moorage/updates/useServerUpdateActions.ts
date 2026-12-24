@@ -8,13 +8,8 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type RunId,
-  sessionGrantsScope,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, sessionGrantsScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 

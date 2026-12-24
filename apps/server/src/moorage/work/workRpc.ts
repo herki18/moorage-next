@@ -10,13 +10,14 @@ import {
   type MoorageWorkRecordMergedInput,
   type MoorageWorkRemoveInput,
   type MoorageWorkSaveMilestoneInput,
+  type MoorageWorkSendBackInput,
   type MoorageWorkSetMilestoneInput,
   type MoorageWorkTieInput,
   MoorageWorkUnavailableError,
   type MoorageWorkUntieInput,
   type MoorageWorkUpdateInput,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageWork";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -55,6 +56,8 @@ export const makeWorkRpcHandlers = Effect.gen(function* () {
       withStore((service) => service.decide(input, PERSON)),
     [WS_METHODS.moorageWorkMarkDone]: (input: MoorageWorkMarkDoneInput) =>
       withStore((service) => service.markDone(input, PERSON)),
+    [WS_METHODS.moorageWorkSendBack]: (input: MoorageWorkSendBackInput) =>
+      withStore((service) => service.sendBack(input, PERSON)),
     [WS_METHODS.moorageWorkRecordLanding]: (input: MoorageWorkRecordLandingInput) =>
       withStore((service) => service.recordLanding(input, PERSON)),
     [WS_METHODS.moorageWorkRecordMerged]: (input: MoorageWorkRecordMergedInput) =>

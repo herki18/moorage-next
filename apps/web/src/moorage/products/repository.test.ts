@@ -2,7 +2,7 @@ import {
   hiddenRepositories,
   repositoryChoices,
 } from "@t3tools/client-runtime/moorage-repositories";
-import type { RepositoryIdentity } from "@t3tools/contracts";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { describe, expect, it } from "vite-plus/test";
 
 import { isCheckoutOf, repositoryKey } from "./repository";

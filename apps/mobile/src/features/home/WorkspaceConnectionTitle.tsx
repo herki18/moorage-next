@@ -3,7 +3,7 @@ import { Animated, Platform, Pressable, View } from "react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { serverUpdateLine } from "@t3tools/client-runtime/moorage-server-update";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 

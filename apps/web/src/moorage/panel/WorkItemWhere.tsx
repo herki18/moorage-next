@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { MoorageWorkThreadTie } from "@t3tools/contracts";
+import type { MoorageWorkThreadTie } from "@t3tools/contracts/moorageWork";
 import * as Option from "effect/Option";
 import { useMessages } from "gt-react";
 import { Link2OffIcon, MessageSquareIcon, type LucideIcon } from "lucide-react";

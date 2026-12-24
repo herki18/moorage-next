@@ -27,6 +27,7 @@ const EVENTS: Record<WorkEvent["kind"], { icon: LucideIcon; title: (event: WorkE
     },
     started: { icon: PlayIcon, title: () => "Started" },
     stopped: { icon: RotateCcwIcon, title: () => "Back to Ready" },
+    "sent-back": { icon: RotateCcwIcon, title: () => "Back to In progress" },
     "pull-request": {
       icon: PullRequestGlyph.pullRequest,
       title: (event) => `Opened pull request ${event.pullRequest}`,

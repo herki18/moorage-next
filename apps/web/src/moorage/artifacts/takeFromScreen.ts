@@ -1,5 +1,5 @@
 import { fitImageAttachmentSize } from "@t3tools/client-runtime/image-attachment-size";
-import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts/chatAttachment";
 
 import { isElectron } from "~/env";
 import { readResizeImageAttachments } from "~/hooks/useResizeImageAttachments";

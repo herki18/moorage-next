@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { MoorageWorkThreadTie, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { MoorageWorkThreadTie } from "@t3tools/contracts/moorageWork";
 import { EllipsisIcon } from "lucide-react";
 import { useState } from "react";
 

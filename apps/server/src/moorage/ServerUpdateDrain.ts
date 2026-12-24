@@ -1,10 +1,9 @@
+import { ProjectId, RunId, ThreadId, type MessageId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
   ServerSelfUpdateError,
   type ServerSelfUpdateResult,
-  type ServerSettings,
   type ServerUpdateBlockerTask,
   type ServerUpdateBlockerTurn,
   ServerUpdateDrainError,
@@ -14,10 +13,8 @@ import {
   type ServerUpdateNonBlockingWatch,
   type ServerUpdateStatus,
   type ServerUpdateSummary,
-  ThreadId,
-  type MessageId,
-  type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
@@ -38,7 +35,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
 import packageJson from "../../package.json" with { type: "json" };
 import {

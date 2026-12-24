@@ -2,7 +2,7 @@ import {
   AssetAttachmentNotFoundError,
   type AssetResource,
   AssetWorkspaceAssetInspectionError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/assets";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

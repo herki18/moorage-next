@@ -4,9 +4,12 @@ import { repositoryKey } from "@t3tools/client-runtime/moorage-repositories";
 import type { ProductEntry } from "@t3tools/client-runtime/moorage-sample-work";
 import { createMoorageProductsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-products";
 import { createMoorageWorkEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-work";
-import { EnvironmentId, type MoorageProductsList, type MoorageWorkList } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageProductsList } from "@t3tools/contracts/moorageProducts";
+import type { MoorageWorkList } from "@t3tools/contracts/moorageWork";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { loadPreferences, savePreferencesPatch } from "../persistence/imperative";

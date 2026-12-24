@@ -2,11 +2,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   MOORAGE_ARTIFACT_SHARE_ROUTE,
   type MoorageArtifact,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageArtifacts";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import * as Option from "effect/Option";
 import { CalendarIcon, CopyIcon, Link2Icon, Link2OffIcon } from "lucide-react";

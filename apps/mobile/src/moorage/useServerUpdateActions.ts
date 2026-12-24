@@ -9,10 +9,8 @@ import {
 import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 

@@ -3,7 +3,7 @@ import {
   UPDATE_DRAIN_LIMIT_OPTIONS,
   UPDATE_DRAIN_WAIT_OPTIONS,
 } from "@t3tools/client-runtime/moorage-server-update";
-import type { ServerSettings } from "@t3tools/contracts";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 
 import { SettingResetButton, SettingsRow } from "~/components/settings/settingsLayout";

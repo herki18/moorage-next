@@ -7,9 +7,10 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { appAtomRegistry } from "../state/atom-registry";
 import { workEnvironment, workHomeAtom } from "./products";
@@ -75,6 +76,14 @@ export const decideItem = (row: WorkRow, decision: "accept" | "reject", words: s
 
 export const markItemDone = (row: WorkRow) =>
   send(workEnvironment.markDone, { number: row.number, expectedRevision: row.revision ?? 1 });
+
+/** `words` say what does not work. */
+export const sendItemBack = (row: WorkRow, words: string) =>
+  send(workEnvironment.sendBack, {
+    number: row.number,
+    expectedRevision: row.revision ?? 1,
+    words: words.trim(),
+  });
 
 export const addItemNote = (row: WorkRow, text: string) =>
   send(workEnvironment.addNote, { number: row.number, text: text.trim() });

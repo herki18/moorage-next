@@ -5,7 +5,7 @@ import {
   describeServerUpdate,
   type ServerUpdateRow,
 } from "@t3tools/client-runtime/moorage-server-update";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleArrowUpIcon, CornerDownRightIcon } from "lucide-react";
 

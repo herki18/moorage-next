@@ -1,10 +1,10 @@
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
-  ProviderInstanceId,
-  ServerProvider,
   ServerProviderUsageWindow,
   UsageLimitSourceSnapshots,
   UsageLimitsReport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
 
 import { collectProviderUsageLimits, remainingPercent } from "./usageLimits.ts";
 

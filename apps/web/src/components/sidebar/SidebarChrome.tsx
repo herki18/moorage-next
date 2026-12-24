@@ -274,9 +274,9 @@ const SidebarBuildsItem = memo(function SidebarBuildsItem({
 
   const label =
     builds.runningCount > 0 && builds.waitingCount > 0
-      ? gt`Builds · ${{ running: builds.runningCount }} building, ${{ waiting: builds.waitingCount }} waiting`
+      ? gt`Builds · ${{ running: builds.runningCount }} running, ${{ waiting: builds.waitingCount }} waiting`
       : builds.runningCount > 0
-        ? gt`Builds · ${{ running: builds.runningCount }} building`
+        ? gt`Builds · ${{ running: builds.runningCount }} running`
         : builds.waitingCount > 0
           ? gt`Builds · ${{ waiting: builds.waitingCount }} waiting`
           : builds.anyPaused

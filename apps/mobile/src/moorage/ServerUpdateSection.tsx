@@ -5,7 +5,7 @@ import {
   describeServerUpdate,
   type ServerUpdateAction,
 } from "@t3tools/client-runtime/moorage-server-update";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../components/ui/AppText";
