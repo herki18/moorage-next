@@ -8,6 +8,7 @@ import {
   BoxesIcon,
   CheckCircle2Icon,
   FolderGit2Icon,
+  FolderSearchIcon,
   GlobeIcon,
   InboxIcon,
   LayersIcon,
@@ -43,6 +44,7 @@ import { PageSidebar, PageSidebarSection } from "../sidebar/PageSidebar";
 import { AddFromGitHubDialog } from "./AddFromGitHubDialog";
 import { useMayChangeSkills, useSkillsHome, useSkillsList, useSkillSuggestions } from "./data";
 import { ImportSkillDialog } from "./ImportSkillDialog";
+import { LocalSkillsDialog } from "./LocalSkillsDialog";
 import { NewSkillDialog } from "./NewSkillDialog";
 import { hasStoredSkillDraft } from "./skillDraft";
 import { SkillsWithoutDescription } from "./SkillFields";
@@ -52,7 +54,7 @@ import { SkillWorkspace } from "./SkillWorkspace";
 import { SuggestionDialog } from "./SuggestionReview";
 
 type SkillsFilter = "all" | "on" | "suggestions" | "shared" | "product" | "project" | "retired";
-type Adding = "new" | "import" | "github";
+type Adding = "new" | "import" | "github" | "local";
 
 const FILTERS: ReadonlyArray<{
   readonly title: string;
@@ -215,6 +217,12 @@ export function SkillsPage({
   };
   const buttons = (
     <>
+      <BarButton
+        icon={FolderSearchIcon}
+        label={gt`Skills you already have`}
+        disabled={!connected}
+        onClick={() => setAdding("local")}
+      />
       <BarButton
         icon={GitHubIcon}
         label={gt`Add from GitHub`}
@@ -412,6 +420,7 @@ export function SkillsPage({
       <NewSkillDialog open={adding === "new"} names={names} {...addSkill} />
       <ImportSkillDialog open={adding === "import"} names={names} {...addSkill} />
       <AddFromGitHubDialog open={adding === "github"} {...addSkill} />
+      <LocalSkillsDialog open={adding === "local"} server={server.label} {...addSkill} />
       <SuggestionDialog
         proposal={proposal}
         skill={list.skills.find(({ name }) => name === proposal?.skillName) ?? null}

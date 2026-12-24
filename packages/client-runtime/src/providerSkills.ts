@@ -85,6 +85,11 @@ export function getProviderSkillsForSlashMenu(
     : [];
 }
 
+/** Set on a managed skill whose agent no longer sees its own one: the name that one's command has. */
+interface ReplacingSkill {
+  readonly inPlaceOf?: string | undefined;
+}
+
 /** Claude Code drops this prefix from a synced skill's command unless another command has the short name. */
 const SYNCED_SKILL_PREFIX = "anthropic-skills:";
 
@@ -95,11 +100,15 @@ const SYNCED_SKILL_PREFIX = "anthropic-skills:";
  */
 export function getProviderSlashCommandsForSlashMenu(
   slashCommands: ReadonlyArray<ServerProviderSlashCommand>,
-  skills: ReadonlyArray<ServerProviderSkill>,
+  skills: ReadonlyArray<ServerProviderSkill & ReplacingSkill>,
   driver: ServerProvider["driver"],
   showSkillsInSlashMenu = true,
 ): ReadonlyArray<ServerProviderSlashCommand> {
-  const commands = slashCommands.filter((command) => skillNameKey(command) !== "model");
+  const hidden = new Set(skills.flatMap(({ inPlaceOf }) => inPlaceOf ?? []));
+  const commands = slashCommands.filter((command) => {
+    const name = skillNameKey(command);
+    return name !== "model" && !hidden.has(name);
+  });
   if (showSkillsInSlashMenu && getProviderClient(driver)?.nativeCommandsShadowSkills) {
     return commands;
   }
@@ -254,23 +263,35 @@ export function mergeMoorageSkillsIntoProviderSkills<Skill extends ProviderMenti
   managed:
     | {
         readonly skills: ReadonlyArray<
-          Pick<MoorageResolvedSkill, "name" | "description" | "mode" | "effectiveRev">
+          Pick<
+            MoorageResolvedSkill,
+            "name" | "description" | "mode" | "effectiveRev" | "replacesOwn"
+          >
         >;
       }
     | null
     | undefined,
-): Array<Skill | ServerProviderSkill> {
+): Array<Skill | (ServerProviderSkill & ReplacingSkill)> {
   if (!managed) return [...providerSkills];
   const names = new Set<string>(managed.skills.map((skill) => skill.name));
+  const replacing = new Set<string>(
+    managed.skills.flatMap(({ name, replacesOwn }) => (replacesOwn ? [name] : [])),
+  );
+  const replaced = new Set<string>();
   const own = providerSkills.filter((skill) => {
     const path = normalizePathSeparators(skill.path ?? "");
     if (MANAGED_SKILL_STORE.test(path)) return false;
     const staged = STAGED_SKILL.exec(path)?.[1];
     if (staged !== undefined && staged === skill.name) return !names.has(skill.name);
+    const key = skillNameKey(skill);
+    if (replacing.has(key)) {
+      replaced.add(key);
+      return false;
+    }
     return !(skill.name.startsWith("moorage:") && names.has(skill.name.slice("moorage:".length)));
   });
   return [
-    ...managed.skills.map((skill): ServerProviderSkill => ({
+    ...managed.skills.map((skill): ServerProviderSkill & ReplacingSkill => ({
       name: `moorage:${skill.name}`,
       displayName: `moorage:${skill.name}`,
       description: skill.description,
@@ -280,6 +301,7 @@ export function mergeMoorageSkillsIntoProviderSkills<Skill extends ProviderMenti
       enabled: true,
       userInvocable: true,
       ...(skill.mode === "on_request" ? { userInvocationOnly: true } : {}),
+      ...(replaced.has(skill.name) ? { inPlaceOf: skill.name } : {}),
     })),
     ...own,
   ];

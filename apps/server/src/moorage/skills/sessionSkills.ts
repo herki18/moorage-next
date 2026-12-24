@@ -2,13 +2,17 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import type { McpProviderSessionMoorageSkills } from "@t3tools/provider-core/server/mcpSession";
+import type {
+  McpProviderSessionMoorageSkills,
+  McpProviderSessionTools,
+} from "@t3tools/provider-core/server/mcpSession";
 import { managedSkillsText } from "@t3tools/provider-core/server/moorageInstructions";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { agentTools } from "../../mcp/resolveAgentTools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as SkillMaterializer from "./SkillMaterializer.ts";
@@ -152,6 +156,33 @@ export const make = Effect.fnUntraced(function* (options: {
       ...(canRead ? (["skills"] as const) : []),
       ...(canPropose ? (["skills-propose"] as const) : []),
     ],
+
+    /**
+     * The thread's tools, with the agent's own skills hidden that one of its managed skills takes the
+     * place of. Where the thread does not get that one, the agent keeps its own.
+     */
+    hidingOwn: Effect.fn("sessionSkills.hidingOwn")(function* (
+      threadId: ThreadId,
+      tools: McpProviderSessionTools,
+    ) {
+      if (!canRead || Option.isNone(threadSkills)) return tools;
+      const hidden = yield* threadSkills.value.forThread({ threadId }).pipe(
+        Effect.map(({ skills }) =>
+          skills.flatMap(({ name, replacesOwn }) => (replacesOwn === true ? [name] : [])),
+        ),
+        // Not known for now, so what was hidden stays hidden.
+        Effect.catch(() =>
+          Effect.map(mcpSessions.read(threadId), (last) => last?.tools?.disabledSkills ?? []),
+        ),
+      );
+      return hidden.length === 0
+        ? tools
+        : agentTools(
+            tools.servers,
+            [...tools.disabledSkills, ...hidden],
+            tools.disabledAgentMcpServers,
+          );
+    }),
 
     /** Before a session's process starts. What it answers puts the skills on its MCP session. */
     opening: Effect.fn("sessionSkills.opening")(function* (input: {

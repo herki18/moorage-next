@@ -16,6 +16,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { agentTools } from "../../mcp/resolveAgentTools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as SessionSkills from "./sessionSkills.ts";
@@ -78,7 +79,17 @@ const setup = Effect.fnUntraced(function* (
                 projects: ["app"],
                 set: { setDigest: "0".repeat(64), skills: now.skills },
               }),
-        forThread: () => Effect.die("unused"),
+        forThread: () =>
+          now.skills === null
+            ? Effect.fail(new MoorageSkillUnavailableError({ operation: "query" }))
+            : Effect.succeed({
+                kept: true,
+                projects: ["app"],
+                setDigest: "0".repeat(64),
+                skills: now.skills,
+                given: null,
+                copy: null,
+              }),
         outOfDate: ({ skills }) =>
           Effect.succeed({
             ended: false,
@@ -140,7 +151,13 @@ const setup = Effect.fnUntraced(function* (
   });
   const outdated = skills.outdated(runtime, { threadId, runtimePolicy });
   const inUse = Effect.map(sessions.read(threadId), (session) => session?.moorageSkills);
-  return { now, live, turn, outdated, inUse };
+  /** The names hidden from the agent, as its session then keeps them. */
+  const hidden = Effect.gen(function* () {
+    const tools = yield* skills.hidingOwn(threadId, agentTools([], ["off-by-hand"]));
+    yield* sessions.set({ ...(yield* sessions.read(threadId))!, tools });
+    return tools.disabledSkills;
+  });
+  return { now, live, turn, outdated, inUse, hidden };
 });
 
 describe("sessionSkills", () => {
@@ -202,6 +219,20 @@ describe("sessionSkills", () => {
       const next = yield* turn("Use $moorage:beta");
       assert.deepInclude(next, { text: "Use $moorage:beta", plugin: "/plugins/alpha2-beta1" });
       assert.strictEqual(next.given.at(-1), "alpha 2,beta 1");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("hides an agent's own skill only where the thread gets the one in its place", () =>
+    Effect.gen(function* () {
+      const { now, hidden } = yield* setup("codex", [
+        { ...skill("alpha", 1), replacesOwn: true },
+        skill("beta", 1),
+      ]);
+      assert.deepEqual(yield* hidden, ["alpha", "off-by-hand"]);
+      now.skills = null;
+      assert.deepEqual(yield* hidden, ["alpha", "off-by-hand"]);
+      now.skills = [skill("beta", 1)];
+      assert.deepEqual(yield* hidden, ["off-by-hand"]);
     }).pipe(Effect.scoped),
   );
 

@@ -25,6 +25,7 @@ export const MOORAGE_SKILLS_WS_METHODS = {
   moorageSkillsSetBinding: "moorage.skills.setBinding",
   moorageSkillsResetBinding: "moorage.skills.resetBinding",
   moorageSkillsSetScope: "moorage.skills.setScope",
+  moorageSkillsSetReplacesOwn: "moorage.skills.setReplacesOwn",
   moorageSkillsRetire: "moorage.skills.retire",
   moorageSkillsUnretire: "moorage.skills.unretire",
   moorageSkillsProposalsList: "moorage.skills.proposalsList",
@@ -35,6 +36,9 @@ export const MOORAGE_SKILLS_WS_METHODS = {
   moorageSkillsForThread: "moorage.skills.forThread",
   moorageSkillsLinkRead: "moorage.skills.linkRead",
   moorageSkillsLinkAdd: "moorage.skills.linkAdd",
+  moorageSkillsLocalList: "moorage.skills.localList",
+  moorageSkillsLocalRead: "moorage.skills.localRead",
+  moorageSkillsLocalAdd: "moorage.skills.localAdd",
   moorageSkillsLinkCheck: "moorage.skills.linkCheck",
 } as const;
 
@@ -294,6 +298,11 @@ export const MoorageSkillSummary = Schema.Struct({
   source: Schema.NullOr(MoorageSkillSource),
   /** Missing from an older server, which also ignores `onlyFor` and `movePinned` of a publish. */
   trial: Schema.optionalKey(Schema.NullOr(MoorageSkillTrial)),
+  /**
+   * Where a thread gets this skill, its agent does not see one of its own with the same name.
+   * Missing from an older server.
+   */
+  replacesOwn: Schema.optionalKey(Schema.Boolean),
 });
 export type MoorageSkillSummary = typeof MoorageSkillSummary.Type;
 
@@ -329,6 +338,7 @@ export const MoorageResolvedSkill = Schema.Struct({
   digest: Digest,
   hasScripts: Schema.Boolean,
   sourceTarget: MoorageSkillBindingTarget,
+  replacesOwn: Schema.optionalKey(Schema.Boolean),
 });
 export type MoorageResolvedSkill = typeof MoorageResolvedSkill.Type;
 
@@ -382,6 +392,7 @@ export const MoorageSkillCreateInput = Schema.Struct({
   ),
   note: Schema.optionalKey(Note),
   initialMode: Schema.optionalKey(MoorageSkillActivationMode),
+  replacesOwn: Schema.optionalKey(Schema.Boolean),
 });
 export type MoorageSkillCreateInput = typeof MoorageSkillCreateInput.Type;
 
@@ -438,6 +449,13 @@ export const MoorageSkillSetScopeInput = Schema.Struct({
   resetBlocking: Schema.optionalKey(Schema.Boolean),
 });
 export type MoorageSkillSetScopeInput = typeof MoorageSkillSetScopeInput.Type;
+
+export const MoorageSkillSetReplacesOwnInput = Schema.Struct({
+  name: MoorageSkillName,
+  replacesOwn: Schema.Boolean,
+  expectedRevision: PositiveInt,
+});
+export type MoorageSkillSetReplacesOwnInput = typeof MoorageSkillSetReplacesOwnInput.Type;
 
 export const MoorageSkillLifecycleInput = Schema.Struct({
   name: MoorageSkillName,
@@ -550,6 +568,69 @@ export const MoorageSkillLinkCheckResult = Schema.Struct({
   proposal: Schema.NullOr(MoorageSkillProposal),
 });
 export type MoorageSkillLinkCheckResult = typeof MoorageSkillLinkCheckResult.Type;
+
+/** A folder on the server that holds a skill agents have by themselves. */
+export const MoorageLocalSkillPlace = Schema.Struct({
+  /** With `~` for the home folder. */
+  path: Schema.String,
+  /** The repository's name in the app; null for a person's own folder. */
+  repository: Schema.NullOr(Schema.String),
+  /** The Project that repository belongs to. */
+  project: Schema.NullOr(MoorageProductSlug),
+});
+export type MoorageLocalSkillPlace = typeof MoorageLocalSkillPlace.Type;
+
+export const MoorageLocalSkill = Schema.Struct({
+  /** The path of its first place, which names it. */
+  path: Schema.String,
+  /** Everywhere the very same skill is: people copy or link one into the folder of each agent. */
+  places: Schema.Array(MoorageLocalSkillPlace).check(Schema.isMinLength(1)),
+  name: Schema.String,
+  description: Schema.String,
+  digest: Digest,
+  fileCount: NonNegativeInt,
+  totalBytes: NonNegativeInt,
+  hasScripts: Schema.Boolean,
+  notices: Schema.Array(MoorageSkillNotice),
+  leftOut: Schema.Array(Schema.String),
+  /** `kept`: the very same skill is here already. */
+  problem: Schema.NullOr(Schema.Literals(["kept", "name-taken", "invalid", "too-large"])),
+  detail: Schema.NullOr(Schema.String),
+});
+export type MoorageLocalSkill = typeof MoorageLocalSkill.Type;
+
+export const MoorageLocalSkillsList = Schema.Struct({
+  skills: Schema.Array(MoorageLocalSkill),
+});
+export type MoorageLocalSkillsList = typeof MoorageLocalSkillsList.Type;
+
+/** `digest` is the one that was shown, so nothing else is read or added. */
+const LocalSkillShown = { path: Schema.String.check(Schema.isMaxLength(4096)), digest: Digest };
+
+export const MoorageLocalSkillReadInput = Schema.Struct(LocalSkillShown);
+export type MoorageLocalSkillReadInput = typeof MoorageLocalSkillReadInput.Type;
+
+export const MoorageLocalSkillContent = Schema.Struct({ files: Schema.Array(MoorageSkillFile) });
+export type MoorageLocalSkillContent = typeof MoorageLocalSkillContent.Type;
+
+export const MoorageLocalSkillsAddInput = Schema.Struct({
+  skills: Schema.Array(Schema.Struct({ ...LocalSkillShown, scope: MoorageSkillScope })).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(50),
+  ),
+  initialMode: Schema.optionalKey(MoorageSkillActivationMode),
+  replacesOwn: Schema.optionalKey(Schema.Boolean),
+});
+export type MoorageLocalSkillsAddInput = typeof MoorageLocalSkillsAddInput.Type;
+
+export class MoorageLocalSkillChangedError extends Schema.TaggedError<MoorageLocalSkillChangedError>()(
+  "MoorageLocalSkillChangedError",
+  { path: Schema.String },
+) {
+  override get message(): string {
+    return `The skill in '${this.path}' is gone or changed since it was shown.`;
+  }
+}
 
 export class MoorageSkillLinkError extends Schema.TaggedError<MoorageSkillLinkError>()(
   "MoorageSkillLinkError",
@@ -708,6 +789,7 @@ export const MoorageSkillChangeError = Schema.Union([
 ]);
 
 const linkError = Schema.Union([MoorageSkillLinkError, MoorageSkillChangeError]);
+const localError = Schema.Union([MoorageLocalSkillChangedError, MoorageSkillChangeError]);
 
 export const MoorageSkillsRpcs = [
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsList, {
@@ -779,6 +861,11 @@ export const MoorageSkillsRpcs = [
     success: MoorageSkillSummary,
     error: MoorageSkillChangeError,
   }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsSetReplacesOwn, {
+    payload: MoorageSkillSetReplacesOwnInput,
+    success: MoorageSkillSummary,
+    error: MoorageSkillChangeError,
+  }),
   Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsRetire, {
     payload: MoorageSkillLifecycleInput,
     success: MoorageSkillSummary,
@@ -837,5 +924,20 @@ export const MoorageSkillsRpcs = [
     payload: MoorageSkillLinkCheckInput,
     success: MoorageSkillLinkCheckResult,
     error: linkError,
+  }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsLocalList, {
+    payload: Schema.Struct({}),
+    success: MoorageLocalSkillsList,
+    error: Schema.Union([MoorageSkillUnavailableError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsLocalRead, {
+    payload: MoorageLocalSkillReadInput,
+    success: MoorageLocalSkillContent,
+    error: localError,
+  }),
+  Rpc.make(MOORAGE_SKILLS_WS_METHODS.moorageSkillsLocalAdd, {
+    payload: MoorageLocalSkillsAddInput,
+    success: MoorageSkillLinkAddResult,
+    error: localError,
   }),
 ] as const;

@@ -467,4 +467,24 @@ describe("mergeMoorageSkillsIntoProviderSkills", () => {
       "other",
     ]);
   });
+
+  it("leaves out a person's own skill, and its command, only where a managed one replaces it", () => {
+    const own = [
+      skill("Deploy", "/home/me/.claude/skills/deploy/SKILL.md"),
+      skill("notes", "/home/me/notes/SKILL.md"),
+    ];
+    const replacing = { skills: managed.skills.map((entry) => ({ ...entry, replacesOwn: true })) };
+    const names = (from: typeof own) => {
+      const skills = mergeMoorageSkillsIntoProviderSkills(from, replacing);
+      const commands = getProviderSlashCommandsForSlashMenu(
+        [{ name: "deploy" }],
+        skills,
+        ProviderDriverKind.make("claudeAgent"),
+      );
+      return [...skills, ...commands].map(({ name }) => name);
+    };
+    expect(names(own)).toEqual(["moorage:deploy", "notes"]);
+    // The agent's own command of that name is no skill, so nothing stands in its place.
+    expect(names([])).toEqual(["moorage:deploy", "deploy"]);
+  });
 });

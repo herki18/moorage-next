@@ -122,6 +122,19 @@ export function createMoorageSkillsEnvironmentAtoms<R, E>(
     refreshTrigger: ({ environmentId }) => changedRevision(environmentId),
   });
 
+  /** Skills on the server's disk that agents have by themselves. */
+  const localList = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:moorage-skills:local-list",
+    tag: WS_METHODS.moorageSkillsLocalList,
+    refreshTrigger: ({ environmentId }) => changedRevision(environmentId),
+  });
+
+  const localRead = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:moorage-skills:local-read",
+    tag: WS_METHODS.moorageSkillsLocalRead,
+    isFinal: () => true,
+  });
+
   const forThread = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:moorage-skills:for-thread",
     tag: WS_METHODS.moorageSkillsForThread,
@@ -151,6 +164,8 @@ export function createMoorageSkillsEnvironmentAtoms<R, E>(
     proposals,
     proposal,
     forThread,
+    localList,
+    localRead,
     create: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:moorage-skills:create",
       tag: WS_METHODS.moorageSkillsCreate,
@@ -174,6 +189,10 @@ export function createMoorageSkillsEnvironmentAtoms<R, E>(
     setScope: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:moorage-skills:set-scope",
       tag: WS_METHODS.moorageSkillsSetScope,
+    }),
+    setReplacesOwn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-skills:set-replaces-own",
+      tag: WS_METHODS.moorageSkillsSetReplacesOwn,
     }),
     retire: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:moorage-skills:retire",
@@ -202,6 +221,10 @@ export function createMoorageSkillsEnvironmentAtoms<R, E>(
     linkCheck: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:moorage-skills:link-check",
       tag: WS_METHODS.moorageSkillsLinkCheck,
+    }),
+    localAdd: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-skills:local-add",
+      tag: WS_METHODS.moorageSkillsLocalAdd,
     }),
   };
 }

@@ -1,14 +1,10 @@
 import {
-  MOORAGE_SKILL_NAME_PATTERN,
-  type MoorageSkillFile,
   MoorageSkillInvalidBundleError,
-  type MoorageSkillInvalidBundleReason,
   type MoorageSkillLinkAddInput,
   type MoorageSkillLinkAddResult,
   type MoorageSkillLinkCheckInput,
   type MoorageSkillLinkCheckResult,
   type MoorageSkillLinkContent,
-  type MoorageSkillLinkEntry,
   MoorageSkillLinkError,
   type MoorageSkillLinkReadInput,
   MoorageSkillNameTakenError,
@@ -16,18 +12,13 @@ import {
   type MoorageSkillUnavailableError,
 } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
-import {
-  checkSkillBundle,
-  isReservedSkillName,
-  readSkillFrontmatter,
-} from "@t3tools/shared/moorageSkillBundle";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as SkillStore from "../SkillStore.ts";
 import * as GitHubSkillSource from "./GitHubSkillSource.ts";
-import type { SkillFolder } from "./skillArchive.ts";
+import { entryOf } from "../skillEntry.ts";
 import { parseSkillLink } from "./skillLink.ts";
 
 type SkillLinkChangeError = MoorageSkillLinkError | SkillStore.SkillChangeError;
@@ -65,37 +56,6 @@ function leftOutNote(leftOut: ReadonlyArray<string>): string | undefined {
   const named = leftOut.slice(0, NAMED_LEFT_OUT).map((path) => path.slice(0, 80));
   const more = leftOut.length - named.length;
   return `Left out, because a skill can't hold them: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
-}
-
-const isTooLarge = (reason: MoorageSkillInvalidBundleReason) =>
-  reason === "too-many-files" || reason === "file-too-large" || reason === "bundle-too-large";
-
-const skillMdOf = (files: ReadonlyArray<MoorageSkillFile>) =>
-  files.find((file) => file.path === "SKILL.md" && file.binary === undefined)?.text;
-
-function entryOf(folder: SkillFolder, taken: ReadonlySet<string>): MoorageSkillLinkEntry {
-  const { path, leftOut } = folder;
-  const files = folder.files.map(({ content: _, ...file }): MoorageSkillFile => file);
-  const skillMd = skillMdOf(files);
-  const head = skillMd === undefined ? null : readSkillFrontmatter(skillMd);
-  const written = head?.problem === null ? head.fields.name : undefined;
-  const name = typeof written === "string" ? written : "";
-  const { problem, notices, description } = checkSkillBundle(name, files);
-  const entry = { path, name, description, files, notices, leftOut, detail: null };
-  if (folder.tooLarge !== null || (problem !== null && isTooLarge(problem.reason)))
-    return {
-      ...entry,
-      files: files.filter((file) => file.path === "SKILL.md"),
-      problem: "too-large",
-    };
-  if (skillMd === undefined) return { ...entry, problem: "invalid", detail: "binary-content" };
-  if (
-    head?.problem === null &&
-    (!MOORAGE_SKILL_NAME_PATTERN.test(name) || isReservedSkillName(name))
-  )
-    return { ...entry, problem: "invalid", detail: "invalid-name" };
-  if (problem !== null) return { ...entry, problem: "invalid", detail: problem.reason };
-  return { ...entry, problem: taken.has(name) ? "name-taken" : null };
 }
 
 const make = Effect.gen(function* () {

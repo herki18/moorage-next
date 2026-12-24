@@ -7,6 +7,7 @@ import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import * as SkillLinks from "./github/SkillLinks.ts";
+import * as LocalSkills from "./LocalSkills.ts";
 import * as PersonWords from "./PersonWords.ts";
 import { layerCopied } from "./skillCopy.ts";
 import * as SkillMaterializer from "./SkillMaterializer.ts";
@@ -28,7 +29,7 @@ const layerHome = Layer.unwrap(
   Effect.map(Effect.serviceOption(ProductStore.ProductStore), (products) =>
     Option.isNone(products)
       ? Layer.empty
-      : Layer.mergeAll(SkillMaterializer.layer, SkillLinks.layer).pipe(
+      : Layer.mergeAll(SkillMaterializer.layer, SkillLinks.layer, LocalSkills.layer).pipe(
           Layer.provideMerge(SkillSource.layerHome),
           Layer.provideMerge(SkillStore.layer.pipe(Layer.provide(SkillsDatabase.layer))),
           Layer.provide(Layer.succeed(ProductStore.ProductStore, products.value)),

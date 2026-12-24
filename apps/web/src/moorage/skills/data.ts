@@ -3,6 +3,8 @@ import { skillErrorMessage } from "@t3tools/client-runtime/moorage-skills";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
+  type MoorageLocalSkill,
+  type MoorageLocalSkillReadInput,
   type MoorageSkillBinary,
   type MoorageSkillDetail,
   MoorageSkillNotFoundError,
@@ -33,6 +35,7 @@ import { unsentData } from "./skillContent";
 const isNotFound = Schema.is(MoorageSkillNotFoundError);
 
 const NO_SKILLS: ReadonlyArray<MoorageSkillSummary> = [];
+const NO_LOCAL_SKILLS: ReadonlyArray<MoorageLocalSkill> = [];
 const NO_SUGGESTIONS: ReadonlyArray<MoorageSkillProposal> = [];
 const NOWHERE = Atom.make(false);
 
@@ -98,6 +101,25 @@ export function useSkillFileData(binary: MoorageSkillBinary | null) {
       : skillsEnvironment.file({ environmentId, input: { digest: binary.digest } }),
   );
   return { data: unsent ?? data?.data ?? null, error };
+}
+
+/** The skills agents on the server have by themselves. Looked for while `open`. */
+export function useLocalSkills(open: boolean) {
+  const { environmentId } = useSkillsHome();
+  const { data, loading, refreshing, error, refresh } = useSkillsQuery(
+    environmentId === null || !open
+      ? null
+      : skillsEnvironment.localList({ environmentId, input: {} }),
+  );
+  return { skills: data?.skills ?? NO_LOCAL_SKILLS, loading, refreshing, error, retry: refresh };
+}
+
+export function useLocalSkillFiles(input: MoorageLocalSkillReadInput) {
+  const { environmentId } = useSkillsHome();
+  const { data, error, refresh } = useSkillsQuery(
+    environmentId === null ? null : skillsEnvironment.localRead({ environmentId, input }),
+  );
+  return { files: data?.files ?? null, error, retry: refresh };
 }
 
 export async function readSkillFileOnce(binary: MoorageSkillBinary): Promise<Uint8Array | null> {

@@ -122,6 +122,17 @@ export function ProjectSkillsSection({
               {own.some(({ name }) => sameSkillName(name, skill.name)) ? (
                 <span className="block text-warning-foreground">
                   {gt`Agents here also have their own skill with this name. Write $moorage:${{ name: skill.name }} for this one.`}
+                  {keepsSkills ? (
+                    <>
+                      {" "}
+                      <Link
+                        {...skillsPageOf(data?.projects ?? [], skill.name)}
+                        className="underline underline-offset-2"
+                      >
+                        <T>Hide theirs, under “Where it is on”</T>
+                      </Link>
+                    </>
+                  ) : null}
                 </span>
               ) : null}
             </>
