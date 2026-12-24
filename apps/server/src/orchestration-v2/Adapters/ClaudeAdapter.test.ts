@@ -4791,34 +4791,48 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("tells a process that keeps background work about changed Product instructions", () =>
-    Effect.gen(function* () {
-      const h = yield* makeClaudeHarness();
-      const withText = (version: number, text: string) => ({
-        runtimePolicy: {
-          productInstructions: [
-            { kind: "project" as const, slug: "app", name: "App", version, text },
-          ],
-        },
-      });
-      yield* h.startTurn("Request 1", withText(1, "Use tabs."));
-      const originalOpts = h.claude.latestOptions();
-      assert.include(JSON.stringify(originalOpts?.systemPrompt), "Use tabs.");
-      yield* h.claude.emitAndWait(wakeTaskStarted);
-      yield* h.finishTurn();
+  // Claude Code sends the system prompt it recorded with a conversation's first request until it
+  // compacts, so a new process with another prompt changes nothing.
+  it.effect(
+    "sends changed Product instructions once, beside a message, and hands them over after a compaction",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const turn = Effect.fnUntraced(function* (request: string, version: number, text: string) {
+          yield* h.startTurn(request, {
+            runtimePolicy: {
+              productInstructions: [{ kind: "project", slug: "app", name: "App", version, text }],
+            },
+          });
+          yield* h.finishTurn("Understood.");
+        });
+        const sent = () =>
+          h.claude.offers().map((offer) => {
+            const said = JSON.stringify(offer);
+            return said.includes("Use tabs.")
+              ? "tabs"
+              : said.includes("Use spaces.")
+                ? "spaces"
+                : "";
+          });
+        yield* turn("Request 1", 1, "Use tabs.");
+        const options = h.claude.latestOptions();
+        assert.include(JSON.stringify(options?.systemPrompt), "Use tabs.");
+        yield* turn("Request 2", 1, "Use tabs.");
+        yield* turn("Request 3", 2, "Use spaces.");
+        yield* turn("Request 4", 2, "Use spaces.");
+        assert.deepEqual(sent(), ["", "", "spaces", ""]);
+        assert.strictEqual(h.claude.latestOptions(), options);
 
-      for (const request of ["Request 2", "Request 3"]) {
-        yield* h.startTurn(request, withText(2, "Use spaces."));
-        yield* h.finishTurn("Understood.");
-      }
-      assert.strictEqual(h.claude.latestOptions(), originalOpts);
-      assert.isTrue(yield* h.hasPendingBackgroundWork);
-      // Once, beside the first message after the change.
-      assert.deepEqual(
-        h.claude.offers().map((offer) => JSON.stringify(offer).includes("Use spaces.")),
-        [false, true, false],
-      );
-    }).pipe(Effect.provide(layerAdapterTest)),
+        const afterCompaction = options?.hooks?.SessionStart?.[0];
+        assert.equal(afterCompaction?.matcher, "compact");
+        const told = yield* Effect.promise(() =>
+          afterCompaction!.hooks[0]!({} as never, undefined, {
+            signal: new AbortController().signal,
+          }),
+        );
+        assert.include(JSON.stringify(told), "Use spaces.");
+      }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   // regression: #63514 a renewed GH_TOKEN must not fail as a model/setting change

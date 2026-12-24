@@ -272,10 +272,12 @@ fork's file.
   - `buildRuntimeInstructions` carries the text to ACP, Cursor, OpenCode and Muse Code, which need no
     lines of their own as long as they hand it their whole `runtimePolicy`. Codex gets entries of
     their own, each under its 4,000 bytes, which is where the limit people see comes from. Pi gets a
-    command before a turn. Claude has them in its system prompt and starts a new process when they
-    change; a process that background work keeps alive gets them beside the next message instead.
-    Claude's own subagents get them from the `SubagentStart` hook. Other providers' own subagents get
-    none.
+    command before a turn. Other providers' own subagents than Claude's get none.
+  - Claude Code records the system prompt with a conversation's first request and sends that record
+    until it compacts, so a new process with another prompt changes nothing. Claude therefore gets
+    the first text in its system prompt and each later one beside a message, tracked with the app
+    notes' digests. A `SessionStart` hook for `compact` hands over the newest text, as a compaction
+    builds the prompt from what the process started with. `SubagentStart` does it for its subagents.
   - `isT3RuntimeBlock` in `orchestrationInstructions.ts` must know every section that
     `buildRuntimeInstructions` writes, or a replayed prompt shows it as the person's words.
   - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without

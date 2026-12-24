@@ -2901,7 +2901,7 @@ const subagentInstructions =
       },
     });
 
-/** What the thread's Claude process was last told of its Product and Projects. */
+/** What the thread's current turn was told of its Product and Projects. */
 interface ClaudeToldInstructions {
   instructions: ProviderAdapter.ProviderAdapterRuntimePolicy["productInstructions"];
 }
@@ -2916,7 +2916,7 @@ export function makeClaudeQueryOptions(input: {
   readonly cwd: string | null;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
-  /** Read again as each native subagent starts, since a running process can be told new ones. */
+  /** Its state now goes in the system prompt; each native subagent gets the state it starts in. */
   readonly told?: ClaudeToldInstructions;
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
@@ -3057,7 +3057,18 @@ export function makeClaudeQueryOptions(input: {
     ]
       .filter((text) => text !== "")
       .join("\n\n");
-  const hasSubagentContext = subagentContextNow() !== "";
+  const hasSubagentContext = input.told !== undefined || subagentContext !== "";
+  // A compaction builds the prompt again from the text this process started with, and drops the
+  // message that carried a later one.
+  const promptInstructions = buildProductInstructions(input.told?.instructions);
+  const instructionsAfterCompaction: HookCallback = () => {
+    const now = buildProductInstructions(input.told?.instructions);
+    return Promise.resolve(
+      now === promptInstructions
+        ? {}
+        : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: now } },
+    );
+  };
   const environment =
     input.claudeInChrome === true && browserInstructions && input.environment !== undefined
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
@@ -3149,6 +3160,9 @@ export function makeClaudeQueryOptions(input: {
             ...(hasSubagentContext
               ? { SubagentStart: [{ hooks: [subagentInstructions(subagentContextNow)] }] }
               : {}),
+            ...(input.told === undefined
+              ? {}
+              : { SessionStart: [{ matcher: "compact", hooks: [instructionsAfterCompaction] }] }),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
           },
         }
@@ -3988,7 +4002,14 @@ const withClaudeAppContext = (
   };
 };
 
-// For a process that must go on with an older system prompt. As above, a slash command stays alone.
+// Claude Code records the system prompt with a conversation's first request and sends that record
+// until it compacts, whatever a later process starts with. So a conversation gets the first text in
+// its system prompt and every later one beside a message. Kept with the app notes' digests.
+const PRODUCT_INSTRUCTIONS_KEY = "product_instructions";
+const productInstructionsDigest = (text: string) =>
+  NodeCrypto.createHash("sha256").update(text).digest("hex");
+
+// As above, a slash command stays alone.
 const withProductInstructions = (message: SDKUserMessage, instructions: string): SDKUserMessage => {
   const { content } = message.message;
   if (
@@ -4548,8 +4569,6 @@ export function claudeEffectiveQueryPolicyKey(
     readonly sdkSettings?: ClaudeSdkSettings;
     /** Identifies the workspace variables: a process keeps the ones it started with. */
     readonly environmentKey?: string;
-    /** In the system prompt, which a process keeps too. */
-    readonly productInstructions?: string;
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
@@ -4557,9 +4576,6 @@ export function claudeEffectiveQueryPolicyKey(
   return JSON.stringify({
     workspace,
     environment: mcpOverrides.environmentKey ?? "[]",
-    ...(mcpOverrides.productInstructions
-      ? { productInstructions: mcpOverrides.productInstructions }
-      : {}),
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -6342,7 +6358,9 @@ interface ClaudeLiveQueryContext {
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
   readonly told: ClaudeToldInstructions;
-  /** Leaves out what may change without ending background work: folders, instructions and renewed tokens. */
+  /** Of the text in the system prompt this process started with. */
+  readonly promptInstructionsDigest: string;
+  /** Leaves out what may change without ending background work: folders and renewed tokens. */
   readonly backgroundWorkPolicyKey: string;
   readonly mcpToolsFingerprint: string | undefined;
   selection: CompiledClaudeModelSelection;
@@ -16191,13 +16209,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           );
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
-            {
-              ...mcpOverrides,
-              environmentKey,
-              productInstructions: buildProductInstructions(
-                turnInput.runtimePolicy.productInstructions,
-              ),
-            },
+            { ...mcpOverrides, environmentKey },
             turnInput.runtimePolicy.workspace,
           );
           const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(queryPolicy, {
@@ -16232,9 +16244,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             return existing;
           }
-          // A changed folder list, changed instructions or a renewed token alone must not end background
-          // work, including a finished task whose notification has not arrived yet; a later process
-          // picks them up. Until then the turn carries changed instructions beside its message.
+          // A changed folder list or a renewed token alone must not end background work, including a
+          // finished task whose notification has not arrived yet; a later process picks them up.
           const queryPolicyKey =
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
@@ -16622,6 +16633,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
             told,
+            promptInstructionsDigest: productInstructionsDigest(
+              buildProductInstructions(told.instructions),
+            ),
             backgroundWorkPolicyKey,
             mcpToolsFingerprint: mcpSession?.tools?.fingerprint,
             selection: compiledSelection,
@@ -17006,14 +17020,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ],
               { concurrency: "unbounded" },
             );
-            const instructionsNow = turnInput.runtimePolicy.productInstructions;
-            const instructionsText = buildProductInstructions(instructionsNow);
+            const { productInstructions } = turnInput.runtimePolicy;
+            const instructionsText = buildProductInstructions(productInstructions);
+            const instructionsDigest = productInstructionsDigest(instructionsText);
+            const seenInstructions =
+              delivered?.get(PRODUCT_INSTRUCTIONS_KEY) ??
+              (querySession.resumed ? undefined : querySession.promptInstructionsDigest);
             const offeredMessage =
-              userMessage === null ||
-              turnInput.resume ||
-              instructionsText === buildProductInstructions(querySession.told.instructions)
+              userMessage === null || turnInput.resume || seenInstructions === instructionsDigest
                 ? userMessage
                 : withProductInstructions(userMessage, instructionsText);
+            const instructionsSeen =
+              instructionsText !== "" &&
+              (offeredMessage !== userMessage || seenInstructions === instructionsDigest);
             yield* applySessionTitle(
               querySession.query,
               querySession.nativeThreadId,
@@ -17206,12 +17225,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               if (offerCommitted) return;
               offerCommitted = true;
               pdfReservation.commit();
-              if (appContextSent) {
-                context.appContextOffered = claudeAppContextDigests(appContext);
+              if (appContextSent || instructionsSeen) {
+                context.appContextOffered = new Map([
+                  ...(appContextSent ? claudeAppContextDigests(appContext) : (delivered ?? [])),
+                  ...(instructionsSeen
+                    ? [[PRODUCT_INSTRUCTIONS_KEY, instructionsDigest] as const]
+                    : []),
+                ]);
               }
-              if (offeredMessage !== userMessage) {
-                querySession.told.instructions = instructionsNow;
-              }
+              querySession.told.instructions = productInstructions;
             };
             const offerUserMessage =
               offeredMessage === null
@@ -17624,8 +17646,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // `offer` may call this twice; a second call must not restore notes compaction cleared.
             let offerCommitted = false;
             const appContextBefore = currentTurn.appContextOffered;
+            const seenInstructions = seenAppContext?.get(PRODUCT_INSTRUCTIONS_KEY);
             const appContextOffered =
-              userMessage === steerMessage ? undefined : claudeAppContextDigests(appContext);
+              userMessage === steerMessage
+                ? undefined
+                : new Map([
+                    ...claudeAppContextDigests(appContext),
+                    ...(seenInstructions === undefined
+                      ? []
+                      : [[PRODUCT_INSTRUCTIONS_KEY, seenInstructions] as const]),
+                  ]);
             const commitOffer = () => {
               if (offerCommitted) return;
               offerCommitted = true;
