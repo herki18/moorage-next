@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { NonNegativeInt, PositiveInt } from "./baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, ThreadId } from "./baseSchemas.ts";
 import { MoorageProductSlug, MoorageProductsUnavailableError } from "./moorageProducts.ts";
 import { MoorageWorkActor } from "./moorageWork.ts";
 
@@ -11,6 +11,7 @@ export const MOORAGE_INSTRUCTIONS_WS_METHODS = {
   moorageInstructionsGet: "moorage.instructions.get",
   moorageInstructionsVersion: "moorage.instructions.version",
   moorageInstructionsSave: "moorage.instructions.save",
+  moorageInstructionsOfThread: "moorage.instructions.ofThread",
 } as const;
 
 /** In UTF-8. Codex cuts an entry over 4,000 bytes without saying so, and ours adds a heading. */
@@ -72,6 +73,37 @@ export const MoorageInstructionsSaveInput = Schema.Struct({
 });
 export type MoorageInstructionsSaveInput = typeof MoorageInstructionsSaveInput.Type;
 
+/** What a thread is given for one Product or Project. */
+export const MoorageThreadInstruction = Schema.Struct({
+  ...MoorageInstructionsOwner.fields,
+  name: Schema.String,
+  /** The Project's. */
+  repository: Schema.optionalKey(Schema.String),
+  /** 0 for a text the thread got before and that has ended since: `text` is empty then. */
+  version: NonNegativeInt,
+  text: Schema.String,
+});
+export type MoorageThreadInstruction = typeof MoorageThreadInstruction.Type;
+
+export const MoorageInstructionsOfThreadInput = Schema.Struct({
+  threadId: ThreadId,
+  /** Unused by the server; an app keys its answer on it, to ask again once a turn has started. */
+  turn: Schema.optionalKey(Schema.String),
+});
+export type MoorageInstructionsOfThreadInput = typeof MoorageInstructionsOfThreadInput.Type;
+
+export const MoorageThreadInstructions = Schema.Struct({
+  /** False where the server has none to give, as it keeps no Products. */
+  kept: Schema.Boolean,
+  /** Word for word what its last turn worked with. */
+  received: Schema.Array(MoorageThreadInstruction),
+  /** Epoch milliseconds of the turn that got it first; null before any did. */
+  at: Schema.NullOr(NonNegativeInt),
+  /** What its next turn gets, where that differs. */
+  next: Schema.NullOr(Schema.Array(MoorageThreadInstruction)),
+});
+export type MoorageThreadInstructions = typeof MoorageThreadInstructions.Type;
+
 export const MoorageInstructionsSubscribeInput = Schema.Struct({});
 
 /** Sent once on subscribing and after each change; what shows instructions then reads them again. */
@@ -114,6 +146,11 @@ const readError = Schema.Union([
 ]);
 
 export const MoorageInstructionsRpcs = [
+  Rpc.make(MOORAGE_INSTRUCTIONS_WS_METHODS.moorageInstructionsOfThread, {
+    payload: MoorageInstructionsOfThreadInput,
+    success: MoorageThreadInstructions,
+    error: EnvironmentAuthorizationError,
+  }),
   Rpc.make(MOORAGE_INSTRUCTIONS_WS_METHODS.moorageInstructionsSubscribe, {
     payload: MoorageInstructionsSubscribeInput,
     success: MoorageInstructionsChange,

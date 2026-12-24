@@ -40,6 +40,7 @@ import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { toastManager } from "~/components/ui/toast";
 import { AddProjectDialog } from "./AddProjectDialog";
+import { InstructionsSection } from "./InstructionsSection";
 import { CrumbIcon } from "./Crumbs";
 import { LinkedCopies } from "./LinkedCopies";
 import type { ProductEntry, ProjectEntry } from "./data";
@@ -60,6 +61,8 @@ import {
 /** The fields Settings search finds, by its ids, and whose page each is on. */
 const FOUND_FIELDS: ReadonlyMap<string, { owner: "product" | "project"; words: string }> = new Map([
   ["product-areas", { owner: "product", words: "areas" }],
+  ["product-instructions", { owner: "product", words: "instructions" }],
+  ["project-instructions", { owner: "project", words: "instructions" }],
   ["project-repository", { owner: "project", words: "repository" }],
   ["project-delivery-branch", { owner: "project", words: "delivery branch" }],
   ["project-setup-command", { owner: "project", words: "setup command" }],
@@ -316,6 +319,11 @@ function ProjectFields({ project }: { readonly project: ProjectEntry }) {
           }
         />
       </SettingsSection>
+      <InstructionsSection
+        kind="project"
+        slug={project.slug}
+        description="What agents should know and follow in every thread of this project, whichever model runs it. The product's instructions apply too; where the two differ, these win."
+      />
       <SettingsSection title="How work is done">
         <SettingsRow
           title="Delivery branch"
@@ -492,6 +500,11 @@ function ProductFields({
           ))
         )}
       </SettingsSection>
+      <InstructionsSection
+        kind="product"
+        slug={product.slug}
+        description="What agents should know and follow in every project of this product, whichever model runs them. A project can have its own; where the two differ, the project's win."
+      />
       <SettingsSection title="Name and areas">
         <SettingsRow
           title="Name"

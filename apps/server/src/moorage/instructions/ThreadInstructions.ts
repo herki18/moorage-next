@@ -1,5 +1,10 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import { ProductInstructions } from "@t3tools/provider-core/server/moorageInstructions";
+import type { MoorageThreadInstructions } from "@t3tools/contracts/moorageInstructions";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import {
+  buildProductInstructions,
+  ProductInstructions,
+} from "@t3tools/provider-core/server/moorageInstructions";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -12,6 +17,13 @@ import * as MoorageDatabase from "../MoorageDatabase.ts";
 import { checkoutKey } from "../products/repository.ts";
 import { type InstructionsByRepository, instructionsByRepository } from "./instructionCopy.ts";
 
+interface ThreadPlace {
+  readonly threadId: ThreadId;
+  /** The thread it was forked from, whose conversation it starts with. */
+  readonly forkedFrom?: ThreadId | undefined;
+  readonly folders: ReadonlyArray<string>;
+}
+
 /** Finds what a thread is told about its Product and Projects, and remembers what it was told. */
 export class ThreadInstructions extends Context.Service<
   ThreadInstructions,
@@ -21,12 +33,9 @@ export class ThreadInstructions extends Context.Service<
      * ended since the thread got it is in it with version 0, as the conversation still holds the
      * old text. Never fails a turn: when something can't be read, the thread keeps what it had.
      */
-    readonly forTurn: (input: {
-      readonly threadId: ThreadId;
-      /** The thread it was forked from, whose conversation it starts with. */
-      readonly forkedFrom?: ThreadId | undefined;
-      readonly folders: ReadonlyArray<string>;
-    }) => Effect.Effect<ReadonlyArray<ProductInstructions>>;
+    readonly forTurn: (input: ThreadPlace) => Effect.Effect<ReadonlyArray<ProductInstructions>>;
+    /** What the thread's last turn worked with, and what its next one gets where that differs. */
+    readonly ofThread: (input: ThreadPlace) => Effect.Effect<MoorageThreadInstructions>;
     /** Remembers what a turn that starts was given. */
     readonly received: (
       threadId: ThreadId,
@@ -34,6 +43,12 @@ export class ThreadInstructions extends Context.Service<
     ) => Effect.Effect<void>;
   }
 >()("t3/moorage/instructions/ThreadInstructions") {}
+
+/** The thread whose conversation this one starts with, for a fork. */
+export const forkedFrom = ({
+  lineage,
+}: Pick<OrchestrationV2AppThread, "lineage">): ThreadId | undefined =>
+  lineage.relationshipToParent === "fork" ? (lineage.parentThreadId ?? undefined) : undefined;
 
 const ReceivedJson = Schema.fromJsonString(Schema.Array(ProductInstructions));
 const encodeReceived = Schema.encodeSync(ReceivedJson);
@@ -50,8 +65,12 @@ const make = Effect.gen(function* () {
   const latest = Effect.fnUntraced(function* (threadId: ThreadId) {
     if (Option.isNone(database)) return undefined;
     const { sql } = database.value;
-    const [row] = yield* sql<{ readonly sequence: number; readonly received_json: string }>`
-      SELECT sequence, received_json FROM thread_instructions
+    const [row] = yield* sql<{
+      readonly sequence: number;
+      readonly received_json: string;
+      readonly at: number;
+    }>`
+      SELECT sequence, received_json, at FROM thread_instructions
       WHERE thread_id = ${threadId} ORDER BY sequence DESC LIMIT 1
     `;
     return row;
@@ -81,8 +100,8 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return ThreadInstructions.of({
-    forTurn: Effect.fn("ThreadInstructions.forTurn")(function* ({ threadId, forkedFrom, folders }) {
+  const forTurn: ThreadInstructions["Service"]["forTurn"] = Effect.fn("ThreadInstructions.forTurn")(
+    function* ({ threadId, forkedFrom, folders }) {
       const before = yield* held(threadId, forkedFrom).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Could not read the instructions a thread has.", { cause }).pipe(
@@ -103,6 +122,24 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
+    },
+  );
+
+  return ThreadInstructions.of({
+    forTurn,
+    ofThread: Effect.fn("ThreadInstructions.ofThread")(function* (place) {
+      const row = yield* latest(place.threadId).pipe(Effect.orElseSucceed(() => undefined));
+      const received =
+        row === undefined
+          ? []
+          : yield* decodeReceived(row.received_json).pipe(Effect.orElseSucceed(() => []));
+      const next = yield* forTurn(place);
+      return {
+        kept: Option.isSome(store),
+        received,
+        at: row?.at ?? null,
+        next: buildProductInstructions(next) === buildProductInstructions(received) ? null : next,
+      };
     }),
     received: Effect.fn("ThreadInstructions.received")(
       function* (threadId, instructions) {

@@ -238,10 +238,7 @@ export const layerFromProjectStore: Layer.Layer<
           ? []
           : yield* threadInstructions.value.forTurn({
               threadId: input.thread.id,
-              forkedFrom:
-                input.thread.lineage.relationshipToParent === "fork"
-                  ? (input.thread.lineage.parentThreadId ?? undefined)
-                  : undefined,
+              forkedFrom: ThreadInstructions.forkedFrom(input.thread),
               folders: [cwd, ...(workspace?.folders ?? []).map((folder) => folder.path)],
             });
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
