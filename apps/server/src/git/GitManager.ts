@@ -66,6 +66,7 @@ import {
   sanitizeBranchFragment,
   sanitizeFeatureBranchName,
 } from "@t3tools/shared/git";
+import { worktreesSetting } from "@t3tools/shared/agentFolder";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import {
   type ChangeRequestTerminology,
@@ -1142,7 +1143,7 @@ export const make = Effect.gen(function* () {
   });
   const readWorktreeCreationSettings = serverSettingsService.getSettings.pipe(
     Effect.map((settings) => ({
-      worktreesDirectory: settings.worktreesDirectory,
+      worktreesDirectory: worktreesSetting(settings),
       fastCheckout: settings.fastWorktreeCheckout,
     })),
     Effect.orElseSucceed(() => ({ worktreesDirectory: "" })),

@@ -5,6 +5,7 @@ import * as Stream from "effect/Stream";
 import * as NodeOS from "node:os";
 
 import * as Settings from "../serverSettings.ts";
+import { agentFolderVariables } from "./storage/agentVariables.ts";
 
 /**
  * Test and build programs start one worker per processor thread unless told otherwise, and many
@@ -53,7 +54,7 @@ export function currentAgentWorkers(
   current: NodeJS.ProcessEnv,
   env: NodeJS.ProcessEnv,
 ): ReadonlyArray<readonly [name: string, value: string | undefined]> {
-  return VARIABLES.flatMap((name) => {
+  const workers = VARIABLES.flatMap((name) => {
     const wanted = applied.has(name) ? current[name] : undefined;
     const copied = env[name];
     const isOwners = copied !== undefined && !everApplied.has(copied);
@@ -62,6 +63,7 @@ export function currentAgentWorkers(
       return [];
     return [[name, wanted] as const];
   });
+  return [...workers, ...agentFolderVariables(current, env)];
 }
 
 /** The same command, started with the numbers of now. Only for systems with `env`. */

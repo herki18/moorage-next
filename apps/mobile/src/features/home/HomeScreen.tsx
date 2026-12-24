@@ -135,7 +135,7 @@ import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
-import { LinkedEnvironmentOfferCard } from "../connection/LinkedEnvironmentOffer";
+import { LinkedMachines } from "../connection/LinkedEnvironmentOffer";
 import {
   useThreadListSelection,
   type BulkThreadListHandlers,
@@ -1017,7 +1017,7 @@ export function HomeScreen(props: HomeScreenProps) {
                   </View>
                 ) : null}
                 <View className="mt-6">
-                  <LinkedEnvironmentOfferCard />
+                  <LinkedMachines />
                 </View>
               </View>
             </View>
@@ -1061,7 +1061,7 @@ export function HomeScreen(props: HomeScreenProps) {
           }
         />
       ) : null}
-      <LinkedEnvironmentOfferCard />
+      <LinkedMachines />
     </>
   );
 
@@ -1114,7 +1114,7 @@ export function HomeScreen(props: HomeScreenProps) {
               style={{ paddingBottom: insets.bottom }}
             >
               <View className="self-stretch">
-                <LinkedEnvironmentOfferCard />
+                <LinkedMachines />
               </View>
               {listEmpty}
             </View>

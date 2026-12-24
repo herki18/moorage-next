@@ -40,6 +40,9 @@ export interface ProjectGroup {
 }
 
 const UNSET: TurnLimits = { total: null, kinds: {}, folders: [] };
+/** A server that doesn't know the memory limit would drop it, so it must take the file for newer. */
+const versionOf = (memory: number | null) => (memory === null ? 1 : 2);
+const NEWEST_VERSION = 2;
 const NO_OWN_LIMITS: ProjectTurnLimits = { off: false, total: null, kinds: {} };
 export const isEmpty = ({ off, total, kinds }: ProjectTurnLimits) =>
   !off && total === null && Object.keys(kinds).length === 0;
@@ -61,6 +64,7 @@ const sealOf = (file: LimitsFile) =>
       JSON.stringify([
         plain({ ...file, off: false }),
         file.projects.map((own) => [own.folders, plain(own)]),
+        ...((file.memory ?? null) === null ? [] : [file.memory]),
       ]),
     )
     .digest("hex")
@@ -175,7 +179,7 @@ export const make = Effect.fn("turnLimits.make")(function* (input: {
         if (isThere) return "other-server";
       }
       if (isDamaged) return "damaged";
-      return limits.version > 1 ? "newer" : yield* misfit(limits);
+      return limits.version > NEWEST_VERSION ? "newer" : yield* misfit(limits);
     });
 
   const setOwn = (id: ProjectId, own: ProjectTurnLimits | undefined) =>
@@ -220,7 +224,7 @@ export const make = Effect.fn("turnLimits.make")(function* (input: {
       .map((own) => ({ ...own, folders: own.folders.filter((folder) => !isKnown(folder)) }))
       .filter((own) => own.folders.length > 0 && !isEmpty(own));
     yield* settings.updateSettings({
-      turnLimits: { total: file.total, kinds: file.kinds, folders },
+      turnLimits: { total: file.total, kinds: file.kinds, memory: file.memory ?? null, folders },
     });
   });
 
@@ -274,12 +278,30 @@ export const make = Effect.fn("turnLimits.make")(function* (input: {
       present.text !== null &&
       (agreed === undefined ? file.seal !== sealOf(file) : present.text !== agreed);
     const saysNothing =
-      isEmpty({ ...file, off: false }) && file.projects.every((own) => isEmpty(own));
+      isEmpty({ ...file, off: false }) &&
+      (file.memory ?? null) === null &&
+      file.projects.every((own) => isEmpty(own));
     if (!isLocked && (turnLimits === null ? !saysNothing : isEdited))
       yield* adopt(file, turnLimits !== null);
+    else if (
+      !isLocked &&
+      turnLimits !== null &&
+      turnLimits.memory === undefined &&
+      file.memory !== undefined
+    )
+      yield* settings.updateSettings({
+        turnLimits: { ...turnLimits, memory: file.memory },
+      });
     const own = yield* spread();
-    const { total, kinds } = (yield* settings.getSettings).turnLimits ?? UNSET;
-    const next: LimitsFile = { version: 1, writtenBy: stateDir, total, kinds, projects: own };
+    const { total, kinds, memory = null } = (yield* settings.getSettings).turnLimits ?? UNSET;
+    const next: LimitsFile = {
+      version: versionOf(memory),
+      writtenBy: stateDir,
+      total,
+      kinds,
+      ...(memory === null ? {} : { memory }),
+      projects: own,
+    };
     const text = `${yield* encodeLimitsFile({ ...next, seal: sealOf(next) })}\n`;
     if (text !== present.text) {
       yield* writeFileStringAtomically({ filePath: limitsFile, contents: text }).pipe(
@@ -374,17 +396,23 @@ export const make = Effect.fn("turnLimits.make")(function* (input: {
     return { ...limits, kinds: count === null ? others : { ...others, [kind]: count } };
   };
 
+  const updateLimits = (update: (limits: TurnLimits) => TurnLimits) =>
+    settings.getSettings.pipe(
+      Effect.flatMap(({ turnLimits }) =>
+        settings.updateSettings({ turnLimits: update(turnLimits ?? UNSET) }),
+      ),
+      Effect.mapError(failed),
+    );
+
+  const setMemory = (memory: number | null) =>
+    change(updateLimits((limits) => ({ ...limits, memory })));
+
   const setLimit: (input: TurnsSetLimitInput) => Effect.Effect<void, TurnsControlError> = Effect.fn(
     "turnLimits.setLimit",
   )(function* ({ project, kind, count }) {
     yield* change(
       project === null
-        ? settings.getSettings.pipe(
-            Effect.flatMap(({ turnLimits }) =>
-              settings.updateSettings({ turnLimits: withCount(turnLimits ?? UNSET, kind, count) }),
-            ),
-            Effect.mapError(failed),
-          )
+        ? updateLimits((limits) => withCount(limits, kind, count))
         : changeProject(project, (limits) => withCount(limits, kind, count)),
     );
   });
@@ -392,5 +420,5 @@ export const make = Effect.fn("turnLimits.make")(function* (input: {
   const setProjectOff = (project: ProjectId, off: boolean) =>
     change(changeProject(project, (limits) => ({ ...limits, off })));
 
-  return { groups, readAgreed, keptBy, setLimit, setProjectOff };
+  return { groups, readAgreed, keptBy, setLimit, setMemory, setProjectOff };
 });

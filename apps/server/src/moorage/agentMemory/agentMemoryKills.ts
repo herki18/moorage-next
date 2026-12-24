@@ -5,15 +5,24 @@ import * as PubSub from "effect/PubSub";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { makeSharedAgentEnds } from "./sharedAgentEnds.ts";
+
 const CHECK_INTERVAL = "1 second";
 /** An agent the kernel killed is gone well within this; one still here outlived its command. */
 const AGENT_EXIT_GRACE_MS = 1_500;
+/** A scope can vanish before its provider says how the agent exited. */
+const EXIT_REPORT_MS = 5_000;
 /** A launch that never made its scope. */
 const UNSEEN_LIMIT_MS = 60_000;
+
+type Whose = "agentEnded" | "agentExited" | "agentAlive";
 
 interface Unit {
   readonly agent: string;
   readonly threadId: string | undefined;
+  readonly serves: (() => ReadonlyArray<string>) | undefined;
+  /** Beside the slice of the agents, whose counter then doesn't have its kills. */
+  readonly isOuter: boolean;
   readonly startedAt: number;
   seen: boolean;
   /** The kernel's count of processes killed for memory in this scope. */
@@ -22,11 +31,39 @@ interface Unit {
   ownLimitHits: number;
   /** Kills the agent is known to have outlived. */
   outlived: number;
+  /** Kills that were reported, whoever they hit. */
+  listed: number;
   killedAt: number | undefined;
   reached: AgentMemoryKill["reached"];
-  /** The agent's own process has exited. */
+  /** The agent's own process has exited, and whether by a SIGKILL that T3 did not send. */
   ended: boolean;
+  isSigkilled: boolean;
+  isEndListed: boolean;
+  /** When either was noticed. */
+  leftAt: number;
   gone: boolean;
+}
+
+export interface MemoryKillRecord {
+  readonly program: string;
+  /** The cgroup whose limit was full. Undefined when the computer's memory was. */
+  readonly fullGroup: string | undefined;
+}
+
+/** From the kernel's `oom-kill:` lines, oldest first. */
+export function readKillRecord(log: string, unit: string): MemoryKillRecord | undefined {
+  const line = log
+    .split("\n")
+    .findLast((text) => /task_memcg=([^,]*)/.exec(text)?.[1]?.split("/").includes(unit));
+  if (line === undefined) return undefined;
+  // A program can put a comma into its name.
+  const program = /,task=(.*),pid=\d+,uid=\d+/.exec(line)?.[1];
+  if (program === undefined) return undefined;
+  return {
+    // Node names its main thread, and the kernel goes by that.
+    program: program.replace(/-MainThread$/, ""),
+    fullGroup: /,oom_memcg=([^,]*)/.exec(line)?.[1],
+  };
 }
 
 const counter = (text: string, key: string) => {
@@ -52,13 +89,21 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
   readonly allAgents: Effect.Effect<string | undefined>;
   /** The slice under it that holds only the agents. */
   readonly ownedSlice: string;
+  /** What the system's log says about the last such kill in a scope, if it may be read. */
+  readonly explain: (unit: string) => Effect.Effect<MemoryKillRecord | undefined>;
+  /** The limit an agent has now, for a scope that is gone. */
+  readonly oneLimit: () => number;
 }) {
   const units = new Map<string, Unit>();
+  const sharedEnds = makeSharedAgentEnds();
   const lock = yield* Semaphore.make(1);
   const kills = yield* PubSub.unbounded<AgentMemoryKill>();
   let accounted: number | undefined;
   let sharedLimitHits: number | undefined;
   let seenTotal: number | undefined;
+
+  const pathOf = (all: string, name: string, { isOuter }: Unit) =>
+    isOuter ? `${all}/${name}` : `${all}/${input.ownedSlice}/${name}`;
 
   const readTotal = Effect.fnUntraced(function* (all: string) {
     return counter(yield* input.read(`${all}/${input.ownedSlice}`, "memory.events"), "oom_kill");
@@ -89,12 +134,13 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
     const left: Array<Unit> = [];
     for (const [name, unit] of units) {
       if (unit.gone) continue;
-      const events = yield* input.read(`${all}/${input.ownedSlice}/${name}`, "memory.events");
+      const events = yield* input.read(pathOf(all, name, unit), "memory.events");
       const count = counter(events, "oom_kill");
       if (count === undefined) {
         if (unit.seen || unit.ended) {
           unit.gone = true;
-          left.push(unit);
+          if (!unit.ended) unit.leftAt = now;
+          if (!unit.isOuter) left.push(unit);
         } else if (now - unit.startedAt > UNSEEN_LIMIT_MS) {
           units.delete(name);
         }
@@ -103,7 +149,7 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
       unit.seen = true;
       const ownLimitHits = counter(events, "oom") ?? unit.ownLimitHits;
       if (count > unit.kills) {
-        accounted += count - unit.kills;
+        if (!unit.isOuter) accounted += count - unit.kills;
         unit.kills = count;
         unit.killedAt = now;
         killed.push({ unit, ownLimit: ownLimitHits > unit.ownLimitHits });
@@ -121,52 +167,77 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
     }
     if (total > accounted) {
       const last = left[0];
-      if (last !== undefined) last.kills += total - accounted;
+      if (last !== undefined) {
+        last.kills += total - accounted;
+        last.killedAt = now;
+      }
       accounted = total;
     }
     return all;
   });
 
+  const publish = Effect.fnUntraced(function* (
+    all: string,
+    name: string,
+    unit: Unit,
+    whose: Whose,
+  ) {
+    const count = Math.max(1, unit.kills - unit.listed);
+    unit.listed = unit.kills;
+    if (whose === "agentEnded") {
+      unit.isEndListed = true;
+      yield* sharedEnds.add(unit.serves);
+    } else unit.outlived = unit.kills;
+    const record = yield* input.explain(name);
+    let { reached } = unit;
+    // The counters of an agent that is gone went with it.
+    if (whose !== "agentAlive" && record !== undefined) {
+      const { fullGroup } = record;
+      const isOwn = fullGroup?.split("/").includes(name) === true;
+      reached = isOwn ? "agent" : fullGroup === all ? "all-agents" : "computer";
+    }
+    const full = reached === "agent" ? pathOf(all, name, unit) : all;
+    const max = yield* input.read(full, "memory.max");
+    yield* PubSub.publish(kills, {
+      unit: name,
+      agent: unit.agent,
+      threadId: unit.threadId,
+      ...(unit.serves === undefined ? {} : { serves: unit.serves() }),
+      count,
+      total: unit.kills,
+      reached,
+      limitBytes:
+        reached === "computer"
+          ? undefined
+          : (limit(max) ?? (reached === "agent" ? input.oneLimit() : undefined)),
+      ...(record === undefined ? {} : { program: record.program }),
+      ...(whose === "agentAlive" ? {} : { [whose]: true }),
+    });
+  });
+
+  /** Whom the kills in a scope hit, once that can be told. */
+  const verdict = (unit: Unit, now: number): Whose | undefined => {
+    if (unit.ended) return unit.isSigkilled ? "agentEnded" : "agentExited";
+    if (unit.gone) return now - unit.leftAt >= EXIT_REPORT_MS ? "agentExited" : undefined;
+    return now - (unit.killedAt ?? now) >= AGENT_EXIT_GRACE_MS ? "agentAlive" : undefined;
+  };
+
   const check = lock.withPermit(
     Effect.gen(function* () {
       const all = yield* input.allAgents;
       if (all === undefined) return;
-      const waiting = [...units.values()].some((unit) => !unit.gone && unit.kills > unit.outlived);
-      const unseen = [...units.values()].some((unit) => !unit.gone && !unit.seen);
-      if (!waiting && !unseen && (yield* readTotal(all)) === seenTotal) return;
+      const needsLook = [...units.values()].some(
+        ({ kills: found, listed, gone, seen, isOuter }) =>
+          found > listed || (!gone && (!seen || isOuter)),
+      );
+      if (!needsLook && (yield* readTotal(all)) === seenTotal) return;
       yield* refresh();
       const now = yield* Clock.currentTimeMillis;
       for (const [name, unit] of units) {
-        if (unit.gone && unit.threadId === undefined) units.delete(name);
-        if (
-          unit.gone ||
-          unit.ended ||
-          unit.kills <= unit.outlived ||
-          now - (unit.killedAt ?? now) < AGENT_EXIT_GRACE_MS
-        ) {
-          continue;
-        }
-        const count = unit.kills - unit.outlived;
-        const { reached } = unit;
-        unit.outlived = unit.kills;
-        const limitBytes =
-          reached === "computer"
-            ? undefined
-            : limit(
-                yield* input.read(
-                  reached === "agent" ? `${all}/${input.ownedSlice}/${name}` : all,
-                  "memory.max",
-                ),
-              );
-        yield* PubSub.publish(kills, {
-          unit: name,
-          agent: unit.agent,
-          threadId: unit.threadId,
-          count,
-          total: unit.kills,
-          reached,
-          limitBytes,
-        });
+        const whose = unit.kills > unit.listed ? verdict(unit, now) : undefined;
+        if (whose !== undefined) yield* publish(all, name, unit, whose);
+        if (unit.gone && unit.threadId === undefined && unit.kills <= unit.listed)
+          units.delete(name);
       }
     }),
   );
@@ -184,35 +255,60 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
       unit: string,
       agent: string,
       threadId: string | undefined,
+      place: "own" | "outer" = "own",
+      serves?: () => ReadonlyArray<string>,
     ) {
+      sharedEnds.forget(serves);
       // Counts before the first agent can add to them; no slice yet means no kills yet.
       if (accounted === undefined) {
         yield* lock.withPermit(refresh());
         accounted ??= 0;
         sharedLimitHits ??= 0;
       }
-      units.set(unit, {
+      const now = yield* Clock.currentTimeMillis;
+      const entry: Unit = {
         agent,
         threadId,
-        startedAt: yield* Clock.currentTimeMillis,
+        serves,
+        isOuter: place === "outer",
+        startedAt: now,
         seen: false,
         kills: 0,
         ownLimitHits: 0,
         outlived: 0,
+        listed: 0,
         killedAt: undefined,
         reached: "agent",
         ended: false,
+        isSigkilled: false,
+        isEndListed: false,
+        leftAt: now,
         gone: false,
-      });
+      };
+      if (entry.isOuter) {
+        // One that ran before this server has a past, which is not news.
+        const all = yield* input.allAgents;
+        const events =
+          all === undefined ? "" : yield* input.read(pathOf(all, unit, entry), "memory.events");
+        entry.kills = entry.outlived = entry.listed = counter(events, "oom_kill") ?? 0;
+        entry.ownLimitHits = counter(events, "oom") ?? 0;
+      }
+      units.set(unit, entry);
     }),
     /** The agent's own process exited; what is still in its scope is about to be stopped. */
-    ended: (name: string) =>
+    ended: (name: string, isSigkilled: boolean) =>
       lock.withPermit(
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           const unit = units.get(name);
-          if (unit === undefined || unit.ended) return Effect.void;
+          if (unit === undefined || unit.ended) return;
           unit.ended = true;
-          return Effect.asVoid(refresh());
+          unit.isSigkilled = isSigkilled;
+          unit.leftAt = yield* Clock.currentTimeMillis;
+          const all = yield* refresh();
+          // Now, as the server itself may be about to stop.
+          if (all !== undefined && unit.kills > unit.listed) {
+            yield* publish(all, name, unit, isSigkilled ? "agentEnded" : "agentExited");
+          }
         }),
       ),
     /** "unsure" while an agent that may have been the victim has not exited yet. */
@@ -223,11 +319,37 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
           if (unit === undefined) return "no" as const;
           yield* refresh();
           if (unit.kills <= unit.outlived) return "no" as const;
-          return unit.ended || unit.gone ? ("yes" as const) : ("unsure" as const);
+          if (!unit.ended) return "unsure" as const;
+          // One that exited by itself lost only a command.
+          return unit.isSigkilled ? ("yes" as const) : ("no" as const);
         }),
       ),
+    /** Memory ended the agent itself, also where the kernel's counters don't show it. */
+    agentEnded: (name: string, byComputer: boolean) =>
+      lock.withPermit(
+        Effect.gen(function* () {
+          const unit = units.get(name);
+          const all = yield* input.allAgents;
+          if (unit === undefined || all === undefined || unit.isEndListed) return;
+          if (byComputer) unit.reached = "computer";
+          yield* publish(all, name, unit, "agentEnded");
+        }),
+      ),
+    sharedAgentEnded: sharedEnds.has,
     /** How many kills in the scope are known to be the agent's commands. */
     outlived: (name: string) => units.get(name)?.outlived ?? 0,
-    forget: (name: string) => Effect.sync(() => void units.delete(name)),
+    /** Its thread goes on without this scope. Kills that nobody reported yet are reported now. */
+    forget: (name: string) =>
+      lock.withPermit(
+        Effect.gen(function* () {
+          const unit = units.get(name);
+          if (unit === undefined) return;
+          const all = yield* refresh();
+          if (all !== undefined && unit.kills > unit.listed) {
+            yield* publish(all, name, unit, unit.isSigkilled ? "agentEnded" : "agentExited");
+          }
+          units.delete(name);
+        }),
+      ),
   };
 });
