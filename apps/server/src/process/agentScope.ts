@@ -186,6 +186,7 @@ const makeWindows = Effect.fn("agentScope.makeWindows")(function* (
     freeBytes: () => opened?.jobs?.freeBytes(),
     keepFreeBytes: () => memoryToKeepFree(totalMemoryBytes()),
     programs: () => opened?.jobs?.programs() ?? [],
+    childOf: (unit, pid) => opened?.jobs?.childOf(unit, pid),
     end: (unit, pid) => opened?.jobs?.end(unit, pid) ?? false,
   });
   /** Agents by unit, from their launch until they stop. */

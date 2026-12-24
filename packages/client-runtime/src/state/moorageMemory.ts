@@ -216,7 +216,7 @@ export function memoryNotes({ agents, swap }: AgentMemoryPage, resolve: M) {
       keepsFree === undefined
         ? null
         : resolve(
-            msg`The defaults follow from how much memory this computer has. They can be more than other programs leave free, so when less than ${{ size: formatBuildBytes(keepsFree) }} is free on the whole computer, the largest program that agents started is ended, whatever the limits say. Programs with less than 1 GB and the agents themselves are spared.`,
+            msg`The defaults follow from how much memory this computer has. They can be more than other programs leave free, so when less than ${{ size: formatBuildBytes(keepsFree) }} is free on the whole computer, of the programs that agents started the one that uses the most memory is ended, whatever the limits say. Programs that use less than 1 GB and the agents themselves are spared. If that frees little, the others are left alone for 10 minutes, unless they grow.`,
           ),
     notHeld:
       programs === ""
