@@ -446,7 +446,7 @@ describe("wordsHast", () => {
     );
   });
 
-  it("marks only the Work Items prose names by their capitalised word and whole number", () => {
+  it("marks the Work Items prose names by their word and whole number", () => {
     const marked = (markdown: string) =>
       [...wordsHtml(markdown).matchAll(/<a data-moorage-work="">([^<]*)<\/a>/g)].map(
         ([, text]) => text,
@@ -457,6 +457,24 @@ describe("wordsHast", () => {
           "Bug 233.ts, feature3.example.com, [Bug 4](https://x.dev) or `Bug 5`.",
       ),
     ).toEqual(["Bug 233", "Story #12", "Task#7", "Work Item 9"]);
+    expect(marked("bug 233, Bug 7を修正, 修复了Bug 8的问题, Bug 9을 수정")).toEqual([
+      "bug 233",
+      "Bug 7",
+      "Bug 8",
+      "Bug 9",
+    ]);
+    expect(
+      [
+        ...wordsHtml("Bugs 31, 32 and 33 pass. Bug 31, 2 tests").matchAll(
+          /data-moorage-work="([^"]*)">([^<]*)/g,
+        ),
+      ].map(([, mark, text]) => [mark, text]),
+    ).toEqual([
+      ["Bug 31", "Bugs 31"],
+      ["Bug 32", "32"],
+      ["Bug 33", "33"],
+      ["", "Bug 31"],
+    ]);
     expect(workMentionInLabel(" Story 12. ")).toEqual({ kind: "story", number: 12 });
     expect(workMentionInLabel("Story 12 and its tests")).toBeNull();
   });

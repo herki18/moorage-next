@@ -1,6 +1,6 @@
 import type { Element, ElementContent, Root } from "hast";
 import {
-  WORK_MENTION_BEFORE,
+  findWorkMentions,
   WORK_MENTION_WORDS as WORDS,
   workMentionOf as mentionOf,
   type WorkMention,
@@ -9,7 +9,14 @@ import {
 export type { WorkMention };
 export { isTitleOf, workMentionWithTitle } from "@t3tools/client-runtime/moorage-work-mentions";
 
-const IN_TEXT = new RegExp(WORK_MENTION_BEFORE + WORDS, "gu");
+const KIND_WORD = {
+  bug: "Bug",
+  story: "Story",
+  feature: "Feature",
+  epic: "Epic",
+  task: "Task",
+} as const satisfies Record<NonNullable<WorkMention["kind"]>, string>;
+
 const AS_LABEL = new RegExp(String.raw`^\s*${WORDS}[\s\p{P}]*$`, "u");
 
 /** A link's whole text, when it names an item. */
@@ -23,19 +30,23 @@ const SKIPPED = new Set(["a", "code", "pre", "kbd", "svg", "math", "script", "st
 function mentionParts(value: string): ElementContent[] | null {
   const parts: ElementContent[] = [];
   let start = 0;
-  for (const found of value.matchAll(IN_TEXT)) {
-    const [text] = found;
-    if (found.index > start) parts.push({ type: "text", value: value.slice(start, found.index) });
+  for (const { index, written: text, kind, number } of findWorkMentions(value)) {
+    if (index > start) parts.push({ type: "text", value: value.slice(start, index) });
     parts.push({
       type: "element",
       tagName: "a",
-      // Where no chip may show, the link renderer shows an anchor so marked as its text.
-      properties: { dataMoorageWork: "" },
+      // Where no chip may show, the link renderer shows an anchor so marked as its text. One of a
+      // group ("Bugs 1", "2") does not name its item by itself, so the mark does.
+      properties: {
+        dataMoorageWork: workMentionInLabel(text)
+          ? ""
+          : `${kind === null ? "Work Item" : KIND_WORD[kind]} ${number}`,
+      },
       children: [{ type: "text", value: text }],
     });
-    start = found.index + text.length;
+    start = index + text.length;
   }
-  if (start === 0) return null;
+  if (parts.length === 0) return null;
   if (start < value.length) parts.push({ type: "text", value: value.slice(start) });
   return parts;
 }

@@ -1505,6 +1505,8 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly readAloudId?: string | undefined;
   /** The reply is finished, so a selection in it can be read from. */
   readonly readAloudReadable?: boolean;
+  /** More text may still follow. */
+  readonly streaming: boolean;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -1534,7 +1536,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
     });
   };
   const models = useModelMentions(props.environmentId, props.markdown);
-  const workItems = useWorkMentions(props.environmentId, props.markdown);
+  const workItems = useWorkMentions(props.environmentId, props.markdown, props.streaming);
   const threadIcons = useThreadChipIcons(props.environmentId, liveMarkdown);
   const withGallery = useFilePreviewGallery();
   const checkpoints = useFileLinkCheckpoints(props.markdown, props.linkHandlers, props.reply);
@@ -2270,6 +2272,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
             skills={props.skills}
             readAloudId={readAloudId}
             readAloudReadable={showAssistantMeta}
+            streaming={message.streaming}
           />
         </MarkdownImageAvailableWidthContext>
       ) : null}
@@ -2541,6 +2544,7 @@ function renderFeedEntry(
             onUseArtifactTemplate={props.onUseArtifactTemplate}
             renderImage={props.renderMarkdownImage}
             skills={props.skills}
+            streaming={false}
           />
         </MarkdownImageAvailableWidthContext>
         {entry.text.trim().length > 0 ? (
@@ -3455,7 +3459,7 @@ function UserMessageContent(props: UserMessageContentProps) {
 function UserMessageMarkdownContent(props: UserMessageContentProps) {
   const text = props.text;
   const models = useModelMentions(props.environmentId, text);
-  const workItems = useWorkMentions(props.environmentId, text);
+  const workItems = useWorkMentions(props.environmentId, text, false);
   const messages = useMessages();
   const segments = parseReviewCommentMessageSegments(text, messages);
   const hasReviewComment = segments.some((segment) => segment.kind === "review-comment");
@@ -4542,6 +4546,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       linkHandlers={markdownLinkHandlers}
       renderImage={renderMarkdownImage}
       skills={props.skills}
+      streaming={!options?.finished}
     />
   );
   const reviewCommentColors = useReviewCommentColors();
