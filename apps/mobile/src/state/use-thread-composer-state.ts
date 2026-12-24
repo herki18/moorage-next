@@ -494,6 +494,7 @@ export function useThreadComposerState(input: {
       resolveThreadWorkingStartedAt({
         latestRun: selectedThreadActivityRun,
         runtime: selectedThreadRuntime,
+        heldForUpdate: selectedThreadShell.heldForUpdate,
       }) ?? runlessWorkStartedAt
     );
   })();

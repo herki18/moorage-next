@@ -519,6 +519,10 @@ export function createEnvironmentThreadShellAtoms(input: {
   ) => Atom.Atom<ReadonlyArray<string> | null>;
   /** The environment's Thread groups setting. While off, its threads read as having no group. */
   readonly threadGroupsEnabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  /** Threads whose next message waits for the environment's update. */
+  readonly updateHeldThreadIdsAtom?: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ReadonlyArray<ThreadId>>;
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
@@ -569,6 +573,7 @@ export function createEnvironmentThreadShellAtoms(input: {
 
   // One copy for each thread, so rows keep their identity between snapshots.
   const ungrouped = new WeakMap<OrchestrationV2ThreadShell, OrchestrationV2ThreadShell>();
+  const held = new WeakMap<OrchestrationV2ThreadShell, OrchestrationV2ThreadShell>();
   const environmentThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ReadonlyArray<OrchestrationV2ThreadShell> => {
       let threads = get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS;
@@ -580,6 +585,20 @@ export function createEnvironmentThreadShellAtoms(input: {
           if (!thread.group) return thread;
           let copy = ungrouped.get(thread);
           if (!copy) ungrouped.set(thread, (copy = { ...thread, group: null }));
+          return copy;
+        });
+      }
+      const heldIds = input.updateHeldThreadIdsAtom
+        ? get(input.updateHeldThreadIdsAtom(environmentId))
+        : [];
+      if (heldIds.length > 0) {
+        threads = threads.map((thread) => {
+          // A thread at work with a queued message is still at work.
+          const status = thread.activityRunStatus ?? thread.status;
+          if (status !== "starting" && status !== "queued") return thread;
+          if (!heldIds.includes(thread.id)) return thread;
+          const copy = held.get(thread) ?? { ...thread, heldForUpdate: true };
+          held.set(thread, copy);
           return copy;
         });
       }

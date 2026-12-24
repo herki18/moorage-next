@@ -1180,8 +1180,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     },
     [providers],
   );
-  const { latestRun, runlessWorkStartedAt, activeWorkStartedAt, providerSubagentStatus } =
-    useAtomValue(environmentThreadDetails.structureValueAtom(threadRef, selectActivity));
+  const { latestRun, runlessWorkStartedAt, providerSubagentStatus, ...activity } = useAtomValue(
+    environmentThreadDetails.structureValueAtom(threadRef, selectActivity),
+  );
+  const activeWorkStartedAt = shell?.heldForUpdate ? null : activity.activeWorkStartedAt;
 
   const providerSubagentProvider =
     isProviderSubagent && shell
