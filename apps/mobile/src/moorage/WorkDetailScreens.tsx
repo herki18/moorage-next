@@ -13,7 +13,8 @@ import { useAdaptiveWorkspaceLayout } from "../features/layout/adaptive-workspac
 import { useAndroidWorkspaceBack } from "../features/layout/workspace/useAndroidWorkspaceNavigation";
 import { NativeScrollView } from "../native/NativeScrollViewMarker";
 import { useProducts } from "./products";
-import { StateDot, WorkRowView } from "./WorkRows";
+import { ago, StateDot, WorkRowView } from "./WorkRows";
+import { WorkText } from "./WorkText";
 import { findProject } from "./work";
 import {
   addItemNote,
@@ -228,9 +229,11 @@ function Section({ label, children }: { readonly label: string; readonly childre
 function Lines({
   label,
   lines,
+  own,
 }: {
   readonly label: string;
   readonly lines: ReadonlyArray<string>;
+  readonly own: number;
 }) {
   if (lines.length === 0) return null;
   return (
@@ -240,9 +243,27 @@ function Lines({
           <Text className="w-5 text-right text-sm tabular-nums text-foreground-muted">
             {index + 1}
           </Text>
-          <Text selectable className="min-w-0 flex-1 text-base leading-6 text-foreground">
-            {line}
+          <View className="min-w-0 flex-1">
+            <WorkText text={line} own={own} />
+          </View>
+        </View>
+      ))}
+    </Section>
+  );
+}
+
+/** What people and agents noted on it, newest first. */
+function Notes({ row }: { readonly row: WorkRow }) {
+  const notes = row.record.events?.filter(({ kind }) => kind === "note") ?? [];
+  if (notes.length === 0) return null;
+  return (
+    <Section label="Notes">
+      {notes.map((note) => (
+        <View key={`${note.hoursAgo}:${note.words}`} className="gap-0.5 pb-2">
+          <Text className="text-xs text-foreground-muted">
+            {note.by} · {ago(note.hoursAgo)}
           </Text>
+          <WorkText text={note.words ?? ""} own={row.number} />
         </View>
       ))}
     </Section>
@@ -331,25 +352,22 @@ export function WorkItemScreen({
       </View>
       {detail?.purpose ? (
         <Section label="Purpose">
-          <Text selectable className="text-base leading-6 text-foreground">
-            {detail.purpose}
-          </Text>
+          <WorkText text={detail.purpose} own={row.number} />
         </Section>
       ) : null}
       {detail?.problem ? (
         <Section label="Problem">
-          <Text selectable className="text-base leading-6 text-foreground">
-            {detail.problem}
-          </Text>
+          <WorkText text={detail.problem} own={row.number} />
         </Section>
       ) : null}
-      <Lines label="Acceptance" lines={detail?.acceptance ?? []} />
-      <Lines label="Requirements" lines={detail?.requirements ?? []} />
+      <Lines label="Acceptance" lines={detail?.acceptance ?? []} own={row.number} />
+      <Lines label="Requirements" lines={detail?.requirements ?? []} own={row.number} />
       {detail || reading ? null : (
         <Text className="px-5 pt-5 text-sm text-foreground-muted">
           Nothing is written about it yet.
         </Text>
       )}
+      <Notes row={row} />
       {mayChange && row.item ? <NoteSection row={row} /> : null}
     </Page>
   );

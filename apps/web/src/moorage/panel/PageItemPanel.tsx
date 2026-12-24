@@ -8,6 +8,7 @@ import { useProducts } from "../products/store";
 import { Gone, WorkItemView } from "./MoorageSurfaceContent";
 import { setOpenMode } from "./openMode";
 import { PagePanel, type ItemPlace } from "./PagePanel";
+import type { CameFrom } from "./PanelHeader";
 import { findItem, itemName } from "./workItem";
 import type { WhereActions } from "./WorkItemWhere";
 
@@ -16,6 +17,7 @@ export function PageItemPanel({
   openKey,
   place,
   list,
+  cameFrom,
   onMove,
   onClose,
   ...where
@@ -24,6 +26,7 @@ export function PageItemPanel({
   readonly openKey: string;
   readonly place: ItemPlace;
   readonly list: ReadonlyArray<WorkRowView>;
+  readonly cameFrom: CameFrom | undefined;
   readonly onMove: (row: WorkRowView) => void;
   readonly onClose: () => void;
 }) {
@@ -43,6 +46,7 @@ export function PageItemPanel({
             list={list}
             mode={place.narrow ? null : place.mode}
             covers={place.narrow}
+            cameFrom={cameFrom}
             onMode={setOpenMode}
             onMove={onMove}
             onClose={onClose}
