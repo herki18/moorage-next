@@ -231,6 +231,23 @@ const make = Effect.gen(function* () {
     return result.answer;
   }, writing.withPermit);
 
+  // Reading a copy checks its link again, so this only tells an open app sooner.
+  yield* sessions.streamChanges.pipe(
+    Stream.runForEach((change) =>
+      change.type === "clientRemoved"
+        ? Effect.gen(function* () {
+            if (yield* isLive(change.sessionId)) return;
+            yield* end(change.sessionId).pipe(writing.withPermit);
+          }).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not end the copies of a removed link", { cause }),
+            ),
+          )
+        : Effect.void,
+    ),
+    Effect.forkScoped,
+  );
+
   return ReceivedCopies.of({
     read,
     blob: Effect.fn("ReceivedCopies.blob")(function* (digest) {

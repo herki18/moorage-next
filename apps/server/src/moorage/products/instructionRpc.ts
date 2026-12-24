@@ -8,6 +8,7 @@ import {
 import { MoorageProductsUnavailableError } from "@t3tools/contracts/moorageProducts";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -15,6 +16,7 @@ import * as Stream from "effect/Stream";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
+import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
 import * as ThreadInstructions from "../instructions/ThreadInstructions.ts";
 import { keepsProducts } from "./home.ts";
 import * as InstructionStore from "./InstructionStore.ts";
@@ -26,6 +28,10 @@ const PERSON: MoorageWorkActor = { type: "person", name: null };
 export const makeInstructionRpcHandlers = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(InstructionStore.InstructionStore);
   const threadInstructions = yield* Effect.serviceOption(ThreadInstructions.ThreadInstructions);
+  const copyChanges = Option.match(yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies), {
+    onNone: () => Stream.empty,
+    onSome: ({ changes }) => changes,
+  });
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
@@ -66,10 +72,14 @@ export const makeInstructionRpcHandlers = Effect.gen(function* () {
 
   return {
     [WS_METHODS.moorageInstructionsOfThread]: ofThread,
-    // Without a store nothing changes. An error would make an app that shows a thread ask on.
+    // Without a store only a copy changes. An error would make an app that shows a thread ask on.
     [WS_METHODS.moorageInstructionsSubscribe]: () =>
       Option.match(store, {
-        onNone: () => Stream.concat(Stream.make({ revision: 0 }), Stream.never),
+        onNone: () =>
+          Stream.concat(Stream.merge(Stream.make(undefined), copyChanges), Stream.never).pipe(
+            Stream.mapEffect(() => Clock.currentTimeMillis),
+            Stream.map((revision) => ({ revision })),
+          ),
         onSome: (service) => service.changes,
       }),
     [WS_METHODS.moorageInstructionsGet]: (input: MoorageInstructionsGetInput) =>

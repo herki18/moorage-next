@@ -86,7 +86,7 @@ function InstructionsDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const { received, next, at, kept } = thread;
+  const { received, next, at, kept, copy } = thread;
   const had = new Map(received.map((entry) => [keyOf(entry), entry.version]));
   const coming = next?.filter((entry) => had.get(keyOf(entry)) !== entry.version) ?? [];
   return (
@@ -104,7 +104,14 @@ function InstructionsDialog({
             ) : kept ? (
               "This thread's agent has not been told these yet."
             ) : (
-              "This thread runs on a server that keeps no products, so its agent gets no instructions."
+              "No copy here. This computer gets instructions from the server that keeps your products, once that server is linked to it with full access."
+            )}
+            {copy === undefined ? null : (
+              <>
+                {" "}
+                They come from {copy.from}, confirmed{" "}
+                <ArtifactAge at={new Date(copy.confirmedAt).toISOString()} full />.
+              </>
             )}
           </DialogDescription>
         </DialogHeader>

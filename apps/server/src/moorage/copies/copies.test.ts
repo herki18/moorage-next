@@ -220,7 +220,14 @@ it.effect("ends a copy with its link, and never when the sessions can't be read"
       yield* Ref.set(b.sessionsFail, false);
       assert.strictEqual(yield* b.held, `{"a":1}`);
 
+      const ended = yield* Deferred.make<void>();
+      yield* b.copies.changes.pipe(
+        Stream.runForEach(() => Deferred.succeed(ended, undefined)),
+        Effect.forkScoped,
+      );
       yield* a.links.unlink(laptop.environmentId);
+      // Without anyone reading it.
+      yield* Deferred.await(ended);
       assert.isNull(yield* b.held);
       // The link made again brings it back, though its text never changed.
       yield* TestClock.adjust("1 second");

@@ -135,7 +135,7 @@ const make = Effect.gen(function* () {
           : yield* decodeReceived(row.received_json).pipe(Effect.orElseSucceed(() => []));
       const next = yield* forTurn(place);
       return {
-        kept: Option.isSome(store),
+        ...(Option.isSome(store) ? yield* store.value.origin : { kept: false }),
         received,
         at: row?.at ?? null,
         next: buildProductInstructions(next) === buildProductInstructions(received) ? null : next,

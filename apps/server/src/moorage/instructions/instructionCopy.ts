@@ -1,3 +1,4 @@
+import type { MoorageThreadInstructions } from "@t3tools/contracts/moorageInstructions";
 import type { MoorageProductsUnavailableError } from "@t3tools/contracts/moorageProducts";
 import { ProductInstructions } from "@t3tools/provider-core/server/moorageInstructions";
 import * as Effect from "effect/Effect";
@@ -45,6 +46,8 @@ export interface InstructionsByRepository {
     ReadonlyArray<ProductInstructions>,
     MoorageProductsUnavailableError | ReceivedCopies.CopiesUnavailableError | Schema.SchemaError
   >;
+  /** Whether there is anything to give from, and the copy it is when it is one. */
+  readonly origin: Effect.Effect<Pick<MoorageThreadInstructions, "kept" | "copy">>;
 }
 
 /**
@@ -53,12 +56,25 @@ export interface InstructionsByRepository {
  */
 export const instructionsByRepository = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(InstructionStore.InstructionStore);
-  if (Option.isSome(store)) return Option.some<InstructionsByRepository>(store.value);
+  if (Option.isSome(store))
+    return Option.some<InstructionsByRepository>({
+      forRepository: store.value.forRepository,
+      origin: Effect.succeed({ kept: true }),
+    });
   const copies = yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies);
   return Option.map(copies, (held): InstructionsByRepository => ({
     forRepository: Effect.fnUntraced(function* (key) {
       const copy = yield* held.read(KIND);
       return copy === null ? [] : ((yield* decodeCopy(copy.body))[key] ?? []);
     }),
+    origin: held.read(KIND).pipe(
+      Effect.map((copy) =>
+        copy === null
+          ? { kept: false }
+          : { kept: true, copy: { from: copy.from, confirmedAt: copy.confirmedAt } },
+      ),
+      // Unreadable is not "no copy".
+      Effect.orElseSucceed(() => ({ kept: true })),
+    ),
   }));
 });

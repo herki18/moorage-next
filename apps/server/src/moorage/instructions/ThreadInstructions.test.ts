@@ -199,6 +199,11 @@ describe("ThreadInstructions on a server that keeps no Products", () => {
       assert.deepEqual(yield* given("/other-fork"), []);
       yield* threads.received(threadId, yield* threads.forTurn({ threadId, folders: ["/app"] }));
 
+      const origin = threads
+        .ofThread({ threadId, folders: ["/app"] })
+        .pipe(Effect.map(({ kept, copy }) => ({ kept, from: copy?.from })));
+      assert.deepEqual(yield* origin, { kept: true, from: "Linux" });
+
       yield* sql`ALTER TABLE copies_received RENAME TO away`;
       assert.deepEqual(yield* given("/app"), both);
       yield* sql`ALTER TABLE away RENAME TO copies_received`;
@@ -207,6 +212,7 @@ describe("ThreadInstructions on a server that keeps no Products", () => {
         ["wayfarer", ""],
         ["app", ""],
       ]);
+      assert.deepEqual(yield* origin, { kept: false, from: undefined });
     }).pipe(Effect.provide(layerCopied)),
   );
 });
