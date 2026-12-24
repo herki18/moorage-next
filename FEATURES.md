@@ -20,14 +20,15 @@ and desktop app.
   Project's, then the Product's. Earlier versions stay and can be brought back, and a thread's
   details show word for word what its agent was told. Agents can suggest new text; it counts only
   once a person approves it there. A removed Project gets its instructions back when its repository
-  is added again. (Feature 10589)
+  is added again. (Feature 10589,
+  [#98](https://github.com/herki18/moorage-next/pull/98))
 - The top bar says which Product or Project you are in and narrows the pages to it. Each browser
   tab keeps its own. In the thread sidebar it narrows the list the way T3 Code's machine filter
   does, and the two apply together. (moorage#7010, Story 10239,
   [#2](https://github.com/herki18/moorage-next/pull/2))
 - Instructions written on a Product or Project also reach threads on computers this server is linked
   to with full access, and stay there while it is away. Settings > Products says which computers have
-  them. (Story 10593)
+  them. (Story 10593, [#98](https://github.com/herki18/moorage-next/pull/98))
 - Pull requests and Issues show only the repositories you want to see; a fork's original starts
   hidden. The phone apps hide the original too but can't choose yet. (moorage#7011,
   [#2](https://github.com/herki18/moorage-next/pull/2))
