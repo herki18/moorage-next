@@ -190,6 +190,7 @@ import {
   isUnsupportedWindowsProjectPath,
   resolveProjectPathForDispatch,
 } from "@t3tools/client-runtime/state/projects";
+import { clonesSetting } from "@t3tools/shared/agentFolder";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   dispatchCommandPalette,
@@ -513,7 +514,9 @@ function OpenCommandPaletteDialog(props: {
       const owner = environments.find(
         (environment) => environment.environmentId === workspaceFolder.thread.environmentId,
       );
-      const path = getAddProjectInitialQuery(owner?.serverConfig?.settings.addProjectBaseDirectory);
+      const path = getAddProjectInitialQuery(
+        owner?.serverConfig ? clonesSetting(owner.serverConfig.settings) : null,
+      );
       return {
         query: isExplicitRelativeProjectPath(path) ? "~/" : path,
         linkedThreadSearch: null,
@@ -957,7 +960,9 @@ function OpenCommandPaletteDialog(props: {
   const paletteMode = getCommandPaletteMode({ currentView, isBrowsing });
   const getAddProjectInitialQueryForEnvironment = (environmentId: EnvironmentId | null): string => {
     const environment = environments.find((candidate) => candidate.environmentId === environmentId);
-    return getAddProjectInitialQuery(environment?.serverConfig?.settings.addProjectBaseDirectory);
+    return getAddProjectInitialQuery(
+      environment?.serverConfig ? clonesSetting(environment.serverConfig.settings) : null,
+    );
   };
 
   const { projectByKey } = useProjectLookups();

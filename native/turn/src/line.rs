@@ -97,6 +97,12 @@ pub enum Reason {
         needs: u64,
         free: u64,
     },
+    /// The limit for all of them together leaves less than it needs.
+    MemoryFull {
+        needs: u64,
+        used: u64,
+        allowed: u64,
+    },
     BehindOlder {
         free: u64,
     },
@@ -116,6 +122,8 @@ pub enum Answer {
 struct Settings {
     total: Option<usize>,
     kinds: BTreeMap<String, usize>,
+    /// The most memory all commands may use together, in bytes.
+    memory: Option<u64>,
     projects: Vec<Project>,
 }
 
@@ -304,7 +312,9 @@ impl Settings {
     fn plan(&self, all: &[Entry]) -> BTreeMap<String, Option<Reason>> {
         let mut plan = BTreeMap::new();
         let mut taken: Vec<&Entry> = all.iter().filter(|one| one.holds_place()).collect();
-        let mut room = free_memory(all);
+        let (mut room, used) = memory(all);
+        // What the limit for all of them leaves.
+        let mut left = self.memory.map(|limit| limit.saturating_sub(used));
         // Free as well, but older ones wait for it.
         let mut kept = 0;
         // Those inside others first: the ones around them hold a place and memory until they are done.
@@ -323,8 +333,21 @@ impl Settings {
             {
                 // On a smaller computer the whole number might never be free.
                 let needs = needs.min(os::computer_memory("MemTotal").unwrap_or(needs) / 2);
+                // Nor under a lower limit. The one around an inner command holds its share until
+                // both are done, so that one doesn't wait for the limit.
+                let limit = self.memory.filter(|_| next.inside.is_none());
+                let needs = limit.map_or(needs, |limit| needs.min(limit));
                 let free = room + kept;
-                if needs > room {
+                if let (Some(allowed), Some(left)) = (limit, left)
+                    && needs > left
+                {
+                    wait = Some(Reason::MemoryFull {
+                        needs,
+                        used: allowed - left,
+                        allowed,
+                    });
+                }
+                if wait.is_none() && needs > room {
                     wait = Some(if needs <= free {
                         Reason::BehindOlder { free }
                     } else {
@@ -334,6 +357,7 @@ impl Settings {
                 }
                 // Also when it waits: smaller ones behind it would keep taking what comes free.
                 room = room.saturating_sub(needs);
+                left = left.map(|left| left.saturating_sub(needs));
             }
             // An older one that can start goes first; one that can't doesn't hold up the rest.
             if wait.is_none() && next.inside.is_none() {
@@ -346,10 +370,10 @@ impl Settings {
 }
 
 /// Free now, less what running commands may still ask for and what the rest of the computer keeps.
-fn free_memory(all: &[Entry]) -> u64 {
-    let Some(free) = os::computer_memory("MemAvailable") else {
-        return u64::MAX;
-    };
+/// Then what those commands use, with what they may still ask for. Small ones never wait for the
+/// limit on that, so they don't count for it while they stay small: a stream of them would hold a large one back
+/// for good.
+fn memory(all: &[Entry]) -> (u64, u64) {
     // One that does nothing may never go on, and then nobody would get its share.
     // Nor do those around one that waits.
     let mut around = BTreeSet::new();
@@ -365,15 +389,26 @@ fn free_memory(all: &[Entry]) -> u64 {
     let active = |one: &&Entry| {
         one.started.is_some() && one.idle.is_none() && !one.is_paused && !around.contains(&one.id)
     };
-    let promised: u64 = all.iter().filter(active).map(still_to_come).sum();
-    free.saturating_sub(promised + os::computer_memory("MemTotal").unwrap_or(0) / 15)
+    let (used, promised) = all
+        .iter()
+        .filter(active)
+        .map(|one| {
+            let used = one.group.as_deref().and_then(os::group_memory).unwrap_or(0);
+            let promised = still_to_come(one, used);
+            let is_small = one.is_small && used < SMALL;
+            (if is_small { 0 } else { used + promised }, promised)
+        })
+        .fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
+    let free = os::computer_memory("MemAvailable").map_or(u64::MAX, |free| {
+        free.saturating_sub(promised + os::computer_memory("MemTotal").unwrap_or(0) / 15)
+    });
+    (free, used)
 }
 
 /// How much more a running command may soon use. What it asked for says little: agents guess, and
 /// guess high. After half a minute it is taken to double at most.
-fn still_to_come(one: &Entry) -> u64 {
+fn still_to_come(one: &Entry, used: u64) -> u64 {
     let Some(needs) = one.needs else { return 0 };
-    let used = one.group.as_deref().and_then(os::group_memory).unwrap_or(0);
     let rest = needs.saturating_sub(used);
     match one.started {
         Some(started) if now().saturating_sub(started) > SETTLED => rest.min(used),
@@ -821,6 +856,10 @@ impl Line {
         let taken: Vec<_> = all.iter().filter(|one| one.holds_place()).collect();
         let large = taken.iter().filter(|one| !one.is_small).count();
         println!("total: {large} of {} in use", settings.total());
+        if let Some(limit) = settings.memory {
+            let used = gigabytes(memory(&all).1);
+            println!("memory: {used} of {} in use or promised", gigabytes(limit));
+        }
         let kinds: BTreeSet<_> = settings
             .kinds
             .keys()
@@ -898,6 +937,19 @@ impl std::fmt::Display for Reason {
                     "needs {} of memory, {} is free",
                     gigabytes(*needs),
                     gigabytes(*free)
+                )
+            }
+            Self::MemoryFull {
+                needs,
+                used,
+                allowed,
+            } => {
+                write!(
+                    out,
+                    "needs {} of memory, {} of the {} for heavy commands are in use or kept",
+                    gigabytes(*needs),
+                    gigabytes(*used),
+                    gigabytes(*allowed)
                 )
             }
             Self::BehindOlder { free } => {

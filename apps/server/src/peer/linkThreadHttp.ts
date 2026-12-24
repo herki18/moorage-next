@@ -11,10 +11,12 @@ import {
   PEER_LINK_THREADS_ROUTE,
   PeerLinkThreadsResult,
 } from "@t3tools/contracts/peerLink";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Order from "effect/Order";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -27,6 +29,7 @@ import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 import { linkedSnapshotHash } from "./linkedSnapshotHash.ts";
@@ -195,10 +198,21 @@ const itemRoute = HttpRouter.add(
   }),
 );
 
-/** The most threads one list carries; the newest come first. */
+/** The most threads one list carries. */
 const THREAD_LIST_LIMIT = 200;
 
-// Active top-level threads, newest first: what the owner's sidebar would list.
+const SHELF_ORDER = { open: 0, snoozed: 1, settled: 2 } as const;
+
+/** Open threads first, so the limit never drops one for a finished thread; newest first in each. */
+const byShelf = <T extends { readonly updatedAt: DateTime.Utc }>(
+  shelfOf: (thread: T) => keyof typeof SHELF_ORDER,
+) =>
+  Order.combine(
+    Order.mapInput(Order.Number, (thread: T) => SHELF_ORDER[shelfOf(thread)]),
+    Order.mapInput(Order.flip(DateTime.Order), (thread: T) => thread.updatedAt),
+  );
+
+// Active top-level threads: what the owner's sidebar would list.
 const threadsRoute = HttpRouter.add(
   "GET",
   PEER_LINK_THREADS_ROUTE,
@@ -207,36 +221,47 @@ const threadsRoute = HttpRouter.add(
     if (HttpServerResponse.isHttpServerResponse(session)) return session;
     const threads = yield* ThreadManagement.ThreadManagementService;
     const projects = yield* ProjectStore.ProjectStoreV2;
-    const body = yield* Effect.all([
-      threads.getShellSnapshot({ location: "active" }),
-      projects.listShells(),
-    ]).pipe(
-      Effect.map(([snapshot, projectShells]) => {
-        const projectTitles = new Map(projectShells.map((project) => [project.id, project.title]));
-        const listed = snapshot.threads
-          .filter(
-            (thread) =>
-              thread.deletedAt === null &&
-              thread.lineage.relationshipToParent !== "subagent" &&
-              thread.lineage.sideChat !== true,
-          )
-          .toSorted(
-            (a, b) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
-          );
-        return {
-          threads: listed.slice(0, THREAD_LIST_LIMIT).map((thread) => ({
+    const body = yield* Effect.gen(function* () {
+      const nowMs = yield* Clock.currentTimeMillis;
+      const active = yield* threads.listProjectThreads({ includeSubagents: false });
+      // Only a shell says whether a snooze still holds; building one is the costly part.
+      const listed = active
+        .toSorted(
+          byShelf((thread) =>
+            thread.settledOverride === "settled"
+              ? "settled"
+              : thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs
+                ? "snoozed"
+                : "open",
+          ),
+        )
+        .slice(0, THREAD_LIST_LIMIT);
+      const [snapshot, projectShells] = yield* Effect.all([
+        threads.getShellSnapshot({ location: "active", threadIds: listed.map(({ id }) => id) }),
+        projects.listShells(),
+      ]);
+      const projectTitles = new Map(projectShells.map((project) => [project.id, project.title]));
+      const shelfOf = (thread: (typeof snapshot.threads)[number]) =>
+        thread.settledOverride === "settled"
+          ? "settled"
+          : isSnoozed(thread, nowMs)
+            ? "snoozed"
+            : "open";
+      return yield* encodeThreads({
+        threads: snapshot.threads.toSorted(byShelf(shelfOf)).map((thread) => {
+          const shelf = shelfOf(thread);
+          return {
             id: thread.id,
             title: thread.title,
             projectTitle: projectTitles.get(thread.projectId) ?? null,
             working: thread.activeRunId !== null,
+            ...(shelf === "open" ? {} : { shelf }),
             updatedAt: thread.updatedAt,
-          })),
-          truncated: listed.length > THREAD_LIST_LIMIT,
-        };
-      }),
-      Effect.flatMap(encodeThreads),
-      Effect.option,
-    );
+          };
+        }),
+        truncated: active.length > THREAD_LIST_LIMIT,
+      });
+    }).pipe(Effect.option);
     if (body._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(
       HttpServerResponse.jsonUnsafe(body.value, { headers: NO_STORE }),

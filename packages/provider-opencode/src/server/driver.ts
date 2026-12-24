@@ -398,6 +398,7 @@ export const OpenCodeDriver: ProviderDriver<
       serverPassword: effectiveConfig.serverPassword,
       directory: host.paths.cwd,
       environment: processEnv,
+      instanceId,
       // Read at spawn, including after idle expiry. A shared server keeps its
       // setting until it exits so a toggle cannot interrupt another thread.
       disableBackgroundCompaction: Effect.gen(function* () {

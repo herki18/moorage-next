@@ -8,7 +8,7 @@ import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useAddLinkedEnvironment, type LinkedEnvironmentToAdd } from "../../state/linkedThread";
-import { useLinkedEnvironmentOffers } from "../../state/peerLinks";
+import { type MissingLinkedMachine, useMissingLinkedMachines } from "../../state/peerLinks";
 import { saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { LinkedEnvironmentThreadsButton } from "./LinkedEnvironmentThreadsSheet";
@@ -43,6 +43,8 @@ export function useAddLinkedMachine() {
  */
 export function LinkedEnvironmentUnreachable(props: {
   readonly label: string;
+  /** It does not answer the linking environment either, so its threads cannot be read. */
+  readonly offline: boolean;
   readonly machine?: LinkedEnvironmentToAdd;
 }) {
   const gt = useGT();
@@ -52,15 +54,21 @@ export function LinkedEnvironmentUnreachable(props: {
       className="gap-1 rounded-xl border border-danger-border bg-danger px-3 py-2.5"
     >
       <Text className="font-t3-medium text-sm text-danger-foreground">
-        {gt`None of ${{ machine: props.label }}'s addresses answer from this device`}
+        {props.offline
+          ? gt`${{ machine: props.label }} is not answering`
+          : gt`None of ${{ machine: props.label }}'s addresses answer from this device`}
       </Text>
       <Text className="text-sm text-danger-foreground">
-        <T>
-          It may need an HTTPS or Tailscale address this device can reach. Join a network it is on,
-          or give it such an address, and try again.
-        </T>
+        {props.offline ? (
+          <T>It may be asleep or off. Wake it, then try again.</T>
+        ) : (
+          <T>
+            It may need an HTTPS or Tailscale address this device can reach. Join a network it is
+            on, or give it such an address, and try again.
+          </T>
+        )}
       </Text>
-      {props.machine === undefined ? null : (
+      {props.machine === undefined || props.offline ? null : (
         <View className="mt-1 self-start">
           <LinkedEnvironmentThreadsButton machine={props.machine} />
         </View>
@@ -70,67 +78,91 @@ export function LinkedEnvironmentUnreachable(props: {
 }
 
 /**
- * Offers, one at a time, a machine an environment of this app links to with full access and this
- * device has not added. "Not now" stops offering that machine on this device.
+ * The machines an environment of this app links to that this device has not added. The first one
+ * not yet answered is offered on a card, and "Not now" shrinks it to a row like the others.
  */
-export function LinkedEnvironmentOfferCard() {
+export function LinkedMachines() {
   const gt = useGT();
-  const offers = useLinkedEnvironmentOffers();
-  const machine = useAddLinkedMachine();
+  const machines = useMissingLinkedMachines();
+  const adding = useAddLinkedMachine();
   const savePreferences = useAtomCommand(saveMobilePreferences);
-  if (machine.added !== null) {
-    return (
-      <View
-        accessibilityLiveRegion="polite"
-        className="mx-2 mb-3 flex-row items-center gap-2 rounded-xl border border-border-subtle bg-card p-3"
-      >
-        <Text className="min-w-0 flex-1 text-sm font-t3-bold text-foreground">
-          {gt`${{ machine: machine.added.label }} is added to this device`}
-        </Text>
-        <Button size="compact" tone="text" label={gt`Done`} onPress={machine.clearAdded} />
-      </View>
-    );
-  }
-  const offer = offers[0];
-  if (offer === undefined) return null;
-  const connecting = machine.state.phase === "connecting";
-  const unreachable =
-    machine.state.phase === "unreachable" && machine.state.environmentId === offer.environmentId
-      ? machine.state
-      : null;
-  const notNow = () => {
+  const { state, added } = adding;
+  const busy = state.phase === "connecting";
+  const offer = added === null ? machines.find((machine) => machine.offered) : undefined;
+  const unreachable = (machine: MissingLinkedMachine) =>
+    state.phase === "unreachable" && state.environmentId === machine.environmentId ? (
+      <LinkedEnvironmentUnreachable label={state.label} offline={state.offline} machine={machine} />
+    ) : null;
+  const addButton = (machine: MissingLinkedMachine, tone: "primary" | "secondary") => (
+    <Button
+      size="compact"
+      tone={tone}
+      label={unreachable(machine) === null ? gt`Add` : gt`Try again`}
+      loading={busy && state.environmentId === machine.environmentId}
+      disabled={busy}
+      onPress={() => void adding.add(machine)}
+    />
+  );
+  const notNow = (machine: MissingLinkedMachine) => {
     void savePreferences({
       transform: (current) => ({
         dismissedLinkedEnvironmentOffers: [
-          ...new Set([...(current.dismissedLinkedEnvironmentOffers ?? []), offer.environmentId]),
+          ...new Set([...(current.dismissedLinkedEnvironmentOffers ?? []), machine.environmentId]),
         ],
       }),
     });
   };
+  const rows = machines.filter((machine) => machine !== offer);
   return (
-    <View className="mx-2 mb-3 gap-2.5 rounded-xl border border-border-subtle bg-card p-3">
-      <Text className="text-sm font-t3-bold text-foreground">
-        {gt`${{ machine: offer.label }} is linked to ${{ server: offer.viaLabel }}. Add it to this device?`}
-      </Text>
-      {unreachable === null ? null : (
-        <LinkedEnvironmentUnreachable label={unreachable.label} machine={offer} />
+    <>
+      {added === null ? null : (
+        <View
+          accessibilityLiveRegion="polite"
+          className="mx-2 mb-3 flex-row items-center gap-2 rounded-xl border border-border-subtle bg-card p-3"
+        >
+          <Text className="min-w-0 flex-1 text-sm font-t3-bold text-foreground">
+            {gt`${{ machine: added.label }} is added to this device`}
+          </Text>
+          <Button size="compact" tone="text" label={gt`Done`} onPress={adding.clearAdded} />
+        </View>
       )}
-      <View className="flex-row gap-2">
-        <Button
-          size="compact"
-          tone="primary"
-          label={unreachable === null ? gt`Add` : gt`Try again`}
-          loading={connecting}
-          onPress={() => void machine.add(offer)}
-        />
-        <Button
-          size="compact"
-          tone="text"
-          label={gt`Not now`}
-          disabled={connecting}
-          onPress={notNow}
-        />
-      </View>
-    </View>
+      {offer === undefined ? null : (
+        <View className="mx-2 mb-3 gap-2.5 rounded-xl border border-border-subtle bg-card p-3">
+          <Text className="text-sm font-t3-bold text-foreground">
+            {gt`${{ machine: offer.label }} is linked to ${{ server: offer.viaLabel }}. Add it to this device?`}
+          </Text>
+          {unreachable(offer)}
+          <View className="flex-row gap-2">
+            {addButton(offer, "primary")}
+            <Button
+              size="compact"
+              tone="text"
+              label={gt`Not now`}
+              disabled={busy}
+              onPress={() => notNow(offer)}
+            />
+          </View>
+        </View>
+      )}
+      {rows.length === 0 ? null : (
+        <View className="mx-2 mb-3 gap-3 rounded-xl border border-border-subtle p-3">
+          {rows.map((machine) => (
+            <View key={machine.environmentId} className="gap-2.5">
+              <View className="flex-row flex-wrap items-center gap-2">
+                <View className="min-w-24 flex-1">
+                  <Text numberOfLines={1} className="text-sm font-t3-medium text-foreground">
+                    {machine.label}
+                  </Text>
+                  <Text className="text-xs text-foreground-muted">{gt`Not on this device`}</Text>
+                </View>
+                <LinkedEnvironmentThreadsButton machine={machine} />
+                {machine.canAdd ? addButton(machine, "secondary") : null}
+              </View>
+              {unreachable(machine)}
+            </View>
+          ))}
+        </View>
+      )}
+    </>
   );
 }

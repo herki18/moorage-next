@@ -43,6 +43,7 @@ import {
 import { useConnectLinkedEnvironment, useLinkedThreadView } from "../../state/linkedThread";
 import { peerLinkEnvironment } from "../../state/peerLinks";
 import { useEnvironmentQuery } from "../../state/query";
+import { LinkedEnvironmentUnreachable } from "../connection/LinkedEnvironmentOffer";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import type { LinkedThreadRouteParams } from "./linkedThreadRoute";
 import { ReadOnlyComposerBar } from "./ReadOnlyComposerBar";
@@ -619,20 +620,10 @@ export function LinkedThreadView(props: {
                   {gt`Connecting to ${{ environment: label }}...`}
                 </Text>
               ) : connectState.phase === "unreachable" ? (
-                <View
-                  accessibilityLiveRegion="polite"
-                  className="gap-1 rounded-2xl border border-danger-border bg-danger px-3.5 py-3"
-                >
-                  <Text className="font-t3-medium text-sm text-danger-foreground">
-                    {gt`${{ label: connectState.label }} is not reachable from this device`}
-                  </Text>
-                  <Text className="text-sm text-danger-foreground">
-                    <T>
-                      Join a network it is on, such as its Tailscale network, and try again. You can
-                      keep reading here.
-                    </T>
-                  </Text>
-                </View>
+                <LinkedEnvironmentUnreachable
+                  label={connectState.label}
+                  offline={connectState.offline}
+                />
               ) : null
             }
           />

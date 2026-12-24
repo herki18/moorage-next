@@ -305,11 +305,13 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
           source: { kind: "system" },
           outcome: "updated",
           summary:
-            input.cause === "provider_exit"
-              ? "The agent runtime exited and stopped background work"
-              : note.settled
-                ? "T3 Code restarted and stopped background work"
-                : "T3 Code restarted and resumed this turn",
+            input.cause === "out_of_memory"
+              ? "The agent ran out of memory, which stopped background work"
+              : input.cause === "provider_exit"
+                ? "The agent runtime exited and stopped background work"
+                : note.settled
+                  ? "T3 Code restarted and stopped background work"
+                  : "T3 Code restarted and resumed this turn",
           detail: text,
         },
         attachments: [],

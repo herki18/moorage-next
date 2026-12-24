@@ -176,7 +176,16 @@ export function LinkedEnvironmentThreadsSheet({
               <ListRow
                 label={item.title || gt`Untitled thread`}
                 {...(item.projectTitle === null ? {} : { description: item.projectTitle })}
-                {...(item.working ? { detail: gt`Working` } : {})}
+                {...(item.working
+                  ? { detail: gt`Working` }
+                  : item.shelf === undefined
+                    ? {}
+                    : {
+                        detail:
+                          item.shelf === "settled"
+                            ? gt({ context: "thread status" })`Settled`
+                            : gt({ context: "thread status" })`Snoozed`,
+                      })}
                 meta={
                   <Text textRole="footnote" className="text-foreground-tertiary">
                     <RelativeTime timestamp={DateTime.formatIso(item.updatedAt)} />

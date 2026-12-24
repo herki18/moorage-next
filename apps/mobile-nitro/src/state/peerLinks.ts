@@ -7,7 +7,7 @@ import {
 import {
   connectLinkedEnvironment,
   type LinkedEnvironmentConnection,
-  linkedEnvironmentsToOffer,
+  missingLinkedEnvironments,
   type LinkedThreadTarget,
 } from "@t3tools/client-runtime/linked-thread";
 import {
@@ -91,6 +91,7 @@ export type LinkedEnvironmentConnectState =
       readonly phase: "unreachable";
       readonly environmentId: EnvironmentId;
       readonly label: string;
+      readonly offline: boolean;
     };
 
 /** A machine `viaEnvironmentId` links to, which this app can add through that link. */
@@ -156,7 +157,12 @@ export function useAddLinkedEnvironment() {
     });
     setState(
       outcome.type === "unreachable"
-        ? { phase: "unreachable", environmentId: machine.environmentId, label: outcome.label }
+        ? {
+            phase: "unreachable",
+            environmentId: machine.environmentId,
+            label: outcome.label,
+            offline: outcome.offline,
+          }
         : { phase: "idle" },
     );
     return outcome;
@@ -190,64 +196,75 @@ const pairingEnvironmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> 
     : next;
 }).pipe(Atom.withLabel("nitro-peer-links:pairing-environments"));
 
-/** A full-access linked machine this device has not added, with the environment that links to it. */
-export interface LinkedEnvironmentOffer extends LinkedEnvironmentToAdd {
+/** A linked machine this device has not added, with the environment that links to it. */
+export interface MissingLinkedMachine extends LinkedEnvironmentToAdd {
   readonly viaLabel: string;
+  /** The link has full access, so it can hand this app a pairing. */
+  readonly canAdd: boolean;
+  /** Offered unasked: neither removed on this device nor answered "Not now". */
+  readonly offered: boolean;
 }
 
-const NO_OFFERS: ReadonlyArray<LinkedEnvironmentOffer> = [];
+const NONE_MISSING: ReadonlyArray<MissingLinkedMachine> = [];
 
 /**
- * apps/mobile's linkedEnvironmentOffersAtom: the machines to offer unasked, each once however
- * many environments link to it, leaving out those removed here or answered "Not now".
+ * apps/mobile's missingLinkedMachinesAtom: the linked machines this device has not added, each
+ * once however many environments link to it.
  */
-const linkedEnvironmentOffersAtom = Atom.make((get): ReadonlyArray<LinkedEnvironmentOffer> => {
+const missingLinkedMachinesAtom = Atom.make((get): ReadonlyArray<MissingLinkedMachine> => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   // Until both load it is unknown what is saved or set aside, so nothing flashes in.
-  if (!get(preferencesLoadedAtom) || !catalog.isReady) return NO_OFFERS;
+  if (!get(preferencesLoadedAtom) || !catalog.isReady) return NONE_MISSING;
   const dismissed = new Set(get(preferencesAtom).dismissedLinkedEnvironmentOffers);
   const removed = get(environmentCatalog.removedEnvironmentIdsValueAtom);
-  const offers = new Map<EnvironmentId, LinkedEnvironmentOffer>();
+  const machines = new Map<EnvironmentId, MissingLinkedMachine>();
   for (const viaEnvironmentId of get(pairingEnvironmentIdsAtom)) {
     const listed = get(peerLinkEnvironment.list({ environmentId: viaEnvironmentId, input: {} }));
     const links = AsyncResult.getOrElse(listed, () => null)?.links ?? [];
     const viaLabel = catalog.entries.get(viaEnvironmentId)?.target.label ?? "";
-    for (const link of linkedEnvironmentsToOffer({
+    for (const { link, canAdd, offered } of missingLinkedEnvironments({
       viaEnvironmentId,
       links,
       saved: catalog.entries,
       removed,
       dismissed,
     })) {
-      if (offers.has(link.environmentId)) continue;
-      offers.set(link.environmentId, {
+      // The first environment that can add it wins over one that can only read it.
+      if (canAdd ? machines.get(link.environmentId)?.canAdd : machines.has(link.environmentId)) {
+        continue;
+      }
+      machines.set(link.environmentId, {
         viaEnvironmentId,
         viaLabel,
         environmentId: link.environmentId,
         label: link.label,
+        canAdd,
+        offered,
       });
     }
   }
-  const next = [...offers.values()];
-  const previous = Option.getOrNull(get.self<ReadonlyArray<LinkedEnvironmentOffer>>());
+  const next = [...machines.values()];
+  const previous = Option.getOrNull(get.self<ReadonlyArray<MissingLinkedMachine>>());
   return previous !== null &&
     previous.length === next.length &&
     next.every(
-      (offer, index) =>
-        offer.environmentId === previous[index]?.environmentId &&
-        offer.viaEnvironmentId === previous[index]?.viaEnvironmentId &&
-        offer.label === previous[index]?.label &&
-        offer.viaLabel === previous[index]?.viaLabel,
+      (machine, index) =>
+        machine.environmentId === previous[index]?.environmentId &&
+        machine.viaEnvironmentId === previous[index]?.viaEnvironmentId &&
+        machine.label === previous[index]?.label &&
+        machine.viaLabel === previous[index]?.viaLabel &&
+        machine.canAdd === previous[index]?.canAdd &&
+        machine.offered === previous[index]?.offered,
     )
     ? previous
     : next;
-}).pipe(Atom.withLabel("nitro-peer-links:offers"));
+}).pipe(Atom.withLabel("nitro-peer-links:missing-machines"));
 
 /**
- * Linked machines to offer this device. Listing links asks every linked machine whether it
+ * Linked machines this device has not added. Listing links asks every linked machine whether it
  * answers, so they are read when a reader mounts and when the app comes back, never on a timer.
  */
-export function useLinkedEnvironmentOffers(): ReadonlyArray<LinkedEnvironmentOffer> {
+export function useMissingLinkedMachines(): ReadonlyArray<MissingLinkedMachine> {
   // Links change on the servers, which push nothing, so coming back to the app asks again.
   useEffect(
     () =>
@@ -260,7 +277,7 @@ export function useLinkedEnvironmentOffers(): ReadonlyArray<LinkedEnvironmentOff
       }),
     [],
   );
-  return useAtomValue(linkedEnvironmentOffersAtom);
+  return useAtomValue(missingLinkedMachinesAtom);
 }
 
 /**
