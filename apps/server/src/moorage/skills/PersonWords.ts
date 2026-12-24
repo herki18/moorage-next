@@ -1,5 +1,6 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -7,6 +8,18 @@ import * as Layer from "effect/Layer";
 
 const KEPT_THREADS = 200;
 const KEPT_MESSAGES = 20;
+
+/** What the apps put into a message for a reply, a quote or an attachment. */
+const APP_LINK = /!?\[(?:\\.|[^\]\\])*\]\((t3-(?:context|citation):[^\s)]*)\)/g;
+
+/** Without those: their names can be the agent's own words. A comment on a quote is the person's. */
+const withoutAppLinks = (text: string): string =>
+  text
+    .replace(
+      APP_LINK,
+      (_, href: string) => `\n${parseAssistantCitationHref(href)?.comment ?? ""}\n`,
+    )
+    .trim();
 
 const plain = (text: string) =>
   text
@@ -24,10 +37,10 @@ const sentencesOf = (text: string): ReadonlyArray<string> =>
     .filter((sentence) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(sentence));
 
 /** Whole sentences only: "publish it" is not what "don't publish it" says. */
-export function saysSentences(message: string, words: string): boolean {
+function saysSentences(message: string, words: string): boolean {
   // What a person quotes from the agent is not theirs.
   const said = sentencesOf(message.replace(/^\s*>.*$/gm, ""));
-  const quoted = sentencesOf(words);
+  const quoted = sentencesOf(withoutAppLinks(words));
   return (
     quoted.length > 0 &&
     said.some((_, start) => quoted.every((sentence, at) => said[start + at] === sentence))
@@ -42,7 +55,10 @@ export function saysSentences(message: string, words: string): boolean {
 export class PersonWords extends Context.Service<
   PersonWords,
   {
-    /** For commands that come from an app, and from nowhere else. */
+    /**
+     * For commands that come from an app, and from nowhere else. Changing or removing a message takes
+     * back all that was said before: the person may have changed their mind.
+     */
     readonly hear: (command: OrchestrationV2Command) => Effect.Effect<void>;
     /** The newest message in the thread after `since` with these sentences, or null. */
     readonly said: (input: {
@@ -60,12 +76,19 @@ export const layer = Layer.sync(PersonWords, () => {
   >();
   return PersonWords.of({
     hear: Effect.fnUntraced(function* (command) {
+      if (
+        command.type === "queued-run.edit" ||
+        command.type === "queued-run.cancel" ||
+        command.type === "checkpoint.rollback"
+      )
+        byThread.delete(command.threadId);
       const typed =
         command.type === "queued-run.edit" ||
         // The text of a guest's message is theirs, passed on by the person who shares the thread.
         (command.type === "message.dispatch" && command.guestMessageId === undefined);
       if (!typed) return;
-      const { threadId, text } = command;
+      const { threadId } = command;
+      const text = withoutAppLinks(command.text);
       const at = yield* Clock.currentTimeMillis;
       const kept = [...(byThread.get(threadId) ?? []), { text, at }].slice(-KEPT_MESSAGES);
       byThread.delete(threadId);

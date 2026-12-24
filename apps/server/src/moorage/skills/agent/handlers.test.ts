@@ -12,6 +12,10 @@ import type { MoorageSkillScope } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  formatComposerContextReference,
+  toComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -67,6 +71,8 @@ interface CallOptions {
   readonly capabilities?: ReadonlyArray<McpInvocationContext.McpCapability>;
   readonly threadId?: ThreadId;
 }
+
+const REPLY = toComposerContextId("response_1");
 
 /** The folder of the thread `Fix skills`. */
 const thread: { folder: string | null } = { folder: null };
@@ -452,6 +458,18 @@ it.layer(layerThreads)("Skills tools", (it) => {
       yield* hear(typed("Publish that", { guestMessageId: "guest" }));
       yield* hear(typed("Publish now", { threadId: OTHER_THREAD }));
       yield* hear(typed("> Shall I publish it?\nNo, don't publish it yet. Yesterday it broke"));
+      const answered = (label: string, text: string) =>
+        typed(
+          `${formatComposerContextReference({ kind: "response", contextId: REPLY, label })} ${text}`,
+        );
+      yield* hear(answered("Two lines. Go live. Then on.", "What does this mean?"));
+      yield* hear(typed("Do it"));
+      yield* hear({
+        type: "queued-run.cancel",
+        commandId: CommandId.make("command:cancel"),
+        threadId: THREAD,
+        runId: RunId.make("run"),
+      });
       for (const words of [
         "Publish that",
         "Publish now",
@@ -459,6 +477,8 @@ it.layer(layerThreads)("Skills tools", (it) => {
         "Yes",
         "…",
         "Shall I publish it",
+        "Go live",
+        "Do it",
       ])
         yield* refused(words);
       yield* hear({
@@ -466,8 +486,9 @@ it.layer(layerThreads)("Skills tools", (it) => {
         commandId: CommandId.make("command:edit"),
         threadId: THREAD,
         runId: RunId.make("run"),
-        text: "Looks good.\nYes,  publish it!",
+        text: "Wait.",
       });
+      yield* hear(answered("Shall I publish it?", "Looks good.\nYes,  publish it!"));
       yield* refused("yes, publish it", { threadId: OTHER_THREAD });
       assert.strictEqual((yield* store.get("deploy")).skill.headRev, 1);
 
