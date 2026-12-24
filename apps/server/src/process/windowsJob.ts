@@ -41,9 +41,19 @@ const PORT_ENTRIES = 256;
 
 const ALL_AGENTS_KEY = 1;
 
-// PROCESS_MEMORY_COUNTERS_EX on 64-bit Windows: PrivateUsage, what it has reserved, at 72.
-const PROCESS_MEMORY_SIZE = 80;
+// PROCESS_MEMORY_COUNTERS_EX2 on 64-bit Windows: WorkingSetSize at 16, PrivateUsage, what it has
+// reserved, at 72, PrivateWorkingSetSize at 80. Older versions know only the first 80 bytes.
+const PROCESS_MEMORY_SIZE = 96;
+const OLDER_PROCESS_MEMORY_SIZE = 80;
+const WORKING_SET_OFFSET = 16;
 const PRIVATE_USAGE_OFFSET = 72;
+const PRIVATE_WORKING_SET_OFFSET = 80;
+// What GetPackageFullName answers for a program of an installed package when asked for a length.
+const ERROR_INSUFFICIENT_BUFFER = 122;
+// ProcessCommandLineInformation: the text follows a UNICODE_STRING, whose length in bytes is at 0.
+const PROCESS_COMMAND_LINE = 60;
+const COMMAND_LINE_OFFSET = 16;
+const COMMAND_LINE_SIZE = COMMAND_LINE_OFFSET + 65_536;
 // MEMORYSTATUSEX: ullAvailPhys at 16.
 const MEMORY_STATUS_SIZE = 64;
 const FREE_MEMORY_OFFSET = 16;
@@ -121,9 +131,28 @@ const programName = (process: bigint) => {
   return path.slice(path.lastIndexOf("\\") + 1).replace(/\.exe$/i, "") || undefined;
 };
 
+/** Windows starts it beside every console program. */
+const CONSOLE = "conhost";
+const LAUNCHERS = new Set(["cmd", "powershell", "pwsh", "sh", "bash"]);
+const LAUNCHER_SCRIPT = /[\\/]np[mx]-cli\.js\b/;
+
+/** Whether it only starts another program and waits for it: a shell, or `npx`. */
+const isLauncher = (process: bigint, name: string | undefined) => {
+  if (name === undefined) return false;
+  if (LAUNCHERS.has(name.toLowerCase())) return true;
+  if (name.toLowerCase() !== "node") return false;
+  const text = Buffer.alloc(COMMAND_LINE_SIZE);
+  const params = [process, PROCESS_COMMAND_LINE, text, text.length, 0n];
+  if (call("NtQueryInformationProcess", params, false, NTDLL) !== 0) return false;
+  const end = COMMAND_LINE_OFFSET + text.readUInt16LE(0);
+  return LAUNCHER_SCRIPT.test(text.toString("utf16le", COMMAND_LINE_OFFSET, end));
+};
+
 /** Kept open, so that its exit code can be read once it is gone and Windows can't reuse its pid. */
 export interface WindowsProgram {
   readonly name: string | undefined;
+  /** A shell or `npx`, so the program meant is the one below it. */
+  readonly isLauncher: boolean;
   /** Undefined while it runs. */
   readonly exitCode: () => number | undefined;
   readonly close: () => void;
@@ -132,8 +161,10 @@ export interface WindowsProgram {
 export const openWindowsProgram = (pid: number): WindowsProgram | undefined => {
   const process = openProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION);
   if (process === undefined) return undefined;
+  const name = programName(process);
   return {
-    name: programName(process),
+    name,
+    isLauncher: isLauncher(process, name),
     exitCode: () => {
       const code = Buffer.alloc(4);
       if (!succeeds("GetExitCodeProcess", [process, code])) return undefined;
@@ -144,12 +175,20 @@ export const openWindowsProgram = (pid: number): WindowsProgram | undefined => {
   };
 };
 
-const reservedBytes = (process: bigint) => {
+const memoryOf = (process: bigint) => {
   const memory = Buffer.alloc(PROCESS_MEMORY_SIZE);
-  return succeeds("K32GetProcessMemoryInfo", [process, memory, memory.length])
-    ? Number(memory.readBigUInt64LE(PRIVATE_USAGE_OFFSET))
-    : 0;
+  const read = (size: number) => succeeds("K32GetProcessMemoryInfo", [process, memory, size]);
+  const at = (offset: number) => Number(memory.readBigUInt64LE(offset));
+  if (read(PROCESS_MEMORY_SIZE)) {
+    return { reserved: at(PRIVATE_USAGE_OFFSET), inUse: at(PRIVATE_WORKING_SET_OFFSET) };
+  }
+  return read(OLDER_PROCESS_MEMORY_SIZE)
+    ? { reserved: at(PRIVATE_USAGE_OFFSET), inUse: at(WORKING_SET_OFFSET) }
+    : { reserved: 0, inUse: 0 };
 };
+
+const isPackaged = (process: bigint) =>
+  call("GetPackageFullName", [process, Buffer.alloc(4), 0n]) === ERROR_INSUFFICIENT_BUFFER;
 
 const freeMemory = () => {
   const status = Buffer.alloc(MEMORY_STATUS_SIZE);
@@ -326,8 +365,10 @@ export interface WindowsMemoryLimits {
 export interface WindowsProgramMemory {
   readonly unit: string;
   readonly pid: number;
-  /** Reserved, whether in use or not. */
-  readonly bytes: number;
+  /** What a job's limit counts. */
+  readonly reserved: number;
+  /** In the computer's memory at this moment, and free once it ends. */
+  readonly inUse: number;
 }
 
 export type WindowsJobEvent =
@@ -372,6 +413,8 @@ export interface WindowsJobs {
   /** Free on the whole computer. */
   readonly freeBytes: () => number | undefined;
   readonly programs: () => ReadonlyArray<WindowsProgramMemory>;
+  /** The first program that this one of the unit started, of those that run. */
+  readonly childOf: (unit: string, pid: number) => number | undefined;
   /** Ends one program of the unit, as one that ran out of memory. */
   readonly end: (unit: string, pid: number) => boolean;
   /** Names of running programs that agents started and that Windows lets into no job. */
@@ -397,13 +440,20 @@ interface Unit {
   isStopped: boolean;
 }
 
+interface Member {
+  readonly unit: string;
+  /** Open, so that Windows can't reuse the pid. Undefined if it was gone when it was looked at. */
+  readonly process: bigint | undefined;
+}
+
 /** Undefined where this computer has no such jobs. */
 export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | undefined {
   let limits = initial;
   const units = new Map<string, Unit>();
   const unitByKey = new Map<number, string>();
-  /** A refusal by the limit for all agents names only the process. */
-  const unitByPid = new Map<number, string>();
+  /** What runs in the units' jobs, and what ended there up to one look ago. */
+  const members = new Map<number, Member>();
+  let endedMembers = new Set<number>();
   const notHeld = new Map<number, string>();
   let seenPids = new Set<number>();
   let lastKey = ALL_AGENTS_KEY;
@@ -440,6 +490,12 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     return undefined;
   }
 
+  const forget = (pid: number) => {
+    const process = members.get(pid)?.process;
+    if (process !== undefined) close(process);
+    members.delete(pid);
+  };
+
   /** Ends what is in it, and with the last handle also what joined since. */
   const end = (opened: Unit) => {
     opened.isStopped = true;
@@ -456,7 +512,7 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     if (opened === undefined) return;
     units.delete(unit);
     for (const key of [opened.key, ...opened.outside.keys()]) unitByKey.delete(key);
-    for (const [pid, owner] of unitByPid) if (owner === unit) unitByPid.delete(pid);
+    for (const [pid, member] of members) if (member.unit === unit) forget(pid);
     try {
       end(opened);
     } catch {}
@@ -514,9 +570,9 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
         .flatMap((pid): ReadonlyArray<WindowsProgramMemory> => {
           const process = openProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION);
           if (process === undefined) return [];
-          const bytes = reservedBytes(process);
+          const memory = memoryOf(process);
           close(process);
-          return [{ unit, pid, bytes }];
+          return [{ unit, pid, ...memory }];
         }),
     );
 
@@ -526,7 +582,9 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     limitBytes: number | undefined,
   ) => {
     if (held.length === 0) return undefined;
-    const { pid, bytes } = held.reduce((most, one) => (one.bytes > most.bytes ? one : most));
+    const { pid, reserved: bytes } = held.reduce((most, one) =>
+      one.reserved > most.reserved ? one : most,
+    );
     // The refused one may be gone already, and have held more.
     const isSure = held.some((one) => one.pid === refusedPid) || bytes * 2 >= (limitBytes ?? 0);
     const process = isSure ? openProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION) : undefined;
@@ -536,13 +594,32 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     return name === undefined ? undefined : { name, bytes };
   };
 
-  /** Whether a running parent started it, and not one that had the same pid before. */
-  const isChildOf = (parent: number, created: bigint) => {
-    const process = openProcess(parent, PROCESS_QUERY_LIMITED_INFORMATION);
-    if (process === undefined) return false;
-    const parentCreated = creationTime(process);
-    close(process);
+  const isInUnit = (process: bigint, opened: Unit) =>
+    jobsOf(opened).some((job) => isInJob(process, job));
+
+  /**
+   * Whether the member started it, and not a stranger that had the same pid before or since. One
+   * that was gone at once can't tell. Then only a program of an installed package counts, as only
+   * those start outside the job of what starts them.
+   */
+  const isStartedBy = (
+    member: Member,
+    process: bigint,
+    created: bigint,
+    isParentRunning: boolean,
+  ) => {
+    if (member.process === undefined) return !isParentRunning && isPackaged(process);
+    const parentCreated = creationTime(member.process);
     return parentCreated !== undefined && parentCreated <= created;
+  };
+
+  const remember = (unit: string, opened: Unit, pid: number) => {
+    forget(pid);
+    endedMembers.delete(pid);
+    const process = openProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION);
+    const isIts = process !== undefined && isInUnit(process, opened);
+    if (process !== undefined && !isIts) close(process);
+    members.set(pid, { unit, process: isIts ? process : undefined });
   };
 
   const holdOutside = (unit: string, opened: Unit, pid: number, created: bigint) => {
@@ -571,11 +648,12 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     const running = new Set(pids);
     for (const pid of notHeld.keys()) if (!running.has(pid)) notHeld.delete(pid);
     for (const pid of pids) {
-      if (seenPids.has(pid) || unitByPid.has(pid)) continue;
+      if (seenPids.has(pid) || members.has(pid)) continue;
       const process = openProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION);
       if (process === undefined) continue;
       const parent = parentPid(process);
-      const unit = parent === undefined ? undefined : unitByPid.get(parent);
+      const member = parent === undefined ? undefined : members.get(parent);
+      const unit = member?.unit;
       const opened = unit === undefined ? undefined : units.get(unit);
       const created = opened === undefined ? undefined : creationTime(process);
       if (
@@ -583,8 +661,9 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
         unit !== undefined &&
         opened !== undefined &&
         created !== undefined &&
-        isChildOf(parent, created) &&
-        !jobsOf(opened).some((job) => isInJob(process, job)) &&
+        member !== undefined &&
+        isStartedBy(member, process, created, running.has(parent)) &&
+        !isInUnit(process, opened) &&
         !holdOutside(unit, opened, pid, created)
       ) {
         const program = programName(process) ?? String(pid);
@@ -673,12 +752,30 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     },
     freeBytes: freeMemory,
     programs,
+    childOf: (unit, parent) => {
+      const opened = units.get(unit);
+      let first: { readonly pid: number; readonly created: bigint } | undefined;
+      for (const pid of opened === undefined ? [] : jobsOf(opened).flatMap(jobPids)) {
+        const process = openProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION);
+        if (process === undefined) continue;
+        const created = parentPid(process) === parent ? creationTime(process) : undefined;
+        if (
+          created !== undefined &&
+          (first === undefined || created < first.created) &&
+          programName(process) !== CONSOLE
+        ) {
+          first = { pid, created };
+        }
+        close(process);
+      }
+      return first?.pid;
+    },
     end: (unit, pid) => {
       const opened = units.get(unit);
       const process = openProcess(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION);
       if (process === undefined) return false;
       // Windows may have given the pid to another program since.
-      const isIts = opened !== undefined && jobsOf(opened).some((job) => isInJob(process, job));
+      const isIts = opened !== undefined && isInUnit(process, opened);
       const isEnded = isIts && succeeds("TerminateProcess", [process, ENDED_FOR_MEMORY]);
       close(process);
       return isEnded;
@@ -687,7 +784,7 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
     events: () => {
       if (isClosed) return [];
       // Before the messages: those about the parents of these are there by then.
-      const pids = unitByPid.size === 0 ? [] : allPids();
+      const pids = members.size === 0 ? [] : allPids();
       const exited = new Set<number>();
       let held: ReadonlyArray<WindowsProgramMemory> | undefined;
       const events = readPort().flatMap(({ key, pid, message }): ReadonlyArray<WindowsJobEvent> => {
@@ -695,7 +792,7 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
         const opened = unit === undefined ? undefined : units.get(unit);
         switch (message) {
           case MESSAGE_NEW_PROCESS:
-            if (unit !== undefined) unitByPid.set(pid, unit);
+            if (unit !== undefined && opened !== undefined) remember(unit, opened, pid);
             exited.delete(pid);
             return [];
           case MESSAGE_ACTIVE_PROCESS_ZERO: {
@@ -713,7 +810,7 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
             exited.add(pid);
             return [{ type: "exited", unit, pid }];
           case MESSAGE_JOB_MEMORY_LIMIT: {
-            const owner = unit ?? unitByPid.get(pid);
+            const owner = unit ?? members.get(pid)?.unit;
             if (owner === undefined) return [];
             const job = opened === undefined ? all : (opened.outside.get(key) ?? opened.job);
             const { limitBytes } = readMemory(job);
@@ -740,7 +837,9 @@ export function openWindowsJobs(initial: WindowsMemoryLimits): WindowsJobs | und
         }
       });
       const outside = pids.length > 0 ? findOutside(pids) : [];
-      for (const pid of exited) unitByPid.delete(pid);
+      // Not those of this look: what one started right before its end can still be missing in `pids`.
+      for (const pid of endedMembers) forget(pid);
+      endedMembers = exited;
       return [...events, ...outside];
     },
     close: () => {

@@ -13210,10 +13210,10 @@
   "ca5dbd6e2167ff5f": "Cet ordinateur ne peut pas limiter la mémoire des agents.",
   "0b6cf9ed4921d9ba": "Quand les agents atteignent une limite, Windows ne leur donne plus de mémoire, et la plupart des programmes se terminent alors d’eux-mêmes. « Fin » montre lequel c’était. Ce que les programmes ont réservé compte, même ce qu’ils n’utilisent pas encore : ces chiffres peuvent donc dépasser la mémoire utilisée. Les terminaux que vous avez ouverts ne comptent pas.",
   "f39a79515ab75389": "Quand les agents atteignent une limite, le système met fin au plus gros de leurs programmes, et l’agent continue en général. « Fin » montre lequel c’était. Les terminaux que vous avez ouverts comptent dans tous les agents réunis. Les commandes lourdes, elles, attendent de tenir dans leur limite, et aucune commande en cours n’est arrêtée pour cela.",
-  "e7a48c35aded3ce2": [
+  "ffaea8b3529aa167": [
     "Les valeurs par défaut dépendent de la quantité de mémoire de cet ordinateur. Elles peuvent dépasser ce que les autres programmes laissent libre : quand il reste moins de ",
     ["size"],
-    " libres sur tout l’ordinateur, le plus gros programme lancé par des agents est donc arrêté, quelles que soient les limites. Les programmes de moins de 1 GB et les agents eux-mêmes sont épargnés."
+    " libres sur tout l’ordinateur, parmi les programmes lancés par des agents, celui qui utilise le plus de mémoire est donc arrêté, quelles que soient les limites. Les programmes qui utilisent moins de 1 GB et les agents eux-mêmes sont épargnés. Si cela libère peu de mémoire, les autres sont laissés tranquilles pendant 10 minutes, sauf s’ils grossissent."
   ],
   "4dd8643b054fa380": ["Des agents ont lancé ces programmes, mais Windows ne permet pas de leur appliquer les limites : ", ["programs"], "."],
   "88ae17a0be9ef384": "Le système a refusé la dernière modification pour l’instant. Les chiffres montrent les limites qui s’appliquent encore. Un nouvel essai aura lieu au démarrage du prochain agent.",

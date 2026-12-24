@@ -8294,10 +8294,10 @@
   "a424e284063a511b": "Für keinen einzelnen Thread",
   "e04b7005e6651ca1": "Moorage Next auf jenem Computer braucht ein Update, um zu zeigen, was Agenten dort nutzen, und um diese Limits zu ändern.",
   "f39a79515ab75389": "Wenn Agenten ein Limit erreichen, beendet das System das größte ihrer Programme, und der Agent macht meist weiter. Unter „Beendet“ steht, was es war. Von dir geöffnete Terminals zählen bei allen Agenten zusammen mit. Schwere Befehle warten stattdessen, bis sie in ihr Limit passen, und keiner, der läuft, wird dafür beendet.",
-  "e7a48c35aded3ce2": [
+  "ffaea8b3529aa167": [
     "Die Standardwerte richten sich danach, wie viel Speicher dieser Computer hat. Das kann mehr sein, als andere Programme frei lassen. Sind auf dem ganzen Computer weniger als ",
     ["size"],
-    " frei, wird deshalb das größte Programm beendet, das Agenten gestartet haben, egal was die Limits sagen. Programme mit weniger als 1 GB und die Agenten selbst bleiben verschont."
+    " frei, wird deshalb von den Programmen, die Agenten gestartet haben, das mit dem höchsten Speicherverbrauch beendet, egal was die Limits sagen. Programme, die weniger als 1 GB nutzen, und die Agenten selbst bleiben verschont. Wird dadurch wenig frei, bleiben die übrigen 10 Minuten lang unangetastet, außer sie wachsen."
   ],
   "4dd8643b054fa380": ["Agenten haben diese Programme gestartet, aber Windows lässt nicht zu, dass die Limits für sie gelten: ", ["programs"], "."],
   "ee83d1a94aa4062f": ["gestartet ", ["time"]],

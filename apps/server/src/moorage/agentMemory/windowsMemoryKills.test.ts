@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -11,6 +12,7 @@ const plentyFree = {
   freeBytes: () => 9 * GiB,
   keepFreeBytes: () => 4 * GiB,
   programs: () => [],
+  childOf: () => undefined,
   end: () => false,
 };
 
@@ -23,6 +25,7 @@ it.effect("tells programs that a refusal ended from those that go on, and from t
       open.add(pid);
       return {
         name: "node",
+        isLauncher: false,
         exitCode: () => exitCodes.get(pid),
         close: () => void open.delete(pid),
       };
@@ -150,54 +153,137 @@ it.effect("tells programs that a refusal ended from those that go on, and from t
   }),
 );
 
-it.effect("ends the largest command, never an agent, before the computer runs out", () =>
-  Effect.gen(function* () {
-    const computer = { free: 5 * GiB };
-    const running = new Map([
-      [1, { unit: "a", name: "cmd", bytes: 9 * GiB }],
-      [2, { unit: "a", name: "Claude", bytes: 8 * GiB }],
-      [3, { unit: "a", name: "node", bytes: 2 * GiB }],
-      [4, { unit: "b", name: "tsrs", bytes: 7 * GiB }],
-      [5, { unit: "b", name: "node", bytes: GiB / 2 }],
-    ]);
-    const ended: Array<number> = [];
-    const queue: Array<WindowsJobEvent> = [];
-    const ledger = yield* WindowsMemoryKills.make({
-      events: () => queue.splice(0),
-      open: (pid) => ({
-        name: running.get(pid)?.name,
-        exitCode: () => (ended.includes(pid) ? 137 : undefined),
-        close: () => {},
-      }),
-      freeBytes: () => computer.free,
-      keepFreeBytes: () => 4 * GiB,
-      programs: () => [...running].map(([pid, { unit, bytes }]) => ({ unit, pid, bytes })),
-      end: (unit, pid) => {
+interface FakeProgram {
+  readonly unit: string;
+  readonly name: string;
+  inUse: number;
+  readonly parent?: number;
+  readonly isLauncher?: boolean;
+}
+
+/** A computer of 20 GB with these programs and the owner's. */
+const smallComputer = Effect.fnUntraced(function* (programs: Record<number, FakeProgram>) {
+  const running = new Map(Object.entries(programs).map(([pid, one]) => [Number(pid), one]));
+  const computer = { owners: 0, exitMs: 0, frees: true, isBroken: false };
+  const ended: Array<number> = [];
+  const exitAt = new Map<number, number>();
+  const reports: Array<string> = [];
+  const events: Array<WindowsJobEvent> = [];
+  const clock = yield* Clock.Clock;
+  const now = () => Number(clock.monotonicTimeNanosUnsafe() / 1_000_000n);
+  const hasExited = (pid: number) => (exitAt.get(pid) ?? Infinity) <= now();
+  const ledger = yield* WindowsMemoryKills.make({
+    events: () => {
+      if (computer.isBroken) throw new Error("broken");
+      for (const [pid, { unit, inUse }] of running) {
+        if (!hasExited(pid)) continue;
         running.delete(pid);
-        ended.push(pid);
-        queue.push({ type: "exited", unit, pid });
-        return true;
-      },
+        if (!computer.frees) computer.owners += inUse;
+        events.push({ type: "exited", unit, pid });
+      }
+      return events.splice(0);
+    },
+    open: (pid) => ({
+      name: programs[pid]?.name,
+      isLauncher: programs[pid]?.isLauncher === true,
+      exitCode: () => (hasExited(pid) ? 137 : undefined),
+      close: () => {},
+    }),
+    freeBytes: () =>
+      [...running.values()].reduce((free, { inUse }) => free - inUse, 20 * GiB - computer.owners),
+    keepFreeBytes: () => 4 * GiB,
+    programs: () =>
+      [...running].map(([pid, { unit, inUse }]) => ({ unit, pid, inUse, reserved: 9 * GiB })),
+    childOf: (_unit, parent) => [...running].find(([, one]) => one.parent === parent)?.[0],
+    end: (_unit, pid) => {
+      ended.push(pid);
+      exitAt.set(pid, now() + computer.exitMs);
+      return true;
+    },
+  });
+  yield* ledger.kills.pipe(
+    Stream.runForEach(({ unit, program, reached, agentEnded }) =>
+      Effect.sync(() => {
+        reports.push(`${unit}: ${agentEnded === true ? "agent" : program} at ${reached}`);
+      }),
+    ),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  return { ledger, computer, running, ended, exitAt, events, reports };
+});
+
+it.effect("ends the command that uses the most, and the next only if that was not enough", () =>
+  Effect.gen(function* () {
+    const { ledger, computer, ended, reports } = yield* smallComputer({
+      // An agent behind a .cmd and npx, whose label says nothing about its program.
+      1: { unit: "a", name: "cmd", inUse: 0, isLauncher: true },
+      2: { unit: "a", name: "node", inUse: 0, isLauncher: true, parent: 1 },
+      3: { unit: "a", name: "node", inUse: 5 * GiB, parent: 2 },
+      4: { unit: "a", name: "node", inUse: 2 * GiB, parent: 3 },
+      5: { unit: "b", name: "tsrs", inUse: 4 * GiB },
+      6: { unit: "b", name: "node", inUse: GiB / 2 },
     });
-    const reports: Array<string> = [];
-    yield* ledger.kills.pipe(
-      Stream.runForEach(({ unit, program, reached }) =>
-        Effect.sync(() => void reports.push(`${unit}: ${program} at ${reached}`)),
-      ),
-      Effect.forkScoped({ startImmediately: true }),
-    );
-    ledger.started("a", "claude", "a");
+    computer.exitMs = 5_000;
+    ledger.started("a", "acp", "a");
     ledger.held("a", 1);
     ledger.started("b", "codex", "b");
+    computer.isBroken = true;
+    yield* TestClock.adjust("5 seconds");
+    computer.isBroken = false;
     yield* TestClock.adjust("5 seconds");
     expect(ended).toEqual([]);
 
-    computer.free = 3 * GiB;
-    yield* TestClock.adjust("1 second");
-    // The next one only after Windows had time to take that memory back.
-    expect(ended).toEqual([4]);
-    yield* TestClock.adjust("10 seconds");
-    expect(ended).toEqual([4, 3]);
+    computer.owners = 6 * GiB;
+    yield* TestClock.adjust("30 seconds");
+    expect(ended).toEqual([5]);
+    computer.owners = 12 * GiB;
+    yield* TestClock.adjust("30 seconds");
+    // Never the agent itself, though it uses the most.
+    expect(ended).toEqual([5, 4]);
     expect(reports).toEqual(["b: tsrs at computer", "a: node at computer"]);
+  }),
+);
+
+it.effect("spares the others unless they grow, once an end has freed nothing", () =>
+  Effect.gen(function* () {
+    const { ledger, computer, running, ended } = yield* smallComputer({
+      1: { unit: "a", name: "one", inUse: 3 * GiB },
+      2: { unit: "a", name: "two", inUse: 2 * GiB },
+      3: { unit: "a", name: "three", inUse: 2 * GiB },
+    });
+    // The owner's programs take all that gets free.
+    computer.frees = false;
+    computer.owners = 11 * GiB;
+    ledger.started("a", "claude", "a");
+    yield* TestClock.adjust("5 minutes");
+    expect(ended).toEqual([1]);
+    running.get(3)!.inUse += GiB;
+    yield* TestClock.adjust("5 minutes");
+    expect(ended).toEqual([1, 3]);
+  }),
+);
+
+it.effect("tells the end of an agent behind a launcher as the agent's", () =>
+  Effect.gen(function* () {
+    const { ledger, exitAt, events, reports } = yield* smallComputer({
+      1: { unit: "a", name: "cmd", inUse: 0, isLauncher: true },
+      2: { unit: "a", name: "node", inUse: 0, parent: 1 },
+    });
+    ledger.started("a", "pi", "a");
+    ledger.held("a", 1);
+    yield* TestClock.adjust("1 second");
+    events.push({
+      type: "refused",
+      unit: "a",
+      pid: 2,
+      reached: "agent",
+      limitBytes: 5,
+      program: undefined,
+      largest: undefined,
+    });
+    exitAt.set(1, 0).set(2, 0);
+    yield* TestClock.adjust("1 second");
+    expect(yield* ledger.agentEnded("a")).toBe(true);
+    expect(reports).toEqual(["a: agent at agent"]);
   }),
 );

@@ -13151,10 +13151,10 @@
   "ca5dbd6e2167ff5f": "Este equipo no puede limitar la memoria de los agentes.",
   "0b6cf9ed4921d9ba": "Cuando los agentes llegan a un límite, Windows no les da más memoria y la mayoría de los programas terminan por sí solos. En «Finalizado» se ve cuál era. Cuenta lo que los programas han reservado, también lo que aún no usan, así que estas cifras pueden superar la memoria en uso. Los terminales que abriste no cuentan.",
   "f39a79515ab75389": "Cuando los agentes llegan a un límite, el sistema finaliza el mayor de sus programas y el agente normalmente sigue. En «Finalizado» se ve cuál era. Los terminales que abriste cuentan en todos los agentes juntos. Los comandos pesados, en cambio, esperan hasta caber en su límite, y ninguno en marcha se finaliza por ello.",
-  "e7a48c35aded3ce2": [
+  "ffaea8b3529aa167": [
     "Los valores predeterminados dependen de cuánta memoria tiene este equipo. Pueden ser más de lo que otros programas dejan libre, así que cuando quedan menos de ",
     ["size"],
-    " libres en todo el equipo, se cierra el programa más grande que hayan iniciado los agentes, digan lo que digan los límites. Se respetan los programas con menos de 1 GB y los propios agentes."
+    " libres en todo el equipo, de los programas iniciados por los agentes se cierra el que más memoria usa, digan lo que digan los límites. Se respetan los programas que usan menos de 1 GB y los propios agentes. Si eso libera poco, los demás se dejan tranquilos durante 10 minutos, salvo que crezcan."
   ],
   "4dd8643b054fa380": ["Los agentes iniciaron estos programas, pero Windows no permite aplicarles los límites: ", ["programs"], "."],
   "88ae17a0be9ef384": "El sistema rechazó por ahora el último cambio. Las cifras muestran los límites que siguen vigentes. Se intentará de nuevo cuando se inicie el próximo agente.",

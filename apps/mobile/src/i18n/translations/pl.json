@@ -8743,10 +8743,10 @@
   "a424e284063a511b": "Bez konkretnego wątku",
   "e04b7005e6651ca1": "Moorage Next na tamtym komputerze wymaga aktualizacji, aby pokazać, czego używają tam agenci, i zmieniać te limity.",
   "f39a79515ab75389": "Gdy agenci osiągną limit, system kończy największy z ich programów, a agent zwykle działa dalej. „Zakończono” pokazuje, co to było. Otwarte przez Ciebie terminale liczą się do wszystkich agentów razem. Ciężkie polecenia czekają zamiast tego, aż zmieszczą się w swoim limicie, i żadne trwające nie jest z tego powodu kończone.",
-  "e7a48c35aded3ce2": [
+  "ffaea8b3529aa167": [
     "Wartości domyślne zależą od tego, ile pamięci ma ten komputer. Mogą być większe niż to, co zostawiają inne programy, więc gdy na całym komputerze jest mniej niż ",
     ["size"],
-    " wolnej pamięci, kończony jest największy program uruchomiony przez agentów, bez względu na limity. Programy poniżej 1 GB i sami agenci są oszczędzani."
+    " wolnej pamięci, spośród programów uruchomionych przez agentów kończony jest ten, który używa jej najwięcej, bez względu na limity. Programy używające mniej niż 1 GB i sami agenci są oszczędzani. Jeśli zwolni to niewiele pamięci, pozostałe są zostawiane w spokoju na 10 minut, chyba że urosną."
   ],
   "4dd8643b054fa380": ["Agenci uruchomili te programy, ale Windows nie pozwala objąć ich limitami: ", ["programs"], "."],
   "ee83d1a94aa4062f": ["start ", ["time"]],

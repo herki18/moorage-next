@@ -13938,10 +13938,10 @@
   "ca5dbd6e2167ff5f": "Ten komputer nie może ograniczyć pamięci agentów.",
   "0b6cf9ed4921d9ba": "Gdy agenci osiągną limit, Windows nie daje im więcej pamięci, a większość programów kończy się wtedy sama. „Zakończono” pokazuje, co to było. Liczy się to, co programy zarezerwowały, także to, czego jeszcze nie używają, więc te liczby mogą być wyższe niż pamięć w użyciu. Otwarte przez Ciebie terminale się nie liczą.",
   "f39a79515ab75389": "Gdy agenci osiągną limit, system kończy największy z ich programów, a agent zwykle działa dalej. „Zakończono” pokazuje, co to było. Otwarte przez Ciebie terminale liczą się do wszystkich agentów razem. Ciężkie polecenia czekają zamiast tego, aż zmieszczą się w swoim limicie, i żadne trwające nie jest z tego powodu kończone.",
-  "e7a48c35aded3ce2": [
+  "ffaea8b3529aa167": [
     "Wartości domyślne zależą od tego, ile pamięci ma ten komputer. Mogą być większe niż to, co zostawiają inne programy, więc gdy na całym komputerze jest mniej niż ",
     ["size"],
-    " wolnej pamięci, kończony jest największy program uruchomiony przez agentów, bez względu na limity. Programy poniżej 1 GB i sami agenci są oszczędzani."
+    " wolnej pamięci, spośród programów uruchomionych przez agentów kończony jest ten, który używa jej najwięcej, bez względu na limity. Programy używające mniej niż 1 GB i sami agenci są oszczędzani. Jeśli zwolni to niewiele pamięci, pozostałe są zostawiane w spokoju na 10 minut, chyba że urosną."
   ],
   "4dd8643b054fa380": ["Agenci uruchomili te programy, ale Windows nie pozwala objąć ich limitami: ", ["programs"], "."],
   "88ae17a0be9ef384": "System na razie odrzucił ostatnią zmianę. Liczby pokazują limity, które nadal obowiązują. Kolejna próba nastąpi przy uruchomieniu następnego agenta.",

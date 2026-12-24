@@ -8098,10 +8098,10 @@
   "a424e284063a511b": "De nenhuma conversa específica",
   "e04b7005e6651ca1": "O Moorage Next naquele computador precisa de uma atualização para mostrar o que os agentes usam lá e mudar estes limites.",
   "f39a79515ab75389": "Quando os agentes atingem um limite, o sistema encerra o maior dos programas deles, e o agente geralmente continua. “Terminou” mostra o que era. Os terminais que você abriu contam em todos os agentes juntos. Já os comandos pesados esperam até caber no limite deles, e nenhum em execução é encerrado por isso.",
-  "e7a48c35aded3ce2": [
+  "ffaea8b3529aa167": [
     "Os valores padrão dependem de quanta memória este computador tem. Eles podem ser maiores do que os outros programas deixam livre; por isso, quando há menos de ",
     ["size"],
-    " livres no computador inteiro, o maior programa iniciado por agentes é encerrado, independentemente dos limites. Programas com menos de 1 GB e os próprios agentes são poupados."
+    " livres no computador inteiro, dos programas iniciados por agentes é encerrado o que usa mais memória, independentemente dos limites. Programas que usam menos de 1 GB e os próprios agentes são poupados. Se isso liberar pouco, os outros são deixados em paz por 10 minutos, a menos que cresçam."
   ],
   "4dd8643b054fa380": ["Agentes iniciaram estes programas, mas o Windows não permite aplicar os limites a eles: ", ["programs"], "."],
   "ee83d1a94aa4062f": ["início ", ["time"]],

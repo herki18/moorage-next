@@ -13405,10 +13405,10 @@
   "ca5dbd6e2167ff5f": "Dieser Computer kann den Speicher von Agenten nicht begrenzen.",
   "0b6cf9ed4921d9ba": "Wenn Agenten ein Limit erreichen, gibt Windows ihnen keinen weiteren Speicher, und die meisten Programme beenden sich dann selbst. Unter „Beendet“ steht, was es war. Es zählt, was Programme reserviert haben, auch was sie noch nicht nutzen. Diese Zahlen können deshalb höher sein als der belegte Speicher. Von dir geöffnete Terminals zählen nicht mit.",
   "f39a79515ab75389": "Wenn Agenten ein Limit erreichen, beendet das System das größte ihrer Programme, und der Agent macht meist weiter. Unter „Beendet“ steht, was es war. Von dir geöffnete Terminals zählen bei allen Agenten zusammen mit. Schwere Befehle warten stattdessen, bis sie in ihr Limit passen, und keiner, der läuft, wird dafür beendet.",
-  "e7a48c35aded3ce2": [
+  "ffaea8b3529aa167": [
     "Die Standardwerte richten sich danach, wie viel Speicher dieser Computer hat. Das kann mehr sein, als andere Programme frei lassen. Sind auf dem ganzen Computer weniger als ",
     ["size"],
-    " frei, wird deshalb das größte Programm beendet, das Agenten gestartet haben, egal was die Limits sagen. Programme mit weniger als 1 GB und die Agenten selbst bleiben verschont."
+    " frei, wird deshalb von den Programmen, die Agenten gestartet haben, das mit dem höchsten Speicherverbrauch beendet, egal was die Limits sagen. Programme, die weniger als 1 GB nutzen, und die Agenten selbst bleiben verschont. Wird dadurch wenig frei, bleiben die übrigen 10 Minuten lang unangetastet, außer sie wachsen."
   ],
   "4dd8643b054fa380": ["Agenten haben diese Programme gestartet, aber Windows lässt nicht zu, dass die Limits für sie gelten: ", ["programs"], "."],
   "88ae17a0be9ef384": "Das System hat die letzte Änderung vorerst abgelehnt. Die Zahlen zeigen die Limits, die noch gelten. Beim Start des nächsten Agenten wird es erneut versucht.",

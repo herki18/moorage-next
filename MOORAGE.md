@@ -219,6 +219,8 @@ fork's file.
   `windowsMemoryKills.ts` ends the largest command when little is free. Programs that Windows starts
   on an agent's behalf (Python from the Microsoft Store) are in a job of Windows' own and can't join
   the agent's. They keep the agent's process as their parent, are found by that, and get a job each.
+  Windows reuses pids within a second, and joining a job means ending with the agent: a parent counts
+  only while an open handle proves which process it was, or for a program of an installed package.
 - Artifacts, the server's side. Ours alone: `apps/server/src/moorage/`,
   `packages/contracts/src/moorageArtifacts.ts` and
   `packages/client-runtime/src/state/moorageArtifacts.ts`. T3 Code's files hold a few lines each:
