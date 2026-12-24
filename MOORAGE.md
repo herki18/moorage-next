@@ -443,6 +443,9 @@ fork's file.
   - Skills and Work Items know their owner by its short name (slug). A removed Project's goes only to
     its own repository again, and a Product added again under its old name has its own back.
   - The evals for the tools (`evals/mcp-tool-use/cases/skills.ndjson`) have only had dry runs.
+  - What to do when a skill is wrong or misses a rule stands under the skill itself, on disk and in
+    `skill_read` (`skillNote`). In the instructions agents passed over it: in a trial with two small
+    models none of eight runs suggested a skill change, and with the note seven did.
   - A linked computer reads its skills from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`):
     each skill is in it once and repositories point to it, and one blob holds one version's files. It
     takes a copy only whole and with exactly the files the home published. It does not check the rules
