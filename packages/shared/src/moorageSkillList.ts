@@ -9,6 +9,10 @@ export const SKILL_LIST_MAX_BYTES = 2_350;
 const WHEN =
   /\b(?:(?:always |only )?(?:use|load|read|run|apply|consult) (?:this|it|the skill|this skill)?\s?(?:proactively |only |also )?(?:when|whenever|if|before|after|for|to|on|any time|every time)|triggers?(?: on| when|s)|when (?:the user|someone|asked|you))\b/i;
 
+const HIDES_SKILLS: ReadonlySet<string> = new Set(["claudeAgent", "codex", "opencode"]);
+/** Whether T3 Code can keep one skill from this agent. The others go on seeing all they have. */
+export const canHideSkills = (driver: string): boolean => HIDES_SKILLS.has(driver);
+
 const encoder = new TextEncoder();
 const byteLength = (text: string) => encoder.encode(text).byteLength;
 const cut = (text: string, length: number) =>

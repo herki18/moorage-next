@@ -1,18 +1,9 @@
-import { skillBundleProblemText } from "@t3tools/client-runtime/moorage-skills";
-import {
-  MoorageSkillInvalidBundleReason,
-  type MoorageSkillLinkContent,
-  type MoorageSkillLinkEntry,
-} from "@t3tools/contracts/moorageSkills";
+import type { MoorageSkillLinkContent } from "@t3tools/contracts/moorageSkills";
 import { isSkillScript } from "@t3tools/shared/moorageSkillBundle";
-import * as Schema from "effect/Schema";
-import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon, TerminalIcon } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { useRef, useState } from "react";
 
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Checkbox } from "~/components/ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -24,122 +15,15 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
-import type { MessageResolver } from "~/i18n/messages";
-import { cn } from "~/lib/utils";
 import { send, skillsEnvironment } from "../products/store";
 import { SkillBundleDiffView } from "./bundleDiff";
 import { skillProblem } from "./data";
-import { LeftOutFiles } from "./ImportSkillDialog";
+import { ChooseAll, foundSkillProblem, FoundSkillRow, MOST_AT_ONCE } from "./FoundSkills";
+import { LeftOutFiles } from "./LeftOutFiles";
 import type { AddSkillDialogProps } from "./NewSkillDialog";
-import { SkillNotices } from "./SkillNotices";
 import { Field, Problem, scopeOfPage, SkillPlaceFields, type SkillPlace } from "./SkillFields";
 
-/** The most the server adds in one step. */
-const MOST = 50;
 const SKILL_MD = "SKILL.md";
-const isKnownRule = Schema.is(MoorageSkillInvalidBundleReason);
-
-function entryProblem(entry: MoorageSkillLinkEntry, resolve: MessageResolver): string | null {
-  switch (entry.problem) {
-    case null:
-      return null;
-    case "name-taken":
-      return resolve(msg("Another skill has this name already."));
-    case "too-large":
-      return resolve(msg("Too large: a skill has at most 250 files of 1 MB, and 5 MB together."));
-    case "invalid":
-      return isKnownRule(entry.detail)
-        ? skillBundleProblemText({ path: SKILL_MD, reason: entry.detail }, resolve)
-        : resolve(msg("Its name in SKILL.md is not one a skill can have."));
-  }
-}
-
-function FoundSkill({
-  entry,
-  chosen,
-  onChoose,
-}: {
-  readonly entry: MoorageSkillLinkEntry;
-  readonly chosen: boolean;
-  readonly onChoose: (chosen: boolean) => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const { name, path, description, files, notices, leftOut } = entry;
-  const label = name || path || SKILL_MD;
-  const problem = entryProblem(entry, m);
-  const scripts = files.filter(isSkillScript).length;
-  const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
-  return (
-    <li className="flex flex-col gap-2 px-3 py-3">
-      <div className="flex items-start gap-3">
-        <span className="flex h-5 items-center">
-          <Checkbox
-            id={id}
-            checked={chosen}
-            disabled={problem !== null}
-            onCheckedChange={(checked) => onChoose(checked)}
-          />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={id} className="font-mono text-sm font-medium wrap-anywhere">
-              {label}
-            </label>
-            {scripts > 0 ? (
-              <Badge size="sm" variant="warning">
-                <TerminalIcon aria-hidden />
-                {gt`${plural(
-                  { count: scripts },
-                  {
-                    one: part`${{ count: scripts }} script`,
-                    other: part`${{ count: scripts }} scripts`,
-                  },
-                )}`}
-              </Badge>
-            ) : null}
-          </div>
-          {description ? (
-            <p dir="auto" className={cn("text-sm text-muted-foreground", !open && "line-clamp-2")}>
-              {description}
-            </p>
-          ) : null}
-          {path !== "" && name !== "" ? (
-            <p className="font-mono text-xs text-muted-foreground wrap-anywhere">{path}</p>
-          ) : null}
-          {problem ? <p className="text-xs text-destructive-foreground">{problem}</p> : null}
-          <SkillNotices notices={notices} />
-        </div>
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          aria-expanded={open}
-          aria-label={gt`Files of ${{ name: label }}`}
-          onClick={() => setOpen(!open)}
-        >
-          {gt`${plural(
-            { count: files.length },
-            {
-              one: part`${{ count: files.length }} file`,
-              other: part`${{ count: files.length }} files`,
-            },
-          )}`}
-          <Chevron aria-hidden />
-        </Button>
-      </div>
-      {open ? <SkillBundleDiffView oldFiles={[]} newFiles={files} pictures={false} /> : null}
-      <LeftOutFiles
-        files={leftOut.map((left) => ({
-          path: left,
-          why: gt`a link, or a name that a skill can't have`,
-          named: files.some(({ text }) => text.includes(left)),
-        }))}
-      />
-    </li>
-  );
-}
 
 /** The link, what was found and what was chosen stay when the dialog closes by itself. */
 export function AddFromGitHubDialog({
@@ -277,15 +161,12 @@ export function AddFromGitHubDialog({
                       {found.repository} · {found.ref} · {found.commit.slice(0, 7)}
                     </span>
                     {usable.length > 1 ? (
-                      <Button
-                        size="xs"
-                        variant="ghost-muted"
-                        onClick={() =>
-                          setChosen(new Set(allChosen ? [] : usable.map(({ path }) => path)))
+                      <ChooseAll
+                        all={allChosen}
+                        onChoose={(all) =>
+                          setChosen(new Set(all ? usable.map(({ path }) => path) : []))
                         }
-                      >
-                        {allChosen ? gt`Choose none` : gt`Choose all`}
-                      </Button>
+                      />
                     ) : null}
                   </div>
                   <ul
@@ -293,9 +174,15 @@ export function AddFromGitHubDialog({
                     className="max-h-[50vh] divide-y overflow-y-auto rounded-lg border"
                   >
                     {found.skills.map((entry) => (
-                      <FoundSkill
+                      <FoundSkillRow
                         key={entry.path}
-                        entry={entry}
+                        skill={{
+                          ...entry,
+                          label: entry.name || entry.path || SKILL_MD,
+                          fileCount: entry.files.length,
+                          scripts: entry.files.filter(isSkillScript).length,
+                        }}
+                        problem={foundSkillProblem(entry, m)}
                         chosen={chosen.has(entry.path)}
                         onChoose={(take) => {
                           const next = new Set(chosen);
@@ -303,15 +190,32 @@ export function AddFromGitHubDialog({
                           else next.delete(entry.path);
                           setChosen(next);
                         }}
-                      />
+                        renderFiles={() => (
+                          <SkillBundleDiffView
+                            oldFiles={[]}
+                            newFiles={entry.files}
+                            pictures={false}
+                          />
+                        )}
+                      >
+                        <LeftOutFiles
+                          files={entry.leftOut.map((path) => ({
+                            path,
+                            why: gt`a link, or a name that a skill can't have`,
+                            named: entry.files.some(({ text }) => text.includes(path)),
+                          }))}
+                        />
+                      </FoundSkillRow>
                     ))}
                   </ul>
                 </div>
                 {usable.length > 0 ? <SkillPlaceFields place={place} onChange={setPlaced} /> : null}
               </>
             )}
-            {chosen.size > MOST ? (
-              <Problem text={gt`At most ${{ most: MOST }} skills can be added in one go.`} />
+            {chosen.size > MOST_AT_ONCE ? (
+              <Problem
+                text={gt`At most ${{ most: MOST_AT_ONCE }} skills can be added in one go.`}
+              />
             ) : (
               <Problem text={problem} />
             )}
@@ -323,7 +227,7 @@ export function AddFromGitHubDialog({
           </Button>
           <Button
             size="sm"
-            disabled={busy !== null || chosen.size === 0 || chosen.size > MOST}
+            disabled={busy !== null || chosen.size === 0 || chosen.size > MOST_AT_ONCE}
             onClick={() => void add()}
           >
             {busy === "adding" ? (

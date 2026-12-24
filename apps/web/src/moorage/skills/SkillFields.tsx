@@ -326,6 +326,26 @@ export interface SkillPlace {
   readonly mode: MoorageSkillActivationMode;
 }
 
+/** Whether agents get a new skill at once. */
+export function SkillModeField({
+  mode,
+  onChange,
+}: {
+  readonly mode: MoorageSkillActivationMode;
+  readonly onChange: (mode: MoorageSkillActivationMode) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const label = gt`For agents there`;
+  return (
+    <Field label={label} hint={m(MODE_HINTS[mode])}>
+      {(control) => (
+        <SkillModeSelect control={control} label={label} mode={mode} onChange={onChange} />
+      )}
+    </Field>
+  );
+}
+
 /** Where a new skill belongs, and whether agents there get it at once. */
 export function SkillPlaceFields({
   place: { scope, mode },
@@ -335,9 +355,7 @@ export function SkillPlaceFields({
   readonly onChange: (place: SkillPlace) => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const belongsTo = gt`Belongs to`;
-  const state = gt`For agents there`;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <Field
@@ -357,16 +375,7 @@ export function SkillPlaceFields({
           />
         )}
       </Field>
-      <Field label={state} hint={m(MODE_HINTS[mode])}>
-        {(control) => (
-          <SkillModeSelect
-            control={control}
-            label={state}
-            mode={mode}
-            onChange={(next) => onChange({ scope, mode: next })}
-          />
-        )}
-      </Field>
+      <SkillModeField mode={mode} onChange={(next) => onChange({ scope, mode: next })} />
     </div>
   );
 }

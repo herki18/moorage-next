@@ -4918,11 +4918,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         policy.runtimeMode === "full-access" && !plan
           ? []
           : yield* pathsFor(thread.directory, plan ? [thread.agent, "plan"] : [thread.agent]);
-      const tools =
-        appThreadId === null
-          ? undefined
-          : (yield* mcpSessions.read(ThreadId.make(appThreadId)))?.tools;
-      const servers = tools?.servers ?? [];
+      const session =
+        appThreadId === null ? undefined : yield* mcpSessions.read(ThreadId.make(appThreadId));
+      const servers = session?.tools?.servers ?? [];
       const prefix =
         appThreadId === null || servers.length === 0
           ? undefined
@@ -4942,7 +4940,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           staleMcpServers: registered
             .map((mcp) => mcp.name)
             .filter((name) => !mcpServers.includes(name)),
-          disabledSkills: tools?.disabledSkills ?? [],
+          disabledSkills: McpProviderSession.hiddenSkillNames(session),
         },
       );
     });

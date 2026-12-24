@@ -8,9 +8,10 @@ import {
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import type {
-  McpProviderSessionConfig,
-  McpProviderSessionMoorageSkills,
+import {
+  hiddenSkillNames,
+  type McpProviderSessionConfig,
+  type McpProviderSessionMoorageSkills,
 } from "@t3tools/provider-core/server/mcpSession";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
@@ -140,7 +141,8 @@ const setup = Effect.fnUntraced(function* (
   });
   const outdated = skills.outdated(runtime, { threadId, runtimePolicy });
   const inUse = Effect.map(sessions.read(threadId), (session) => session?.moorageSkills);
-  return { now, live, turn, outdated, inUse };
+  const hidden = Effect.map(sessions.read(threadId), hiddenSkillNames);
+  return { now, live, turn, outdated, inUse, hidden };
 });
 
 describe("sessionSkills", () => {
@@ -202,6 +204,28 @@ describe("sessionSkills", () => {
       const next = yield* turn("Use $moorage:beta");
       assert.deepInclude(next, { text: "Use $moorage:beta", plugin: "/plugins/alpha2-beta1" });
       assert.strictEqual(next.given.at(-1), "alpha 2,beta 1");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("hides an agent's own skill while the thread has the one in its place", () =>
+    Effect.gen(function* () {
+      const alpha = { ...skill("alpha", 1), replacesOwn: true };
+      const { now, live, turn, inUse, hidden } = yield* setup("claudeAgent", [
+        alpha,
+        skill("beta", 1),
+      ]);
+      assert.deepEqual(yield* hidden, ["alpha"]);
+      now.skills = null;
+      yield* turn("Go");
+      assert.deepEqual(yield* hidden, ["alpha"]);
+      // Another list would replace the process, and Claude refuses the message while that holds work.
+      live.work = { skills: yield* inUse };
+      now.skills = [skill("beta", 1)];
+      yield* turn("Go");
+      assert.deepEqual(yield* hidden, ["alpha"]);
+      live.work = null;
+      yield* turn("Go");
+      assert.deepEqual(yield* hidden, []);
     }).pipe(Effect.scoped),
   );
 

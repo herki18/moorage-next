@@ -4048,11 +4048,16 @@ export const layerWithOptions = (
                   });
                 }
                 if (!attached) yield* agentScope.clear(input.threadId);
+                const { driver } = existing.runtime;
+                const giveSkills = attached
+                  ? Effect.void
+                  : yield* sessionSkills.opening({ ...input, driver });
                 yield* ensureThreadAttached({
                   providerSessionId: input.providerSessionId,
                   threadId: input.threadId,
                   providerInstanceId: existing.runtime.instanceId,
                 });
+                yield* giveSkills;
                 yield* touchActivity(input.providerSessionId);
                 const live = (yield* Ref.get(sessions)).get(key);
                 if (live?.runtime === existing.runtime) {

@@ -9641,5 +9641,6 @@
         "other": [["count"], " projektu dostanie ją z następną wiadomością: ", ["names"]]
       }
     ]
-  ]
+  ],
+  "677724edb44b1255": [["path"], ": zmiana lub usunięcie po odczytaniu listy. Odczytaj listę ponownie."]
 }

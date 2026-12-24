@@ -35,6 +35,7 @@ import {
   type MoorageSkillScope,
   MoorageSkillScopeViolationError,
   type MoorageSkillSetBindingInput,
+  type MoorageSkillSetReplacesOwnInput,
   type MoorageSkillSetScopeInput,
   MoorageSkillSource,
   type MoorageSkillSummary,
@@ -153,6 +154,11 @@ export class SkillStore extends Context.Service<
       input: MoorageSkillLifecycleInput,
       by: MoorageWorkActor,
     ) => Effect.Effect<MoorageSkillSummary, SkillChangeError>;
+    /** Whether agents see a skill of their own with this name where they get this one. */
+    readonly setReplacesOwn: (
+      input: MoorageSkillSetReplacesOwnInput,
+      by: MoorageWorkActor,
+    ) => Effect.Effect<MoorageSkillSummary, SkillChangeError>;
     /**
      * Taking a fixed place to the newest version removes its setting when that makes it the same as
      * the place above, which it then follows again.
@@ -264,6 +270,7 @@ interface SkillRow {
   /** Null together with `trial_rev`. */
   readonly trial_project: string | null;
   readonly trial_rev: number | null;
+  readonly replaces_own: number;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -332,6 +339,7 @@ interface ResolvedRow {
   readonly scope_slug: string;
   readonly head_rev: number;
   readonly retired_at: number | null;
+  readonly replaces_own: number;
   readonly target_kind: TargetKind;
   readonly target_slug: string;
   readonly mode: MoorageSkillActivationMode;
@@ -399,6 +407,7 @@ const summaryOf = (
     row.trial_project === null || row.trial_rev === null
       ? null
       : { project: row.trial_project, rev: row.trial_rev },
+  replacesOwn: row.replaces_own === 1,
 });
 
 const revisionSummaryOf = (row: RevisionRow): MoorageSkillRevisionSummary => ({
@@ -724,6 +733,7 @@ const make = Effect.gen(function* () {
       readonly scope: MoorageSkillScope;
       readonly mode: MoorageSkillActivationMode;
       readonly source?: SkillCreateInput["source"];
+      readonly replacesOwn?: boolean | undefined;
     },
   ) {
     const { name, scope, bundle, now } = input;
@@ -738,6 +748,7 @@ const make = Effect.gen(function* () {
         revision: 1,
         retired_at: null,
         source_json: input.source ? SourceJson.write({ ...input.source, takenRev: 1 }) : null,
+        replaces_own: input.replacesOwn === true ? 1 : 0,
         created_at: now,
         updated_at: now,
       })}
@@ -1035,6 +1046,7 @@ const make = Effect.gen(function* () {
             scope: input.scope,
             mode: input.initialMode ?? "listed",
             source: input.source,
+            replacesOwn: input.replacesOwn,
             bundle,
             actor: by,
             note: input.note ?? "",
@@ -1393,6 +1405,28 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const setReplacesOwn = Effect.fn("SkillStore.setReplacesOwn")(function* (
+    { name, replacesOwn, expectedRevision }: MoorageSkillSetReplacesOwnInput,
+    by: MoorageWorkActor,
+  ) {
+    yield* requirePerson(name, by);
+    const now = yield* Clock.currentTimeMillis;
+    return yield* committing(
+      Effect.gen(function* () {
+        const skill = yield* requireSkill(name);
+        const changes = (skill.replaces_own === 1) !== replacesOwn;
+        if (changes) {
+          yield* checkRevision(name, expectedRevision, skill.revision);
+          yield* sql`
+            UPDATE skills SET replaces_own = ${replacesOwn ? 1 : 0} WHERE name = ${name}
+          `;
+          yield* touch(name, now);
+        }
+        return { value: yield* summary(name), notify: changes };
+      }),
+    );
+  });
+
   /** The skill a proposal is for, still at the version it was made from. */
   const requireBase = Effect.fnUntraced(function* (name: string, baseRevision: number) {
     const skill = yield* requireSkill(name);
@@ -1612,7 +1646,7 @@ const make = Effect.gen(function* () {
     const product = hierarchy.projectToProduct.get(project) ?? null;
     // A skill's own row for the nearest place comes first.
     const rows = yield* sql<ResolvedRow>`
-      SELECT s.name, s.scope_kind, s.scope_slug, s.head_rev, s.retired_at,
+      SELECT s.name, s.scope_kind, s.scope_slug, s.head_rev, s.retired_at, s.replaces_own,
         b.target_kind, b.target_slug, b.mode, b.pinned_rev,
         r.rev, r.digest, r.description, r.has_scripts
       FROM skills s
@@ -1659,6 +1693,7 @@ const make = Effect.gen(function* () {
         digest: row.digest,
         hasScripts: row.has_scripts === 1,
         sourceTarget: target,
+        ...(row.replaces_own === 1 ? { replacesOwn: true } : {}),
       });
     }
     return {
@@ -1680,6 +1715,7 @@ const make = Effect.gen(function* () {
     createMany,
     publish,
     endTrial,
+    setReplacesOwn,
     setBinding,
     resetBinding,
     setScope,

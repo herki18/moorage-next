@@ -84,12 +84,13 @@ export const make = Effect.fnUntraced(function* (options: {
         ...(workspace?.folders ?? []).map(({ path }) => path),
       ]);
       const set = found?.set.skills ?? [];
-      const skills = set.map(({ name, description, mode, scope, effectiveRev }) => ({
+      const skills = set.map(({ name, description, mode, scope, effectiveRev, replacesOwn }) => ({
         name,
         description,
         mode,
         scope: scope.kind,
         rev: effectiveRev,
+        ...(replacesOwn === true ? { replacesOwn } : {}),
       }));
       const prepared = yield* materializer.value.prepare({
         skills: set,

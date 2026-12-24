@@ -8994,5 +8994,6 @@
   "574335bcc444e091": "Programa",
   "448e9359e079b341": "No es texto",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " proyecto la recibe con su próximo mensaje."], "other": [["count"], " proyectos la reciben con su próximo mensaje."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " proyecto la recibe con su próximo mensaje: ", ["names"]], "other": [["count"], " proyectos la reciben con su próximo mensaje: ", ["names"]] }]]
+  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " proyecto la recibe con su próximo mensaje: ", ["names"]], "other": [["count"], " proyectos la reciben con su próximo mensaje: ", ["names"]] }]],
+  "677724edb44b1255": [["path"], " ha cambiado o ya no está desde que se leyó la lista. Vuelve a leer la lista."]
 }

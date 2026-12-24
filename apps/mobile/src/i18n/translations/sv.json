@@ -8744,5 +8744,6 @@
   "574335bcc444e091": "Program",
   "448e9359e079b341": "Inte text",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " projekt får den med sitt nästa meddelande."], "other": [["count"], " projekt får den med sitt nästa meddelande."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " projekt får den med sitt nästa meddelande: ", ["names"]], "other": [["count"], " projekt får den med sitt nästa meddelande: ", ["names"]] }]]
+  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " projekt får den med sitt nästa meddelande: ", ["names"]], "other": [["count"], " projekt får den med sitt nästa meddelande: ", ["names"]] }]],
+  "677724edb44b1255": [["path"], " har ändrats eller försvunnit sedan listan lästes. Läs listan igen."]
 }

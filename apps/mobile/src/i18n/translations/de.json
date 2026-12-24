@@ -9144,5 +9144,6 @@
   "574335bcc444e091": "Programm",
   "448e9359e079b341": "Kein Text",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " Projekt bekommt sie mit seiner nächsten Nachricht."], "other": [["count"], " Projekte bekommen sie mit ihrer nächsten Nachricht."] }]],
-  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " Projekt bekommt sie mit seiner nächsten Nachricht: ", ["names"]], "other": [["count"], " Projekte bekommen sie mit ihrer nächsten Nachricht: ", ["names"]] }]]
+  "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " Projekt bekommt sie mit seiner nächsten Nachricht: ", ["names"]], "other": [["count"], " Projekte bekommen sie mit ihrer nächsten Nachricht: ", ["names"]] }]],
+  "677724edb44b1255": [["path"], " hat sich geändert oder ist weg, seit die Liste gelesen wurde. Lies die Liste noch einmal."]
 }
