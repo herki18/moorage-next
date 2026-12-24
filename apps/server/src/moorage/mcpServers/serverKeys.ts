@@ -1,7 +1,7 @@
 import type { McpServerTransport, McpServerVariable } from "@t3tools/contracts/agentTools";
 
 /** The key of a registered OAuth client. No variable or header has a colon in its name. */
-export const CLIENT_SECRET = "oauth:clientSecret";
+const CLIENT_SECRET = "oauth:clientSecret";
 
 const REFERENCE = /\$\{/;
 
