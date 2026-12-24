@@ -248,9 +248,14 @@ type Tab = "read" | "suggestions" | "places" | "versions";
 function SkillTabs({
   detail,
   mayChange,
+  header,
+  first,
 }: {
   readonly detail: MoorageSkillDetail;
   readonly mayChange: boolean;
+  /** About the skill itself: a waiting suggestion comes before it. */
+  readonly header: ReactNode;
+  readonly first: string | undefined;
 }) {
   const gt = useGT();
   const { products } = useProducts();
@@ -262,6 +267,7 @@ function SkillTabs({
   const tab = wanted === "suggestions" && proposals.length === 0 ? "read" : wanted;
   return (
     <>
+      {proposals.length === 0 ? header : null}
       <View className="px-4 pt-3">
         <SegmentedControl
           size="compact"
@@ -283,6 +289,7 @@ function SkillTabs({
           ]}
         />
       </View>
+      {proposals.length > 0 && tab !== "suggestions" ? header : null}
       {tab === "read" ? (
         <SkillReader files={detail.headFiles} />
       ) : tab === "places" ? (
@@ -296,7 +303,7 @@ function SkillTabs({
       ) : tab === "versions" ? (
         <SkillVersions detail={detail} mayChange={mayChange} />
       ) : (
-        <Suggestions proposals={proposals} detail={detail} mayChange={mayChange} />
+        <Suggestions proposals={proposals} detail={detail} mayChange={mayChange} first={first} />
       )}
     </>
   );
@@ -306,30 +313,37 @@ function Suggestions({
   proposals,
   detail,
   mayChange,
+  first,
   onApproved,
 }: {
   readonly proposals: ReadonlyArray<MoorageSkillProposal>;
   readonly detail: MoorageSkillDetail | null;
   readonly mayChange: boolean;
+  /** The one a person came for, by id. */
+  readonly first: string | undefined;
   readonly onApproved?: () => void;
 }) {
   return (
     <View className="gap-3 px-4 pt-4">
-      {proposals.map((proposal) => (
-        <SkillSuggestion
-          key={proposal.id}
-          proposal={proposal}
-          skill={detail?.skill ?? null}
-          mayChange={mayChange}
-          {...(onApproved === undefined ? {} : { onApproved })}
-        />
-      ))}
+      {[...proposals]
+        .sort((left, right) => Number(right.id === first) - Number(left.id === first))
+        .map((proposal) => (
+          <SkillSuggestion
+            key={proposal.id}
+            proposal={proposal}
+            skill={detail?.skill ?? null}
+            mayChange={mayChange}
+            {...(onApproved === undefined ? {} : { onApproved })}
+          />
+        ))}
     </View>
   );
 }
 
-export function SkillDetailScreen({ route }: StaticScreenProps<{ readonly name: string }>) {
-  const { name } = route.params;
+export function SkillDetailScreen({
+  route,
+}: StaticScreenProps<{ readonly name: string; readonly proposal?: string }>) {
+  const { name, proposal: first } = route.params;
   const gt = useGT();
   const m = useMessages();
   const { products } = useProducts();
@@ -349,6 +363,7 @@ export function SkillDetailScreen({ route }: StaticScreenProps<{ readonly name: 
     const page = findWorkScope(products, workScope.slug) ?? findWorkScope(products, ALL_SCOPE)!;
     const here = skillStateOnPage(skill, page, products);
     const state = skillStateLabel(here, m);
+    const outdated = error ?? waiting.error;
     return (
       <SkillPageFrame
         {...frame}
@@ -359,12 +374,23 @@ export function SkillDetailScreen({ route }: StaticScreenProps<{ readonly name: 
         }
         action={retired || !mayChange ? null : <AskToEdit detail={detail} />}
       >
-        <View className="gap-3 px-4 pt-4">
-          <SkillsStaleNotice error={error ?? waiting.error} />
-          <SkillTrial detail={detail} mayChange={mayChange} />
-          <SkillHeader detail={detail} />
-        </View>
-        <SkillTabs key={skill.name} detail={detail} mayChange={mayChange} />
+        {outdated === null && home.state !== "away" ? null : (
+          <View className="px-4 pt-4">
+            <SkillsStaleNotice error={outdated} />
+          </View>
+        )}
+        <SkillTabs
+          key={skill.name}
+          detail={detail}
+          mayChange={mayChange}
+          first={first}
+          header={
+            <View className="gap-3 px-4 pt-4">
+              <SkillTrial detail={detail} mayChange={mayChange} />
+              <SkillHeader detail={detail} />
+            </View>
+          }
+        />
       </SkillPageFrame>
     );
   }
@@ -377,7 +403,13 @@ export function SkillDetailScreen({ route }: StaticScreenProps<{ readonly name: 
         <View className="px-4 pt-4">
           <SkillsStaleNotice error={waiting.error} />
         </View>
-        <Suggestions proposals={suggested} detail={null} mayChange={mayChange} onApproved={retry} />
+        <Suggestions
+          proposals={suggested}
+          detail={null}
+          mayChange={mayChange}
+          first={first}
+          onApproved={retry}
+        />
       </SkillPageFrame>
     );
   const problem = notFound ? waiting.error : error;

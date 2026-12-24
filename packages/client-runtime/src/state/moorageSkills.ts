@@ -106,6 +106,7 @@ export function createMoorageSkillsEnvironmentAtoms<R, E>(
     label: "environment-data:moorage-skills:file",
     tag: WS_METHODS.moorageSkillsFile,
     isFinal: () => true,
+    staleTimeMs: Infinity,
   });
 
   const proposals = createEnvironmentRpcQueryAtomFamily(runtime, {
