@@ -17,7 +17,7 @@ import type {
   MoorageWorkMilestone,
   MoorageWorkPutInput,
   MoorageWorkState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageWork";
 
 const HOUR = 60 * 60 * 1000;
 const AGENTS = new Set(["Claude", "Codex"]);

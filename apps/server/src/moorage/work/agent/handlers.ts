@@ -1,11 +1,10 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import {
-  type EnvironmentId,
   type MoorageWorkActor,
   type MoorageWorkItem,
   MoorageWorkUnavailableError,
-  PROVIDER_DISPLAY_NAMES,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageWork";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

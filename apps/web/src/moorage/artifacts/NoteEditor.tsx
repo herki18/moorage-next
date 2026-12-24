@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { EnvironmentId, MoorageArtifact } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageArtifact } from "@t3tools/contracts/moorageArtifacts";
 import { Node, type Editor, type JSONContent } from "@tiptap/core";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";

@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { type EnvironmentId, MoorageArtifactNotFoundError } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { MoorageArtifactNotFoundError } from "@t3tools/contracts/moorageArtifacts";
 import * as Schema from "effect/Schema";
 import { XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, type ComponentProps, type ReactNode } from "react";

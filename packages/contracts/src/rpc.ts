@@ -554,12 +554,14 @@ import {
 import { VcsError } from "./vcs.ts";
 import { MOORAGE_ARTIFACTS_WS_METHODS, MoorageArtifactsRpcs } from "./moorageArtifacts.ts";
 import { MOORAGE_PRODUCTS_WS_METHODS, MoorageProductsRpcs } from "./moorageProducts.ts";
+import { MOORAGE_TURNS_WS_METHODS, MoorageTurnsRpcs } from "./moorageTurns.ts";
 import { MOORAGE_WORK_WS_METHODS, MoorageWorkRpcs } from "./moorageWork.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
   ...MOORAGE_ARTIFACTS_WS_METHODS,
   ...MOORAGE_PRODUCTS_WS_METHODS,
+  ...MOORAGE_TURNS_WS_METHODS,
   ...MOORAGE_WORK_WS_METHODS,
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
@@ -3151,5 +3153,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribePromptSuggestionRpc,
   ...MoorageArtifactsRpcs,
   ...MoorageProductsRpcs,
+  ...MoorageTurnsRpcs,
   ...MoorageWorkRpcs,
 ).middleware(RpcScopeAuthorization);

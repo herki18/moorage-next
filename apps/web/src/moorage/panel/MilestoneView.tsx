@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { FlagIcon, PlayIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 

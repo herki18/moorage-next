@@ -48,9 +48,9 @@ const limit = (text: string) => {
 export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
   /** Reads a file of a cgroup; "" when there is none. */
   readonly read: (controlGroup: string, file: string) => Effect.Effect<string>;
-  /** The cgroup of all agents, once it exists. */
+  /** The cgroup of all this server's agents and terminals, once it exists. */
   readonly allAgents: Effect.Effect<string | undefined>;
-  /** The slice under it that holds this server's agents. */
+  /** The slice under it that holds only the agents. */
   readonly ownedSlice: string;
 }) {
   const units = new Map<string, Unit>();
@@ -76,7 +76,11 @@ export const make = Effect.fn("agentMemoryKills.make")(function* (input: {
     // Before the scopes: a kill in between must not look like one nobody accounts for.
     const total = (yield* readTotal(all)) ?? 0;
     // A slice that systemd made again counts from zero.
-    if (seenTotal !== undefined && total < seenTotal) accounted = 0;
+    if (seenTotal !== undefined && total < seenTotal) {
+      accounted = 0;
+      // The slice above may be new too, or a terminal kept it and its count.
+      sharedLimitHits = Math.min(sharedLimitHits ?? 0, yield* readSharedLimitHits(all));
+    }
     accounted ??= total;
     sharedLimitHits ??= yield* readSharedLimitHits(all);
     seenTotal = total;

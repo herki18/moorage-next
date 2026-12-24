@@ -2,7 +2,7 @@ import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
 } from "@t3tools/client-runtime/state/provider-instance-display";
-import type { ServerConfig } from "@t3tools/contracts";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import {
   type AccountUsage,
   type AccountUsageLevel,

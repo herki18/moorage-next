@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import {
   CameraIcon,

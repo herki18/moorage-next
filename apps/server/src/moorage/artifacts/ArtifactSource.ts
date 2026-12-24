@@ -1,4 +1,5 @@
-import { MessageId, MoorageArtifactKind, RunId, ThreadId } from "@t3tools/contracts";
+import { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MoorageArtifactKind } from "@t3tools/contracts/moorageArtifacts";
 import * as Schema from "effect/Schema";
 
 /** Where T3 Code holds the file while it is being kept. */

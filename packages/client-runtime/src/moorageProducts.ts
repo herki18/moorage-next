@@ -1,4 +1,6 @@
-import type { EnvironmentId, MoorageProduct, MoorageWorkList } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageProduct } from "@t3tools/contracts/moorageProducts";
+import type { MoorageWorkList } from "@t3tools/contracts/moorageWork";
 
 import type { ProductEntry, ProjectEntry } from "./moorageSampleWork.ts";
 import { workByPlace } from "./moorageWork.ts";

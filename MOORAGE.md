@@ -105,8 +105,52 @@ fork's file.
   must stay directly under `app.slice`: a CPU weight only counts against siblings, so on a nested
   slice it would do nothing against other programs. Its memory limit is set at run time and moves
   with what other programs leave free, because a fixed share of the memory may already be in use.
+  `t3-build-service` is the stand-in too (`cli.rs`): an agent must not wait seconds for the server
+  program to start, so only `queue ...` goes on to it. The stand-in for `dotnet` is a file of its own
+  in `<data>/runtime/builds/dotnet`, with links to the real install beside it, because build scripts
+  follow the link and run or look around what they find. Snapshots name every other program `cargo`,
+  since clients released before 22 December 2026 reject a list with an unknown one.
   Figures learned while file cache still counted are kept: they are only too high, and the next
   full build corrects them.
+  After an update the service starts nothing new for up to 15 minutes in every 75, exits once nothing
+  runs, and waiting stand-ins connect again; a `restarting` file beside the socket tells new ones to wait up to a minute for it.
+  More than five starts in five minutes trip the unit's start limit and leave it down until
+  `systemctl --user reset-failed moorage-next-builds.service` and a `start`. `systemd-run` needs
+  `--expand-environment=no`, or it empties `${name}` in queued commands.
+  To go back to an older queue, swap its `t3` and `t3-build-shim` into `<data>/runtime/builds` by
+  rename, never by copying over them. Going back to before 22 December 2026 also needs the two things
+  that version had in `bin`: its `t3-build-service` script, and `dotnet` as a link to
+  `../t3-build-shim`.
+  Text for agents has three places. What is true everywhere goes in `guide.txt`, without the name of
+  any project or computer. Facts about one computer, or one project's heavy work on it, go in that
+  computer's `notes.md`, which `guide` prints. The prompt only says that the guide exists, and only
+  if the installed stand-in has one when the server starts: update the queue before the server.
+- `turn` (`native/turn`): heavy commands wait until the computer has room, without a service. Its rules
+  are at the top of `line.rs` and `os.rs`. `build-release.sh` puts it in the Linux archive, and the
+  server places it in `<data>/runtime/turn/bin` at its own start
+  (`apps/server/src/moorage/turnRuntime.ts`, called in `serverStartup.ts`), because the launcher that
+  installs an update may be too old to know it. Its files are the interface: `ID.json`,
+  `history.jsonl`, `settings.json` and `off` are read by servers of other versions, so fields are
+  only added. A `turn` under test must run in a systemd scope of its own and with a private
+  `TURN_HOME`: an early one ended the agent that ran its tests.
+- Worker limits (`apps/server/src/moorage/agentWorkers.ts`, the `agentWorkers` setting): variables
+  that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
+  adapter and `terminal/Manager.ts`, which keeps them out of the owner's terminals.
+- The Builds page (`apps/server/src/moorage/turns/`, `packages/contracts/src/moorageTurns.ts`,
+  `packages/client-runtime/src/state/moorageTurns.ts`; `BuildsPage.tsx` on web,
+  `BuildsRouteScreen.tsx` and `BuildsScreen.tsx` on the phones). The server watches `turn`'s files and
+  starts no program to look; it reads nothing while nobody has the page or the button's count open.
+  The `turnLimits` setting and each project's `turnLimits` override are the authority, and the server
+  writes them to `~/.config/turn/settings.json`. That file is one per computer and names its owner in
+  `writtenBy`; only an installed server or desktop app, or one with a `TURN_HOME`, may own it, so a dev server or a
+  test never takes it from the installed one. Its `seal` shows an edit by hand, which becomes the
+  setting. `turnLimits` is null until limits were set once: a version that doesn't know the setting
+  drops it, and coming back from one must take the file over instead of clearing it. Raise the
+  file's `version` when adding a field to it: a server leaves a higher one alone, and would drop a
+  field it doesn't know. Clones count as one project by
+  `repositoryGroupingKeyOf`: `canonicalKey` alone gives a fork's clones T3 Code's address or the
+  fork's, depending on `gh repo set-default`. The older queue's `builds.*` calls stay for older apps,
+  and its content is in the `OlderBuildQueue.tsx` files, which go when that queue goes.
 - Memory limits for agents on Linux (`apps/server/src/moorage/agentMemory/`, called from
   `process/agentScope.ts`; `server.ts` has one line for the notices). T3 Code throttles all agents
   with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with
@@ -114,8 +158,14 @@ fork's file.
   test about an agent's end can still pass while one runaway command takes its agent along. With
   `continue`, systemd no longer records that an agent died of memory: `agentMemoryKills.ts` works it
   out from the kernel's counters, and needs every adapter to call `AgentScope.stop` once its process
-  has exited. `app-t3code-agents.slice` is shared with any other T3 Code on the computer, and the
-  one that started last sets its limits. The notice
+  has exited. T3 Code puts every copy's agents under one `app-t3code-agents.slice`, and any copy
+  can set limits on it. Ours are in `app-t3code-agents_<hash>.slice`, one per copy: systemd reads
+  `-` as nesting, so the `_` keeps it beside the shared slice, out of reach of those limits. It has
+  the limit for all agents and holds the terminals and the OpenCode service, which outlive a
+  restart; the agents are one level down, in `…_<hash>-run.slice`, so that a starting server can
+  stop leftover agents alone. Older releases don't look there: before going back to one after a
+  crash, stop the `-run` slice by hand (`systemctl --user stop`), or two copies of a session may
+  run at once. The notice
   is a `system` notification marked `memoryKill`, which `NotificationMailbox.ts` and the
   `unread-steers` query in `ProjectionStore.ts` treat like a launch notice. The build stand-in knows these units by name and does not
   hold a queued build to them (`is_agent_cgroup` in `native/build-shim/src/main.rs`).

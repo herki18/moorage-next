@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { MoorageWorkItem } from "@t3tools/contracts";
+import type { MoorageWorkItem } from "@t3tools/contracts/moorageWork";
 import { useId, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";

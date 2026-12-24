@@ -1,4 +1,4 @@
-import type { MoorageArtifactKind, MoorageNoteNode } from "@t3tools/contracts";
+import type { MoorageArtifactKind, MoorageNoteNode } from "@t3tools/contracts/moorageArtifacts";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 
 const DATA_FILE_PATTERN = /\.(?:csv|tsv|json|jsonl|ndjson|xlsx?|ods|parquet|sqlite3?|db)$/i;

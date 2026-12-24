@@ -1,5 +1,3 @@
-import * as NodeOS from "node:os";
-
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -18,6 +16,8 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { spawnBuildProcess, type OutputStream } from "./BuildProcess.ts";
+
 // One slice per state dir: startup kills everything left in it, so two services must never share one.
 // Dashes nest slices: this one sits directly under app.slice, because its CPU weight only counts
 // against its siblings and they have to be the other programs.
@@ -31,8 +31,14 @@ export const ownedBuildSlice = (stateDir: string): string => {
 
 const SLICE_NAME = /^[A-Za-z0-9_-]+\.slice$/;
 
-// Below every other program, including agents' own work, which T3 Code gives a weight of 10 of the usual 100.
-const BUILDS_CPU_WEIGHT = 2;
+// The weight T3 Code gives all agents together, against the usual 100 and the server's 1000. The
+// share is split between a few builds here and among all busy agents there, so queueing never makes
+// a build slower, and slots free sooner. Lower, a build would crawl whenever agents are busy.
+const BUILDS_CPU_WEIGHT = 10;
+
+// When the whole computer runs out, the kernel ends the process with the highest score. Agents have
+// 300, and one step is about 0.1% of memory and swap, so this outweighs any size an agent can reach.
+const BUILD_OOM_SCORE_ADJUST = "700";
 
 const DETACHED_PIPE_DRAIN_FALLBACK_MS = 1_000;
 const SYSTEMCTL_TIMEOUT = Duration.seconds(5);
@@ -57,6 +63,8 @@ export class BuildIsolationSpawnError extends Schema.TaggedError<BuildIsolationS
 export interface BuildScopeMemory {
   readonly currentBytes: number | undefined;
   readonly peakBytes: number | undefined;
+  /** The kernel's own peak: never missed between two samples, but it counts file cache too. */
+  readonly peakWithCacheBytes?: number | undefined;
 }
 
 export type BuildIsolationBackend = "systemd-scope" | "process-group";
@@ -74,7 +82,9 @@ export interface BuildSpawnInput {
   readonly env: Readonly<Record<string, string>>;
   /** A limit the caller was already under, which its build would otherwise escape. */
   readonly memoryLimitBytes?: number | undefined;
-  readonly onOutput: (stream: "o" | "e", data: Uint8Array) => void;
+  readonly onOutput: (stream: OutputStream, data: Uint8Array) => void;
+  /** Reading more waits for this, which slows the build down to the pace of whoever reads it. */
+  readonly awaitReaders?: (() => Effect.Effect<void> | undefined) | undefined;
 }
 
 export interface IsolatedBuildHandle {
@@ -82,8 +92,12 @@ export interface IsolatedBuildHandle {
   readonly waitExit: Effect.Effect<number>;
   readonly terminate: Effect.Effect<void>;
   readonly readMemory: Effect.Effect<BuildScopeMemory | undefined>;
+  /** Processor time everything in the build has used, or undefined where that can't be measured. */
+  readonly readCpuMs: Effect.Effect<number | undefined>;
   /** Whether the kernel ended the build for reaching a memory limit. Settled once `waitExit` is. */
   readonly ranOutOfMemory: Effect.Effect<boolean>;
+  /** Stops reading, so the build finds that stream closed as in `build | head`. */
+  readonly closeOutput: (stream: OutputStream) => Effect.Effect<void>;
 }
 
 export class BuildIsolation extends Context.Service<
@@ -108,11 +122,6 @@ const nonEmptyOption = (value: Option.Option<string>): string | undefined =>
       return trimmed.length > 0 ? trimmed : undefined;
     },
   });
-
-const exitCodeFromSignal = (signal: ChildProcess.Signal): number => {
-  const numeric = NodeOS.constants.signals[signal as NodeJS.Signals];
-  return typeof numeric === "number" ? 128 + numeric : 137;
-};
 
 const parseKeyValues = (text: string): Map<string, string> => {
   const values = new Map<string, string>();
@@ -186,6 +195,7 @@ interface SystemdRuntime {
   readonly systemdRun: string;
   readonly systemctl: string;
   readonly xdgRuntimeDir: string;
+  readonly keepArguments: ReadonlyArray<string>;
   sliceControlGroup: string | undefined;
 }
 
@@ -259,8 +269,12 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
     controlGroup: string,
   ): Effect.fn.Return<BuildScopeMemory | undefined> {
     if (controlGroup.length === 0) return undefined;
-    const [currentRaw, stat] = yield* Effect.all(
-      [readCgroupFile(controlGroup, "memory.current"), readCgroupFile(controlGroup, "memory.stat")],
+    const [currentRaw, stat, peakRaw] = yield* Effect.all(
+      [
+        readCgroupFile(controlGroup, "memory.current"),
+        readCgroupFile(controlGroup, "memory.stat"),
+        readCgroupFile(controlGroup, "memory.peak"),
+      ],
       { concurrency: "unbounded" },
     );
     const chargedBytes = parseCgroupBytes(currentRaw);
@@ -272,7 +286,11 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       droppableBytes += parseCgroupCounter(stat, key) ?? 0;
     }
     const currentBytes = Math.max(0, chargedBytes - droppableBytes);
-    return { currentBytes, peakBytes: undefined } satisfies BuildScopeMemory;
+    return {
+      currentBytes,
+      peakBytes: undefined,
+      peakWithCacheBytes: parseCgroupBytes(peakRaw),
+    } satisfies BuildScopeMemory;
   });
 
   const probeSystemd = Effect.fn("BuildIsolation.probeSystemd")(function* (): Effect.fn.Return<
@@ -298,17 +316,27 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       return undefined;
     }
 
-    const probeRun = yield* runTool(systemdRun, [
-      "--user",
-      "--scope",
-      "--quiet",
-      "--collect",
-      "--no-ask-password",
-      "--property=TimeoutStopSec=5s",
-      `--slice=${slice}`,
-      "--",
-      "true",
-    ]);
+    const probe = (options: ReadonlyArray<string>) =>
+      runTool(systemdRun, [
+        "--user",
+        "--scope",
+        "--quiet",
+        "--collect",
+        "--no-ask-password",
+        ...options,
+        "--property=TimeoutStopSec=5s",
+        `--slice=${slice}`,
+        "--",
+        "true",
+      ]);
+    // Newer versions replace ${name} and $$ in the command of a scope unless told not to. Those from
+    // before the option existed never touched a scope's command.
+    let keepArguments: ReadonlyArray<string> = ["--expand-environment=no"];
+    let probeRun = yield* probe(keepArguments);
+    if (probeRun._tag === "None" || probeRun.value.code !== 0) {
+      keepArguments = [];
+      probeRun = yield* probe(keepArguments);
+    }
     const probeShow =
       probeRun._tag === "Some" && probeRun.value.code === 0
         ? yield* runTool(systemctl, [
@@ -334,6 +362,7 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       systemdRun,
       systemctl,
       xdgRuntimeDir,
+      keepArguments,
       sliceControlGroup,
     } satisfies SystemdRuntime;
   });
@@ -500,14 +529,15 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
 
     const command =
       systemd !== undefined
-        ? ChildProcess.make(
-            systemd.systemdRun,
-            [
+        ? {
+            command: systemd.systemdRun,
+            args: [
               "--user",
               "--scope",
               "--quiet",
               // Without --collect a scope that ran out of memory stays loaded until its Result is read.
               "--no-ask-password",
+              ...systemd.keepArguments,
               "--property=TimeoutStopSec=5s",
               "--property=OOMPolicy=kill",
               ...(input.memoryLimitBytes !== undefined
@@ -519,32 +549,17 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
               input.real,
               ...input.args,
             ],
-            {
-              cwd: input.cwd,
-              env: {
-                ...input.env,
-                // The startup probe proved the service's runtime dir; a caller's stale one fails the scope.
-                XDG_RUNTIME_DIR: systemd.xdgRuntimeDir,
-                ...(dbusAddress !== undefined && !input.env.DBUS_SESSION_BUS_ADDRESS
-                  ? { DBUS_SESSION_BUS_ADDRESS: dbusAddress }
-                  : {}),
-              },
-              extendEnv: false,
-              stdin: "ignore",
-              stdout: "pipe",
-              stderr: "pipe",
-              detached: true,
-            },
-          )
-        : ChildProcess.make(input.real, [...input.args], {
             cwd: input.cwd,
-            env: { ...input.env },
-            extendEnv: false,
-            stdin: "ignore",
-            stdout: "pipe",
-            stderr: "pipe",
-            detached: true,
-          });
+            env: {
+              ...input.env,
+              // The startup probe proved the service's runtime dir; a caller's stale one fails the scope.
+              XDG_RUNTIME_DIR: systemd.xdgRuntimeDir,
+              ...(dbusAddress !== undefined && !input.env.DBUS_SESSION_BUS_ADDRESS
+                ? { DBUS_SESSION_BUS_ADDRESS: dbusAddress }
+                : {}),
+            },
+          }
+        : { command: input.real, args: input.args, cwd: input.cwd, env: input.env };
 
     const toSpawnError = (cause: unknown) =>
       new BuildIsolationSpawnError({
@@ -554,26 +569,33 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
         cause,
       });
 
-    const child = yield* spawner.spawn(command).pipe(
-      Scope.provide(buildScope),
-      Effect.mapError(toSpawnError),
-      Effect.catchDefect((cause) => Effect.fail(toSpawnError(cause))),
+    const child = yield* spawnBuildProcess(command, toSpawnError).pipe(
       Effect.tapError(() => Scope.close(buildScope, Exit.void)),
     );
 
-    const pid = Number(child.pid);
+    const pid = child.pid;
+    // systemd-run becomes the build itself, and everything the build starts inherits this.
+    yield* fs
+      .writeFileString(`/proc/${pid}/oom_score_adj`, BUILD_OOM_SCORE_ADJUST)
+      .pipe(Effect.ignore);
 
-    const stdoutFiber = yield* Stream.runForEach(child.stdout, (chunk) =>
-      Effect.sync(() => {
-        input.onOutput("o", chunk);
-      }),
-    ).pipe(Effect.ignore, Effect.forkIn(buildScope));
-
-    const stderrFiber = yield* Stream.runForEach(child.stderr, (chunk) =>
-      Effect.sync(() => {
-        input.onOutput("e", chunk);
-      }),
-    ).pipe(Effect.ignore, Effect.forkIn(buildScope));
+    // Once the build has ended only what is left in its pipes remains, which is little: taking that
+    // at once frees its place, however slowly it is read.
+    const ended = yield* Deferred.make<void>();
+    let chunksRead = 0;
+    // Helper shared under BuildIsolation.spawn's span.
+    const forwardOutput = Effect.fnUntraced(function* (stream: OutputStream) {
+      while (true) {
+        const chunk = yield* child.read(stream);
+        if (chunk === undefined) return;
+        chunksRead += 1;
+        input.onOutput(stream, chunk);
+        const readers = input.awaitReaders?.();
+        if (readers !== undefined) yield* Effect.raceFirst(readers, Deferred.await(ended));
+      }
+    }, Effect.forkIn(buildScope));
+    const stdoutFiber = yield* forwardOutput("o");
+    const stderrFiber = yield* forwardOutput("e");
 
     let cachedControlGroup: string | undefined;
     // Helper shared under readMemory's span.
@@ -611,19 +633,17 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
           return;
         }
         terminating = true;
+        yield* Deferred.succeed(ended, undefined);
         yield* Effect.gen(function* () {
           if (systemd !== undefined && unit !== undefined) {
             outOfMemory = yield* killAndWaitScope(systemd, unit);
-            const stillRunning = yield* child.isRunning.pipe(Effect.orElseSucceed(() => false));
-            if (stillRunning) {
+            if (child.isRunning()) {
               // Covers the brief window before systemd-run finishes registering the transient scope.
               killProcessGroupSync(pid);
-              yield* child.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
               yield* killAndWaitScope(systemd, unit);
             }
           } else {
             killProcessGroupSync(pid);
-            yield* child.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
           }
         }).pipe(
           Effect.ensuring(Deferred.succeed(terminatedDeferred, undefined).pipe(Effect.ignore)),
@@ -636,6 +656,17 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
         ? Effect.undefined
         : sampleLiveMemory().pipe(Effect.withSpan("BuildIsolation.readMemory"));
 
+    const readCpuMs = Effect.suspend(() =>
+      cachedControlGroup === undefined
+        ? Effect.undefined
+        : readCgroupFile(cachedControlGroup, "cpu.stat").pipe(
+            Effect.map((stat) => {
+              const micros = parseCgroupCounter(stat, "usage_usec");
+              return micros === undefined ? undefined : micros / 1000;
+            }),
+          ),
+    );
+
     const exitDeferred = yield* Deferred.make<number>();
     let waitingExit = false;
 
@@ -644,20 +675,20 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
         return yield* Deferred.await(exitDeferred);
       }
       waitingExit = true;
-      const status = yield* child.exitStatus.pipe(
-        Effect.orElseSucceed(() => ({
-          _tag: "Exited" as const,
-          code: ChildProcessSpawner.ExitCode(1),
-        })),
-      );
-      const ownExitCode =
-        status._tag === "Exited" ? status.code : exitCodeFromSignal(status.signal);
+      const ownExitCode = yield* child.exitCode;
       // Kill any detached helpers in the scope/group so pipe writers close while buffered output drains.
       yield* terminate;
-      yield* Effect.all([Fiber.await(stdoutFiber), Fiber.await(stderrFiber)], {
-        concurrency: "unbounded",
-      }).pipe(Effect.timeoutOption(Duration.millis(DETACHED_PIPE_DRAIN_FALLBACK_MS)));
+      let chunksBefore = -1;
+      while (chunksBefore !== chunksRead) {
+        chunksBefore = chunksRead;
+        const drained = yield* Effect.all([Fiber.await(stdoutFiber), Fiber.await(stderrFiber)], {
+          concurrency: "unbounded",
+        }).pipe(Effect.timeoutOption(Duration.millis(DETACHED_PIPE_DRAIN_FALLBACK_MS)));
+        if (Option.isSome(drained)) break;
+      }
       yield* Scope.close(buildScope, Exit.void);
+      child.closeOutput("o");
+      child.closeOutput("e");
       // systemd's SIGTERM can reach a process just before the kernel's SIGKILL does.
       const exitCode = outOfMemory && ownExitCode !== 0 ? 137 : ownExitCode;
       yield* Deferred.succeed(exitDeferred, exitCode).pipe(Effect.ignore);
@@ -669,7 +700,9 @@ const make = Effect.fn("BuildIsolation.make")(function* (config: BuildIsolationC
       waitExit,
       terminate,
       readMemory,
+      readCpuMs,
       ranOutOfMemory: Effect.sync(() => outOfMemory),
+      closeOutput: (stream) => Effect.sync(() => child.closeOutput(stream)),
     } satisfies IsolatedBuildHandle;
   });
 

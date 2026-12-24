@@ -1,4 +1,4 @@
-import type { MoorageNoteNode } from "@t3tools/contracts";
+import type { MoorageNoteNode } from "@t3tools/contracts/moorageArtifacts";
 
 const MARKS: Readonly<Record<string, string>> = { bold: "**", italic: "*", strike: "~~" };
 const text = (value: unknown) => (typeof value === "string" ? value : "");

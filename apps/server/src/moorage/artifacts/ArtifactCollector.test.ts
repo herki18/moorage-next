@@ -2,15 +2,17 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   EventId,
   MessageId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2TurnItem,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -24,13 +26,13 @@ import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import {
   makeDynamicToolItem,
-  makePersistenceLayers,
   makeRun,
   makeThread,
   runEvent,
   threadCreatedEvent,
   turnItemUpdatedEvent,
 } from "../../../testkit/PersistenceFixtures.ts";
+import { makePersistenceLayers } from "../../../testkit/PersistenceLayers.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ArtifactCollector from "./ArtifactCollector.ts";

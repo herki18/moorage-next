@@ -7,18 +7,20 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { make, ownedAgentSlice } from "./agentScope.ts";
+import { allAgentsSlice, formerAgentSlice, make, ownedAgentSlice } from "./agentScope.ts";
 
 const GiB = 1024 ** 3;
 
@@ -34,6 +36,8 @@ const withFakeSystemd = <A, E>(
     readonly scope: Effect.Success<typeof make>;
     readonly units: Map<string, FakeUnit>;
     readonly calls: ReadonlyArray<ReadonlyArray<string>>;
+    /** The calls that have exited. */
+    readonly completed: ReadonlyArray<ReadonlyArray<string>>;
     readonly failingVerbs: Set<string>;
     /** Units the journal records as killed by systemd-oomd. */
     readonly oomdKills: Set<string>;
@@ -46,10 +50,13 @@ const withFakeSystemd = <A, E>(
     oomPolicy = true,
     leftovers = false,
     liveOwner = false,
+    slow = false,
   }: {
     readonly oomPolicy?: boolean;
     readonly leftovers?: boolean;
     readonly liveOwner?: boolean;
+    /** Every systemd call takes a second on the test clock, which runs alongside `body`. */
+    readonly slow?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -60,6 +67,8 @@ const withFakeSystemd = <A, E>(
     const cgroupRoot = NodePath.join(bin, "cgroup");
     const units = new Map<string, FakeUnit>();
     const calls: Array<ReadonlyArray<string>> = [];
+    const completed: Array<ReadonlyArray<string>> = [];
+    const firstCall = yield* Deferred.make<void>();
     const failingVerbs = new Set<string>();
     const oomdKills = new Set<string>();
     const memory = { total: 16 * GiB, swapKb: 2 * 1024 ** 2 };
@@ -94,14 +103,20 @@ const withFakeSystemd = <A, E>(
               : `LoadState=loaded\nActiveState=${state.activeState}\nResult=${state.result}\n` +
                   `OOMPolicy=${state.oomPolicy ?? ""}\nControlGroup=${state.controlGroup ?? ""}\n`,
           );
-        }),
+        }).pipe(
+          Effect.tap(() => Deferred.succeed(firstCall, undefined)),
+          Effect.tap(() => (slow ? Effect.sleep("1 second") : Effect.void)),
+          Effect.tap(() => Effect.sync(() => completed.push(args))),
+        ),
     });
     const fileSystem = yield* FileSystem.FileSystem;
     const { stateDir } = yield* ServerConfig.ServerConfig;
     if (leftovers) {
-      units.set(ownedAgentSlice(stateDir), { activeState: "active", result: "success" });
+      for (const slice of [ownedAgentSlice(stateDir), formerAgentSlice(stateDir)]) {
+        units.set(slice, { activeState: "active", result: "success" });
+      }
     }
-    const scope = yield* make.pipe(
+    const acquire = make.pipe(
       Effect.provideService(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner: liveOwner }),
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
       Effect.provideService(HostProcess.Platform, "linux"),
@@ -127,18 +142,27 @@ const withFakeSystemd = <A, E>(
           fileSystem.writeFileString(path.replace("/sys/fs/cgroup", cgroupRoot), data, options),
       }),
     );
-    return yield* body({
-      scope,
-      units,
-      calls,
-      failingVerbs,
-      oomdKills,
-      stateDir,
-      cgroupRoot,
-      memory,
-    }).pipe(
+    const running = acquire.pipe(
+      Effect.flatMap((scope) =>
+        body({
+          scope,
+          units,
+          calls,
+          completed,
+          failingVerbs,
+          oomdKills,
+          stateDir,
+          cgroupRoot,
+          memory,
+        }),
+      ),
       Effect.ensuring(Effect.sync(() => NodeFS.rmSync(bin, { recursive: true, force: true }))),
     );
+    if (!slow) return yield* running;
+    const fiber = yield* Effect.forkChild(running);
+    yield* Deferred.await(firstCall);
+    yield* TestClock.adjust("1 minute");
+    return yield* Fiber.join(fiber);
   }).pipe(
     Effect.scoped,
     Effect.provide(
@@ -439,15 +463,19 @@ describe("AgentScope service", () => {
   );
 
   it.effect("follows a live memory change at the next launch", () =>
-    withFakeSystemd(({ scope, calls, failingVerbs, memory }) =>
+    withFakeSystemd(({ scope, calls, failingVerbs, memory, stateDir }) =>
       Effect.gen(function* () {
         const launch = scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
         const memoryLimits = () =>
           calls
             .filter(
-              ([, verb, , slice]) => verb === "set-property" && slice === "app-t3code-agents.slice",
+              ([, verb, , , ...properties]) =>
+                verb === "set-property" && properties.some((value) => value.startsWith("Memory")),
             )
-            .map((args) => args.slice(4));
+            .map(([, , , slice, ...properties]) => {
+              expect(slice).toBe(allAgentsSlice(stateDir));
+              return properties;
+            });
         const gib = (properties: ReadonlyArray<string>) =>
           properties.flatMap((property) => {
             const [, name, bytes] = /(Memory\w*Max)=(\d+)$/.exec(property) ?? [];
@@ -455,8 +483,7 @@ describe("AgentScope service", () => {
           });
         yield* launch;
         expect(gib((yield* launch).args)).toEqual(["MemoryMax 6.0", "MemorySwapMax 1.0"]);
-        expect(memoryLimits().map(gib)).toEqual([["MemoryMax 7.2", "MemorySwapMax 1.0"]]);
-        expect(memoryLimits()[0]).toContain("MemoryHigh=infinity");
+        expect(memoryLimits().map(gib)).toEqual([["MemoryMax 9.6", "MemorySwapMax 1.0"]]);
 
         // A VM balloon or `pct set --memory` grows RAM while the server keeps running.
         memory.total = 64 * GiB;
@@ -466,7 +493,7 @@ describe("AgentScope service", () => {
         failingVerbs.delete("set-property");
         yield* launch;
         expect(gib((yield* launch).args)).toEqual(["MemoryMax 17.3", "MemorySwapMax 1.0"]);
-        const grown = ["MemoryMax 28.8", "MemorySwapMax 4.0"];
+        const grown = ["MemoryMax 38.4", "MemorySwapMax 4.0"];
         expect(memoryLimits().slice(1).map(gib)).toEqual([grown, grown, grown]);
 
         const terminal = yield* scope.wrap({
@@ -495,7 +522,7 @@ describe("AgentScope service", () => {
           oomPolicy: "continue",
           controlGroup: "/agents",
         };
-        units.set("app-t3code-agents.slice", agents);
+        units.set(allAgentsSlice(stateDir), agents);
         // Kills an earlier server's agents left in the counter are nobody's here.
         count(owned, 5);
         const launch = Effect.fnUntraced(function* (threadId: string) {
@@ -554,7 +581,10 @@ describe("AgentScope service", () => {
     withFakeSystemd(
       ({ scope, calls, stateDir }) =>
         Effect.gen(function* () {
-          expect(stopsOf(calls)).toEqual([["--user", "stop", ownedAgentSlice(stateDir)]]);
+          expect(stopsOf(calls)).toEqual([
+            ["--user", "stop", ownedAgentSlice(stateDir)],
+            ["--user", "stop", formerAgentSlice(stateDir)],
+          ]);
           const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
           expect(sliceOf(agent)).toBe(ownedAgentSlice(stateDir));
           expect(agent.args).toContain("--property=TimeoutStopSec=10s");
@@ -564,12 +594,51 @@ describe("AgentScope service", () => {
             name: "terminal",
             survivesRestart: true,
           });
-          expect(sliceOf(terminal)).toBe("app-t3code-agents.slice");
+          expect(sliceOf(terminal)).toBe(allAgentsSlice(stateDir));
           expect(terminal.args).toContain("--no-ask-password");
           expect(terminal.args).toContain("--property=OOMPolicy=continue");
-          expect(stopsOf(calls)).toHaveLength(1);
+          expect(stopsOf(calls)).toHaveLength(2);
         }),
       { leftovers: true },
+    ),
+  );
+
+  it.effect("startup waits only for the cleanup of leftover agents", () =>
+    withFakeSystemd(
+      ({ completed }) =>
+        Effect.sync(() =>
+          // The state check and the stop, for this version's slice and the former one. The scope
+          // probe and slice limits can finish later.
+          expect(completed.length, "systemd calls awaited before startup").toBe(4),
+        ),
+      { leftovers: true, slow: true },
+    ),
+  );
+
+  it.effect("first uses share one scope setup, even when another waiter is interrupted", () =>
+    withFakeSystemd(
+      ({ scope, calls, completed }) =>
+        Effect.gen(function* () {
+          const setupOf = (from: ReadonlyArray<ReadonlyArray<string>>) =>
+            from.filter(([, verb]) => verb === "--scope" || verb === "set-property");
+          const interrupted = yield* Effect.forkChild(scope.controlGroups, {
+            startImmediately: true,
+          });
+          const reading = yield* Effect.forkChild(
+            scope.controlGroups.pipe(Effect.map(() => setupOf(completed).length)),
+            { startImmediately: true },
+          );
+          const launching = yield* Effect.forkChild(
+            scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" }),
+            { startImmediately: true },
+          );
+          yield* Fiber.interrupt(interrupted);
+
+          expect(yield* Fiber.join(reading)).toBe(3);
+          expect(unitOf(yield* Fiber.join(launching))).toMatch(/^t3code-t-/);
+          expect(setupOf(calls)).toHaveLength(3);
+        }),
+      { slow: true },
     ),
   );
 

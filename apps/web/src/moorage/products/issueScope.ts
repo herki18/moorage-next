@@ -1,6 +1,6 @@
 import type { HeldIssuePage } from "@t3tools/client-runtime/issue-list";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 
 import { inScope, issueListed, type ListScope, type ProjectScope } from "./scope";
 
