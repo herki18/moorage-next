@@ -26,7 +26,8 @@ and desktop app.
   remotes name a fork and its original and no default is set, opening one is refused with how to
   choose, instead of going to the original. The default counts whatever other remotes the checkout
   has, and two defaults are refused too. (Bug 10005,
-  [#35](https://github.com/herki18/moorage-next/pull/35))
+  [#35](https://github.com/herki18/moorage-next/pull/35),
+  [#89](https://github.com/herki18/moorage-next/pull/89))
 
 ## Work
 
@@ -65,7 +66,8 @@ and desktop app.
   Bug under another Feature, or a Feature under an Epic, after it is filed. (Story 10000,
   [#30](https://github.com/herki18/moorage-next/pull/30))
 - A Feature or Epic is marked Done on the web, on the phone or by an agent once everything under it
-  is finished. Before that it is refused, and the message names what is still open. (Bug 10472)
+  is finished. Before that it is refused, and the message names what is still open. (Bug 10472,
+  [#89](https://github.com/herki18/moorage-next/pull/89))
 - Every agent with the Work tools gets the rules, and names items like Bug 233 so they show as
   chips. (moorage#7042, [#22](https://github.com/herki18/moorage-next/pull/22))
 - A Work Item or artifact named in a thread shows as a chip, and one click opens it on the right.
