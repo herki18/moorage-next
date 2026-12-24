@@ -5,7 +5,7 @@ import { Code2Icon, DownloadIcon, ExternalLinkIcon, EyeIcon, Maximize2Icon } fro
 import { useState, type ReactNode } from "react";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
-import { ExpandedHtmlRender, fullscreenSrc } from "~/components/chat/HtmlRenderFrame";
+import { ExpandedHtmlRender, previewSrc } from "~/components/chat/HtmlRenderFrame";
 import { ScaledHtmlPage } from "~/components/chat/ScaledHtmlPage";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
@@ -188,7 +188,7 @@ function DrawnPage({
   const [largeSrc, setLargeSrc] = useState<string | null>(null);
   const openLarge = async () => {
     const url = await freshUrl(environmentId, resourceOf(artifact));
-    if (url !== null) setLargeSrc(fullscreenSrc(url));
+    if (url !== null) setLargeSrc(previewSrc(url, true));
     else toastManager.add({ type: "error", title: "Could not open this page" });
   };
   return (

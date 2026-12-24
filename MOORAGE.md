@@ -214,8 +214,8 @@ fork's file.
   returns a variable that names the agent's unit, and each provider adds it to the environment of
   that one start (`launchEnvironment`), never to one that others share: the wrong job would end the
   wrong agent. If a merge drops it for a provider, its agents can miss the shared limit, and the
-  server logs that they joined their jobs only after their start. Muse is such a provider: its SDK
-  starts the program itself, on the server's own thread.
+  server logs that they joined their jobs only after their start. Muse and GitHub Copilot are such
+  providers: their SDKs start the program themselves, on the server's own thread.
   Windows reports a refusal once in a process's life, so each refused process is remembered until it
   exits.
 - Artifacts, the server's side. Ours alone: `apps/server/src/moorage/`,
@@ -402,7 +402,7 @@ fork's file.
     agents have no tool for it. An approved text becomes a version in the agent's name. An agent with a
     terminal, or with the preview browser while a person is signed in there, can still act as that
     person; the rule keeps out what an agent was talked into, not an agent that has the person's keys.
-  - `buildRuntimeInstructions` carries the text to ACP, Cursor, OpenCode and Muse Code, which need no
+  - `buildRuntimeInstructions` carries the text to ACP, Cursor, Copilot, OpenCode and Muse Code, which need no
     lines of their own as long as they hand it their whole `runtimePolicy`. Codex gets entries of
     their own, each under its 4,000 bytes, which is where the limit people see comes from. Pi gets a
     command before a turn. Other providers' own subagents than Claude's get none.
@@ -467,8 +467,8 @@ fork's file.
     (`CodexAdapter.ts`, `provider/CodexDeveloperInstructions.ts`), the ACP and OpenCode
     instructions (`orchestrationInstructions.ts` in `packages/provider-core`, with one line each in
     the adapters of `provider-acp`, which also carries Antigravity, Kiro and fx, `provider-cursor`,
-    which keeps a sent flag for them as it does for the browser guide, and both of
-    `provider-opencode`), Pi's system prompt through T3's Pi extension (the `T3_MCP_WORK_TOOLS`
+    which keeps a sent flag for them as it does for the browser guide, `provider-copilot`, and both
+    of `provider-opencode`), Pi's system prompt through T3's Pi extension (the `T3_MCP_WORK_TOOLS`
     flag in `provider-pi`'s `mcpInjection.ts` and `mcpExtensionSource.ts`, with Pi's own copy that
     says to find the tools with `tool_search`), and each Muse Code turn's input beside the browser
     guide (`provider-muse`'s `adapter.ts`). `package.json` in `provider-core` exports the file. No
@@ -480,8 +480,8 @@ fork's file.
   - `provider/agentContextBudget.json` counts the tools. When it conflicts in a merge, take
     upstream's and set the value its test measures. `ClaudeAdapter.test.ts`,
     `CodexDeveloperInstructions.test.ts`, `orchestrationInstructions.test.ts`, Pi's
-    `mcpInjection.test.ts` (the flag) and `mcpExtensionSource.test.ts` (the prompt), Cursor's and
-    Muse Code's `adapter.test.ts` check the rules arrive only with the capability.
+    `mcpInjection.test.ts` (the flag) and `mcpExtensionSource.test.ts` (the prompt), Cursor's,
+    Copilot's and Muse Code's `adapter.test.ts` check the rules arrive only with the capability.
   - `evals/mcp-tool-use/run.ts` lists the tools and sends the rules for a case whose world sets
     `workAccess`; the cases are in `cases/work.ndjson`.
 - MCP servers of Products and Projects (`apps/server/src/moorage/mcpServers/`). A linked computer learns

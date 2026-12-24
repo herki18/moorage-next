@@ -45,9 +45,6 @@ function SlashCommandSwitch(props: {
   const { row, shown, first, last } = props;
   const source = slashCommandRowSource(row);
   const label = m(msg`Show ${{ command: row.label }} in slash menu`);
-  const state = shown
-    ? m(msg({ context: "setting state" })`On`)
-    : m(msg({ context: "setting state" })`Off`);
   return (
     <View layout={{ paddingBottom: last ? SETTINGS_SECTION_GAP : 0 }}>
       <View
@@ -65,7 +62,7 @@ function SlashCommandSwitch(props: {
           title={row.label}
           {...(row.description ? { description: row.description, descriptionLines: 2 } : {})}
           {...(source ? { source } : {})}
-          accessibilityTitle={`${label}, ${state}`}
+          accessibilityTitle={label}
           value={shown}
           onChange={(next) => setShown([row], next)}
         />
