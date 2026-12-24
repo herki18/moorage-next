@@ -51,13 +51,14 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.moorageArtifactsList]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsSubscribe]: AuthOrchestrationReadScope,
-  // Whose agents they are is only sent to people who may change their limits.
-  [WS_METHODS.moorageMemoryPage]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageCopiesSent]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsVersion]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsOfThread]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsWaiting]: AuthOrchestrationReadScope,
+  // Whose agents they are is only sent to people who may change their limits.
+  [WS_METHODS.moorageMemoryPage]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageProductsList]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageProductsSubscribe]: AuthOrchestrationReadScope,
   // Folders, threads and branches are only sent to people who may remove something.

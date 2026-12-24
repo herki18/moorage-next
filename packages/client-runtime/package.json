@@ -11,6 +11,7 @@
     "./moorage-work": "./src/moorageWork.ts",
     "./moorage-work-mentions": "./src/moorageWorkMentions.ts",
     "./state/moorage-artifacts": "./src/state/moorageArtifacts.ts",
+    "./state/moorage-copies": "./src/state/moorageCopies.ts",
     "./state/moorage-lines": "./src/state/moorageLines.ts",
     "./state/moorage-memory": "./src/state/moorageMemory.ts",
     "./state/moorage-instructions": "./src/state/moorageInstructions.ts",

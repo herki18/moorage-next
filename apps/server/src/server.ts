@@ -178,6 +178,8 @@ import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as MoorageLayer from "./moorage/layer.ts";
 import * as ArtifactShareHttp from "./moorage/artifacts/artifactShareHttp.ts";
+import * as MoorageCopyHttp from "./moorage/copies/copyHttp.ts";
+import * as MoorageCopiesLayer from "./moorage/copies/layer.ts";
 import * as MoorageInstructionsLayer from "./moorage/instructions/layer.ts";
 import * as MoorageProductsLayer from "./moorage/products/layer.ts";
 import * as MoorageSkillsLayer from "./moorage/skills/layer.ts";
@@ -917,6 +919,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         MoorageSkillsLayer.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
       ).pipe(Layer.provideMerge(MoorageProductsLayer.layer)),
       MoorageInstructionsLayer.layer,
+      MoorageCopiesLayer.layerReceived,
     ),
   ),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
@@ -1077,6 +1080,7 @@ const layerMakeRoutes = Layer.mergeAll(
     GuestHttp.layer,
     ArtifactShareHttp.layer,
     LinkThreadHttp.layer,
+    MoorageCopyHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1143,10 +1147,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(PreviewBrowser.layer),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
-    Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
-      Layer.provideMerge(PeerMcpClient.layer),
-      Layer.provideMerge(PeerLinks.layer),
-    ),
+    Layer.mergeAll(
+      PeerForwarding.layer,
+      PeerThreadRelay.layer,
+      PeerClientPairing.layer,
+      MoorageCopiesLayer.layerSender,
+    ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.
   Layer.provide(

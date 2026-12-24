@@ -5,22 +5,30 @@ import * as Option from "effect/Option";
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { makeCallingAgent } from "../../callingAgent.ts";
+import { keepsProducts } from "../../products/home.ts";
 import * as InstructionStore from "../../products/InstructionStore.ts";
 import * as ThreadInstructions from "../ThreadInstructions.ts";
 import { makeThreadPlace } from "../threadPlace.ts";
-import { InstructionsNotOfThreadError, InstructionsToolkit } from "./tools.ts";
+import {
+  InstructionsKeptElsewhereError,
+  InstructionsNotOfThreadError,
+  InstructionsToolkit,
+} from "./tools.ts";
 
 const make = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(InstructionStore.InstructionStore);
   const threadInstructions = yield* Effect.serviceOption(ThreadInstructions.ThreadInstructions);
+  const keeps = yield* keepsProducts;
   const threadPlace = yield* makeThreadPlace;
   const caller = yield* makeCallingAgent("Instructions");
 
   /** The store, the calling agent, and what its thread's Product and Projects say now. */
   const here = Effect.fn("InstructionsTools.here")(function* () {
+    // Before the capability, which a linked computer never grants and which would not say why.
+    if (!keeps) return yield* new InstructionsKeptElsewhereError();
     yield* McpInvocationContext.requireMcpCapability("work");
     if (Option.isNone(store) || Option.isNone(threadInstructions))
-      return yield* new MoorageProductsUnavailableError({ operation: "elsewhere" });
+      return yield* new MoorageProductsUnavailableError({ operation: "open" });
     const agent = yield* caller();
     const owners = yield* threadPlace(agent.threadId).pipe(
       Effect.flatMap((place) =>

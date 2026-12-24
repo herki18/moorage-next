@@ -84,6 +84,14 @@ export class InstructionStore extends Context.Service<
     readonly forRepository: (
       key: string,
     ) => Effect.Effect<ReadonlyArray<ProductInstructions>, MoorageProductsUnavailableError>;
+    /**
+     * `forRepository` of every Project that gives its threads something, by the repository's key.
+     * A suggestion is in it only once a person approved it.
+     */
+    readonly allByRepository: Effect.Effect<
+      ReadonlyArray<readonly [key: string, instructions: ReadonlyArray<ProductInstructions>]>,
+      MoorageProductsUnavailableError
+    >;
     /** The same with those that have no text, which is version 0 or a later, empty one. */
     readonly ownersOf: (
       key: string,
@@ -96,6 +104,15 @@ interface VersionRow {
   readonly text: string;
   readonly by_json: string;
   readonly at: number;
+}
+
+interface ProjectRow {
+  readonly slug: string;
+  readonly name: string;
+  readonly repository: string;
+  readonly repository_key: string;
+  readonly product_slug: string;
+  readonly product_name: string;
 }
 
 interface SuggestionRow {
@@ -180,6 +197,30 @@ const make = Effect.gen(function* () {
       .pipe(
         Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(unavailable("read")(cause))),
       );
+
+  const projects = sql`
+    SELECT p.slug, p.name, p.repository, p.repository_key,
+      d.slug AS product_slug, d.name AS product_name
+    FROM projects p JOIN products d ON d.slug = p.product_slug
+  `;
+
+  /** The Project's Product, then the Project, also without a text. */
+  const ownersIn = Effect.fnUntraced(function* (project: ProjectRow) {
+    const owners = [
+      { kind: "product", slug: project.product_slug, name: project.product_name },
+      {
+        kind: "project",
+        slug: project.slug,
+        name: project.name,
+        repository: project.repository,
+      },
+    ] as const;
+    return yield* Effect.forEach(owners, (owner) =>
+      Effect.map(newest(owner), (row) => ({ ...owner, ...(row ?? { version: 0, text: "" }) })),
+    );
+  });
+  const withText = (owners: ReadonlyArray<ProductInstructions>) =>
+    owners.filter(({ text }) => text !== "");
 
   const revision = sql<{ readonly revision: number }>`
     SELECT revision FROM instructions_state
@@ -316,33 +357,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const ownersOf = Effect.fnUntraced(function* (key: string) {
-    const [project] = yield* sql<{
-      readonly slug: string;
-      readonly name: string;
-      readonly repository: string;
-      readonly product_slug: string;
-      readonly product_name: string;
-    }>`
-      SELECT p.slug, p.name, p.repository, d.slug AS product_slug, d.name AS product_name
-      FROM projects p JOIN products d ON d.slug = p.product_slug
-      WHERE p.repository_key = ${key}
-    `;
-    if (project === undefined) return [];
-    const owners = [
-      { kind: "product", slug: project.product_slug, name: project.product_name },
-      {
-        kind: "project",
-        slug: project.slug,
-        name: project.name,
-        repository: project.repository,
-      },
-    ] as const;
-    return yield* Effect.forEach(owners, (owner) =>
-      Effect.map(newest(owner), (row) => ({ ...owner, ...(row ?? { version: 0, text: "" }) })),
-    );
-  });
-
   return InstructionStore.of({
     get: Effect.fn("InstructionStore.get")((owner) => reading(read(owner))),
     version: Effect.fn("InstructionStore.version")(({ owner, version }) =>
@@ -367,9 +381,33 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.mapError(unavailable("read"))),
     ),
     forRepository: Effect.fn("InstructionStore.forRepository")((key) =>
-      reading(Effect.map(ownersOf(key), (owners) => owners.filter((owner) => owner.text !== ""))),
+      reading(
+        Effect.gen(function* () {
+          const [project] = yield* sql<ProjectRow>`${projects} WHERE p.repository_key = ${key}`;
+          return project === undefined ? [] : withText(yield* ownersIn(project));
+        }),
+      ),
     ),
-    ownersOf: Effect.fn("InstructionStore.ownersOf")((key) => reading(ownersOf(key))),
+    ownersOf: Effect.fn("InstructionStore.ownersOf")((key) =>
+      reading(
+        Effect.gen(function* () {
+          const [project] = yield* sql<ProjectRow>`${projects} WHERE p.repository_key = ${key}`;
+          return project === undefined ? [] : yield* ownersIn(project);
+        }),
+      ),
+    ),
+    allByRepository: reading(
+      Effect.gen(function* () {
+        const rows = yield* sql<ProjectRow>`${projects} ORDER BY p.repository_key`;
+        const all = yield* Effect.forEach(rows, (project) =>
+          Effect.map(
+            ownersIn(project),
+            (owners) => [project.repository_key, withText(owners)] as const,
+          ),
+        );
+        return all.filter(([, given]) => given.length > 0);
+      }),
+    ).pipe(Effect.withSpan("InstructionStore.allByRepository")),
     suggest,
     decide,
     waiting: reading(

@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { MOORAGE_INSTRUCTIONS_MAX_BYTES } from "@t3tools/contracts/moorageInstructions";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
@@ -8,12 +8,17 @@ import type { ProductInstructions } from "@t3tools/provider-core/server/moorageI
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as SessionStore from "../../auth/SessionStore.ts";
 import * as ServerConfig from "../../config.ts";
+import { layerEnvironmentAuth } from "../../peer/PeerLinks.testkit.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
+import { copyDigest } from "../copies/copyDigest.ts";
+import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as InstructionStore from "../products/InstructionStore.ts";
 import * as ProductsDatabase from "../products/ProductsDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
+import { instructionCopySource } from "./instructionCopy.ts";
 import * as ThreadInstructions from "./ThreadInstructions.ts";
 
 const PERSON: MoorageWorkActor = { type: "person", name: null };
@@ -36,19 +41,17 @@ const FOLDERS: Record<string, RepositoryIdentity | null> = {
   "/scratch": null,
 };
 
+const layerIdentities = Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+  resolve: (cwd) =>
+    cwd === "/stalled"
+      ? Effect.fail(new RepositoryIdentityResolver.RepositoryIdentityUnavailableError({ cwd }))
+      : Effect.succeed(FOLDERS[cwd] ?? null),
+});
+
 const layer = Layer.merge(
   ThreadInstructions.layer.pipe(
     Layer.provide(MoorageDatabase.layerMemory),
-    Layer.provide(
-      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
-        resolve: (cwd) =>
-          cwd === "/stalled"
-            ? Effect.fail(
-                new RepositoryIdentityResolver.RepositoryIdentityUnavailableError({ cwd }),
-              )
-            : Effect.succeed(FOLDERS[cwd] ?? null),
-      }),
-    ),
+    Layer.provide(layerIdentities),
   ),
   ProductStore.layer,
 ).pipe(
@@ -59,6 +62,13 @@ const layer = Layer.merge(
       Layer.provideMerge(NodeServices.layer),
     ),
   ),
+);
+
+const layerCopied = ThreadInstructions.layer.pipe(
+  Layer.provideMerge(ReceivedCopies.layer),
+  Layer.provideMerge(Layer.fresh(MoorageDatabase.layerMemory)),
+  Layer.provide(layerIdentities),
+  Layer.provideMerge(layerEnvironmentAuth("moorage-copied-instructions-test-")),
 );
 
 const PRODUCT = { kind: "product", slug: "wayfarer" } as const;
@@ -156,6 +166,63 @@ describe("ThreadInstructions", () => {
           ["app", 0, ""],
         ]);
       }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ThreadInstructions on a server that keeps no Products", () => {
+  it.effect("gives the copy, keeps it when it can't be read, and ends it with its link", () =>
+    Effect.gen(function* () {
+      const { body } = yield* Effect.gen(function* () {
+        const { store, write } = yield* setup;
+        yield* write(PRODUCT, "Plain words.");
+        yield* write(APP, "Tabs.");
+        const by: MoorageWorkActor = { type: "agent", name: "Someone" };
+        const threadId = ThreadId.make("thread:asks");
+        yield* store.suggest({ owner: APP, text: "Spaces.", reason: "", base: 1, threadId }, by);
+        yield* store.suggest({ owner: API, text: "Dots.", reason: "", base: 0, threadId }, by);
+        return yield* (yield* instructionCopySource)[0]!.body;
+      }).pipe(Effect.provide(layer));
+
+      const threads = yield* ThreadInstructions.ThreadInstructions;
+      const copies = yield* ReceivedCopies.ReceivedCopies;
+      const sessions = yield* SessionStore.SessionStore;
+      const { sql } = yield* MoorageDatabase.MoorageDatabase;
+      const { sessionId } = yield* sessions.issue({ subject: "mcp-client", peerLink: true });
+      const from = { environmentId: EnvironmentId.make("environment:linux"), label: "Linux" };
+      yield* copies.offer(
+        { kind: "instructions", digest: copyDigest(body), from, body },
+        sessionId,
+      );
+      const threadId = ThreadId.make("thread:laptop");
+      const given = (folder: string) =>
+        threads
+          .forTurn({ threadId, folders: [folder] })
+          .pipe(Effect.map((found) => found.map(({ slug, text }) => [slug, text])));
+      const both = [
+        ["wayfarer", "Plain words."],
+        ["app", "Tabs."],
+      ];
+      assert.deepEqual(yield* given("/app"), both);
+      // A Project without a text of its own still gets its Product's.
+      assert.deepEqual(yield* given("/api"), [["wayfarer", "Plain words."]]);
+      assert.deepEqual(yield* given("/other-fork"), []);
+      yield* threads.received(threadId, yield* threads.forTurn({ threadId, folders: ["/app"] }));
+
+      const origin = threads
+        .ofThread({ threadId, folders: ["/app"] })
+        .pipe(Effect.map(({ kept, copy }) => ({ kept, from: copy?.from })));
+      assert.deepEqual(yield* origin, { kept: true, from: "Linux" });
+
+      yield* sql`ALTER TABLE copies_received RENAME TO away`;
+      assert.deepEqual(yield* given("/app"), both);
+      yield* sql`ALTER TABLE away RENAME TO copies_received`;
+      yield* sessions.revoke(sessionId);
+      assert.deepEqual(yield* given("/app"), [
+        ["wayfarer", ""],
+        ["app", ""],
+      ]);
+      assert.deepEqual(yield* origin, { kept: false, from: undefined });
+    }).pipe(Effect.provide(layerCopied)),
   );
 });
 

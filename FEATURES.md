@@ -24,6 +24,9 @@ and desktop app.
   tab keeps its own. In the thread sidebar it narrows the list the way T3 Code's machine filter
   does, and the two apply together. (moorage#7010, Story 10239,
   [#2](https://github.com/herki18/moorage-next/pull/2))
+- Instructions written on a Product or Project also reach threads on computers this server is linked
+  to with full access, and stay there while it is away. Settings > Products says which computers have
+  them. (Story 10593)
 - Pull requests and Issues show only the repositories you want to see; a fork's original starts
   hidden. The phone apps hide the original too but can't choose yet. (moorage#7011,
   [#2](https://github.com/herki18/moorage-next/pull/2))

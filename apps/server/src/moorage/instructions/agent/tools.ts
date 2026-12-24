@@ -34,10 +34,21 @@ export class InstructionsNotOfThreadError extends Schema.TaggedError<Instruction
   }
 }
 
+/** A linked computer holds finished texts only, so nothing there can keep a suggestion. */
+export class InstructionsKeptElsewhereError extends Schema.TaggedError<InstructionsKeptElsewhereError>()(
+  "InstructionsKeptElsewhereError",
+  {},
+) {
+  override get message(): string {
+    return "This computer keeps no instructions of its own: it gets finished ones from the server that keeps Products. They can be read, suggested and changed only there, so tell the person what you would change.";
+  }
+}
+
 const InstructionsToolFailure = Schema.Union([
   OrchestratorMcpFailure,
   McpCapabilityUnavailableError,
   InstructionsNotOfThreadError,
+  InstructionsKeptElsewhereError,
   MoorageInstructionsNotFoundError,
   MoorageInstructionsChangedError,
   MoorageInstructionsTooLongError,
