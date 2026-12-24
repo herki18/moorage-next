@@ -147,8 +147,10 @@ it.layer(NodeServices.layer)("LocalSkills", (it) => {
       yield* write("home/.claude/skills/lint/SKILL.md", skillMd("lint"));
       yield* link("home/.claude/skills/lint/key.txt", "secret/key.txt");
       yield* link("home/.claude/skills/lint/more", "secret");
+      yield* link("home/.claude/skills/linked/SKILL.md", "secret/SKILL.md");
 
-      const [lint] = (yield* local.list).skills;
+      const [lint, linked] = (yield* local.list).skills;
+      assert.deepInclude(linked!, { problem: "invalid", detail: "skill-md-is-link", fileCount: 0 });
       assert.deepStrictEqual(lint!.leftOut, ["key.txt", "more"]);
       const { files } = yield* local.read({ path: lint!.path, digest: lint!.digest });
       assert.deepStrictEqual(

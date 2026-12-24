@@ -545,11 +545,12 @@ fork's file.
   - A file that is not text goes to clients and into the copy's list as its digest and size (`binary`),
     and its content only when somebody asks for it. The server decides from the bytes what is text: a
     text passed off as a picture would reach agents without a person having seen it.
-  - Hiding an agent's own skill (`replacesOwn`) is one fact on the managed one and adds its name to T3
-    Code's `disabledSkills` for that session only (`sessionSkills.hidingOwn`). In the settings it would
-    also hold in folders that get no managed skill, and leave agents there with neither. Codex then
-    drops our link in a worktree too, as it has the same name, and gets the skill from the list and
-    `skill_read`.
+  - Hiding an agent's own skill (`replacesOwn`) is one fact on the managed one, and each adapter hides
+    the names of the set its session has (`hiddenSkillNames`). In T3 Code's `disabledSkills` it would
+    also hold in folders that get no managed skill, and leave agents there with neither. As a part of
+    `tools` it would block Claude threads whose background work still runs. Codex then drops our link in
+    a worktree too, as it has the same name, and gets the skill from the list and `skill_read`. Claude
+    knows its own skills by their folder, so one whose folder has another name than its SKILL.md stays.
   - `LocalSkills` reads only folders it finds itself: a path from an app must be one of them. It follows
     links to a skill's folder, as people link one into each agent's, and none inside it.
   - A linked computer reads its skills from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`):

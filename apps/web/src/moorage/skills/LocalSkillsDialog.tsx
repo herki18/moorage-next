@@ -69,7 +69,13 @@ function groupsOf(skills: ReadonlyArray<MoorageLocalSkill>, page: WorkScope): Re
     }));
 }
 
-function LocalSkillFiles({ skill }: { readonly skill: MoorageLocalSkill }) {
+function LocalSkillFiles({
+  skill,
+  onListAgain,
+}: {
+  readonly skill: MoorageLocalSkill;
+  readonly onListAgain: () => void;
+}) {
   const { path, digest, places, leftOut } = skill;
   const gt = useGT();
   const { files, error, retry } = useLocalSkillFiles({ path, digest });
@@ -87,7 +93,15 @@ function LocalSkillFiles({ skill }: { readonly skill: MoorageLocalSkill }) {
       {error !== null ? (
         <div className="flex flex-wrap items-center gap-2">
           <Problem text={error} />
-          <Button size="xs" variant="outline" onClick={retry}>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              // The skill may have changed, and then only the new list has the one there is now.
+              onListAgain();
+              retry();
+            }}
+          >
             <T>Try again</T>
           </Button>
         </div>
@@ -340,7 +354,9 @@ export function LocalSkillsDialog({
                                   }
                                   chosen={other === key}
                                   onChoose={(take) => choose([skill], take)}
-                                  renderFiles={() => <LocalSkillFiles skill={skill} />}
+                                  renderFiles={() => (
+                                    <LocalSkillFiles skill={skill} onListAgain={retry} />
+                                  )}
                                 />
                               );
                             })}

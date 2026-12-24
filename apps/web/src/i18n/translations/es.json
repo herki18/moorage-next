@@ -14124,5 +14124,6 @@
   "4ff443741223642c": "Skills que ya tienes",
   "1257e4530901783c": ["Encontradas en ", { "i": 1, "v": "v" }, ", en tus propias carpetas y en los repositorios de tus proyectos. Al añadir una, se copia aquí. Los archivos de allí se quedan como están."],
   "efc65defaf7c1e65": "Buscando skills…",
-  "161556d00a646f37": "No hay ninguna. Moorage busca en carpetas como .claude/skills y .agents/skills, en tu carpeta de usuario y en cada proyecto."
+  "161556d00a646f37": "No hay ninguna. Moorage busca en carpetas como .claude/skills y .agents/skills, en tu carpeta de usuario y en cada proyecto.",
+  "c9e829d49bdce6ce": "Su SKILL.md es un enlace a otro archivo, y Moorage no sigue enlaces."
 }

@@ -3313,24 +3313,25 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
       },
     },
-    ...claudeToolSwitchSettings(tools),
+    ...claudeToolSwitchSettings(tools, McpProviderSession.hiddenSkillNames(session)),
   };
 }
 
-function claudeToolSwitchSettings(tools: McpProviderSession.McpProviderSessionTools) {
+function claudeToolSwitchSettings(
+  tools: McpProviderSession.McpProviderSessionTools,
+  skillsOff: ReadonlyArray<string>,
+) {
   const serversOff = tools.disabledAgentMcpServers ?? [];
-  if (tools.disabledSkills.length === 0 && serversOff.length === 0) return {};
+  if (skillsOff.length === 0 && serversOff.length === 0) return {};
   return {
     sdkSettings: {
       // The flag-settings layer outranks the user's and project's
       // settings files, so an "off" here hides the skill from both the
       // model and the slash menu whatever those files say.
-      ...(tools.disabledSkills.length === 0
+      ...(skillsOff.length === 0
         ? {}
         : {
-            skillOverrides: Object.fromEntries(
-              tools.disabledSkills.map((name) => [name, "off" as const]),
-            ),
+            skillOverrides: Object.fromEntries(skillsOff.map((name) => [name, "off" as const])),
           }),
       // Claude merges this list from every settings source, so a server from `.claude.json`, a
       // repository's `.mcp.json` or a plugin stays out without editing that file.

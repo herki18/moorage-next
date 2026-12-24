@@ -35,6 +35,10 @@ export function foundSkillProblem(
     case "too-large":
       return resolve(msg("Too large: a skill has at most 250 files of 1 MB, and 5 MB together."));
     case "invalid":
+      if (entry.detail === "skill-md-is-link")
+        return resolve(
+          msg("Its SKILL.md is a link to another file, which Moorage does not follow."),
+        );
       return isKnownRule(entry.detail)
         ? skillBundleProblemText({ path: "SKILL.md", reason: entry.detail }, resolve)
         : resolve(msg("Its name in SKILL.md is not one a skill can have."));

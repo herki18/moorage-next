@@ -8,15 +8,15 @@ import {
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import type {
-  McpProviderSessionConfig,
-  McpProviderSessionMoorageSkills,
+import {
+  hiddenSkillNames,
+  type McpProviderSessionConfig,
+  type McpProviderSessionMoorageSkills,
 } from "@t3tools/provider-core/server/mcpSession";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { agentTools } from "../../mcp/resolveAgentTools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as SessionSkills from "./sessionSkills.ts";
@@ -79,17 +79,7 @@ const setup = Effect.fnUntraced(function* (
                 projects: ["app"],
                 set: { setDigest: "0".repeat(64), skills: now.skills },
               }),
-        forThread: () =>
-          now.skills === null
-            ? Effect.fail(new MoorageSkillUnavailableError({ operation: "query" }))
-            : Effect.succeed({
-                kept: true,
-                projects: ["app"],
-                setDigest: "0".repeat(64),
-                skills: now.skills,
-                given: null,
-                copy: null,
-              }),
+        forThread: () => Effect.die("unused"),
         outOfDate: ({ skills }) =>
           Effect.succeed({
             ended: false,
@@ -151,12 +141,7 @@ const setup = Effect.fnUntraced(function* (
   });
   const outdated = skills.outdated(runtime, { threadId, runtimePolicy });
   const inUse = Effect.map(sessions.read(threadId), (session) => session?.moorageSkills);
-  /** The names hidden from the agent, as its session then keeps them. */
-  const hidden = Effect.gen(function* () {
-    const tools = yield* skills.hidingOwn(threadId, agentTools([], ["off-by-hand"]));
-    yield* sessions.set({ ...(yield* sessions.read(threadId))!, tools });
-    return tools.disabledSkills;
-  });
+  const hidden = Effect.map(sessions.read(threadId), hiddenSkillNames);
   return { now, live, turn, outdated, inUse, hidden };
 });
 
@@ -222,17 +207,25 @@ describe("sessionSkills", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("hides an agent's own skill only where the thread gets the one in its place", () =>
+  it.effect("hides an agent's own skill while the thread has the one in its place", () =>
     Effect.gen(function* () {
-      const { now, hidden } = yield* setup("codex", [
-        { ...skill("alpha", 1), replacesOwn: true },
+      const alpha = { ...skill("alpha", 1), replacesOwn: true };
+      const { now, live, turn, inUse, hidden } = yield* setup("claudeAgent", [
+        alpha,
         skill("beta", 1),
       ]);
-      assert.deepEqual(yield* hidden, ["alpha", "off-by-hand"]);
+      assert.deepEqual(yield* hidden, ["alpha"]);
       now.skills = null;
-      assert.deepEqual(yield* hidden, ["alpha", "off-by-hand"]);
+      yield* turn("Go");
+      assert.deepEqual(yield* hidden, ["alpha"]);
+      // Another list would replace the process, and Claude refuses the message while that holds work.
+      live.work = { skills: yield* inUse };
       now.skills = [skill("beta", 1)];
-      assert.deepEqual(yield* hidden, ["off-by-hand"]);
+      yield* turn("Go");
+      assert.deepEqual(yield* hidden, ["alpha"]);
+      live.work = null;
+      yield* turn("Go");
+      assert.deepEqual(yield* hidden, []);
     }).pipe(Effect.scoped),
   );
 

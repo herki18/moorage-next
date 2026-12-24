@@ -35,6 +35,8 @@ export interface McpProviderSessionMoorageSkills {
     readonly mode: "listed" | "on_request";
     readonly scope: "project" | "product" | "shared";
     readonly rev: number;
+    /** The agent does not see one of its own with this name. */
+    readonly replacesOwn?: true;
   }>;
   /** For Claude and Pi, a Claude plugin with skills at `skills/<name>`. Another set is another folder. */
   readonly pluginDir?: string | undefined;
@@ -64,6 +66,21 @@ export interface McpProviderSessionTools {
    */
   readonly fingerprint: string;
 }
+
+/**
+ * The names of skills the agent does not see: those the user switched off, and its own ones that a
+ * managed skill takes the place of. These go with the set in use, which a process that holds work keeps.
+ */
+export const hiddenSkillNames = (
+  session: Pick<McpProviderSessionConfig, "tools" | "moorageSkills"> | undefined,
+): ReadonlyArray<string> => {
+  const off = session?.tools?.disabledSkills ?? [];
+  const replaced =
+    session?.moorageSkills?.skills.flatMap(({ name, replacesOwn }) =>
+      replacesOwn ? [name] : [],
+    ) ?? [];
+  return replaced.length === 0 ? off : [...new Set([...off, ...replaced])].toSorted();
+};
 
 export const EMPTY_MCP_PROVIDER_SESSION_TOOLS: McpProviderSessionTools = {
   servers: [],

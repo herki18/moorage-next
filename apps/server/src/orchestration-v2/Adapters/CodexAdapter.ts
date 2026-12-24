@@ -1971,6 +1971,7 @@ function codexThreadRuntimeParams(input: {
           http_headers: { Authorization: mcpSession.authorizationHeader },
         };
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+  const skillsOff = McpProviderSession.hiddenSkillNames(mcpSession);
   const mcpServerConfig: Record<string, Schema.Json> =
     t3Server === undefined
       ? {}
@@ -2056,11 +2057,11 @@ function codexThreadRuntimeParams(input: {
       ),
       // Thread config is Codex's session-flags layer, which its skill rules
       // read alongside the user's config.toml; a later name rule wins.
-      ...(tools.disabledSkills.length === 0
+      ...(skillsOff.length === 0
         ? {}
         : {
             skills: {
-              config: tools.disabledSkills.map((name) => ({ name, enabled: false })),
+              config: skillsOff.map((name) => ({ name, enabled: false })),
             },
           }),
     },

@@ -17,6 +17,7 @@ import {
   isT3McpServer,
   mcpServerStartsEagerly,
 } from "@t3tools/shared/agentTools";
+import { canHideSkills } from "@t3tools/shared/moorageSkillList";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
@@ -128,7 +129,7 @@ export function listAgentTools(input: {
     for (const skill of workspace?.skills ?? provider.skills) {
       if (!skill.enabled || isManagedCopy(skill, managed)) continue;
       const key = skill.name.toLowerCase();
-      if (replaced.has(key)) continue;
+      if (replaced.has(key) && canHideSkills(provider.driver)) continue;
       const entry = skills.get(key) ?? {
         name: skill.name,
         ...(skill.description === undefined ? {} : { description: skill.description }),

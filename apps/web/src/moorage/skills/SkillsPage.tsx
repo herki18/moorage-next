@@ -210,6 +210,8 @@ export function SkillsPage({
   const { connected, server } = home;
   const names = new Set<string>(list.skills.map((skill) => skill.name));
   const proposal = newOnes.find(({ id }) => id === reviewing) ?? null;
+  /** A server from before that neither looks for skills on its disk nor hides an agent's own. */
+  const isOlder = list.skills.some(({ replacesOwn }) => replacesOwn === undefined);
   const addSkill = {
     page: scope,
     onClose: () => setAdding(null),
@@ -217,12 +219,14 @@ export function SkillsPage({
   };
   const buttons = (
     <>
-      <BarButton
-        icon={FolderSearchIcon}
-        label={gt`Skills you already have`}
-        disabled={!connected}
-        onClick={() => setAdding("local")}
-      />
+      {isOlder ? null : (
+        <BarButton
+          icon={FolderSearchIcon}
+          label={gt`Skills you already have`}
+          disabled={!connected}
+          onClick={() => setAdding("local")}
+        />
+      )}
       <BarButton
         icon={GitHubIcon}
         label={gt`Add from GitHub`}
@@ -418,7 +422,12 @@ export function SkillsPage({
       </div>
 
       <NewSkillDialog open={adding === "new"} names={names} {...addSkill} />
-      <ImportSkillDialog open={adding === "import"} names={names} {...addSkill} />
+      <ImportSkillDialog
+        open={adding === "import"}
+        names={names}
+        hidesOwn={!isOlder}
+        {...addSkill}
+      />
       <AddFromGitHubDialog open={adding === "github"} {...addSkill} />
       <LocalSkillsDialog open={adding === "local"} server={server.label} {...addSkill} />
       <SuggestionDialog

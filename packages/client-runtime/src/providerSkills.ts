@@ -14,6 +14,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { deadlineStore } from "./clock.ts";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
+import { canHideSkills } from "@t3tools/shared/moorageSkillList";
 import { getProviderClient } from "./providerClients.ts";
 import type { RetainedSkillMentions } from "./state/environmentServers.ts";
 import { type AtomCommand, runAtomCommand } from "./state/runtime.ts";
@@ -85,7 +86,7 @@ export function getProviderSkillsForSlashMenu(
     : [];
 }
 
-/** Set on a managed skill whose agent no longer sees its own one: the name that one's command has. */
+/** Set on a managed skill whose agent no longer has its own one: the name that one's command has. */
 interface ReplacingSkill {
   readonly inPlaceOf?: string | undefined;
 }
@@ -271,13 +272,17 @@ export function mergeMoorageSkillsIntoProviderSkills<Skill extends ProviderMenti
       }
     | null
     | undefined,
+  /** The agent a menu is for, to leave out what it no longer has. A sent message can still name that. */
+  driver?: string,
 ): Array<Skill | (ServerProviderSkill & ReplacingSkill)> {
   if (!managed) return [...providerSkills];
   const names = new Set<string>(managed.skills.map((skill) => skill.name));
+  const hides = driver !== undefined && canHideSkills(driver);
   const replacing = new Set<string>(
-    managed.skills.flatMap(({ name, replacesOwn }) => (replacesOwn ? [name] : [])),
+    managed.skills.flatMap(({ name, replacesOwn }) => (replacesOwn && hides ? [name] : [])),
   );
-  const replaced = new Set<string>();
+  // Claude also refuses a command with the name of a hidden skill, be it a person's or built in.
+  const replaced = new Set(driver === "claudeAgent" ? replacing : []);
   const own = providerSkills.filter((skill) => {
     const path = normalizePathSeparators(skill.path ?? "");
     if (MANAGED_SKILL_STORE.test(path)) return false;

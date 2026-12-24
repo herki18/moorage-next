@@ -102,9 +102,13 @@ export function ImportSkillDialog({
   open,
   page,
   names,
+  hidesOwn,
   onClose,
   onOpenSkill,
-}: AddSkillDialogProps) {
+}: AddSkillDialogProps & {
+  /** Whether the server can hide agents' own skills. */
+  readonly hidesOwn: boolean;
+}) {
   const gt = useGT();
   const m = useMessages();
   const folderInput = useRef<HTMLInputElement>(null);
@@ -206,7 +210,7 @@ export function ImportSkillDialog({
         name: skill.name,
         scope: place.scope,
         initialMode: place.mode,
-        ...(place.mode === "off" ? {} : { replacesOwn }),
+        ...(place.mode === "off" || !hidesOwn ? {} : { replacesOwn }),
         files: skill.files.map(skillFileInput),
       });
       if ("problem" in sent) problems.set(skill.from.folder, skillProblem(sent, m));
@@ -374,7 +378,7 @@ export function ImportSkillDialog({
                   place={place}
                   onChange={(next) => setTyped({ ...typed, place: next })}
                 />
-                {place.mode === "off" ? null : (
+                {place.mode === "off" || !hidesOwn ? null : (
                   <ReplaceOwnField checked={replacesOwn} onChange={setReplacesOwn} />
                 )}
                 <LeftOutFiles

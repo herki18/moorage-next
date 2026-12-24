@@ -14084,5 +14084,6 @@
   "4ff443741223642c": "Skills que você já tem",
   "1257e4530901783c": ["Encontradas em ", { "i": 1, "v": "v" }, ", nas suas próprias pastas e nos repositórios dos seus projetos. Ao adicionar uma, ela é copiada para cá. Os arquivos de lá ficam como estão."],
   "efc65defaf7c1e65": "Procurando skills…",
-  "161556d00a646f37": "Não há nenhuma. O Moorage procura em pastas como .claude/skills e .agents/skills, na sua pasta pessoal e em cada projeto."
+  "161556d00a646f37": "Não há nenhuma. O Moorage procura em pastas como .claude/skills e .agents/skills, na sua pasta pessoal e em cada projeto.",
+  "c9e829d49bdce6ce": "O SKILL.md dela é um link para outro arquivo, e o Moorage não segue links."
 }

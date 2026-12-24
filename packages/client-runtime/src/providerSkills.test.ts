@@ -468,23 +468,26 @@ describe("mergeMoorageSkillsIntoProviderSkills", () => {
     ]);
   });
 
-  it("leaves out a person's own skill, and its command, only where a managed one replaces it", () => {
+  it("leaves a replaced skill, and its command, out of the menu of an agent that can hide it", () => {
     const own = [
       skill("Deploy", "/home/me/.claude/skills/deploy/SKILL.md"),
       skill("notes", "/home/me/notes/SKILL.md"),
     ];
     const replacing = { skills: managed.skills.map((entry) => ({ ...entry, replacesOwn: true })) };
-    const names = (from: typeof own) => {
-      const skills = mergeMoorageSkillsIntoProviderSkills(from, replacing);
+    const names = (driver: string, from = own) => {
+      const skills = mergeMoorageSkillsIntoProviderSkills(from, replacing, driver);
       const commands = getProviderSlashCommandsForSlashMenu(
         [{ name: "deploy" }],
         skills,
-        ProviderDriverKind.make("claudeAgent"),
+        ProviderDriverKind.make(driver),
       );
       return [...skills, ...commands].map(({ name }) => name);
     };
-    expect(names(own)).toEqual(["moorage:deploy", "notes"]);
-    // The agent's own command of that name is no skill, so nothing stands in its place.
-    expect(names([])).toEqual(["moorage:deploy", "deploy"]);
+    expect(names("claudeAgent")).toEqual(["moorage:deploy", "notes"]);
+    expect(names("codex")).toEqual(["moorage:deploy", "notes"]);
+    expect(names("grok")).toEqual(["moorage:deploy", "Deploy", "notes"]);
+    // A command that is no skill: only Claude refuses it too.
+    expect(names("claudeAgent", [])).toEqual(["moorage:deploy"]);
+    expect(names("codex", [])).toEqual(["moorage:deploy", "deploy"]);
   });
 });

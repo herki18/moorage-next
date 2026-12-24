@@ -68,6 +68,8 @@ interface Found {
 }
 
 const SKILL_MD = "SKILL.md";
+/** Not one of the rules for a skill: `detail` is open for more, and older apps show a general reason. */
+const SKILL_MD_IS_LINK = "skill-md-is-link";
 /** What a computer or Git adds by itself. Nobody misses it, so it is not named as left out. */
 const NOT_OF_THE_SKILL = /^(?:\.git|node_modules|__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)$/;
 /** The copies of managed skills that agents get, on this server or one before it. */
@@ -265,9 +267,11 @@ const make = Effect.gen(function* () {
         (found) =>
           // Only what the list shows is kept: all files of all skills can be hundreds of megabytes.
           Effect.map(readSkill(found), ({ folder, digest }) => {
+            const linked = folder.leftOut.includes(SKILL_MD);
             const { files, problem, ...entry } = entryOf(folder, names);
             const skill: MoorageLocalSkill = {
               ...entry,
+              ...(linked ? { detail: SKILL_MD_IS_LINK } : {}),
               places: found.places,
               digest,
               fileCount: files.length,
@@ -287,9 +291,9 @@ const make = Effect.gen(function* () {
       const whole: typeof read = [];
       for (const one of read.toSorted((left, right) => right.files.size - left.files.size)) {
         const { name, problem, places } = one.skill;
-        // Of one that is too large only a part was read, which says nothing about the rest.
+        // Of one that is too large only a part was read, and nothing is known of one without a name.
         const at =
-          problem === "too-large"
+          problem === "too-large" || name === ""
             ? -1
             : whole.findIndex(
                 ({ skill, files }) =>

@@ -1280,8 +1280,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
     let root = state;
     while (root.parentSubagent !== null) root = root.parentSubagent.parentState;
     const appThreadId = root.providerThread.appThreadId;
-    const tools = appThreadId === null ? undefined : (yield* mcpSessions.read(appThreadId))?.tools;
-    return openCodePermissionRules(policy, tools?.disabledSkills);
+    const session = appThreadId === null ? undefined : yield* mcpSessions.read(appThreadId);
+    return openCodePermissionRules(policy, McpProviderSession.hiddenSkillNames(session));
   });
 
   return ProviderAdapter.ProviderAdapter.of({
@@ -4814,8 +4814,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   providerThread: threadInput.existingProviderThread,
                 });
               }
-              const disabledSkills =
-                (yield* mcpSessions.read(threadInput.threadId))?.tools?.disabledSkills ?? [];
+              const disabledSkills = McpProviderSession.hiddenSkillNames(
+                yield* mcpSessions.read(threadInput.threadId),
+              );
               const permission = openCodePermissionRules(threadInput.runtimePolicy, disabledSkills);
               // OpenCode generates a title only when session.create leaves it unset.
               const response = yield* sdkCall("session.create", { permission }, () =>
@@ -5560,7 +5561,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 const disabledSkills =
                   appThreadId === null
                     ? []
-                    : ((yield* mcpSessions.read(appThreadId))?.tools?.disabledSkills ?? []);
+                    : McpProviderSession.hiddenSkillNames(yield* mcpSessions.read(appThreadId));
                 yield* sdkCall("session.update", { sessionID: fork.id }, () =>
                   client.session.update({
                     sessionID: fork.id,

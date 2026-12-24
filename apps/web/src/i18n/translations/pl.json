@@ -14959,5 +14959,6 @@
   "4ff443741223642c": "Umiejętności, które już masz",
   "1257e4530901783c": ["Znalezione na ", { "i": 1, "v": "v" }, ": w Twoich własnych folderach i w repozytoriach Twoich projektów. Dodanie kopiuje umiejętność tutaj. Pliki tam pozostają bez zmian."],
   "efc65defaf7c1e65": "Szukanie umiejętności…",
-  "161556d00a646f37": "Nie ma żadnych. Moorage szuka w folderach takich jak .claude/skills i .agents/skills, w Twoim folderze domowym i w każdym projekcie."
+  "161556d00a646f37": "Nie ma żadnych. Moorage szuka w folderach takich jak .claude/skills i .agents/skills, w Twoim folderze domowym i w każdym projekcie.",
+  "c9e829d49bdce6ce": "Jej SKILL.md to dowiązanie do innego pliku, a Moorage nie podąża za dowiązaniami."
 }
