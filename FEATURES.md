@@ -114,7 +114,7 @@ and desktop app.
 - Each command and skill in the `/` menu can be turned off in Settings → Slash commands, one by one
   or for everything a search finds. A command that is off still runs, and typing its full name
   brings it back. Commands that repeat another one or do little here start off. On web, desktop and
-  both phone apps.
+  both phone apps. ([#101](https://github.com/herki18/moorage-next/pull/101))
 
 ## Installation and updates
 
