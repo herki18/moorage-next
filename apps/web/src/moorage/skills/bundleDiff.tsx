@@ -67,11 +67,13 @@ function BinarySide({
   path,
   text,
   binary,
+  pictures,
 }: {
   readonly label: string;
   readonly path: string;
   readonly text: string;
   readonly binary: MoorageSkillBinary | null;
+  readonly pictures: boolean;
 }) {
   const gt = useGT();
   const size = formatBytes(skillContentBytes(binary === null ? { text } : { text, binary }));
@@ -81,7 +83,7 @@ function BinarySide({
         {label}: <span className="tabular-nums">{size}</span>
         {binary === null ? <> ({gt`text`})</> : null}
       </figcaption>
-      {binary === null ? null : (
+      {binary === null || !pictures ? null : (
         <SkillPicture file={{ path, binary }} className="max-h-80 self-start" />
       )}
     </figure>
@@ -91,8 +93,10 @@ function BinarySide({
 function BinaryDiff({
   entry: { path, before, after },
   binary,
+  pictures,
 }: {
   readonly entry: SkillFileDiff;
+  readonly pictures: boolean;
   readonly binary: NonNullable<SkillFileDiff["binary"]>;
 }) {
   const gt = useGT();
@@ -100,7 +104,13 @@ function BinaryDiff({
   return (
     <div className="flex flex-col gap-4 p-3 md:flex-row">
       {before === null || same ? null : (
-        <BinarySide label={gt`Before`} path={path} text={before} binary={binary.before} />
+        <BinarySide
+          label={gt`Before`}
+          path={path}
+          text={before}
+          binary={binary.before}
+          pictures={pictures}
+        />
       )}
       {after === null ? null : (
         <BinarySide
@@ -108,6 +118,7 @@ function BinaryDiff({
           path={path}
           text={after}
           binary={binary.after}
+          pictures={pictures}
         />
       )}
     </div>
@@ -118,11 +129,13 @@ function DiffSection({
   entry,
   layout,
   startsOpen,
+  pictures,
   actions,
 }: {
   readonly entry: SkillFileDiff;
   readonly layout: Layout;
   readonly startsOpen: boolean;
+  readonly pictures: boolean;
   readonly actions: ReactNode;
 }) {
   const gt = useGT();
@@ -157,7 +170,7 @@ function DiffSection({
           </Button>
         </div>
       ) : binary !== undefined ? (
-        <BinaryDiff entry={entry} binary={binary} />
+        <BinaryDiff entry={entry} binary={binary} pictures={pictures} />
       ) : (entry.before ?? "") === (entry.after ?? "") ? (
         <p className="px-3 py-2 text-xs text-muted-foreground">
           {kind === "changed" ? gt`The text is the same.` : gt`The file is empty.`}
@@ -175,6 +188,7 @@ export function SkillBundleDiffView({
   newFiles,
   emptyLabel,
   paths,
+  pictures = true,
   renderActions,
 }: {
   readonly oldFiles: ReadonlyArray<MoorageSkillFile>;
@@ -182,6 +196,8 @@ export function SkillBundleDiffView({
   readonly emptyLabel?: string;
   /** Only these files; all when left out. */
   readonly paths?: ReadonlyArray<string>;
+  /** False while the server does not have the files yet, and so can't show them. */
+  readonly pictures?: boolean;
   /** What can be done with one file, beside its name. */
   readonly renderActions?: (path: string) => ReactNode;
 }) {
@@ -230,6 +246,7 @@ export function SkillBundleDiffView({
             entry={entry}
             layout={layout}
             startsOpen={index < OPEN_FILES && !isLong(entry)}
+            pictures={pictures}
             actions={renderActions?.(entry.path)}
           />
         ))}

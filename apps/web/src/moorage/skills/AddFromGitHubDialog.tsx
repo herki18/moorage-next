@@ -129,7 +129,7 @@ function FoundSkill({
           <Chevron aria-hidden />
         </Button>
       </div>
-      {open ? <SkillBundleDiffView oldFiles={[]} newFiles={files} /> : null}
+      {open ? <SkillBundleDiffView oldFiles={[]} newFiles={files} pictures={false} /> : null}
       <LeftOutFiles
         files={leftOut.map((left) => ({
           path: left,
