@@ -298,7 +298,7 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
     const result = yield* server
       .callTool({
         name: "html_render",
-        arguments: { html: "<p>Revenue</p>", title: "Revenue", height: 240 },
+        arguments: { html: "<p>Revenue</p>", title: "Revenue", height: 240, pageWidth: 1440 },
       })
       .pipe(
         Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
@@ -308,7 +308,7 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
       toolName: "t3-code.html_render",
       output: result.structuredContent,
     });
-    expect(reference).toMatchObject({ title: "Revenue", height: 240 });
+    expect(reference).toMatchObject({ title: "Revenue", height: 240, pageWidth: 1440 });
     expect(
       htmlRenderFromToolItem({ toolName: "mcp__t3-code__html_render", output: result.content }),
     ).toEqual(reference);

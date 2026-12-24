@@ -1,11 +1,12 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { HTML_RENDER_FULLSCREEN_PARAM } from "@t3tools/shared/htmlRender";
+import { HTML_RENDER_FULLSCREEN_PARAM, htmlRenderPageScale } from "@t3tools/shared/htmlRender";
 import { Code2Icon, DownloadIcon, ExternalLinkIcon, EyeIcon, Maximize2Icon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { ExpandedHtmlRender, fullscreenSrc } from "~/components/chat/HtmlRenderFrame";
+import { ScaledHtmlPage } from "~/components/chat/ScaledHtmlPage";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
 import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview";
@@ -17,7 +18,9 @@ import {
 } from "~/components/files/fileSurfaceChrome";
 import { AttachmentImage } from "~/components/media/AttachmentImage";
 import { toastManager } from "~/components/ui/toast";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { OwnPageWidth } from "./ArtifactComments";
 import { freshUrl, readFile, resourceOf } from "./files";
 import { isDrawnPage, type Artifact } from "./kinds";
 import { picturesAround } from "./picturesAround";
@@ -171,6 +174,16 @@ function DrawnPage({
     // The page sends Escape on only when its address asks for it.
     setSrc(`${state.url}?${HTML_RENDER_FULLSCREEN_PARAM}`);
   const [height, setHeight] = useState(480);
+  // An artifact is only its file, so the page tells its own width.
+  const [pageWidth, setPageWidth] = useState<number>();
+  const [width, setWidth] = useState(0);
+  const scale = htmlRenderPageScale(pageWidth, width);
+  const measureBox = (box: HTMLDivElement) => {
+    setWidth(box.clientWidth);
+    return observeResize(box, ([entry]) => {
+      if (entry) setWidth(entry.contentRect.width);
+    });
+  };
   const [source, setSource] = useState(false);
   const [largeSrc, setLargeSrc] = useState<string | null>(null);
   const openLarge = async () => {
@@ -207,21 +220,35 @@ function DrawnPage({
           actionsTarget={null}
         />
       ) : (
-        <div className="relative flex flex-col" style={{ height }}>
+        <div
+          ref={measureBox}
+          className="relative flex flex-col"
+          style={src === null ? { height } : undefined}
+        >
           {src !== null ? (
-            <HtmlRenderDocument
-              src={src}
-              title={artifact.title}
-              className="block size-full"
-              onContentHeight={(next) => setHeight(Math.min(4000, Math.max(160, next)))}
-              onUnhandledEscape={onEscape}
-            />
+            <div
+              className="relative mx-auto"
+              style={{ width: pageWidth === undefined ? "100%" : pageWidth * scale }}
+            >
+              <ScaledHtmlPage pageWidth={pageWidth} height={height} scale={scale}>
+                <HtmlRenderDocument
+                  src={src}
+                  title={artifact.title}
+                  className="block size-full"
+                  onContentHeight={(next, measured) => {
+                    setHeight(Math.min(4000, Math.max(160, next)));
+                    setPageWidth(measured.pageWidth);
+                  }}
+                  onUnhandledEscape={onEscape}
+                />
+              </ScaledHtmlPage>
+              <OwnPageWidth value={pageWidth}>{spots}</OwnPageWidth>
+            </div>
           ) : state._tag === "Failure" ? (
             <Unreadable />
           ) : (
             <FileSurfaceLoading />
           )}
-          {spots}
         </div>
       )}
       {largeSrc !== null ? (
@@ -229,7 +256,12 @@ function DrawnPage({
           environmentId={environmentId}
           resource={resourceOf(artifact)}
           src={largeSrc}
-          htmlRender={{ attachmentId: String(artifact.number), title: artifact.title, height }}
+          htmlRender={{
+            attachmentId: String(artifact.number),
+            title: artifact.title,
+            height,
+            ...(pageWidth === undefined ? {} : { pageWidth, heights: [[pageWidth, height]] }),
+          }}
           onClose={() => setLargeSrc(null)}
         />
       ) : null}

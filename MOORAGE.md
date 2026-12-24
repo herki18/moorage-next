@@ -237,6 +237,12 @@ fork's file.
     `provider/agentContextBudget.json`, which counts the comment and Snap tools. A merge that brings
     other tools changes that number; measure it again then.
   - `package.json` in `apps/server`: `pngjs`, which shrinks a Snap's picture for a model.
+- Drawn pages opened large, and page-size sketches. T3 Code's files changed:
+  `apps/web/src/components/chat/HtmlRenderDialog.tsx` and `HtmlRenderFrame.tsx` (sizes, Fit),
+  `packages/shared/src/htmlRender.ts` and `htmlRender/bootstrap.js` (`pageWidth`, which the page also
+  reports itself, since an artifact keeps only the file), `apps/server/src/htmlRender/HtmlRender.ts`
+  (measured at that one width) and `mcp/toolkits/html/tools.ts` (the option, counted in
+  `agentContextBudget.json`).
 - Versions, comments and share links of artifacts. An agent's file made again in its thread under
   the same series (`artifacts.series`: its full path where known, else its name) is the next
   version, also when the earlier ones are in the bin. Versions go by when each file was made, not
