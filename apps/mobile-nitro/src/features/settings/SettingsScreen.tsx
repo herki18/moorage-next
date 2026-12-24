@@ -87,7 +87,7 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "AddEnvironment":
       return "environments";
     case "Access":
-    case "AccessEnvironment":
+    case "AccessPermissions":
     case "AccessClient":
     case "PairingLink":
       return "access";
@@ -121,7 +121,13 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "CustomModelChoice":
     case "CustomModelCopy":
     case "ProviderSecret":
+    case "ProviderSessions":
     case "ProviderVariable":
+    case "UsageSource":
+    case "AddUsageSource":
+    case "TextGenerator":
+    case "TextGeneratorForm":
+    case "TextGeneratorModels":
     case "AddProvider":
     case "AddProviderEnvironments":
     case "AddProviderAgent":
@@ -443,6 +449,7 @@ function settingsSections(input: {
             "claude",
             "cursor",
             "opencode",
+            "copilot",
             msg({ context: "settings search keyword" })`sign in`,
             msg({ context: "settings search keyword" })`auth`,
             msg({ context: "settings search keyword" })`environment variables`,
@@ -531,6 +538,7 @@ function settingsSections(input: {
           title: m(msg("Source control & issues")),
           disabled: noServer,
           terms: [
+            msg("Source control providers"),
             "git",
             msg({ context: "settings search keyword" })`pull requests`,
             msg({ context: "settings search keyword" })`agent credits`,

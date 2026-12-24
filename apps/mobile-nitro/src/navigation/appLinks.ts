@@ -89,7 +89,11 @@ export type SettingsLinkScreen =
   | { readonly name: "Settings" }
   | { readonly name: "Environments" }
   | { readonly name: "Environment"; readonly environmentId: string }
-  | { readonly name: "AccessClient"; readonly clientKey: string }
+  | {
+      readonly name: "AccessClient";
+      readonly clientKey: string;
+      readonly everywhere?: boolean;
+    }
   | { readonly name: "AddEnvironment"; readonly pairingUrl?: string }
   | { readonly name: "ServerSettings"; readonly page: ServerSettingsPage }
   | { readonly name: "ScheduledTaskNew"; readonly environmentId?: string }
@@ -102,7 +106,7 @@ export type SettingsLinkScreen =
       readonly name: Exclude<
         keyof SettingsRoutes,
         | "Environment"
-        | "AccessEnvironment"
+        | "AccessPermissions"
         | "AccessClient"
         | "PairingLink"
         | "AddEnvironment"
@@ -115,7 +119,13 @@ export type SettingsLinkScreen =
         | "CustomModelChoice"
         | "CustomModelCopy"
         | "ProviderSecret"
+        | "ProviderSessions"
         | "ProviderVariable"
+        | "UsageSource"
+        | "AddUsageSource"
+        | "TextGenerator"
+        | "TextGeneratorForm"
+        | "TextGeneratorModels"
         | "AddProvider"
         | "AddProviderEnvironments"
         | "AddProviderAgent"
