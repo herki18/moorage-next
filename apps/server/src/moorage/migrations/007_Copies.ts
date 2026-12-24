@@ -15,7 +15,6 @@ export default Effect.gen(function* () {
       digest TEXT NOT NULL,
       body TEXT NOT NULL,
       blobs_json TEXT NOT NULL,
-      changed_at INTEGER NOT NULL,
       confirmed_at INTEGER NOT NULL
     )
   `;

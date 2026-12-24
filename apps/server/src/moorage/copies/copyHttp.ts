@@ -1,6 +1,7 @@
 import {
   MOORAGE_COPIES_ROUTE,
   MOORAGE_COPY_BLOBS_ROUTE,
+  MOORAGE_COPY_MAX_BLOB_BYTES,
   MOORAGE_COPY_MAX_BYTES,
   type MoorageCopyRefusal,
   MoorageCopyRequest,
@@ -20,7 +21,8 @@ import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { keepsProducts } from "../products/home.ts";
-import { RECEIVED_COPY_KINDS } from "./kinds.ts";
+import { refusedByPolicy } from "./copyPolicy.ts";
+import { RECEIVED_COPIES } from "./kinds.ts";
 import * as ReceivedCopies from "./ReceivedCopies.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -51,13 +53,10 @@ const admitSender = Effect.gen(function* () {
   );
   if (HttpServerResponse.isHttpServerResponse(client)) return client;
   if (!client.peerLink) return refusal(403, "not_a_link_session");
-  const limits = (yield* ServerSettings.ServerSettingsService).managedPolicy?.limits;
-  if (limits?.linkedEnvironments === false) return refusal(403, "linked_environments_off");
-  if (
-    client.access !== "full-access" ||
-    (limits?.maxRuntimeMode ?? "full-access") !== "full-access"
-  )
-    return refusal(403, "not_a_full_access_link");
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const denied = refusedByPolicy(settings.managedPolicy);
+  if (denied !== null) return refusal(403, denied);
+  if (client.access !== "full-access") return refusal(403, "not_a_full_access_link");
   if (yield* keepsProducts) return refusal(409, "keeps_its_own");
   const copies = yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies);
   if (Option.isNone(copies)) return refusal(503, "storage_unavailable");
@@ -66,18 +65,16 @@ const admitSender = Effect.gen(function* () {
 
 type Admitted = Exclude<Effect.Success<typeof admitSender>, HttpServerResponse.HttpServerResponse>;
 
-/** Reads a body no larger than one copy may be; a declared length over it is refused unread. */
+/** Reads a body no larger than `most`; a declared length over it is refused unread. */
 const readBounded = <A, E>(
   request: HttpServerRequest.HttpServerRequest,
   read: Effect.Effect<A, E>,
+  most: number,
 ) =>
-  Number(request.headers["content-length"] ?? "0") > MOORAGE_COPY_MAX_BYTES
+  Number(request.headers["content-length"] ?? "0") > most
     ? Effect.succeedNone
     : read.pipe(
-        Effect.provideService(
-          HttpIncomingMessage.MaxBodySize,
-          ByteSize.bytes(MOORAGE_COPY_MAX_BYTES),
-        ),
+        Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(most)),
         Effect.option,
       );
 
@@ -101,19 +98,25 @@ const notKept = (cause: ReceivedCopies.CopiesUnavailableError) =>
   Effect.logWarning("Could not keep a copy from a linked server", { cause }).pipe(
     Effect.as(refusal(503, "storage_unavailable")),
   );
+const REJECTED_STATUS = { link_ended: 401, digest_mismatch: 400, not_asked: 409 } as const;
 const rejected = ({ reason }: ReceivedCopies.CopyRejectedError) =>
-  Effect.succeed(refusal(reason === "not_asked" ? 409 : 400, reason));
+  Effect.succeed(refusal(REJECTED_STATUS[reason], reason));
 
 const copyRoute = HttpRouter.add(
   "POST",
   MOORAGE_COPIES_ROUTE,
   answer(
     Effect.fnUntraced(function* ({ request, client, copies }) {
-      const text = yield* readBounded(request, request.text);
+      const text = yield* readBounded(request, request.text, MOORAGE_COPY_MAX_BYTES);
       if (Option.isNone(text)) return refusal(413, "too_large");
       const copy = yield* decodeRequest(text.value).pipe(Effect.option);
       if (Option.isNone(copy)) return refusal(400, "invalid_request");
-      if (!RECEIVED_COPY_KINDS.includes(copy.value.kind)) return refusal(400, "unknown_kind");
+      const { kind, body } = copy.value;
+      const decode = RECEIVED_COPIES.get(kind);
+      if (decode === undefined) return refusal(400, "unknown_kind");
+      // A copy no thread here could use must not take the place of one they can.
+      if (body !== undefined && Option.isNone(yield* decode(body).pipe(Effect.option)))
+        return refusal(400, "unknown_kind");
       return yield* copies.offer(copy.value, client.sessionId).pipe(
         Effect.map((given) => HttpServerResponse.jsonUnsafe(given, { headers: NO_STORE })),
         Effect.catchTags({
@@ -132,7 +135,7 @@ const blobRoute = HttpRouter.add(
   answer(
     Effect.fnUntraced(function* ({ request, client, copies }) {
       const { digest = "" } = yield* HttpRouter.params;
-      const bytes = yield* readBounded(request, request.arrayBuffer);
+      const bytes = yield* readBounded(request, request.arrayBuffer, MOORAGE_COPY_MAX_BLOB_BYTES);
       if (Option.isNone(bytes)) return refusal(413, "too_large");
       return yield* copies
         .keepBlob(digest, new Uint8Array(bytes.value), client.sessionId)

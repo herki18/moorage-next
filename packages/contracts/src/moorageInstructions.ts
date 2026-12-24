@@ -95,6 +95,8 @@ export type MoorageInstructionsOfThreadInput = typeof MoorageInstructionsOfThrea
 export const MoorageThreadInstructions = Schema.Struct({
   /** False where the server has none to give: it keeps no Products and holds no copy of them. */
   kept: Schema.Boolean,
+  /** With `kept` false: its storage did not open or answer, so whether it has any is not known. */
+  unreadable: Schema.optionalKey(Schema.Boolean),
   /** Where they come from when the server only holds a copy. */
   copy: Schema.optionalKey(
     Schema.Struct({

@@ -14,8 +14,10 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as SessionStore from "../../auth/SessionStore.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import { copyDigest } from "./copyDigest.ts";
+import { refusedByPolicy } from "./copyPolicy.ts";
 
 /** What is held here could not be read or kept. It never means that there is no copy. */
 export class CopiesUnavailableError extends Schema.TaggedError<CopiesUnavailableError>()(
@@ -41,12 +43,27 @@ export class CopyFromOtherHomeError extends Schema.TaggedError<CopyFromOtherHome
 
 export class CopyRejectedError extends Schema.TaggedError<CopyRejectedError>()(
   "CopyRejectedError",
-  { reason: Schema.Literals(["digest_mismatch", "not_asked"]) },
+  { reason: Schema.Literals(["link_ended", "digest_mismatch", "not_asked"]) },
 ) {
   override get message(): string {
-    return this.reason === "digest_mismatch"
-      ? "The content does not have the digest it was sent with."
-      : "No copy sent here waits for this blob.";
+    switch (this.reason) {
+      case "link_ended":
+        return "The link this came over has ended.";
+      case "digest_mismatch":
+        return "The content does not have the digest it was sent with.";
+      case "not_asked":
+        return "No copy sent here waits for this blob.";
+    }
+  }
+}
+
+/** The copy a blob was read for is no longer in use. Read the newest one and start over. */
+export class CopyReplacedError extends Schema.TaggedError<CopyReplacedError>()(
+  "CopyReplacedError",
+  { kind: Schema.String },
+) {
+  override get message(): string {
+    return "A newer copy took the place of the one that was read.";
   }
 }
 
@@ -59,6 +76,13 @@ export interface ReceivedCopy {
   readonly from: string;
   /** Epoch milliseconds when that server last said it is the newest. */
   readonly confirmedAt: number;
+  /**
+   * The bytes of a blob `body` names. It never answers that there is none: a copy is only in use
+   * once all its blobs are here, so one that is missing is a fault or belongs to a replaced copy.
+   */
+  readonly blob: (
+    digest: string,
+  ) => Effect.Effect<Uint8Array, CopiesUnavailableError | CopyReplacedError>;
 }
 
 /**
@@ -69,10 +93,11 @@ export interface ReceivedCopy {
 export class ReceivedCopies extends Context.Service<
   ReceivedCopies,
   {
-    /** The copy in use; null when there is none, or its link has ended. */
+    /**
+     * The copy in use; null when there is none, its link has ended, or the managed policy here no
+     * longer lets a link send one. Read it once for everything that must fit together.
+     */
     readonly read: (kind: string) => Effect.Effect<ReceivedCopy | null, CopiesUnavailableError>;
-    /** A blob the copy in use names; null when it is not held. */
-    readonly blob: (digest: string) => Effect.Effect<Uint8Array | null, CopiesUnavailableError>;
     /** One event after each copy that changed or ended here. A confirmation is none. */
     readonly changes: Stream.Stream<void>;
     readonly offer: (
@@ -109,6 +134,7 @@ const unavailable = (operation: "read" | "write") => (cause: unknown) =>
 const make = Effect.gen(function* () {
   const { sql } = yield* MoorageDatabase.MoorageDatabase;
   const sessions = yield* SessionStore.SessionStore;
+  const settings = yield* ServerSettings.ServerSettingsService;
   // One writer at a time: an offer reads, asks the session store and then writes.
   const writing = yield* Semaphore.make(1);
   const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
@@ -121,9 +147,11 @@ const make = Effect.gen(function* () {
       Effect.mapError(unavailable("read")),
     );
 
-  const dropUnnamedBlobs = sql`
+  /** Except those an offer still waits for. */
+  const dropUnnamedBlobs = (offered: ReadonlyArray<string> = []) => sql`
     DELETE FROM copy_blobs WHERE digest NOT IN (
       SELECT named.value FROM copies_received, json_each(copies_received.blobs_json) AS named
+      UNION SELECT value FROM json_each(${encodeDigests(offered)})
     )
   `;
 
@@ -135,7 +163,7 @@ const make = Effect.gen(function* () {
           const rows = yield* sql<{ readonly kind: string }>`
             DELETE FROM copies_received WHERE session_id = ${sessionId} RETURNING kind
           `;
-          yield* dropUnnamedBlobs;
+          yield* dropUnnamedBlobs();
           return rows;
         }),
       )
@@ -148,7 +176,7 @@ const make = Effect.gen(function* () {
       Effect.mapError(unavailable("read")),
     );
     if (row === undefined) return null;
-    if (!(yield* isLive(row.session_id))) {
+    if (refusedByPolicy(settings.managedPolicy) !== null || !(yield* isLive(row.session_id))) {
       yield* end(row.session_id).pipe(writing.withPermit);
       return null;
     }
@@ -157,6 +185,18 @@ const make = Effect.gen(function* () {
       digest: row.digest,
       from: row.from_label,
       confirmedAt: row.confirmed_at,
+      blob: Effect.fn("ReceivedCopies.blob")(function* (digest: string) {
+        const [blob] = yield* sql<{ readonly bytes: Uint8Array }>`
+          SELECT bytes FROM copy_blobs WHERE digest = ${digest}
+        `.pipe(Effect.mapError(unavailable("read")));
+        if (blob !== undefined) return blob.bytes;
+        const [now] = yield* sql<Pick<CopyRow, "digest">>`
+          SELECT digest FROM copies_received WHERE kind = ${kind}
+        `.pipe(Effect.mapError(unavailable("read")));
+        return yield* now?.digest === row.digest
+          ? unavailable("read")({ missingBlob: digest })
+          : new CopyReplacedError({ kind });
+      }),
     };
   });
 
@@ -167,6 +207,8 @@ const make = Effect.gen(function* () {
     MoorageCopyAnswer,
     CopiesUnavailableError | CopyFromOtherHomeError | CopyRejectedError
   > {
+    // Its link was live when the request came in; one made again since may have sent a copy already.
+    if (!(yield* isLive(sessionId))) return yield* new CopyRejectedError({ reason: "link_ended" });
     if (body !== undefined && copyDigest(body) !== digest)
       return yield* new CopyRejectedError({ reason: "digest_mismatch" });
     const others = yield* sql<Pick<CopyRow, "session_id" | "from_label">>`
@@ -202,8 +244,10 @@ const make = Effect.gen(function* () {
             ),
           );
           const missing = [...new Set(blobs)].filter((blob) => !kept.has(blob));
-          if (missing.length > 0)
+          if (missing.length > 0) {
+            yield* dropUnnamedBlobs(blobs);
             return { answer: { status: "missing" as const, blobs: missing }, changed: false };
+          }
           yield* sql`DELETE FROM copies_received WHERE kind = ${kind}`;
           yield* sql`
             INSERT INTO copies_received ${sql.insert({
@@ -214,11 +258,10 @@ const make = Effect.gen(function* () {
               digest,
               body,
               blobs_json: encodeDigests(blobs),
-              changed_at: at,
               confirmed_at: at,
             })}
           `;
-          yield* dropUnnamedBlobs;
+          yield* dropUnnamedBlobs();
           return { answer: { status: "current" as const }, changed: true };
         }),
       )
@@ -250,15 +293,11 @@ const make = Effect.gen(function* () {
 
   return ReceivedCopies.of({
     read,
-    blob: Effect.fn("ReceivedCopies.blob")(function* (digest) {
-      const [row] = yield* sql<{ readonly bytes: Uint8Array }>`
-        SELECT bytes FROM copy_blobs WHERE digest = ${digest}
-      `.pipe(Effect.mapError(unavailable("read")));
-      return row?.bytes ?? null;
-    }),
     changes: Stream.fromPubSub(changed),
     offer,
     keepBlob: Effect.fn("ReceivedCopies.keepBlob")(function* (digest, bytes, sessionId) {
+      if (!(yield* isLive(sessionId)))
+        return yield* new CopyRejectedError({ reason: "link_ended" });
       if (asked?.sessionId !== sessionId || !asked.blobs.has(digest))
         return yield* new CopyRejectedError({ reason: "not_asked" });
       if (copyDigest(bytes) !== digest)

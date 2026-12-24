@@ -27,7 +27,8 @@ export const layerSender = Layer.unwrap(
       ? Layer.effect(
           CopySender.CopySender,
           Effect.gen(function* () {
-            return yield* CopySender.make([...(yield* instructionCopySource)]);
+            const { sender } = yield* CopySender.make([...(yield* instructionCopySource)]);
+            return sender;
           }),
         ).pipe(Layer.provide(MoorageDatabase.layer))
       : Layer.empty,

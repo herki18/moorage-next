@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   MOORAGE_COPIES_ROUTE,
   MOORAGE_COPY_BLOBS_ROUTE,
+  MOORAGE_COPY_MAX_BLOB_BYTES,
   MOORAGE_COPY_MAX_BLOBS,
   MOORAGE_COPY_MAX_BYTES,
   type MoorageCopiesSent,
@@ -17,6 +18,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -39,8 +41,8 @@ export interface CopyContent {
    * its digest decides whether anything is sent.
    */
   readonly body: string;
-  /** The files `body` names, each under the SHA-256 of its bytes (`copyDigest`). */
-  readonly blobs: ReadonlyMap<string, Uint8Array>;
+  /** Every file `body` names, by the SHA-256 of its bytes (`copyDigest`). */
+  readonly blobs: ReadonlyArray<string>;
 }
 
 /** Any tagged error: it is only logged. */
@@ -56,6 +58,11 @@ export interface CopySource {
   readonly changes: Stream.Stream<unknown, CopySourceError>;
   /** The whole state as it is now. A failure keeps the copies as they are and is tried again. */
   readonly body: Effect.Effect<CopyContent, CopySourceError>;
+  /**
+   * The bytes of one of `blobs`, read only when a computer lacks it. Null when it is gone since:
+   * the state is then read again. One over `MOORAGE_COPY_MAX_BLOB_BYTES` stops the whole copy.
+   */
+  readonly blob: (digest: string) => Effect.Effect<Uint8Array | null, CopySourceError>;
 }
 
 /** Sends this server's copies to the computers it links to, and keeps what each of them has. */
@@ -64,8 +71,6 @@ export class CopySender extends Context.Service<
   {
     /** Every linked computer, with what it has of each kind. Asks none of them. */
     readonly sent: Effect.Effect<MoorageCopiesSent, MoorageProductsUnavailableError>;
-    /** One round of what runs here every minute: asks each computer whose turn it is. */
-    readonly sendDue: Effect.Effect<void>;
   }
 >()("t3/moorage/copies/CopySender") {}
 
@@ -74,7 +79,8 @@ const CHANGES_SETTLE = Duration.seconds(2);
 const ROUND = Duration.minutes(1);
 /** How often a computer that is up to date, or that refused, is asked again. It also renews the link. */
 const CONFIRM_AFTER_MS = Duration.toMillis(Duration.minutes(15));
-const COMPUTERS_AT_ONCE = 4;
+/** Tries of the same copy that end in `failed` before it waits as long as a refused one. */
+const FAILED_TRIES = 3;
 /** The computer has just answered as itself, so this covers sending one large blob. */
 const REQUEST_TIMEOUT = Duration.seconds(30);
 
@@ -140,10 +146,6 @@ const fromRefusal = (status: number, refusal: MoorageCopyRefusal | undefined) =>
   return notTaken("failed", { cause: { status, error: refusal?.error } });
 };
 
-/** Tried every round while the computer is behind; the other problems need a person. */
-const passes = (problem: MoorageCopyProblem) =>
-  problem.reason === "unreachable" || problem.reason === "failed";
-
 const encodeRequest = Schema.encodeEffect(Schema.fromJsonString(MoorageCopyRequest));
 const decodeAnswer = Schema.decodeUnknownEffect(MoorageCopyAnswer);
 const decodeRefusal = Schema.decodeUnknownOption(MoorageCopyRefusal);
@@ -151,6 +153,7 @@ const ProblemJson = Schema.fromJsonString(MoorageCopyProblem);
 const encodeProblem = Schema.encodeSync(ProblemJson);
 const decodeProblem = Schema.decodeEffect(ProblemJson);
 
+/** The service, and `sendDue`: one round and its answers, for tests. The rounds run by themselves. */
 export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArray<CopySource>) {
   const { sql } = yield* MoorageDatabase.MoorageDatabase;
   const links = yield* PeerLinks.PeerLinks;
@@ -161,21 +164,40 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
   );
 
   const newest = new Map<string, Newest>();
+  /** Read again before the next round. Until then nobody is known to have the newest. */
   const outdated = new Set(sources.map(({ kind }) => kind));
+  const unreadable = new Set<string>();
+  /** Counts the texts read, so a computer that was busy with one goes on to the next. */
+  let texts = 0;
   /** When each computer was last asked, since this server started: at start each is asked once. */
-  const asked = new Map<string, { linkedAt: string; digest: string; at: number }>();
+  const asked = new Map<
+    string,
+    { linkedAt: string; digest: string; at: number; failures: number }
+  >();
   const askedKey = (environmentId: EnvironmentId, kind: string) => `${environmentId} ${kind}`;
 
   const readNewest = Effect.fnUntraced(function* ({ kind, body }: CopySource) {
     // Taken off before the read, so a change during it is read again.
     if (!outdated.delete(kind)) return;
     yield* body.pipe(
-      Effect.map((content) => newest.set(kind, { ...content, digest: copyDigest(content.body) })),
+      Effect.map((content) => {
+        const digest = copyDigest(content.body);
+        if (newest.get(kind)?.digest !== digest) texts += 1;
+        newest.set(kind, { ...content, digest });
+        unreadable.delete(kind);
+      }),
       Effect.catch((cause) =>
         Effect.logWarning("Could not read what linked computers get a copy of", {
           kind,
           cause,
-        }).pipe(Effect.andThen(Effect.sync(() => outdated.add(kind)))),
+        }).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              outdated.add(kind);
+              unreadable.add(kind);
+            }),
+          ),
+        ),
       ),
     );
   });
@@ -240,9 +262,10 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
 
   const deliver = Effect.fn("CopySender.deliver")(function* (
     peer: PeerLinks.ResolvedPeerLink,
-    kind: string,
+    source: CopySource,
     copy: Newest,
   ) {
+    const { kind } = source;
     const { capabilities } = peer;
     if (capabilities.moorageProducts === true) return yield* notTaken("keeps-its-own");
     if (capabilities.moorageCopies?.includes(kind) !== true) return yield* notTaken("older");
@@ -252,10 +275,10 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
         kind,
         digest: copy.digest,
         from: { environmentId, label: label.slice(0, 256) },
-        ...(withBody ? { body: copy.body, blobs: [...copy.blobs.keys()] } : {}),
+        ...(withBody ? { body: copy.body, blobs: copy.blobs } : {}),
       }).pipe(Effect.mapError((cause) => notTaken("failed", { cause })));
       const bytes = new TextEncoder().encode(request);
-      if (bytes.byteLength > MOORAGE_COPY_MAX_BYTES || copy.blobs.size > MOORAGE_COPY_MAX_BLOBS)
+      if (bytes.byteLength > MOORAGE_COPY_MAX_BYTES || copy.blobs.length > MOORAGE_COPY_MAX_BLOBS)
         return yield* notTaken("too-large");
       const answer = yield* post(
         peer,
@@ -271,10 +294,16 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
     if (answer.status !== "current") answer = yield* offer(true);
     if (answer.status === "missing") {
       for (const digest of answer.blobs) {
-        const bytes = copy.blobs.get(digest);
-        if (bytes === undefined)
-          return yield* notTaken("failed", { cause: { asksForUnknownBlob: digest } });
-        if (bytes.byteLength > MOORAGE_COPY_MAX_BYTES) return yield* notTaken("too-large");
+        const bytes = copy.blobs.includes(digest)
+          ? yield* source
+              .blob(digest)
+              .pipe(Effect.mapError((cause) => notTaken("failed", { cause })))
+          : null;
+        if (bytes === null) {
+          outdated.add(source.kind);
+          return yield* notTaken("failed", { cause: { noSuchBlob: digest } });
+        }
+        if (bytes.byteLength > MOORAGE_COPY_MAX_BLOB_BYTES) return yield* notTaken("too-large");
         yield* post(
           peer,
           `${MOORAGE_COPY_BLOBS_ROUTE}/${digest}`,
@@ -293,14 +322,20 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
     const linkedAt = DateTime.formatIso(stored.value.linkedAt);
     const now = yield* Clock.currentTimeMillis;
     const rows = new Map((yield* rowsOf(environmentId)).map((row) => [row.kind, row]));
-    const due = yield* Effect.filter([...newest], ([kind, { digest }]) =>
+    const ready = sources.flatMap((source) => {
+      const copy = newest.get(source.kind);
+      return copy === undefined ? [] : [[source, copy] as const];
+    });
+    const due = yield* Effect.filter(ready, ([{ kind }, { digest }]) =>
       Effect.gen(function* () {
         const last = asked.get(askedKey(environmentId, kind));
         if (last?.linkedAt !== linkedAt || last.digest !== digest) return true;
         if (now - last.at >= CONFIRM_AFTER_MS) return true;
         const row = rows.get(kind);
         if (row === undefined || row.problem_json === null || row.digest === digest) return false;
-        return passes(yield* decodeProblem(row.problem_json));
+        // The other problems need a person, so they wait for the next confirmation.
+        const { reason } = yield* decodeProblem(row.problem_json);
+        return reason === "unreachable" || (reason === "failed" && last.failures < FAILED_TRIES);
       }),
     );
     if (due.length === 0) return;
@@ -314,9 +349,10 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
       ).pipe(Effect.result)
     );
     // One at a time: the receiver keeps blobs only for the last copy it was offered.
-    for (const [kind, copy] of due) {
+    for (const [source, copy] of due) {
+      const { kind } = source;
       const problem = yield* (
-        peer._tag === "Failure" ? Effect.fail(peer.failure) : deliver(peer.success, kind, copy)
+        peer._tag === "Failure" ? Effect.fail(peer.failure) : deliver(peer.success, source, copy)
       ).pipe(
         Effect.as(null),
         Effect.catchTags({
@@ -334,7 +370,14 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
       const at = yield* Clock.currentTimeMillis;
       const sentOver =
         peer._tag === "Success" ? DateTime.formatIso(peer.success.link.linkedAt) : linkedAt;
-      asked.set(askedKey(environmentId, kind), { linkedAt: sentOver, digest: copy.digest, at });
+      const last = asked.get(askedKey(environmentId, kind));
+      const again = last?.linkedAt === sentOver && last.digest === copy.digest;
+      asked.set(askedKey(environmentId, kind), {
+        linkedAt: sentOver,
+        digest: copy.digest,
+        at,
+        failures: problem?.reason === "failed" ? (again ? last.failures : 0) + 1 : 0,
+      });
       const before = rows.get(kind);
       // A copy ends with the link that brought it.
       const holds =
@@ -354,46 +397,69 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
     }
   });
 
+  // One fiber for each computer, so one that answers slowly holds up no other.
+  const serving = yield* FiberMap.make<EnvironmentId, void, never>();
+  const serveUntilNewest = Effect.fnUntraced(
+    function* (name: PeerLinkName) {
+      let before: number;
+      do {
+        before = texts;
+        yield* serve(name);
+      } while (before !== texts);
+    },
+    (effect, { environmentId }) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not send copies to a linked computer", {
+            environmentId,
+            cause,
+          }),
+        ),
+      ),
+  );
+
+  /** Linked computers that `links.names` leaves out, as their link has expired. */
+  const expired = Effect.fnUntraced(function* (live: ReadonlyArray<PeerLinkName>) {
+    const known = yield* sql<{ readonly environment_id: EnvironmentId }>`
+      SELECT DISTINCT environment_id FROM copies_sent
+    `;
+    const others = known.filter(
+      (row) => !live.some(({ environmentId }) => environmentId === row.environment_id),
+    );
+    return yield* Effect.forEach(others, ({ environment_id: environmentId }) =>
+      Effect.map(links.get(environmentId), (link) => ({ environmentId, link })),
+    );
+  });
+
   const round = Effect.gen(function* () {
     if (links.disabled !== undefined) return;
     yield* Effect.forEach(sources, readNewest, { discard: true });
-    const linked = yield* links.names;
-    const ids = linked.map(({ environmentId }) => environmentId as string);
-    yield* ids.length === 0
-      ? sql`DELETE FROM copies_sent`
-      : sql`DELETE FROM copies_sent WHERE NOT ${sql.in("environment_id", ids)}`;
+    const live = yield* links.names;
+    for (const { environmentId, link } of yield* expired(live)) {
+      if (Option.isNone(link))
+        yield* sql`DELETE FROM copies_sent WHERE environment_id = ${environmentId}`;
+    }
     yield* Effect.forEach(
-      linked,
+      live,
       (name) =>
-        serve(name).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Could not send copies to a linked computer", {
-              environmentId: name.environmentId,
-              cause,
-            }),
-          ),
-        ),
-      { concurrency: COMPUTERS_AT_ONCE, discard: true },
+        FiberMap.run(serving, name.environmentId, serveUntilNewest(name), { onlyIfMissing: true }),
+      { discard: true },
     );
-  });
-  const oneRound = yield* Semaphore.make(1);
-  const sendDue = round.pipe(
+  }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not send copies to linked computers", { cause }),
     ),
-    oneRound.withPermit,
-    Effect.withSpan("CopySender.sendDue"),
+    (yield* Semaphore.make(1)).withPermit,
+    Effect.withSpan("CopySender.round"),
   );
 
   const wake = yield* Queue.sliding<void>(1);
   for (const { kind, changes } of sources) {
     yield* forkParked(
       changes.pipe(
+        Stream.tap(() => Effect.sync(() => outdated.add(kind))),
         Stream.debounce(CHANGES_SETTLE),
-        Stream.runForEach(() => {
-          outdated.add(kind);
-          return Queue.offer(wake, undefined);
-        }),
+        Stream.runForEach(() => Queue.offer(wake, undefined)),
         Effect.catch((cause) =>
           Effect.logWarning("Could not follow what linked computers get a copy of", {
             kind,
@@ -408,15 +474,13 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
     );
   }
   yield* forkParked(
-    sendDue.pipe(
-      Effect.andThen(Queue.take(wake).pipe(Effect.timeoutOption(ROUND))),
-      Effect.forever,
-    ),
+    round.pipe(Effect.andThen(Queue.take(wake).pipe(Effect.timeoutOption(ROUND))), Effect.forever),
   );
 
   const sent: CopySender["Service"]["sent"] = Effect.gen(function* () {
     if (links.disabled !== undefined) return { computers: [] };
-    const computers = yield* Effect.forEach(yield* links.names, ({ environmentId, label }) =>
+    const live = yield* links.names;
+    const computers = yield* Effect.forEach(live, ({ environmentId, label }) =>
       Effect.gen(function* () {
         const link = Option.getOrUndefined(yield* links.get(environmentId));
         const linkedAt = link === undefined ? undefined : DateTime.formatIso(link.linkedAt);
@@ -426,20 +490,47 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
             const row = rows.find((candidate) => candidate.kind === kind);
             return {
               kind,
-              current: row?.digest != null && row.digest === newest.get(kind)?.digest,
+              current:
+                !outdated.has(kind) &&
+                row?.digest != null &&
+                row.digest === newest.get(kind)?.digest,
               confirmedAt: row?.confirmed_at ?? null,
-              problem: row?.problem_json == null ? null : yield* decodeProblem(row.problem_json),
+              problem:
+                row?.problem_json != null
+                  ? yield* decodeProblem(row.problem_json)
+                  : unreadable.has(kind)
+                    ? { reason: "unreadable" as const }
+                    : null,
             };
           }),
         );
         return { environmentId, label, copies };
       }),
     );
-    return { computers };
+    const ended = (yield* expired(live)).flatMap(({ environmentId, link }) =>
+      Option.isNone(link)
+        ? []
+        : [
+            {
+              environmentId,
+              label: link.value.label,
+              copies: sources.map(({ kind }) => ({
+                kind,
+                current: false,
+                confirmedAt: null,
+                problem: { reason: "link-ended" as const },
+              })),
+            },
+          ],
+    );
+    return { computers: [...computers, ...ended] };
   }).pipe(
     Effect.mapError((cause) => new MoorageProductsUnavailableError({ operation: "read", cause })),
     Effect.withSpan("CopySender.sent"),
   );
 
-  return CopySender.of({ sent, sendDue });
+  return {
+    sender: CopySender.of({ sent }),
+    sendDue: round.pipe(Effect.andThen(FiberMap.awaitEmpty(serving))),
+  };
 });

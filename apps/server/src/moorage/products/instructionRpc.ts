@@ -46,7 +46,13 @@ export const makeInstructionRpcHandlers = Effect.gen(function* () {
       onSome: use,
     });
 
-  const none: MoorageThreadInstructions = { kept: false, received: [], at: null, next: null };
+  const none: MoorageThreadInstructions = {
+    kept: false,
+    unreadable: true,
+    received: [],
+    at: null,
+    next: null,
+  };
   /** Where RuntimePolicy looks for the thread's next turn. */
   const ofThread = Effect.fn("moorage.instructions.ofThread")(
     function* ({ threadId }: MoorageInstructionsOfThreadInput) {

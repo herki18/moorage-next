@@ -7,15 +7,18 @@ import {
   MOORAGE_COPY_MAX_BYTES,
   type MoorageCopyRequest,
 } from "@t3tools/contracts/moorageCopies";
+import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -29,6 +32,7 @@ import {
   linkTo,
   servePeer,
 } from "../../peer/PeerLinks.testkit.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import { copyDigest } from "./copyDigest.ts";
 import * as CopyHttp from "./copyHttp.ts";
@@ -43,10 +47,25 @@ const linux = descriptorOf("environment-linux", "Linux", {
 const laptop = descriptorOf("environment-laptop", "Laptop", { moorageCopies: [KIND] });
 
 /** A computer that takes copies, on a real socket. */
-const serveLaptop = Effect.gen(function* () {
-  const built = yield* Deferred.make<ReceivedCopies.ReceivedCopies["Service"]>();
+const serve = Effect.fn(function* (descriptor: ReturnType<typeof descriptorOf>) {
+  const built = yield* Deferred.make<{
+    copies: ReceivedCopies.ReceivedCopies["Service"];
+    sql: MoorageDatabase.MoorageDatabase["Service"]["sql"];
+  }>();
   const offers = yield* Ref.make<ReadonlyArray<string>>([]);
   const sessionsFail = yield* Ref.make(false);
+  const policy: { managedPolicy: ManagedPolicySummary | undefined } = { managedPolicy: undefined };
+  const layerPolicy = Layer.effect(
+    ServerSettings.ServerSettingsService,
+    Effect.map(ServerSettings.ServerSettingsService, (settings) => ({
+      ...settings,
+      get managedPolicy() {
+        return policy.managedPolicy;
+      },
+    })),
+  );
+  /** What the next offer waits for, after its link was let in. */
+  let hold: Effect.Effect<void> = Effect.void;
   const layerSessions = Layer.effect(
     SessionStore.SessionStore,
     Effect.map(SessionStore.SessionStore, (sessions) => ({
@@ -68,14 +87,18 @@ const serveLaptop = Effect.gen(function* () {
     ReceivedCopies.ReceivedCopies,
     Effect.gen(function* () {
       const copies = yield* ReceivedCopies.ReceivedCopies;
-      yield* Deferred.succeed(built, copies);
+      const { sql } = yield* MoorageDatabase.MoorageDatabase;
+      yield* Deferred.succeed(built, { copies, sql });
       return {
         ...copies,
         offer: (request, sessionId) =>
           Ref.update(offers, (seen) => [
             ...seen,
             request.body === undefined ? "digest" : "body",
-          ]).pipe(Effect.andThen(copies.offer(request, sessionId))),
+          ]).pipe(
+            Effect.andThen(Effect.suspend(() => hold)),
+            Effect.andThen(copies.offer(request, sessionId)),
+          ),
       };
     }),
   ).pipe(
@@ -83,46 +106,80 @@ const serveLaptop = Effect.gen(function* () {
     Layer.provide(Layer.fresh(MoorageDatabase.layerMemory)),
   );
   const peer = yield* servePeer(
-    laptop,
+    descriptor,
     Layer.empty,
-    CopyHttp.layer.pipe(Layer.provideMerge(layerCopies)),
+    CopyHttp.layer.pipe(Layer.provideMerge(layerCopies), Layer.provide(layerPolicy)),
   );
-  const copies = yield* Deferred.await(built);
+  const { copies, sql } = yield* Deferred.await(built);
+  const changes = yield* Queue.unbounded<void>();
+  yield* copies.changes.pipe(
+    Stream.runForEach(() => Queue.offer(changes, undefined)),
+    Effect.forkScoped,
+  );
   return {
     ...peer,
     copies,
+    /** One entry for each copy that changed or ended here. */
+    changes,
     sessionsFail,
+    policy,
+    holdOffers: (until: Effect.Effect<void>) => {
+      hold = until;
+    },
+    blobs: sql<{ readonly digest: string }>`SELECT digest FROM copy_blobs`.pipe(
+      Effect.map((rows) => rows.map(({ digest }) => digest)),
+    ),
     held: copies.read(KIND).pipe(Effect.map((copy) => copy?.body ?? null)),
     /** What it was asked since the last look. */
     offers: Ref.getAndSet(offers, []),
   };
 });
 
+const serveLaptop = serve(laptop);
+
 /** The server that keeps Products, with one source whose state the test sets. */
 const startLinux = Effect.fn(function* (first: string, descriptor = linux) {
-  const content = yield* Ref.make<CopySender.CopyContent>({ body: first, blobs: new Map() });
+  const state = { body: first, blobs: new Map<string, Uint8Array>(), broken: false };
   const changed = yield* PubSub.unbounded<void>();
   const linking = yield* layerLinkingEnvironment(descriptor).pipe(Layer.build);
-  const sending = yield* Layer.effect(
-    CopySender.CopySender,
-    CopySender.make([{ kind: KIND, changes: Stream.fromPubSub(changed), body: Ref.get(content) }]),
-  ).pipe(
-    Layer.provide(Layer.fresh(MoorageDatabase.layerMemory)),
-    Layer.provide(Layer.succeedContext(linking)),
-    Layer.provide(FetchHttpClient.layer),
-    Layer.build,
+  const { sender, sendDue } = yield* CopySender.make([
+    {
+      kind: KIND,
+      changes: Stream.fromPubSub(changed),
+      body: Effect.suspend(() =>
+        state.broken
+          ? Effect.fail({ _tag: "Broken" as const })
+          : Effect.succeed({ body: state.body, blobs: [...state.blobs.keys()] }),
+      ),
+      blob: (digest) => Effect.sync(() => state.blobs.get(digest) ?? null),
+    },
+  ]).pipe(
+    Effect.provide(
+      yield* Layer.build(
+        Layer.mergeAll(
+          Layer.fresh(MoorageDatabase.layerMemory),
+          Layer.succeedContext(linking),
+          FetchHttpClient.layer,
+        ),
+      ),
+    ),
   );
-  const links = Context.get(linking, PeerLinks.PeerLinks);
-  const sender = Context.get(sending, CopySender.CopySender);
   return {
-    links,
-    sendDue: sender.sendDue,
+    links: Context.get(linking, PeerLinks.PeerLinks),
+    sendDue,
     state: sender.sent.pipe(Effect.map(({ computers }) => computers[0]?.copies[0])),
+    expireLinks: Context.get(
+      linking,
+      SqlClient.SqlClient,
+    )`UPDATE peer_environment_links SET expires_at = linked_at`,
+    breakSource: () => {
+      state.broken = true;
+    },
     /** As a save there: what notices it is the source's `changes`. */
     write: (body: string, blobs: ReadonlyArray<Uint8Array> = []) =>
-      Ref.set(content, {
-        body,
-        blobs: new Map(blobs.map((bytes) => [copyDigest(bytes), bytes])),
+      Effect.sync(() => {
+        state.body = body;
+        state.blobs = new Map(blobs.map((bytes) => [copyDigest(bytes), bytes]));
       }).pipe(
         Effect.andThen(PubSub.publish(changed, undefined)),
         Effect.andThen(TestClock.adjust("2 seconds")),
@@ -152,18 +209,13 @@ it.effect("sends a change by itself, a confirmation without the text, and an end
   run(
     Effect.gen(function* () {
       const b = yield* serveLaptop;
-      const changes = yield* Queue.unbounded<void>();
-      yield* b.copies.changes.pipe(
-        Stream.runForEach(() => Queue.offer(changes, undefined)),
-        Effect.forkScoped,
-      );
-      const a = yield* startLinux(`{"a":1}`);
+      const a = yield* startLinux(`{"a":[]}`);
       yield* linkTo(a.links, b, "full-access");
       yield* a.sendDue;
       assert.deepEqual(yield* b.offers, ["digest", "body"]);
-      assert.strictEqual(yield* b.held, `{"a":1}`);
+      assert.strictEqual(yield* b.held, `{"a":[]}`);
       assert.deepInclude(yield* a.state, { current: true, problem: null });
-      yield* Queue.take(changes);
+      yield* Queue.take(b.changes);
 
       yield* a.sendDue;
       assert.deepEqual(yield* b.offers, []);
@@ -171,11 +223,11 @@ it.effect("sends a change by itself, a confirmation without the text, and an end
       yield* a.sendDue;
       assert.deepEqual(yield* b.offers, ["digest"]);
 
-      yield* a.write(`{"a":2}`);
-      yield* Queue.take(changes);
-      assert.strictEqual(yield* b.held, `{"a":2}`);
+      yield* a.write(`{"b":[]}`);
+      yield* Queue.take(b.changes);
+      assert.strictEqual(yield* b.held, `{"b":[]}`);
       yield* a.write("{}");
-      yield* Queue.take(changes);
+      yield* Queue.take(b.changes);
       assert.strictEqual(yield* b.held, "{}");
     }),
   ),
@@ -185,24 +237,34 @@ it.effect("sends what changed while the computer was away once it is back", () =
   run(
     Effect.gen(function* () {
       const b = yield* serveLaptop;
-      const a = yield* startLinux(`{"a":1}`);
+      const a = yield* startLinux(`{"a":[]}`);
       yield* linkTo(a.links, b, "full-access");
       yield* a.sendDue;
       yield* b.offers;
 
       yield* Ref.set(b.descriptor, descriptorOf("environment-other", "Other"));
-      yield* a.write(`{"a":2}`);
+      yield* a.write(`{"b":[]}`);
       yield* a.sendDue;
       const away = yield* a.state;
       assert.deepInclude(away, { current: false, problem: { reason: "unreachable" } });
       assert.isNotNull(away?.confirmedAt);
-      assert.strictEqual(yield* b.held, `{"a":1}`);
+      assert.strictEqual(yield* b.held, `{"a":[]}`);
       assert.deepEqual(yield* b.offers, []);
 
       yield* Ref.set(b.descriptor, laptop);
       yield* a.sendDue;
-      assert.strictEqual(yield* b.held, `{"a":2}`);
+      assert.strictEqual(yield* b.held, `{"b":[]}`);
       assert.deepInclude(yield* a.state, { current: true, problem: null });
+
+      // A text that was saved and can't be read is not the one the computer has.
+      a.breakSource();
+      yield* a.write(`{"c":[]}`);
+      yield* a.sendDue;
+      assert.deepInclude(yield* a.state, { current: false, problem: { reason: "unreadable" } });
+
+      yield* a.expireLinks;
+      yield* a.sendDue;
+      assert.deepInclude(yield* a.state, { current: false, problem: { reason: "link-ended" } });
     }),
   ),
 );
@@ -211,29 +273,25 @@ it.effect("ends a copy with its link, and never when the sessions can't be read"
   run(
     Effect.gen(function* () {
       const b = yield* serveLaptop;
-      const a = yield* startLinux(`{"a":1}`);
+      const a = yield* startLinux(`{"a":[]}`);
       yield* linkTo(a.links, b, "full-access");
       yield* a.sendDue;
 
       yield* Ref.set(b.sessionsFail, true);
       assert.strictEqual((yield* b.held.pipe(Effect.flip))._tag, "CopiesUnavailableError");
       yield* Ref.set(b.sessionsFail, false);
-      assert.strictEqual(yield* b.held, `{"a":1}`);
+      assert.strictEqual(yield* b.held, `{"a":[]}`);
 
-      const ended = yield* Deferred.make<void>();
-      yield* b.copies.changes.pipe(
-        Stream.runForEach(() => Deferred.succeed(ended, undefined)),
-        Effect.forkScoped,
-      );
+      yield* Queue.take(b.changes);
       yield* a.links.unlink(laptop.environmentId);
       // Without anyone reading it.
-      yield* Deferred.await(ended);
+      yield* Queue.take(b.changes);
       assert.isNull(yield* b.held);
       // The link made again brings it back, though its text never changed.
       yield* TestClock.adjust("1 second");
       yield* linkTo(a.links, b, "full-access");
       yield* a.sendDue;
-      assert.strictEqual(yield* b.held, `{"a":1}`);
+      assert.strictEqual(yield* b.held, `{"a":[]}`);
     }),
   ),
 );
@@ -242,7 +300,7 @@ it.effect("asks nothing of a computer that does not take the kind, or that keeps
   run(
     Effect.gen(function* () {
       const b = yield* serveLaptop;
-      const a = yield* startLinux(`{"a":1}`);
+      const a = yield* startLinux(`{"a":[]}`);
       yield* linkTo(a.links, b, "full-access");
       for (const [capabilities, reason] of [
         [{}, "older"],
@@ -263,7 +321,7 @@ it.effect("takes a copy only from one full-access link, and only what its digest
   run(
     Effect.gen(function* () {
       const b = yield* serveLaptop;
-      const a = yield* startLinux(`{"a":1}`);
+      const a = yield* startLinux(`{"a":[]}`);
       const http = yield* fetching;
       const copy = (body: string, from = linux): MoorageCopyRequest => ({
         kind: KIND,
@@ -292,7 +350,7 @@ it.effect("takes a copy only from one full-access link, and only what its digest
         b.auth
           .issueMcpClientSession({ label, access, peerLink, client: { deviceType: "bot" } })
           .pipe(Effect.map(({ token }) => token));
-      const text = JSON.stringify(copy(`{"b":1}`));
+      const text = JSON.stringify(copy(`{"c":[]}`));
 
       const agent = yield* session("ChatGPT", "full-access", false);
       assert.deepEqual(yield* post(agent, text), [403, { error: "not_a_link_session" }]);
@@ -310,7 +368,7 @@ it.effect("takes a copy only from one full-access link, and only what its digest
         { error: "origin_not_allowed" },
       ]);
       assert.deepEqual(
-        yield* post(own, JSON.stringify({ ...copy(`{"b":1}`), digest: copyDigest("other") })),
+        yield* post(own, JSON.stringify({ ...copy(`{"c":[]}`), digest: copyDigest("other") })),
         [400, { error: "digest_mismatch" }],
       );
       assert.deepEqual(yield* post(own, " ".repeat(MOORAGE_COPY_MAX_BYTES + 1)), [
@@ -326,12 +384,12 @@ it.effect("takes a copy only from one full-access link, and only what its digest
       yield* a.sendDue;
       const other = descriptorOf("environment-other", "Other", { moorageProducts: true });
       const second = yield* session("Other", "full-access", true);
-      const fromOther = JSON.stringify(copy(`{"b":1}`, other));
+      const fromOther = JSON.stringify(copy(`{"c":[]}`, other));
       assert.deepEqual(yield* post(second, fromOther), [409, { error: "other_home", by: "Linux" }]);
-      assert.strictEqual(yield* b.held, `{"a":1}`);
+      assert.strictEqual(yield* b.held, `{"a":[]}`);
       yield* a.links.unlink(laptop.environmentId);
       assert.deepEqual(yield* post(second, fromOther), [200, { status: "current" }]);
-      assert.strictEqual(yield* b.held, `{"b":1}`);
+      assert.strictEqual(yield* b.held, `{"c":[]}`);
     }),
   ),
 );
@@ -346,12 +404,15 @@ it.effect("keeps the old copy in use until every blob of the new one is there", 
         Uint8Array,
         Uint8Array,
       ];
-      yield* a.write(`{"v":1}`, [one]);
+      const blobOf = (bytes: Uint8Array) =>
+        b.copies.read(KIND).pipe(Effect.flatMap((copy) => copy!.blob(copyDigest(bytes))));
+      yield* a.write(`{"v1":[]}`, [one]);
       yield* a.sendDue;
-      assert.strictEqual(yield* b.held, `{"v":1}`);
-      assert.deepEqual(yield* b.copies.blob(copyDigest(one)), one);
+      assert.strictEqual(yield* b.held, `{"v1":[]}`);
+      assert.deepEqual(yield* blobOf(one), one);
 
-      yield* a.write(`{"v":2}`);
+      const before = yield* b.copies.read(KIND);
+      yield* a.write(`{"v2":[]}`);
       yield* a.sendDue;
       const { token } = yield* a.links.resolve(laptop.environmentId);
       const http = yield* fetching;
@@ -366,9 +427,9 @@ it.effect("keeps the old copy in use until every blob of the new one is there", 
           .pipe(Effect.flatMap((response) => response.json));
       const third: MoorageCopyRequest = {
         kind: KIND,
-        digest: copyDigest(`{"v":3}`),
+        digest: copyDigest(`{"v3":[]}`),
         from: { environmentId: linux.environmentId, label: linux.label },
-        body: `{"v":3}`,
+        body: `{"v3":[]}`,
         blobs: [copyDigest(two)],
       };
       const missing = { status: "missing", blobs: [copyDigest(two)] };
@@ -377,13 +438,172 @@ it.effect("keeps the old copy in use until every blob of the new one is there", 
         error: "digest_mismatch",
       });
       assert.deepEqual(yield* send(MOORAGE_COPIES_ROUTE, JSON.stringify(third)), missing);
-      assert.strictEqual(yield* b.held, `{"v":2}`);
+      assert.strictEqual(yield* b.held, `{"v2":[]}`);
 
-      yield* a.write(`{"v":3}`, [two]);
+      yield* a.write(`{"v3":[]}`, [two]);
       yield* a.sendDue;
-      assert.strictEqual(yield* b.held, `{"v":3}`);
-      assert.deepEqual(yield* b.copies.blob(copyDigest(two)), two);
-      assert.isNull(yield* b.copies.blob(copyDigest(one)));
+      assert.strictEqual(yield* b.held, `{"v3":[]}`);
+      assert.deepEqual(yield* blobOf(two), two);
+      assert.deepEqual(yield* b.blobs, [copyDigest(two)]);
+      // Read before the change: its file is gone, and it says to start over.
+      assert.strictEqual(
+        (yield* before!.blob(copyDigest(one)).pipe(Effect.flip))._tag,
+        "CopyReplacedError",
+      );
+    }),
+  ),
+);
+
+/** A copy as the home posts it, over a link's own token. */
+const postCopy = Effect.fn(function* (
+  url: string,
+  token: string,
+  body: string,
+  blobs: ReadonlyArray<string> = [],
+) {
+  const http = yield* fetching;
+  const copy: MoorageCopyRequest = {
+    kind: KIND,
+    digest: copyDigest(body),
+    from: { environmentId: linux.environmentId, label: linux.label },
+    body,
+    blobs,
+  };
+  const response = yield* http.execute(
+    HttpClientRequest.post(`${url}${MOORAGE_COPIES_ROUTE}`).pipe(
+      HttpClientRequest.setHeaders({ authorization: `Bearer ${token}` }),
+      HttpClientRequest.bodyText(JSON.stringify(copy), "application/json"),
+    ),
+  );
+  return [response.status, yield* response.json] as const;
+});
+
+it.effect("a request of a link that was made again meanwhile changes nothing", () =>
+  run(
+    Effect.gen(function* () {
+      const b = yield* serveLaptop;
+      const a = yield* startLinux(`{"a":[]}`);
+      yield* linkTo(a.links, b, "full-access");
+      yield* a.sendDue;
+      const old = (yield* a.links.resolve(laptop.environmentId)).token;
+
+      const arrived = yield* Deferred.make<void>();
+      const goOn = yield* Deferred.make<void>();
+      b.holdOffers(Deferred.succeed(arrived, undefined).pipe(Effect.andThen(Deferred.await(goOn))));
+      const late = yield* postCopy(b.url, old, `{"a":[]}`).pipe(Effect.forkScoped);
+      yield* Deferred.await(arrived);
+      b.holdOffers(Effect.void);
+      yield* TestClock.adjust("1 second");
+      yield* linkTo(a.links, b, "full-access");
+      yield* a.sendDue;
+      assert.strictEqual(yield* b.held, `{"a":[]}`);
+
+      yield* Deferred.succeed(goOn, undefined);
+      assert.deepEqual(yield* Fiber.join(late), [401, { error: "link_ended" }]);
+      assert.strictEqual(yield* b.held, `{"a":[]}`);
+    }),
+  ),
+);
+
+it.effect("ends a copy once the policy there turns links off", () =>
+  run(
+    Effect.gen(function* () {
+      const b = yield* serveLaptop;
+      const a = yield* startLinux(`{"a":[]}`);
+      yield* linkTo(a.links, b, "full-access");
+      for (const limits of [
+        { linkedEnvironments: false },
+        { maxRuntimeMode: "approval-required" },
+      ] as const) {
+        b.policy.managedPolicy = undefined;
+        yield* TestClock.adjust("15 minutes");
+        yield* a.sendDue;
+        assert.strictEqual(yield* b.held, `{"a":[]}`);
+        b.policy.managedPolicy = { organization: "Example", lockedSettings: [], limits };
+        assert.isNull(yield* b.held);
+      }
+    }),
+  ),
+);
+
+it.effect("keeps no blobs of an offer that another one followed", () =>
+  run(
+    Effect.gen(function* () {
+      const b = yield* serveLaptop;
+      const a = yield* startLinux("{}");
+      yield* linkTo(a.links, b, "full-access");
+      const { token } = yield* a.links.resolve(laptop.environmentId);
+      const http = yield* fetching;
+      const never = copyDigest("never sent");
+      for (const file of ["one", "two", "three"]) {
+        const digest = copyDigest(file);
+        yield* postCopy(b.url, token, `{"${file}":[]}`, [digest, never]);
+        const kept = yield* http.execute(
+          HttpClientRequest.post(`${b.url}${MOORAGE_COPY_BLOBS_ROUTE}/${digest}`).pipe(
+            HttpClientRequest.setHeaders({ authorization: `Bearer ${token}` }),
+            HttpClientRequest.bodyText(file, "application/octet-stream"),
+          ),
+        );
+        assert.strictEqual(kept.status, 204);
+        // The offer again: what already came for it stays.
+        assert.deepEqual(yield* postCopy(b.url, token, `{"${file}":[]}`, [digest, never]), [
+          200,
+          { status: "missing", blobs: [never] },
+        ]);
+      }
+      assert.deepEqual(yield* b.blobs, [copyDigest("three")]);
+    }),
+  ),
+);
+
+it.effect("a computer that stops answering holds up no other", () =>
+  run(
+    Effect.gen(function* () {
+      const stalled = yield* serveLaptop;
+      const other = yield* serve(
+        descriptorOf("environment-two", "Two", { moorageCopies: [KIND] }),
+      ).pipe(Effect.provide(yield* Layer.build(Layer.fresh(NodeHttpServer.layerTest))));
+      const a = yield* startLinux(`{"a":[]}`);
+      yield* linkTo(a.links, stalled, "full-access");
+      yield* linkTo(a.links, other, "full-access");
+      yield* a.sendDue;
+      yield* Queue.take(other.changes);
+
+      const arrived = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      yield* Effect.addFinalizer(() => Deferred.succeed(release, undefined));
+      stalled.holdOffers(
+        Deferred.succeed(arrived, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      );
+      yield* a.write(`{"b":[]}`);
+      yield* Deferred.await(arrived);
+      yield* Queue.take(other.changes);
+      yield* a.write(`{"c":[]}`);
+      yield* Queue.take(other.changes);
+      assert.strictEqual(yield* other.held, `{"c":[]}`);
+
+      // It gets the newest as soon as it answers, not a round later.
+      yield* Queue.take(stalled.changes);
+      yield* Deferred.succeed(release, undefined);
+      yield* Queue.take(stalled.changes);
+      yield* Queue.take(stalled.changes);
+      assert.strictEqual(yield* stalled.held, `{"c":[]}`);
+    }),
+  ),
+);
+
+it.effect("refuses a copy its threads could not read, and keeps the one before", () =>
+  run(
+    Effect.gen(function* () {
+      const b = yield* serveLaptop;
+      const a = yield* startLinux(`{"a":[]}`);
+      yield* linkTo(a.links, b, "full-access");
+      yield* a.sendDue;
+      const entry = { kind: "shared", slug: "all", name: "All", version: 1, text: "Plain words." };
+      yield* a.write(JSON.stringify({ "github.com/example/app": [entry] }));
+      yield* a.sendDue;
+      assert.deepInclude(yield* a.state, { current: false, problem: { reason: "older" } });
+      assert.strictEqual(yield* b.held, `{"a":[]}`);
     }),
   ),
 );

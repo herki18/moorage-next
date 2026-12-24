@@ -93,8 +93,8 @@ const make = Effect.gen(function* () {
         identity === null ? [] : [checkoutKey(identity)],
       ),
     );
-    const found = yield* Effect.forEach([...new Set(keys.flat())], from.forRepository);
-    const each = new Map(found.flat().map((entry) => [ownerKey(entry), entry]));
+    const found = yield* from.forRepositories([...new Set(keys.flat())]);
+    const each = new Map(found.map((entry) => [ownerKey(entry), entry]));
     return [...each.values()].toSorted(
       (left, right) => Number(left.kind === "project") - Number(right.kind === "project"),
     );
@@ -135,7 +135,7 @@ const make = Effect.gen(function* () {
           : yield* decodeReceived(row.received_json).pipe(Effect.orElseSucceed(() => []));
       const next = yield* forTurn(place);
       return {
-        ...(Option.isSome(store) ? yield* store.value.origin : { kept: false }),
+        ...(Option.isSome(store) ? yield* store.value.origin : { kept: false, unreadable: true }),
         received,
         at: row?.at ?? null,
         next: buildProductInstructions(next) === buildProductInstructions(received) ? null : next,

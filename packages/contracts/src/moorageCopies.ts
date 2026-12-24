@@ -18,9 +18,12 @@ export const MOORAGE_COPIES_WS_METHODS = {
 export const MOORAGE_COPIES_ROUTE = "/api/links/copies";
 export const MOORAGE_COPY_BLOBS_ROUTE = `${MOORAGE_COPIES_ROUTE}/blobs`;
 
-/** Of one request, and so of one blob, and of one copy's text with its JSON escapes. */
+/** Of one copy's request: its text with the JSON escapes, and the digests of its blobs. */
 export const MOORAGE_COPY_MAX_BYTES = 8 * 1024 * 1024;
-export const MOORAGE_COPY_MAX_BLOBS = 500;
+/** Room for 1 MB of text whose every character needs an escape in JSON. */
+export const MOORAGE_COPY_MAX_BLOB_BYTES = 2.5 * 1024 * 1024;
+/** Far above what anyone keeps: one too many would stop the whole copy. */
+export const MOORAGE_COPY_MAX_BLOBS = 10_000;
 
 /** SHA-256 in lowercase hex. */
 export const MoorageCopyDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
@@ -73,7 +76,9 @@ export const MoorageCopyProblem = Schema.Struct({
     "off",
     "link-ended",
     "too-large",
-    /** Anything else; this server's log says more. */
+    /** This server could not read what it gives now, so nothing newer was sent. */
+    "unreadable",
+    /** It answered, but did not take the copy; this server's log says more. */
     "failed",
   ]),
   by: Schema.optionalKey(Schema.String),
