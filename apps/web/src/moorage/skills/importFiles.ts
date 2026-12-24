@@ -19,7 +19,14 @@ export interface ImportEntry {
   } | null;
 }
 
-export type LeftOutReason = "outside" | "name" | "not-text" | "too-large" | "unreadable" | "twice";
+export type LeftOutReason =
+  | "outside"
+  | "name"
+  | "second"
+  | "not-text"
+  | "too-large"
+  | "unreadable"
+  | "twice";
 
 export interface LeftOutFile {
   readonly path: string;
@@ -93,7 +100,7 @@ export async function readSkillImport(entries: ReadonlyArray<ImportEntry>): Prom
     const kept = normalizeSkillPath(path);
     const leave = (reason: LeftOutReason) => void leftOut.push({ path, reason });
     if (file === null) leave("unreadable");
-    else if (kept === null) leave("name");
+    else if (kept === null) leave(/\/SKILL\.md$/i.test(path) ? "second" : "name");
     else if (seen.has(kept.toLowerCase())) leave("twice");
     else if (file.size > MOORAGE_SKILL_MAX_FILE_BYTES) leave("too-large");
     else {

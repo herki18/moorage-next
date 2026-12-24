@@ -5,6 +5,7 @@ import type {
   MoorageSkillProposalDetail,
   MoorageSkillRevisionSummary,
 } from "@t3tools/contracts/moorageSkills";
+import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { DownloadIcon, RotateCcwIcon, TerminalIcon } from "lucide-react";
 import { useState } from "react";
@@ -32,6 +33,9 @@ import { SuggestionReview } from "./SuggestionReview";
 
 /** Compared with nothing, a version shows all of its files. */
 const NOTHING = 0;
+
+const sameActor = (left: MoorageWorkActor, right: MoorageWorkActor) =>
+  left.type === right.type && left.id === right.id && left.name === right.name;
 
 function VersionSelect({
   label,
@@ -122,7 +126,7 @@ function VersionRow({
       <span className="truncate" dir="auto">
         {skillActorLabel(entry.actor, m)}
       </span>
-      {entry.reviewedBy ? (
+      {entry.reviewedBy && !sameActor(entry.reviewedBy, entry.actor) ? (
         <span className="truncate" dir="auto">
           {gt`Approved by ${{ person: skillActorLabel(entry.reviewedBy, m) }}`}
         </span>

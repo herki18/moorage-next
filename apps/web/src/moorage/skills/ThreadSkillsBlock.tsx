@@ -32,11 +32,12 @@ import { ArtifactAge } from "../artifacts/ArtifactAge";
 import { useProductsState } from "../products/store";
 import { ownSkillsOf, sameSkillName, skillsPageOf } from "./agentSkills";
 import { useAnswersThreadSkills, useSkillsHome, useThreadSkills } from "./data";
+import { KeepsNoSkills, OwnSkillName } from "./OwnSkill";
 import { Problem } from "./SkillFields";
 import { skillsOfThread, type SkillOfThread } from "./skillPlaces";
 
-/** Its agent's own skills with the name of a managed one, which `$name` alone would mean. */
-function useSkillsNamedTheSame(threadRef: ScopedThreadRef, managed: MoorageThreadSkills | null) {
+/** What its agent has by itself in the thread's folder. */
+function useOwnSkills(threadRef: ScopedThreadRef, managed: MoorageThreadSkills | null) {
   const shell = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
   const project = useProject(
     shell === null ? null : scopeProjectRef(threadRef.environmentId, shell.projectId),
@@ -69,7 +70,7 @@ function SkillsOfThread({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
   const { data, error, refresh } = useThreadSkills(threadRef.environmentId, {
     threadId: threadRef.threadId,
   });
-  const own = useSkillsNamedTheSame(threadRef, data);
+  const own = useOwnSkills(threadRef, data);
   if (data === null)
     return (
       <DialogPanel>
@@ -95,98 +96,131 @@ function SkillsOfThread({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
   return (
     <>
       <DialogPanel>
-        <div className="flex flex-col gap-4 text-sm">
-          <p className="text-muted-foreground">
-            {!kept ? (
-              <T>
-                This computer has no skills to give: it keeps none itself and has no copy from the
-                server that keeps yours.
-              </T>
-            ) : projects.length === 0 ? (
-              <T>
-                No project here has this thread's repository, so its agent gets no skills from
-                Moorage.
-              </T>
-            ) : rows.length === 0 ? (
-              <T>No skill is on for this thread's project.</T>
-            ) : !started ? (
-              <T>This thread's agent gets these with your next message.</T>
-            ) : changes ? (
-              <T>
-                What this thread's agent worked with in its last turn, and what changes with your
-                next message.
-              </T>
-            ) : (
-              <T>What this thread's agent works with.</T>
+        <div className="flex flex-col gap-6 text-sm">
+          <section aria-labelledby="thread-skills-managed" className="flex flex-col gap-3">
+            <h3 id="thread-skills-managed" className="font-medium">
+              <T context="where a thread's skills come from">From Moorage</T>
+            </h3>
+            {error === null ? null : (
+              <p role="status" className="text-xs text-warning-foreground">
+                <T>
+                  This may be out of date: <Var>{error}</Var>
+                </T>
+              </p>
             )}
-          </p>
-          {copy === null ? null : (
             <p className="text-muted-foreground">
-              <T>
-                They are a copy from{" "}
-                <Var>
-                  <bdi className="font-medium text-foreground">{copy.from}</bdi>
-                </Var>
-                , confirmed{" "}
-                <Var>
-                  <ArtifactAge at={new Date(copy.confirmedAt).toISOString()} full />
-                </Var>
-                .
-              </T>
+              {!kept ? (
+                <KeepsNoSkills />
+              ) : projects.length === 0 ? (
+                <T>
+                  No project here has this thread's repository, so its agent gets no skills from
+                  Moorage.
+                </T>
+              ) : rows.length === 0 ? (
+                <T>No skill is on for this thread's project.</T>
+              ) : !started ? (
+                <T>This thread's agent gets these with your next message.</T>
+              ) : changes ? (
+                <T>
+                  What this thread's agent worked with in its last turn, and what changes with your
+                  next message.
+                </T>
+              ) : (
+                <T>What this thread's agent works with.</T>
+              )}
             </p>
-          )}
-          {rows.length === 0 ? null : (
-            <ul className="divide-y rounded-lg border">
-              {rows.map((row) => {
-                const { name, next } = row;
-                const label = <span className="font-mono font-medium wrap-anywhere">{name}</span>;
-                return (
-                  <li key={name} className="flex flex-col gap-1 px-3 py-2.5">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      {keepsSkills ? (
-                        <Link
-                          {...skillsPageOf(projects, name)}
-                          className="underline-offset-2 hover:underline"
-                        >
-                          {label}
-                        </Link>
-                      ) : (
-                        label
-                      )}
-                      {next?.mode === "on_request" ? (
-                        <Badge size="sm" variant="info">
-                          {skillModeLabel(next.mode, m)}
-                        </Badge>
-                      ) : null}
-                      <span className="ms-auto text-xs text-muted-foreground">
-                        <VersionText skill={row} started={started} />
-                      </span>
-                    </div>
-                    {next === null ? null : (
-                      <p dir="auto" className="line-clamp-2 text-xs text-muted-foreground">
-                        {next.description}
-                      </p>
-                    )}
-                    {next === null ? null : (
-                      <p className="text-xs text-muted-foreground">
-                        {gt`Set for ${{ place: skillTargetLabel(next.sourceTarget, products, m) }}`}
-                        {next.stalePin ? (
-                          <>. {gt`Stays at this version; ${{ version: next.headRev }} is newer`}</>
+            {copy === null ? null : (
+              <p className="text-muted-foreground">
+                <T>
+                  They are a copy from{" "}
+                  <Var>
+                    <bdi className="font-medium text-foreground">{copy.from}</bdi>
+                  </Var>
+                  , confirmed{" "}
+                  <Var>
+                    <ArtifactAge at={new Date(copy.confirmedAt).toISOString()} full />
+                  </Var>
+                  .
+                </T>
+              </p>
+            )}
+            {rows.length === 0 ? null : (
+              <ul className="divide-y rounded-lg border">
+                {rows.map((row) => {
+                  const { name, next } = row;
+                  const label = <span className="font-mono font-medium wrap-anywhere">{name}</span>;
+                  return (
+                    <li key={name} className="flex flex-col gap-1 px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {keepsSkills ? (
+                          <Link
+                            {...skillsPageOf(projects, name)}
+                            className="underline-offset-2 hover:underline"
+                          >
+                            {label}
+                          </Link>
+                        ) : (
+                          label
+                        )}
+                        {next?.mode === "on_request" ? (
+                          <Badge size="sm" variant="info">
+                            {skillModeLabel(next.mode, m)}
+                          </Badge>
                         ) : null}
+                        <span className="ms-auto text-xs text-muted-foreground">
+                          <VersionText skill={row} started={started} />
+                        </span>
+                      </div>
+                      {next === null ? null : (
+                        <p dir="auto" className="line-clamp-2 text-xs text-muted-foreground">
+                          {next.description}
+                        </p>
+                      )}
+                      {next === null ? null : (
+                        <p className="text-xs text-muted-foreground">
+                          {gt`Set for ${{ place: skillTargetLabel(next.sourceTarget, products, m) }}`}
+                          {next.stalePin ? (
+                            <>
+                              . {gt`Stays at this version; ${{ version: next.headRev }} is newer`}
+                            </>
+                          ) : null}
+                        </p>
+                      )}
+                      {next !== null && own.some((one) => sameSkillName(one.name, name)) ? (
+                        <p className="flex items-start gap-1.5 text-xs text-warning-foreground">
+                          <TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+                          <span>
+                            {gt`Its agent has a skill of its own with this name. Write $moorage:${{ name }} for this one.`}
+                          </span>
+                        </p>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+          {own.length === 0 ? null : (
+            <section aria-labelledby="thread-skills-own" className="flex flex-col gap-3">
+              <h3 id="thread-skills-own" className="font-medium">
+                <T>The agent's own</T>
+              </h3>
+              <ul className="divide-y rounded-lg border">
+                {own.map((skill) => (
+                  <li
+                    key={`${skill.kind}:${skill.name}`}
+                    className="flex flex-col gap-1 px-3 py-2.5"
+                  >
+                    <OwnSkillName skill={skill} />
+                    {skill.description === "" ? null : (
+                      <p dir="auto" className="line-clamp-2 text-xs text-muted-foreground">
+                        {skill.description}
                       </p>
                     )}
-                    {next !== null && own.some((one) => sameSkillName(one.name, name)) ? (
-                      <p className="flex items-start gap-1.5 text-xs text-warning-foreground">
-                        <TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0" />
-                        <span>
-                          {gt`Its agent has a skill of its own with this name. Write $moorage:${{ name }} for this one.`}
-                        </span>
-                      </p>
-                    ) : null}
                   </li>
-                );
-              })}
-            </ul>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
       </DialogPanel>
@@ -231,7 +265,7 @@ export function ThreadSkillsBlock({ threadRef }: { readonly threadRef: ScopedThr
               <T>Skills of this thread</T>
             </DialogTitle>
             <DialogDescription>
-              <T>From Moorage. Skills the agent has by itself are not listed here.</T>
+              <T>From Moorage, and what its agent has by itself.</T>
             </DialogDescription>
           </DialogHeader>
           <SkillsOfThread threadRef={threadRef} />

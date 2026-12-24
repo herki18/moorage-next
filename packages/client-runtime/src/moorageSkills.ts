@@ -334,14 +334,16 @@ const BUNDLE_PROBLEMS: Record<MoorageSkillInvalidBundleReason, string> = {
   "file-too-large": msg("A file can be at most 256 KB."),
   "bundle-too-large": msg("A skill can be at most 1 MB."),
   "binary-content": msg("Only text files can be part of a skill."),
-  "invalid-path": msg("A file has a name that some computers do not accept, or that starts with a dot."),
+  "invalid-path": msg(
+    "A file has a name that some computers do not accept, starts with a dot, or is a second SKILL.md.",
+  ),
   "path-conflict": msg("A file has the name another file needs for its folder."),
   "duplicate-path": msg("Two files have the same name, apart from capitals."),
   "frontmatter-missing": msg("SKILL.md must start with a block between two --- lines."),
   "frontmatter-invalid": msg("The block at the top of SKILL.md is not valid YAML."),
   "frontmatter-name-mismatch": msg("The name in SKILL.md must be the skill's name."),
   "frontmatter-forbidden-yaml": msg(
-    "The block at the top of SKILL.md can't use YAML anchors or tags.",
+    "The block at the top of SKILL.md can't use YAML anchors, tags or merges.",
   ),
   "description-missing": msg("SKILL.md needs a description."),
   "description-too-long": msg("The description can be at most 1,024 characters."),
@@ -376,6 +378,9 @@ const SCOPE_PROBLEMS: Record<MoorageSkillScopeViolationError["reason"], string> 
 const LINK_PROBLEMS: Record<MoorageSkillLinkError["reason"], string> = {
   "not-github": msg("This is not a link to a GitHub repository."),
   "not-found": msg("Nothing was found there. The repository may be private, or the link outdated."),
+  "not-on-a-branch": msg(
+    "That commit is not the newest of a branch or tag there, so it may come from someone else's copy. Use a link to a branch or tag.",
+  ),
   "no-skill": msg("There is no skill at that link."),
   "too-large": msg("That repository is too large to read."),
   "rate-limited": msg("GitHub takes no more requests right now. Try again in an hour."),
@@ -446,6 +451,33 @@ export const skillWarningText = (
   warning: MoorageSkillProposalWarning,
   resolve: MessageResolver,
 ): string => resolve(WARNING_TEXTS[warning]);
+
+/** What approving a new skill does at once: the server turns it on for the place it belongs to. */
+export function skillNewPlaceText(
+  scope: MoorageSkillScope,
+  products: ReadonlyArray<ProductEntry>,
+  resolve: MessageResolver,
+): string {
+  if (scope.kind === "shared")
+    return resolve(msg("On for every product as soon as you approve it."));
+  const name = placeName(scope, products);
+  return scope.kind === "product"
+    ? resolve(msg`On for all of ${{ product: name }} as soon as you approve it.`)
+    : resolve(msg`On for ${{ project: name }} as soon as you approve it.`);
+}
+
+export const SKILL_REJECT_QUESTION = {
+  title: msg("Reject this suggestion?"),
+  detail: msg("The suggested text is then gone for good."),
+  confirm: msg({ context: "a suggestion" })`Reject`,
+};
+
+/** The skill as a change just returned it, until the page has read that or something newer. */
+export const newerSkill = (
+  read: MoorageSkillSummary,
+  saved: MoorageSkillSummary | null,
+): MoorageSkillSummary =>
+  saved !== null && saved.name === read.name && saved.revision > read.revision ? saved : read;
 
 /**
  * Why a suggestion can't be approved any more, or null. `skill` is the one it names as it is now,

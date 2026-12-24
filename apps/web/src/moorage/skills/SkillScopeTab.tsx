@@ -1,4 +1,5 @@
 import {
+  newerSkill,
   resolveSkillInheritanceAt,
   skillScopeLabel,
   skillTargetLabel,
@@ -246,7 +247,7 @@ function PlaceRow({
 
 /** Whom the skill belongs to, and where agents get it. */
 export function SkillScopeTab({
-  detail: { skill, revisions },
+  detail,
   activeScope,
   mayChange,
 }: {
@@ -261,6 +262,9 @@ export function SkillScopeTab({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  // The answer to a change is newer than what was read, until that is read again.
+  const [answer, setAnswer] = useState<MoorageSkillSummary | null>(null);
+  const skill = newerSkill(detail.skill, answer);
   const { name, revision } = skill;
   const retired = skill.retiredAt !== null;
   const locked = !mayChange || retired || busy;
@@ -280,6 +284,7 @@ export function SkillScopeTab({
     });
     setBusy(false);
     if ("problem" in sent) return setProblem(skillProblem(sent, m));
+    setAnswer(sent.value);
     setChosen(null);
     toastManager.add({
       type: "success",
@@ -300,6 +305,7 @@ No agent gets it any more. Its versions and settings stay, and you can bring it 
     setBusy(true);
     const command = retired ? skillsEnvironment.unretire : skillsEnvironment.retire;
     const sent = await send(command, { name, expectedRevision: revision });
+    if ("value" in sent) setAnswer(sent.value);
     setBusy(false);
     toastManager.add(
       "problem" in sent
@@ -314,11 +320,17 @@ No agent gets it any more. Its versions and settings stay, and you can bring it 
           },
     );
   };
-  const kept = async (sending: ReturnType<typeof send>) => {
+  const change = async (
+    sending: Promise<
+      | { readonly value: MoorageSkillSummary }
+      | { readonly problem: string; readonly error?: unknown }
+    >,
+  ) => {
     setBusy(true);
     const sent = await sending;
     setBusy(false);
-    if ("problem" in sent)
+    if ("value" in sent) setAnswer(sent.value);
+    else
       toastManager.add({
         type: "error",
         title: gt`The setting was not kept`,
@@ -409,15 +421,15 @@ No agent gets it any more. Its versions and settings stay, and you can bring it 
                 key={`${row.target.kind}:${"slug" in row.target ? row.target.slug : ""}`}
                 row={row}
                 skill={skill}
-                versions={revisions}
+                versions={detail.revisions}
                 disabled={locked}
-                onChange={(change) =>
-                  void kept(
-                    send(skillsEnvironment.setBinding, { name, target: row.target, ...change }),
+                onChange={(setting) =>
+                  void change(
+                    send(skillsEnvironment.setBinding, { name, target: row.target, ...setting }),
                   )
                 }
                 onReset={(expectedRevision) =>
-                  void kept(
+                  void change(
                     send(skillsEnvironment.resetBinding, {
                       name,
                       target: row.target,

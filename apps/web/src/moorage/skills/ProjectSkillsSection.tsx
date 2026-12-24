@@ -1,10 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { skillModeLabel, skillTargetLabel } from "@t3tools/client-runtime/moorage-skills";
-import type { ProviderSkillSourceKind } from "@t3tools/client-runtime/providerSkills";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { Link } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages, type Msg } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { BookOpenIcon } from "lucide-react";
 
 import { useProviderWorkspaceSnapshotRefresh } from "~/components/chat/useProviderWorkspaceSnapshotRefresh";
@@ -14,17 +13,8 @@ import { Button } from "~/components/ui/button";
 import { serverEnvironment } from "~/state/server";
 import { useProducts } from "../products/store";
 import { ownSkillsOf, sameSkillName, skillsPageOf } from "./agentSkills";
-import { useAnswersThreadSkills, useSkillsHome, useThreadSkills } from "./data";
-
-const KIND_LABELS: Record<ProviderSkillSourceKind, string | Msg> = {
-  moorage: msg({ context: "where an agent's skill comes from" })`Moorage`,
-  app: msg({ context: "where an agent's skill comes from" })`Plugin`,
-  repo: msg({ context: "where an agent's skill comes from" })`Repository`,
-  project: msg({ context: "where an agent's skill comes from" })`Repository`,
-  personal: msg({ context: "where an agent's skill comes from" })`Personal`,
-  system: msg({ context: "where an agent's skill comes from" })`Built in`,
-  other: msg({ context: "where an agent's skill comes from" })`Agent`,
-};
+import { useSkillsHome, useThreadSkills } from "./data";
+import { KeepsNoSkills, OwnSkillName } from "./OwnSkill";
 
 /** Some agents list skills folder by folder, and are asked for this folder while the page is open. */
 function FolderScan(input: {
@@ -53,11 +43,11 @@ export function ProjectSkillsSection({
   const m = useMessages();
   const products = useProducts();
   const { keepsSkills } = useSkillsHome();
-  const answers = useAnswersThreadSkills(environmentId);
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? [];
   const { data, error, loading, refresh } = useThreadSkills(environmentId, { projectId });
   const managed = data?.skills ?? [];
   const own = ownSkillsOf(providers, folder, data);
+  const noneManaged = data !== null && managed.length === 0;
 
   return (
     <SettingsSection
@@ -137,41 +127,41 @@ export function ProjectSkillsSection({
           }
         />
       ))}
-      {own.map(({ name, kind, description, agents }) => (
+      {noneManaged ? (
         <SettingsRow
-          key={`${kind}:${name}`}
-          title={
-            <span className="inline-flex flex-wrap items-center gap-2">
-              <span className="font-mono">{name}</span>
-              <Badge size="sm" variant="secondary">
-                {m(KIND_LABELS[kind])}
-              </Badge>
-            </span>
-          }
+          title={<T>No skills from Moorage</T>}
           description={
-            <>
-              {description === "" ? null : (
-                <span className="line-clamp-2" dir="auto">
-                  {description}
-                </span>
-              )}
-              <span className="block">{agents.join(", ")}</span>
-            </>
-          }
-        />
-      ))}
-      {managed.length + own.length === 0 && !loading && error === null ? (
-        <SettingsRow
-          title={<T>No skills</T>}
-          description={
-            answers && data?.projects.length === 0 ? (
+            !data.kept ? (
+              <KeepsNoSkills />
+            ) : data.projects.length === 0 ? (
               <T>
                 This project's repository belongs to no product, so its agents get none from
                 Moorage.
               </T>
-            ) : undefined
+            ) : (
+              <T>No skill is on for this project.</T>
+            )
           }
         />
+      ) : null}
+      {own.map((skill) => (
+        <SettingsRow
+          key={`${skill.kind}:${skill.name}`}
+          title={<OwnSkillName skill={skill} />}
+          description={
+            <>
+              {skill.description === "" ? null : (
+                <span className="line-clamp-2" dir="auto">
+                  {skill.description}
+                </span>
+              )}
+              <span className="block">{skill.agents.join(", ")}</span>
+            </>
+          }
+        />
+      ))}
+      {managed.length + own.length === 0 && !noneManaged && !loading && error === null ? (
+        <SettingsRow title={<T>No skills</T>} />
       ) : null}
     </SettingsSection>
   );

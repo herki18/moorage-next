@@ -5,6 +5,7 @@ import {
   MoorageSkillProposalsList,
   MoorageSkillsList,
 } from "@t3tools/contracts/moorageSkills";
+import type { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -18,6 +19,30 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
+
+const NOT_STARTED: ReadonlySet<OrchestrationV2RunStatus> = new Set([
+  "preparing",
+  "queued",
+  "starting",
+]);
+const UNDER_WAY: ReadonlySet<OrchestrationV2RunStatus> = new Set(["running", "waiting"]);
+
+/**
+ * What a query reads again on: null until `read` gives another value than its first, which came
+ * with the first answer. `read` returns null for not known yet.
+ */
+function changeSignal(
+  read: (get: Atom.AtomContext, last: string | null) => string | null,
+): Atom.Atom<string | null> {
+  // Outside the node, which goes with its last reader while the query keeps its answer.
+  let first: string | null = null;
+  let last: string | null = null;
+  return Atom.make((get) => {
+    last = read(get, last) ?? last;
+    first ??= last;
+    return last === first ? null : last;
+  });
+}
 
 /**
  * The skills a server keeps. Use all but `forThread` only for the one server that keeps Products;
@@ -40,18 +65,18 @@ export function createMoorageSkillsEnvironmentAtoms<R, E>(
     tag: WS_METHODS.moorageProductsSubscribe,
   });
   const changedRevision = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) =>
+    changeSignal((get) =>
       Option.match(AsyncResult.value(get(changes({ environmentId, input: {} }))), {
         onNone: () => null,
-        onSome: (change) => change.revision,
+        onSome: (change) => String(change.revision),
       }),
     ),
   );
   const changedProducts = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) =>
+    changeSignal((get) =>
       Option.match(AsyncResult.value(get(productChanges({ environmentId, input: {} }))), {
         onNone: () => null,
-        onSome: (change) => change.revision,
+        onSome: (change) => String(change.revision),
       }),
     ),
   );
@@ -92,20 +117,22 @@ export function createMoorageSkillsEnvironmentAtoms<R, E>(
   const forThread = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:moorage-skills:for-thread",
     tag: WS_METHODS.moorageSkillsForThread,
-    refreshTrigger: ({ environmentId, input: { threadId } }) =>
-      Atom.make((get) => {
-        const run =
-          threadId === undefined
-            ? null
-            : get(threads.threadShellAtom({ environmentId, threadId }))?.latestRun;
-        // The status too: what a turn was given is written down shortly after the turn appears.
-        return [
-          get(changedRevision(environmentId)),
-          get(changedProducts(environmentId)),
-          run?.runId,
-          run?.status,
-        ].join(":");
-      }),
+    refreshTrigger: ({ environmentId, input: { threadId } }) => {
+      const turn = changeSignal((get, last) => {
+        const shell =
+          threadId === undefined ? null : get(threads.threadShellAtom({ environmentId, threadId }));
+        if (shell === null) return null;
+        const run = shell.latestRun;
+        // A turn that waits to start has been given nothing yet.
+        if (run === null || NOT_STARTED.has(run.status)) return last ?? "none";
+        return `${run.runId}:${UNDER_WAY.has(run.status) ? "started" : "ended"}`;
+      });
+      return Atom.make((get) =>
+        [get(changedRevision(environmentId)), get(changedProducts(environmentId)), get(turn)].join(
+          ":",
+        ),
+      );
+    },
   });
 
   return {
