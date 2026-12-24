@@ -18,6 +18,7 @@ import {
   FILE_PREVIEW_SCROLL_METHOD,
   FILE_PREVIEW_RESTORE_SCROLL_METHOD,
   FILE_PREVIEW_SCROLL_RESTORED_METHOD,
+  PAGE_WIDTH_META_ID,
 } from "./htmlRender/protocol.ts";
 import {
   base as baseCss,
@@ -41,6 +42,20 @@ export interface HtmlRenderReference {
   readonly title: string;
   readonly height: number;
   readonly heights?: ReadonlyArray<readonly [width: number, height: number]>;
+  /** A sketch of a whole screen: always laid out this wide, and scaled to the room there is. */
+  readonly pageWidth?: number;
+}
+
+export const HTML_RENDER_MIN_PAGE_WIDTH = 960;
+export const HTML_RENDER_MAX_PAGE_WIDTH = 1600;
+
+function readPageWidth(value: unknown) {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= HTML_RENDER_MIN_PAGE_WIDTH &&
+    value <= HTML_RENDER_MAX_PAGE_WIDTH
+    ? value
+    : undefined;
 }
 
 export const HTML_RENDER_MEASURE_WIDTHS = [320, 375, 430, 520, 640, 728, 860, 1000, 1144] as const;
@@ -71,7 +86,7 @@ function readMeasuredHeights(value: unknown) {
 
 export function readHtmlRenderReference(value: unknown): HtmlRenderReference | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const { attachmentId, title, height, heights } = value as Record<string, unknown>;
+  const { attachmentId, title, height, heights, pageWidth } = value as Record<string, unknown>;
   if (
     typeof attachmentId !== "string" ||
     attachmentId.length === 0 ||
@@ -83,11 +98,13 @@ export function readHtmlRenderReference(value: unknown): HtmlRenderReference | u
     return undefined;
   }
   const measured = readMeasuredHeights(heights);
+  const page = readPageWidth(pageWidth);
   return {
     attachmentId,
     title: title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || "HTML",
     height: clampHtmlRenderHeight(height),
     ...(measured === undefined ? {} : { heights: measured }),
+    ...(page === undefined ? {} : { pageWidth: page }),
   };
 }
 
@@ -96,6 +113,7 @@ export function htmlRenderReferencesEqual(left: HtmlRenderReference, right: Html
     left.attachmentId === right.attachmentId &&
     left.title === right.title &&
     left.height === right.height &&
+    left.pageWidth === right.pageWidth &&
     (left.heights ?? []).length === (right.heights ?? []).length &&
     (left.heights ?? []).every(
       ([width, height], index) =>
@@ -112,8 +130,19 @@ function measuredHeight(heights: NonNullable<HtmlRenderReference["heights"]>, wi
   return Math.max(heights[low]![1], heights[above]![1]);
 }
 
+/** Never larger than drawn: only a page opened large grows. */
+export const htmlRenderPageScale = (pageWidth: number | undefined, width: number) =>
+  pageWidth === undefined ? 1 : Math.min(1, width / pageWidth);
+
 /** Mobile frames scroll internally and retain the smaller height limit. */
-export function htmlRenderFrameHeight(reference: HtmlRenderReference, width: number) {
+export function htmlRenderFrameHeight(reference: HtmlRenderReference, width: number): number {
+  const { pageWidth, ...flowing } = reference;
+  if (pageWidth !== undefined) {
+    // Rounded up, since a frame a fraction short of its page scrolls.
+    return Math.ceil(
+      htmlRenderFrameHeight(flowing, pageWidth) * htmlRenderPageScale(pageWidth, width),
+    );
+  }
   const heights = reference.heights;
   if (heights === undefined || heights.length === 0) {
     return clampHtmlRenderHeight(reference.height);
@@ -311,10 +340,11 @@ export function readHtmlRenderContentSize(data: unknown) {
   const { jsonrpc, method, params } = data as Record<string, unknown>;
   if (jsonrpc !== "2.0" || method !== SIZE_CHANGED_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
-  const { height, width } = params as Record<string, unknown>;
+  const { height, width, pageWidth } = params as Record<string, unknown>;
   if (typeof height !== "number" || !Number.isFinite(height) || height <= 0) return undefined;
   return {
     height,
+    pageWidth: readPageWidth(pageWidth),
     width:
       typeof width === "number" && Number.isSafeInteger(width) && width > 0 ? width : undefined,
   };
@@ -528,15 +558,18 @@ function hasViewportMeta(markup: string): boolean {
   return false;
 }
 
-function bootstrapMarkup(markup: string): string {
+function bootstrapMarkup(markup: string, pageWidth: number | undefined): string {
   const dark = htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark");
   const light = htmlRenderTheme(T3_CODE_LIGHT_THEME_COLORS, "light");
   const defaultCss = `${rootRule(dark)}@media (prefers-color-scheme: light){${rootRule(light)}}`;
   return [
     /<meta\s[^<>]*charset/i.test(markup.slice(0, 4096)) ? "" : '<meta charset="utf-8">',
-    hasViewportMeta(markup)
-      ? ""
-      : '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    // A phone's web view lays the page out this wide and shrinks it to its frame by itself.
+    pageWidth !== undefined
+      ? `<meta name="viewport" content="width=${pageWidth}" id="${PAGE_WIDTH_META_ID}">`
+      : hasViewportMeta(markup)
+        ? ""
+        : '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style id="t3-theme">${defaultCss}</style>`,
     `<style>${baseCss}</style>`,
     `<script>${bootstrap}</script>`,
@@ -570,9 +603,9 @@ const blankNonMarkup = (html: string) => {
   return parts.join("");
 };
 
-export function injectHtmlRenderBootstrap(html: string): string {
+export function injectHtmlRenderBootstrap(html: string, pageWidth?: number): string {
   const scan = blankNonMarkup(html);
-  const markup = bootstrapMarkup(scan);
+  const markup = bootstrapMarkup(scan, pageWidth);
   const headOpen = /<head(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
   if (headOpen) {
     const at = headOpen.index + headOpen[0].length;

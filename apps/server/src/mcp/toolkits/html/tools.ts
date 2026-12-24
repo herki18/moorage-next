@@ -4,8 +4,10 @@ import {
   HTML_RENDER_LAYOUT_GUIDE,
   HTML_RENDER_MAX_FIT_HEIGHT,
   HTML_RENDER_MAX_HEIGHT,
+  HTML_RENDER_MAX_PAGE_WIDTH,
   HTML_RENDER_MAX_TITLE_LENGTH,
   HTML_RENDER_MIN_HEIGHT,
+  HTML_RENDER_MIN_PAGE_WIDTH,
   HTML_RENDER_THEME_GUIDE,
   HTML_RENDER_TOOL_NAME,
 } from "@t3tools/shared/htmlRender";
@@ -91,6 +93,17 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
     height: Schema.Int.annotate({
       description: `Frame height in CSS pixels, ${HTML_RENDER_MIN_HEIGHT} to ${HTML_RENDER_MAX_HEIGHT}. Use the contentHeight from html_preview.`,
     }),
+    pageWidth: Schema.optional(
+      Schema.Int.check(
+        Schema.isBetween({
+          minimum: HTML_RENDER_MIN_PAGE_WIDTH,
+          maximum: HTML_RENDER_MAX_PAGE_WIDTH,
+        }),
+      ).annotate({
+        description:
+          "Only for a sketch of a whole desktop screen (game, app window, website). Fixes the layout width, normally 1440; readers see the whole page scaled. Then ignore the reply-width and no-background rules: design 1440x900 with a fixed pixel height, html{padding:0} and its own background, and preview at this width. Omit for charts, diagrams, tables, single components and phone screens.",
+      }),
+    ),
   }),
   success: Schema.Struct({
     htmlRender: Schema.Struct({
@@ -98,6 +111,7 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
       title: Schema.String,
       height: Schema.Number,
       heights: Schema.optional(Schema.Array(Schema.Tuple([Schema.Int, Schema.Int]))),
+      pageWidth: Schema.optional(Schema.Int),
     }),
     message: Schema.String,
   }),

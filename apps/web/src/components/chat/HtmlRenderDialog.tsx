@@ -15,7 +15,14 @@ import {
   ScanIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -26,11 +33,11 @@ import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ScaledHtmlPage } from "./ScaledHtmlPage";
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
 const MIN_FIT_SCALE = 0.25;
-const PAGE_PADDING = 16;
 
 /**
  * Takes the screen with the whole document, not the dialog: tooltips and the image viewer mount
@@ -96,9 +103,9 @@ export function HtmlRenderDialog(props: {
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const { title } = props.htmlRender;
+  const { title, pageWidth } = props.htmlRender;
   const [zoom, setZoom] = useState(1);
-  const [fit, setFit] = useState(false);
+  const [fit, setFit] = useState(pageWidth !== undefined);
   const [filled, setFilled] = useState(false);
   const screen = useDocumentFullscreen();
   // Kept apart from `filled`, so leaving full screen returns to the size it was entered from.
@@ -127,12 +134,14 @@ export function HtmlRenderDialog(props: {
   // Zoom divides the page's layout width, so the page reflows to fill the card
   // at every level, and the frame is as tall as the page so only the card scrolls.
   // Fit keeps the layout width instead: a page that reflowed would change the height being fitted.
-  const layoutWidth = fit ? width : width / zoom;
+  const layoutWidth = pageWidth ?? (fit ? width : width / zoom);
+  const padding = pageWidth === undefined ? 16 : 0;
   const height = htmlRenderFitHeight(props.htmlRender, layoutWidth, contentHeight);
-  const fitScale =
-    room === undefined
-      ? 1
-      : Math.min(1, Math.max(MIN_FIT_SCALE, (room - 2 * PAGE_PADDING) / height));
+  // A page with its own width also grows, until it reaches a side of the window.
+  const fitScale = Math.min(
+    pageWidth === undefined ? 1 : width / pageWidth,
+    room === undefined ? 1 : Math.max(MIN_FIT_SCALE, (room - 2 * padding) / height),
+  );
   const scale = fit ? fitScale : zoom;
   const zoomTo = (next: number) => {
     setFit(false);
@@ -144,6 +153,20 @@ export function HtmlRenderDialog(props: {
     else if (filled) setFilled(false);
     else props.onClose();
   };
+  const page = (
+    <HtmlRenderDocument
+      key={props.src}
+      frameRef={previewRef}
+      src={props.src}
+      title={title}
+      threadRef={props.threadRef}
+      className="block size-full outline-none"
+      awaitingHeight={contentHeight === undefined}
+      onContentHeight={(height) => setContentHeight(height)}
+      {...(props.onComplete ? { onComplete: props.onComplete } : {})}
+      onUnhandledEscape={stepBack}
+    />
+  );
   return (
     <Dialog
       open
@@ -172,12 +195,20 @@ export function HtmlRenderDialog(props: {
             "relative",
             wide
               ? "size-full bg-background text-foreground [--page-room:calc(100dvh-var(--chrome-top)-2.5rem)]"
-              : "w-[min(92vw,1176px)] [--page-room:min(86vh,calc(100vh-160px))]",
+              : "w-[min(92vw,1176px,var(--page-fit,100vw))] [--page-room:min(86vh,calc(100vh-160px))]",
             // Full screen has no window buttons to keep clear of.
             screen.active
               ? "[--chrome-top:0px]"
               : "[--chrome-top:var(--media-dialog-titlebar-height)]",
           )}
+          // The card closes in on a page whose shape is known, with room left for the toolbar.
+          style={
+            pageWidth === undefined
+              ? undefined
+              : ({
+                  "--page-fit": `max(24rem,var(--page-room)*${pageWidth / height})`,
+                } as CSSProperties)
+          }
         >
           {wide ? <div className="h-(--chrome-top) [-webkit-app-region:drag]" /> : null}
           <div
@@ -258,33 +289,35 @@ export function HtmlRenderDialog(props: {
             </ToolbarButton>
           </div>
           {/* Keep the measured width fixed when a page reflows just enough to toggle the scrollbar. */}
+          {/* oxlint-disable-next-line t3code/require-centered-scroll-gutter -- a fitted sketch does not scroll, and a gutter would show as a strip beside it */}
           <div
             className={cn(
-              "scrollbar-gutter-stable overflow-y-auto overscroll-contain bg-background",
+              "overflow-auto overscroll-contain",
+              (pageWidth === undefined || !fit) && "scrollbar-gutter-stable",
+              pageWidth !== undefined && "flex flex-col",
+              pageWidth !== undefined && wide ? "bg-muted" : "bg-background",
               wide
                 ? "h-(--page-room)"
                 : "max-h-(--page-room) rounded-lg shadow-2xl ring-1 ring-border/70",
             )}
-            style={{ padding: PAGE_PADDING }}
+            style={{ padding }}
           >
-            <div ref={measureBox}>
-              <div
-                className="mx-auto"
-                style={{ zoom: scale, height, width: fit ? width : undefined }}
-              >
-                <HtmlRenderDocument
-                  key={props.src}
-                  frameRef={previewRef}
-                  src={props.src}
-                  title={title}
-                  threadRef={props.threadRef}
-                  className="block size-full outline-none"
-                  awaitingHeight={contentHeight === undefined}
-                  onContentHeight={(height) => setContentHeight(height)}
-                  {...(props.onComplete ? { onComplete: props.onComplete } : {})}
-                  onUnhandledEscape={stepBack}
-                />
-              </div>
+            <div
+              ref={measureBox}
+              className={pageWidth === undefined ? undefined : "my-auto shrink-0"}
+            >
+              {pageWidth === undefined ? (
+                <div
+                  className="mx-auto"
+                  style={{ zoom: scale, height, width: fit ? width : undefined }}
+                >
+                  {page}
+                </div>
+              ) : (
+                <ScaledHtmlPage pageWidth={pageWidth} height={height} scale={scale}>
+                  {page}
+                </ScaledHtmlPage>
+              )}
             </div>
           </div>
         </div>

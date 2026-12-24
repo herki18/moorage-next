@@ -6,6 +6,7 @@ import {
   HOST_CONTEXT_CHANGED_METHOD,
   INERT_LINKS_FRAGMENT_KEY,
   OPEN_LINK_METHOD,
+  PAGE_WIDTH_META_ID,
   SIZE_CHANGED_METHOD,
   THEME_FRAGMENT_KEY,
 } from "./protocol.ts";
@@ -84,7 +85,19 @@ function listenForLinks(inertLinks) {
   );
 }
 
-function reportSize() {
+/** The width a page-size sketch is laid out at. Phones follow the last viewport meta they read. */
+function pinPageWidth() {
+  const own = document.getElementById(PAGE_WIDTH_META_ID);
+  if (!own) return undefined;
+  document.addEventListener("DOMContentLoaded", () => {
+    for (const meta of document.querySelectorAll("meta[name=viewport i]")) {
+      if (meta !== own) meta.content = own.content;
+    }
+  });
+  return Number(own.content.split("=")[1]);
+}
+
+function reportSize(pageWidth) {
   let lastWidth;
   let lastHeight;
   function measure() {
@@ -100,7 +113,7 @@ function reportSize() {
     lastWidth = width;
     lastHeight = height;
     window.parent.postMessage(
-      { jsonrpc: "2.0", method: SIZE_CHANGED_METHOD, params: { height, width } },
+      { jsonrpc: "2.0", method: SIZE_CHANGED_METHOD, params: { height, width, pageWidth } },
       "*",
     );
   }
@@ -123,6 +136,7 @@ if (sheet) {
   const containScroll = new RegExp(`[#&]${CONTAIN_SCROLL_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
   const inertLinks = new RegExp(`[#&]${INERT_LINKS_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
   installTheme(sheet);
+  const pageWidth = pinPageWidth();
   listenForLinks(inertLinks);
   document.addEventListener(
     "click",
@@ -143,7 +157,7 @@ if (sheet) {
   );
   if (window.parent !== window) {
     if (containScroll) Element.prototype.scrollIntoView = containedScrollIntoView;
-    reportSize();
+    reportSize(pageWidth);
     listenForImages((message) => window.parent.postMessage(message, "*"));
     listenForShortcuts();
   }

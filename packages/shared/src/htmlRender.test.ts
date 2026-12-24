@@ -45,6 +45,18 @@ describe("htmlRenderFrameHeight", () => {
     expect(htmlRenderFrameHeight(render, 488)).toBe(2000);
   });
 
+  it("keeps a page-size sketch's width through tool output and scales its frame", () => {
+    const sketch = htmlRenderFromToolItem({
+      toolName: "html_render",
+      output: {
+        htmlRender: { ...reference, height: 900, heights: [[1440, 900]], pageWidth: 1440 },
+      },
+    })!;
+    expect([360, 728, 2560].map((width) => htmlRenderFrameHeight(sketch, width))).toEqual([
+      225, 455, 900,
+    ]);
+  });
+
   it("uses the last measured height at and above the widest sampled width", () => {
     expect(
       [1143, 1144, 1145, 1300].map((width) => htmlRenderFrameHeight(responsive, width)),
