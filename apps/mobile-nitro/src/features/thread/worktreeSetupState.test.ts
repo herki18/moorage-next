@@ -66,12 +66,17 @@ describe("resolveWorktreeSetupSnapshot", () => {
     expect(worktreeSetupCardMode(running, true, false)).toBe("card");
     expect(worktreeSetupCardMode({ ...running, phase: "done" }, true, false)).toBeNull();
     // Moorage Next: a thread that started from the last download still says so.
-    const offline = running.stages.map((stage) =>
-      stage.id === "fetch" ? { ...stage, status: "warning" as const } : stage,
-    );
-    expect(worktreeSetupCardMode({ ...running, phase: "done", stages: offline }, true, false)).toBe(
-      "summary",
-    );
+    const fetched = {
+      id: "fetch",
+      status: "warning",
+      startedAt: null,
+      endedAt: null,
+      percent: null,
+      detail: "origin is unreachable, using the last download",
+      tail: [],
+    } as const;
+    const offline = { ...running, phase: "done", stages: [fetched] } as const;
+    expect(worktreeSetupCardMode(offline, true, false)).toBe("summary");
   });
 
   it("anchors a setup that settles after a follow-up at the end of that turn", () => {
