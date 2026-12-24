@@ -63,7 +63,11 @@ export const isSkillScript = ({ path, text, executable, binary }: MoorageSkillFi
 const foldPath = (path: string): string => path.toLowerCase().toUpperCase();
 
 const withoutByteOrderMark = (text: string): string => text.replace(/^\uFEFF/, "");
-const countHiddenCharacters = (text: string): number => sanitizeLinkedPrompt(text).hiddenCharacters;
+/** Nearly every file is only this, and the exact count takes long for a megabyte at each keystroke. */
+const NOTHING_HIDDEN =
+  /^[\t\n\r\x20-\x7e\u00a1-\u00ac\u00ae-\u034e\u2010-\u2027\u2030-\u205e\u2190-\u2bff\u3000-\u3163\u4e00-\u9fff]*$/;
+const countHiddenCharacters = (text: string): number =>
+  NOTHING_HIDDEN.test(text) ? 0 : sanitizeLinkedPrompt(text).hiddenCharacters;
 
 /** The lines with hidden characters, to tell new ones from those another version had. */
 export const hiddenLines = (text: string): ReadonlyArray<string> =>

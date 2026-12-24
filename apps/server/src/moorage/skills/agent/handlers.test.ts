@@ -1,14 +1,22 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  MessageId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { MoorageSkillScope } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import type * as Tool from "effect/ai/Tool";
 
 import * as ServerConfig from "../../../config.ts";
@@ -58,13 +66,44 @@ interface CallOptions {
   readonly threadId?: ThreadId;
 }
 
-/** The real service, built once for the file: only a thread's title is read from it. */
+/** What the thread `Fix skills` holds in a test: its messages and its folder. */
+const thread: {
+  messages: ReadonlyArray<OrchestrationV2ConversationMessage>;
+  folder: string | null;
+} = { messages: [], folder: null };
+
+const message = (
+  text: string,
+  at: number,
+  from: Partial<OrchestrationV2ConversationMessage> = {},
+): OrchestrationV2ConversationMessage => ({
+  createdBy: "user",
+  creationSource: "web",
+  id: MessageId.make(`message-${at}`),
+  threadId: THREAD,
+  runId: null,
+  nodeId: null,
+  role: "user",
+  text,
+  attachments: [],
+  streaming: false,
+  createdAt: DateTime.makeUnsafe(at),
+  updatedAt: DateTime.makeUnsafe(at),
+  ...from,
+});
+
+/** The real service, built once for the file, with the thread a test describes. */
 const layerThreads = Layer.effect(
   ThreadManagementService.ThreadManagementService,
   Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
     ThreadManagementService.ThreadManagementService.of({
       ...real,
-      getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+      getThreadShell: (threadId) =>
+        Effect.succeed({ ...liveThreadShell(threadId), worktreePath: thread.folder }),
+      getThreadRecords: ((threadId) =>
+        Effect.succeed({
+          messages: threadId === THREAD ? thread.messages : [],
+        })) as typeof real.getThreadRecords,
     }),
   ),
 ).pipe(Layer.provide(McpToolkitSupport.makeMcpTestBaseLayer({ name: "moorage-skills-tools" })));
@@ -129,6 +168,7 @@ const makeSetup = Effect.gen(function* () {
             Layer.succeed(SkillSource.SkillSource, source),
             Layer.succeed(SkillMaterializer.SkillMaterializer, materializer),
             Layer.succeed(ThreadManagementService.ThreadManagementService, threads),
+            NodeServices.layer,
             services,
           ),
         ),
@@ -394,6 +434,132 @@ it.layer(layerThreads)("Skills tools", (it) => {
       assert.strictEqual(taken.status, "withdrawn");
       assert.strictEqual((yield* pending).proposals.length, 0);
     }),
+  );
+
+  it.effect("publish only what a person agreed to in this thread, after it was suggested", () =>
+    Effect.gen(function* () {
+      const { add, call, project, store } = yield* makeSetup;
+      yield* add("deploy", project);
+      yield* TestClock.setTime(1_000);
+      const suggest = (body: string) =>
+        call("skill_propose", {
+          name: "deploy",
+          baseRevision: 1,
+          changes: [{ path: "SKILL.md", text: skillMd("deploy", body) }],
+        });
+      const { proposalId } = yield* suggest("Ask first.");
+      const decide = (words: string, options?: CallOptions) =>
+        call("skill_decide", { proposalId, decision: "publish", words }, options);
+
+      const refused: ReadonlyArray<
+        readonly [string, ReadonlyArray<OrchestrationV2ConversationMessage>]
+      > = [
+        ["yes, publish it", []],
+        ["yes, publish it", [message("yes, publish it", 900)]],
+        ["yes, publish it", [message("yes, publish it", 1_100, { role: "assistant" })]],
+        ["yes, publish it", [message("yes, publish it", 1_100, { createdBy: "agent" })]],
+        ["yes, publish it", [message("yes, publish it", 1_100, { creationSource: "mcp" })]],
+        ["yes, publish it", [message("yes, publish it", 1_100, { senderThreadId: OTHER_THREAD })]],
+        [
+          "yes, publish it",
+          [message("yes, publish it", 1_100, { scheduledTaskId: ScheduledTaskId.make("daily") })],
+        ],
+        ["yes", [message("Yesterday it still worked", 1_100)]],
+        ["…", [message("Hm…", 1_100)]],
+      ];
+      for (const [words, messages] of refused) {
+        thread.messages = messages;
+        assert.deepInclude(yield* decide(words).pipe(Effect.flip), { code: "invalid_request" });
+      }
+      thread.messages = [
+        message("Looks good.\nYes,  publish it!", 1_100),
+        message("And hurry", 1_200),
+      ];
+      assert.deepInclude(
+        yield* decide("yes, publish it", { threadId: OTHER_THREAD }).pipe(Effect.flip),
+        { code: "invalid_request" },
+      );
+      assert.strictEqual((yield* store.get("deploy")).skill.headRev, 1);
+
+      assert.deepInclude(yield* decide("yes, publish it"), { status: "published", rev: 2 });
+      const [newest] = (yield* store.get("deploy")).revisions;
+      assert.strictEqual(newest!.reviewNote, "Looks good.\nYes,  publish it!");
+      assert.deepStrictEqual(newest!.reviewedBy, {
+        type: "person",
+        name: null,
+        thread: { environmentId: HOME, threadId: THREAD },
+      });
+      assert.deepInclude(yield* decide("yes, publish it").pipe(Effect.flip), {
+        code: "invalid_request",
+      });
+    }),
+  );
+
+  it.effect("leave to a click what can run commands, and what changed since", () =>
+    Effect.gen(function* () {
+      const { add, call, project, store } = yield* makeSetup;
+      yield* add("deploy", project);
+      thread.messages = [message("yes", 5_000)];
+      yield* TestClock.setTime(1_000);
+      const script = yield* call("skill_propose", {
+        name: "deploy",
+        baseRevision: 1,
+        changes: [{ path: "scripts/run.sh", replace: { old: "one", new: "two" } }],
+      });
+      assert.include(script.message, "only the person can publish it");
+      const decide = (proposalId: string, decision: "publish" | "reject") =>
+        call("skill_decide", { proposalId, decision, words: "yes" });
+      assert.deepInclude(yield* decide(script.proposalId, "publish").pipe(Effect.flip), {
+        code: "invalid_request",
+      });
+      assert.deepInclude(yield* decide(script.proposalId, "reject"), { status: "rejected" });
+
+      const text = yield* call("skill_propose", {
+        name: "deploy",
+        baseRevision: 1,
+        changes: [{ path: "SKILL.md", text: skillMd("deploy", "Ask first.") }],
+      });
+      yield* store.publish(
+        {
+          name: "deploy",
+          expectedHeadRev: 1,
+          changes: [{ path: "SKILL.md", text: skillMd("deploy", "Never ask.") }],
+        },
+        PERSON,
+      );
+      const late = yield* decide(text.proposalId, "publish").pipe(Effect.flip);
+      assert.include(late.message, "rev: 2");
+      assert.strictEqual((yield* store.get("deploy")).skill.headRev, 2);
+    }),
+  );
+
+  it.effect("take a file from the thread's own folder, and from nowhere else", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { call, store } = yield* makeSetup;
+      const root = yield* fileSystem.makeTempDirectoryScoped();
+      thread.folder = `${root}/work`;
+      const picture = new Uint8Array([137, 80, 78, 71, 0, 255]);
+      yield* fileSystem.makeDirectory(`${root}/work/art`, { recursive: true });
+      yield* fileSystem.writeFile(`${root}/work/art/logo.png`, picture);
+      yield* fileSystem.writeFileString(`${root}/secret.txt`, "secret");
+      yield* fileSystem.symlink(`${root}/secret.txt`, `${root}/work/link.txt`);
+      const suggest = (copyOf: string) =>
+        call("skill_propose", {
+          name: "brand",
+          changes: [
+            { path: "SKILL.md", text: skillMd("brand") },
+            { path: "assets/logo.png", copyOf },
+          ],
+        });
+      for (const outside of ["../secret.txt", `${root}/secret.txt`, "link.txt", "art", "none.png"])
+        assert.deepInclude(yield* suggest(outside).pipe(Effect.flip), { code: "invalid_request" });
+
+      const { proposalId } = yield* suggest("art/logo.png");
+      const { files } = yield* store.getProposal(proposalId);
+      const logo = files.find(({ path }) => path === "assets/logo.png")!;
+      assert.deepStrictEqual(yield* store.fileContent(logo.binary!.digest), picture);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("refuse suggestions where the thread may only read", () =>

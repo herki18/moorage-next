@@ -2,7 +2,6 @@ import { PositiveInt, TrimmedNonEmptyString, TrimmedString } from "@t3tools/cont
 import {
   MOORAGE_SKILL_MAX_FILES,
   MoorageSkillActivationMode,
-  MoorageSkillFileChange,
   MoorageSkillInvalidBundleError,
   MoorageSkillName,
   MoorageSkillNameTakenError,
@@ -84,6 +83,29 @@ const SkillReadFile = Schema.Struct({
   text: Schema.String,
 });
 
+const ChangePath = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+const Executable = Schema.optionalKey(Schema.Boolean);
+
+const SkillChange = Schema.Union([
+  Schema.Struct({ path: ChangePath, text: Schema.String, executable: Executable }),
+  Schema.Struct({ path: ChangePath, delete: Schema.Literal(true) }),
+  Schema.Struct({
+    path: ChangePath,
+    replace: Schema.Struct({
+      old: Schema.String.check(Schema.isMinLength(1)),
+      new: Schema.String,
+    }),
+    executable: Executable,
+  }),
+  Schema.Struct({
+    path: ChangePath,
+    copyOf: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)).annotate({
+      description: "A file in this thread's folder: pictures, or text too long to write out.",
+    }),
+    executable: Executable,
+  }),
+]);
+
 /** With or without the `moorage:` that messages and skill lists put before it. */
 const SkillNameInput = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
 
@@ -135,7 +157,7 @@ const ProposeTool = Tool.make("skill_propose", {
     baseRevision: Schema.optionalKey(PositiveInt),
     scope: Schema.optionalKey(MoorageSkillScope),
     changes: Schema.optionalKey(
-      Schema.Array(MoorageSkillFileChange).check(
+      Schema.Array(SkillChange).check(
         Schema.isMinLength(1),
         Schema.isMaxLength(MOORAGE_SKILL_MAX_FILES),
       ),
@@ -160,5 +182,35 @@ const ProposeTool = Tool.make("skill_propose", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, offeredWith("skills-propose"));
 
-/** Turning skills on, moving, retiring and approving them is for people: no tool here does it. */
-export const MoorageSkillsToolkit = Toolkit.make(ListTool, ReadTool, ProposeTool);
+const DecideTool = Tool.make("skill_decide", {
+  description:
+    "Publish or reject a suggestion this thread made, once the person says so in this chat. First show them what it changes and ask. A yes to something else, or from before the suggestion, does not count.",
+  parameters: Schema.Struct({
+    proposalId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+    decision: Schema.Literals(["publish", "reject"]),
+    words: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)).annotate({
+      description: "The person's own words, copied exactly from their message.",
+    }),
+  }),
+  success: Schema.Struct({
+    status: Schema.Literals(["published", "rejected"]),
+    skillName: MoorageSkillName,
+    /** The version it became; null for a rejected one. */
+    rev: Schema.NullOr(PositiveInt),
+    message: Schema.String,
+  }),
+  failure: SkillToolFailure,
+  dependencies,
+})
+  .annotate(Tool.Title, "Publish or Reject a Skill Suggestion")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, offeredWith("skills-propose"));
+
+/**
+ * Turning skills on, moving and retiring them is for people: no tool here does it. `skill_decide`
+ * passes on what a person wrote, which the server looks up itself.
+ */
+export const MoorageSkillsToolkit = Toolkit.make(ListTool, ReadTool, ProposeTool, DecideTool);

@@ -1,5 +1,6 @@
 import {
   type MoorageSkillCreateInput,
+  type MoorageSkillFileContentInput,
   type MoorageSkillGetInput,
   type MoorageSkillLifecycleInput,
   type MoorageSkillLinkAddInput,
@@ -58,6 +59,8 @@ export const makeSkillRpcHandlers = Effect.gen(function* () {
       withStore((service) => service.get(input.name)),
     [WS_METHODS.moorageSkillsRevision]: (input: MoorageSkillRevisionInput) =>
       withStore((service) => service.getRevision(input)),
+    [WS_METHODS.moorageSkillsFile]: ({ digest }: MoorageSkillFileContentInput) =>
+      withStore((service) => Effect.map(service.fileContent(digest), (data) => ({ data }))),
     [WS_METHODS.moorageSkillsCreate]: (input: MoorageSkillCreateInput) =>
       withStore((service) => service.create(input, PERSON)),
     [WS_METHODS.moorageSkillsPublish]: (input: MoorageSkillPublishInput) =>
