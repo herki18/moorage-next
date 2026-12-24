@@ -12941,6 +12941,7 @@
   "4f7615309fb51ffa": [["name"], " 未能切回 ", ["branch"]],
   "5b0ed3c4deb03dd0": [["name"], " 已切回 ", ["branch"]],
   "fcf16699f1c5c4a4": [["count", "plural", { "other": ["其中有 ", ["count"], " 个从未推送的提交，因此未加入最新版本。"] }]],
+  "4ac2edf1d0b8f803": ["无法更新到最新版本。", ["problem"]],
   "036764dbeb3db80f": ["不在任何分支上，而应在 ", ["expected"], "。"],
   "862823a2d982967a": ["位于 ", ["branch"], "，而不是 ", ["expected"], "。"],
   "a66e641dd2930b72": [["count", "plural", { "other": ["落后 ", ["count"], " 个提交。"] }]],

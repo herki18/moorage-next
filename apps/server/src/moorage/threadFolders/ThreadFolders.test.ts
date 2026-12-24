@@ -290,7 +290,7 @@ it.layer(layer)("ThreadFolders", (it) => {
       yield* git(shared, "checkout", "--", "README.md");
       yield* fileSystem.remove(path.join(shared, "new.md"));
 
-      assert.deepStrictEqual(yield* putBack(), { ownCommits: 0 });
+      assert.deepStrictEqual(yield* putBack(), { ownCommits: 0, problem: null });
       assert.strictEqual(yield* git(shared, "branch", "--show-current"), "main");
       assert.strictEqual(yield* head, newest);
 
@@ -301,25 +301,33 @@ it.layer(layer)("ThreadFolders", (it) => {
       assert.deepStrictEqual(yield* refused(), ["loose-commits", "1"]);
       yield* git(shared, "switch", "-c", "rescued");
 
-      // An ignored file the branch tracks by now, which Git would replace without a word.
+      // An ignored file the newest version tracks, which Git would replace without a word.
       yield* write(".git/info/exclude", "secret.txt\n");
       yield* write("secret.txt", "mine\n");
       yield* push("secret.txt", "theirs\n");
-      const [reason, words] = yield* refused();
-      assert.strictEqual(reason, "failed");
-      assert.include(words, "secret.txt");
+      const stopped = yield* putBack();
+      assert.strictEqual(yield* git(shared, "branch", "--show-current"), "main");
+      assert.include(stopped.problem, "secret.txt");
       assert.strictEqual(
         yield* fileSystem.readFileString(path.join(shared, "secret.txt")),
         "mine\n",
       );
       yield* fileSystem.remove(path.join(shared, "secret.txt"));
 
+      // A hook that fails after the switch, as one of a missing git-lfs does, is no refusal.
+      yield* git(shared, "switch", "rescued");
+      const hook = path.join(shared, ".git", "hooks", "post-checkout");
+      yield* fileSystem.makeDirectory(path.dirname(hook), { recursive: true });
+      yield* fileSystem.writeFileString(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      assert.deepStrictEqual(yield* putBack(), { ownCommits: 0, problem: null });
+      assert.strictEqual(yield* head, yield* git(shared, "rev-parse", "origin/main"));
+      yield* fileSystem.remove(hook);
+
       // A branch with commits of its own is switched to and left as it is.
-      yield* git(shared, "switch", "main");
       yield* commit(shared, "--allow-empty", "-m", "never pushed");
       const own = yield* head;
       yield* git(shared, "switch", "rescued");
-      assert.deepStrictEqual(yield* putBack(), { ownCommits: 1 });
+      assert.deepStrictEqual(yield* putBack(), { ownCommits: 1, problem: null });
       assert.strictEqual(yield* head, own);
 
       yield* git(shared, "switch", "rescued");
@@ -329,6 +337,24 @@ it.layer(layer)("ThreadFolders", (it) => {
         "branch-elsewhere",
         yield* fileSystem.realPath(path.join(root, "elsewhere")),
       ]);
+
+      // A clone of one branch knows no other, and still gets the Project's.
+      const single = path.join(root, "single");
+      yield* git(shared, "push", "origin", "land/old-work");
+      yield* git(
+        root,
+        "clone",
+        "--single-branch",
+        "--branch",
+        "land/old-work",
+        path.join(root, "app-remote.git"),
+        single,
+      );
+      assert.deepStrictEqual(
+        yield* putMainFolderBack({ folder: single, branch: "main", checks, idle: Effect.void }),
+        { ownCommits: 0, problem: null },
+      );
+      assert.strictEqual(yield* git(single, "branch", "--show-current"), "main");
     }).pipe(Effect.scoped),
   );
 });

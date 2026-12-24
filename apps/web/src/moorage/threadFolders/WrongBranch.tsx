@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
-  ownCommitsText,
+  putBackNote,
   putBackRefusalText,
   type WrongBranch,
   wrongBranchOf,
@@ -85,12 +85,12 @@ function PutBackButton({
       });
       return;
     }
-    const own = ownCommitsText(result.value.ownCommits, m);
+    const note = putBackNote(result.value, m);
     toastManager.add({
       id,
-      type: own === null ? "success" : "warning",
+      type: note === null ? "success" : "warning",
       title: gt`${{ name }} is back on ${{ branch }}`,
-      ...(own === null ? {} : { description: own }),
+      ...(note === null ? {} : { description: note }),
     });
   };
   return (

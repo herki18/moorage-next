@@ -13988,6 +13988,7 @@
       { "one": "Il a 1 commit jamais poussé, la dernière version n’a donc pas été ajoutée.", "many": ["Il a ", ["count"], " de commits jamais poussés, la dernière version n’a donc pas été ajoutée."], "other": ["Il a ", ["count"], " commits jamais poussés, la dernière version n’a donc pas été ajoutée."] }
     ]
   ],
+  "4ac2edf1d0b8f803": ["Il n’a pas pu être mis à la dernière version. ", ["problem"]],
   "036764dbeb3db80f": ["Sur aucune branche au lieu de ", ["expected"], "."],
   "862823a2d982967a": ["Sur ", ["branch"], " au lieu de ", ["expected"], "."],
   "a66e641dd2930b72": [["count", "plural", { "one": [["count"], " commit de retard."], "many": [["count"], " de commits de retard."], "other": [["count"], " commits de retard."] }]],

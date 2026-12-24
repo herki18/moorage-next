@@ -55,10 +55,16 @@ export const readMainFolder = Effect.fn("MainFolder.read")(function* (
 const refuse = (reason: MoorageMainFolderError["reason"], detail = "") =>
   Effect.fail(new MoorageMainFolderError({ reason, detail }));
 
+const currentBranch = (folder: string) =>
+  readGit(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"], { allowNonZeroExit: true }).pipe(
+    Effect.map(({ stdout }) => stdout.trim()),
+    Effect.orElseSucceed(() => ""),
+  );
+
 /**
  * Puts a Project's own folder back on its branch, at the newest version the remote has. It only
  * switches and moves forward, and only when nothing in the folder could be lost by it. `idle` fails
- * while an agent works there, and is asked again after the fetch, which can take a while.
+ * while an agent works there. Both are asked again after the fetch, which can take a while.
  */
 export const putMainFolderBack = Effect.fn("MainFolder.putBack")(function* (input: {
   readonly folder: string;
@@ -69,7 +75,9 @@ export const putMainFolderBack = Effect.fn("MainFolder.putBack")(function* (inpu
   const git = yield* GitVcsDriver.GitVcsDriver;
   const { folder, branch } = input;
   const idle = input.idle.pipe(Effect.catch((error) => refuse("agent-working", error.detail)));
-  const nothingUnsaved = Effect.gen(function* () {
+  /** Asks for agents again at the end, since one can start during the slower look at the files. */
+  const mayMove = Effect.gen(function* () {
+    yield* idle;
     const work = yield* readThreadFolderWork({ folder, checks: input.checks });
     const more = (work.changedFileCount ?? 0) - work.changedFiles.length;
     if (work.changedFileCount !== 0)
@@ -81,50 +89,65 @@ export const putMainFolderBack = Effect.fn("MainFolder.putBack")(function* (inpu
     if (work.looseCommits !== 0)
       return yield* refuse("loose-commits", String(work.looseCommits ?? ""));
     if (work.halfDone !== false) return yield* refuse("half-done");
+    yield* idle;
+    return work;
   });
-  const run = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
-    const { exitCode, stderr } = yield* git
+  /** Null when it worked, else what Git said. */
+  const run = (args: ReadonlyArray<string>) =>
+    git
       .execute({
         operation: "MainFolder.putBack",
         cwd: folder,
         args,
         env: LC_C,
-        timeoutMs: 120_000,
+        // Ended halfway, Git leaves files of both branches behind.
+        timeoutMs: 30 * 60_000,
         allowNonZeroExit: true,
       })
-      .pipe(Effect.catch((error) => refuse("failed", error.detail)));
-    if (exitCode === 0) return;
-    const [, elsewhere] = /already (?:checked out|used by worktree) at '(.+?)'/.exec(stderr) ?? [];
-    return yield* elsewhere === undefined
-      ? refuse("failed", stderr.trim())
-      : refuse("branch-elsewhere", elsewhere);
-  });
+      .pipe(
+        Effect.map(({ exitCode, stderr }) => (exitCode === 0 ? null : stderr.trim())),
+        Effect.catch((error) => Effect.succeed(error.detail)),
+      );
 
-  yield* idle;
-  yield* nothingUnsaved;
+  yield* mayMove;
   yield* git
     .fetchRemoteTrackingBranch({ cwd: folder, remoteName: REMOTE, remoteBranch: branch })
     .pipe(Effect.catch((error) => refuse("unreachable", error.detail)));
-  yield* idle;
-  yield* nothingUnsaved;
+  const { submoduleWork } = yield* mayMove;
 
   const remote = `refs/remotes/${REMOTE}/${branch}`;
-  const exists = yield* readGit(
-    folder,
-    ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`],
-    { allowNonZeroExit: true },
-  ).pipe(
-    Effect.map(({ exitCode }) => exitCode === 0),
-    Effect.catch((error) => refuse("failed", error.detail)),
-  );
   // Without the flag Git replaces ignored files, such as a `.env` that the other branch tracks.
   const safely = ["--quiet", "--no-overwrite-ignore"];
-  if (!exists) {
-    yield* run(["switch", ...safely, "--track", "--create", branch, `${REMOTE}/${branch}`]);
-    return { ownCommits: 0 } satisfies MoorageMainFolderPutBack;
-  }
-  yield* run(["switch", ...safely, branch]);
-  const ownCommits = (yield* countOf(folder, `${remote}..HEAD`)) ?? 0;
-  if (ownCommits === 0) yield* run(["merge", "--ff-only", ...safely, remote]);
-  return { ownCommits } satisfies MoorageMainFolderPutBack;
+  // A client that goes away must not stop Git in the middle.
+  return yield* Effect.gen(function* () {
+    const { exitCode } = yield* readGit(
+      folder,
+      ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`],
+      { allowNonZeroExit: true },
+    ).pipe(Effect.catch((error) => refuse("failed", error.detail)));
+    const isNew = exitCode !== 0;
+    // `--track` refuses in a clone of a single branch, whose fetches leave this one out.
+    const refusal = yield* run(
+      isNew
+        ? ["switch", ...safely, "--no-track", "--create", branch, remote]
+        : ["switch", ...safely, branch],
+    );
+    // A hook that fails after the switch makes it fail too, with the folder on its branch.
+    if (refusal !== null && (yield* currentBranch(folder)) !== branch) {
+      const [, elsewhere] =
+        /already (?:checked out|used by worktree) at '(.+?)'/.exec(refusal) ?? [];
+      return yield* elsewhere === undefined
+        ? refuse("failed", refusal)
+        : refuse("branch-elsewhere", elsewhere);
+    }
+    if (isNew) yield* run(["branch", `--set-upstream-to=${REMOTE}/${branch}`, branch]);
+    const ownCommits = (yield* countOf(folder, `${remote}..HEAD`)) ?? 0;
+    const behind = ownCommits > 0 ? null : yield* run(["merge", "--ff-only", ...safely, remote]);
+    // Each was as its branch had it, so it moves along; one with commits of its own stays.
+    const submodules =
+      submoduleWork === false
+        ? yield* run(["submodule", "--quiet", "update", "--recursive"])
+        : null;
+    return { ownCommits, problem: behind ?? submodules } satisfies MoorageMainFolderPutBack;
+  }).pipe(Effect.uninterruptible);
 });

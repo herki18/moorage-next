@@ -8689,6 +8689,7 @@
       }
     ]
   ],
+  "4ac2edf1d0b8f803": ["No se pudo actualizar a la versión más reciente. ", ["problem"]],
   "130097f2d05ab111": "No hay suficiente espacio en el equipo. Libera algo de espacio y vuelve a intentarlo.",
   "30a386c12fff4853": "Ya hay algo en esta carpeta. Elige otra carpeta y vuelve a intentarlo.",
   "af3756943670c7df": "Esta carpeta ya contiene una copia de este repositorio. Puedes usarla tal como está.",

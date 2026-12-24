@@ -2,6 +2,7 @@ import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type MoorageMainFolder,
   MoorageMainFolderError,
+  type MoorageMainFolderPutBack,
 } from "@t3tools/contracts/moorageThreadFolders";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
@@ -82,16 +83,22 @@ export function putBackRefusalText(error: unknown, branch: string, m: M): string
   }
 }
 
-/** Said when the folder is back on its branch but has commits nobody pushed, else null. */
-export const ownCommitsText = (count: number, m: M): string | null =>
-  count === 0
+/** Said when the folder is back on its branch but not at the newest version, else null. */
+export function putBackNote(
+  { ownCommits, problem }: MoorageMainFolderPutBack,
+  m: M,
+): string | null {
+  if (ownCommits > 0)
+    return m(
+      msg`${plural(
+        { count: ownCommits },
+        {
+          one: part`It has 1 commit that was never pushed, so the newest version was not added.`,
+          other: part`It has ${{ count: ownCommits }} commits that were never pushed, so the newest version was not added.`,
+        },
+      )}`,
+    );
+  return problem === null
     ? null
-    : m(
-        msg`${plural(
-          { count },
-          {
-            one: part`It has 1 commit that was never pushed, so the newest version was not added.`,
-            other: part`It has ${{ count }} commits that were never pushed, so the newest version was not added.`,
-          },
-        )}`,
-      );
+    : m(msg`It could not be brought to the newest version. ${{ problem }}`);
+}

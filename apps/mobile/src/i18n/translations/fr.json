@@ -8705,6 +8705,7 @@
       { "one": "Il a 1 commit jamais poussé, la dernière version n’a donc pas été ajoutée.", "many": ["Il a ", ["count"], " de commits jamais poussés, la dernière version n’a donc pas été ajoutée."], "other": ["Il a ", ["count"], " commits jamais poussés, la dernière version n’a donc pas été ajoutée."] }
     ]
   ],
+  "4ac2edf1d0b8f803": ["Il n’a pas pu être mis à la dernière version. ", ["problem"]],
   "130097f2d05ab111": "Il n'y a pas assez de place sur l'ordinateur. Libérez de l'espace, puis réessayez.",
   "30a386c12fff4853": "Ce dossier contient déjà quelque chose. Choisissez un autre dossier, puis réessayez.",
   "af3756943670c7df": "Ce dossier contient déjà une copie de ce dépôt. Vous pouvez l'utiliser telle quelle.",

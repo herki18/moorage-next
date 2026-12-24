@@ -8439,6 +8439,7 @@
   "200f0d2da36f66cf": "Datorn når inte repots värd. Kontrollera dess nätverk och försök sedan igen.",
   "53eccee766fc07f8": [["branch"], " används i en annan mapp: ", ["folder"], "."],
   "fcf16699f1c5c4a4": [["count", "plural", { "one": "Den har 1 commit som aldrig har pushats, så den senaste versionen lades inte till.", "other": ["Den har ", ["count"], " commits som aldrig har pushats, så den senaste versionen lades inte till."] }]],
+  "4ac2edf1d0b8f803": ["Den kunde inte uppdateras till den senaste versionen. ", ["problem"]],
   "130097f2d05ab111": "Det finns inte tillräckligt med utrymme på datorn. Frigör lite utrymme och försök sedan igen.",
   "30a386c12fff4853": "Det finns redan något i den här mappen. Välj en annan mapp och försök sedan igen.",
   "af3756943670c7df": "Den här mappen innehåller redan en utcheckning av det här repot. Du kan använda den som den är.",

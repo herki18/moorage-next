@@ -8839,6 +8839,7 @@
   "200f0d2da36f66cf": "Der Computer erreicht den Host des Repositorys nicht. Prüfe sein Netzwerk und versuche es dann erneut.",
   "53eccee766fc07f8": [["branch"], " wird in einem anderen Ordner verwendet: ", ["folder"], "."],
   "fcf16699f1c5c4a4": [["count", "plural", { "one": "Er hat 1 Commit, der nie gepusht wurde. Deshalb wurde die neueste Version nicht übernommen.", "other": ["Er hat ", ["count"], " Commits, die nie gepusht wurden. Deshalb wurde die neueste Version nicht übernommen."] }]],
+  "4ac2edf1d0b8f803": ["Er konnte nicht auf die neueste Version gebracht werden. ", ["problem"]],
   "130097f2d05ab111": "Auf dem Computer ist nicht genug Platz. Gib Speicherplatz frei und versuche es dann erneut.",
   "30a386c12fff4853": "In diesem Ordner liegt schon etwas. Wähle einen anderen Ordner und versuche es dann erneut.",
   "af3756943670c7df": "Dieser Ordner enthält bereits einen Checkout dieses Repositorys. Du kannst ihn so verwenden, wie er ist.",

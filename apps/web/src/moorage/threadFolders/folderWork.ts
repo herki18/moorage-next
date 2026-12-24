@@ -38,7 +38,7 @@ const mayLoseWork = (work: MoorageThreadFolderWork) =>
 
 /**
  * What only the worktree at `folder` holds. `mustAsk` overrides automatic cleanup, which must never
- * take unsaved work. `work` is null where the computer does not answer for the folder.
+ * take unsaved work. `work` is null where the computer is too old to be asked.
  */
 export async function readFolderWork(environmentId: EnvironmentId, folder: string) {
   if (!answersForFolders(environmentId)) return { work: null, mustAsk: false };
@@ -48,8 +48,9 @@ export async function readFolderWork(environmentId: EnvironmentId, folder: strin
     { environmentId, input: { path: folder } },
     { reportFailure: false, reportDefect: false },
   );
-  const work = result._tag === "Success" ? result.value : UNKNOWN;
-  return { work, mustAsk: work !== null && mayLoseWork(work) };
+  // Null is a folder kept somewhere the computer does not look, such as a worktree made by hand.
+  const work = (result._tag === "Success" ? result.value : null) ?? UNKNOWN;
+  return { work, mustAsk: mayLoseWork(work) };
 }
 
 /** Starts a thread's agent in its folder although setup failed; the retry skips setup. */

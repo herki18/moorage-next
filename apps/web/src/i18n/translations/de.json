@@ -14177,6 +14177,7 @@
   "4f7615309fb51ffa": [["name"], " wurde nicht auf ", ["branch"], " zurückgesetzt"],
   "5b0ed3c4deb03dd0": [["name"], " ist wieder auf ", ["branch"]],
   "fcf16699f1c5c4a4": [["count", "plural", { "one": "Er hat 1 Commit, der nie gepusht wurde. Deshalb wurde die neueste Version nicht übernommen.", "other": ["Er hat ", ["count"], " Commits, die nie gepusht wurden. Deshalb wurde die neueste Version nicht übernommen."] }]],
+  "4ac2edf1d0b8f803": ["Er konnte nicht auf die neueste Version gebracht werden. ", ["problem"]],
   "036764dbeb3db80f": ["Auf keinem Branch statt auf ", ["expected"], "."],
   "862823a2d982967a": ["Auf ", ["branch"], " statt auf ", ["expected"], "."],
   "a66e641dd2930b72": [["count", "plural", { "one": "1 Commit zurück.", "other": [["count"], " Commits zurück."] }]],

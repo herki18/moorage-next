@@ -68,10 +68,12 @@ export type MoorageMainFolder = typeof MoorageMainFolder.Type;
 export const MoorageMainFolderPutBack = Schema.Struct({
   /** Commits only this computer's copy of the branch has. With any, it is left as it was. */
   ownCommits: NonNegativeInt,
+  /** Git's words when the folder is on its branch but not at the newest version. */
+  problem: Schema.NullOr(Schema.String),
 });
 export type MoorageMainFolderPutBack = typeof MoorageMainFolderPutBack.Type;
 
-/** Why a folder was not put back on its branch. Nothing in it changed. */
+/** Why a folder was not put back on its branch. It is as it was. */
 export class MoorageMainFolderError extends Schema.TaggedError<MoorageMainFolderError>()(
   "MoorageMainFolderError",
   {

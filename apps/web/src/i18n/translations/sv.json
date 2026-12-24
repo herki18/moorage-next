@@ -13663,6 +13663,7 @@
   "4f7615309fb51ffa": [["name"], " sattes inte tillbaka på ", ["branch"]],
   "5b0ed3c4deb03dd0": [["name"], " är tillbaka på ", ["branch"]],
   "fcf16699f1c5c4a4": [["count", "plural", { "one": "Den har 1 commit som aldrig har pushats, så den senaste versionen lades inte till.", "other": ["Den har ", ["count"], " commits som aldrig har pushats, så den senaste versionen lades inte till."] }]],
+  "4ac2edf1d0b8f803": ["Den kunde inte uppdateras till den senaste versionen. ", ["problem"]],
   "036764dbeb3db80f": ["På ingen gren i stället för ", ["expected"], "."],
   "862823a2d982967a": ["På ", ["branch"], " i stället för ", ["expected"], "."],
   "a66e641dd2930b72": [["count", "plural", { "one": "1 commit efter.", "other": [["count"], " commits efter."] }]],

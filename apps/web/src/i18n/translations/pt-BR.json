@@ -13893,6 +13893,7 @@
       }
     ]
   ],
+  "4ac2edf1d0b8f803": ["Não foi possível atualizá-la para a versão mais recente. ", ["problem"]],
   "036764dbeb3db80f": ["Em nenhum branch em vez de ", ["expected"], "."],
   "862823a2d982967a": ["Em ", ["branch"], " em vez de ", ["expected"], "."],
   "a66e641dd2930b72": [["count", "plural", { "one": "1 commit atrás.", "many": [["count"], " de commits atrás."], "other": [["count"], " commits atrás."] }]],

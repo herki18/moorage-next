@@ -13386,6 +13386,7 @@
   "4f7615309fb51ffa": [["name"], " was not put back on ", ["branch"]],
   "5b0ed3c4deb03dd0": [["name"], " is back on ", ["branch"]],
   "fcf16699f1c5c4a4": [["count", "plural", { "one": "It has 1 commit that was never pushed, so the newest version was not added.", "other": ["It has ", ["count"], " commits that were never pushed, so the newest version was not added."] }]],
+  "4ac2edf1d0b8f803": ["It could not be brought to the newest version. ", ["problem"]],
   "036764dbeb3db80f": ["On no branch instead of ", ["expected"], "."],
   "862823a2d982967a": ["On ", ["branch"], " instead of ", ["expected"], "."],
   "a66e641dd2930b72": [["count", "plural", { "one": "1 commit behind.", "other": [["count"], " commits behind."] }]],
