@@ -43,6 +43,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.moorageWorkUpdate]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkDecide]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkMarkDone]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageWorkSendBack]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkRecordLanding]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkRecordMerged]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageWorkAddNote]: AuthOrchestrationOperateScope,

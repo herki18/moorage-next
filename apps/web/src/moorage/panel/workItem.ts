@@ -95,7 +95,14 @@ export const listed = (parts: ReadonlyArray<string | number>) =>
     ? parts.join("")
     : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 
-export type Action = "accept" | "reject" | "work" | "start" | "open-thread" | "mark-done";
+export type Action =
+  | "accept"
+  | "reject"
+  | "work"
+  | "start"
+  | "open-thread"
+  | "mark-done"
+  | "send-back";
 
 export interface NextStep {
   /** What is happening, or what the person is asked. */
@@ -233,7 +240,16 @@ function stepOf(row: WorkRowView): NextStep {
             actions: ["start", "work"],
           };
     case "in_progress": {
-      const started = lastEvent(row, "started");
+      const latest = row.record.events?.find(
+        ({ kind }) => kind === "started" || kind === "sent-back",
+      );
+      if (latest?.kind === "sent-back")
+        return {
+          title: "It needs more work",
+          note: latest.words ?? "It was merged, and then sent back",
+          actions: ["work"],
+        };
+      const started = latest;
       const doing = row.kind === "bug" ? "fixing" : "building";
       return {
         title: started ? `${started.by} is ${doing} it` : "Somebody is working on it",
@@ -246,14 +262,14 @@ function stepOf(row: WorkRowView): NextStep {
       return {
         title: "Does it work for you?",
         note: `${row.state === "landed" ? "Merged" : "On dev"}. Check it, then mark it done`,
-        actions: ["mark-done"],
+        actions: ["mark-done", "send-back"],
       };
     case "released": {
       const released = lastEvent(row, "released");
       return {
         title: "Does it work for you?",
         note: `Released${released ? ` ${timeAgo(released.hoursAgo)}` : ""}. Mark it done when it does`,
-        actions: ["mark-done"],
+        actions: ["mark-done", "send-back"],
       };
     }
     case "done": {

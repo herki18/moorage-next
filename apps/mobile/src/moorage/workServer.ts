@@ -77,5 +77,13 @@ export const decideItem = (row: WorkRow, decision: "accept" | "reject", words: s
 export const markItemDone = (row: WorkRow) =>
   send(workEnvironment.markDone, { number: row.number, expectedRevision: row.revision ?? 1 });
 
+/** `words` say what does not work. */
+export const sendItemBack = (row: WorkRow, words: string) =>
+  send(workEnvironment.sendBack, {
+    number: row.number,
+    expectedRevision: row.revision ?? 1,
+    words: words.trim(),
+  });
+
 export const addItemNote = (row: WorkRow, text: string) =>
   send(workEnvironment.addNote, { number: row.number, text: text.trim() });

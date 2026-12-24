@@ -15,7 +15,14 @@ import { NativeScrollView } from "../native/NativeScrollViewMarker";
 import { useProducts } from "./products";
 import { StateDot, WorkRowView } from "./WorkRows";
 import { findProject } from "./work";
-import { addItemNote, decideItem, markItemDone, useMayChangeWork, useWholeRow } from "./workServer";
+import {
+  addItemNote,
+  decideItem,
+  markItemDone,
+  sendItemBack,
+  useMayChangeWork,
+  useWholeRow,
+} from "./workServer";
 
 const KIND = { story: "Story", bug: "Bug", feature: "Feature", epic: "Epic" };
 const DONE_FROM: ReadonlyArray<WorkRow["state"]> = ["landed", "on_dev", "released"];
@@ -61,6 +68,66 @@ function Decide({ row }: { readonly row: WorkRow }) {
             disabled={sending}
             onPress={() => void decide("reject")}
           />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** Mark done, or Doesn't work, which first asks what is wrong. */
+function Check({ row }: { readonly row: WorkRow }) {
+  const [words, setWords] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const send = async (change: Promise<string | null>) => {
+    setSending(true);
+    if (told(await change)) setWords(null);
+    setSending(false);
+  };
+  return (
+    <View className="gap-3">
+      {words === null ? null : (
+        <TextInput
+          accessibilityLabel="What doesn't work"
+          placeholder="What doesn't work?"
+          autoFocus
+          multiline
+          value={words}
+          onChangeText={setWords}
+          className="min-h-16 rounded-lg border border-border px-3 py-2 text-base text-foreground"
+        />
+      )}
+      <View className="flex-row gap-3">
+        <View className="flex-1">
+          {words === null ? (
+            <Button
+              label="Doesn't work"
+              fullWidth
+              disabled={sending}
+              onPress={() => setWords("")}
+            />
+          ) : (
+            <Button label="Cancel" fullWidth disabled={sending} onPress={() => setWords(null)} />
+          )}
+        </View>
+        <View className="flex-1">
+          {words === null ? (
+            <Button
+              label="Mark done"
+              icon="checkmark"
+              tone="primary"
+              fullWidth
+              disabled={sending}
+              onPress={() => void send(markItemDone(row))}
+            />
+          ) : (
+            <Button
+              label="Send back"
+              tone="primary"
+              fullWidth
+              disabled={sending || words.trim() === ""}
+              onPress={() => void send(sendItemBack(row, words))}
+            />
+          )}
         </View>
       </View>
     </View>
@@ -218,13 +285,7 @@ export function WorkItemScreen({
         !mayChange ? null : row.state === "proposed" ? (
           <Decide row={row} />
         ) : DONE_FROM.includes(row.state) ? (
-          <Button
-            label="Mark done"
-            icon="checkmark"
-            tone="primary"
-            fullWidth
-            onPress={() => void markItemDone(row).then(told)}
-          />
+          <Check row={row} />
         ) : row.kind === "feature" || row.kind === "epic" ? null : row.state === "accepted" ? (
           <Button
             label="Start"
