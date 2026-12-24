@@ -315,6 +315,9 @@ fork's file.
   `productInstructions`; `provider-core`'s `moorageInstructions.ts` turns them into text.
   - The server remembers what each thread got (`thread_instructions` in `moorage.sqlite`). When a text
     ends, the conversation still holds it, so the thread is told that it ended, and stays told.
+  - A removed Project's instructions stay for its repository. Its slug is what they hang on, so no
+    other Project gets that slug (`removed_slugs`), and adding the repository again gives it back. A
+    Product has nothing but its name to know it by, so its own go with it.
   - Settings > Products edits them (`InstructionsSection.tsx`), and a thread's details show what it was
     told (`ThreadInstructionsBlock.tsx`), both in `apps/web/src/moorage/products`. The Products list
     leaves them out and no app keeps them on its device, since people may write there what should not
@@ -426,8 +429,8 @@ fork's file.
     removes only links into our `bundles` folder and checks the place again right before each step.
     Windows needs special rights for such links and copies could be taken for a person's folder, so
     nothing is put there.
-  - The short name of a removed Product or Project is never given to another one (`removed_slugs`):
-    skills and Work Items know their owner by it.
+  - Skills and Work Items know their owner by its short name (slug). A removed Project's goes only to
+    its own repository again, and a Product added again under its old name has its own back.
   - The evals for the tools (`evals/mcp-tool-use/cases/skills.ndjson`) have only had dry runs.
   - A linked computer reads its skills from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`):
     each skill is in it once and repositories point to it, and one blob holds one version's files. It
@@ -446,9 +449,15 @@ fork's file.
   `markdown/wordsHast.ts` (the pass that marks the words, after sanitizing; `wordsHast.test.ts`
   tests the words and the addresses),
   `components/ChatMarkdown.tsx` (the link renderer asks for a chip first; its browser test shows a
-  finished message's chips), and
-  `components/chat/TimelineAssistantRows.tsx` and `components/chat/TimelineUserMessageRow.tsx` (the
-  messages where chips may show; plan cards, file previews and pull requests show none).
+  finished message's chips), and, in `components/chat`, `TimelineAssistantRows.tsx`,
+  `TimelineUserMessageRow.tsx`, `ProposedPlanCard.tsx` and `ComposerPendingUserInputPanel.tsx` (the
+  messages, plans and questions where chips may show; file previews and pull requests show none).
+  `components/ui/shared-tooltip.tsx` can also open for a held touch.
+- On the phone the same names are pills through `apps/mobile/src/moorage/workMentions.ts`. T3 Code's
+  files that hold them, in `apps/mobile/src`: `lib/enrichedLinkPresentation.ts`, the
+  `native/EnrichedMarkdownText.tsx` family (the pill and what holding it shows),
+  `features/threads/ThreadFeed.tsx` and `PendingUserInputCard.tsx` (where they show), and
+  `lib/appState.ts` (whether a screen reader is on, which can't see the color of a status).
 - Made-up Work, Milestones and Goals (`packages/client-runtime/src/moorageSample*.ts`) exist only
   on a dev version: `scripts/moorage-next/example-work.ts` puts them on its server through
   `moorage.work.put`. Every other server shows the empty states.
@@ -494,7 +503,7 @@ Products and Projects have to be added again; nothing else is lost with them. If
 An older release that finds steps it does not know leaves the storage alone: the server runs, the
 artifact calls answer that the storage did not open, and the log says why. The next release that knows
 the steps reads the events it missed and keeps what T3 Code still holds. A file T3 Code deleted in
-between is gone. Going back by hand to a release from before the copies on linked computers (step 7)
+between is gone. Going back by hand to a release from before the copies on linked computers (step 8)
 does this on every server, linked or not: artifacts, their comments, snaps and what threads were told
 are off until the server is updated again. An update that is undone by itself puts the old file back.
 

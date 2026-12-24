@@ -22,28 +22,39 @@ export const isOnPage = (scope: MoorageSkillScope, page: WorkScope): boolean =>
     productProjectSlugs: new Set(page.projects.map(({ slug }) => slug)),
   });
 
+function projectsByMode(skill: MoorageSkillSummary, products: ReadonlyArray<ProductEntry>) {
+  const allowed = new Set(projectsSeeingSkill(skill, products));
+  return products.flatMap((product) =>
+    product.projects
+      .filter((project) => allowed.has(project))
+      .map((project) => ({
+        project,
+        mode:
+          resolveSkillInheritanceAt({
+            skill,
+            target: { kind: "project", slug: project.slug },
+            parentProductSlug: product.slug,
+          }).mode ?? "off",
+      })),
+  );
+}
+
 /** The Projects whose agents get the skill. */
 export function projectsWithSkill(
   skill: MoorageSkillSummary,
   products: ReadonlyArray<ProductEntry>,
 ): ReadonlyArray<ProjectEntry> {
-  const allowed = new Set(projectsSeeingSkill(skill, products));
-  return products.flatMap((product) =>
-    product.projects.filter((project) => {
-      if (!allowed.has(project)) return false;
-      const { mode } = resolveSkillInheritanceAt({
-        skill,
-        target: { kind: "project", slug: project.slug },
-        parentProductSlug: product.slug,
-      });
-      return mode === "listed" || mode === "on_request";
-    }),
-  );
+  return projectsByMode(skill, products)
+    .filter(({ mode }) => mode !== "off")
+    .map(({ project }) => project);
 }
 
 export interface SkillStateOnPage {
   readonly mode: MoorageSkillActivationMode;
-  /** Where it is off for the page's Product or everywhere: the Projects in it that have it on. */
+  /**
+   * Where it is off for the page's Product or everywhere: the Projects in it that have it on. When
+   * they all have it only on request, `mode` says that instead.
+   */
   readonly projects: number;
 }
 
@@ -65,10 +76,12 @@ export function skillStateOnPage(
     }).mode ?? "off";
   if (mode !== "off" || page.project !== null) return { mode, projects: 0 };
   const inside = new Set(page.projects.map(({ slug }) => slug));
-  return {
-    mode,
-    projects: projectsWithSkill(skill, products).filter(({ slug }) => inside.has(slug)).length,
-  };
+  const having = projectsByMode(skill, products).filter(
+    (entry) => entry.mode !== "off" && inside.has(entry.project.slug),
+  );
+  if (having.length > 0 && having.every((entry) => entry.mode === "on_request"))
+    return { mode: "on_request", projects: 0 };
+  return { mode, projects: having.length };
 }
 
 export interface SkillOfThread {

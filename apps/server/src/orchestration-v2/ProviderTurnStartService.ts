@@ -46,6 +46,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import type * as SqlClient from "effect/sql/SqlClient";
 import * as Semaphore from "effect/Semaphore";
 import * as Struct from "effect/Struct";
 import * as EffectAcpErrors from "effect-acp/errors";
@@ -118,6 +119,7 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as ThreadInstructions from "../moorage/instructions/ThreadInstructions.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as UpdateDrainGate from "./UpdateDrainGate.ts";
 import {
   isRestartNoteContinuation,
   pendingRestartCancelledBackgroundWork,
@@ -422,6 +424,18 @@ export const isProviderTurnStartRunStateMissingError = Schema.is(
   ProviderTurnStartRunStateMissingError,
 );
 
+/** A server update drain started before this run transitioned to running; leave it pending. */
+export class ProviderTurnStartHeldForUpdateDrainError extends Schema.TaggedError<ProviderTurnStartHeldForUpdateDrainError>()(
+  "ProviderTurnStartHeldForUpdateDrainError",
+  {
+    runId: RunId,
+  },
+) {}
+
+export const isProviderTurnStartHeldForUpdateDrainError = Schema.is(
+  ProviderTurnStartHeldForUpdateDrainError,
+);
+
 const RESUME_PROMPT = "Continue where you left off.";
 
 const START_GAVE_UP_MESSAGE =
@@ -484,6 +498,7 @@ export const layer: Layer.Layer<
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | TaskFolders.TaskFolders
   | ThreadWorktreeRestore
+  | SqlClient.SqlClient
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
@@ -513,6 +528,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1018,6 +1034,9 @@ export const layer: Layer.Layer<
       }
       if (projection.thread.deletedAt != null || run.status !== "starting") {
         return;
+      }
+      if (yield* drainGate.holds(runId)) {
+        return yield* new ProviderTurnStartHeldForUpdateDrainError({ runId });
       }
       const resolvePolicy = runtimePolicy
         .resolve({ thread: projection.thread, modelSelection: run.modelSelection })
@@ -3323,13 +3342,18 @@ export const layer: Layer.Layer<
           }
         }
       }
-      const runningWrite = yield* eventSink.writeIfRunCurrent({
+      const writeRunningTransition = eventSink.writeIfRunCurrent({
         threadId: projection.thread.id,
         runId: run.id,
         activeAttemptId: attempt.id,
         expectedStatus: "starting",
         events,
       });
+      const runningWriteOption = yield* drainGate.withTurnAdmission(run.id, writeRunningTransition);
+      if (Option.isNone(runningWriteOption)) {
+        return yield* new ProviderTurnStartHeldForUpdateDrainError({ runId: run.id });
+      }
+      const runningWrite = runningWriteOption.value;
       if (!runningWrite.committed) {
         return;
       }
@@ -3952,4 +3976,4 @@ export const layer: Layer.Layer<
       ),
     });
   }),
-);
+).pipe(Layer.provide(UpdateDrainGate.layer));

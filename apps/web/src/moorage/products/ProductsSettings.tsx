@@ -465,6 +465,9 @@ function removalMessage(
             ? "Kept: its repository, its folders on your computers and its threads."
             : "Kept: their repositories, their folders on your computers and their threads.",
         ]),
+    product
+      ? "Instructions of its projects come back when you add their repositories again. The product's own don't."
+      : "Its instructions come back when you add its repository again.",
   ];
 }
 

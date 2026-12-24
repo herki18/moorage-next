@@ -41,6 +41,12 @@ describe("where a skill is on", () => {
     expect(skillStateOnPage(shared, ALL, PRODUCTS)).toEqual({ mode: "off", projects: 1 });
     expect(skillStateOnPage(shared, SHOP, PRODUCTS)).toEqual({ mode: "listed", projects: 0 });
     expect(skillStateOnPage(shared, page("api"), PRODUCTS)).toEqual({ mode: "off", projects: 0 });
+
+    const asked = skill(
+      { kind: "product", slug: "shop" },
+      { target: { kind: "product", slug: "shop" }, mode: "on_request" },
+    );
+    expect(skillStateOnPage(asked, ALL, PRODUCTS)).toEqual({ mode: "on_request", projects: 0 });
   });
 
   it("leaves out a project the skill may not be on in, whatever is still set there", () => {

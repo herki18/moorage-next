@@ -47,6 +47,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   cwd,
   workspaceRoot,
   findActive = false,
+  moorageMentions = false,
   citationSource,
 }: {
   planMarkdown: string;
@@ -55,6 +56,8 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   cwd: string | undefined;
   workspaceRoot: string | undefined;
   findActive?: boolean;
+  /** Off while the plan is still written: a number may still grow into another item's. */
+  moorageMentions?: boolean;
   citationSource?: Omit<ComponentProps<typeof AssistantCitationSource>, "children">;
 }) {
   const gt = useGT();
@@ -232,6 +235,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
               environmentId={environmentId}
               threadRef={threadRef}
               isStreaming={false}
+              moorageMentions={moorageMentions}
               headingLevelOffset={3}
             />
           ) : citationSource ? (
@@ -242,6 +246,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
                 environmentId={environmentId}
                 threadRef={threadRef}
                 isStreaming={false}
+                moorageMentions={moorageMentions}
                 headingLevelOffset={3}
               />
             </AssistantCitationSource>
@@ -252,6 +257,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
               environmentId={environmentId}
               threadRef={threadRef}
               isStreaming={false}
+              moorageMentions={moorageMentions}
               headingLevelOffset={3}
             />
           )}

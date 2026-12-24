@@ -172,19 +172,25 @@ const make = Effect.gen(function* () {
     } satisfies MoorageProduct;
   });
 
-  /** The first of `base`, `base-2`, `base-3`… that none has or had. */
-  const freeSlug = Effect.fnUntraced(function* (kind: "product" | "project", base: string) {
+  /** The first of `base`, `base-2`, `base-3`… that `taken` says is free. */
+  const freeSlug = Effect.fnUntraced(function* (
+    base: string,
+    taken: (slug: string) => Effect.Effect<boolean, SqlError.SqlError>,
+  ) {
     for (let n = 1; ; n += 1) {
       const suffix = n === 1 ? "" : `-${n}`;
       const slug = `${base.slice(0, MAX_SLUG_LENGTH - suffix.length)}${suffix}`;
-      const [taken] = yield* sql<{ readonly slug: string }>`
-        SELECT slug FROM ${sql(kind === "product" ? "products" : "projects")} WHERE slug = ${slug}
-        UNION ALL
-        SELECT slug FROM removed_slugs WHERE kind = ${kind} AND slug = ${slug}
-      `;
-      if (taken === undefined) return slug;
+      if (!(yield* taken(slug))) return slug;
     }
   });
+
+  /** Also when a removed Project had it: its instructions wait there for its repository. */
+  const projectSlugTaken = (slug: string) =>
+    sql`
+      SELECT slug FROM projects WHERE slug = ${slug}
+      UNION ALL
+      SELECT slug FROM removed_slugs WHERE kind = 'project' AND slug = ${slug}
+    `.pipe(Effect.map((rows) => rows.length > 0));
 
   /** The slug the repository's removed Project had, free again for this one. */
   const returningSlug = (key: string) =>
@@ -278,7 +284,9 @@ const make = Effect.gen(function* () {
     committing(
       Effect.gen(function* () {
         const name = yield* checkedName(input.name, "product");
-        const slug = yield* freeSlug("product", slugOf(name) || "product");
+        const slug = yield* freeSlug(slugOf(name) || "product", (slug) =>
+          productRow(slug).pipe(Effect.map((row) => row !== undefined)),
+        );
         yield* sql`
           INSERT INTO products ${sql.insert({
             slug,
@@ -348,7 +356,7 @@ const make = Effect.gen(function* () {
         const base = slugOf(repository.key.split("/").pop() ?? "");
         const slug =
           (yield* returningSlug(repository.key)) ??
-          (yield* freeSlug("project", base === "" || base === "all" ? "project" : base));
+          (yield* freeSlug(base === "" || base === "all" ? "project" : base, projectSlugTaken));
         yield* sql`
           INSERT INTO projects ${sql.insert({
             slug,

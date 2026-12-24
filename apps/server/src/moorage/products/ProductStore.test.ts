@@ -62,8 +62,9 @@ describe("ProductStore", () => {
         product: again.slug,
         repository: "github.com/example/app",
       });
-      // Skills and Work Items hang on the short name: only the same repository gets one back.
-      assert.notStrictEqual(again.slug, product.slug);
+      // Skills and Work Items hang on the short name: a Product gets it back with its name, a
+      // Project only with its repository.
+      assert.strictEqual(again.slug, product.slug);
       assert.strictEqual(back.slug, project.slug);
       yield* store.removeProject({ slug: back.slug, expectedRevision: back.revision });
       const other = yield* store.addProject({

@@ -70,3 +70,29 @@ export function readReduceMotionEnabled(): boolean {
 export function useReduceMotionEnabled(): boolean {
   return useSyncExternalStore(subscribeReduceMotion, readReduceMotionEnabled);
 }
+
+let screenReaderEnabled = false;
+const screenReaderListeners = new Set<Listener>();
+let observingScreenReader = false;
+
+function setScreenReaderEnabled(next: boolean) {
+  if (next === screenReaderEnabled) return;
+  screenReaderEnabled = next;
+  for (const listener of screenReaderListeners) listener();
+}
+
+function subscribeScreenReader(onChange: Listener): () => void {
+  screenReaderListeners.add(onChange);
+  if (!observingScreenReader) {
+    observingScreenReader = true;
+    AccessibilityInfo.addEventListener("screenReaderChanged", setScreenReaderEnabled);
+    void AccessibilityInfo.isScreenReaderEnabled().then(setScreenReaderEnabled, () => undefined);
+  }
+  return () => {
+    screenReaderListeners.delete(onChange);
+  };
+}
+
+/** Whether VoiceOver or TalkBack is on; false until the phone has said so. */
+export const useScreenReaderEnabled = () =>
+  useSyncExternalStore(subscribeScreenReader, () => screenReaderEnabled);

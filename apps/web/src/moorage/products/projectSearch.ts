@@ -69,5 +69,7 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     /** How many entries back the page was without an open item. */
     moorageItemDepth?: number;
+    /** The number of the item whose link opened this one, one entry back. */
+    moorageItemFrom?: number;
   }
 }

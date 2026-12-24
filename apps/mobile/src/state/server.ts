@@ -1,3 +1,4 @@
+import { createServerUpdateNoticeAtom } from "@t3tools/client-runtime/moorage-server-update";
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import {
   createOutdatedServerDescriptionCommand,
@@ -18,4 +19,8 @@ export const updateOutdatedServer = createOutdatedServerUpdateCommand(connection
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
+});
+export const serverUpdateNoticeAtom = createServerUpdateNoticeAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  updateSummaryValueAtom: serverEnvironment.updateSummaryValueAtom,
 });

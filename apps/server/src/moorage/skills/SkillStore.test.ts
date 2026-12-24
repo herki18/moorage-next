@@ -617,7 +617,7 @@ describe("SkillStore", () => {
     }).pipe(Effect.provide(makeLayer())),
   );
 
-  it.effect("does not give a removed Project's skills to another one with its name", () =>
+  it.effect("gives a removed Project's skills back only to its own repository", () =>
     Effect.gen(function* () {
       const products = yield* ProductStore.ProductStore;
       const store = yield* SkillStore.SkillStore;
@@ -639,16 +639,16 @@ describe("SkillStore", () => {
         product: other.slug,
         repository: "github.com/globex/web",
       });
-      assert.deepStrictEqual((yield* store.resolveForProject(otherWeb.slug)).skills, []);
+      const given = (slug: string) =>
+        Effect.map(store.resolveForProject(slug), ({ skills }) => skills.map(({ name }) => name));
+      // A Product added again under its name is the same one, as it is for its Work Items.
+      assert.deepStrictEqual(yield* given(otherWeb.slug), ["for-product"]);
       // The same repository is the same Project again.
       const back = yield* products.addProject({
         product: other.slug,
         repository: "git@github.com:Acme/web.git",
       });
-      assert.deepStrictEqual(
-        (yield* store.resolveForProject(back.slug)).skills.map(({ name }) => name),
-        ["for-project"],
-      );
+      assert.deepStrictEqual(yield* given(back.slug), ["for-product", "for-project"]);
     }).pipe(Effect.provide(makeLayer())),
   );
 
