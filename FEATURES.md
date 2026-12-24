@@ -112,6 +112,18 @@ and desktop app.
 - Threads on computers this server is linked to with full access get the same skills at the same
   versions, also while it is away. Settings > Products says which computers have the current ones.
   (Story 10597, [#100](https://github.com/herki18/moorage-next/pull/100))
+- Agents suggest a change when you give them a rule that will hold next time, and say so when a skill
+  is wrong instead of working around it.
+  (Story 10638, [#104](https://github.com/herki18/moorage-next/pull/104))
+- Every agent sees what a skill is for and when to use it, a Project's own skills first. The editor
+  shows what is left of a long description where many skills are on.
+  (Story 10639, [#104](https://github.com/herki18/moorage-next/pull/104))
+- A new skill starts off. A new version can go to one Project first and to all later, and going back
+  to an older one also moves the places fixed to the bad one.
+  (Story 10641, [#104](https://github.com/herki18/moorage-next/pull/104))
+- "Save as a skill" on a thread asks its agent to suggest a skill from the conversation, and a skill's
+  page offers to change it with an agent.
+  (Story 10644, [#104](https://github.com/herki18/moorage-next/pull/104))
 
 ## Artifacts
 

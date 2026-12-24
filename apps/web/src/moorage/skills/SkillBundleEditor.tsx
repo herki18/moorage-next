@@ -11,7 +11,11 @@ import {
   type EditorOptions,
 } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
-import { skillBundleProblemText, skillNoticeText } from "@t3tools/client-runtime/moorage-skills";
+import {
+  skillBundleProblemText,
+  skillMdHead,
+  skillNoticeText,
+} from "@t3tools/client-runtime/moorage-skills";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageSkillFile } from "@t3tools/contracts/moorageSkills";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
@@ -78,6 +82,7 @@ import { cn } from "~/lib/utils";
 import { SkillBundleDiffView } from "./bundleDiff";
 import type { SkillDraft, SkillDraftState, SkillPathOutcome } from "./skillDraft";
 import { useOfferUndo } from "./SkillWorkspaceNotices";
+import { DescriptionSeen } from "./SkillFields";
 
 const SKILL_MD = "SKILL.md";
 const MARKDOWN_VIEW_STORAGE_KEY = "moorage:skill-markdown-view";
@@ -892,6 +897,13 @@ export function SkillBundleEditor({
               </ToggleGroup>
             ) : null}
           </div>
+
+          {activePath === "SKILL.md" && activeFile !== undefined && !showingComparison ? (
+            <DescriptionSeen
+              className="border-b px-4 py-2"
+              description={skillMdHead(activeFile.text)?.description ?? ""}
+            />
+          ) : null}
 
           {showingComparison ? (
             <DraftComparison draft={draft} state={state} onClose={() => onComparing(false)} />

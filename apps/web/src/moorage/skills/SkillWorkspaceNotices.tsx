@@ -132,7 +132,7 @@ export function SkillWorkspaceNotices({
             </Button>
           }
         >
-          {gt`You have an unpublished draft. Shown here is version ${{ version: headRev }}, which is in use.`}
+          {gt`You have an unpublished draft. Shown here is version ${{ version: headRev }}, the newest one.`}
         </Notice>
       ) : null}
 

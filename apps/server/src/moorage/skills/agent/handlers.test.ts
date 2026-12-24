@@ -24,6 +24,7 @@ import * as SkillsDatabase from "../SkillsDatabase.ts";
 import * as SkillSource from "../SkillSource.ts";
 import * as SkillStore from "../SkillStore.ts";
 import * as ThreadSkills from "../ThreadSkills.ts";
+import { withSkillNote } from "../skillsText.ts";
 import * as SkillHandlers from "./handlers.ts";
 import { MoorageSkillsToolkit } from "./tools.ts";
 
@@ -204,6 +205,37 @@ it.layer(layerThreads)("Skills tools", (it) => {
       const names = (result: { readonly skills: ReadonlyArray<{ readonly name: string }> }) =>
         result.skills.map((skill) => skill.name);
 
+      // Off here, and its newest version is only tried in another Project.
+      const { bindings: everywhere } = yield* store.setBinding(
+        {
+          name: "everywhere",
+          target: project,
+          mode: "off",
+          pinnedRev: null,
+          expectedRevision: null,
+        },
+        PERSON,
+      );
+      yield* store.publish(
+        {
+          name: "everywhere",
+          expectedHeadRev: 1,
+          onlyFor: otherProject.slug,
+          changes: [{ path: "scripts/run.sh", replace: { old: "one", new: "two" } }],
+        },
+        PERSON,
+      );
+      const read = yield* call("skill_read", { name: "everywhere", path: "SKILL.md" });
+      assert.strictEqual(read.rev, 1);
+      yield* store.resetBinding(
+        {
+          name: "everywhere",
+          target: project,
+          expectedRevision: everywhere.find(({ target }) => target.kind === "project")!.revision,
+        },
+        PERSON,
+      );
+
       const active = yield* call("skill_list", {});
       assert.deepStrictEqual(active.projects, [project.slug]);
       assert.sameMembers(names(active), ["everywhere", "ours"]);
@@ -282,11 +314,15 @@ it.layer(layerThreads)("Skills tools", (it) => {
   it.effect("suggest a new skill for the thread's own Project unless another scope is named", () =>
     Effect.gen(function* () {
       const { call, otherProject, project, store } = yield* makeSetup;
-      const changes = [{ path: "SKILL.md", text: skillMd("smoke") }];
+      // Written from a skill on disk, with something new under Moorage's note.
+      const onDisk = `${withSkillNote(skillMd("smoke"), true)}\n## New\n`;
+      const changes = [{ path: "SKILL.md", text: onDisk }];
 
       const suggested = yield* call("skill_propose", { name: "moorage:smoke", changes });
       assert.deepInclude(suggested, { status: "pending", skillName: "smoke", scope: project });
       const [proposal] = (yield* store.listProposals()).proposals;
+      const { files } = yield* store.getProposal(proposal!.id);
+      assert.strictEqual(files[0]?.text, `${skillMd("smoke")}\n## New\n`);
       assert.deepStrictEqual(proposal?.actor, {
         type: "agent",
         name: "codex in “Fix skills”",

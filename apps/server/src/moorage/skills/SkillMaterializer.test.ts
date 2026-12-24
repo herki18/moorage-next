@@ -172,7 +172,9 @@ describe("SkillMaterializer in a worktree", () => {
 
       const all = [skill("alpha"), skill("beta"), skill("tracked"), skill("mine")];
       assert.deepEqual(yield* stage(folder, all), ["moorage-alpha", "moorage-beta"]);
-      assert.include(yield* fileSystem.readFileString(inSkills("moorage-alpha/SKILL.md")), "alpha");
+      const onDisk = yield* fileSystem.readFileString(inSkills("moorage-alpha/SKILL.md"));
+      assert.include(onDisk, "alpha");
+      assert.include(onDisk, "`skill_propose`");
       assert.deepEqual((yield* git(folder, "status", "--porcelain")).trim().split("\n"), [
         "?? .agents/skills/moorage-mine/",
         "?? .agents/skills/moorage-notes/",

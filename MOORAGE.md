@@ -424,6 +424,11 @@ fork's file.
     sent. `ThreadSkills` finds a thread's Projects the way the instructions do, so both always belong to
     the same Projects, and remembers what each turn was given in `moorage.sqlite`, which every server
     has. Clients ask the thread's own server (`moorage.skills.forThread`) and never match repositories.
+    Only "Save as a skill" does, since a thread list can't ask that for every row's menu.
+  - "For one project first" is one fact on the skill (`trial`), not a fixed version in every other
+    place: those could not be told from the ones a person set, and ending it would remove them too.
+    A server that leaves `trial` out of a skill does not know it and would publish for everybody, so
+    clients offer it only where the field is there.
   - Claude gets the skills as a plugin and no list, since it keeps the prompt a conversation started
     with. It announces new skills by itself, but neither ended nor changed ones, so a note goes beside
     the next message. Other agents get a list with version numbers each turn, as one more entry in
@@ -438,6 +443,9 @@ fork's file.
   - Skills and Work Items know their owner by its short name (slug). A removed Project's goes only to
     its own repository again, and a Product added again under its old name has its own back.
   - The evals for the tools (`evals/mcp-tool-use/cases/skills.ndjson`) have only had dry runs.
+  - What to do when a skill is wrong or misses a rule stands under the skill itself, on disk and in
+    `skill_read` (`skillNote`). In the instructions agents passed over it: in a trial with two small
+    models none of eight runs suggested a skill change, and with the note seven did.
   - A linked computer reads its skills from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`):
     each skill is in it once and repositories point to it, and one blob holds one version's files. It
     takes a copy only whole and with exactly the files the home published. It does not check the rules

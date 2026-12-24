@@ -33,6 +33,7 @@ export interface McpProviderSessionMoorageSkills {
     readonly name: string;
     readonly description: string;
     readonly mode: "listed" | "on_request";
+    readonly scope: "project" | "product" | "shared";
     readonly rev: number;
   }>;
   /** For Claude and Pi, a Claude plugin with skills at `skills/<name>`. Another set is another folder. */

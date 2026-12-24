@@ -15,6 +15,7 @@ import { useProducts } from "../products/store";
 import { ownSkillsOf, sameSkillName, skillsPageOf } from "./agentSkills";
 import { useSkillsHome, useThreadSkills } from "./data";
 import { KeepsNoSkills, OwnSkillName } from "./OwnSkill";
+import { SkillsWithoutDescription } from "./SkillFields";
 
 /** Some agents list skills folder by folder, and are asked for this folder while the page is open. */
 function FolderScan(input: {
@@ -127,6 +128,17 @@ export function ProjectSkillsSection({
           }
         />
       ))}
+      <SkillsWithoutDescription
+        className="px-4 py-3"
+        skills={managed
+          .filter(({ mode }) => mode === "listed")
+          .map(({ name, description, effectiveRev, scope }) => ({
+            name,
+            description,
+            rev: effectiveRev,
+            scope: scope.kind,
+          }))}
+      />
       {noneManaged ? (
         <SettingsRow
           title={<T>No skills from Moorage</T>}
