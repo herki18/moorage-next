@@ -2,6 +2,7 @@ import {
   DEFAULT_THREAD_SWIPES,
   ThreadSwipePreferences,
 } from "@t3tools/client-runtime/state/thread-list";
+import { ReviewPromptHistory } from "@t3tools/client-runtime/app-store";
 import { HostPressureDismissal } from "@t3tools/client-runtime/host-pressure-dismissals";
 import {
   PullRequestListControls,
@@ -259,6 +260,7 @@ const Preferences = Schema.Struct({
   threadSearchHistory: Schema.Array(Schema.String),
   pullRequestListFilters: PullRequestListPreferences,
   pullRequestMergeMethod: Schema.NullOr(PullRequestMergeMethod),
+  pullRequestNewestFirst: Schema.Boolean,
   pullRequestSavedViews: Schema.Array(PullRequestSavedView),
   issueSavedViews: Schema.Array(IssueSavedView),
   sidebarThreadGroupTint: Schema.Boolean,
@@ -289,6 +291,9 @@ const Preferences = Schema.Struct({
   hostPressureDismissals: Schema.Array(HostPressureDismissal),
   /** Linked machines answered "Not now", which this device stops offering. */
   dismissedLinkedEnvironmentOffers: Schema.Array(EnvironmentId),
+  /** The store release whose update notice was closed. */
+  dismissedStoreUpdate: Schema.NullOr(Schema.String),
+  reviewPrompt: Schema.NullOr(ReviewPromptHistory),
   /** Per-environment watermark of T3 Connect devices already noticed on this phone. */
   connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
   /** apps/mobile's preferred microphone priority list. */
@@ -331,6 +336,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadSearchHistory: [],
   pullRequestListFilters: { environmentId: null, controls: {} },
   pullRequestMergeMethod: null,
+  pullRequestNewestFirst: true,
   pullRequestSavedViews: [],
   issueSavedViews: [],
   sidebarThreadGroupTint: false,
@@ -354,6 +360,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   workflowQuestionKind: null,
   hostPressureDismissals: [],
   dismissedLinkedEnvironmentOffers: [],
+  dismissedStoreUpdate: null,
+  reviewPrompt: null,
   connectDevicesSeenThrough: {},
   microphones: [],
   dictationEnabled: true,
@@ -496,6 +504,10 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.pullRequestMergeMethod,
       DEFAULT_PREFERENCES.pullRequestMergeMethod,
     ),
+    pullRequestNewestFirst: boolOr(
+      record.pullRequestNewestFirst,
+      DEFAULT_PREFERENCES.pullRequestNewestFirst,
+    ),
     // One unreadable view drops only itself, as apps/mobile's decoder does.
     pullRequestSavedViews:
       Array.isArray(record.pullRequestSavedViews) && record.pullRequestSavedViews.length > 0
@@ -579,6 +591,16 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.dismissedLinkedEnvironmentOffers.length > 0
         ? record.dismissedLinkedEnvironmentOffers.filter(cachedSchemaIs(EnvironmentId))
         : DEFAULT_PREFERENCES.dismissedLinkedEnvironmentOffers,
+    dismissedStoreUpdate: nullableFieldOr(
+      Schema.String,
+      record.dismissedStoreUpdate,
+      DEFAULT_PREFERENCES.dismissedStoreUpdate,
+    ),
+    reviewPrompt: nullableFieldOr(
+      ReviewPromptHistory,
+      record.reviewPrompt,
+      DEFAULT_PREFERENCES.reviewPrompt,
+    ),
     connectDevicesSeenThrough:
       typeof record.connectDevicesSeenThrough === "object" &&
       record.connectDevicesSeenThrough !== null &&
