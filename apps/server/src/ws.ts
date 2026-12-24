@@ -190,7 +190,7 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import { makeArtifactRpcHandlers } from "./moorage/artifacts/artifactRpc.ts";
 import { makeProductRpcHandlers } from "./moorage/products/productRpc.ts";
-import { makeFreshFolderRpcHandlers } from "./moorage/freshFolders/freshFolderRpc.ts";
+import { makeThreadFolderRpcHandlers } from "./moorage/threadFolders/threadFolderRpc.ts";
 import { makeMemoryRpcHandlers } from "./moorage/agentMemory/AgentMemory.ts";
 import { makeStorageRpcHandlers } from "./moorage/storage/storageRpc.ts";
 import { makeTurnRpcHandlers } from "./moorage/turns/turnRpc.ts";
@@ -3783,7 +3783,7 @@ const layerWsRpc = (
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* makeArtifactRpcHandlers),
           ...(yield* makeProductRpcHandlers),
-          ...(yield* makeFreshFolderRpcHandlers),
+          ...(yield* makeThreadFolderRpcHandlers),
           ...(yield* makeMemoryRpcHandlers(currentSession.scopes)),
           ...(yield* makeStorageRpcHandlers(currentSession.scopes)),
           ...(yield* makeTurnRpcHandlers(currentSession.scopes)),

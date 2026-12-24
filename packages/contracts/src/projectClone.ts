@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ThreadEnvMode } from "./environment.ts";
 import { CheckoutFailure, CheckoutSetupRequest, CheckoutSetupSnapshot } from "./moorageCheckout.ts";
 import {
   SourceControlCloneProtocol,
@@ -62,6 +63,8 @@ export const ProjectCloneStartInput = Schema.Struct({
   subdirectory: Schema.optional(TrimmedNonEmptyString),
   branch: Schema.optionalKey(TrimmedNonEmptyString),
   setup: Schema.optionalKey(CheckoutSetupRequest),
+  /** Saved on the new project, unless the computer has a workspace chosen for all of them. */
+  defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
 });
 export type ProjectCloneStartInput = typeof ProjectCloneStartInput.Type;
 

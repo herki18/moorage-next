@@ -68,16 +68,14 @@ import { type AddProjectTarget, useAddProjectTargets } from "../hooks/useAddProj
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
-import { ContinueInMenuItems } from "~/moorage/freshFolders/ContinueInItems";
+import { ContinueInMenuItems } from "~/moorage/threadFolders/ContinueInItems";
 import {
+  chosenSeedOf,
   type ContinueInSeed,
   continueInSeedOf,
-  freshFolderLabel,
-  useContinueInSeeds,
-  chosenSeedOf,
   continueInValue,
-} from "~/moorage/freshFolders/freshFolders";
-import { useFreshFoldersOn } from "~/moorage/freshFolders/freshFoldersOn";
+  useContinueInSeeds,
+} from "~/moorage/threadFolders/continueIn";
 import { useWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import {
@@ -238,8 +236,7 @@ interface RunContextSelectorProps {
   previousWorktreeLabel: string | null;
   previousWorktreeBranch: string | null;
   onUsePreviousWorktree: () => void;
-  /** Moorage Next: New worktree is a fresh folder, and Continue in lists other threads' folders. */
-  freshFolders: boolean;
+  /** Moorage Next: in a Project's folder, its other threads' folders instead of only the last one. */
   continueIn: ReadonlyArray<ContinueInSeed>;
   onContinueIn: (seed: ContinueInSeed) => void;
   addTargets: readonly AddProjectTarget[];
@@ -267,7 +264,6 @@ const RunContextSelector = memo(function RunContextSelector({
   previousWorktreeLabel,
   previousWorktreeBranch,
   onUsePreviousWorktree,
-  freshFolders,
   continueIn,
   onContinueIn,
   addTargets,
@@ -290,9 +286,8 @@ const RunContextSelector = memo(function RunContextSelector({
   // A folder no worktree can come from runs threads in place, whatever mode was requested.
   const forceNewWorktree = offersWorkspaceModes && requestedForceNewWorktree;
   const effectiveEnvMode = offersWorkspaceModes ? requestedEnvMode : "local";
-  const worktreeLabel = freshFolders ? freshFolderLabel(m) : resolveEnvModeLabel("worktree", m);
-  // Moorage Next: a folder picked under Continue in is its own choice, so the others stay as they are.
-  const chosenSeed = freshFolders ? chosenSeedOf(continueIn, activeWorktreePath) : null;
+  // A folder picked under Continue in is its own choice, so the others stay as they are.
+  const chosenSeed = chosenSeedOf(continueIn, activeWorktreePath);
   const currentWorktreePath = chosenSeed === null ? activeWorktreePath : null;
   const WorkspaceIcon =
     effectiveEnvMode === "worktree"
@@ -301,20 +296,12 @@ const RunContextSelector = memo(function RunContextSelector({
         ? FolderGitIcon
         : FolderIcon;
   const workspaceLabel = forceNewWorktree
-    ? worktreeLabel
+    ? resolveEnvModeLabel("worktree", m)
     : envModeLocked
       ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
       : effectiveEnvMode === "worktree"
-        ? worktreeLabel
+        ? resolveEnvModeLabel("worktree", m)
         : (chosenSeed?.title ?? resolveCurrentWorkspaceLabel(activeWorktreePath, m));
-  const worktreeItem = (
-    <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
-      <span className="flex min-w-0 items-center gap-1.5">
-        <FolderGit2Icon className="size-3" />
-        <span className="min-w-0 truncate">{worktreeLabel}</span>
-      </span>
-    </MenuRadioItem>
-  );
   const isPanel = mode !== "toolbar";
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
   const showWorkspaceMenu =
@@ -575,7 +562,6 @@ const RunContextSelector = memo(function RunContextSelector({
                 onEnvModeChange(value as EnvMode);
               }}
             >
-              {freshFolders ? worktreeItem : null}
               <MenuRadioItem
                 disabled={envModeLocked || forceNewWorktree}
                 value="local"
@@ -590,8 +576,13 @@ const RunContextSelector = memo(function RunContextSelector({
                   <MiddleTruncate value={resolveCurrentWorkspaceLabel(currentWorktreePath, m)} />
                 </span>
               </MenuRadioItem>
-              {freshFolders ? null : worktreeItem}
-              {freshFolders ? (
+              <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <FolderGit2Icon className="size-3" />
+                  <span className="min-w-0 truncate">{resolveEnvModeLabel("worktree", m)}</span>
+                </span>
+              </MenuRadioItem>
+              {continueIn.length > 0 ? (
                 <ContinueInMenuItems seeds={continueIn} disabled={envModeLocked} />
               ) : previousWorktreeLabel ? (
                 <MenuRadioItem disabled={envModeLocked} value="previous-worktree" closeOnClick>
@@ -821,9 +812,8 @@ export const BranchToolbar = memo(function BranchToolbar({
   const previousWorktreeLabel = previousWorktreeSeed
     ? resolvePreviousWorktreeLabel(previousWorktreeSeed, m)
     : null;
-  const freshFolders = useFreshFoldersOn(environmentId, projectId);
   const continueIn = useContinueInSeeds({
-    enabled: freshFolders && canUsePreviousWorktree,
+    enabled: canUsePreviousWorktree,
     environmentId,
     projectId,
     currentWorktreePath: activeWorktreePath,
@@ -912,7 +902,6 @@ export const BranchToolbar = memo(function BranchToolbar({
     previousWorktreeLabel,
     previousWorktreeBranch: previousWorktreeSeed?.branch ?? null,
     onUsePreviousWorktree,
-    freshFolders,
     continueIn,
     onContinueIn,
     addTargets,
@@ -1014,7 +1003,6 @@ export const BranchToolbar = memo(function BranchToolbar({
               previousWorktreeLabel={previousWorktreeLabel}
               previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
               onUsePreviousWorktree={onUsePreviousWorktree}
-              freshFolders={freshFolders}
               continueIn={continueIn}
               onContinueIn={onContinueIn}
             />

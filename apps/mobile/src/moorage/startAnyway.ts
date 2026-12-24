@@ -1,14 +1,13 @@
 import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { freshFoldersServed } from "@t3tools/client-runtime/moorage-fresh-folders";
-import { createMoorageFreshFoldersEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-fresh-folders";
+import { createMoorageThreadFoldersEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-thread-folders";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironmentServerConfig } from "../state/entities";
 import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 
-/** Each computer answers for its own fresh folders. */
-const freshFoldersEnvironment = createMoorageFreshFoldersEnvironmentAtoms(connectionAtomRuntime);
+/** Each computer answers for its own threads' folders. */
+const threadFoldersEnvironment = createMoorageThreadFoldersEnvironmentAtoms(connectionAtomRuntime);
 
 /**
  * Starts a thread's agent in its folder although setup failed: the server skips setup on the next
@@ -18,10 +17,15 @@ export function useStartAnyway(
   thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId } | null,
   retryRunId: RunId | null,
 ): (() => void) | null {
-  const startAnyway = useAtomCommand(freshFoldersEnvironment.startAnyway, "start anyway");
+  const startAnyway = useAtomCommand(threadFoldersEnvironment.startAnyway, "start anyway");
   const retry = useAtomCommand(threadEnvironment.retryWorkspacePreparation, "retry setup");
   const config = useEnvironmentServerConfig(thread?.environmentId ?? null);
-  if (thread === null || retryRunId === null || !freshFoldersServed(config)) return null;
+  if (
+    thread === null ||
+    retryRunId === null ||
+    config?.environment.capabilities.moorageThreadFolders !== true
+  )
+    return null;
   return () =>
     void startAnyway({ environmentId: thread.environmentId, input: { threadId: thread.id } }).then(
       (marked) =>

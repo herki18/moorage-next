@@ -188,6 +188,12 @@ const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(functio
   if (commit?.exitCode === 1 || (commit !== null && NON_REPOSITORY_FATAL.test(commit.stderr)))
     return undefined;
   if (commit?.exitCode !== 0) return yield* unreadable;
+  // Moorage Next: the project's own branch, as the composer picks it, not the one an agent left its
+  // folder on.
+  const projectBranch = yield* git
+    .resolveDefaultBranchName(workspaceRoot, "origin")
+    .pipe(Effect.orElseSucceed(() => null));
+  if (projectBranch !== null) return { type: "worktree" as const, baseRef: projectBranch };
   // symbolic-ref skips the index, so a held index lock cannot drop the launch into the shared checkout.
   const head = yield* git
     .execute({

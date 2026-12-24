@@ -50,7 +50,6 @@ vi.mock("react", () => ({
   useMemo: (factory: () => unknown) => factory(),
 }));
 vi.mock("../threadPopoutActions", () => ({ popOutThread: vi.fn() }));
-vi.mock("../moorage/freshFolders/freshFoldersOn", () => ({ readFreshFoldersOn: () => false }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),
 }));

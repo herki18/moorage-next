@@ -14,7 +14,6 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isFilesystemRoot, managedWorktreesDirectories } from "../worktreesDirectory.ts";
-import { isFullCopyOf } from "../moorage/freshFolders/freshFolderPaths.ts";
 
 export class UnknownWorkspaceError extends Schema.TaggedError<UnknownWorkspaceError>()(
   "UnknownWorkspaceError",
@@ -137,15 +136,6 @@ export const make = Effect.gen(function* () {
           return true;
         }
         if (yield* isProjectWorktree(projectId, real)) return true;
-        // Moorage Next: a thread's fresh folder made as a full copy of its project.
-        const project = projects.find((candidate) => candidate.id === projectId);
-        if (
-          project !== undefined &&
-          (yield* isFullCopyOf(path, real, project.workspaceRoot).pipe(
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-          ))
-        )
-          return true;
       }
       return false;
     },

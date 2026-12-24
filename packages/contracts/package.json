@@ -49,7 +49,7 @@
     "./modelSelection": "./src/modelSelection.ts",
     "./moorageArtifacts": "./src/moorageArtifacts.ts",
     "./moorageCheckout": "./src/moorageCheckout.ts",
-    "./moorageFreshFolders": "./src/moorageFreshFolders.ts",
+    "./moorageThreadFolders": "./src/moorageThreadFolders.ts",
     "./moorageMemory": "./src/moorageMemory.ts",
     "./moorageProducts": "./src/moorageProducts.ts",
     "./moorageStorage": "./src/moorageStorage.ts",

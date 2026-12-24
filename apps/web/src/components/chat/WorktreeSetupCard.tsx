@@ -1,4 +1,4 @@
-import { setupScriptFailed } from "@t3tools/client-runtime/moorage-fresh-folders";
+import { setupScriptFailed } from "@t3tools/client-runtime/state/moorage-thread-folders";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { type MessageResolver } from "~/i18n/messages";
 import type { WorktreeSetupSnapshot, WorktreeSetupStage } from "@t3tools/contracts/worktreeSetup";

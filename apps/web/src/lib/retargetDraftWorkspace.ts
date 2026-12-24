@@ -4,7 +4,6 @@ import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { DraftSessionState } from "../composerDraftStore";
-import { newThreadEnvMode } from "../moorage/freshFolders/freshFoldersOn";
 import { readProject, readThreadShells } from "../state/entities";
 import { readEnvironment } from "../state/environments";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
@@ -41,25 +40,21 @@ async function newThreadWorkspace(projectRef: ScopedProjectRef, signal: AbortSig
     project,
     projectFile,
   );
-  // Moorage Next: a Project's thread gets a fresh folder, unless a default was chosen.
-  const envMode = newThreadEnvMode(
-    project,
-    resolveNewThreadEnvMode({
-      projectSettings,
-      workspaceRoot: project?.workspaceRoot ?? null,
-      newProjectsRoot: serverConfig?.newProjectsRoot,
-      projectHasThreads:
-        readThreadShells().some(
-          (thread) =>
-            thread.environmentId === projectRef.environmentId &&
-            thread.projectId === projectRef.projectId,
-        ) ||
-        readUnloadedThreadCount(
-          [{ environmentId: projectRef.environmentId, id: projectRef.projectId }],
-          [],
-        ) > 0,
-    }),
-  );
+  const envMode = resolveNewThreadEnvMode({
+    projectSettings,
+    workspaceRoot: project?.workspaceRoot ?? null,
+    newProjectsRoot: serverConfig?.newProjectsRoot,
+    projectHasThreads:
+      readThreadShells().some(
+        (thread) =>
+          thread.environmentId === projectRef.environmentId &&
+          thread.projectId === projectRef.projectId,
+      ) ||
+      readUnloadedThreadCount(
+        [{ environmentId: projectRef.environmentId, id: projectRef.projectId }],
+        [],
+      ) > 0,
+  });
   return {
     envMode,
     startFromOrigin: resolveNewDraftStartFromOrigin({

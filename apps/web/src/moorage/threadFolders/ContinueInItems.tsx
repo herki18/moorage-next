@@ -4,7 +4,7 @@ import { FolderGitIcon } from "lucide-react";
 import { MenuGroupLabel, MenuRadioItem } from "~/components/ui/menu";
 import { MiddleTruncate } from "~/components/ui/middle-truncate";
 import { SelectGroupLabel, SelectItem } from "~/components/ui/select";
-import { type ContinueInSeed, continueInValue } from "./freshFolders";
+import { type ContinueInSeed, continueInValue } from "./continueIn";
 
 function SeedContent({ seed }: { readonly seed: ContinueInSeed }) {
   return (

@@ -4,7 +4,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { T, part, plural, useGT } from "gt-react";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { settingsScopeEnvironmentLabel } from "~/components/settings/settingsScopeAxis";
@@ -20,7 +20,7 @@ import { readUnloadedThreadCount } from "~/state/olderSettledShelf";
 import { useEnvironments } from "~/state/environments";
 import type { ProjectEntry } from "./data";
 import { FirstStartDialog } from "./FirstStartDialog";
-import { ThreadFolders } from "../freshFolders/ThreadFolders";
+import { adoptCheckout } from "./firstStart";
 import { checkoutsOf, isForgotten } from "./scope";
 import {
   bringBackCheckout,
@@ -141,119 +141,106 @@ export function ProjectCheckouts({ project }: { readonly project: ProjectEntry }
         const forgotten = here.filter((folder) => isForgotten([project], folder));
         const isDefault = (folder: EnvironmentProject) => kept?.projectId === folder.id;
         return (
-          <Fragment key={computer.environmentId}>
-            <SettingsSection
-              title={name}
-              icon={
-                <EnvironmentMachineIcon
-                  aria-hidden
-                  kind={resolveEnvironmentMachineKind(computer.serverConfig)}
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-              }
-              description={
-                checkouts.length > 0 && !checkouts.some(isDefault)
-                  ? gt`No default here. Choose the checkout new threads start in.`
-                  : undefined
-              }
-            >
-              {checkouts.length === 0 ? (
-                <SettingsRow
-                  title={gt`No code here yet`}
-                  control={
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={!mayChange}
-                      onClick={() => setGettingCode(computer.environmentId)}
-                    >
-                      <T>Get the code</T>
-                    </Button>
-                  }
-                />
-              ) : null}
-              {checkouts.map((checkout) => (
-                <SettingsRow
-                  key={checkout.id}
-                  title={<Folder path={checkout.workspaceRoot} />}
-                  status={
-                    isDefault(checkout) ? (
-                      <Badge variant="secondary" size="sm">
-                        <T context="the checkout new threads start in">Default</T>
-                      </Badge>
-                    ) : undefined
-                  }
-                  control={
-                    <div className="flex shrink-0 gap-2">
-                      {isDefault(checkout) ? null : (
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          disabled={!mayChange}
-                          onClick={async () =>
-                            refusedToast(
-                              gt`The default was not changed`,
-                              await chooseDefaultCheckout(project.slug, {
-                                environmentId: checkout.environmentId,
-                                projectId: checkout.id,
-                                workspaceRoot: checkout.workspaceRoot,
-                              }),
-                            )
-                          }
-                        >
-                          <T>Make default</T>
-                        </Button>
-                      )}
+          <SettingsSection
+            key={computer.environmentId}
+            title={name}
+            icon={
+              <EnvironmentMachineIcon
+                aria-hidden
+                kind={resolveEnvironmentMachineKind(computer.serverConfig)}
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+            }
+            description={
+              checkouts.length > 0 && !checkouts.some(isDefault)
+                ? gt`No default here. Choose the checkout new threads start in.`
+                : undefined
+            }
+          >
+            {checkouts.length === 0 ? (
+              <SettingsRow
+                title={gt`No code here yet`}
+                control={
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={!mayChange}
+                    onClick={() => setGettingCode(computer.environmentId)}
+                  >
+                    <T>Get the code</T>
+                  </Button>
+                }
+              />
+            ) : null}
+            {checkouts.map((checkout) => (
+              <SettingsRow
+                key={checkout.id}
+                title={<Folder path={checkout.workspaceRoot} />}
+                status={
+                  isDefault(checkout) ? (
+                    <Badge variant="secondary" size="sm">
+                      <T context="the checkout new threads start in">Default</T>
+                    </Badge>
+                  ) : undefined
+                }
+                control={
+                  <div className="flex shrink-0 gap-2">
+                    {isDefault(checkout) ? null : (
                       <Button
                         size="xs"
-                        variant="destructive-outline"
+                        variant="outline"
                         disabled={!mayChange}
-                        onClick={() => void forget(checkout, name)}
-                      >
-                        <T context="verb, forgets a checkout and keeps its folder">Remove</T>
-                      </Button>
-                    </div>
-                  }
-                />
-              ))}
-              {forgotten.map((checkout) => (
-                <SettingsRow
-                  key={checkout.id}
-                  title={<Folder path={checkout.workspaceRoot} forgotten />}
-                  description={gt`Removed from this project. The folder and its threads are still there.`}
-                  control={
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={!mayChange}
-                      onClick={async () =>
-                        refusedToast(
-                          gt`The checkout was not brought back`,
-                          await bringBackCheckout(project.slug, {
+                        onClick={async () => {
+                          const refused = await chooseDefaultCheckout(project.slug, {
                             environmentId: checkout.environmentId,
                             projectId: checkout.id,
-                          }),
-                        )
-                      }
+                            workspaceRoot: checkout.workspaceRoot,
+                          });
+                          if (refused === null) await adoptCheckout(project, checkout);
+                          else refusedToast(gt`The default was not changed`, refused);
+                        }}
+                      >
+                        <T>Make default</T>
+                      </Button>
+                    )}
+                    <Button
+                      size="xs"
+                      variant="destructive-outline"
+                      disabled={!mayChange}
+                      onClick={() => void forget(checkout, name)}
                     >
-                      <T>Bring back</T>
+                      <T context="verb, forgets a checkout and keeps its folder">Remove</T>
                     </Button>
-                  }
-                />
-              ))}
-            </SettingsSection>
-            {computer.serverConfig?.environment.capabilities.moorageFreshFolders === true
-              ? checkouts.map((checkout) => (
-                  <ThreadFolders
-                    key={checkout.id}
-                    environmentId={computer.environmentId}
-                    computer={name}
-                    projectId={checkout.id}
-                    workspaceRoot={checkout.workspaceRoot}
-                  />
-                ))
-              : null}
-          </Fragment>
+                  </div>
+                }
+              />
+            ))}
+            {forgotten.map((checkout) => (
+              <SettingsRow
+                key={checkout.id}
+                title={<Folder path={checkout.workspaceRoot} forgotten />}
+                description={gt`Removed from this project. The folder and its threads are still there.`}
+                control={
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={!mayChange}
+                    onClick={async () =>
+                      refusedToast(
+                        gt`The checkout was not brought back`,
+                        await bringBackCheckout(project.slug, {
+                          environmentId: checkout.environmentId,
+                          projectId: checkout.id,
+                        }),
+                      )
+                    }
+                  >
+                    <T>Bring back</T>
+                  </Button>
+                }
+              />
+            ))}
+          </SettingsSection>
         );
       })}
       {gettingCode === null ? null : (

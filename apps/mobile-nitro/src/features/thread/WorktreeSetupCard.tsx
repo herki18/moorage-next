@@ -1,4 +1,4 @@
-import { setupScriptFailed } from "@t3tools/client-runtime/moorage-fresh-folders";
+import { setupScriptFailed } from "@t3tools/client-runtime/state/moorage-thread-folders";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type HeldWorktreeSetup,

@@ -52,18 +52,16 @@ and desktop app.
   (`project_get_code`), the way Get the code does. Only a full-access turn may clone; others are
   told why. A computer that is not linked to the server cannot be read or cloned onto by an agent.
   (Story 10014)
-- A new thread in a Project starts in a fresh folder of its own: T3 Code's worktree of the Project's
-  checkout, on a new branch from the latest base branch, in the folder this computer keeps
-  worktrees in. When the remote can't be reached it starts from the last version downloaded, and
-  the setup card says so. The Workspace menu says Fresh folder, and Continue in starts a thread in
-  another thread's folder. Threads in folders of no Project start as in T3 Code. Settings >
-  Worktrees turns it off per computer or project. It can also make full copies instead of
-  worktrees, in `threads/` inside the code folder; that is still being tried out, and a full copy
-  stays until it is deleted. A Project's page lists them. A failed setup script offers Start anyway,
-  on the phones too. (Story 10196)
+- A new thread in a Project starts in a folder of its own: T3 Code's worktree of the Project's code, on
+  a new branch from the latest version of the Project's branch, whatever branch the Project's folder
+  itself is on. This is T3 Code's own Workspace setting, saved as New worktree on each folder that is a
+  Project's code, also on one that was there before; Settings changes it per project. When the remote
+  can't be reached the thread starts from the last version downloaded, and the setup card says so. The
+  Workspace menu's Continue in starts a thread in another thread's folder. A failed setup script offers
+  Start anyway, on the phones too. (Story 10196)
 - Deleting a thread names everything that would go with its folder: changes, also ones hidden from Git,
-  commits that are not pushed, stashes, a merge or rebase that is not finished, work in submodules,
-  other worktrees that need it, and files and folders Git ignores, such as `.env`. What can't be
+  commits on no branch, a merge or rebase that is not finished, work in submodules, worktrees inside
+  it, and files and folders Git ignores, such as `.env`. What can't be
   checked is said to be unknown, and a folder that changed since the question is kept. (Bug 10595)
 - A download of a Project's code that a restart cut off can be tried again, from its own banner or
   from the thread that waits for it, whose first message is then sent. (Bug 10596)

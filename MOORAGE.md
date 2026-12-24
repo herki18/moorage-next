@@ -311,26 +311,25 @@ fork's file.
   `isMoorageCheckoutOf` in contracts, for the apps and the server alike; the code folder's setting
   is read by `codeFolderSetting` there too, and the folders a clone goes in below it by
   `codeFolderBelow`.
-- Fresh folders, a new thread's folder of its own. Ours alone: `apps/server/src/moorage/freshFolders/`,
-  `packages/contracts/src/moorageFreshFolders.ts`, `packages/client-runtime/src/moorageFreshFolders.ts`
-  and `state/moorageFreshFolders.ts`, and `apps/web/src/moorage/freshFolders/`. A fresh folder is T3
-  Code's own worktree, which T3 Code makes, places, restores and cleans up; ours is only the choice
-  to start in one. The apps make it (`freshFolderEnvMode`), since only they know the Products: a
-  thread in a Project's checkout starts in the worktree mode unless a default workspace was chosen.
-  Don't move that to the server or fetch there: a helper's worktree starts from its parent's commit,
-  which a forced fetch would replace. When the fetch T3 Code asks for fails, `lastFetched` gives the
-  launch the remote branch as it was last seen.
-- Full copies, the option beside worktrees and not finished: a helper's worktree is made in the
-  Project's checkout, which lacks the commits of a parent in a full copy. `FreshFolders.plan` gives a
-  `worktree` launch in `ThreadLaunchService.ts` the copy's folder, made at once so two launches never
-  share a path. A marker in its `.git` names its checkout; `vcs/worktreeRemoval.ts` hands such a
-  folder to `freshFolderRemoval.ts`, which removes it whole, and `workspace/KnownWorkspaces.ts`
-  accepts it. The clean-up rules never remove one.
-- What deleting a thread's folder loses is read in one place, `freshFolders/freshFolderWork.ts`, for
-  the question and the list. It decides with the clean-up's own checks (`StorageCleanup.checks`), so
-  the question never says less than the clean-up knows. A worktree's branches and stashes stay in its
-  checkout, but a submodule keeps a repository inside the worktree, and that goes. The app reads it
-  once more after the agent has stopped, right before it deletes.
+- A folder of its own for each thread in a Project is T3 Code's own worktree, and what turns it on is
+  T3 Code's own Workspace setting (`defaultThreadEnvMode`), so every app, agent and schedule reads the
+  same thing and nothing of ours decides it. A folder that becomes a Project's code gets New worktree
+  saved on it, unless a workspace was chosen on it or for its whole computer: a clone in
+  `products/CheckoutClone.ts`, any other folder in `adoptCheckout` (`products/firstStart.ts`), which
+  `products/foundCheckouts.ts` calls for the folders that were there before the Project was. Turning
+  it off is choosing Current checkout there. Don't add a switch of ours beside it.
+- What a thread's worktree needs that T3 Code does not do. Ours alone:
+  `apps/server/src/moorage/threadFolders/`, `packages/contracts/src/moorageThreadFolders.ts`,
+  `packages/client-runtime/src/state/moorageThreadFolders.ts` and `apps/web/src/moorage/threadFolders/`.
+  What deleting the folder loses is read in one place, `threadFolderWork.ts`, with the clean-up's own
+  checks (`StorageCleanup.checks`), so the question never says less than the clean-up knows. Branches
+  and stashes stay in the Project's folder, but a submodule keeps a repository inside the worktree,
+  and that goes. The app reads it once more after the agent has stopped, right before it deletes. When
+  the fetch T3 Code asks for fails, `lastFetched` gives the launch the remote branch as it was last
+  seen; don't fetch there, as a helper's worktree starts from its parent's commit.
+- The branch a new thread starts from is the Project's, never the one its folder happens to be on: an
+  agent that works in the folder itself can leave it on any branch. The composer and
+  `defaultWorktreeStrategy` in `mcp/toolkits/project/handlers.ts` both take `origin/HEAD` first.
 - Clones (`products/UnfinishedClones.ts`, used by `ProjectCloneTracker.ts`). Git clones into a hidden
   folder beside the destination, which is then moved into place whole. So whatever is in a Project's
   folder is somebody's, and no Retry, Remove or crashed Git may empty it: never call T3 Code's

@@ -57,7 +57,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { STATUS_LOOK } from "../shared/look";
 import { CrumbIcon } from "./Crumbs";
 import type { ProjectEntry } from "./data";
-import { claimDefault, type OpenThread, projectClone, worktreeScriptsOf } from "./firstStart";
+import { adoptCheckout, claimDefault, type OpenThread, projectClone } from "./firstStart";
 import { chooseScope } from "./scope";
 import { bringBackCheckout } from "./store";
 
@@ -425,23 +425,16 @@ export function FirstStartDialog({
         },
         true,
       );
+      await adoptCheckout(project, existing);
       return adopted(scopeProjectRef(existing.environmentId, existing.id));
     }
     const projectId = newProjectId();
-    // An adopted checkout's worktrees run the Project's setup, as a cloned one's do.
-    const scripts = await worktreeScriptsOf(
-      computer.environmentId,
-      { id: projectId, scripts: [] },
-      folder.trim(),
-      project.setup,
-    );
     const result = await createProject({
       environmentId: computer.environmentId,
       input: {
         projectId,
         title: project.name,
         workspaceRoot: folder.trim(),
-        ...(scripts ? { scripts } : {}),
       },
     });
     if (result._tag === "Failure") {
@@ -462,6 +455,13 @@ export function FirstStartDialog({
       },
       true,
     );
+    // Before a waiting thread opens, which runs the setup in its own worktree.
+    await adoptCheckout(project, {
+      environmentId: computer.environmentId,
+      id: projectId,
+      workspaceRoot: result.value.workspaceRoot,
+      scripts: [],
+    });
     adopted(scopeProjectRef(computer.environmentId, projectId));
   };
 

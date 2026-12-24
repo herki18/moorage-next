@@ -25,8 +25,16 @@ import { environmentServerConfigsAtom } from "~/state/server";
 import { readEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import type { ProjectEntry } from "./data";
-import { checkoutOn, checkoutsOf, defaultCheckout, isForgotten, type ProjectScope } from "./scope";
-import { allProjects, claimDefaultCheckout, readProducts } from "./store";
+import {
+  checkoutOn,
+  checkoutsOf,
+  defaultCheckout,
+  isCodeOf,
+  isForgotten,
+  type ProjectScope,
+  readProjectOfFolder,
+} from "./scope";
+import { claimDefaultCheckout } from "./store";
 
 export type OpenThread = (
   projectRef: ScopedProjectRef,
@@ -80,6 +88,14 @@ type CloneStart = { readonly ref: ScopedProjectRef } | { readonly refusal: unkno
 const projectOn = (environmentId: EnvironmentId, projectId: ProjectId) =>
   readProjects().find((entry) => entry.environmentId === environmentId && entry.id === projectId);
 
+const settingsOf = (environmentId: EnvironmentId) =>
+  appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
+
+type AdoptedCheckout = Pick<
+  EnvironmentProject,
+  "environmentId" | "id" | "workspaceRoot" | "scripts"
+>;
+
 const clonesOn = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(environmentProjectClonesAtom(environmentId));
 
@@ -116,34 +132,56 @@ export function claimDefault(
  * repository's own t3.json setup when it has one, otherwise the Project's setup command. Null when
  * that changes nothing; the person's own setup stays.
  */
-export async function worktreeScriptsOf(
-  environmentId: EnvironmentId,
-  checkout: { readonly id: ProjectId; readonly scripts: ReadonlyArray<ProjectScript> },
-  workspaceRoot: string,
+async function worktreeScriptsOf(
+  checkout: AdoptedCheckout,
   command: string,
 ): Promise<ReadonlyArray<ProjectScript> | null> {
-  const settings = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
+  const { environmentId } = checkout;
+  const settings = settingsOf(environmentId);
   if (!settings || !maySaveSetup(environmentId)) return null;
   return withMoorageWorktreeSetup(
     resolveProjectScripts(settings, checkout),
-    moorageWorktreeSetup(await readT3ProjectFile(environmentId, workspaceRoot), command),
+    moorageWorktreeSetup(await readT3ProjectFile(environmentId, checkout.workspaceRoot), command),
   );
 }
 
-async function giveWorktreeSetup(project: ProjectEntry, checkout: EnvironmentProject) {
-  const scripts = await worktreeScriptsOf(
-    checkout.environmentId,
-    checkout,
-    checkout.workspaceRoot,
-    project.setup,
+/** Whether nobody chose where the folder's new threads work, on it or on its computer. */
+function choseNoWorkspace(checkout: Pick<AdoptedCheckout, "environmentId" | "id">): boolean {
+  const settings = settingsOf(checkout.environmentId);
+  return (
+    settings !== undefined &&
+    settings.defaultThreadEnvMode === null &&
+    settings.projectSettingsOverrides[checkout.id]?.defaultThreadEnvMode === undefined
   );
-  if (scripts === null) return;
+}
+
+/**
+ * Gives a folder that becomes a Project's code what a clone of it gets: its setup for each new
+ * worktree, and T3 Code's own Workspace setting at New worktree, which every app and agent reads.
+ */
+export async function adoptCheckout(project: ProjectEntry, checkout: AdoptedCheckout) {
+  const scripts = await worktreeScriptsOf(checkout, project.setup);
+  const input = {
+    ...(scripts === null ? {} : { scripts }),
+    ...(choseNoWorkspace(checkout) ? { defaultThreadEnvMode: "worktree" as const } : {}),
+  };
+  if (Object.keys(input).length === 0) return;
   await runAtomCommand(
     appAtomRegistry,
     projectEnvironment.update,
-    { environmentId: checkout.environmentId, input: { projectId: checkout.id, scripts } },
+    { environmentId: checkout.environmentId, input: { projectId: checkout.id, ...input } },
     { reportFailure: false, reportDefect: false },
   );
+}
+
+/** Makes a checkout found on a computer the Project's there, unless it has one by now. */
+export async function adoptFound(project: ProjectEntry, checkout: EnvironmentProject) {
+  const claimed = await claimDefault(project, {
+    environmentId: checkout.environmentId,
+    projectId: checkout.id,
+    workspaceRoot: checkout.workspaceRoot,
+  });
+  if (claimed?.projectId === checkout.id) await adoptCheckout(project, checkout);
 }
 
 /**
@@ -161,6 +199,7 @@ export function projectClone(
     title: project.name,
     remoteUrl: repositoryRemote(project.repository),
     ...(branch ? { branch } : {}),
+    defaultThreadEnvMode: "worktree" as const,
     // Setup is saved as a project script; a session without that right still gets the code.
     ...(maySaveSetup(environmentId)
       ? {
@@ -175,8 +214,7 @@ export function projectClone(
 
 /** Where the Project's code goes on the computer. Null when its repository names no folder. */
 export function projectCloneFolder(project: ProjectEntry, environmentId: EnvironmentId) {
-  const settings = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
-  return codeFolderDestination(codeFolderOf(settings), project.repository);
+  return codeFolderDestination(codeFolderOf(settingsOf(environmentId)), project.repository);
 }
 
 /**
@@ -219,27 +257,10 @@ async function startClone(
   return { ref: scopeProjectRef(environmentId, projectId) };
 }
 
-/** A thread or draft on screen, as far as a new thread beside it needs it. */
-interface Viewed {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-}
-
-/** Whether the folder is the Project's code: a checkout, or the one still being cloned for it. */
-const isCodeOf = (project: ProjectEntry, folder: Viewed) =>
-  !isForgotten([project], { environmentId: folder.environmentId, id: folder.projectId }) &&
-  ((project.defaultCheckouts ?? []).some(
-    (kept) => kept.environmentId === folder.environmentId && kept.projectId === folder.projectId,
-  ) ||
-    checkoutsOf([project], readProjects()).some(
-      (checkout) =>
-        checkout.environmentId === folder.environmentId && checkout.id === folder.projectId,
-    ));
-
 /** The Project a new thread goes to without asking: the scope's only one, or the one in view. */
 export function projectToStart(
   scope: ProjectScope | null,
-  viewed: Viewed | null | undefined,
+  viewed: ScopedProjectRef | null | undefined,
 ): ProjectEntry | undefined {
   if (scope === null) return undefined;
   if (scope.projects.length === 1) return scope.projects[0];
@@ -263,7 +284,7 @@ export const projectsWithoutCode = (projects: ReadonlyArray<ProjectEntry>) =>
  */
 export function startInProject(
   scope: ProjectScope | null,
-  viewed: Viewed | null | undefined,
+  viewed: ScopedProjectRef | null | undefined,
   open: OpenThread,
 ): boolean {
   if (scope === null || scope.projects.length === 0) return false;
@@ -276,7 +297,7 @@ export function startInProject(
 
 /** A new thread in a folder the person pointed at: a Project's starts as that Project's do. */
 export function startInFolder(ref: ScopedProjectRef, open: OpenThread): void {
-  const project = allProjects(readProducts()).find((entry) => isCodeOf(entry, ref));
+  const project = readProjectOfFolder(ref);
   if (project === undefined) void open(ref);
   else startThreadIn(project, ref.environmentId, open);
 }
@@ -317,15 +338,13 @@ export function startThreadIn(
   if (checkout) {
     // The person chose no default here: the thread starts in a checkout without making it one.
     if (project.noDefaultOn?.includes(environmentId)) return openIn(checkout.id);
-    // A checkout found or kept by another client gets the Project's setup, as a clone does.
-    void claimDefault(project, {
-      environmentId,
-      projectId: checkout.id,
-      workspaceRoot: checkout.workspaceRoot,
-    }).then((claimed) => {
-      if (claimed?.projectId === checkout.id) void giveWorktreeSetup(project, checkout);
-    });
-    return openIn(checkout.id);
+    // Read before it is saved, which this thread does not wait for.
+    const inWorktree = choseNoWorkspace(checkout);
+    void adoptFound(project, checkout);
+    return void open(
+      scopeProjectRef(environmentId, checkout.id),
+      inWorktree ? { envMode: "worktree" } : undefined,
+    );
   }
   const key = `${environmentId}:${project.slug}`;
   const clone =

@@ -117,8 +117,6 @@ export interface ThreadActionMenuState {
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
-  /** Moorage Next: the thread works in a folder of its own, so a new thread continues in it. */
-  readonly inFreshFolder?: boolean;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
@@ -568,9 +566,7 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "new-thread-on-branch" as const,
-            label: state.inFreshFolder
-              ? resolve(msg("New thread in this folder"))
-              : resolve(msg`New thread on ${{ branch: state.branch }}`),
+            label: resolve(msg`New thread on ${{ branch: state.branch }}`),
             icon: "message-square-plus",
           },
         ]

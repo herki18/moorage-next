@@ -1,5 +1,4 @@
-import { markStartAnyway } from "~/moorage/freshFolders/freshFolders";
-import { readFreshFoldersServed } from "~/moorage/freshFolders/freshFoldersOn";
+import { answersForFolders, markStartAnyway } from "~/moorage/threadFolders/folderWork";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
@@ -2240,7 +2239,7 @@ function WorktreeSetupTimelineRow({
   const retry = ctx.onRetryWorkspacePreparation;
   const threadRef = ctx.threadRef;
   const onStartAnyway =
-    retryRunId !== null && retry && threadRef && readFreshFoldersServed(threadRef.environmentId)
+    retryRunId !== null && retry && threadRef && answersForFolders(threadRef.environmentId)
       ? () =>
           void markStartAnyway(threadRef.environmentId, threadRef.threadId).then((marked) => {
             if (marked) retry(retryRunId);

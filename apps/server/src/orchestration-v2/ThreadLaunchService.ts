@@ -81,7 +81,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
-import * as FreshFolders from "../moorage/freshFolders/FreshFolders.ts";
+import * as ThreadFolders from "../moorage/threadFolders/ThreadFolders.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
@@ -374,7 +374,7 @@ const make = Effect.gen(function* () {
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const taskFolders = yield* TaskFolders.TaskFolders;
   // Moorage Next: absent where only T3 Code's services are built, such as tests.
-  const freshFolders = Option.getOrNull(yield* Effect.serviceOption(FreshFolders.FreshFolders));
+  const threadFolders = Option.getOrNull(yield* Effect.serviceOption(ThreadFolders.ThreadFolders));
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -727,8 +727,6 @@ const make = Effect.gen(function* () {
     let createdBranch: string | null = null;
     let createdTaskFolder: string | null = null;
     let launchRepositories: ReadonlySet<string> | undefined;
-    // Moorage Next: the full copy this launch planned (moorage/freshFolders).
-    let plannedCopy: FreshFolders.FullCopyPlan | null = null;
     let setupTerminalId: string | null = null;
     let workspaceRecorded = false;
     let workspaceReleased = false;
@@ -867,19 +865,6 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
         // A plain project folder has no branch of its own to fetch or start from.
         const projectIsRepository = taskPlan === null || taskPlan.projectIsRepository;
-        // Moorage Next: T3 Code's own worktree unless this computer makes full copies. Recorded in
-        // the same uninterruptible step, so a cancel still releases a copy's reserved folder.
-        if (freshFolders !== null && taskPlan === null && branch !== null)
-          yield* Effect.uninterruptible(
-            freshFolders
-              .plan({
-                projectId: project.id,
-                projectRoot: project.workspaceRoot,
-                message: initialMessage?.text,
-                branch,
-              })
-              .pipe(Effect.tap((planned) => Effect.sync(() => (plannedCopy = planned)))),
-          );
         if (runId !== null) {
           yield* threads
             .dispatch({
@@ -919,9 +904,9 @@ const make = Effect.gen(function* () {
                 Effect.gen(function* () {
                   // Moorage Next: the code is already here, so an unreachable remote stops nothing.
                   const known =
-                    freshFolders === null
+                    threadFolders === null
                       ? null
-                      : yield* freshFolders.lastFetched(project.workspaceRoot, remote);
+                      : yield* threadFolders.lastFetched(project.workspaceRoot, remote);
                   if (known === null) return yield* error;
                   offlineDetail = `${remote.remoteName} is unreachable, using the last download`;
                   return known;
@@ -1034,89 +1019,75 @@ const make = Effect.gen(function* () {
               ok ? undefined : (detail ?? "submodule checkout failed"),
             ),
         };
-        const copyAs = plannedCopy as FreshFolders.FullCopyPlan | null;
         const worktree =
-          copyAs !== null && freshFolders !== null
-            ? yield* freshFolders
-                .makeCopy({
-                  sharedCopy: project.workspaceRoot,
-                  path: copyAs.path,
+          taskPlan === null
+            ? (yield* git
+                .createWorktree(
+                  {
+                    cwd: project.workspaceRoot,
+                    refName: startRef,
+                    newRefName: branch!,
+                    baseRefName,
+                    path: null,
+                  },
+                  { progress },
+                )
+                .pipe(
+                  Effect.catchIf(
+                    (error) => error.reason === "ref_not_found",
+                    (cause) =>
+                      Effect.fail(
+                        new ThreadLaunchBaseRefError({
+                          projectId: project.id,
+                          projectTitle: project.title,
+                          workspaceRoot: project.workspaceRoot,
+                          baseRef: requestedBaseRef,
+                          cause,
+                        }),
+                      ),
+                  ),
+                  Effect.mapError(mapError(input, "provision-worktree", threadId)),
+                )).worktree
+            : yield* taskFolders
+                .create({
+                  plan: taskPlan,
                   branch: branch!,
-                  startRef,
-                  baseRefName,
-                  progress,
-                })
-                .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)))
-            : taskPlan === null
-              ? (yield* git
-                  .createWorktree(
-                    {
-                      cwd: project.workspaceRoot,
-                      refName: startRef,
-                      newRefName: branch!,
-                      baseRefName,
-                      path: null,
-                    },
-                    { progress },
-                  )
-                  .pipe(
-                    Effect.catchIf(
-                      (error) => error.reason === "ref_not_found",
-                      (cause) =>
-                        Effect.fail(
-                          new ThreadLaunchBaseRefError({
-                            projectId: project.id,
-                            projectTitle: project.title,
-                            workspaceRoot: project.workspaceRoot,
-                            baseRef: requestedBaseRef,
-                            cause,
-                          }),
-                        ),
-                    ),
-                    Effect.mapError(mapError(input, "provision-worktree", threadId)),
-                  )).worktree
-              : yield* taskFolders
-                  .create({
-                    plan: taskPlan,
-                    branch: branch!,
-                    projectStart: { refName: startRef, baseRefName },
-                    baseBranch: input.workspaceStrategy.baseRef,
-                    startFromOrigin: input.workspaceStrategy.startFromOrigin === true,
-                    projectCommands: projectCommandsNow,
-                    projectProgress: progress,
-                    onClaimed: (taskFolder, claimedBranch) =>
-                      Effect.sync(() => {
-                        createdTaskFolder = taskFolder.root;
-                        createdWorktreePath = taskFolder.projectPath;
-                        createdBranch = claimedBranch;
-                      }),
-                    onRepository: ({ name, done, total }) =>
-                      setupTracker.stage(threadId, "checkout", {
-                        detail: `${name} (${done} of ${total})`,
-                      }),
-                  })
-                  .pipe(
-                    Effect.map((created) => {
-                      // A repository added later can check out a branch the user already had.
-                      launchRepositories = new Set([
-                        created.taskFolder.projectRoot,
-                        ...created.taskFolder.repositories.map((entry) => entry.repositoryPath),
-                      ]);
-                      leftOutDetail = TaskFolders.leftOutRepositoriesDetail(
-                        created.skippedRepositories,
-                      );
-                      if (created.existingBranchIn?.size) {
-                        launchRepositories = launchRepositories.difference(
-                          created.existingBranchIn,
-                        );
-                      }
-                      return {
-                        path: created.taskFolder.projectPath,
-                        refName: created.branch,
-                      };
+                  projectStart: { refName: startRef, baseRefName },
+                  baseBranch: input.workspaceStrategy.baseRef,
+                  startFromOrigin: input.workspaceStrategy.startFromOrigin === true,
+                  projectCommands: projectCommandsNow,
+                  projectProgress: progress,
+                  onClaimed: (taskFolder, claimedBranch) =>
+                    Effect.sync(() => {
+                      createdTaskFolder = taskFolder.root;
+                      createdWorktreePath = taskFolder.projectPath;
+                      createdBranch = claimedBranch;
                     }),
-                    Effect.mapError(mapError(input, "provision-worktree", threadId)),
-                  );
+                  onRepository: ({ name, done, total }) =>
+                    setupTracker.stage(threadId, "checkout", {
+                      detail: `${name} (${done} of ${total})`,
+                    }),
+                })
+                .pipe(
+                  Effect.map((created) => {
+                    // A repository added later can check out a branch the user already had.
+                    launchRepositories = new Set([
+                      created.taskFolder.projectRoot,
+                      ...created.taskFolder.repositories.map((entry) => entry.repositoryPath),
+                    ]);
+                    leftOutDetail = TaskFolders.leftOutRepositoriesDetail(
+                      created.skippedRepositories,
+                    );
+                    if (created.existingBranchIn?.size) {
+                      launchRepositories = launchRepositories.difference(created.existingBranchIn);
+                    }
+                    return {
+                      path: created.taskFolder.projectPath,
+                      refName: created.branch,
+                    };
+                  }),
+                  Effect.mapError(mapError(input, "provision-worktree", threadId)),
+                );
         worktreePath = worktree.path;
         branch = worktree.refName;
         createdWorktreePath = worktreePath;
@@ -1200,16 +1171,7 @@ const make = Effect.gen(function* () {
               const taskFolderRoot = createdTaskFolder ?? existingFolder?.root ?? null;
               const renamed =
                 taskFolderRoot === null
-                  ? // Moorage Next: a full copy's branch takes its folder's suffix.
-                    plannedCopy !== null && freshFolders !== null
-                    ? yield* freshFolders.renameBranch({
-                        sharedCopy: project.workspaceRoot,
-                        folder: worktreeCwd,
-                        suffix: plannedCopy.suffix,
-                        oldBranch,
-                        newBranch,
-                      })
-                    : yield* git.renameBranch({ cwd: worktreeCwd, oldBranch, newBranch })
+                  ? yield* git.renameBranch({ cwd: worktreeCwd, oldBranch, newBranch })
                   : yield* taskFolders.renameBranch({
                       root: taskFolderRoot,
                       oldBranch,
@@ -1308,7 +1270,7 @@ const make = Effect.gen(function* () {
       const setup =
         worktreePath === null ||
         (yield* projectCommandsNow) !== "permitted" ||
-        (freshFolders !== null && (yield* freshFolders.takeStartAnyway(threadId)))
+        (threadFolders !== null && (yield* threadFolders.takeStartAnyway(threadId)))
           ? ({ status: "no-script" } as const)
           : yield* setupScripts
               .runForThread({
@@ -1428,9 +1390,6 @@ const make = Effect.gen(function* () {
             yield* terminals
               .close({ threadId, terminalId: setupTerminalId, deleteHistory: true })
               .pipe(Effect.ignore);
-          // Moorage Next: give up a planned copy's folder nothing was made in.
-          if (plannedCopy !== null && createdWorktreePath === null && freshFolders !== null)
-            yield* freshFolders.release(plannedCopy.path);
           if (
             tracked &&
             createdWorktreePath &&
@@ -1450,8 +1409,7 @@ const make = Effect.gen(function* () {
                       })
                       .pipe(
                         Effect.andThen(
-                          // Moorage Next: a full copy's branch lived only in the deleted copy.
-                          removedBranch === null || plannedCopy !== null
+                          removedBranch === null
                             ? Effect.void
                             : git
                                 .deleteLocalBranch({

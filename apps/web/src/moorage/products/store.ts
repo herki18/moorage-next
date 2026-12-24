@@ -183,7 +183,7 @@ const keepsWorkAtom = Atom.family((environmentId: EnvironmentId) =>
   }),
 );
 
-const productsStateAtom = Atom.make((get): ProductsState => {
+export const productsStateAtom = Atom.make((get): ProductsState => {
   const home = get(homeAtom);
   if (home.server === null)
     return {
@@ -320,6 +320,16 @@ export function useMayChangeProducts(): boolean {
     productsEnvironment.changeProject.permissionAtom(server?.id ?? null),
   );
   return !connected || allowed;
+}
+
+/** The same for code outside React, once the home has answered. */
+export function readMayChangeProducts(): boolean {
+  const { server, connected } = readProductsState().home;
+  return (
+    server !== null &&
+    connected &&
+    appAtomRegistry.get(productsEnvironment.changeProject.permissionAtom(server.id))
+  );
 }
 
 /** Null when it was kept; otherwise what to tell the person. */

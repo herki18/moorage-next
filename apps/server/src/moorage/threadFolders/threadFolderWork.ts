@@ -1,14 +1,13 @@
+import type { MoorageThreadFolderWork } from "@t3tools/contracts/moorageThreadFolders";
 import type { WorktreeCleanupRules } from "@t3tools/contracts/settings";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import type { StorageChecks } from "../../storageCleanup.ts";
 import { lines, parseStatus, readGit } from "../storage/gitWork.ts";
-import { folderKey, fullCopySource } from "./freshFolderPaths.ts";
 
-/** Beyond this many tags of its own a command line gets too long; then every tag counts. */
-const OWN_TAGS_LIMIT = 200;
 const IGNORED_NAMES_LIMIT = 5;
 /** What installs and builds call their folders. Anything else that Git ignores is named. */
 const MADE_AGAIN =
@@ -29,15 +28,22 @@ const orUnknown = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.orElseSucceed(() => null),
   );
 
+/** A path as compared with others: symlinks resolved, and case folded where Windows ignores it. */
+export const folderKey = Effect.fn("ThreadFolderWork.folderKey")(function* (folder: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const resolved = (yield* Path.Path).resolve(folder);
+  const real = yield* fileSystem.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved));
+  return (yield* HostProcess.isWindows) ? real.toLowerCase() : real;
+});
+
 /**
- * What goes with a folder when it is deleted, null where it could not be told. A full copy
- * (`copy`) takes its whole repository with it; a worktree's branches and stashes stay in the shared
- * copy, so there only a detached HEAD's commits go. Submodules keep a repository inside either.
- * `checks` are the ones the clean-up and the Storage page decide with.
+ * What goes with a thread's worktree when it is deleted, null where it could not be told. Its
+ * branches and stashes stay in the project's folder, so of its commits only those of a detached
+ * HEAD go. A submodule keeps a repository of its own inside. `checks` are the ones the clean-up and
+ * the Storage page decide with.
  */
-export const readFreshFolderWork = Effect.fn("FreshFolderWork.read")(function* (input: {
+export const readThreadFolderWork = Effect.fn("ThreadFolderWork.read")(function* (input: {
   readonly folder: string;
-  readonly madeAs: "copy" | "worktree";
   readonly checks: Pick<
     StorageChecks,
     "branchChanged" | "hiddenTrackedChange" | "submoduleRemoval"
@@ -45,7 +51,7 @@ export const readFreshFolderWork = Effect.fn("FreshFolderWork.read")(function* (
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { folder, madeAs, checks } = input;
+  const { folder, checks } = input;
   /** All of it: a list that was cut off says nothing about what it leaves out. */
   const read = (cwd: string, args: ReadonlyArray<string>, allowNonZeroExit = false) =>
     readGit(cwd, args, { allowNonZeroExit }).pipe(
@@ -55,16 +61,23 @@ export const readFreshFolderWork = Effect.fn("FreshFolderWork.read")(function* (
       ),
       Effect.map((result) => result.stdout),
     );
-  const count = (args: ReadonlyArray<string>) =>
-    orUnknown(
-      read(folder, args).pipe(
-        Effect.filterOrFail(
-          (stdout) => /^\d+\s*$/.test(stdout),
-          () => "no number" as const,
-        ),
-        Effect.map(Number),
+  const looseCommits = orUnknown(
+    read(folder, [
+      "rev-list",
+      "--count",
+      "HEAD",
+      "--not",
+      "--branches",
+      "--tags",
+      "--remotes",
+    ]).pipe(
+      Effect.filterOrFail(
+        (stdout) => /^\d+\s*$/.test(stdout),
+        () => "no number" as const,
       ),
-    );
+      Effect.map(Number),
+    ),
+  );
 
   const changes = read(folder, [
     "status",
@@ -115,64 +128,15 @@ export const readFreshFolderWork = Effect.fn("FreshFolderWork.read")(function* (
     return { isHidden, submodules, inSubmodules: reason !== null };
   });
 
-  /** Tags the copy did not get from its shared copy, or every tag when that can't be compared. */
-  const ownTags = Effect.gen(function* () {
-    const list = ["for-each-ref", "--format=%(objectname) %(refname)", "refs/tags"];
-    const here = lines(yield* read(folder, list), "\n");
-    if (here.length === 0) return [];
-    const source = yield* fullCopySource(path, folder);
-    const shared = source === null ? null : yield* orUnknown(read(source, list));
-    if (shared === null) return ["--tags"];
-    const known = new Set(lines(shared, "\n"));
-    const own = here.filter((tag) => !known.has(tag));
-    return own.length > OWN_TAGS_LIMIT
-      ? ["--tags"]
-      : own.map((tag) => tag.slice(tag.indexOf(" ") + 1));
-  });
-
-  const commits =
-    madeAs === "worktree"
-      ? count(["rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"])
-      : orUnknown(ownTags).pipe(
-          Effect.flatMap((tags) =>
-            tags === null
-              ? Effect.succeed(null)
-              : count([
-                  "rev-list",
-                  "--count",
-                  // Checkpoints only picture the folder; stashes and tags are looked at apart.
-                  "--exclude=refs/t3/*",
-                  "--exclude=refs/stash",
-                  "--exclude=refs/tags/*",
-                  // Holds every HEAD too, a detached one and those of other worktrees.
-                  "--all",
-                  ...tags,
-                  "--not",
-                  "--remotes",
-                ]),
-          ),
-        );
-
-  const stashes =
-    madeAs === "worktree"
-      ? Effect.succeed(0)
-      : orUnknown(
-          read(folder, ["stash", "list", "-z", "--format=%H"]).pipe(
-            Effect.map((stdout) => lines(stdout).length),
-          ),
-        );
-
   const worktrees = orUnknown(
     Effect.gen(function* () {
       const listed = (yield* read(folder, ["worktree", "list", "--porcelain"])).split(/\r?\n\r?\n/);
-      const own = yield* folderKey(path, folder);
+      const own = yield* folderKey(folder);
       const others = yield* Effect.filter(listed, (entry) =>
         Effect.gen(function* () {
           const [, checkout] = /^worktree (.+)$/m.exec(entry) ?? [];
           if (checkout === undefined || /^(bare|prunable)\b/m.test(entry)) return false;
-          const key = yield* folderKey(path, checkout);
-          if (key === own) return false;
-          return madeAs === "copy" || key.startsWith(own + path.sep);
+          return (yield* folderKey(checkout)).startsWith(own + path.sep);
         }),
       );
       return others.length;
@@ -186,8 +150,7 @@ export const readFreshFolderWork = Effect.fn("FreshFolderWork.read")(function* (
       halfDone: orUnknown(
         checks.branchChanged(folder, undefined).pipe(Effect.map((changed) => changed === true)),
       ),
-      commits,
-      stashes,
+      looseCommits,
       worktrees,
     },
     { concurrency: 3 },
@@ -224,13 +187,11 @@ export const readFreshFolderWork = Effect.fn("FreshFolderWork.read")(function* (
         : seen.changed === null || seen.hidden === null
           ? null
           : false,
-    /** A rebase, merge or bisect that is not finished can hold changes nothing else shows. */
     halfDone: seen.halfDone,
-    unpushedCommits: seen.commits,
-    stashes: seen.stashes,
+    looseCommits: seen.looseCommits,
     submoduleWork: seen.hidden === null ? null : seen.hidden.inSubmodules,
     worktrees: seen.worktrees,
     ignoredFiles: (ignored ?? []).slice(0, IGNORED_NAMES_LIMIT),
     ignoredFileCount: ignored === null ? null : ignored.length,
-  };
+  } satisfies MoorageThreadFolderWork;
 });

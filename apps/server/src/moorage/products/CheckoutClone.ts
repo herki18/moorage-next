@@ -109,6 +109,19 @@ export const start = Effect.fn("CheckoutClone.start")(function* (
 ) {
   const projects = yield* ProjectService.ProjectService;
   const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const giveWorkspace = Effect.fn("CheckoutClone.giveWorkspace")(
+    function* (projectId: ProjectId) {
+      if (input.defaultThreadEnvMode === undefined) return;
+      if ((yield* serverSettings.getSettings).defaultThreadEnvMode !== null) return;
+      yield* projects.update({
+        commandId: CommandId.make(`project-clone-workspace:${projectId}`),
+        projectId,
+        defaultThreadEnvMode: input.defaultThreadEnvMode,
+      });
+    },
+    Effect.ignoreCause({ log: true }),
+  );
   return yield* tracker.start(input, {
     ...(yield* cloneHooks(input.setup, starter)),
     createProject: (project) =>
@@ -121,7 +134,7 @@ export const start = Effect.fn("CheckoutClone.start")(function* (
           createWorkspaceRootIfMissing: true,
         })
         .pipe(
-          Effect.asVoid,
+          Effect.andThen(giveWorkspace(project.projectId)),
           Effect.mapError((cause) =>
             cause._tag === "ProjectConflictError"
               ? cause
@@ -229,6 +242,7 @@ export const cloneProject = Effect.fn("CheckoutClone.cloneProject")(function* (
       remoteUrl: repositoryRemote(project.repository),
       destinationPath,
       ...(branch ? { branch } : {}),
+      defaultThreadEnvMode: "worktree",
       ...(starter.savesSetup
         ? { setup: { ...(setup ? { command: setup } : {}), inCheckout: false } }
         : {}),

@@ -1,4 +1,4 @@
-import { setupScriptFailed } from "@t3tools/client-runtime/moorage-fresh-folders";
+import { setupScriptFailed } from "@t3tools/client-runtime/state/moorage-thread-folders";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 

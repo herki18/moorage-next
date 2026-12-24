@@ -35,13 +35,11 @@ export function resolveNewTaskWorkspaceLabel(
   input: {
     readonly workspaceMode: WorkspaceMode;
     readonly worktreePath: string | null;
-    /** Moorage Next: the computer makes each new thread a fresh folder of its own. */
-    readonly freshFolders?: boolean;
   },
   resolve: MessageResolver = mSource,
 ): string {
   if (input.workspaceMode === "worktree") {
-    return input.freshFolders ? resolve(msg("Fresh folder")) : resolve(msg("New worktree"));
+    return resolve(msg("New worktree"));
   }
   return input.worktreePath ? resolve(msg("Current worktree")) : resolve(msg("Current checkout"));
 }

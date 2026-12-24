@@ -39,7 +39,7 @@ import {
   threadErrorText,
 } from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
-import { startAnyway } from "../../moorage/freshFolders.ts";
+import { startAnyway } from "../../moorage/startAnyway.ts";
 import {
   buildThreadFeed,
   createThreadFeedCache,
@@ -1533,7 +1533,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     "windows";
   const startsAnyway = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
-    (config) => config?.environment.capabilities.moorageFreshFolders === true,
+    (config) => config?.environment.capabilities.moorageThreadFolders === true,
   );
   const windowsDrivePaths = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),

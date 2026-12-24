@@ -1,4 +1,4 @@
-import { threadFolderDeleteQuestion } from "~/moorage/freshFolders/freshFolders";
+import { threadFolderDeleteQuestion } from "~/moorage/threadFolders/folderWork";
 import {
   markedTextEnglish,
   type MarkedText,
@@ -747,8 +747,8 @@ export function useThreadActions() {
     const automaticWorktreeCleanup = environmentSettings
       ? resolveWorktreeCleanup(environmentSettings, thread.projectId).worktreeOnDelete
       : false;
-    // Moorage Next: names a fresh folder and warns of work only it holds (moorage/freshFolders).
-    const freshFolderQuestion =
+    // Moorage Next: names the work only the folder holds (moorage/threadFolders).
+    const folderQuestion =
       canDeleteWorktree && orphanedWorktreePath !== null
         ? await threadFolderDeleteQuestion(
             threadRef.environmentId,
@@ -760,11 +760,11 @@ export function useThreadActions() {
     if (
       canDeleteWorktree &&
       localApi &&
-      (!automaticWorktreeCleanup || freshFolderQuestion?.mustAsk === true)
+      (!automaticWorktreeCleanup || folderQuestion?.mustAsk === true)
     ) {
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
-          freshFolderQuestion?.message ??
+          folderQuestion?.message ??
             [
               m(msg("This thread is the only one linked to this worktree:")),
               displayWorktreePath ?? orphanedWorktreePath,
@@ -773,8 +773,8 @@ export function useThreadActions() {
             ].join("\n"),
           {
             variant: "destructive",
-            confirmLabel: freshFolderQuestion?.confirmLabel ?? m(msg("Delete worktree")),
-            cancelLabel: freshFolderQuestion?.cancelLabel ?? m(msg("Keep worktree")),
+            confirmLabel: m(msg("Delete worktree")),
+            cancelLabel: m(msg("Keep worktree")),
           },
         ),
       );
@@ -885,7 +885,7 @@ export function useThreadActions() {
 
     // Moorage Next: the agent may have written or committed something since the question was asked,
     // which it stops doing only now. The answer was only about what the question named.
-    if (freshFolderQuestion !== null) {
+    if (folderQuestion !== null) {
       await sessionStopped;
       const latest = await threadFolderDeleteQuestion(
         threadRef.environmentId,
@@ -893,7 +893,7 @@ export function useThreadActions() {
         displayWorktreePath ?? orphanedWorktreePath,
         m,
       );
-      if (latest?.message !== freshFolderQuestion.message) {
+      if (latest?.message !== folderQuestion.message) {
         toastManager.add(
           stackedThreadToast({
             type: "warning",
