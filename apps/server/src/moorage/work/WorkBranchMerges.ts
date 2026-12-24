@@ -1,4 +1,5 @@
-import type { MoorageWorkActor, RepositoryIdentity } from "@t3tools/contracts";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
+import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";

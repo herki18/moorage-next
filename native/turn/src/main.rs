@@ -21,6 +21,8 @@ const GUARD: &str = "__guard";
 const POLL: Duration = Duration::from_millis(300);
 /// Agents' programs show nothing for a long wait otherwise, and one of them gives up after 30 min.
 const REMIND: Duration = Duration::from_secs(600);
+/// How often new numbers in a reason are written down: everyone who shows the line reads them.
+const NEW_NUMBERS: Duration = Duration::from_secs(5);
 /// Claude ends everything 0.4 s after it has asked.
 const ASKED_FROM_OUTSIDE: Duration = Duration::from_millis(200);
 /// For what a command leaves running when it ends by itself.
@@ -158,6 +160,7 @@ fn cannot_start(command: &[OsString], error: &io::Error) -> i32 {
 fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
     let parent = os::parent();
     let mut told: Option<(Instant, Option<Reason>)> = None;
+    let mut written: Option<(Instant, Reason)> = None;
     loop {
         let why = match line.try_start(&mut ticket) {
             Ok(Answer::Start) => return run_in_place(Some(line), ticket, command),
@@ -179,6 +182,17 @@ fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
                 None
             }
         };
+        if let Some(why) = &why
+            && written.as_ref().is_none_or(|(at, old)| {
+                !is_same_code(Some(old), Some(why)) || at.elapsed() > NEW_NUMBERS
+            })
+        {
+            if ticket.entry.set_why(why) {
+                // Only for show: the command waits all the same.
+                let _ = line.write(&ticket.entry);
+            }
+            written = Some((Instant::now(), why.clone()));
+        }
         let reason = why.as_ref().map_or(String::new(), |why| format!(": {why}"));
         match &told {
             None => {
@@ -190,9 +204,7 @@ fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
             }
             // The numbers in a reason change all the time.
             Some((at, old))
-                if old.as_ref().map(std::mem::discriminant)
-                    != why.as_ref().map(std::mem::discriminant)
-                    || at.elapsed() > REMIND =>
+                if !is_same_code(old.as_ref(), why.as_ref()) || at.elapsed() > REMIND =>
             {
                 say(&format!("still waiting{reason}."));
                 told = Some((Instant::now(), why));
@@ -205,6 +217,10 @@ fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
             return 143;
         }
     }
+}
+
+fn is_same_code(one: Option<&Reason>, other: Option<&Reason>) -> bool {
+    one.map(std::mem::discriminant) == other.map(std::mem::discriminant)
 }
 
 /// What the guard tells `turn`, one line each.

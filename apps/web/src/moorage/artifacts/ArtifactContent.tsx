@@ -1,10 +1,11 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { HTML_RENDER_FULLSCREEN_PARAM } from "@t3tools/shared/htmlRender";
-import { Code2Icon, DownloadIcon, ExternalLinkIcon, EyeIcon } from "lucide-react";
+import { Code2Icon, DownloadIcon, ExternalLinkIcon, EyeIcon, Maximize2Icon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
+import { ExpandedHtmlRender, fullscreenSrc } from "~/components/chat/HtmlRenderFrame";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
 import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview";
@@ -17,7 +18,7 @@ import {
 import { AttachmentImage } from "~/components/media/AttachmentImage";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
-import { readFile, resourceOf } from "./files";
+import { freshUrl, readFile, resourceOf } from "./files";
 import { isDrawnPage, type Artifact } from "./kinds";
 import { picturesAround } from "./picturesAround";
 import { SiteFrame } from "./SiteFrame";
@@ -171,12 +172,21 @@ function DrawnPage({
     setSrc(`${state.url}?${HTML_RENDER_FULLSCREEN_PARAM}`);
   const [height, setHeight] = useState(480);
   const [source, setSource] = useState(false);
+  const [largeSrc, setLargeSrc] = useState<string | null>(null);
+  const openLarge = async () => {
+    const url = await freshUrl(environmentId, resourceOf(artifact));
+    if (url !== null) setLargeSrc(fullscreenSrc(url));
+    else toastManager.add({ type: "error", title: "Could not open this page" });
+  };
   return (
     <FileBox
       name={file.name}
       className={source ? TALL : undefined}
       actions={
         <>
+          <FileSurfaceAction label="Expand page" onPress={() => void openLarge()}>
+            <Maximize2Icon className="size-3.5" />
+          </FileSurfaceAction>
           <FileSurfaceAction
             label={source ? "Show the page" : "Show how it is written"}
             onPress={() => setSource(!source)}
@@ -214,6 +224,15 @@ function DrawnPage({
           {spots}
         </div>
       )}
+      {largeSrc !== null ? (
+        <ExpandedHtmlRender
+          environmentId={environmentId}
+          resource={resourceOf(artifact)}
+          src={largeSrc}
+          htmlRender={{ attachmentId: String(artifact.number), title: artifact.title, height }}
+          onClose={() => setLargeSrc(null)}
+        />
+      ) : null}
     </FileBox>
   );
 }

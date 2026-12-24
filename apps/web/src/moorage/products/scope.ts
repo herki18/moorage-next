@@ -7,11 +7,8 @@ import {
 } from "@t3tools/client-runtime/moorage-repositories";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { selectGroupDefaultProject } from "@t3tools/client-runtime/state/project-grouping";
-import {
-  PULL_REQUEST_LIST_PROJECT_LIMIT,
-  type EnvironmentId,
-  type ProjectId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { PULL_REQUEST_LIST_PROJECT_LIMIT } from "@t3tools/contracts/pullRequest";
 
 import {
   ISSUES_PANEL_REF,

@@ -1,21 +1,20 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { SimlockDeviceHostConfig } from "@t3tools/contracts/device";
+import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProjectScript } from "@t3tools/contracts/project";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import {
   DEFAULT_SERVER_SETTINGS,
-  type ManagedPolicyDocument,
-  ModelSelection,
-  ProjectId,
-  ProjectScript,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  SecretProviderId,
   ServerSettings,
   ServerSettingsPatch,
   UsageLimitSourceConfig,
-  UsageLimitSourceId,
-  type SettingsSecretValue,
-  type SimlockDeviceHostConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import type { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { createModelSelection } from "@t3tools/shared/model";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -731,6 +730,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const store = yield* ServerSecretStore.ServerSecretStore;
         const instanceId = ProviderInstanceId.make("antigravity_secrets");
         const saved = yield* service.updateSettings({
+          turnLimits: {
+            total: 3,
+            kinds: {},
+            folders: [{ folders: ["/home/me/private"], off: true, total: null, kinds: {} }],
+          },
           providerInstances: {
             [instanceId]: {
               driver: ProviderDriverKind.make("antigravity"),
@@ -778,6 +782,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const client = ServerSettingsModule.redactServerSettingsForClient(saved, {
           secretReferences: true,
         });
+        // Folders outside the app's projects are only for people who may change settings.
+        assert.deepEqual(client.turnLimits, { total: 3, kinds: {}, folders: [] });
+        assert.deepEqual(
+          ServerSettingsModule.redactServerSettingsForClient(saved, {
+            secretReferences: true,
+            canWriteSettings: true,
+          }).turnLimits,
+          saved.turnLimits,
+        );
         const disk = yield* fs.readFileString(config.settingsPath);
         for (const value of values) {
           assert.include(JSON.stringify(saved), value);

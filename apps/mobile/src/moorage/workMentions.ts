@@ -1,9 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { workMentionsIn } from "@t3tools/client-runtime/moorage-work-mentions";
-import type { EnvironmentId, MoorageWorkSummary } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageWorkSummary } from "@t3tools/contracts/moorageWork";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMemo } from "react";
 
 import type { SelectableMarkdownWorkItem } from "../native/SelectableMarkdownText.types";

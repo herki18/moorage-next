@@ -1,15 +1,15 @@
 import { RegistryContext } from "@effect/atom-react";
-import { EnvironmentId, type BuildsPageSnapshot } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BuildsPageSnapshot } from "@t3tools/contracts/builds";
 import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { AppRouteModal } from "../AppRouteModal";
-import { BuildsQueueView } from "./BuildsPage";
+import { OlderBuildQueueView } from "./OlderBuildQueue";
 
 const environmentId = EnvironmentId.make("primary");
-const environments = [{ id: environmentId, label: "herki-desktop" }] as const;
 const knownProjects = [{ cwd: "/repo/moorage-next", name: "moorage-next" }] as const;
 const emptySet: ReadonlySet<number> = new Set();
 
@@ -66,16 +66,13 @@ it("shows the queue read-only to guests without settings access (no Stop, Remove
   await using screen = await render(
     <RegistryContext.Provider value={appAtomRegistry}>
       <AppRouteModal label="Builds">
-        <BuildsQueueView
+        <OlderBuildQueueView
           environmentId={environmentId}
-          environmentLabel="herki-desktop"
-          environments={environments}
           page={sampleSnapshot}
           canControl={false}
           knownProjects={knownProjects}
           stoppingIds={emptySet}
           modeBusy={false}
-          onSelectEnvironment={vi.fn()}
           onStop={vi.fn()}
           onSetMode={vi.fn()}
         />
@@ -94,23 +91,20 @@ it("shows the queue read-only to guests without settings access (no Stop, Remove
   await expect.element(screen.getByRole("button", { name: "Resume" })).not.toBeInTheDocument();
 });
 
-it("shows Stop, Remove, and queue mode controls when permitted and reports not-running plainly", async () => {
+it("shows Stop, Remove, and queue mode controls when permitted", async () => {
   const onStop = vi.fn();
   const onSetMode = vi.fn();
 
   await using screen = await render(
     <RegistryContext.Provider value={appAtomRegistry}>
       <AppRouteModal label="Builds">
-        <BuildsQueueView
+        <OlderBuildQueueView
           environmentId={environmentId}
-          environmentLabel="herki-desktop"
-          environments={environments}
           page={sampleSnapshot}
           canControl
           knownProjects={knownProjects}
           stoppingIds={emptySet}
           modeBusy={false}
-          onSelectEnvironment={vi.fn()}
           onStop={onStop}
           onSetMode={onSetMode}
         />
@@ -128,37 +122,4 @@ it("shows Stop, Remove, and queue mode controls when permitted and reports not-r
 
   await screen.getByRole("button", { name: "Resume" }).click();
   expect(onSetMode).toHaveBeenCalledWith("running");
-
-  await screen.rerender(
-    <RegistryContext.Provider value={appAtomRegistry}>
-      <AppRouteModal label="Builds">
-        <BuildsQueueView
-          environmentId={environmentId}
-          environmentLabel="herki-desktop"
-          environments={environments}
-          page={{
-            type: "snapshot",
-            state: "not-running",
-            mode: null,
-            reason: null,
-            changedAt: null,
-            drainRemaining: 0,
-            modeSaved: true,
-            maxConcurrent: 0,
-            memory: null,
-            builds: [],
-          }}
-          canControl
-          knownProjects={knownProjects}
-          stoppingIds={emptySet}
-          modeBusy={false}
-          onSelectEnvironment={vi.fn()}
-          onStop={onStop}
-          onSetMode={onSetMode}
-        />
-      </AppRouteModal>
-    </RegistryContext.Provider>,
-  );
-
-  await expect.element(screen.getByText("The build service is not running.")).toBeVisible();
 });

@@ -1,4 +1,5 @@
-import type { ChatAttachment, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 import {

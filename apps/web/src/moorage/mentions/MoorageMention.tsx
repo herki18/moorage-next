@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, MoorageWorkSummary, ScopedThreadRef } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { MoorageWorkSummary } from "@t3tools/contracts/moorageWork";
+import * as Atom from "effect/reactivity/Atom";
 import type { ReactElement, ReactNode } from "react";
 
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";

@@ -6,7 +6,7 @@ import {
   type ProjectEntry,
   type WorkRow,
 } from "@t3tools/client-runtime/moorage-sample-work";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 const allProjects = (products: ReadonlyArray<ProductEntry>) =>
   products.flatMap((product) => product.projects);

@@ -14,15 +14,15 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   MOORAGE_ARTIFACT_MAX_UPLOAD_BYTES,
   type MoorageArtifact,
   type MoorageArtifactAddNoteInput,
   MoorageArtifactChangedError,
   type MoorageArtifactUpdateInput,
   type MoorageArtifactUpload,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/moorageArtifacts";
 import { imageMimeType } from "@t3tools/shared/image";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

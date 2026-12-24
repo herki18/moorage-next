@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 
 /** The label Moorage Next's own calls have in traces and metrics. */
 export const MOORAGE_RPC_AGGREGATES = {
@@ -24,6 +24,11 @@ export const MOORAGE_RPC_AGGREGATES = {
   [WS_METHODS.moorageProductsAddProject]: "moorage",
   [WS_METHODS.moorageProductsChangeProject]: "moorage",
   [WS_METHODS.moorageProductsRemoveProject]: "moorage",
+  [WS_METHODS.moorageTurnsCounts]: "moorage",
+  [WS_METHODS.moorageTurnsPage]: "moorage",
+  [WS_METHODS.moorageTurnsStop]: "moorage",
+  [WS_METHODS.moorageTurnsSetOff]: "moorage",
+  [WS_METHODS.moorageTurnsSetLimit]: "moorage",
   [WS_METHODS.moorageWorkList]: "moorage",
   [WS_METHODS.moorageWorkSubscribe]: "moorage",
   [WS_METHODS.moorageWorkGet]: "moorage",
