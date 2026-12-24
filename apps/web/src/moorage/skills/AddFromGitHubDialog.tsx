@@ -46,7 +46,7 @@ function entryProblem(entry: MoorageSkillLinkEntry, resolve: MessageResolver): s
     case "name-taken":
       return resolve(msg("Another skill has this name already."));
     case "too-large":
-      return resolve(msg("Too large: a skill has at most 64 files of 256 KB, and 1 MB together."));
+      return resolve(msg("Too large: a skill has at most 250 files of 1 MB, and 5 MB together."));
     case "invalid":
       return isKnownRule(entry.detail)
         ? skillBundleProblemText({ path: SKILL_MD, reason: entry.detail }, resolve)
@@ -133,7 +133,7 @@ function FoundSkill({
       <LeftOutFiles
         files={leftOut.map((left) => ({
           path: left,
-          why: gt`not a text file, or a name that a skill can't have`,
+          why: gt`a link, or a name that a skill can't have`,
           named: files.some(({ text }) => text.includes(left)),
         }))}
       />

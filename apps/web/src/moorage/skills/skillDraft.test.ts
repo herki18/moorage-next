@@ -8,8 +8,9 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildSkillZip, readSkillZip } from "./bundleHelpers";
+import { skillContentOf } from "./skillContent";
 import { SkillDraft, type SkillDraftDependencies, skillDraftOf } from "./skillDraft";
-import { mergeText } from "./skillDraftMerge";
+import { mergeSkillFiles, mergeText } from "./skillDraftMerge";
 
 const ENVIRONMENT = EnvironmentId.make("env-test");
 const NAME = "release-checklist";
@@ -25,6 +26,14 @@ const SCRIPT: MoorageSkillFile = {
   path: "scripts/check.sh",
   text: "#!/usr/bin/env bash\necho ok\n",
   executable: true,
+};
+
+const LOGO = "assets/logo.png";
+const pictureBytes = (seed: number) => new Uint8Array([137, 80, 78, 71, 0, seed]);
+/** A picture as the server hands it over: without its content, which this browser never had. */
+const published = (seed: number, path = LOGO): MoorageSkillFile => {
+  const { text, binary } = skillContentOf(path, pictureBytes(seed));
+  return { path, text, executable: false, ...(binary ? { binary: { ...binary } } : {}) };
 };
 
 function detailOf(headRev: number, ...files: ReadonlyArray<MoorageSkillFile>): MoorageSkillDetail {
@@ -97,6 +106,72 @@ describe("mergeText", () => {
     ["a last line without its end", "a\nb\nc", "a\nb\nc\nd", "A\nb\nc", "A\nb\nc\nd", false],
   ])("%s", (_name, base, mine, theirs, text, clashes) => {
     expect(mergeText(base, mine, theirs)).toEqual({ text, clashes });
+  });
+});
+
+describe("files that are not text", () => {
+  it("in a merge, one side's stands whole, and two new ones clash", () => {
+    const [was, mine, theirs] = [published(1), published(2), published(3)];
+    const merge = (my: MoorageSkillFile, their: MoorageSkillFile) =>
+      mergeSkillFiles([was], [my], [their]);
+    expect(merge(was, theirs)).toEqual({ files: [theirs], clashes: [] });
+    expect(merge(mine, was)).toEqual({ files: [mine], clashes: [] });
+    expect(merge(mine, theirs)).toEqual({ files: [mine], clashes: [LOGO] });
+    expect(merge(mine, { path: LOGO, text: "now text\n", executable: false })).toEqual({
+      files: [mine],
+      clashes: [LOGO],
+    });
+  });
+
+  it("are sent with their content after a rename, a merge and an undo", async () => {
+    const sent: Array<MoorageSkillPublishInput> = [];
+    const draft = browser().open(detailOf(1, skillMd("one\n"), published(1)), {
+      publish: async (input) => {
+        sent.push(input);
+        return { problem: "not sent in this test" };
+      },
+    });
+    draft.addFile("assets/new.png", skillContentOf("new.png", pictureBytes(7)), false);
+    draft.renameFile("assets/new.png", "assets/icon.png");
+    draft.deleteFile("assets/icon.png")();
+    draft.renameFile(LOGO, "assets/old-logo.png");
+    draft.follow(detailOf(2, skillMd("theirs\n"), published(1)));
+    draft.combine();
+    await draft.publish();
+    expect(sent[0]?.changes).toEqual([
+      { path: "assets/icon.png", data: pictureBytes(7), executable: false },
+      { path: LOGO, delete: true },
+      { path: "assets/old-logo.png", binary: published(1).binary, executable: false },
+    ]);
+  });
+
+  it("that a reload lost are named, and nothing is published without them unseen", async () => {
+    const { open } = browser();
+    const detail = detailOf(1, skillMd("one\n"), published(1));
+    const first = open(detail);
+    type(first, "two\n");
+    first.replaceFile(LOGO, skillContentOf(LOGO, pictureBytes(2)));
+    first.addFile("assets/new.png", skillContentOf("new.png", pictureBytes(7)), false);
+    expect(first.read()).toMatchObject({ publishable: true, unsent: [LOGO, "assets/new.png"] });
+    first.store();
+
+    const reopened = open(detail);
+    expect(bodyOf(reopened)).toBe("two\n");
+    expect(reopened.read()).toMatchObject({ lost: [LOGO, "assets/new.png"], publishable: false });
+    expect(reopened.read().files).toContainEqual(published(1));
+    // Only looking must not take the files from the tab that still has them.
+    reopened.store();
+    type(first, "three\n");
+    first.store();
+    expect(first.read().kept).toBe("yes");
+
+    const again = open(detail);
+    again.addFile("assets/new.png", skillContentOf("new.png", pictureBytes(7)), false);
+    again.store();
+    expect(open(detail).read().lost).toEqual([LOGO, "assets/new.png"]);
+    expect(again.read()).toMatchObject({ lost: [LOGO], publishable: false });
+    again.goOnWithoutLost();
+    expect(again.read().publishable).toBe(true);
   });
 });
 
@@ -238,7 +313,7 @@ describe("SkillDraft", () => {
   it("opens a stored draft over a newer version, with files added, renamed and removed", () => {
     const { open } = browser();
     const draft = open(detailOf(1, skillMd("one\n"), NOTES, SCRIPT));
-    draft.addFile("references/new.md", "New\n", false);
+    draft.addFile("references/new.md", { text: "New\n" }, false);
     draft.renameFile(SCRIPT.path, "scripts/verify.sh");
     draft.deleteFile(NOTES.path);
     draft.store();
@@ -424,7 +499,7 @@ describe("SkillDraft", () => {
 
 it("reads back the zip it exports, with what is executable", async () => {
   const zip = await buildSkillZip(NAME, [skillMd("one\n"), SCRIPT]);
-  const files = await readSkillZip(new Blob([zip]));
+  const files = await readSkillZip(new Blob([zip!]));
   const text = new TextDecoder();
   expect(files?.map((file) => ({ ...file, bytes: text.decode(file.bytes) }))).toEqual([
     { path: `${NAME}/SKILL.md`, bytes: skillMd("one\n").text, executable: false },

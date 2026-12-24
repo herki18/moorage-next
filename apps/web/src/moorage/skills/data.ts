@@ -3,6 +3,7 @@ import { skillErrorMessage } from "@t3tools/client-runtime/moorage-skills";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
+  type MoorageSkillBinary,
   type MoorageSkillDetail,
   MoorageSkillNotFoundError,
   type MoorageSkillProposal,
@@ -27,6 +28,7 @@ import {
   skillsServerAtom,
   useProductsState,
 } from "../products/store";
+import { unsentData } from "./skillContent";
 
 const isNotFound = Schema.is(MoorageSkillNotFoundError);
 
@@ -83,6 +85,31 @@ export function useSkillRevision(name: string | null, rev: number | null) {
       : skillsEnvironment.revision({ environmentId, input: { name, rev } }),
   );
   return { revision: data, loading, error, refresh };
+}
+
+/** The content of a file that is not text, from memory while it is not on the server yet. Null reads nothing. */
+export function useSkillFileData(binary: MoorageSkillBinary | null) {
+  const { environmentId } = useSkillsHome();
+  const unsent = binary === null ? undefined : unsentData(binary);
+  const { data, error } = useSkillsQuery(
+    environmentId === null || binary === null || unsent !== undefined
+      ? null
+      : skillsEnvironment.file({ environmentId, input: { digest: binary.digest } }),
+  );
+  return { data: unsent ?? data?.data ?? null, error };
+}
+
+export async function readSkillFileOnce(binary: MoorageSkillBinary): Promise<Uint8Array | null> {
+  const unsent = unsentData(binary);
+  if (unsent !== undefined) return unsent;
+  const environmentId = appAtomRegistry.get(skillsServerAtom);
+  if (environmentId === null) return null;
+  const result = await executeAtomQuery(
+    appAtomRegistry,
+    skillsEnvironment.file({ environmentId, input: { digest: binary.digest } }),
+    { reportFailure: false, reportDefect: false },
+  );
+  return result._tag === "Success" ? result.value.data : null;
 }
 
 /** Every suggestion that waits for a person. Their files come with `useSkillSuggestion`. */
