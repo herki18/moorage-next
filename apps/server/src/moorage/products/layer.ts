@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { keepsProducts } from "./home.ts";
+import * as InstructionStore from "./InstructionStore.ts";
 import * as ProductsDatabase from "./ProductsDatabase.ts";
 import * as ProductStore from "./ProductStore.ts";
 
@@ -11,7 +12,11 @@ import * as ProductStore from "./ProductStore.ts";
  */
 export const layer = Layer.unwrap(
   Effect.map(keepsProducts, (keeps) =>
-    keeps ? ProductStore.layer.pipe(Layer.provide(ProductsDatabase.layer)) : Layer.empty,
+    keeps
+      ? Layer.merge(ProductStore.layer, InstructionStore.layer).pipe(
+          Layer.provide(ProductsDatabase.layer),
+        )
+      : Layer.empty,
   ),
 ).pipe(
   Layer.catchCause((cause) =>

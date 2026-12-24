@@ -90,6 +90,7 @@ import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environme
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { ArtifactCommentToolkit } from "../../apps/server/src/moorage/artifacts/artifactCommentTools.ts";
+import { InstructionsToolkit } from "../../apps/server/src/moorage/instructions/agent/tools.ts";
 import { WorkToolkit } from "../../apps/server/src/moorage/work/agent/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
@@ -592,6 +593,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   HtmlToolkit,
   MessageToolkit,
   WorkToolkit,
+  InstructionsToolkit,
   ArtifactCommentToolkit,
   SnapToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
@@ -654,7 +656,9 @@ const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedb
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
 // Moorage Next lists its Work tools only on the server that keeps Work.
 const workTools = new Set(
-  Object.values(WorkToolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
+  [WorkToolkit, InstructionsToolkit].flatMap((toolkit) =>
+    Object.values(toolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
+  ),
 );
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,

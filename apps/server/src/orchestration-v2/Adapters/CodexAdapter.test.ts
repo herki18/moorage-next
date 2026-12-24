@@ -22,6 +22,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { MOORAGE_INSTRUCTIONS_MAX_BYTES } from "@t3tools/contracts/moorageInstructions";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   OrchestrationV2ProviderThread,
@@ -65,6 +66,7 @@ import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@t3tools/shared/mcpApp"
 import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { isCodexAudio } from "../../provider/CodexAudio.ts";
+import { CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES } from "../../provider/CodexDeveloperInstructions.ts";
 import soundWire from "../../provider/testFixtures/codexSoundWire.json" with { type: "json" };
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
@@ -342,6 +344,36 @@ describe("CodexAdapter runtime policy", () => {
         "- api (Git repository): /work/api",
       );
     }),
+  );
+
+  it.effect(
+    "sends each Product's and Project's instructions whole, also without T3 Code's tools",
+    () =>
+      Effect.gen(function* () {
+        const text = `${"é".repeat(MOORAGE_INSTRUCTIONS_MAX_BYTES / 2 - 5)} the end.`;
+        const name = "🧭".repeat(120);
+        const { additionalContext } = yield* CodexAdapter.buildCodexTurnStartParams({
+          nativeThreadId: "native-product-instructions",
+          codexInput: [{ type: "text", text: "test" }],
+          runtimePolicy: {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            cwd: "/work/app",
+            productInstructions: [
+              { kind: "product", slug: "p", name, version: 1, text },
+              { kind: "project", slug: "a", name, repository: "github.com/p/a", version: 1, text },
+            ],
+          },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          hasT3Mcp: false,
+        });
+        const entries = Object.values(additionalContext ?? {});
+        assert.lengthOf(entries, 2);
+        for (const { value } of entries) {
+          assert.include(value, "the end.");
+          assert.isAtMost(Buffer.byteLength(value), CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
+        }
+      }),
   );
 
   it.effect("sends MCP app model context as untrusted Codex context", () =>

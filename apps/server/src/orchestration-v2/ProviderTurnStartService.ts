@@ -116,6 +116,7 @@ import {
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
+import * as ThreadInstructions from "../moorage/instructions/ThreadInstructions.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as UpdateDrainGate from "./UpdateDrainGate.ts";
@@ -518,6 +519,7 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    const threadInstructions = yield* Effect.serviceOption(ThreadInstructions.ThreadInstructions);
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
       worktreeRestore.markSetupPending,
@@ -3699,6 +3701,16 @@ export const layer: Layer.Layer<
       const deliverySession = carriesPendingContext
         ? makeDeliverySession(session, startWithHandoffs)
         : session;
+      // A wake joins a turn the provider already runs, which got its instructions when it started.
+      if (
+        Option.isSome(threadInstructions) &&
+        !(message.createdBy === "agent" && message.creationSource === "provider")
+      ) {
+        yield* threadInstructions.value.received(
+          projection.thread.id,
+          resolvedRuntimePolicy.productInstructions ?? [],
+        );
+      }
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
