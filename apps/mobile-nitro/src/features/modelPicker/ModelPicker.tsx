@@ -89,6 +89,7 @@ import {
   accountBadges,
   modelUsageLabel,
   sameUsageMark,
+  spokenUsage,
   UsageBar,
   UsageDot,
   type UsageMark,
@@ -188,6 +189,7 @@ export function useModelSummary(ref: ThreadRef) {
 type RailRowMap = {
   rail: {
     readonly id: Rail;
+    /** What a screen reader says: the account's name, plan and what's left on it. */
     readonly title: string;
     readonly driver: string | null;
     readonly iconUrl: string | null;
@@ -961,19 +963,31 @@ function ModelPickerContent() {
         usage: null,
       },
     },
-    ...groups.map((group) => ({
-      type: "rail" as const,
-      key: `provider:${group.providerKey}`,
-      data: {
-        id: group.providerKey as Rail,
-        title: group.providerLabel,
-        driver: group.driver as string | null,
-        iconUrl: group.providerIconUrl,
-        selected: rail === group.providerKey,
-        badge: badges.get(group.providerKey) ?? null,
-        usage: usageMark(accountUsage.get(group.providerKey), showUsed),
-      },
-    })),
+    ...groups.map((group) => {
+      const usage = accountUsage.get(group.providerKey);
+      return {
+        type: "rail" as const,
+        key: `provider:${group.providerKey}`,
+        data: {
+          id: group.providerKey as Rail,
+          title: [
+            group.providerLabel,
+            usage?.account.plan,
+            spokenUsage(usage, usageNow, showUsed, m),
+            usage && group.providerKey === selection?.instanceId
+              ? m(msg({ context: "the account the selected model runs on" })`In use`)
+              : null,
+          ]
+            .filter(Boolean)
+            .join(", "),
+          driver: group.driver as string | null,
+          iconUrl: group.providerIconUrl,
+          selected: rail === group.providerKey,
+          badge: badges.get(group.providerKey) ?? null,
+          usage: usageMark(usage, showUsed),
+        },
+      };
+    }),
   ];
 
   useEffect(() => {

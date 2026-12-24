@@ -9,6 +9,7 @@ import {
   accountUsageForModel,
 } from "@t3tools/shared/moorageAccountUsage";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { View } from "nitro-ui-renderer";
 
@@ -121,6 +122,27 @@ export function UsageDot(props: { readonly mark: UsageMark | null }) {
 
 export const usageLevelColor = (level: AccountUsageLevel, muted: string) =>
   level === "ok" ? muted : LEVEL_COLOR[level];
+
+/** What's left on an account as a screen reader says it, with the reset once it is low. */
+export function spokenUsage(
+  usage: AccountUsage | null | undefined,
+  now: number,
+  showUsed: boolean,
+  m: MessageResolver,
+): string | null {
+  const window = usage?.tightest;
+  if (!usage || !window) return null;
+  const remaining = remainingPercent(window);
+  return [
+    window.label,
+    showUsed
+      ? m(msg`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`)
+      : m(msg`${{ remaining }}% left`),
+    usage.level === "ok" ? null : formatResetsIn(window, now, m),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 
 /** What's left of the limit that runs out first for one model, beside it in the model sheet. */
 export function modelUsageLabel(

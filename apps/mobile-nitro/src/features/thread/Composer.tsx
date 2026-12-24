@@ -514,7 +514,9 @@ function ModelChip(props: {
     <Pressable
       onPress={() => openModelPicker(props.threadRef)}
       onLongPress={props.onLongPress}
-      accessibilityTitle={props.compact ? title : undefined}
+      accessibilityTitle={[title, badged ? account.badge?.displayName : null, account.spoken]
+        .filter(Boolean)
+        .join(", ")}
       layout={{
         flexDirection: "row",
         alignItems: "center",
