@@ -1,5 +1,4 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
-import { HTML_RENDER_COLUMN_WIDTH } from "@t3tools/shared/htmlRender";
 import type { ThemeAppearance } from "@t3tools/shared/themePalettes";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -662,7 +661,7 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
   }),
 );
 
-/** Fresh load per width, since pages may lay out only at load. */
+/** Fresh load per width, since pages may lay out only at load. The text is read at the last. */
 export const measureHtmlRender = Effect.fn("headlessChrome.measureHtmlRender")(function* (input: {
   readonly executable: string;
   readonly noSandbox: boolean;
@@ -688,7 +687,7 @@ export const measureHtmlRender = Effect.fn("headlessChrome.measureHtmlRender")(f
           Effect.gen(function* () {
             const height = yield* page.load(body, input.urlFragment);
             input.onHeight(width, height);
-            if (width === HTML_RENDER_COLUMN_WIDTH) text = yield* page.readText;
+            if (width === input.widths.at(-1)) text = yield* page.readText;
           }).pipe(Effect.ensuring(page.close)),
         ),
       ),

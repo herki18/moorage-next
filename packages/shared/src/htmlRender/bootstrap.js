@@ -6,6 +6,7 @@ import {
   HOST_CONTEXT_CHANGED_METHOD,
   INERT_LINKS_FRAGMENT_KEY,
   OPEN_LINK_METHOD,
+  PAGE_WIDTH_META_ID,
   SIZE_CHANGED_METHOD,
   THEME_FRAGMENT_KEY,
 } from "./protocol.ts";
@@ -84,7 +85,13 @@ function listenForLinks(inertLinks) {
   );
 }
 
-function reportSize() {
+/** The width a page-size sketch is laid out at. */
+function readPageWidth() {
+  const meta = document.getElementById(PAGE_WIDTH_META_ID);
+  return meta ? Number(meta.content.split("=")[1]) : undefined;
+}
+
+function reportSize(pageWidth) {
   let lastWidth;
   let lastHeight;
   function measure() {
@@ -100,7 +107,7 @@ function reportSize() {
     lastWidth = width;
     lastHeight = height;
     window.parent.postMessage(
-      { jsonrpc: "2.0", method: SIZE_CHANGED_METHOD, params: { height, width } },
+      { jsonrpc: "2.0", method: SIZE_CHANGED_METHOD, params: { height, width, pageWidth } },
       "*",
     );
   }
@@ -143,7 +150,7 @@ if (sheet) {
   );
   if (window.parent !== window) {
     if (containScroll) Element.prototype.scrollIntoView = containedScrollIntoView;
-    reportSize();
+    reportSize(readPageWidth());
     listenForImages((message) => window.parent.postMessage(message, "*"));
     listenForShortcuts();
   }

@@ -99,6 +99,11 @@ and desktop app.
   [#18](https://github.com/herki18/moorage-next/pull/18))
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
+- A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.
+  (Story 10569, [#85](https://github.com/herki18/moorage-next/pull/85))
+- A sketch of a whole screen, such as a game or an app, keeps the size of a desktop page: it always
+  shows whole with the same layout, and grows on a big monitor. Also on guest links and phones.
+  (Story 10629, [#99](https://github.com/herki18/moorage-next/pull/99))
 - Pictures and Snaps an agent made show as thumbnails under its reply. (moorage#7043,
   [#23](https://github.com/herki18/moorage-next/pull/23))
 - A Snap can be taken in the browser too, agents read its marks and words, and it can be marked

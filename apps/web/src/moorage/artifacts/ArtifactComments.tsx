@@ -8,7 +8,7 @@ import {
   type MoorageArtifactSpot,
 } from "@t3tools/contracts/moorageArtifacts";
 import { CheckIcon, MapPinIcon, Undo2Icon, XIcon } from "lucide-react";
-import { useState, type MouseEvent } from "react";
+import { createContext, useContext, useState, type MouseEvent } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
@@ -114,6 +114,9 @@ function Pin({
   );
 }
 
+/** The width a page is always laid out at, whatever the room, so its pins never move. */
+export const OwnPageWidth = createContext<number | undefined>(undefined);
+
 /** The pins over a picture or a page; while a spot is chosen, a click there chooses it. */
 export function CommentSpots({
   artifact,
@@ -124,6 +127,7 @@ export function CommentSpots({
 }) {
   const pinned = pinnedOf(artifact.comments ?? []);
   const page = isDrawnPage(artifact);
+  const ownWidth = useContext(OwnPageWidth);
   const choose = (event: MouseEvent<HTMLDivElement>) => {
     // The picture under it opens large on a click; this click is for the spot.
     event.preventDefault();
@@ -135,7 +139,7 @@ export function CommentSpots({
         x: clamp((event.clientX - box.left) / box.width),
         y: clamp((event.clientY - box.top) / box.height),
       },
-      page ? Math.round(box.width) : null,
+      page ? (ownWidth ?? Math.round(box.width)) : null,
     );
   };
   return (
@@ -143,7 +147,7 @@ export function CommentSpots({
       ref={(node) => {
         // A page reflows with its width; a picture keeps its spots where they are.
         if (node === null || !page) return;
-        const measure = () => draft.setFrameWidth(Math.round(node.clientWidth));
+        const measure = () => draft.setFrameWidth(ownWidth ?? Math.round(node.clientWidth));
         measure();
         return observeResize(node, measure);
       }}
