@@ -154,6 +154,7 @@ function ServerRow({
   owner,
   server,
   computers,
+  outOfReach,
   note,
   control,
 }: {
@@ -161,6 +162,7 @@ function ServerRow({
   readonly owner: MoorageMcpOwner;
   readonly server: MoorageMcpServer;
   readonly computers: ReadonlyArray<McpComputer>;
+  readonly outOfReach: ReadonlyArray<{ readonly label: string; readonly current: boolean }>;
   /** Said in place of what the computers do with it. */
   readonly note?: string | undefined;
   readonly control: ReactNode;
@@ -195,9 +197,20 @@ function ServerRow({
             <span className="block">Only on {LIST.format(systems.map(({ label }) => label))}.</span>
           )}
           {note === undefined ? (
-            on.map(({ computer, here }) => (
-              <OnComputer key={computer.id} computer={computer} here={here} />
-            ))
+            <>
+              {on.map(({ computer, here }) => (
+                <OnComputer key={computer.id} computer={computer} here={here} />
+              ))}
+              {outOfReach.map(({ label, current }) => (
+                <span key={label} className="block">
+                  {!current
+                    ? `${label} gets it once it answers.`
+                    : keys.length === 0
+                      ? `Also sent to ${label}.`
+                      : `Also sent to ${label}. Its key can only be entered in an app connected to it.`}
+                </span>
+              ))}
+            </>
           ) : (
             <span className="block">{note}</span>
           )}
@@ -239,7 +252,7 @@ export function McpServersSection({
   description,
 }: MoorageMcpOwner & { readonly description: string }) {
   const owner = { kind, slug };
-  const { data, error, tooOld, computers, mayChange } = useProductMcpServers(owner);
+  const { data, error, tooOld, computers, outOfReach, mayChange } = useProductMcpServers(owner);
   const [editing, setEditing] = useState<{ readonly server: MoorageMcpServer | undefined } | null>(
     null,
   );
@@ -293,6 +306,7 @@ export function McpServersSection({
               owner={owner}
               server={server}
               computers={computers}
+              outOfReach={outOfReach}
               control={
                 <>
                   <Button
@@ -323,6 +337,7 @@ export function McpServersSection({
               owner={owner}
               server={server}
               computers={[]}
+              outOfReach={[]}
               note={
                 state === "replaced"
                   ? "From the product. This project's own server is used instead."

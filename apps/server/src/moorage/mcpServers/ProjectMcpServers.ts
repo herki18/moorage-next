@@ -56,7 +56,7 @@ export class ProjectMcpServers extends Context.Service<
     readonly putBack: (
       input: MoorageMcpPutBackInput,
     ) => Effect.Effect<MoorageMcpHere, MoorageMcpNotFoundError | MoorageProductsUnavailableError>;
-    /** An event each time something here changed. */
+    /** An event whenever `here` may have changed, also by a server that still waits for its key. */
     readonly changes: Stream.Stream<void>;
   }
 >()("t3/moorage/mcpServers/ProjectMcpServers") {}
@@ -455,7 +455,13 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(unreadable("read")), Effect.withSpan("ProjectMcpServers.here")),
     setKey,
     putBack,
-    changes: Stream.fromPubSub(changed),
+    changes: Stream.merge(
+      given.changes.pipe(
+        Stream.map(() => undefined),
+        Stream.ignoreCause({ log: true }),
+      ),
+      Stream.fromPubSub(changed),
+    ),
   });
 });
 

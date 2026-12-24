@@ -15,6 +15,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { environmentPresentations } from "~/state/presentation";
+import { useLinkedComputers } from "./linkedComputers";
 import { send, sendTo, useProductsState } from "./store";
 
 const mcpServersEnvironment = createMoorageMcpServersEnvironmentAtoms(connectionAtomRuntime);
@@ -95,9 +96,11 @@ export const hereOf = (
 
 /** The servers of a Product or Project, and the computers that give them to their projects. */
 export function useProductMcpServers(owner: MoorageMcpOwner) {
-  const { server, connected } = useProductsState().home;
+  const { home } = useProductsState();
+  const { server, connected } = home;
   const id = server?.id ?? null;
   const answers = useAtomValue(id === null ? NOWHERE : answersAtom(id));
+  const linked = useLinkedComputers(home);
   const environmentId = answers === true ? id : null;
   const read = useEnvironmentQuery(
     environmentId === null ? null : mcpServersEnvironment.get({ environmentId, input: { owner } }),
@@ -109,6 +112,13 @@ export function useProductMcpServers(owner: MoorageMcpOwner) {
     error: read.error,
     tooOld: answers === false,
     computers,
+    /** Linked ones the app is not connected to itself, so it can't ask them or give them a key. */
+    outOfReach: linked.flatMap(({ environmentId, label, copies }) => {
+      const copy = copies.find(({ kind }) => kind === "mcp-servers");
+      return copy === undefined || computers.some((computer) => computer.id === environmentId)
+        ? []
+        : [{ label, current: copy.current && copy.problem === null }];
+    }),
     mayChange: connected && allowed,
   };
 }

@@ -56,13 +56,15 @@ export const makeMcpServerRpcHandlers = Effect.gen(function* () {
   return {
     [WS_METHODS.moorageMcpSubscribe]: () =>
       Stream.concat(
-        Stream.merge(
-          Option.match(store, {
-            onNone: () => Stream.make(undefined),
-            onSome: ({ changes }) => changes,
-          }),
-          Option.match(here, { onNone: () => Stream.empty, onSome: ({ changes }) => changes }),
-        ),
+        // What this computer does with them changes with every server, so its events hold the store's.
+        Option.match(here, {
+          onNone: () =>
+            Option.match(store, {
+              onNone: () => Stream.make(undefined),
+              onSome: ({ changes }) => changes,
+            }),
+          onSome: ({ changes }) => changes,
+        }),
         Stream.never,
       ).pipe(Stream.mapEffect(() => nextRevision)),
     [WS_METHODS.moorageMcpGet]: (input: MoorageMcpGetInput) =>
