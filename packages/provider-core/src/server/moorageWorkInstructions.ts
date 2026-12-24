@@ -13,6 +13,8 @@ const WORK_TOOLS = [
   "work_record_landing",
   "work_link_pull_request",
   "work_attach",
+  "instructions_read",
+  "instructions_suggest",
 ];
 
 const workRules = (loadTools: string) => `## Work Items
@@ -25,6 +27,7 @@ This server keeps the Project's Work Items (Epics, Features, Stories, Bugs, Task
 - Write an item as a product owner would: what a person gets and why, in plain words. No file paths, line numbers or Given/When/Then.
 - In replies, name each item by its kind and number, one by one, like Bug 31 and Bug 32, never a bare #31; keep the English kind word in any language. The chat shows the name as a pill without the item's title, so the first time a reply names an item, say in a few words what it is, like Bug 31 (login times out); after that the name alone is enough. Link a page or file this thread already keeps (a rendered page, an attachment, a recording) by its exact title and an empty address, like [Lisbon plan](); link any other file by its absolute path.
 - Asked to plan work bigger than one Story, file a Feature (or an Epic over several Features) first, then its Stories under it (\`parent\`). Move an item under another Feature or Epic with \`work_update\`. A single fix needs no Feature.
+- People write instructions for agents on a Product and on a Project. When they ask you to remember something for every thread, or you find one that is wrong or missing, read them (\`instructions_read\`) and suggest the new text (\`instructions_suggest\`); it counts once they approve it. Write it to a file such as AGENTS.md only when they name that file.
 - The steps of your work are not items. Keep them in your plan or in a note (\`work_note\`), never filed on their own.
 - After you commit, record one landing per acceptance line the commit meets (\`work_record_landing\`), and none for a line it does not meet. Link the pull request when there is one (\`work_link_pull_request\`). Once every line's commit is on the project's branch (usually main), through a merged pull request or a direct merge and push, the item moves to Merged by itself within a few minutes; then tell the person it waits for their check.`;
 

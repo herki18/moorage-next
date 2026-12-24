@@ -1,4 +1,5 @@
 import {
+  type MoorageInstructionsDecideInput,
   type MoorageInstructionsGetInput,
   type MoorageInstructionsOfThreadInput,
   type MoorageInstructionsSaveInput,
@@ -7,17 +8,14 @@ import {
 } from "@t3tools/contracts/moorageInstructions";
 import { MoorageProductsUnavailableError } from "@t3tools/contracts/moorageProducts";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
-import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
-import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
-import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
 import * as ThreadInstructions from "../instructions/ThreadInstructions.ts";
+import { makeThreadPlace } from "../instructions/threadPlace.ts";
 import { keepsProducts } from "./home.ts";
 import * as InstructionStore from "./InstructionStore.ts";
 
@@ -28,9 +26,7 @@ const PERSON: MoorageWorkActor = { type: "person", name: null };
 export const makeInstructionRpcHandlers = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(InstructionStore.InstructionStore);
   const threadInstructions = yield* Effect.serviceOption(ThreadInstructions.ThreadInstructions);
-  const threads = yield* ThreadManagement.ThreadManagementService;
-  const projects = yield* ProjectStore.ProjectStoreV2;
-  const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+  const threadPlace = yield* makeThreadPlace;
   const keeps = yield* keepsProducts;
   const missing = new MoorageProductsUnavailableError({ operation: keeps ? "open" : "elsewhere" });
   const withStore = <A, E, R>(
@@ -48,25 +44,12 @@ export const makeInstructionRpcHandlers = Effect.gen(function* () {
     forked: false,
     next: null,
   };
-  /** Where RuntimePolicy looks for the thread's next turn. */
   const ofThread = Effect.fn("moorage.instructions.ofThread")(
     function* ({ threadId }: MoorageInstructionsOfThreadInput) {
       if (Option.isNone(threadInstructions)) return nothing;
-      const thread = yield* threads.getThreadShell(threadId);
-      // A provider starts its own subagents, so nobody sends them a next message.
-      if (thread === null || isProviderNativeSubagentThread(thread))
-        return { ...nothing, kept: true };
-      const root =
-        thread.worktreePath ??
-        Option.getOrUndefined(yield* projects.get(thread.projectId))?.workspaceRoot;
-      const { folders } = yield* workspaceFolders
-        .forThread({ projectId: thread.projectId, worktreePath: thread.worktreePath })
-        .pipe(Effect.orElseSucceed(() => ({ folders: [] })));
-      const found = yield* threadInstructions.value.ofThread({
-        threadId,
-        forkedFrom: ThreadInstructions.forkedFrom(thread),
-        folders: [...(root === undefined ? [] : [root]), ...folders.map(({ path }) => path)],
-      });
+      const place = yield* threadPlace(threadId);
+      if (place === null) return { ...nothing, kept: true };
+      const found = yield* threadInstructions.value.ofThread(place);
       return { ...found, kept: found.kept || keeps };
     },
     Effect.mapError((cause) => new MoorageProductsUnavailableError({ operation: "read", cause })),
@@ -102,5 +85,8 @@ export const makeInstructionRpcHandlers = Effect.gen(function* () {
       withStore((service) => service.version(input)),
     [WS_METHODS.moorageInstructionsSave]: (input: MoorageInstructionsSaveInput) =>
       withStore((service) => service.save(input, PERSON)),
+    [WS_METHODS.moorageInstructionsWaiting]: () => withStore((service) => service.waiting),
+    [WS_METHODS.moorageInstructionsDecide]: (input: MoorageInstructionsDecideInput) =>
+      withStore((service) => service.decide(input)),
   };
 });

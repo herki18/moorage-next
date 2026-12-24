@@ -17,6 +17,7 @@ import * as ProductStore from "../products/ProductStore.ts";
 import * as ThreadInstructions from "./ThreadInstructions.ts";
 
 const PERSON: MoorageWorkActor = { type: "person", name: null };
+const AGENT: MoorageWorkActor = { type: "agent", name: "Claude in “Fix sharing”" };
 const remote = (canonicalKey: string): RepositoryIdentity => ({
   canonicalKey,
   locator: {
@@ -183,16 +184,72 @@ describe("InstructionStore", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("changes nothing for an agent's suggestion until a person approves it", () =>
+    Effect.gen(function* () {
+      const { store, write, forTurn } = yield* setup;
+      yield* write(APP, "Tabs.");
+      const suggest = (thread: string, text: string, base: number) =>
+        store.suggest(
+          { owner: APP, text, reason: "Seen twice.", base, threadId: ThreadId.make(thread) },
+          AGENT,
+        );
+      const waiting = Effect.map(store.get(APP), ({ suggestions }) =>
+        suggestions.map(({ text }) => text),
+      );
+      assert.isNull(yield* suggest("a", "Tabs. ", 1));
+      yield* suggest("a", "Spaces.", 1);
+      const kept = yield* suggest("a", "Two spaces.", 1);
+      const other = yield* suggest("b", "Four spaces.", 1);
+      assert.deepEqual(yield* waiting, ["Two spaces.", "Four spaces."]);
+      assert.deepEqual((yield* forTurn("/app"))[0], ["app", 1, "Tabs."]);
+
+      // The person saves their own text before they decide.
+      yield* write(APP, "Tabs, always.", 1);
+      const approve = (id: number, expectedVersion: number) =>
+        store.decide({ suggestion: id, decision: "approve", expectedVersion });
+      assert.strictEqual(
+        (yield* approve(kept!.id, 1).pipe(Effect.flip))._tag,
+        "MoorageInstructionsChangedError",
+      );
+      assert.deepEqual(yield* waiting, ["Two spaces.", "Four spaces."]);
+      const now = yield* approve(kept!.id, 2);
+      assert.deepInclude(now, { text: "Two spaces.", version: 3 });
+      assert.deepEqual(now.versions[0]?.by, AGENT);
+      assert.deepEqual((yield* forTurn("/app"))[0], ["app", 3, "Two spaces."]);
+
+      yield* store.decide({ suggestion: other!.id, decision: "reject", expectedVersion: 3 });
+      assert.deepInclude(yield* store.get(APP), { version: 3, suggestions: [] });
+      assert.strictEqual(
+        (yield* approve(other!.id, 3).pipe(Effect.flip))._tag,
+        "MoorageInstructionsSuggestionGoneError",
+      );
+      // An agent has to read the newest text before it suggests another.
+      assert.strictEqual(
+        (yield* suggest("c", "One space.", 1).pipe(Effect.flip))._tag,
+        "MoorageInstructionsChangedError",
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("does not give a new Product the text of a removed one that had its name", () =>
     Effect.gen(function* () {
       const { products, store, write } = yield* setup;
       yield* write(PRODUCT, "Old product.");
       yield* write(APP, "Old project.");
+      yield* store.suggest(
+        { owner: APP, text: "x", reason: "y", base: 1, threadId: ThreadId.make("a") },
+        AGENT,
+      );
       yield* products.removeProduct({ slug: "wayfarer", expectedRevision: 1 });
       yield* products.addProduct({ name: "Wayfarer" });
       yield* products.addProject({ product: "wayfarer", repository: "github.com/example/app" });
       for (const owner of [PRODUCT, APP])
-        assert.deepInclude(yield* store.get(owner), { text: "", version: 0, versions: [] });
+        assert.deepInclude(yield* store.get(owner), {
+          text: "",
+          version: 0,
+          versions: [],
+          suggestions: [],
+        });
     }).pipe(Effect.provide(layer)),
   );
 });

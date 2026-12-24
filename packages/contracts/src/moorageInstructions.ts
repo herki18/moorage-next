@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { NonNegativeInt, PositiveInt, ThreadId } from "./baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { MoorageProductSlug, MoorageProductsUnavailableError } from "./moorageProducts.ts";
 import { MoorageWorkActor } from "./moorageWork.ts";
 
@@ -12,6 +12,8 @@ export const MOORAGE_INSTRUCTIONS_WS_METHODS = {
   moorageInstructionsVersion: "moorage.instructions.version",
   moorageInstructionsSave: "moorage.instructions.save",
   moorageInstructionsOfThread: "moorage.instructions.ofThread",
+  moorageInstructionsWaiting: "moorage.instructions.waiting",
+  moorageInstructionsDecide: "moorage.instructions.decide",
 } as const;
 
 /** In UTF-8. Codex cuts an entry over 4,000 bytes without saying so, and ours adds a heading. */
@@ -42,13 +44,33 @@ export const MoorageInstructionsVersion = Schema.Struct({
 });
 export type MoorageInstructionsVersion = typeof MoorageInstructionsVersion.Type;
 
+export const MOORAGE_INSTRUCTIONS_REASON_MAX_LENGTH = 1_000;
+export const MoorageInstructionsReason = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(MOORAGE_INSTRUCTIONS_REASON_MAX_LENGTH),
+);
+
+/** New text an agent wrote. It changes nothing until a person approves it. */
+export const MoorageInstructionsSuggestion = Schema.Struct({
+  id: PositiveInt,
+  /** The version the agent wrote it from. */
+  base: NonNegativeInt,
+  text: Schema.String,
+  reason: Schema.String,
+  by: MoorageWorkActor,
+  /** Epoch milliseconds. */
+  at: NonNegativeInt,
+});
+export type MoorageInstructionsSuggestion = typeof MoorageInstructionsSuggestion.Type;
+
 export const MoorageInstructions = Schema.Struct({
   owner: MoorageInstructionsOwner,
   text: Schema.String,
   /** 0 before the first save. Send it back with a change, so a newer text is not overwritten. */
   version: NonNegativeInt,
-  /** Newest first. */
+  /** Newest first. One an agent wrote was approved by a person. */
   versions: Schema.Array(MoorageInstructionsVersion),
+  /** Those that wait for a person, oldest first. */
+  suggestions: Schema.Array(MoorageInstructionsSuggestion),
 });
 export type MoorageInstructions = typeof MoorageInstructions.Type;
 
@@ -72,6 +94,20 @@ export const MoorageInstructionsSaveInput = Schema.Struct({
   expectedVersion: NonNegativeInt,
 });
 export type MoorageInstructionsSaveInput = typeof MoorageInstructionsSaveInput.Type;
+
+/** The Products and Projects with suggestions that wait, to mark them where they are listed. */
+export const MoorageInstructionsWaiting = Schema.Struct({
+  owners: Schema.Array(Schema.Struct({ ...MoorageInstructionsOwner.fields, count: PositiveInt })),
+});
+export type MoorageInstructionsWaiting = typeof MoorageInstructionsWaiting.Type;
+
+export const MoorageInstructionsDecideInput = Schema.Struct({
+  suggestion: PositiveInt,
+  decision: Schema.Literals(["approve", "reject"]),
+  /** The `version` in use when the person decided, so an approval never replaces a newer one. */
+  expectedVersion: NonNegativeInt,
+});
+export type MoorageInstructionsDecideInput = typeof MoorageInstructionsDecideInput.Type;
 
 /** What a thread is given for one Product or Project. */
 export const MoorageThreadInstruction = Schema.Struct({
@@ -140,6 +176,15 @@ export class MoorageInstructionsTooLongError extends Schema.TaggedError<MoorageI
   }
 }
 
+export class MoorageInstructionsSuggestionGoneError extends Schema.TaggedError<MoorageInstructionsSuggestionGoneError>()(
+  "MoorageInstructionsSuggestionGoneError",
+  { suggestion: PositiveInt },
+) {
+  override get message(): string {
+    return "This suggestion was decided or replaced somewhere else.";
+  }
+}
+
 const readError = Schema.Union([
   MoorageInstructionsNotFoundError,
   MoorageProductsUnavailableError,
@@ -147,6 +192,22 @@ const readError = Schema.Union([
 ]);
 
 export const MoorageInstructionsRpcs = [
+  Rpc.make(MOORAGE_INSTRUCTIONS_WS_METHODS.moorageInstructionsWaiting, {
+    payload: Schema.Struct({}),
+    success: MoorageInstructionsWaiting,
+    error: Schema.Union([MoorageProductsUnavailableError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(MOORAGE_INSTRUCTIONS_WS_METHODS.moorageInstructionsDecide, {
+    payload: MoorageInstructionsDecideInput,
+    success: MoorageInstructions,
+    error: Schema.Union([
+      MoorageInstructionsNotFoundError,
+      MoorageInstructionsChangedError,
+      MoorageInstructionsSuggestionGoneError,
+      MoorageProductsUnavailableError,
+      EnvironmentAuthorizationError,
+    ]),
+  }),
   Rpc.make(MOORAGE_INSTRUCTIONS_WS_METHODS.moorageInstructionsOfThread, {
     payload: MoorageInstructionsOfThreadInput,
     success: MoorageThreadInstructions,

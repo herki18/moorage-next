@@ -3,6 +3,7 @@ import { createMoorageInstructionsEnvironmentAtoms } from "@t3tools/client-runti
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   MoorageInstructions,
+  MoorageInstructionsDecideInput,
   MoorageInstructionsOwner,
 } from "@t3tools/contracts/moorageInstructions";
 import * as Atom from "effect/reactivity/Atom";
@@ -10,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import type { ProductEntry } from "./data";
 import { send, useProductsState } from "./store";
 
 export const instructionsEnvironment =
@@ -63,3 +65,25 @@ export const saveInstructions = (
 ): Promise<
   { readonly value: MoorageInstructions } | { readonly problem: string; readonly error?: unknown }
 > => send(instructionsEnvironment.save, { owner, text, expectedVersion });
+
+export const decideSuggestion = (input: MoorageInstructionsDecideInput) =>
+  send(instructionsEnvironment.decide, input);
+
+/** How many suggestions wait for a person on a Product, its Projects included, or on a Project. */
+export function useWaitingSuggestions() {
+  const { environmentId } = useInstructionsHome();
+  const { data } = useEnvironmentQuery(
+    environmentId === null ? null : instructionsEnvironment.waiting({ environmentId, input: {} }),
+  );
+  const owners = data?.owners ?? [];
+  const on = (kind: "product" | "project", slug: string) =>
+    owners.find((owner) => owner.kind === kind && owner.slug === slug)?.count ?? 0;
+  return {
+    onProject: (slug: string) => on("project", slug),
+    onProduct: (product: ProductEntry) =>
+      product.projects.reduce(
+        (sum, project) => sum + on("project", project.slug),
+        on("product", product.slug),
+      ),
+  };
+}

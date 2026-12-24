@@ -27,6 +27,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { ArtifactAge } from "../artifacts/ArtifactAge";
+import { InstructionsSuggestion } from "./InstructionsSuggestion";
 import { InstructionsText } from "./InstructionsText";
 import { saveInstructions, useInstructions, useInstructionsVersion } from "./instructions";
 import { useMayChangeProducts } from "./store";
@@ -216,6 +217,18 @@ function Editor({
 
   return (
     <div className="flex flex-col gap-2 px-3 py-3 sm:px-4">
+      {read.suggestions.map((suggestion) => (
+        <InstructionsSuggestion
+          key={suggestion.id}
+          suggestion={suggestion}
+          current={current}
+          onDecided={(now) => {
+            setAnswer(now);
+            refresh();
+          }}
+          onRefused={refresh}
+        />
+      ))}
       <Textarea
         ref={field}
         id={id}

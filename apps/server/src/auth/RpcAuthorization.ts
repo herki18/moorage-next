@@ -55,6 +55,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.moorageInstructionsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsVersion]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsOfThread]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageInstructionsWaiting]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageProductsList]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageProductsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageTurnsCounts]: AuthOrchestrationReadScope,

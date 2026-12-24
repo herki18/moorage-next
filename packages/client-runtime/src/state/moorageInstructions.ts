@@ -43,6 +43,11 @@ export function createMoorageInstructionsEnvironmentAtoms<R, E>(
       tag: WS_METHODS.moorageInstructionsVersion,
       isFinal: () => true,
     }),
+    waiting: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:moorage-instructions:waiting",
+      tag: WS_METHODS.moorageInstructionsWaiting,
+      refreshTrigger: ({ environmentId }) => changedRevision(environmentId),
+    }),
     ofThread: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:moorage-instructions:of-thread",
       tag: WS_METHODS.moorageInstructionsOfThread,
@@ -51,6 +56,10 @@ export function createMoorageInstructionsEnvironmentAtoms<R, E>(
     save: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:moorage-instructions:save",
       tag: WS_METHODS.moorageInstructionsSave,
+    }),
+    decide: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-instructions:decide",
+      tag: WS_METHODS.moorageInstructionsDecide,
     }),
   };
 }
