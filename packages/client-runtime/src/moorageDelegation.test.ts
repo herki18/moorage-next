@@ -2,6 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { splitPromptIntoComposerSegments } from "./composerEditor/mentions.ts";
 import {
+  continueComposerTrigger,
+  resolveActiveComposerTrigger,
+} from "./composerEditor/triggerContinuation.ts";
+import {
   collectModelMentionsAndDelegations,
   type DelegateTarget,
   detectDelegateTrigger,
@@ -65,6 +69,14 @@ describe("detectDelegateTrigger", () => {
       rangeEnd: 25,
     });
     expect(at("first line\n/delegate ")).toMatchObject({ rangeStart: 11, rangeEnd: 21 });
+  });
+
+  it("stays the open menu of a composer while its words are typed", () => {
+    const text = "Use /delegate 5 opus";
+    const cursor = text.length;
+    const open = continueComposerTrigger({ previous: null, text, cursor });
+    expect(open).toMatchObject({ kind: "slash-command", query: "delegate 5 opus" });
+    expect(resolveActiveComposerTrigger(open, text, cursor)).toEqual(open);
   });
 
   it.each([

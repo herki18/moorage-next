@@ -590,9 +590,10 @@ fork's file.
     computer does not know these ids.
   - Agents learn it from `moorageDelegationInstructions.ts` in `packages/provider-core`, as part of
     `orchestrationInstructions.ts`. It has been tried with real agents, but has no evals.
-  - T3 Code's files hold a few lines each: `composerEditor/mentions.ts` in `client-runtime`,
-    `OrchestratorMcpService.ts` in the server, and in `apps/web/src`: `composer-logic.ts` (the
-    command stays open past spaces), `components/contextChipParts.tsx`,
+  - T3 Code's files hold a few lines each: `composerEditor/mentions.ts` and
+    `composerEditor/triggerContinuation.ts` in `client-runtime` (every app's menu stays open past the
+    command's spaces), `OrchestratorMcpService.ts` in the server, and in `apps/web/src`:
+    `composer-logic.ts` (the same for a menu that opens), `components/contextChipParts.tsx`,
     `ComposerPromptEditorTiptap.tsx`, and in `components/chat` `ChatComposer.tsx`,
     `ComposerCommandMenu.tsx`, `ModelMentionChip.tsx`, `QueuedRunsControl.tsx`,
     `SkillInlineText.tsx`, `TimelineUserMessageRow.tsx`, `composerSlashCommandSearch.ts`,

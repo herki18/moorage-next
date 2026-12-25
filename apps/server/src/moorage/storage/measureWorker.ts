@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 
 import { removeWorktreeContents } from "../../vcs/worktreeContentsWorker.ts";
 import {
+  deletingMarkOf,
   leftToDelete,
   noteWorker,
   putRecordAside,
@@ -414,8 +415,9 @@ function removeStep(input: RemoveInput): ReturnType<typeof findObstacle> {
   requireServer(input);
   renameKept(aside, deleting);
   putRecordAside(removal);
+  const mark = deletingMarkOf(input.stateDir, removal.id);
   try {
-    removeWorktreeContents(deleting);
+    removeWorktreeContents(deleting, mark, input.server);
   } catch (cause) {
     // It puts everything back where it can, and then nothing was deleted.
     const left = leftToDelete(removal);
@@ -425,6 +427,8 @@ function removeStep(input: RemoveInput): ReturnType<typeof findObstacle> {
       renameKept(deleting, aside);
     }
     throw cause;
+  } finally {
+    fs.rmSync(mark, { force: true });
   }
   return null;
 }
