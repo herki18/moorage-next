@@ -35,6 +35,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 import * as HttpClient from "effect/http/HttpClient";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -75,6 +76,7 @@ const WORK_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
   "run.created",
   "run.updated",
   "provider-thread.updated",
+  "subagent.updated",
   "thread.pull-request-synced",
   "thread.pull-request-link-updated",
   "thread.metadata-updated",
@@ -83,6 +85,34 @@ const WORK_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
   "thread.settled",
   "thread.deleted",
 ]);
+
+/** An agent also updates on every progress note, and only its end can let an update go on. */
+const mayChangeWork = (event: OrchestrationV2DomainEvent) =>
+  WORK_EVENTS.has(event.type) &&
+  !(event.type === "subagent.updated" && event.payload.status === "running");
+
+interface TaskRow {
+  readonly threadId: string;
+  readonly threadTitle: string;
+  readonly projectId: string;
+  readonly projectTitle: string;
+  readonly runId: string | null;
+  readonly taskId: string | null;
+  readonly kind: string;
+  readonly label: string | null;
+  readonly description: string | null;
+  readonly startedAt: string | null;
+}
+
+/** The turn whose interruption stops what `threadId` still has at work in the background. */
+const latestStartedRunSql = (sql: SqlClient.SqlClient, threadId: Statement.Fragment) => sql`(
+  SELECT owner_run.run_id
+  FROM orchestration_v2_projection_runs AS owner_run
+  WHERE owner_run.thread_id = ${threadId}
+    AND owner_run.status NOT IN ('queued', 'preparing', 'starting')
+  ORDER BY owner_run.ordinal DESC
+  LIMIT 1
+)`;
 
 interface AvailableRelease {
   readonly version: string;
@@ -270,7 +300,7 @@ const make = Effect.gen(function* () {
     draining: boolean,
   ) {
     const sentNow = yield* drainGate.sentNow;
-    const [runRows, taskRows, watchRows] = yield* Effect.all([
+    const [runRows, taskRows, agentRows, watchRows] = yield* Effect.all([
       sql<{
         readonly runId: string;
         readonly threadId: string;
@@ -347,31 +377,13 @@ const make = Effect.gen(function* () {
           AND thread.deleted_at IS NULL
         ORDER BY run.requested_at ASC, run.ordinal ASC
       `.pipe(NodeSqliteClient.readOnly),
-      sql<{
-        readonly threadId: string;
-        readonly threadTitle: string;
-        readonly projectId: string;
-        readonly projectTitle: string;
-        readonly runId: string | null;
-        readonly taskId: string | null;
-        readonly kind: string;
-        readonly label: string | null;
-        readonly description: string | null;
-        readonly startedAt: string | null;
-      }>`
+      sql<TaskRow>`
         SELECT
           provider_thread.thread_id AS threadId,
           COALESCE(thread.title, '') AS threadTitle,
           COALESCE(thread.project_id, '') AS projectId,
           COALESCE(project.title, '') AS projectTitle,
-          (
-            SELECT owner_run.run_id
-            FROM orchestration_v2_projection_runs AS owner_run
-            WHERE owner_run.thread_id = provider_thread.thread_id
-              AND owner_run.status NOT IN ('queued', 'preparing', 'starting')
-            ORDER BY owner_run.ordinal DESC
-            LIMIT 1
-          ) AS runId,
+          ${latestStartedRunSql(sql, sql`provider_thread.thread_id`)} AS runId,
           json_extract(task.value, '$.taskId') AS taskId,
           COALESCE(json_extract(task.value, '$.kind'), 'background_task') AS kind,
           json_extract(task.value, '$.label') AS label,
@@ -391,6 +403,41 @@ const make = Effect.gen(function* () {
         WHERE ${hasPendingBackgroundTasksArraySql(sql)}
           AND thread.deleted_at IS NULL
           AND ${pendingBackgroundTaskJsonSql(sql)}
+      `.pipe(NodeSqliteClient.readOnly),
+      // Claude's agents outlive the turn that started them without being among the pending tasks
+      // above. While that turn, or the agent that started this one, still works, it holds up the
+      // update itself; a turn that waits for a person does not.
+      sql<TaskRow>`
+        SELECT
+          agent.thread_id AS threadId,
+          COALESCE(thread.title, '') AS threadTitle,
+          COALESCE(thread.project_id, '') AS projectId,
+          COALESCE(project.title, '') AS projectTitle,
+          ${latestStartedRunSql(sql, sql`agent.thread_id`)} AS runId,
+          agent.subagent_id AS taskId,
+          'subagent' AS kind,
+          CASE WHEN json_valid(agent.payload_json)
+            THEN json_extract(agent.payload_json, '$.title') END AS label,
+          NULL AS description,
+          agent.started_at AS startedAt
+        FROM orchestration_v2_projection_subagents AS agent
+          INDEXED BY orchestration_v2_projection_subagents_running_native_idx
+        JOIN orchestration_v2_projection_threads AS thread
+          ON thread.thread_id = agent.thread_id
+        LEFT JOIN projection_projects AS project
+          ON project.project_id = thread.project_id
+        WHERE agent.origin = 'provider_native' AND agent.status = 'running'
+          AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runs AS own_run
+            WHERE own_run.run_id = agent.run_id
+              AND own_run.status IN ('preparing', 'starting', 'running')
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_subagents AS parent
+            WHERE parent.child_thread_id = agent.thread_id
+              AND parent.origin = 'provider_native' AND parent.status = 'running'
+          )
       `.pipe(NodeSqliteClient.readOnly),
       sql<{
         readonly threadId: string;
@@ -498,27 +545,29 @@ const make = Effect.gen(function* () {
     }
 
     const seenFallbackTaskKeys = new Map<string, number>();
-    const backgroundTasks: Array<ServerUpdateBlockerTask> = taskRows.map((row) => {
-      const label = row.label ?? row.description ?? undefined;
-      let taskId = row.taskId;
-      if (taskId === null) {
-        const baseKey = [row.threadId, row.kind, row.startedAt ?? "", label ?? ""].join(":");
-        const seenCount = seenFallbackTaskKeys.get(baseKey) ?? 0;
-        seenFallbackTaskKeys.set(baseKey, seenCount + 1);
-        taskId = seenCount === 0 ? baseKey : `${baseKey}#${seenCount}`;
-      }
-      return {
-        taskId,
-        kind: row.kind,
-        ...(label === undefined ? {} : { label }),
-        runId: row.runId === null ? null : RunId.make(row.runId),
-        threadId: ThreadId.make(row.threadId),
-        threadTitle: row.threadTitle,
-        projectId: ProjectId.make(row.projectId),
-        projectTitle: row.projectTitle,
-        startedAt: row.startedAt,
-      };
-    });
+    const backgroundTasks: Array<ServerUpdateBlockerTask> = [...taskRows, ...agentRows].map(
+      (row) => {
+        const label = row.label ?? row.description ?? undefined;
+        let taskId = row.taskId;
+        if (taskId === null) {
+          const baseKey = [row.threadId, row.kind, row.startedAt ?? "", label ?? ""].join(":");
+          const seenCount = seenFallbackTaskKeys.get(baseKey) ?? 0;
+          seenFallbackTaskKeys.set(baseKey, seenCount + 1);
+          taskId = seenCount === 0 ? baseKey : `${baseKey}#${seenCount}`;
+        }
+        return {
+          taskId,
+          kind: row.kind,
+          ...(label === undefined ? {} : { label }),
+          runId: row.runId === null ? null : RunId.make(row.runId),
+          threadId: ThreadId.make(row.threadId),
+          threadTitle: row.threadTitle,
+          projectId: ProjectId.make(row.projectId),
+          projectTitle: row.projectTitle,
+          startedAt: row.startedAt,
+        };
+      },
+    );
 
     const nonBlockingWatches: Array<ServerUpdateNonBlockingWatch> = watchRows.map((row) => ({
       threadId: ThreadId.make(row.threadId),
@@ -1318,7 +1367,7 @@ const make = Effect.gen(function* () {
             // Filter before the live buffer so streaming message updates are never queued.
             events.streamProjectedApplicationEvents({
               afterSequence,
-              filter: (stored) => "event" in stored && WORK_EVENTS.has(stored.event.type),
+              filter: (stored) => "event" in stored && mayChangeWork(stored.event),
               project: ({ sequence }) => ({ sequence }),
             }),
           ),
