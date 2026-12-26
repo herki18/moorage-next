@@ -32,6 +32,7 @@ export class CheckoutSetupNotPermittedError extends Schema.TaggedError<CheckoutS
 
 export type CheckoutSetupError =
   | ProjectSetupScriptRunner.ProjectSetupScriptRunnerError
+  | T3ProjectFileLoader.T3ProjectFileLoadError
   | CheckoutSetupNotPermittedError;
 
 export interface CheckoutSetupStarted {
@@ -69,13 +70,17 @@ export class CheckoutSetup extends Context.Service<
     }) => Effect.Effect<CheckoutSetupStarted | null, CheckoutSetupError>;
     /**
      * The scripts that give a Project's checkout its worktree setup, read from the checkout's own
-     * t3.json; null when they stay as they are. Plain T3 Code projects never come here.
+     * t3.json; null when they stay as they are. Fails when that file could not be read in time.
+     * Plain T3 Code projects never come here.
      */
     readonly worktreeScripts: (input: {
       readonly checkoutPath: string;
       readonly scripts: ReadonlyArray<ProjectScript>;
       readonly command: string | null;
-    }) => Effect.Effect<ReadonlyArray<ProjectScript> | null>;
+    }) => Effect.Effect<
+      ReadonlyArray<ProjectScript> | null,
+      T3ProjectFileLoader.T3ProjectFileLoadError
+    >;
   }
 >()("t3/moorage/products/CheckoutSetup") {}
 

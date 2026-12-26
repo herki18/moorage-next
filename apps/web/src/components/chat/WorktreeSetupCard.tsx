@@ -1,6 +1,7 @@
 import { setupScriptFailed } from "@t3tools/client-runtime/state/moorage-thread-folders";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { type MessageResolver } from "~/i18n/messages";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { WorktreeSetupSnapshot, WorktreeSetupStage } from "@t3tools/contracts/worktreeSetup";
 import { worktreeSetupStageLabel } from "@t3tools/client-runtime/contract-labels";
 import { worktreeReadyLabel } from "@t3tools/client-runtime/worktree-setup";
@@ -29,6 +30,7 @@ import { tickLiveDuration } from "~/lib/tickTextContent";
 import { WorkLogRow } from "./WorkLog";
 
 interface WorktreeSetupCardProps {
+  environmentId: EnvironmentId;
   snapshot: WorktreeSetupSnapshot;
   projectRoot?: string | undefined;
   onCancel: (() => void) | null;
@@ -40,10 +42,12 @@ interface WorktreeSetupCardProps {
 
 /** A finished duration, or a ticking one while setup is still running. */
 function Elapsed({
+  environmentId,
   startedAt,
   endedAt,
   live,
 }: {
+  environmentId: EnvironmentId;
   startedAt: string | null;
   endedAt: string | null;
   live: boolean;
@@ -56,7 +60,7 @@ function Elapsed({
     const elapsed = Date.parse(endedAt) - start;
     return Number.isFinite(elapsed) ? formatDuration(Math.max(0, elapsed), m) : null;
   }
-  return live ? <span ref={tickLiveDuration(start, m, locale)} /> : null;
+  return live ? <span ref={tickLiveDuration(environmentId, start, m, locale)} /> : null;
 }
 
 function StageIcon({ status }: { status: WorktreeSetupStage["status"] }) {
@@ -118,7 +122,13 @@ function headerLabel(snapshot: WorktreeSetupSnapshot, resolve: MessageResolver):
   }
 }
 
-function SetupHeaderRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
+function SetupHeaderRow({
+  environmentId,
+  snapshot,
+}: {
+  environmentId: EnvironmentId;
+  snapshot: WorktreeSetupSnapshot;
+}) {
   const m = useMessages();
   const running = snapshot.phase === "running";
   const failed = snapshot.phase === "failed";
@@ -146,7 +156,12 @@ function SetupHeaderRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
           {running ? <ShimmerOverlay>{text}</ShimmerOverlay> : null}
         </span>
         <span className="ml-auto shrink-0 text-xs text-muted-foreground empty:hidden">
-          <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={running} />
+          <Elapsed
+            environmentId={environmentId}
+            startedAt={snapshot.startedAt}
+            endedAt={snapshot.endedAt}
+            live={running}
+          />
         </span>
       </div>
     </div>
@@ -154,11 +169,13 @@ function SetupHeaderRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
 }
 
 function StageRow({
+  environmentId,
   stage,
   setupRunning,
   setupEndedAt,
   scriptName,
 }: {
+  environmentId: EnvironmentId;
   stage: WorktreeSetupStage;
   setupRunning: boolean;
   setupEndedAt: string | null;
@@ -208,6 +225,7 @@ function StageRow({
           {stage.status !== "skipped" && stage.status !== "pending" ? (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums empty:hidden">
               <Elapsed
+                environmentId={environmentId}
                 startedAt={stage.startedAt}
                 // A stage interrupted by the setup ending stops with it.
                 endedAt={stage.endedAt ?? setupEndedAt}
@@ -305,7 +323,13 @@ function SetupDetails({
   );
 }
 
-function CollapsedSummaryRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
+function CollapsedSummaryRow({
+  environmentId,
+  snapshot,
+}: {
+  environmentId: EnvironmentId;
+  snapshot: WorktreeSetupSnapshot;
+}) {
   const m = useMessages();
   const status: WorktreeSetupStage["status"] =
     snapshot.phase === "failed" || snapshot.phase === "cancelled"
@@ -326,7 +350,12 @@ function CollapsedSummaryRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) 
       label={<span className={stageRowClassName(status)}>{label}</span>}
       trailing={
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums empty:hidden">
-          <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={false} />
+          <Elapsed
+            environmentId={environmentId}
+            startedAt={snapshot.startedAt}
+            endedAt={snapshot.endedAt}
+            live={false}
+          />
         </span>
       }
     />
@@ -334,6 +363,7 @@ function CollapsedSummaryRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) 
 }
 
 export function WorktreeSetupCard({
+  environmentId,
   snapshot,
   projectRoot,
   onCancel,
@@ -361,14 +391,15 @@ export function WorktreeSetupCard({
 
   return (
     <section aria-label={gt`Worktree setup`} data-worktree-setup-phase={snapshot.phase}>
-      {showHeader ? <SetupHeaderRow snapshot={snapshot} /> : null}
+      {showHeader ? <SetupHeaderRow environmentId={environmentId} snapshot={snapshot} /> : null}
       {collapsed ? (
-        <CollapsedSummaryRow snapshot={snapshot} />
+        <CollapsedSummaryRow environmentId={environmentId} snapshot={snapshot} />
       ) : (
         <div className={showHeader ? "pt-1.5" : undefined}>
           {snapshot.stages.map((stage) => (
             <div key={stage.id}>
               <StageRow
+                environmentId={environmentId}
                 stage={stage}
                 setupRunning={running}
                 setupEndedAt={snapshot.endedAt}

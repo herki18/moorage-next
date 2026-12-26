@@ -6,6 +6,7 @@ import {
   DEFAULT_THREAD_SWIPES,
   ThreadSwipePreferences,
 } from "@t3tools/client-runtime/state/thread-list";
+import { ModelOptionMemory } from "@t3tools/client-runtime/model-option-memory";
 import { ReviewPromptHistory } from "@t3tools/client-runtime/app-store";
 import { HostPressureDismissal } from "@t3tools/client-runtime/host-pressure-dismissals";
 import {
@@ -16,6 +17,7 @@ import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
 import { readSearchQueryHistory } from "@t3tools/client-runtime/search-query-history";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { IssueInvolvement, IssueListSort, IssueListState } from "@t3tools/contracts/issue";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { PullRequestMergeMethod } from "@t3tools/contracts/pullRequest";
 import { SidebarProjectGroupingMode, ToolCallVisibility } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
@@ -278,6 +280,9 @@ const Preferences = Schema.Struct({
   lastThreadProject: Schema.NullOr(ThreadProjectRef),
   /** Moorage Next: the server whose Products this app shows. */
   moorageProductsHome: Schema.NullOr(Schema.String),
+  /** The model and options last picked for a new chat, which the next one starts on. */
+  lastModelSelection: Schema.NullOr(ModelSelection),
+  modelOptionMemory: ModelOptionMemory,
   navigationTabOrder: Schema.Array(NavigationTabSchema),
   hiddenNavigationTabs: Schema.Array(NavigationTabSchema),
   threadSwipes: ThreadSwipePreferences,
@@ -305,6 +310,7 @@ const Preferences = Schema.Struct({
   dismissedLinkedEnvironmentOffers: Schema.Array(EnvironmentId),
   /** The store release whose update notice was closed. */
   dismissedStoreUpdate: Schema.NullOr(Schema.String),
+  openedWrapped2026: Schema.Boolean,
   reviewPrompt: Schema.NullOr(ReviewPromptHistory),
   /** Per-environment watermark of T3 Connect devices already noticed on this phone. */
   connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
@@ -358,6 +364,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   useLastProjectForNewThreads: true,
   lastThreadProject: null,
   moorageProductsHome: null,
+  lastModelSelection: null,
+  modelOptionMemory: {},
   navigationTabOrder: [],
   hiddenNavigationTabs: [],
   threadSwipes: DEFAULT_THREAD_SWIPES,
@@ -376,6 +384,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   hostPressureDismissals: [],
   dismissedLinkedEnvironmentOffers: [],
   dismissedStoreUpdate: null,
+  openedWrapped2026: false,
   reviewPrompt: null,
   connectDevicesSeenThrough: {},
   microphones: [],
@@ -567,6 +576,16 @@ export function decodePreferences(raw: string | undefined): Preferences {
       DEFAULT_PREFERENCES.lastThreadProject,
     ),
     moorageProductsHome: nullableFieldOr(Schema.String, record.moorageProductsHome, null),
+    lastModelSelection: nullableFieldOr(
+      ModelSelection,
+      record.lastModelSelection,
+      DEFAULT_PREFERENCES.lastModelSelection,
+    ),
+    modelOptionMemory: fieldOr(
+      ModelOptionMemory,
+      record.modelOptionMemory,
+      DEFAULT_PREFERENCES.modelOptionMemory,
+    ),
     navigationTabOrder: decodeNavigationTabs(record.navigationTabOrder),
     hiddenNavigationTabs: decodeNavigationTabs(record.hiddenNavigationTabs),
     threadSwipes: fieldOr(ThreadSwipePreferences, record.threadSwipes, DEFAULT_THREAD_SWIPES),
@@ -623,6 +642,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.dismissedStoreUpdate,
       DEFAULT_PREFERENCES.dismissedStoreUpdate,
     ),
+    openedWrapped2026: boolOr(record.openedWrapped2026, DEFAULT_PREFERENCES.openedWrapped2026),
     reviewPrompt: nullableFieldOr(
       ReviewPromptHistory,
       record.reviewPrompt,

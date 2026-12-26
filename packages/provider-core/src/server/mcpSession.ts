@@ -1,4 +1,4 @@
-import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
+import type { ResolvedMcpServer, ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -123,7 +123,11 @@ export interface McpProviderSessionConfig {
   /** Not part of `tools`: a changed set must not count as a changed tool. */
   readonly moorageSkills?: McpProviderSessionMoorageSkills | undefined;
   readonly mcpProject?:
-    | { readonly id: ProjectId; readonly servers: ReadonlySet<string> }
+    | {
+        readonly id: ProjectId;
+        readonly servers: ReadonlySet<string>;
+        readonly toolOverrides?: ThreadToolOverrides | undefined;
+      }
     | undefined;
   /**
    * MCP gateway: whether T3 must sign this routed server in again before it can serve it.

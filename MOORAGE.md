@@ -39,6 +39,9 @@ fork's file.
   server-written text or on the fork's own sample items.
 - `apps/web/src/components/T3Wordmark.tsx`: draws Moorage Next's mark instead of upstream's
   wordmark; `SidebarChrome.tsx` and `ui/standalone-page.tsx` print the product name beside it.
+  `t3WordmarkPath.ts` beside it gives T3 Code's Wrapped the same mark, and `wrapped/shareCard.ts`
+  prints the product name on the picture people share. The phone apps show that picture from a
+  generated file: after changing either, run `node scripts/generate-mobile-wrapped.ts`.
 - Browser icons: `apps/web/src/moorage/appIcon.ts` holds the two designs drawn so far and the one in
   use. `scripts/moorage-next/icons.ts` draws it into `apps/web/public` (the installed version) and
   `apps/web/public/dev-version` (the dev version), and `icons.ts sheet <png>` pictures both designs

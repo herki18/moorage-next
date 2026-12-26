@@ -11,6 +11,7 @@ import {
   detectDelegateTrigger,
   formatDelegation,
   matchDelegateTargets,
+  modelMentionsToPlainText,
   parseDelegation,
   usualEffort,
   withRecentDelegation,
@@ -45,6 +46,12 @@ describe("the text of a delegation", () => {
       expect.objectContaining({ type: "model", source: written }),
       { type: "text", text: " now" },
     ]);
+  });
+
+  it("stays as typed in a code block when shown as one line", () => {
+    const written = formatDelegation(work);
+    const block = `\`\`\`\n${written}\n\`\`\``;
+    expect(modelMentionsToPlainText(`${written}\n${block}`, () => "Opus")).toBe(`Opus\n${block}`);
   });
 
   it.each([

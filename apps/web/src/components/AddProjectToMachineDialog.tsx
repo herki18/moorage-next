@@ -274,6 +274,9 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                 }),
               }
             : {}),
+          base64:
+            capabilities?.base64FileTransfer === true &&
+            targetEnvironment?.serverConfig?.environment.capabilities.base64FileTransfer === true,
         },
         request.onReady ? { waitUntilReady: true } : undefined,
       );

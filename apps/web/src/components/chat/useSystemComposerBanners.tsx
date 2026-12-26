@@ -30,7 +30,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { useSkillSuggestionBanner } from "~/moorage/skills/SkillSuggestionBanner";
 import { useHeldMessageBanner } from "~/moorage/updates/HeldMessageBanner";
-import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
+import { refusedUpdateReason, serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import {
   ServerUpdateAction,
   ServerUpdateErrorText,
@@ -290,6 +290,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         actions: !updateFailed ? (
           disconnectAction
         ) : !versionMismatch ||
+          refusedUpdateReason(serverConfig, versionMismatch.clientVersion) !== null ||
           (versionMismatchSelfUpdate === "desktop-managed" &&
             !versionMismatchDesktopAppUpdate) ? undefined : (
           <ServerUpdateAction

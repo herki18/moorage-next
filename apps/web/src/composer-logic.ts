@@ -34,7 +34,8 @@ export type ComposerSlashCommand =
   | "btw"
   | "clear"
   | "fork"
-  | "delegate";
+  | "delegate"
+  | "wrapped";
 
 export const detectComposerTrigger = (text: string, cursor: number): ComposerTrigger | null =>
   detectDelegateTrigger(text, cursor) ?? detectSharedComposerTrigger(text, cursor);

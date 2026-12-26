@@ -32,6 +32,7 @@ const REPLACEMENTS: Readonly<Record<string, ReadonlyArray<readonly [string, stri
       `<Description>${PRODUCT_NAME} server</Description>`,
     ],
     [`systemctl --user status t3code.service`, `systemctl --user status ${SERVICE_NAME}.service`],
+    [`"Library", "Logs", "T3Code",`, `"Library", "Logs", "${SERVICE_NAME}",`],
   ],
   // T3 Code's page for a refused update has people stop T3 Code's service.
   "packages/contracts/src/server.ts": [
