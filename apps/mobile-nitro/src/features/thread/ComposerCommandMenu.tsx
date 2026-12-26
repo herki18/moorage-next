@@ -84,6 +84,7 @@ import { msg } from "gt-i18n";
 import { memo, useEffect, useLayoutEffect, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { LiquidGlassView } from "nitro-ui-glass";
+import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 
 import { openModelPicker, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
@@ -92,6 +93,7 @@ import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { pullRequestStatus, toneColor } from "../pull-requests/pullRequestPresentation.ts";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
+import type { DetailRoutes } from "../../routes.ts";
 import { randomUUID } from "../../platform/native.ts";
 import { draftImportsPending, readDraftAttachments } from "../../state/composerAttachments.ts";
 import {
@@ -127,7 +129,15 @@ const PATH_SEARCH_LIMIT = 20;
 const PULL_REQUEST_SEARCH_DEBOUNCE_MS = 180;
 const MAX_LIST_HEIGHT = 180;
 
-type LocalCommand = "side" | "btw" | "clear" | "fork" | "usage-limits" | "secret" | "delegate";
+type LocalCommand =
+  | "side"
+  | "btw"
+  | "clear"
+  | "fork"
+  | "usage-limits"
+  | "secret"
+  | "delegate"
+  | "wrapped";
 
 type CommandItem =
   | (DelegateChoice & { readonly type: "delegate" })
@@ -338,8 +348,9 @@ function slashItems(input: {
       });
     }
   };
-  // Like /model, /delegate and /secret work anywhere in a message.
+  // Like /model, /delegate, /wrapped and /secret work anywhere in a message.
   local("delegate", resolve(DELEGATE_DESCRIPTION));
+  local("wrapped", resolve(msg("Open your T3 Code Wrapped 2026")));
   if (input.offersSecret) local("secret", resolve(msg("Add a key or password, kept out of chat")));
   // Providers expand commands only at the start of a message, and T3's own run only there too.
   if (input.atPromptStart && input.local.sideChatUnavailableReason === null) {
@@ -836,6 +847,7 @@ function MenuPopover(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const { trigger } = props;
   const slashMenuCommands = useAtomValue(
     preferencesAtom,
@@ -1069,6 +1081,7 @@ function MenuPopover(props: {
       setFreshSessionPending(props.draftKey, true);
     }
     if (item.type === "command" && item.command === "usage-limits") openAppLink({ kind: "usage" });
+    if (item.type === "command" && item.command === "wrapped") navigation.navigate("Wrapped");
   };
   return (
     <View

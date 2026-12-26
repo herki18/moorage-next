@@ -9,10 +9,12 @@ import {
   anyAccountId,
   pickAnyAccount,
 } from "@t3tools/shared/moorageAnyAccount";
+import { excludeOverlappingRanges } from "@t3tools/shared/composerInlineTokens";
 import { foldSearchText } from "@t3tools/shared/path";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { composerCodeBlockRanges } from "./composerEditor/codeFence.ts";
 import {
   collectComposerModelMentions,
   type ComposerModelMentionOccurrence,
@@ -79,6 +81,15 @@ export function collectModelMentionsAndDelegations(
   );
 }
 
+/** Leaves out those in fenced code blocks, as `collectModelMentionsOutsideCodeBlocks` does. */
+export function mentionsOutsideCodeBlocks(
+  text: string,
+): ReadonlyArray<ComposerModelMentionOccurrence | DelegationOccurrence> {
+  const mentions = collectModelMentionsAndDelegations(text);
+  if (mentions.length === 0) return mentions;
+  return excludeOverlappingRanges(mentions, composerCodeBlockRanges(text));
+}
+
 export function collectDelegations(text: string): ReadonlyArray<DelegationOccurrence> {
   return collectModelMentionsAndDelegations(text).filter((mention) => "delegation" in mention);
 }
@@ -90,7 +101,7 @@ export function modelMentionsToPlainText(
 ): string {
   let result = "";
   let cursor = 0;
-  for (const mention of collectModelMentionsAndDelegations(text)) {
+  for (const mention of mentionsOutsideCodeBlocks(text)) {
     const label = labelFor(mention.source);
     if (label === undefined) continue;
     result += text.slice(cursor, mention.start) + label;

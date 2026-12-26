@@ -11,7 +11,7 @@ import {
   assistantCitationsToPlainText,
   collectAssistantCitations,
 } from "@t3tools/shared/assistantCitations";
-import { collectModelMentionsAndDelegations } from "@t3tools/client-runtime/moorage-delegation";
+import { mentionsOutsideCodeBlocks } from "@t3tools/client-runtime/moorage-delegation";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -569,7 +569,7 @@ function QueuedMessageText(props: {
   for (const { citation, start, end } of collectAssistantCitations(text)) {
     chips.push({ start, end, node: <AssistantCitationChip key={start} citation={citation} /> });
   }
-  for (const mention of collectModelMentionsAndDelegations(text)) {
+  for (const mention of mentionsOutsideCodeBlocks(text)) {
     chips.push({
       start: mention.start,
       end: mention.end,

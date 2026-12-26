@@ -20,7 +20,6 @@ import { SkillSuggestionCount } from "../moorage/skills/SkillSuggestionCount";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
-import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
@@ -87,6 +86,7 @@ import {
   BugIcon,
   ChartNoAxesColumnIcon,
   HammerIcon,
+  GiftIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -122,7 +122,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type ReactNode,
   type RefObject,
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
@@ -207,9 +206,7 @@ import {
 import { clonesSetting } from "@t3tools/shared/agentFolder";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import {
-  dispatchCommandPalette,
   getCommandPaletteReturnFocus,
-  useCommandPaletteMount,
   useCommandPalettePopupMount,
   useCommandPaletteStore,
 } from "../commandPaletteStore";
@@ -244,7 +241,6 @@ import {
   buildLinkedThreadActionItems,
   buildCommandPaletteRows,
   enumerateCommandPaletteItems,
-  newThreadNoProjectIndex,
   findHighlightedCommandPaletteItem,
   type CommandPaletteActionItem,
   type CommandPaletteOpenIntent,
@@ -281,6 +277,7 @@ import {
 } from "./CommandPaletteLookups";
 import {
   buildNewThreadInProjectItems,
+  NEW_THREAD_NO_PROJECT_VALUE,
   buildProjectSearchItems,
 } from "./CommandPaletteProjectItems";
 import {
@@ -317,12 +314,11 @@ import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
-import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "./ui/command";
+import { CommandDialogPopup, CommandFooterAction } from "./ui/command";
 import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { suggestAppAccessForRemote } from "./sourceControlAppAccessToast";
-import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
-import type { ChatComposerHandle } from "./chat/ChatComposer";
+import { useComposerHandleContext } from "../composerHandleContext";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { projectHasReadyProvider } from "@t3tools/client-runtime/state/new-thread-project";
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
@@ -367,8 +363,6 @@ function openIntentView(
   }
 }
 
-const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
-
 // A sync IPC read, so it runs once: switching frontends always reloads the window.
 let runningCustomFrontend: boolean | undefined;
 function isRunningCustomFrontend(): boolean {
@@ -376,66 +370,12 @@ function isRunningCustomFrontend(): boolean {
   return runningCustomFrontend;
 }
 
-export function CommandPalette({ children }: { children: ReactNode }) {
-  useCommandPaletteMount();
-  const state = useCommandPaletteStore();
-  const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
-  const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
-    dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
-  const composerHandleRef = useRef<ChatComposerHandle | null>(null);
-  const submenuEscapeRef = useRef<(() => boolean) | null>(null);
-
-  return (
-    <ComposerHandleContext value={composerHandleRef}>
-      <ThreadContextDragGhost />
-      <CommandDialog
-        open={state.open}
-        onOpenChange={(open, eventDetails) => {
-          // Held Escape emits repeat keydowns; only a fresh press should step back or close.
-          if (!open && eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
-            eventDetails.cancel();
-            return;
-          }
-          if (!open && eventDetails.reason === "escape-key" && state.mode !== "command") {
-            eventDetails.cancel();
-            dispatchCommandPalette({ _tag: "BackToCommand" });
-            return;
-          }
-          if (
-            !open &&
-            eventDetails.reason === "escape-key" &&
-            state.mode === "command" &&
-            submenuEscapeRef.current?.()
-          ) {
-            eventDetails.cancel();
-            return;
-          }
-          setOpen(open);
-        }}
-      >
-        <div className="contents" inert={state.open}>
-          {children}
-        </div>
-        <CommandPaletteDialog
-          mode={state.mode}
-          session={state.session}
-          openIntent={state.openIntent}
-          setOpen={setOpen}
-          openChildSearch={openChildSearch}
-          initialContext={state.restoredSearch}
-          submenuEscapeRef={submenuEscapeRef}
-        />
-      </CommandDialog>
-    </ComposerHandleContext>
-  );
-}
-
 function CommandPalettePopupMountMarker() {
   useCommandPalettePopupMount();
   return null;
 }
 
-function CommandPaletteDialog(props: {
+export function CommandPaletteDialog(props: {
   readonly mode: SearchOverlayMode;
   readonly session: number;
   readonly openIntent: CommandPaletteOpenIntent | null;
@@ -850,13 +790,10 @@ function OpenCommandPaletteDialog(props: {
           ),
           preferredProjectRef: newThreadProjectRef,
         });
-  const pickerProjectsOf = (entries: typeof projectPickerEntries) =>
-    entries.map(({ group, targetProject }) => ({
-      ...targetProject,
-      displayName: group.displayName,
-    }));
-  const pickerProjects = pickerProjectsOf(projectPickerEntries);
-  const newThreadProjects = pickerProjectsOf(newThreadPickerEntries);
+  const pickerProjects = projectPickerEntries.map(({ group, targetProject }) => ({
+    ...targetProject,
+    displayName: group.displayName,
+  }));
   const wholeGroupByKey = new Map(projectGroups.map((group) => [group.projectKey, group]));
   const projectGroupByTargetKey = new Map(
     [...newThreadPickerEntries, ...projectPickerEntries].map(({ group, targetProject }) => [
@@ -1180,22 +1117,25 @@ function OpenCommandPaletteDialog(props: {
     true,
   );
 
+  const currentProjectEntry =
+    (newThreadContext.activeThread ?? newThreadContext.activeDraftThread) == null
+      ? undefined
+      : newThreadPickerEntries.find((entry) => entry.isPreferred);
   const openingOrderThreadItems = useOrderWhileOpen(
-    (() => {
-      const isScratch = (project: CommandPaletteProject) =>
-        isScratchProject(project, scratchWorkspaceRootFor(project.environmentId));
-      const currentEntry =
-        (newThreadContext.activeThread ?? newThreadContext.activeDraftThread) == null
-          ? undefined
-          : newThreadPickerEntries.find((entry) => entry.isPreferred);
-      const checkoutItems = buildNewThreadInProjectItems({
-        projects: newThreadProjects.filter(
-          (project) =>
-            !isScratch(project) &&
-            inScope(moorageScope, { environmentId: project.environmentId, projectId: project.id }),
+    [
+      ...buildNewThreadInProjectItems({
+        entries: newThreadPickerEntries.filter(
+          ({ targetProject }) =>
+            isScratchProject(targetProject, scratchWorkspaceRootFor(targetProject.environmentId)) ||
+            inScope(moorageScope, {
+              environmentId: targetProject.environmentId,
+              projectId: targetProject.id,
+            }),
         ),
-        currentProjectKey: currentEntry
-          ? `${currentEntry.targetProject.environmentId}:${currentEntry.targetProject.id}`
+        isScratch: (project) =>
+          isScratchProject(project, scratchWorkspaceRootFor(project.environmentId)),
+        currentProjectKey: currentProjectEntry
+          ? `${currentProjectEntry.targetProject.environmentId}:${currentProjectEntry.targetProject.id}`
           : null,
         projectGroupByTargetKey,
         locationByEnvironmentId: projectEnvironmentLocationById,
@@ -1203,48 +1143,28 @@ function OpenCommandPaletteDialog(props: {
         runProject: async (project) => {
           startInFolder(scopeProjectRef(project.environmentId, project.id), handleNewThread);
         },
-      });
+        noProject:
+          scratchTargetEnvironmentId === null
+            ? null
+            : {
+                title: gt`No project`,
+                shortcutCommand: "chat.newWithoutProject",
+                run: () => startScratchThread(scratchTargetEnvironmentId),
+              },
+      }),
       // A Project without code is offered too; starting it gets its code.
-      const projectItems = [
-        ...checkoutItems,
-        ...projectsWithoutCode(moorageScope?.projects ?? allProjects(moorageProducts)).map(
-          (project) => ({
-            kind: "action" as const,
-            value: `action:new-thread-in-project:${project.slug}`,
-            searchTerms: [project.name, project.product, project.repository],
-            title: project.name,
-            description: gt`Gets its code first`,
-            icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
-            run: async () => startThreadIn(project, null, handleNewThread),
-          }),
-        ),
-      ];
-      if (scratchTargetEnvironmentId === null) return projectItems;
-
-      const noProjectIndex = newThreadNoProjectIndex(
-        newThreadPickerEntries.map(({ group, targetProject, isPreferred }) => ({
-          isScratch: isScratchProject(
-            targetProject,
-            scratchWorkspaceRootFor(targetProject.environmentId),
-          ),
-          pinned: group.pinned,
-          isPreferred,
-        })),
-      );
-      return [
-        ...projectItems.slice(0, noProjectIndex),
-        {
+      ...projectsWithoutCode(moorageScope?.projects ?? allProjects(moorageProducts)).map(
+        (project) => ({
           kind: "action" as const,
-          value: NEW_THREAD_NO_PROJECT_VALUE,
-          searchTerms: ["no project", "without project", "none"],
-          title: gt`No project`,
-          icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
-          shortcutCommand: "chat.newWithoutProject" as const,
-          run: () => startScratchThread(scratchTargetEnvironmentId),
-        },
-        ...projectItems.slice(noProjectIndex),
-      ];
-    })(),
+          value: `action:new-thread-in-project:${project.slug}`,
+          searchTerms: [project.name, project.product, project.repository],
+          title: project.name,
+          description: gt`Gets its code first`,
+          icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+          run: async () => startThreadIn(project, null, handleNewThread),
+        }),
+      ),
+    ],
     rowOrderKey("new-thread-in"),
     true,
   );
@@ -2243,6 +2163,17 @@ function OpenCommandPaletteDialog(props: {
     icon: <HammerIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigate({ to: "/builds" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:wrapped",
+    searchTerms: ["wrapped", "year", "recap", "review", "2026", "stats", "share"],
+    title: gt`Open Wrapped 2026`,
+    icon: <GiftIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/wrapped" });
     },
   });
 
