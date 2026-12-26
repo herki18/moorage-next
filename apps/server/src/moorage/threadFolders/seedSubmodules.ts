@@ -11,6 +11,8 @@ type ReadGit = (
 
 const OWN_FETCH = "+refs/heads/*:refs/remotes/origin/*";
 const REMOTE_HEAD = "refs/remotes/origin/HEAD";
+// Git marks one by its remote, and only some versions by the extension too.
+const PARTIAL_CLONE = "^(extensions\\.partialclone|remote\\..+\\.(promisor|partialclonefilter))$";
 
 /**
  * Gives a new worktree's submodules the history that the main checkout already holds; Git would clone
@@ -54,7 +56,7 @@ export const makeSeedSubmodules = Effect.fn("makeSeedSubmodules")(function* (git
       // Such a repository does not hold all of its own history.
       if (yield* exists(path.join(source, "shallow"))) return;
       if (yield* exists(path.join(source, "objects", "info", "alternates"))) return;
-      if ((yield* git(source, ["config", "--get", "extensions.partialClone"])) !== null) return;
+      if ((yield* git(source, ["config", "--get-regexp", PARTIAL_CLONE])) !== null) return;
       const url = (yield* git(worktreePath, ["config", "--get", `submodule.${name}.url`]))?.trim();
       if (!url) return;
 

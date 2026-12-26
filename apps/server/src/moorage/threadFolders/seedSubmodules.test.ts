@@ -70,7 +70,20 @@ it.effect("a new worktree takes a submodule's history from the main checkout, an
     );
     assert.strictEqual(yield* git(worktree, "status", "--porcelain"), "");
 
-    yield* fileSystem.remove(path.join(main, ".git", "modules"), { recursive: true });
+    // A partial clone lacks files that only its remote has.
+    const modules = path.join(main, ".git", "modules");
+    yield* git(path.join(modules, "library"), "config", "remote.origin.promisor", "true");
+    const partial = path.join(root, "partial");
+    yield* driver.createWorktree(
+      { cwd: main, path: partial, refName: "main", newRefName: "partial" },
+      {
+        submodules: "recursive",
+        progress: { onSubmoduleLine: (line) => Effect.sync(() => void lines.push(line)) },
+      },
+    );
+    assert.isTrue(lines.some((line) => line.startsWith("Cloning into")));
+
+    yield* fileSystem.remove(modules, { recursive: true });
     yield* git(library, "fsck", "--full");
     assert.strictEqual(yield* git(library, "status", "--porcelain"), "");
 
