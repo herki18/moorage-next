@@ -4,6 +4,7 @@ import {
   CommandId,
   EventId,
   MessageId,
+  NodeId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -11,7 +12,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ServerSelfUpdateError, type ServerSelfUpdateInput } from "@t3tools/contracts/server";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -237,7 +238,67 @@ const insertRun = Effect.fn(function* (input: {
   `;
 });
 
+/** An agent Claude runs itself: work of its own, on the thread of the agent or turn that started it. */
+const insertClaudeAgent = Effect.fn(function* (input: {
+  readonly agentId: string;
+  readonly threadId: string;
+  readonly runId: string | null;
+  readonly childThreadId: string;
+  readonly title: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = DateTime.formatIso(yield* DateTime.now);
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_subagents
+      (subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id, origin, status,
+       started_at, updated_at, payload_json)
+    VALUES
+      (${input.agentId}, ${input.threadId}, ${input.runId}, 'node-1', 'claudeAgent',
+       ${input.childThreadId}, 'provider_native', 'running', ${now}, ${now},
+       ${JSON.stringify({ title: input.title })})
+  `;
+});
+
 let nextWorkEventSeq = 1;
+
+const finishClaudeAgent = Effect.fn(function* (agentId: string, threadId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+  const now = yield* DateTime.now;
+  yield* sql`UPDATE orchestration_v2_projection_subagents SET status = 'completed' WHERE subagent_id = ${agentId}`;
+  const stored = yield* events.appendAgentEvents({
+    events: [
+      {
+        id: EventId.make(`event:agent:${agentId}:${nextWorkEventSeq++}`),
+        type: "subagent.updated",
+        threadId: ThreadId.make(threadId),
+        occurredAt: now,
+        payload: {
+          id: NodeId.make(agentId),
+          threadId: ThreadId.make(threadId),
+          runId: null,
+          parentNodeId: NodeId.make("node-1"),
+          origin: "provider_native",
+          createdBy: "agent",
+          driver: ProviderDriverKind.make("claudeAgent"),
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          providerThreadId: null,
+          childThreadId: null,
+          nativeTaskRef: null,
+          prompt: "",
+          title: null,
+          model: null,
+          status: "completed",
+          result: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        },
+      },
+    ],
+  });
+  yield* events.publishCommitted(stored);
+});
 
 const emitWorkEvent = Effect.fn(function* (threadId: string, runId: string) {
   const events = yield* OrchestrationEventStore.OrchestrationEventStore;
@@ -1269,6 +1330,91 @@ const seedHeldMessage = Effect.fn(function* () {
     },
   ]);
 });
+
+it.effect("an update waits for Claude's agents that work on after their turn, and lists them", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness();
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+      const listed = drain.getStatus.pipe(
+        Effect.map((status) =>
+          status.backgroundTasks.map(({ taskId, kind, label, runId, threadTitle }) => ({
+            taskId,
+            kind,
+            label,
+            runId,
+            threadTitle,
+          })),
+        ),
+      );
+      for (const [threadId, threadTitle] of [
+        ["thread-parent", "Ship the release"],
+        ["thread-agent", "Check the migration"],
+        ["thread-nested", "Read the logs"],
+      ] as const) {
+        yield* seedProjectAndThread({
+          projectId: "project-1",
+          projectTitle: "Moorage",
+          threadId,
+          threadTitle,
+        });
+      }
+      yield* insertRun({
+        runId: "run-parent",
+        threadId: "thread-parent",
+        ordinal: 1,
+        status: "running",
+      });
+      yield* insertClaudeAgent({
+        agentId: "agent",
+        threadId: "thread-parent",
+        runId: "run-parent",
+        childThreadId: "thread-agent",
+        title: "Check the migration",
+      });
+      yield* insertClaudeAgent({
+        agentId: "nested",
+        threadId: "thread-agent",
+        runId: null,
+        childThreadId: "thread-nested",
+        title: "Read the logs",
+      });
+      yield* TestClock.adjust("1 minute");
+      expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+
+      // The running turn holds up the update for the agents it started.
+      expect((yield* drain.startDrain).runningTurns).toHaveLength(1);
+      expect(yield* listed).toEqual([]);
+
+      // The turn asks a person something, which alone would not hold up the update.
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'waiting' WHERE run_id = 'run-parent'`;
+      expect((yield* listed).map(({ taskId }) => taskId)).toEqual(["agent"]);
+
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run-parent'`;
+      yield* emitWorkEvent("thread-parent", "run-parent");
+      yield* TestClock.adjust("200 millis");
+      expect(yield* listed).toEqual([
+        {
+          taskId: "agent",
+          kind: "subagent",
+          label: "Check the migration",
+          runId: RunId.make("run-parent"),
+          threadTitle: "Ship the release",
+        },
+      ]);
+
+      yield* finishClaudeAgent("agent", "thread-parent");
+      yield* TestClock.adjust("200 millis");
+      expect((yield* listed).map(({ taskId }) => taskId)).toEqual(["nested"]);
+      expect(yield* Queue.size(harness.fullUpdateCalls)).toBe(0);
+
+      yield* finishClaudeAgent("nested", "thread-agent");
+      yield* TestClock.adjust("200 millis");
+      expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.0");
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
 
 it.effect("a drain lets held messages start on the next server, until long after it ended", () =>
   Effect.gen(function* () {
