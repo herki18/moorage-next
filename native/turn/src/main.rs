@@ -18,7 +18,8 @@ use std::{env, thread};
 
 const HELD: &str = "TURN_HELD";
 const GUARD: &str = "__guard";
-const POLL: Duration = Duration::from_millis(300);
+/// Everyone who waits reads the files of the whole line each time, so a long line must not look often.
+const POLL: Duration = Duration::from_secs(1);
 /// Agents' programs show nothing for a long wait otherwise, and one of them gives up after 30 min.
 const REMIND: Duration = Duration::from_secs(600);
 /// How often new numbers in a reason are written down: everyone who shows the line reads them.
