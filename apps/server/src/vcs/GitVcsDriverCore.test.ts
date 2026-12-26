@@ -9156,6 +9156,8 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             "shared",
           ]);
           yield* git(cwd, ["commit", "-m", "add submodule"]);
+          // Without the main checkout's copy, which a new worktree would take its history from.
+          yield* fileSystem.remove(pathService.join(cwd, ".git", "modules"), { recursive: true });
           const recordedHead = yield* git(submoduleRepo, ["rev-parse", "HEAD"]);
           yield* writeTextFile(submoduleRepo, "SHARED.md", "# newer remote default\n");
           yield* git(submoduleRepo, ["commit", "-am", "advance remote default"]);
