@@ -21,7 +21,6 @@ import {
   MOORAGE_SKILL_MAX_FILE_BYTES,
   type MoorageSkillFile,
 } from "@t3tools/contracts/moorageSkills";
-import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import {
   isLikelyExecutableScript,
@@ -52,6 +51,7 @@ import { memo, useId, useRef, useState } from "react";
 
 import { DiffWorkerPoolProvider } from "~/components/DiffWorkerPoolProvider";
 import { ChunkedMarkdown } from "~/components/files/ChunkedMarkdown";
+import { markdownPieces } from "~/components/files/markdownPieces";
 import { projectFileCacheKey } from "~/components/files/fileContentRevision";
 import ReadOnlySourcePreview from "~/components/files/ReadOnlySourcePreview";
 import { useEditableAfterHighlight } from "~/components/files/useEditableAfterHighlight";
@@ -1057,7 +1057,8 @@ export function SkillBundleEditor({
               }}
             >
               <ChunkedMarkdown
-                {...splitMarkdown(activeFile.text, undefined, { math, mathHtmlBlocks: true })}
+                text={activeFile.text}
+                pieces={markdownPieces(activeFile.text, math)}
                 cwd=""
                 relativePath={activePath}
                 threadRef={syntheticThreadRef}

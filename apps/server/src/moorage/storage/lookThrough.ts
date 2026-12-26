@@ -80,10 +80,10 @@ export const inspectAll = (folders: ReadonlyArray<MeasureInput>, isUrgent: boole
   Stream.unwrap(
     Effect.gen(function* () {
       const platform = yield* HostProcess.Platform;
-      const child = yield* spawnWorker(
+      const child = yield* spawnWorker([
         "__measure-folder",
         yield* encodeInput({ folders, platform, isUrgent }),
-      );
+      ]);
       yield* Effect.acquireRelease(
         Effect.sync(() => ownReaders.add(String(child.pid))),
         () => Effect.sync(() => ownReaders.delete(String(child.pid))),
@@ -183,7 +183,7 @@ const runStep = Effect.fn("storage.runStep")(function* (
     platform: yield* HostProcess.Platform,
   };
   const obstacle = yield* Effect.gen(function* () {
-    const child = yield* spawnWorker("__remove-looked-at", yield* encodeInput(input));
+    const child = yield* spawnWorker(["__remove-looked-at", yield* encodeInput(input)]);
     const [line, problem] = yield* Effect.forEach(
       [child.stdout, child.stderr],
       (output) => output.pipe(Stream.decodeText(), Stream.mkString),

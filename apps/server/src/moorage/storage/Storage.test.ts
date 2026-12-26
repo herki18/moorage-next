@@ -11,6 +11,7 @@ import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { TerminalSummary } from "@t3tools/contracts/terminal";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -31,6 +32,7 @@ import { RPC_REQUIRED_SCOPES } from "../../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../../config.ts";
 import * as GitManager from "../../git/GitManager.ts";
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
+import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as PendingSettleScripts from "../../orchestration-v2/PendingSettleScripts.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
@@ -214,6 +216,8 @@ const fixtureWith = Effect.fnUntraced(function* (canRemove: Layer.Layer<never>) 
         Effect.sync(() => state.threads.find((thread) => thread.id === id) ?? null),
     } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
     Layer.succeed(ThreadManagement.ThreadManagementService, {} as never),
+    Layer.succeed(EventSink.EventSinkV2, {} as never),
+    Layer.succeed(IdAllocator.IdAllocatorV2, {} as never),
     Layer.succeed(GitWorkflowService.GitWorkflowService, {} as never),
     Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, {
       isLive: () => Effect.sync(() => state.liveSession),
@@ -790,6 +794,9 @@ describe("Storage", () => {
       const undecided = yield* begin("n".repeat(240));
       const taken = yield* begin("taken");
       const decided = yield* begin("decided");
+      const fullDisk = yield* begin("full-disk");
+      const rest = `${fullDisk.removal.deleting}.removing-6f1d2c3b-0a4e-4c55-9d21-7be0c1a2d3e4`;
+      renameKept(fullDisk.removal.aside, rest);
       yield* t.fs.makeDirectory(taken.folder);
       yield* t.fs.writeFileString(`${taken.folder}/somebody`, "else");
       renameKept(decided.removal.aside, decided.removal.deleting);
@@ -803,6 +810,11 @@ describe("Storage", () => {
         folder: taken.folder,
         now: taken.removal.aside,
         isPartlyDeleted: false,
+      });
+      expect(readAsides(stateDir)).toContainEqual({
+        folder: fullDisk.folder,
+        now: rest,
+        isPartlyDeleted: true,
       });
       expect(giveNameBack(stateDir, decided.folder)).toBeNull();
       expect(yield* t.fs.exists(decided.admin)).toBe(false);

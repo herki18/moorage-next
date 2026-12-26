@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { GitCommandError } from "@t3tools/contracts/git";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -12,6 +13,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../../config.ts";
 import * as GitManager from "../../git/GitManager.ts";
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
+import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as PendingSettleScripts from "../../orchestration-v2/PendingSettleScripts.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
@@ -52,6 +54,8 @@ const realChecks = Effect.map(StorageCleanup.StorageCleanup, ({ checks }) => che
         Layer.mergeAll(
           Layer.succeed(ServerActivation, Effect.never),
           Layer.succeed(ThreadManagement.ThreadManagementService, {} as never),
+          Layer.succeed(EventSink.EventSinkV2, {} as never),
+          Layer.succeed(IdAllocator.IdAllocatorV2, {} as never),
           Layer.succeed(GitWorkflowService.GitWorkflowService, {} as never),
           Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, {} as never),
           Layer.succeed(Orchestrator.OrchestratorV2, {

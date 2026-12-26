@@ -1,3 +1,7 @@
+import {
+  composerSearchQuery,
+  settleComposerSearch,
+} from "@t3tools/client-runtime/composer-editor/trigger-continuation";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { useAtomValue } from "@effect/atom-react";
 import { appThreadOpens } from "@t3tools/client-runtime/state/thread-search";
@@ -77,7 +81,7 @@ import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { LiquidGlassView } from "nitro-ui-glass";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
@@ -206,6 +210,8 @@ export type ComposerMenuEdit = (
   replacement: string,
   expectedDraftKey?: string,
 ) => boolean;
+/** Replaces the open trigger once its results settled, unless an edit came first. */
+export type ComposerMenuSettle = (from: ComposerTrigger, to: ComposerTrigger | null) => void;
 /** `:skill-name`: reads the local skill file and puts its instructions in place of the trigger. */
 export type ComposerSkillExpand = (trigger: ComposerTrigger, skillPath: string) => void;
 
@@ -548,13 +554,21 @@ function usePathSearch(environmentId: EnvironmentId, cwd: string | null, query: 
   if (entries !== null && settledCwd !== undefined && answered?.entries !== entries) {
     setAnswered({ environmentId, cwd: settledCwd, entries });
   }
-  if (!canReadFiles || settledCwd !== cwd) return [];
-  if (entries !== null) return entries;
-  return !AsyncResult.isFailure(result) &&
-    answered?.environmentId === environmentId &&
-    answered.cwd === cwd
-    ? answered.entries
-    : [];
+  const isPending =
+    canReadFiles &&
+    target !== null &&
+    (settled !== target || result.waiting || (entries === null && !AsyncResult.isFailure(result)));
+  if (!canReadFiles || settledCwd !== cwd) return { entries: [], isPending };
+  if (entries !== null) return { entries, isPending };
+  return {
+    entries:
+      !AsyncResult.isFailure(result) &&
+      answered?.environmentId === environmentId &&
+      answered.cwd === cwd
+        ? answered.entries
+        : [],
+    isPending,
+  };
 }
 
 /**
@@ -816,6 +830,7 @@ function MenuPopover(props: {
   readonly repository: string | null;
   readonly expandsSkillText: boolean;
   readonly onEdit: ComposerMenuEdit;
+  readonly onSettle: ComposerMenuSettle;
   readonly onExpandSkill: ComposerSkillExpand;
   readonly onAddSecret: (() => void) | null;
 }) {
@@ -827,10 +842,11 @@ function MenuPopover(props: {
     (preferences) => preferences.slashMenuCommands,
   );
   const environmentId = props.threadRef.environmentId;
-  const pathEntries = usePathSearch(
+  const pathQuery = trigger.kind === "path" ? composerSearchQuery(trigger) : "";
+  const pathSearch = usePathSearch(
     environmentId,
     trigger.kind === "path" ? props.cwd : null,
-    trigger.kind === "path" ? trigger.query : null,
+    trigger.kind === "path" ? pathQuery : null,
   );
   const threadShell = useAtomValue(
     trigger.kind === "pull-request"
@@ -887,7 +903,7 @@ function MenuPopover(props: {
     providers: props.providers,
     options: props.options,
   });
-  const items: CommandItem[] = delegateItems
+  const results: CommandItem[] = delegateItems
     ? delegateItems.map((choice): CommandItem => ({ ...choice, type: "delegate" }))
     : trigger.kind === "slash-command"
       ? slashItems({
@@ -932,7 +948,7 @@ function MenuPopover(props: {
                   linkedEnvironments,
                   excludeThreadId: props.hasThread ? props.threadRef.threadId : null,
                   threadOpens: appThreadOpens,
-                  query: trigger.query,
+                  query: pathQuery,
                   now,
                 },
                 m,
@@ -942,17 +958,17 @@ function MenuPopover(props: {
                   environments,
                   linkedEnvironments,
                   environmentId,
-                  query: trigger.query,
+                  query: pathQuery,
                 },
                 m,
               ),
-              ...modelItems(props.options, props.providers, trigger.query),
+              ...modelItems(props.options, props.providers, pathQuery),
               ...matchComposerProjectItems({
                 projects,
                 environmentId,
-                query: trigger.query,
+                query: pathQuery,
               }).map((item): CommandItem => ({ ...item, kind: "directory" })),
-              ...pathEntries.map((entry): CommandItem => {
+              ...pathSearch.entries.map((entry): CommandItem => {
                 const parts = entry.path.normalize("NFC").split("/");
                 return {
                   id: `path:${entry.path}`,
@@ -964,6 +980,16 @@ function MenuPopover(props: {
                 };
               }),
             ];
+  const { items, trigger: settledTrigger } = settleComposerSearch({
+    trigger,
+    results,
+    isPending: pathSearch.isPending,
+  });
+  const { onSettle } = props;
+  // Search results from the server decide whether text typed past a space is still a name.
+  useLayoutEffect(() => {
+    if (settledTrigger !== trigger) onSettle(trigger, settledTrigger);
+  });
   const notice =
     delegateItems?.length === 0
       ? m(DELEGATE_NO_MATCH)
@@ -1153,6 +1179,8 @@ export const ComposerCommandMenu = memo(
     /** Must keep its identity across renders. */
     readonly onEdit: ComposerMenuEdit;
     /** Must keep its identity across renders. */
+    readonly onSettle: ComposerMenuSettle;
+    /** Must keep its identity across renders. */
     readonly onExpandSkill: ComposerSkillExpand;
     /** Null where `/secret` is unavailable; otherwise must keep its identity across renders. */
     readonly onAddSecret: (() => void) | null;
@@ -1203,6 +1231,7 @@ export const ComposerCommandMenu = memo(
         repository={project?.repositoryIdentity?.displayName ?? null}
         expandsSkillText={props.expandsSkillText}
         onEdit={props.onEdit}
+        onSettle={props.onSettle}
         onExpandSkill={props.onExpandSkill}
         onAddSecret={props.onAddSecret}
       />
@@ -1223,6 +1252,7 @@ export const ComposerCommandMenu = memo(
       previous.expandsSkillText === next.expandsSkillText &&
       previous.hasThread === next.hasThread &&
       previous.onEdit === next.onEdit &&
+      previous.onSettle === next.onSettle &&
       previous.onExpandSkill === next.onExpandSkill &&
       previous.onAddSecret === next.onAddSecret &&
       previous.draftKey === next.draftKey &&
