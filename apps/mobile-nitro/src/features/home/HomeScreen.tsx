@@ -137,7 +137,7 @@ import { useMinuteMs } from "../../moorage/useServerUpdateActions.ts";
 import { serverUpdateNoticeAtom } from "../../state/server.ts";
 import {
   environmentOperateScopesAtom,
-  environmentServerConfigsAtom,
+  threadGroupEnvironmentIdsAtom,
   threadShellSyncAtom,
   threadListEnvironmentsAtom,
   useDeadlinePassed,
@@ -699,7 +699,10 @@ function ChatsContent() {
   const environments = useAtomValueWhileVisible(workspaceConnections.environmentsAtom, focused);
   const listEnvironments = useAtomValueWhileVisible(threadListEnvironmentsAtom, focused);
   const operateScopes = useAtomValueWhileVisible(environmentOperateScopesAtom, focused);
-  const serverConfigs = useAtomValueWhileVisible(environmentServerConfigsAtom, focused);
+  const threadGroupEnvironmentIds = useAtomValueWhileVisible(
+    threadGroupEnvironmentIdsAtom,
+    focused,
+  );
   const preferences = useAtomValueWhileVisible(preferencesAtom, focused);
   const connectionStatus = useConnectionStatus();
   const updateNotice = useAtomValueWhileVisible(serverUpdateNoticeAtom, focused);
@@ -851,7 +854,7 @@ function ChatsContent() {
             project.archivedAt == null &&
             connectedEnvironmentIds.has(environmentId) &&
             operateScopes.get(environmentId)?.canOperate === true &&
-            serverConfigs.get(environmentId)?.settings.threadGroupsEnabled === true
+            threadGroupEnvironmentIds.has(environmentId)
             ? (projectDisplayNameByKey.get(`${environmentId}:${projectId}`) ?? project.title)
             : null;
         },
@@ -864,7 +867,7 @@ function ChatsContent() {
       projectDisplayNameByKey,
       connectedEnvironmentIds,
       operateScopes,
-      serverConfigs,
+      threadGroupEnvironmentIds,
       labelByEnvironmentId,
     ],
   );
