@@ -227,6 +227,9 @@ const SETTINGS_SEARCH_TERMS = {
   SettingsProviderAccounts: [
     msg("Show in Usage"),
     msg("Native sessions"),
+    msg("Automatic updates"),
+    msg("Status checks"),
+    msg("Compact idle threads"),
     msg({ context: "settings field, the program a provider runs" })`Command`,
     msg("Display name"),
     msg("Name"),
@@ -272,6 +275,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`fast worktree checkout`,
     msg({ context: "settings search keyword" })`clone cache`,
     msg({ context: "settings search keyword" })`background compaction`,
+    msg("Fold background updates"),
     msg("Delete old tool calls"),
   ],
   SettingsEnvironmentMaintenance: [

@@ -1938,26 +1938,34 @@ export function createServerEnvironmentAtoms<R, E>(
       execute: (input, _emit, saved) =>
         Option.isSome(saved) &&
         saved.value.fromThreads !== 1 &&
+        saved.value.namesRetired === 1 &&
         saved.value.spend?.byDay !== undefined &&
         saved.value.spend.items.every(({ d }) => d !== undefined)
           ? Effect.succeed(saved.value)
           : request(WS_METHODS.serverGetWrappedHistory, input).pipe(
               Effect.catchCauseIf(
                 (cause) => isUnknownRequestTag(cause),
-                (cause) =>
-                  Option.isSome(saved)
-                    ? Effect.succeed(saved.value)
-                    : readWrappedThreadHistory().pipe(
-                        Effect.mapError((error) =>
-                          isEnvironmentRpcUnavailable(error)
-                            ? error
-                            : new WrappedReadError({ cause: error }),
-                        ),
-                        Effect.filterOrElse(
-                          (history) => history !== null,
-                          () => Effect.failCause(cause),
-                        ),
-                      ),
+                (cause) => {
+                  const rebuilt = readWrappedThreadHistory().pipe(
+                    Effect.mapError((error) =>
+                      isEnvironmentRpcUnavailable(error)
+                        ? error
+                        : new WrappedReadError({ cause: error }),
+                    ),
+                    Effect.filterOrElse(
+                      (history) => history !== null,
+                      () => Effect.failCause(cause),
+                    ),
+                  );
+                  if (Option.isNone(saved)) return rebuilt;
+                  const old = saved.value;
+                  if (old.fromThreads !== 1 || old.namesRetired === 1) return Effect.succeed(old);
+                  // Threads that cannot be read now may have been when this year was saved.
+                  return rebuilt.pipe(
+                    Effect.map((history) => (history.namesRetired === 1 ? history : old)),
+                    Effect.catchCause(() => Effect.succeed(old)),
+                  );
+                },
               ),
               Effect.timeoutOrElse({
                 duration: "2 minutes",
@@ -2343,6 +2351,14 @@ export function createServerEnvironmentAtoms<R, E>(
     createGuestShare: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:guest-share:create",
       tag: WS_METHODS.guestShareCreate,
+    }),
+    // The host leaves out expired links by its own clock, so an open list only has to ask again.
+    guestShares: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:guest-share:list",
+      tag: WS_METHODS.guestShareList,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+      refreshIntervalMs: 30_000,
     }),
     // Off the config lane: answering a card must not queue behind settings
     // edits. One answer per card at a time.
