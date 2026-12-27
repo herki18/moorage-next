@@ -210,8 +210,9 @@ export interface AgentScopeCommand {
   /** The POSIX shell that runs the launch script; hosts without /bin/sh resolve another. */
   readonly shell?: string | undefined;
   /**
-   * Windows only: what this one start needs beside its environment, to join its job at once. Every
-   * start takes it from its own launch, never from an environment that others use too.
+   * What this one start needs beside its environment: on Windows to join its job at once, on macOS
+   * the mark by which `stop` finds what the agent left running. Every start takes it from its own
+   * launch, never from an environment that others use too.
    */
   readonly env?: Readonly<Record<string, string>> | undefined;
 }
