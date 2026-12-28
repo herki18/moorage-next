@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { codeRefusalText, searchProjects } from "@t3tools/client-runtime/moorage-project-start";
-import type { ProjectEntry } from "@t3tools/client-runtime/moorage-sample-work";
+import type { ProjectEntry } from "@t3tools/client-runtime/moorage-work-shapes";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { msg } from "gt-i18n";
 import { useNavigation } from "nitro-ui-navigation";

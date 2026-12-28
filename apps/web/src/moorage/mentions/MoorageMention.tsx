@@ -12,7 +12,7 @@ import { useNamedArtifact } from "../artifacts/data";
 import { lookOf, type Artifact } from "../artifacts/kinds";
 import { serverInAddress } from "../artifacts/server";
 import { openThreadArtifact } from "../artifacts/thread/openArtifact";
-import { openWorkItemBeside } from "../panel/MoorageSurfaceContent";
+import { openWorkItemBeside } from "../panel/openWorkItem";
 import { itemOfNumber } from "../panel/workItem";
 import { findWorkScope, type ProductEntry } from "../products/data";
 import { productsAtom, workItemsAtom, workServerAtom } from "../products/store";

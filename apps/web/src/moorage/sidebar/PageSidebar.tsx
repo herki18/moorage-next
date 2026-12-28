@@ -15,6 +15,7 @@ import { cn } from "~/lib/utils";
 import { FirstStartDialog } from "../products/FirstStartDialog";
 import { setFirstStart, useFirstStart } from "../products/firstStart";
 import { watchFoundCheckouts } from "../products/foundCheckouts";
+import { takeOverBrowserProducts } from "../products/oldBrowserProducts";
 import { useCutTooltip } from "./cutTooltip";
 import { usePageSidebarName } from "./pages";
 
@@ -35,6 +36,8 @@ export function PageSidebarSwitch({ children }: { readonly children: ReactNode }
   const starting = useFirstStart();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens to the Products and folders for as long as the app is open
   useEffect(watchFoundCheckouts, []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads this browser's storage once, when the app opens
+  useEffect(takeOverBrowserProducts, []);
   const own = usePageSidebarName() !== null;
   return (
     <>

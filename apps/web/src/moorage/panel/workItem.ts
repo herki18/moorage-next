@@ -1,6 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { countUnder, rowsUnder } from "@t3tools/client-runtime/moorage-sample-work";
+import { countUnder, rowsUnder } from "@t3tools/client-runtime/moorage-work-shapes";
 
+import { IS_DEV_VERSION } from "../devVersion";
 import type { ProductEntry, ProjectEntry } from "../products/data";
 import type { WorkRowView } from "../products/model";
 
@@ -211,15 +212,18 @@ function proposed(row: WorkRowView): NextStep {
   };
 }
 
-/** What has to happen to an item next, and the buttons that do it. Only a person marks it Done. */
-export function nextStep(row: WorkRowView): NextStep {
-  const step = stepOf(row);
+/**
+ * What has to happen to an item next, and the buttons that do it. Only a person marks it Done.
+ * `prototypes` adds the buttons that only pretend.
+ */
+export function nextStep(row: WorkRowView, prototypes = IS_DEV_VERSION): NextStep {
+  const step = stepOf(row, prototypes);
   return row.threads?.some((tie) => tie.how === "worked_on")
     ? { ...step, actions: [...step.actions, "open-thread"] }
     : step;
 }
 
-function stepOf(row: WorkRowView): NextStep {
+function stepOf(row: WorkRowView, prototypes: boolean): NextStep {
   switch (row.state) {
     case "proposed":
       return proposed(row);
@@ -228,8 +232,8 @@ function stepOf(row: WorkRowView): NextStep {
         ? readyFeature(row)
         : {
             title: row.kind === "bug" ? "Ready to fix" : "Ready to build",
-            note: "Start lets an agent do it. Work on it opens a thread for you",
-            actions: ["start", "work"],
+            note: `${prototypes ? "Start lets an agent do it. " : ""}Work on it opens a thread for you`,
+            actions: prototypes ? ["start", "work"] : ["work"],
           };
     case "in_progress": {
       const latest = row.record.events?.find(

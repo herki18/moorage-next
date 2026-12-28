@@ -5,6 +5,7 @@ import { lazy, Suspense } from "react";
 import { PageEmptyState } from "~/components/PageEmptyState";
 import { Button } from "~/components/ui/button";
 import { trackRequiredChunkLoad } from "~/lib/chunkReloadGuard";
+import { IS_DEV_VERSION } from "../devVersion";
 import { goalAddress, type GoalView as GoalEntry } from "../goals/goal";
 import { pretend } from "../panel/pretend";
 import type { WorkScope } from "../products/data";
@@ -25,9 +26,11 @@ function NoGoals() {
         title="No Goals yet"
         description="A Goal says what should always be true of a Product, such as that it opens fast, and shows how it is going."
       >
-        <Button size="sm" onClick={() => pretend("New Goal")}>
-          New Goal
-        </Button>
+        {IS_DEV_VERSION ? (
+          <Button size="sm" onClick={() => pretend("New Goal")}>
+            New Goal
+          </Button>
+        ) : null}
       </PageEmptyState>
     </div>
   );

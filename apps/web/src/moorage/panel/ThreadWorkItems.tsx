@@ -9,7 +9,7 @@ import { cn } from "~/lib/utils";
 import { workOf } from "../products/model";
 import { useProducts } from "../products/store";
 import { WorkItemRow } from "../shared/WorkItemRow";
-import { openWorkItemBeside } from "./MoorageSurfaceContent";
+import { openWorkItemBeside } from "./openWorkItem";
 import { HOW_LABEL, tiedTo } from "./threadTies";
 import { untieThread, useMayChangeWork } from "./workActions";
 import { itemKey, itemName } from "./workItem";

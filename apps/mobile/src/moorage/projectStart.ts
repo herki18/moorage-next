@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useFocusEffect } from "@react-navigation/native";
 import { codeRefusalText, searchProjects } from "@t3tools/client-runtime/moorage-project-start";
-import type { ProjectEntry } from "@t3tools/client-runtime/moorage-sample-work";
+import type { ProjectEntry } from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   type CodeComputer,
   createProjectStartAtoms,

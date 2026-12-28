@@ -2,13 +2,11 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
-  HammerIcon,
-  MessageSquareIcon,
   SettingsIcon,
   GiftIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
@@ -22,7 +20,6 @@ import {
   useCanNavigateHistory,
   type HistoryDirection,
 } from "../../navigationHistory";
-import { buildsSummariesAtom } from "../../state/builds";
 import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useWrappedUnopened } from "../../state/wrappedNotice";
@@ -49,8 +46,8 @@ import {
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
-import { isSidebarUtilityPage } from "./mainAppLocation";
-import { useGoToThreads } from "../../moorage/products/PageCrumb";
+import { useNavigateToMainApp } from "./mainAppLocation";
+import { BuildsItem, ThreadsItem } from "../../moorage/sidebar/FooterItems";
 import { PhoneThreadsCrumbs } from "../../moorage/sidebar/PhoneThreads";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
@@ -227,7 +224,7 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
-function SidebarUtilityItem({
+export function SidebarUtilityItem({
   className,
   current = false,
   icon,
@@ -235,6 +232,7 @@ function SidebarUtilityItem({
   onClick,
 }: {
   className?: string;
+  /** Its page is open. */
   current?: boolean;
   icon: ReactNode;
   label: string;
@@ -261,76 +259,14 @@ function SidebarUtilityItem({
   );
 }
 
-const SidebarBuildsItem = memo(function SidebarBuildsItem({
-  current,
-  onClick,
-}: {
-  readonly current: boolean;
-  readonly onClick: () => void;
-}) {
-  const gt = useGT();
-  const builds = useAtomValue(buildsSummariesAtom);
-
-  if (!builds.anyInstalled && !current) {
-    return null;
-  }
-
-  const label =
-    builds.runningCount > 0 && builds.waitingCount > 0
-      ? gt`Builds · ${{ running: builds.runningCount }} running, ${{ waiting: builds.waitingCount }} waiting`
-      : builds.runningCount > 0
-        ? gt`Builds · ${{ running: builds.runningCount }} running`
-        : builds.waitingCount > 0
-          ? gt`Builds · ${{ waiting: builds.waitingCount }} waiting`
-          : builds.anyPaused
-            ? gt`Builds · paused`
-            : builds.anyDraining
-              ? gt`Builds · draining`
-              : builds.anyOff
-                ? gt`Builds · off`
-                : gt`Builds`;
-
-  return (
-    <SidebarUtilityItem
-      icon={
-        <>
-          <HammerIcon />
-          {builds.showMark ? (
-            <span
-              aria-hidden
-              className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
-            />
-          ) : null}
-        </>
-      }
-      label={label}
-      current={current}
-      onClick={onClick}
-    />
-  );
-});
-
-function SidebarThreadsItem({ onOpen }: { onOpen: () => void }) {
-  const gt = useGT();
-  const goToThreads = useGoToThreads();
-  return (
-    <SidebarUtilityItem
-      className="ms-auto"
-      icon={<MessageSquareIcon />}
-      label={gt`Threads`}
-      onClick={() => {
-        onOpen();
-        goToThreads();
-      }}
-    />
-  );
-}
-
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigate = useNavigate();
+  const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const pathname = useLocation({ select: (location) => location.pathname });
+  // T3 Code shows only Back on these pages. Here the buttons stay, and Threads leads back.
+  const isOnUtilityPage: boolean = false;
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const isWrappedUnopened = useWrappedUnopened();
   const pullRequestsSupported = usePullRequestsSupported();
@@ -369,74 +305,85 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/wrapped" });
   };
 
-  const handleBuildsClick = () => {
+  const handleBackClick = () => {
     closeMobileSidebar();
-    void navigate({ to: "/builds" });
+    void navigateToMainApp();
   };
 
   return (
     // Keep room for undo and updates at the minimum sidebar width.
     <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
-      <SidebarUtilityItem
-        icon={
-          <>
-            <SettingsIcon />
-            {hasMcpFailures ? (
-              <span
-                aria-hidden
-                className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
-              />
-            ) : null}
-          </>
-        }
-        label={gt`Settings`}
-        current={pathname.startsWith("/settings")}
-        onClick={handleSettingsClick}
-      />
-      {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
-        <SidebarUtilityItem
-          icon={<PullRequestGlyph.pullRequest />}
-          label={gt`Pull requests`}
-          current={pathname.startsWith("/pull-requests")}
-          onClick={handlePullRequestsClick}
-        />
-      ) : null}
-      {issuesSupported && !hiddenEntries.includes("issues") ? (
-        <SidebarUtilityItem
-          icon={<IssueGlyph.issue />}
-          label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-          current={pathname.startsWith("/issues")}
-          onClick={handleIssuesClick}
-        />
-      ) : null}
-      {!hiddenEntries.includes("usage") ? (
-        <SidebarUtilityItem
-          icon={<ChartNoAxesColumnIcon />}
-          label={gt`Usage`}
-          current={pathname.startsWith("/usage")}
-          onClick={handleUsageClick}
-        />
-      ) : null}
-      {!hiddenEntries.includes("builds") ? (
-        <SidebarBuildsItem current={pathname.startsWith("/builds")} onClick={handleBuildsClick} />
-      ) : null}
-      <SidebarUtilityItem
-        icon={
-          <>
-            <GiftIcon />
-            {isWrappedUnopened ? (
-              <span
-                aria-hidden
-                className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
-              />
-            ) : null}
-          </>
-        }
-        label={gt`Wrapped 2026`}
-        current={pathname.startsWith("/wrapped")}
-        onClick={handleWrappedClick}
-      />
-      {isSidebarUtilityPage(pathname) ? <SidebarThreadsItem onOpen={closeMobileSidebar} /> : null}
+      {isOnUtilityPage ? (
+        <SidebarMenuItem className="min-w-0 flex-1">
+          <SidebarMenuButton onClick={handleBackClick}>
+            <ArrowLeftIcon />
+            <span>
+              <T>Back</T>
+            </span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      ) : (
+        <>
+          <SidebarUtilityItem
+            icon={
+              <>
+                <SettingsIcon />
+                {hasMcpFailures ? (
+                  <span
+                    aria-hidden
+                    className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+                  />
+                ) : null}
+              </>
+            }
+            label={gt`Settings`}
+            current={pathname.startsWith("/settings")}
+            onClick={handleSettingsClick}
+          />
+          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+            <SidebarUtilityItem
+              icon={<PullRequestGlyph.pullRequest />}
+              label={gt`Pull requests`}
+              current={pathname.startsWith("/pull-requests")}
+              onClick={handlePullRequestsClick}
+            />
+          ) : null}
+          {issuesSupported && !hiddenEntries.includes("issues") ? (
+            <SidebarUtilityItem
+              icon={<IssueGlyph.issue />}
+              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
+              current={pathname.startsWith("/issues")}
+              onClick={handleIssuesClick}
+            />
+          ) : null}
+          {!hiddenEntries.includes("usage") ? (
+            <SidebarUtilityItem
+              icon={<ChartNoAxesColumnIcon />}
+              label={gt`Usage`}
+              current={pathname.startsWith("/usage")}
+              onClick={handleUsageClick}
+            />
+          ) : null}
+          <BuildsItem />
+          <SidebarUtilityItem
+            icon={
+              <>
+                <GiftIcon />
+                {isWrappedUnopened ? (
+                  <span
+                    aria-hidden
+                    className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+                  />
+                ) : null}
+              </>
+            }
+            label={gt`Wrapped 2026`}
+            current={pathname.startsWith("/wrapped")}
+            onClick={handleWrappedClick}
+          />
+        </>
+      )}
+      <ThreadsItem />
       <SidebarThreadUndoNotice />
       <SidebarHostPressureWarning />
       <SidebarUpdatePill />

@@ -16,7 +16,7 @@ import {
   wrongBranchOf,
 } from "../moorageMainFolder.ts";
 import { checkoutOn, checkoutsOf } from "../moorageProjectStart.ts";
-import type { ProjectEntry } from "../moorageSampleWork.ts";
+import type { ProjectEntry } from "../moorageWorkShapes.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,

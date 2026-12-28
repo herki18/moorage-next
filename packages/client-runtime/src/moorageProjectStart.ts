@@ -29,7 +29,7 @@ import { scopeProjectRef } from "./environment/scoped.ts";
 import { thrownErrorMessage } from "./errors/index.ts";
 import { codeFolderDestination, codeFolderOf } from "./moorageCodeFolder.ts";
 import { oneRepositorySpelling, repositoryKey, repositoryRemote } from "./moorageRepositories.ts";
-import type { ProjectEntry } from "./moorageSampleWork.ts";
+import type { ProjectEntry } from "./moorageWorkShapes.ts";
 import { selectGroupDefaultProject } from "./state/projectGrouping.ts";
 import { type AtomCommandResult, squashAtomCommandFailure } from "./state/runtime.ts";
 import type { EnvironmentProject } from "./state/shell.ts";

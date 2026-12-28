@@ -201,6 +201,7 @@ import { makeSkillRpcHandlers } from "./moorage/skills/skillRpc.ts";
 import * as MoorageThreadSkills from "./moorage/skills/ThreadSkills.ts";
 import { makeMemoryRpcHandlers } from "./moorage/agentMemory/AgentMemory.ts";
 import { makeStorageRpcHandlers } from "./moorage/storage/storageRpc.ts";
+import { storedPeerLinks } from "./moorage/storedPeerLinks.ts";
 import { makeTurnRpcHandlers } from "./moorage/turns/turnRpc.ts";
 import { makeWorkRpcHandlers } from "./moorage/work/workRpc.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
@@ -4488,8 +4489,10 @@ const layerWsRpc = (
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
           [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
-          [WS_METHODS.peerLinksList]: (_input) =>
-            peerLinks.list.pipe(Effect.map((links) => ({ links }))),
+          [WS_METHODS.peerLinksList]: ({ storedOnly }) =>
+            (storedOnly === true ? storedPeerLinks(peerLinks) : peerLinks.list).pipe(
+              Effect.map((links) => ({ links })),
+            ),
           [WS_METHODS.peerLinksNames]: (_input) =>
             peerLinks.names.pipe(Effect.map((links) => ({ links }))),
           [WS_METHODS.peerLinksLink]: (input) => peerLinks.link(input),

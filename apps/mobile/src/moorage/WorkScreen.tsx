@@ -7,7 +7,7 @@ import {
   type Milestone,
   type ProjectEntry,
   type WorkRow,
-} from "@t3tools/client-runtime/moorage-sample-work";
+} from "@t3tools/client-runtime/moorage-work-shapes";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Keyboard, Platform, ScrollView, View } from "react-native";

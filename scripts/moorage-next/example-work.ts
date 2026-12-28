@@ -2,14 +2,14 @@
  * The made-up Work Items, Milestones and Goals of a dev version, as whole records the server's
  * `moorage.work.put` takes: with their history, backdated, and by the made-up people who did it.
  */
-import {
-  type Goal,
-  type ProductEntry,
-  type Proof,
-  SAMPLE_PRODUCTS,
-  type WorkEvent,
-  type WorkRow,
-} from "../../packages/client-runtime/src/moorageSampleWork.ts";
+import { SAMPLE_PRODUCTS } from "../../packages/client-runtime/src/moorageSampleWork.ts";
+import type {
+  Goal,
+  ProductEntry,
+  Proof,
+  WorkEvent,
+  WorkRow,
+} from "../../packages/client-runtime/src/moorageWorkShapes.ts";
 import type {
   MoorageWorkActor,
   MoorageWorkGoal,

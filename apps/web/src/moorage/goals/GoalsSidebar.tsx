@@ -10,6 +10,7 @@ import {
   useSidebarMobile,
 } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
+import { IS_DEV_VERSION } from "../devVersion";
 import { pretend } from "../panel/pretend";
 import { PageSidebarChoices, PageSidebarSection } from "../sidebar/PageSidebar";
 import { GOAL_STATUS, goalAddress, statusOf, type GoalView } from "./goal";
@@ -70,7 +71,7 @@ export function GoalsSidebar({
           ? choices(current, "Goals")
           : null}
       {/* Without any Goal, the page itself offers the first one. */}
-      {current.length > 0 ? (
+      {IS_DEV_VERSION && current.length > 0 ? (
         <PageSidebarSection>
           <SidebarMenu>
             <SidebarMenuItem>

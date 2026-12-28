@@ -7,10 +7,11 @@ import {
   matchDelegateTargets,
 } from "@t3tools/client-runtime/moorage-delegation";
 import {
+  DELEGATE_DESCRIPTION,
   delegateChoiceDetail,
   delegationTitle,
 } from "@t3tools/client-runtime/moorage-delegation-text";
-import { useMessages } from "gt-react";
+import { type M, useMessages } from "gt-react";
 
 import type { ModelEsque } from "../../components/chat/providerIconUtils";
 import type { ComposerTrigger } from "../../composer-logic";
@@ -33,6 +34,19 @@ export interface DelegateMenuItem {
   readonly label: string;
   readonly description: string;
 }
+
+/** T3 Code's own commands with `/delegate` second, after `/model`. */
+export const withDelegateCommand = <Command>([first, ...rest]: ReadonlyArray<Command>, m: M) => [
+  ...(first === undefined ? [] : [first]),
+  {
+    id: "slash:delegate",
+    type: "slash-command" as const,
+    command: "delegate" as const,
+    label: "/delegate",
+    description: m(DELEGATE_DESCRIPTION),
+  },
+  ...rest,
+];
 
 const MAX_ITEMS = 60;
 

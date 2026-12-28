@@ -36,7 +36,10 @@ fork's file.
   "T3 Code" (and "T3 thread", "T3 server" and similar), including the translations, the page title
   and the web app manifest. Upstream's text and translation files stay unchanged. Names of T3's own
   services (T3 Connect, T3 Chat, the T3 team) stay as they are. It does not run in tests, on
-  server-written text or on the fork's own sample items.
+  server-written text or on the fork's own sample items. The same file gives the page for a failed
+  start (`apps/web/src/lib/bootError.ts`) our bug form and releases, and takes out its triage command,
+  which installs T3 Code and reports to it. The build stops when T3 Code changes those lines; fix the
+  list there. The bug form opens only while Issues are switched on in the repository's settings.
 - `apps/web/src/components/T3Wordmark.tsx`: draws Moorage Next's mark instead of upstream's
   wordmark; `SidebarChrome.tsx` and `ui/standalone-page.tsx` print the product name beside it.
   `t3WordmarkPath.ts` beside it gives T3 Code's Wrapped the same mark, and `wrapped/shareCard.ts`
@@ -85,7 +88,7 @@ fork's file.
   - The command the app puts on `PATH` is `moorage-next` (never `t3`): `DesktopCliShim.ts`,
     `DesktopCliCommand.ts`, and inside WSL in WSL-only mode `apps/desktop/src/wsl/wslCliCommand.ts`
     (which also reads `~/.moorage-next`).
-  - Packaging: app ID, schemes, program name, `.deb` package name and paths in
+  - Packaging: app ID, schemes, program name, home page, `.deb` package name, maintainer and paths in
     `scripts/build-desktop-artifact.ts`, and
     `apps/desktop/resources/linux/io.github.herki18.MoorageNext.metainfo.xml`.
   - The start-up recovery screen's releases link uses `RELEASE_REPOSITORY` from the same file:
@@ -287,7 +290,8 @@ fork's file.
     other tools changes that number; measure it again then.
   - `package.json` in `apps/server`: `pngjs`, which shrinks a Snap's picture for a model.
 - Drawn pages opened large, and page-size sketches. T3 Code's files changed:
-  `apps/web/src/components/chat/HtmlRenderDialog.tsx` and `HtmlRenderFrame.tsx` (sizes, Fit),
+  `apps/web/src/components/chat/HtmlRenderDialog.tsx` and `HtmlRenderFrame.tsx` (sizes, Fit; the
+  frame's scaling is in `ScaledHtmlRenderDocument.tsx`, in the place of T3 Code's document),
   `apps/web/src/lib/assistantTextSelection.ts` (where Cite's comment box opens on a scaled page),
   `packages/shared/src/htmlRender.ts` and `htmlRender/bootstrap.js` (`pageWidth`, which the page also
   reports itself, since an artifact keeps only the file), `apps/server/src/htmlRender/HtmlRender.ts`
@@ -662,7 +666,22 @@ fork's file.
   `lib/appState.ts` (whether a screen reader is on, which can't see the color of a status).
 - Made-up Work, Milestones and Goals (`packages/client-runtime/src/moorageSample*.ts`) exist only
   on a dev version: `scripts/moorage-next/example-work.ts` puts them on its server through
-  `moorage.work.put`. Every other server shows the empty states.
+  `moorage.work.put`. Every other server shows the empty states. Apps take the types and helpers from
+  `moorageWorkShapes.ts`, never from these files. The one exception is `products/copyPlan.ts` in the
+  web app, which hands the Products of an old browser to the server and leaves the made-up ones out;
+  `oldBrowserProducts.ts` loads it only where there are such Products.
+- Buttons that can't do their work yet (Start, Run, New Goal and a Goal's own) show only on a dev
+  version: `IS_DEV_VERSION` in `apps/web/src/moorage/devVersion.ts` guards everything that calls
+  `panel/pretend.ts`. The phone apps have none.
+- The sidebar's card and row for linked machines this device lacks (`SidebarLinkedEnvironments.tsx`)
+  ask `peerLinks.list` with `storedOnly`, so showing the window contacts no machine. T3 Code's files
+  hold a line each: `rpc.ts` in contracts (the option), `ws.ts` in the server (which answers it from
+  `apps/server/src/moorage/storedPeerLinks.ts`) and `state/peerLinks.ts` in client-runtime.
+- Panels of ours that load late go through `latePanel` (`apps/web/src/moorage/shared/latePanel.tsx`),
+  never T3 Code's `lazyPanel` directly: a file that can't be loaded then only takes the panel's place.
+- The sidebar's footer keeps T3 Code's buttons on every page, where T3 Code shows only Back
+  (`isOnUtilityPage` in `SidebarChrome.tsx`). Builds and Threads are in
+  `apps/web/src/moorage/sidebar/FooterItems.tsx`.
 - `knip.jsonc`: the script that fills the dev version.
 - `apps/server/scripts/dev-replay-agent.ts`: our example conversations, turns that stay at work or
   fail, and real calls of T3 Code's own tools.
@@ -715,7 +734,11 @@ The repository is public, so GitHub's standard Linux, Windows and Mac machines c
 Code's workflows need paid runners and their secrets, so each one is disabled on this repository.
 Only ours run, all named `moorage-*.yml`:
 
-- `moorage-checks.yml`: the checks for a pull request's changed files.
+- `moorage-checks.yml`: the checks for a pull request's changed files, T3 Code's limit on how many
+  files the web app loads at its start, and that none of them holds the made-up Work
+  (`scripts/moorage-next/check-start-files.ts`). When the limit fails, an `import()` of ours is most likely within
+  reach of `ChatMarkdown.tsx`, which T3 Code's EPUB preview also loads: move it to a file that only the
+  main app reaches, as `moorage/panel/openWorkItem.ts` does. Never raise the limit for it.
 - `moorage-nightly-tests.yml`: the full test suites, for every change that lands on `main`, every
   night, by hand, or on a pull request given the label `full tests`. Give every merge from upstream
   that label.

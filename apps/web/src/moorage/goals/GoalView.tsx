@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { GoalCheck, GoalEvent } from "@t3tools/client-runtime/moorage-sample-work";
+import type { GoalCheck, GoalEvent } from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -19,6 +19,7 @@ import { PullRequestSection } from "~/components/pullRequest/PullRequestSummaryT
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
+import { IS_DEV_VERSION } from "../devVersion";
 import { pretend } from "../panel/pretend";
 import { useProductsState } from "../products/store";
 import { Happening, Timeline } from "../panel/Timeline";
@@ -72,6 +73,7 @@ function ActionButton({
   /** Where the Goal doesn't wait for it. */
   readonly quiet?: boolean;
 }) {
+  if (!IS_DEV_VERSION) return null;
   const { label, icon: Icon } = ACTIONS[action];
   return (
     <Button
@@ -242,7 +244,7 @@ export function GoalView({
             <h2 className="min-w-0 flex-1 text-xl leading-snug font-semibold [overflow-wrap:anywhere]">
               {goal.name}
             </h2>
-            {goal.retired ? null : (
+            {IS_DEV_VERSION && !goal.retired ? (
               <Menu>
                 <MenuTrigger
                   render={<Button size="icon-xs" variant="ghost" />}
@@ -257,20 +259,22 @@ export function GoalView({
                   </MenuItem>
                 </MenuPopup>
               </Menu>
-            )}
+            ) : null}
           </div>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{goal.why}</p>
           {goal.retired ? (
             <Strip
               button={
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => pretend(`Brought back: ${goal.name}`)}
-                >
-                  <ArchiveRestoreIcon />
-                  Bring back
-                </Button>
+                IS_DEV_VERSION ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => pretend(`Brought back: ${goal.name}`)}
+                  >
+                    <ArchiveRestoreIcon />
+                    Bring back
+                  </Button>
+                ) : null
               }
             >
               {retired
@@ -281,7 +285,10 @@ export function GoalView({
             <HowItIsGoing goal={goal} checkDue={needs?.action === "check"} />
           )}
           {needs ? (
-            <Strip needsYou button={<ActionButton action={needs.action} goal={goal} />}>
+            <Strip
+              needsYou={IS_DEV_VERSION}
+              button={<ActionButton action={needs.action} goal={goal} />}
+            >
               {needs.sentence}
             </Strip>
           ) : null}

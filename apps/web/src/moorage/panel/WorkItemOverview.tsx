@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { Proof, SamplePicture, WorkTask } from "@t3tools/client-runtime/moorage-sample-work";
+import type { Proof, SamplePicture, WorkTask } from "@t3tools/client-runtime/moorage-work-shapes";
 import { ChevronRightIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 

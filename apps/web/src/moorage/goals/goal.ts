@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { isOpenWork, type GoalMeasure } from "@t3tools/client-runtime/moorage-sample-work";
+import { isOpenWork, type GoalMeasure } from "@t3tools/client-runtime/moorage-work-shapes";
 
 import type { Goal, ProductEntry, ProjectEntry, WorkScope } from "../products/data";
 import { workOf, type WorkRowView } from "../products/model";

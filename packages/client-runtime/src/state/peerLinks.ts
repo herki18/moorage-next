@@ -66,6 +66,7 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
   const refreshLinks = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
     Effect.sync(() => {
       registry.refresh(list({ environmentId, input: {} }));
+      registry.refresh(list({ environmentId, input: { storedOnly: true } }));
       registry.refresh(names({ environmentId, input: {} }));
     });
   /**
