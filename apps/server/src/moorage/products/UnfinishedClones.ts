@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- only `rmdir` refuses a folder with something in it.
+import * as NodeFS from "node:fs";
+
 import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { type CheckoutFailure, CheckoutSetupRequest } from "@t3tools/contracts/moorageCheckout";
 import {
@@ -12,6 +15,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
@@ -60,6 +64,16 @@ export type UnfinishedClone = typeof UnfinishedClone.Type;
 const FileContents = Schema.fromJsonString(Schema.Array(UnfinishedClone));
 const decode = Schema.decodeEffect(FileContents);
 const encode = Schema.encodeEffect(FileContents);
+
+/** Null once the folder is gone, otherwise why the system refused: it does with anything in it. */
+function removeEmpty(folder: string) {
+  try {
+    NodeFS.rmdirSync(folder);
+    return null;
+  } catch (cause) {
+    return (cause as NodeJS.ErrnoException).code ?? "unknown";
+  }
+}
 
 /**
  * The clones this server has not finished, kept over a restart. Git clones beside the destination
@@ -257,27 +271,35 @@ const make = Effect.gen(function* () {
           Effect.ignore,
         );
       const move = fileSystem.rename(clone, destination);
+      const taken = (cause: unknown) =>
+        refuse(
+          `The code is downloaded, but ${destination} has other files in it by now. Move them away and try again: the download is kept.`,
+          cause,
+        );
+      /** Takes the empty folder away, and fails as the move did where that could not be told. */
+      const makeRoom = Effect.fnUntraced(function* (error: PlatformError.PlatformError) {
+        const names = yield* namesIn(destination).pipe(Effect.option);
+        if (Option.isNone(names)) {
+          const info = yield* fileSystem.stat(destination).pipe(Effect.option);
+          return yield* Option.isSome(info) && info.value.type !== "Directory"
+            ? taken(error)
+            : error;
+        }
+        if (names.value.length > 0) return yield* taken(error);
+        const refusal = removeEmpty(destination);
+        if (refusal === null || refusal === "ENOENT") return;
+        // Somebody put something there since.
+        return yield* ["ENOTEMPTY", "EEXIST", "ENOTDIR"].includes(refusal) ? taken(error) : error;
+      });
       yield* move.pipe(
         // Only POSIX puts a folder in the place of an empty one. One with files in it stays.
         Effect.catch((error) =>
-          namesIn(destination).pipe(
-            // Held as well, so it says no more than the move did.
-            Effect.mapError(() => error),
-            Effect.filterOrFail(
-              (names) => names.length === 0,
-              () =>
-                refuse(
-                  `The code is downloaded, but ${destination} has other files in it by now. Move them away and try again: the download is kept.`,
-                  error,
-                ),
-            ),
-            Effect.andThen(fileSystem.remove(destination, { recursive: true, force: true })),
-            Effect.andThen(
-              move.pipe(
-                // The project keeps its folder, also while this waits.
-                Effect.tapError(() =>
-                  Effect.ignore(fileSystem.makeDirectory(destination, { recursive: true })),
-                ),
+          Effect.andThen(
+            makeRoom(error),
+            move.pipe(
+              // The project keeps its folder, also while this waits.
+              Effect.tapError(() =>
+                Effect.ignore(fileSystem.makeDirectory(destination, { recursive: true })),
               ),
             ),
           ),

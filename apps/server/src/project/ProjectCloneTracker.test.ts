@@ -263,13 +263,19 @@ describe("ProjectCloneTracker", () => {
           ),
       });
       let refusals = 0;
+      /** Written by somebody right after the folder was seen to be empty. */
+      let late: string | null = null;
       const refused = yield* Queue.sliding<void>(1);
       const isHeld = (folder: string) => folder === destinationPath && refusals > 0;
       // It answers for the held folder without the disk, which the clock of a test doesn't wait for.
       const holding = Layer.succeed(FileSystem.FileSystem, {
         ...fileSystem,
         readDirectory: (folder, options) =>
-          isHeld(folder) ? Effect.succeed([]) : fileSystem.readDirectory(folder, options),
+          folder === destinationPath && late !== null
+            ? fileSystem.writeFileString(late, "mine").pipe(Effect.as([]))
+            : isHeld(folder)
+              ? Effect.succeed([])
+              : fileSystem.readDirectory(folder, options),
         makeDirectory: (folder, options) =>
           isHeld(folder) ? Effect.void : fileSystem.makeDirectory(folder, options),
         remove: (folder, options) =>
@@ -337,6 +343,23 @@ describe("ProjectCloneTracker", () => {
         yield* tracker.discard(projectId);
         expect(yield* downloaded).toBe("2");
         expect(yield* fileSystem.readDirectory(code)).toEqual(["app"]);
+
+        yield* fileSystem.remove(destinationPath, { recursive: true });
+        yield* fileSystem.makeDirectory(destinationPath);
+        late = `${destinationPath}/late`;
+        refusals = 1;
+        yield* start;
+        expect(yield* ended).toMatchObject({ phase: "failed", failure: "destination-taken" });
+        expect(yield* fileSystem.readFileString(late)).toBe("mine");
+        yield* tracker.discard(projectId);
+
+        // A file in its place is no folder that anybody holds, so nothing is tried again.
+        late = null;
+        yield* fileSystem.remove(destinationPath, { recursive: true });
+        yield* fileSystem.writeFileString(destinationPath, "a file");
+        yield* start;
+        expect(yield* ended).toMatchObject({ phase: "failed", failure: "destination-taken" });
+        expect(yield* fileSystem.readFileString(destinationPath)).toBe("a file");
       }).pipe(
         Effect.provide(
           keepingClones(harness, root).pipe(
