@@ -7,13 +7,13 @@ import * as NodePath from "node:path";
 import { assert, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import * as SpawnWorker from "./SpawnWorker.ts";
-import { openWindowsJobs, type WindowsJobs } from "./windowsJob.ts";
+import * as SpawnWorker from "../../process/SpawnWorker.ts";
+import { openWindowsJobs, type WindowsJobs } from "./windowsJobs.ts";
 import {
   offerWindowsLaunch,
   windowsLaunchEnvironment,
   withdrawWindowsLaunch,
-} from "./windowsLaunches.ts";
+} from "../../process/windowsLaunches.ts";
 
 const MiB = 1024 ** 2;
 const isSupported =

@@ -448,8 +448,6 @@ async function copyDatabaseFile(
   await fallback(source, destination, signal);
 }
 
-const moorageDatabaseFiles = { copy: copyDatabaseFile, syncFile, syncDirectory };
-
 const GIB = 1024 ** 3;
 const COPY_CHUNK_BYTES = 4 * 1024 ** 2;
 // Cloned backups still need headroom for trial writes and migrations to diverge.
@@ -1222,7 +1220,8 @@ async function discardDatabaseBackup(
     NodeFSP.rm(stagingDir, { recursive: true, force: true }),
 ): Promise<void> {
   const backupDir = databaseBackupDir(baseDir, updateId);
-  await MoorageDatabases.discardCompanionDatabases(backupDir);
+  for (const id of await MoorageDatabases.companionBackupIds(backupDir))
+    await discardDatabaseBackup(baseDir, id, removeStaging);
   const stagingDir = `${backupDir}.staging`;
   // Recovery trusts the published directory as a complete snapshot while the update is pending.
   if (await pathExists(backupDir)) {
@@ -1890,11 +1889,11 @@ export class Launcher {
     if (await this.#deferForDiskSpace(() => this.#startTrial(pending))) return;
     try {
       await backupDatabaseOnce(this.#baseDir, pending, this.#stopSignal.signal);
-      await MoorageDatabases.backupCompanionDatabases(
-        pending.dbPath,
+      await MoorageDatabases.saveCompanions(
         databaseBackupDir(this.#baseDir, pending.id),
-        moorageDatabaseFiles,
-        this.#stopSignal.signal,
+        pending,
+        (companion) => backupDatabaseOnce(this.#baseDir, companion, this.#stopSignal.signal),
+        syncDirectory,
       );
     } catch (error) {
       // A stop aborts the copy and leaves the update pending for the next start.
@@ -2303,7 +2302,7 @@ export class Launcher {
   async #retainDatabaseBackup(updateId: string, reason: string): Promise<void> {
     const backupDir = databaseBackupDir(this.#baseDir, updateId);
     const retained = `${backupDir}.retained`;
-    await MoorageDatabases.retainCompanionDatabases(backupDir);
+    await MoorageDatabases.retainCompanions(backupDir);
     try {
       await NodeFSP.rename(backupDir, retained);
     } catch (error) {
@@ -2331,14 +2330,21 @@ export class Launcher {
     await stagedRestorePath(pending)
       .then(removeStagedRestore)
       .catch(() => undefined);
+    const backupDir = databaseBackupDir(this.#baseDir, pending.id);
+    for (const companion of await MoorageDatabases.savedCompanions(backupDir, pending))
+      await stagedRestorePath(companion)
+        .then(removeStagedRestore)
+        .catch(() => undefined);
     const retry = () => this.#returnToPrevious(pending, status, reason);
     if (await this.#deferForDiskSpace(retry)) return;
     try {
       await restoreDatabaseBackup(this.#baseDir, pending);
-      await MoorageDatabases.restoreCompanionDatabases(
-        pending.dbPath,
-        databaseBackupDir(this.#baseDir, pending.id),
-        moorageDatabaseFiles,
+      await MoorageDatabases.restoreCompanions(
+        backupDir,
+        pending,
+        // Like the restore itself, this goes on when the launcher is asked to stop.
+        (companion) => backupDatabaseOnce(this.#baseDir, companion, new AbortController().signal),
+        (companion) => restoreDatabaseBackup(this.#baseDir, companion),
       );
     } catch (error) {
       if (!isOutOfSpace(error)) throw error;

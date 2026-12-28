@@ -85,12 +85,27 @@ fork's file.
 - The help for a refused update is `docs/user/update-refused.md`, as T3 Code's page has people stop
   T3 Code's service. The list above puts its address in, and `splitMoreInfoLink` in
   `packages/client-runtime/src/state/server.ts` lets both addresses become a link.
-- Automatic updates: `apps/server/src/moorage/AutomaticUpdates.ts`, its switch in
-  `apps/web/src/moorage/updates/`, and the `automaticServerUpdates` setting in
-  `packages/contracts/src/settings.ts` (also listed in the managed-policy baseline,
-  `apps/server/src/policy/fixtures/current.json`). The launcher (`serviceLauncher.ts`) also saves and
-  puts back our own databases with T3 Code's (`apps/server/src/moorage/companionDatabases.ts`) and
-  refreshes the Linux build service's stable runtime copy
+- Updates: `apps/server/src/moorage/ServerUpdateDrain.ts` looks for new versions, downloads them and
+  installs them once no agent works. Its switch is in `apps/web/src/moorage/updates/`, and the
+  `automaticServerUpdates` setting in `packages/contracts/src/settings.ts` (also listed in the
+  managed-policy baseline, `apps/server/src/policy/fixtures/current.json`). T3 Code's own loop in
+  `cloud/selfUpdate.ts` does not run in our server (`make(false)` in its `layer`), or each version
+  would be fetched twice; its tests still run it. So what that loop learns in a merge, such as a new
+  reason not to look, must be taken over by hand in `checkForNewRelease` and `ensureStaged`. Ours
+  fills T3 Code's `RefusedUpdates` and calls its `pruneRuntimes`, which decides what may be removed.
+- What an update's drain held starts by itself on the next server. `moorage/drainHeldRuns.ts` says
+  which messages those are, and `ProviderRuntimeRecoveryService.ts` asks it in a few places. It
+  takes their messages out of `retryableMessageIds`, the ones that wait for their sender after a
+  restart: a merge that reads that set earlier would hold them back.
+- Our own databases in an update that is undone: the launcher (`serviceLauncher.ts`) saves, puts back
+  and drops each with T3 Code's functions for its own database, as an update of its own with the id
+  `ID.moorage.sqlite` (`apps/server/src/moorage/companionDatabases.ts`). Never copy one by other
+  means: another program can have it open, and its content then ends up in the restored file. The
+  folder `ID.moorage` says that all are saved. With it nothing is saved again, since a trial has
+  changed them; without it no trial has started, so all are saved anew. Releases before 29 December
+  2026 kept the copies in that folder, and an update that one of them began can end under a newer
+  launcher, so they are still read from there. The
+  launcher also refreshes the Linux build service's stable runtime copy
   (`apps/server/src/moorage/buildServiceRuntime.ts`) without interrupting active builds (the running
   service restarts itself once idle when its executable has been replaced).
   GitHub does not list releases in version order (on 15 December 2026 it listed `.9` above `.24`),
@@ -192,10 +207,13 @@ fork's file.
   whose scope is still being made with the old one: `linuxAgentMemory.ts` follows those. Terminals and
   OpenCode's service outlive the server, so until the setting is known, and while its file can't be
   read, nothing that has a limit may get another: the defaults could end them. On Linux,
-  T3 Code throttles all agents with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with
-  `OOMPolicy=continue`, so only the command ends. If a merge brings T3 Code's version back, every
-  test about an agent's end can still pass while one runaway command takes its agent along. With
-  `continue`, systemd no longer records that an agent died of memory: `agentMemoryKills.ts` works it
+  T3 Code has one limit for all agents together and throttles them with `MemoryHigh` before it. With
+  `OOMPolicy=continue` its agents outlive a command that runs out of memory, as ours do, but its
+  terminals and preview browsers still end whole (`stop`). Ours are hard limits, for each agent and
+  for all, and everything has `continue`, so only the command ends. If a merge brings T3 Code's
+  version back, every test about an agent's end can still pass while one runaway command slows down
+  all agents, or takes a terminal along. With `continue`, systemd no longer records that an agent
+  died of memory: `agentMemoryKills.ts` works it
   out from the kernel's counters, and needs every adapter to call `AgentScope.stop` once its process
   has exited. T3 Code puts every copy's agents under one `app-t3code-agents.slice`, and any copy
   can set limits on it. Ours are in `app-t3code-agents_<hash>.slice`, one per copy: systemd reads
@@ -208,9 +226,12 @@ fork's file.
   is a `system` notification marked `memoryKill`, which `NotificationMailbox.ts` and the
   `unread-steers` query in `ProjectionStore.ts` treat like a launch notice. The build stand-in knows these units by name and does not
   hold a queued build to them (`is_agent_cgroup` in `native/build-shim/src/main.rs`).
-- The same limits on Windows (`process/windowsJob.ts`, `agentMemory/windowsMemoryKills.ts`): a job for
-  all agents of the server and in it one for each agent, all ended by Windows with the server's
-  handles. An agent must join the shared job before it starts anything: Node then puts itself in a
+- The same limits on Windows (`windowsAgentScope.ts`, `windowsJobs.ts` and `windowsMemoryKills.ts` in
+  `moorage/agentMemory/`; `process/agentScope.ts` calls the first in one line). They take the place of
+  T3 Code's `process/windowsJob.ts`, which only passes ours on. When a merge conflicts there, keep
+  ours and see whether T3 Code's change is needed in `windowsJobs.ts`. There is a job for all agents of
+  the server and in it one for each agent, all ended by Windows with the server's handles. An agent
+  must join the shared job before it starts anything: Node then puts itself in a
   job of its own and can't join any more, or, as the first one, would take every other agent into a
   job that ends with it. So the thread that starts it does that (`windowsLaunches.ts`,
   `spawn.raw.cjs`), and `hold`, which can come late on a busy server, only confirms it. `wrap`

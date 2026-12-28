@@ -1358,12 +1358,12 @@ if (context.update?.status === "pending") {
           "database",
         );
         assert.equal(yield* fs.readFileString(snapshot), original);
-        const companions = path.join(root, "runtime", "db-backup", `${updateId}.moorage`);
+        const companion = path.join(root, "runtime", "db-backup", `${updateId}.moorage.sqlite`);
         assert.equal(
-          yield* fs.readFileString(path.join(`${companions}.retained`, "moorage.sqlite")),
+          yield* fs.readFileString(path.join(`${companion}.retained`, "database")),
           "artifacts before migration",
         );
-        assert.isFalse(yield* fs.exists(companions));
+        assert.isFalse(yield* fs.exists(companion));
         if (kind === "dangling symlink") return;
         // Simulate a crash after the rollback was recorded but before the snapshot was renamed.
         if (kind === "file") {

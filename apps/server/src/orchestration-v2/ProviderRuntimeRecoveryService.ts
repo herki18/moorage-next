@@ -31,6 +31,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { drainHeldRuns } from "../moorage/drainHeldRuns.ts";
 import * as UpdateDrainHold from "../moorage/UpdateDrainHold.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adoptStepTurn } from "../workflows/WorkflowStore.ts";
@@ -536,34 +537,17 @@ export const make = Effect.gen(function* () {
           )
           .map((message) => message.id),
       );
-      // What a drain held was never the user's to release, so it starts by itself after the update.
-      const drainHeldUnstartedRuns = heldByDrain
-        ? unstartedRuns.filter(
-            (run) =>
-              // One still being prepared was not held: it waits in the queue, as after any stop.
-              run.status !== "preparing" &&
-              !bufferedMessageIds.has(run.userMessageId) &&
-              run.usageLimitContinuationOfRunId === undefined,
-          )
-        : [];
-      const drainHeldRunIds = new Set(
-        [
-          ...drainHeldUnstartedRuns,
-          ...(heldByDrain
-            ? queuedRuns.filter(
-                (run) =>
-                  run.queueHeld !== true &&
-                  !bufferedMessageIds.has(run.userMessageId) &&
-                  (trigger === "shutdown" ||
-                    !restartContinuationBlocked(projection, run, now, false)),
-              )
-            : []),
-        ].map((run) => run.id),
-      );
-      // Other saved user messages the provider never accepted stay available in the held queue.
-      const unattendedRuns = continueAfterRestart
+      const drainHeld = drainHeldRuns({
+        isHeld: heldByDrain,
+        trigger,
+        unstartedRuns,
+        queuedRuns,
+        bufferedMessageIds,
+        retryableMessageIds,
+        isBlocked: (run) => restartContinuationBlocked(projection, run, now, false),
+      });
+      const resendCandidates = continueAfterRestart
         ? unstartedRuns.filter((run) => {
-            if (drainHeldRunIds.has(run.id)) return false;
             if (run.status === "preparing") return false;
             if (retryableMessageIds.has(run.userMessageId)) {
               // Only the first send, before even a speculative start that recovery rewound.
@@ -589,13 +573,9 @@ export const make = Effect.gen(function* () {
             );
           })
         : [];
-      const autoStartCandidates =
-        trigger === "startup" ? [...unattendedRuns, ...drainHeldUnstartedRuns] : unattendedRuns;
       const resentRuns: Array<OrchestrationV2ThreadProjection["runs"][number]> = [];
-      const blockedDrainHeldRuns: Array<OrchestrationV2ThreadProjection["runs"][number]> = [];
       const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
-      for (const run of autoStartCandidates) {
-        const isDrainHeld = drainHeldRunIds.has(run.id);
+      for (const run of drainHeld.toStart(resendCandidates)) {
         if (
           restartContinuationBlocked(projection, run, now, false) ||
           (yield* restartStopRequested(projections.getThreadRecords, projection.thread, run).pipe(
@@ -608,10 +588,8 @@ export const make = Effect.gen(function* () {
                 }),
             ),
           ))
-        ) {
-          if (isDrainHeld) blockedDrainHeldRuns.push(run);
+        )
           continue;
-        }
         const resendCommandId = CommandId.make(`command:restart-resend:${run.id}`);
         const earlierResends = yield* outbox.listByCommandId(resendCommandId).pipe(
           Effect.mapError(
@@ -627,7 +605,6 @@ export const make = Effect.gen(function* () {
         // startup is recovering a crash or a stale quit and a user prompt still needs explicit review.
         if (
           trigger === "startup" &&
-          !isDrainHeld &&
           retryableMessageIds.has(run.userMessageId) &&
           !earlierResends.some(
             (effect) =>
@@ -643,7 +620,6 @@ export const make = Effect.gen(function* () {
             threadId: projection.thread.id,
             runId: run.id,
           });
-          if (isDrainHeld) blockedDrainHeldRuns.push(run);
           continue;
         }
         if (
@@ -663,8 +639,7 @@ export const make = Effect.gen(function* () {
                 }),
             ),
           )) &&
-          // What a drain held starts whether or not a step is still waiting for it.
-          !isDrainHeld
+          !drainHeld.has(run)
         )
           continue;
         resentRuns.push(run);
@@ -686,24 +661,11 @@ export const make = Effect.gen(function* () {
           payload: run,
         });
       }
+      drainHeld.settle(resentRuns);
       const retryableRuns = unstartedRuns.filter(
-        (run) =>
-          retryableMessageIds.has(run.userMessageId) &&
-          !resentRuns.includes(run) &&
-          !drainHeldRunIds.has(run.id),
+        (run) => retryableMessageIds.has(run.userMessageId) && !resentRuns.includes(run),
       );
-      const heldUnstartedRuns = [...retryableRuns, ...blockedDrainHeldRuns];
-      const blockedDrainHeldRunIds = new Set(blockedDrainHeldRuns.map((run) => run.id));
-      const heldUnstartedMessageIds = new Set([
-        ...retryableMessageIds,
-        ...blockedDrainHeldRuns.map((run) => run.userMessageId),
-      ]);
-      const keptRuns = [
-        ...heldUnstartedRuns,
-        ...resentRuns,
-        // Keep drain-held unstarted runs in "starting" during shutdown so startup recovery auto-starts them.
-        ...(trigger === "shutdown" ? drainHeldUnstartedRuns : []),
-      ];
+      const keptRuns = [...retryableRuns, ...resentRuns, ...drainHeld.kept];
       for (const run of keptRuns) {
         for (const attempt of projection.attempts.filter(
           (candidate) => candidate.id === run.activeAttemptId && candidate.status === "running",
@@ -754,12 +716,12 @@ export const make = Effect.gen(function* () {
         });
       }
       const retryableItems =
-        heldUnstartedRuns.length === 0
+        retryableRuns.length === 0
           ? []
           : (yield* projections
               .getThreadRecords(projection.thread.id, ["turnItems"], {
                 turnItemTypes: ["user_message"],
-                turnItemRunIds: heldUnstartedRuns.map((run) => run.id),
+                turnItemRunIds: retryableRuns.map((run) => run.id),
               })
               .pipe(
                 Effect.mapError(
@@ -772,7 +734,7 @@ export const make = Effect.gen(function* () {
                 ),
               )).turnItems;
       for (const item of retryableItems) {
-        if (item.type !== "user_message" || !heldUnstartedMessageIds.has(item.messageId)) continue;
+        if (item.type !== "user_message" || !retryableMessageIds.has(item.messageId)) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "turn-item.updated",
@@ -791,7 +753,7 @@ export const make = Effect.gen(function* () {
       }
       runs = runs.filter((run) => !keptRuns.some((kept) => kept.id === run.id));
       const heldRuns = [
-        ...heldUnstartedRuns,
+        ...retryableRuns,
         ...queuedRunsInDeliveryOrder({ runs: queuedRuns, messages: queuedMessages }),
       ];
       for (const [index, run] of heldRuns.entries()) {
@@ -799,14 +761,8 @@ export const make = Effect.gen(function* () {
           runs.push(run);
           continue;
         }
-        if (
-          drainHeldRunIds.has(run.id) &&
-          run.queueHeld !== true &&
-          !blockedDrainHeldRunIds.has(run.id)
-        ) {
-          continue;
-        }
-        if (run.queueHeld === true && heldUnstartedRuns.length === 0) continue;
+        if (drainHeld.has(run)) continue;
+        if (run.queueHeld === true && retryableRuns.length === 0) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -818,7 +774,7 @@ export const make = Effect.gen(function* () {
             ...run,
             status: "queued",
             queueHeld: true,
-            ...(heldUnstartedRuns.length === 0 ? {} : { queuePosition: index + 1 }),
+            ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
           },
         });
       }
