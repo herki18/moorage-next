@@ -19,7 +19,12 @@ import {
 
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { DESKTOP_APP_ID, DESKTOP_COMMAND_NAME, PRODUCT_NAME } from "@t3tools/shared/productName";
+import {
+  DESKTOP_APP_ID,
+  DESKTOP_COMMAND_NAME,
+  PRODUCT_NAME,
+  RELEASE_REPOSITORY,
+} from "@t3tools/shared/productName";
 import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
@@ -3156,7 +3161,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: "T3 Tools <hello@t3.codes>",
+      maintainer: `${PRODUCT_NAME} <https://github.com/${RELEASE_REPOSITORY}>`,
       protocols: [
         {
           name: PRODUCT_NAME,
@@ -4423,7 +4428,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     description:
       "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
     license: "MIT",
-    homepage: "https://t3.codes",
+    homepage: `https://github.com/${RELEASE_REPOSITORY}`,
     author: "T3 Tools",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
