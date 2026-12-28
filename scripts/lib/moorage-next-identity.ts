@@ -15,6 +15,8 @@ import {
 } from "./moorage-next-ssh.ts";
 
 const CLI_RELEASE_FILE = "packages/shared/src/cliRelease.ts";
+/** How to update by hand, and which `t3` command is ours beside T3 Code's. */
+const INSTALL_HELP_URL = `https://github.com/${RELEASE_REPOSITORY}/blob/main/docs/user/update-refused.md`;
 
 // Its message about a server that holds the data folder in WSL, which is not translated.
 const WSL_HOME_OWNED =
@@ -79,6 +81,24 @@ const REPLACEMENTS: Readonly<Record<string, ReadonlyArray<Replacement>>> = {
     ["`t3code-${domain}-${userName}`", `\`${SERVICE_NAME}-\${domain}-\${userName}\``],
   ],
   "apps/server/src/cli/update.ts": [[`"/t3code.service"`, `"/${SERVICE_NAME}.service"`]],
+  // These have people install T3 Code, on the computer that runs our service.
+  "apps/server/src/serverOwnership.ts": [
+    ["A T3 Code background service", `A ${PRODUCT_NAME} background service`],
+    [
+      ", and use \\`npx t3@latest\\` if \\`t3\\` is not installed or is outdated.",
+      `. If \\\`t3\\\` is not installed or is outdated, follow ${INSTALL_HELP_URL}.`,
+    ],
+  ],
+  "apps/server/src/cloud/servicePreflight.ts": [
+    [
+      "install this exact CLI: \\`curl -fsSL https://t3.codes/install.sh | T3CODE_VERSION=${version} sh\\`.",
+      `install ${PRODUCT_NAME} again, as ${INSTALL_HELP_URL} says.`,
+    ],
+    [
+      "Check that \\`t3 --version\\` prints ${version} and that \\`which -a t3\\` lists no older t3 (such as an npm or nvm install) first, then run \\`~/.local/bin/t3 service install\\` (the installer's default path).",
+      "On a computer that also has T3 Code, plain \\`t3\\` and \\`~/.local/bin/t3\\` are T3 Code's, so do not use them for this.",
+    ],
+  ],
   "apps/server/src/os-jank.ts": [
     [
       `join(yield* HostProcess.HomeDirectory, ".t3")`,
