@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { countUnder, rowsUnder, type WorkRow } from "@t3tools/client-runtime/moorage-sample-work";
+import { countUnder, rowsUnder, type WorkRow } from "@t3tools/client-runtime/moorage-work-shapes";
 import { useState, type ReactNode } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

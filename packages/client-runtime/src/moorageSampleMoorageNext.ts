@@ -3,15 +3,9 @@
  * Moorage Next's own Work as it would look here. Invented: the people, numbers, dates and
  * measurements are not those of the real repository.
  */
-import { weekly, type Goal } from "./moorageSampleGoals.ts";
-import {
-  accepted,
-  filed,
-  screen,
-  type WorkEvent,
-  type WorkRecord,
-} from "./moorageSampleRecords.ts";
-import type { Milestone, WorkRow } from "./moorageSampleWork.ts";
+import { weekly } from "./moorageSampleGoals.ts";
+import { accepted, filed, screen } from "./moorageSampleRecords.ts";
+import type { Goal, Milestone, WorkEvent, WorkRecord, WorkRow } from "./moorageWorkShapes.ts";
 
 /** Its state's name and when it changed last are worked out from the rest. */
 export type SampleItem = Omit<WorkRow, "stateLabel" | "hoursAgo" | "record"> & {

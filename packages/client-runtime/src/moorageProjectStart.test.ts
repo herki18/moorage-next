@@ -7,7 +7,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createProjectStart, projectsWithoutCode } from "./moorageProjectStart.ts";
-import type { ProjectEntry } from "./moorageSampleWork.ts";
+import type { ProjectEntry } from "./moorageWorkShapes.ts";
 import type { EnvironmentProject } from "./state/shell.ts";
 
 const LINUX = EnvironmentId.make("linux");

@@ -1,4 +1,4 @@
-import type { ProjectEntry } from "@t3tools/client-runtime/moorage-sample-work";
+import type { ProjectEntry } from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   projectsAtNewest,
   skillHasStaleOrBrokenPin,

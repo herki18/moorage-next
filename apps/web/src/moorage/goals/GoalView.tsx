@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { GoalCheck, GoalEvent } from "@t3tools/client-runtime/moorage-sample-work";
+import type { GoalCheck, GoalEvent } from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,

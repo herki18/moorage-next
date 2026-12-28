@@ -4,7 +4,7 @@ import {
   findWorkScope,
   type ProductEntry,
   type WorkScope,
-} from "@t3tools/client-runtime/moorage-sample-work";
+} from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   skillHasStaleOrBrokenPin,
   skillScopeLabel,

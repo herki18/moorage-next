@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { countUnder, rowsUnder } from "@t3tools/client-runtime/moorage-sample-work";
+import { countUnder, rowsUnder } from "@t3tools/client-runtime/moorage-work-shapes";
 
 import type { ProductEntry, ProjectEntry } from "../products/data";
 import type { WorkRowView } from "../products/model";

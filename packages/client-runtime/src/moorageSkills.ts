@@ -30,7 +30,7 @@ import { msg, part, plural, type M as MessageResolver, type Msg } from "gt-i18n"
 
 import { errorDisplayMessage } from "./errors/translatable.ts";
 import type { EnvironmentThreadShell } from "./state/models.ts";
-import type { ProductEntry, ProjectEntry, WorkScope } from "./moorageSampleWork.ts";
+import type { ProductEntry, ProjectEntry, WorkScope } from "./moorageWorkShapes.ts";
 
 export interface SkillInheritanceDecision {
   readonly mode: MoorageSkillActivationMode | null;
