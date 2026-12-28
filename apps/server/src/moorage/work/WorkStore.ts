@@ -57,6 +57,12 @@ type ChangeError =
   | MoorageWorkUnavailableError;
 type Change<A> = Effect.Effect<A, ChangeError>;
 
+/** A decision with what the history says beside it, such as who passed the person's words on. */
+type WithNote<Input> = Input & { readonly note?: string | undefined };
+type DecideInput = WithNote<MoorageWorkDecideInput>;
+type MarkDoneInput = WithNote<MoorageWorkMarkDoneInput>;
+type SendBackInput = WithNote<MoorageWorkSendBackInput>;
+
 /**
  * Work Items, Milestones and Goals, with everything Moorage keeps about them. The rules (which
  * kind sits under which, which state moves where, who decides) come from the taxonomy rows.
@@ -72,27 +78,12 @@ export class WorkStore extends Context.Service<
     ) => Effect.Effect<MoorageWorkRead, MoorageWorkNotFoundError | MoorageWorkUnavailableError>;
     readonly create: (input: MoorageWorkCreateInput, by: Actor) => Change<MoorageWorkItem>;
     readonly update: (input: MoorageWorkUpdateInput, by: Actor) => Change<MoorageWorkItem>;
-    /**
-     * A person, or an agent a person asked, accepts or rejects; any words are kept. For this and the
-     * next two, `note` goes into the history with the change.
-     */
-    readonly decide: (
-      input: MoorageWorkDecideInput,
-      by: Actor,
-      note?: string | null,
-    ) => Change<MoorageWorkItem>;
+    /** A person, or an agent a person asked, accepts or rejects; any words are kept. */
+    readonly decide: (input: DecideInput, by: Actor) => Change<MoorageWorkItem>;
     /** An Epic or Feature is Done only once nothing under it is open. */
-    readonly markDone: (
-      input: MoorageWorkMarkDoneInput,
-      by: Actor,
-      note?: string | null,
-    ) => Change<MoorageWorkItem>;
+    readonly markDone: (input: MarkDoneInput, by: Actor) => Change<MoorageWorkItem>;
     /** A merged item that does not work is In progress again, until new landings are merged. */
-    readonly sendBack: (
-      input: MoorageWorkSendBackInput,
-      by: Actor,
-      note?: string | null,
-    ) => Change<MoorageWorkItem>;
+    readonly sendBack: (input: SendBackInput, by: Actor) => Change<MoorageWorkItem>;
     readonly recordLanding: (
       input: MoorageWorkRecordLandingInput,
       by: Actor,
@@ -1099,23 +1090,22 @@ const make = Effect.gen(function* () {
     return note satisfies MoorageWorkNote;
   });
 
-  const decide = Effect.fn("WorkStore.decide")(
-    (input: MoorageWorkDecideInput, by: Actor, note?: string | null) =>
-      committing(
-        Effect.gen(function* () {
-          const kinds = yield* taxonomy;
-          const row = yield* existingItem(input.number);
-          yield* changeChecked(kinds, row, input.expectedRevision);
-          const to = input.decision === "accept" ? "accepted" : "rejected";
-          yield* moveAllowed(kinds, row, to);
-          const words = input.words ?? null;
-          const way = input.way ?? "owner_words";
-          // Work on it is the person's yes by itself.
-          if (way === "work_on_it" && to !== "accepted")
-            return yield* rejected("move-not-allowed", to);
-          const now = yield* Clock.currentTimeMillis;
-          const sequence = yield* nextSequence("work_decisions", row.id);
-          yield* sql`
+  const decide = Effect.fn("WorkStore.decide")((input: DecideInput, by: Actor) =>
+    committing(
+      Effect.gen(function* () {
+        const kinds = yield* taxonomy;
+        const row = yield* existingItem(input.number);
+        yield* changeChecked(kinds, row, input.expectedRevision);
+        const to = input.decision === "accept" ? "accepted" : "rejected";
+        yield* moveAllowed(kinds, row, to);
+        const words = input.words ?? null;
+        const way = input.way ?? "owner_words";
+        // Work on it is the person's yes by itself.
+        if (way === "work_on_it" && to !== "accepted")
+          return yield* rejected("move-not-allowed", to);
+        const now = yield* Clock.currentTimeMillis;
+        const sequence = yield* nextSequence("work_decisions", row.id);
+        yield* sql`
           INSERT INTO work_decisions ${sql.insert({
             item_id: row.id,
             sequence,
@@ -1128,81 +1118,79 @@ const make = Effect.gen(function* () {
             at: now,
           })}
         `;
-          if (to === "accepted" && row.owner_json === null)
-            yield* sql`UPDATE work_items SET owner_json = ${ActorJson.write(by)} WHERE id = ${row.id}`;
-          yield* move(row, to, by, now, { decision: sequence });
-          if (note) yield* insertNote(row.id, note, by, now);
-          // A thread that took it on before the accept has already started it.
-          const [working] = yield* sql<{ readonly thread_id: string }>`
+        if (to === "accepted" && row.owner_json === null)
+          yield* sql`UPDATE work_items SET owner_json = ${ActorJson.write(by)} WHERE id = ${row.id}`;
+        yield* move(row, to, by, now, { decision: sequence });
+        if (input.note !== undefined) yield* insertNote(row.id, input.note, by, now);
+        // A thread that took it on before the accept has already started it.
+        const [working] = yield* sql<{ readonly thread_id: string }>`
           SELECT thread_id FROM work_threads WHERE item_id = ${row.id} AND how = 'worked_on' LIMIT 1
         `;
-          if (to === "accepted" && working !== undefined) yield* start(row.number, by, now);
-          return yield* readNumber(row.number);
-        }),
-      ),
+        if (to === "accepted" && working !== undefined) yield* start(row.number, by, now);
+        return yield* readNumber(row.number);
+      }),
+    ),
   );
 
-  const markDone = Effect.fn("WorkStore.markDone")(
-    (input: MoorageWorkMarkDoneInput, by: Actor, note?: string | null) =>
-      committing(
-        Effect.gen(function* () {
-          const kinds = yield* taxonomy;
-          const row = yield* existingItem(input.number);
-          yield* changeChecked(kinds, row, input.expectedRevision);
-          yield* moveAllowed(kinds, row, "done");
-          if (row.kind === "epic" || row.kind === "feature") {
-            const under = yield* sql<ItemRow>`
+  const markDone = Effect.fn("WorkStore.markDone")((input: MarkDoneInput, by: Actor) =>
+    committing(
+      Effect.gen(function* () {
+        const kinds = yield* taxonomy;
+        const row = yield* existingItem(input.number);
+        yield* changeChecked(kinds, row, input.expectedRevision);
+        yield* moveAllowed(kinds, row, "done");
+        if (row.kind === "epic" || row.kind === "feature") {
+          const under = yield* sql<ItemRow>`
             SELECT * FROM work_items WHERE parent = ${row.number} AND archived = 0 ORDER BY number
           `;
-            const open = under.filter(({ kind, state }) => !stateOf(kinds, kind, state)?.final);
-            if (open.length > 0)
-              return yield* rejected(
-                "open-under-it",
-                open
-                  .map(
-                    ({ kind, number }) =>
-                      `${kinds.find((entry) => entry.key === kind)?.label ?? kind} ${number}`,
-                  )
-                  .join(", "),
-              );
-          }
-          const now = yield* Clock.currentTimeMillis;
-          const landings = standingLandings(yield* readItem(row)).map(({ line, sequence }) => ({
-            line,
-            sequence,
-          }));
-          yield* sql`
+          const open = under.filter(({ kind, state }) => !stateOf(kinds, kind, state)?.final);
+          if (open.length > 0)
+            return yield* rejected(
+              "open-under-it",
+              open
+                .map(
+                  ({ kind, number }) =>
+                    `${kinds.find((entry) => entry.key === kind)?.label ?? kind} ${number}`,
+                )
+                .join(", "),
+            );
+        }
+        const now = yield* Clock.currentTimeMillis;
+        const landings = standingLandings(yield* readItem(row)).map(({ line, sequence }) => ({
+          line,
+          sequence,
+        }));
+        yield* sql`
           UPDATE work_items SET done_json = ${DoneJson.write({ by, at: now, landings })}
           WHERE id = ${row.id}
         `;
-          yield* move(row, "done", by, now, { why: input.words ?? null });
-          if (note) yield* insertNote(row.id, note, by, now);
-          return yield* readNumber(row.number);
-        }),
-      ),
+        yield* move(row, "done", by, now, { why: input.words ?? null });
+        if (input.note !== undefined) yield* insertNote(row.id, input.note, by, now);
+        return yield* readNumber(row.number);
+      }),
+    ),
   );
 
-  const sendBack = Effect.fn("WorkStore.sendBack")(
-    (input: MoorageWorkSendBackInput, by: Actor, note?: string | null) =>
-      committing(
-        Effect.gen(function* () {
-          const kinds = yield* taxonomy;
-          const row = yield* existingItem(input.number);
-          yield* changeChecked(kinds, row, input.expectedRevision);
-          // A Ready item also moves to In progress, but nothing of it can be sent back.
-          if (!["landed", "on_dev", "released"].includes(row.state))
-            return yield* rejected("move-not-allowed", "in_progress");
-          yield* moveAllowed(kinds, row, "in_progress");
-          const now = yield* Clock.currentTimeMillis;
-          // Their commits stay merged, so landings that still stood would take it straight back.
-          yield* sql`
+  const sendBack = Effect.fn("WorkStore.sendBack")((input: SendBackInput, by: Actor) =>
+    committing(
+      Effect.gen(function* () {
+        const kinds = yield* taxonomy;
+        const row = yield* existingItem(input.number);
+        yield* changeChecked(kinds, row, input.expectedRevision);
+        // A Ready item also moves to In progress, but nothing of it can be sent back.
+        if (!["landed", "on_dev", "released"].includes(row.state))
+          return yield* rejected("move-not-allowed", "in_progress");
+        yield* moveAllowed(kinds, row, "in_progress");
+        const now = yield* Clock.currentTimeMillis;
+        // Their commits stay merged, so landings that still stood would take it straight back.
+        yield* sql`
           UPDATE work_landings SET standing = 'for_review' WHERE item_id = ${row.id}
         `;
-          yield* move(row, "in_progress", by, now, { why: input.words });
-          if (note) yield* insertNote(row.id, note, by, now);
-          return yield* readNumber(row.number);
-        }),
-      ),
+        yield* move(row, "in_progress", by, now, { why: input.words });
+        if (input.note !== undefined) yield* insertNote(row.id, input.note, by, now);
+        return yield* readNumber(row.number);
+      }),
+    ),
   );
 
   const addDevelopmentLink = Effect.fnUntraced(function* (

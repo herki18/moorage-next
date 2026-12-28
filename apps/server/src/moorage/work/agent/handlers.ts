@@ -219,7 +219,7 @@ const make = Effect.gen(function* () {
         const service = yield* work();
         const agent = yield* caller();
         const note = yield* passedWords(agent, input.words);
-        return refOf(yield* service.decide(input, agent.actor, note));
+        return refOf(yield* service.decide({ ...input, note }, agent.actor));
       }),
     ),
     work_mark_done: McpToolAccess.writesWithCapability((input) =>
@@ -227,7 +227,7 @@ const make = Effect.gen(function* () {
         const service = yield* work();
         const agent = yield* caller();
         const note = yield* passedWords(agent, input.words);
-        return refOf(yield* service.markDone(input, agent.actor, note));
+        return refOf(yield* service.markDone({ ...input, note }, agent.actor));
       }),
     ),
     work_send_back: McpToolAccess.writesWithCapability((input) =>
@@ -235,7 +235,7 @@ const make = Effect.gen(function* () {
         const service = yield* work();
         const agent = yield* caller();
         const note = yield* passedWords(agent, input.words);
-        return refOf(yield* service.sendBack(input, agent.actor, note));
+        return refOf(yield* service.sendBack({ ...input, note }, agent.actor));
       }),
     ),
     work_note: McpToolAccess.writesWithCapability((input) =>

@@ -77,7 +77,7 @@ export const makePassedWords = Effect.gen(function* () {
     );
   });
 
-  /** Null when nobody passed words on. Else a note for the item's history that says who did. */
+  /** Undefined when nobody passed words on. Else a note for the item's history that says who did. */
   return Effect.fn("WorkTools.passedWords")(function* (
     agent: {
       readonly environmentId: EnvironmentId;
@@ -87,10 +87,10 @@ export const makePassedWords = Effect.gen(function* () {
     words: string | undefined,
   ) {
     const { environmentId, threadId, helper } = agent;
-    if (!helper) return null;
+    if (!helper) return undefined;
     if (words === undefined) return yield* refused;
     const own = yield* read(threadId);
-    if (yield* typedIn(own.thread, own.messages, words)) return null;
+    if (yield* typedIn(own.thread, own.messages, words)) return undefined;
     const told = own.messages.some(
       (message) => message.createdBy === "agent" && PersonWords.containsWords(message.text, words),
     );
