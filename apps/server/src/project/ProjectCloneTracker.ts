@@ -300,10 +300,16 @@ export const make = Effect.gen(function* () {
     const pulses = yield* Queue.sliding<void>(1);
     yield* watchForStall(projectId, pulses).pipe(Effect.forkScoped);
     // Moorage Next: never into the folder itself, see UnfinishedClones.
-    if (unfinished !== null) yield* Effect.addFinalizer(() => unfinished.clear(destinationPath));
+    if (unfinished !== null)
+      yield* Effect.addFinalizer((exit) =>
+        unfinished.clear(destinationPath, { keepsWhole: Exit.isFailure(exit) }),
+      );
+    const { branch } = tracked.input;
+    const wanted = { remoteUrl: tracked.snapshot.remoteUrl, ...(branch ? { branch } : {}) };
+    const whole = unfinished === null ? null : yield* unfinished.whole(destinationPath, wanted);
     const clonePath =
-      unfinished === null ? destinationPath : yield* unfinished.begin(destinationPath);
-    yield* repositories.cloneRepository(
+      unfinished === null ? destinationPath : (whole ?? (yield* unfinished.begin(destinationPath)));
+    const download = repositories.cloneRepository(
       {
         remoteUrl: tracked.input.cloneUrl,
         destinationPath: clonePath,
@@ -316,10 +322,8 @@ export const make = Effect.gen(function* () {
         ...(tracked.input.branch ? { branch: tracked.input.branch } : {}),
       },
     );
-    if (unfinished !== null)
-      yield* Effect.uninterruptible(
-        unfinished.finish(clonePath, destinationPath, tracked.input.branch),
-      );
+    if (whole === null) yield* download;
+    if (unfinished !== null) yield* unfinished.finish(clonePath, destinationPath, wanted);
   }, Effect.scoped);
 
   const discardClone = (destinationPath: string) =>
@@ -574,10 +578,11 @@ export const make = Effect.gen(function* () {
         return false;
       }
       const hooks = yield* bind(tracked.input.setup);
-      yield* discardClone(tracked.input.destinationPath);
       const isThere =
         unfinished !== null &&
         (yield* unfinished.isThere(tracked.input.destinationPath, tracked.input.cloneUrl));
+      // Moorage Next: a whole download is what this try is for.
+      if (unfinished === null || isThere) yield* discardClone(tracked.input.destinationPath);
       const startedAt = yield* nowIso;
       const restarted = modify(projectId, (entry) => {
         const { failure: _failure, setup: _setup, ...snapshot } = entry.snapshot;

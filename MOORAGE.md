@@ -361,7 +361,9 @@ fork's file.
 - Clones (`products/UnfinishedClones.ts`, used by `ProjectCloneTracker.ts`). Git clones into a hidden
   folder beside the destination, which is then moved into place whole. So whatever is in a Project's
   folder is somebody's, and no Retry, Remove or crashed Git may empty it: never call T3 Code's
-  `discardClone` for one. Unfinished clones are kept over a restart, without passwords or tokens, and
+  `discardClone` for one. A download Git finished gets a mark, and from then on only Cancel, Remove or
+  its own success deletes it: on Windows a virus scanner can hold its files for longer than we wait,
+  and the next try then only moves it (`whole`). Unfinished clones are kept over a restart, without passwords or tokens, and
   come back as failed, never by themselves, because a retry runs with the rights of whoever asks for
   it. A thread's Try again also retries the clone it waits for (`CheckoutClone.resumeForThread`).
 - Getting a Project's code for a new thread is one piece of code for the web and both phone apps,

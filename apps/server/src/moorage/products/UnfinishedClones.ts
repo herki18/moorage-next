@@ -1,17 +1,19 @@
 import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
-import { CheckoutSetupRequest } from "@t3tools/contracts/moorageCheckout";
+import { type CheckoutFailure, CheckoutSetupRequest } from "@t3tools/contracts/moorageCheckout";
 import {
   SourceControlCloneProtocol,
   SourceControlProviderKind,
   SourceControlRepositoryError,
   SourceControlRepositoryInfo,
 } from "@t3tools/contracts/sourceControl";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { isWindowsRenameLock, writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
@@ -21,6 +23,22 @@ import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { sameRepository } from "./checkout.ts";
 
 const FILE_NAME = "moorage-unfinished-clones.json";
+
+/** Beside a download that Git finished. It says what was asked for. */
+const WHOLE_MARK = ".moorage-whole";
+/** Half a minute: whoever looks through a large clone takes longer than one saved file. */
+const MOVE_RETRIES = 60;
+const MOVE_RETRY_DELAY = "500 millis";
+
+/** What a download is for: another one can't stand in for it. */
+const Wanted = Schema.Struct({
+  /** Without a password or token. */
+  remoteUrl: Schema.String,
+  branch: Schema.optionalKey(Schema.String),
+});
+type Wanted = typeof Wanted.Type;
+const encodeWanted = Schema.encodeEffect(Schema.fromJsonString(Wanted));
+const decodeWanted = Schema.decodeEffect(Schema.fromJsonString(Wanted));
 
 /**
  * What a clone needs to be tried again by a server that has forgotten it. Its address is the one
@@ -58,16 +76,25 @@ export class UnfinishedClones extends Context.Service<
     /** A new place for Git to clone into. */
     readonly begin: (destination: string) => Effect.Effect<string, SourceControlRepositoryError>;
     /**
+     * The finished clone of an earlier try that found no way into its destination, or null. Clears
+     * what else is left beside it.
+     */
+    readonly whole: (destination: string, wanted: Wanted) => Effect.Effect<string | null>;
+    /**
      * Puts the finished clone in its destination, which must still be empty. A `branch` that was
      * asked for becomes its default one, which new threads start from and pull requests go to.
+     * When it fails the clone is whole and stays, for `whole` or `clear`.
      */
     readonly finish: (
       clone: string,
       destination: string,
-      branch: string | undefined,
+      wanted: Wanted,
     ) => Effect.Effect<void, SourceControlRepositoryError>;
     /** Removes what clones for this destination left beside it. */
-    readonly clear: (destination: string) => Effect.Effect<void>;
+    readonly clear: (
+      destination: string,
+      options?: { readonly keepsWhole: boolean },
+    ) => Effect.Effect<void>;
     /**
      * Whether the code is in the destination already, by hand or by a clone that ended just before
      * its server did. Fails when something else is in it.
@@ -84,6 +111,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const config = yield* ServerConfig.ServerConfig;
+  const platform = yield* HostProcess.Platform;
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const filePath = path.join(config.stateDir, FILE_NAME);
 
@@ -117,14 +145,15 @@ const make = Effect.gen(function* () {
       );
     });
 
-  const refuse = (detail: string, cause?: unknown) =>
+  const failed = (detail: string, cause?: unknown, reason?: CheckoutFailure) =>
     new SourceControlRepositoryError({
       operation: "cloneRepository",
       provider: SourceControlProviderKind.make("unknown"),
       detail,
-      reason: "destination-taken",
+      ...(reason === undefined ? {} : { reason }),
       ...(cause === undefined ? {} : { cause }),
     });
+  const refuse = (detail: string, cause?: unknown) => failed(detail, cause, "destination-taken");
   const besides = (destination: string) => `.${path.basename(destination)}.moorage-clone-`;
   const namesIn = (folder: string) =>
     fileSystem.readDirectory(folder).pipe(
@@ -151,8 +180,70 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** Everything beside a destination that is there for it. */
+  const leftBeside = (destination: string) => {
+    const parent = path.dirname(destination);
+    return fileSystem.readDirectory(parent).pipe(
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      Effect.map((names) =>
+        names
+          .filter((name) => name.startsWith(besides(destination)))
+          .map((name) => path.join(parent, name)),
+      ),
+    );
+  };
+  /** What the finished clone in it was for, or null while Git has not finished it. */
+  const wantedOf = (beside: string, destination: string) =>
+    fileSystem.exists(path.join(beside, path.basename(destination), ".git")).pipe(
+      Effect.flatMap((isThere) =>
+        isThere
+          ? Effect.flatMap(fileSystem.readFileString(path.join(beside, WHOLE_MARK)), decodeWanted)
+          : Effect.succeed(null),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+  const remove = (beside: string) =>
+    // Git may still be closing its files.
+    fileSystem
+      .remove(beside, { recursive: true, force: true })
+      .pipe(Effect.retry({ schedule: Schedule.spaced("200 millis"), times: 5 }), Effect.ignore);
+
+  const whole: UnfinishedClones["Service"]["whole"] = Effect.fn("UnfinishedClones.whole")(
+    function* (destination, { remoteUrl, branch }) {
+      let found: string | null = null;
+      for (const beside of yield* leftBeside(destination)) {
+        const wanted = yield* wantedOf(beside, destination);
+        if (found === null && wanted?.remoteUrl === remoteUrl && wanted.branch === branch)
+          found = path.join(beside, path.basename(destination));
+        else yield* remove(beside);
+      }
+      return found;
+    },
+  );
+
+  const notMoved = (destination: string, error: PlatformError.PlatformError) => {
+    const { message } = (error.reason.cause as Error | undefined) ?? error;
+    const why =
+      platform === "win32" && isWindowsRenameLock(error)
+        ? `Windows did not let it move to ${destination}. Another program, such as a virus scanner, may still have one of its files open`
+        : `it could not be moved to ${destination}`;
+    return failed(
+      `The code is downloaded, but ${why} (${message}). The download is kept: try again, and only this last step is repeated.`,
+      error,
+    );
+  };
+
   const finish: UnfinishedClones["Service"]["finish"] = Effect.fn("UnfinishedClones.finish")(
-    function* (clone, destination, branch) {
+    function* (clone, destination, wanted) {
+      const { branch } = wanted;
+      yield* encodeWanted(wanted).pipe(
+        Effect.flatMap((text) =>
+          fileSystem.writeFileString(path.join(path.dirname(clone), WHOLE_MARK), text),
+        ),
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not note that a clone is whole", { cause }),
+        ),
+      );
       const configure = (args: ReadonlyArray<string>) =>
         git.execute({ operation: "UnfinishedClones.finish", cwd: clone, args });
       if (branch !== undefined)
@@ -166,36 +257,48 @@ const make = Effect.gen(function* () {
       yield* move.pipe(
         // Only POSIX puts a folder in the place of an empty one. One with files in it stays.
         Effect.catch((error) =>
-          Effect.flatMap(namesIn(destination), (names) =>
-            names.length === 0
-              ? fileSystem
-                  .remove(destination, { recursive: true, force: true })
-                  .pipe(Effect.andThen(move))
-              : Effect.fail(error),
+          namesIn(destination).pipe(
+            // Held as well, so it says no more than the move did.
+            Effect.mapError(() => error),
+            Effect.filterOrFail(
+              (names) => names.length === 0,
+              () =>
+                refuse(
+                  `The code was cloned, but ${destination} has other files in it by now.`,
+                  error,
+                ),
+            ),
+            Effect.andThen(fileSystem.remove(destination, { recursive: true, force: true })),
+            Effect.andThen(
+              move.pipe(
+                // The project keeps its folder, also while this waits.
+                Effect.tapError(() =>
+                  Effect.ignore(fileSystem.makeDirectory(destination, { recursive: true })),
+                ),
+              ),
+            ),
           ),
         ),
-        Effect.mapError((cause) =>
-          refuse(`The code was cloned, but ${destination} has other files in it by now.`, cause),
-        ),
+        // A list of branches read while the clone ran saw an empty folder.
+        Effect.andThen(git.invalidateRefs(destination)),
+        // Cancel and the server's end only come between two tries.
+        Effect.uninterruptible,
+        Effect.retry({
+          times: MOVE_RETRIES,
+          schedule: Schedule.spaced(MOVE_RETRY_DELAY),
+          while: (error) =>
+            platform === "win32" && error._tag === "PlatformError" && isWindowsRenameLock(error),
+        }),
+        Effect.catchTags({ PlatformError: (error) => Effect.fail(notMoved(destination, error)) }),
       );
-      // A list of branches read while the clone ran saw an empty folder.
-      yield* git.invalidateRefs(destination);
     },
   );
 
   const clear: UnfinishedClones["Service"]["clear"] = Effect.fn("UnfinishedClones.clear")(
-    function* (destination) {
-      const parent = path.dirname(destination);
-      const names = yield* fileSystem
-        .readDirectory(parent)
-        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-      for (const name of names) {
-        if (!name.startsWith(besides(destination))) continue;
-        // Git may still be closing its files.
-        yield* fileSystem
-          .remove(path.join(parent, name), { recursive: true, force: true })
-          .pipe(Effect.retry({ schedule: Schedule.spaced("200 millis"), times: 5 }), Effect.ignore);
-      }
+    function* (destination, options) {
+      for (const beside of yield* leftBeside(destination))
+        if (options?.keepsWhole !== true || (yield* wantedOf(beside, destination)) === null)
+          yield* remove(beside);
     },
   );
 
@@ -232,6 +335,7 @@ const make = Effect.gen(function* () {
     keep,
     forget,
     begin,
+    whole,
     finish,
     clear,
     isThere,
