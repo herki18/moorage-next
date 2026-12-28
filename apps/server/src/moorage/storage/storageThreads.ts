@@ -29,6 +29,8 @@ export interface StorageThread {
   readonly isBusy: boolean;
   /** Those above it, for which a helper or a side chat works. */
   readonly above: ReadonlyArray<ThreadId>;
+  /** Which of all these are in the archive: one that comes back can still be called settled. */
+  readonly archived: ReadonlyArray<ThreadId>;
 }
 
 /** What is known of a thread by itself. */
@@ -137,9 +139,11 @@ function endOf({ shell, deletedAt, relationship }: Known, { now, settings }: Aro
 function threadOf(thread: Known, around: Around): StorageThread {
   const { shell, deletedAt } = thread;
   const above: ThreadId[] = [];
+  const archived: ThreadId[] = [];
   let mayGoOn = false;
   let finishedAt: number | null = 0;
   for (let one: Known | undefined = thread; one !== undefined && finishedAt !== null;) {
+    if (one.shell?.archivedAt != null) archived.push(one.id);
     const goal = one.shell?.goal;
     mayGoOn ||=
       one.isUnclear || around.scheduled.has(one.id) || (goal != null && goal.status !== "complete");
@@ -167,6 +171,7 @@ function threadOf(thread: Known, around: Around): StorageThread {
     lastUsed: shell === null ? deletedAt : storageCleanupActivityAt(shell),
     isBusy: shell !== null && !threadIdle(shell, around.now, around.settings),
     above,
+    archived,
   };
 }
 

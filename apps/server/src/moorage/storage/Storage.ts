@@ -70,7 +70,12 @@ import {
 } from "./lookThrough.ts";
 import { programsUsing } from "./openFiles.ts";
 import { readAsides, readDamagedNotes, reasonOf, type Removal } from "./removalNotes.ts";
-import { readStorageThreads, type StorageThread } from "./storageThreads.ts";
+import {
+  readStorageThreads,
+  readTheseThreads,
+  readThreadIds,
+  type StorageThread,
+} from "./storageThreads.ts";
 
 const DAY_MS = 86_400_000;
 /** How long a size counts, while somebody looks. */
@@ -853,16 +858,13 @@ export const make = Effect.gen(function* () {
       }
     }
     if (folders.length === 0) return;
-    const byName = Map.groupBy(yield* readStorageThreads(current), ({ id }) =>
-      agentFolder.nameOf(id),
-    );
-    // Reading every thread again for each of many folders would take minutes.
-    const readAgain = yield* Effect.cachedWithTTL(
-      readStorageThreads(current).pipe(
-        Effect.map((threads) => new Map(threads.map((thread) => [thread.id, thread]))),
-      ),
-      "5 seconds",
-    );
+    const names = new Map<string, string>();
+    const nameOf = (id: string) => {
+      const name = names.get(id) ?? agentFolder.nameOf(id);
+      names.set(id, name);
+      return name;
+    };
+    const byName = Map.groupBy(yield* readStorageThreads(current), ({ id }) => nameOf(id));
     const now = yield* Clock.currentTimeMillis;
     const isDue = (threads: ReadonlyArray<StorageThread>) =>
       threads.length > 0 &&
@@ -878,6 +880,21 @@ export const make = Effect.gen(function* () {
         Effect.as(false),
       );
     };
+    /**
+     * Whether everything the decision rests on is as it was when it was made. Only these threads are
+     * read: all of them again for each of many folders would take minutes.
+     */
+    const isUnchanged = Effect.fnUntraced(function* (folder: string) {
+      const latest = yield* settings.getSettings;
+      if (latest.temporaryFilesAfterDays !== days) return false;
+      const threads = threadsOf(folder);
+      const sharing = (yield* readThreadIds).filter((id) => nameOf(id) === path.basename(folder));
+      if (sharing.length !== threads.length) return false;
+      const ids = threads.map(({ id }) => id);
+      if (!isSame(yield* readTheseThreads(ids, latest), threads)) return false;
+      const all = threads.flatMap(({ id, above }) => [id, ...above]);
+      return Option.isNone(yield* Effect.findFirst(all, checks.isThreadBusy));
+    });
     const due = folders.filter((folder) => isDue(threadsOf(folder)));
     if (due.length === 0) return;
     let cleared = 0;
@@ -887,13 +904,8 @@ export const make = Effect.gen(function* () {
         .withThreadFolder(
           name,
           Effect.gen(function* () {
-            // Many folders take minutes, and somebody can have changed their mind meanwhile.
-            if ((yield* settings.getSettings).temporaryFilesAfterDays !== days) return false;
-            // A thread can have been opened again since they were read.
-            const threads = threadsOf(folder);
-            const fresh = yield* readAgain;
-            if (!isDue(threads.flatMap(({ id }) => fresh.get(id) ?? []))) return false;
-            if (yield* isThreadBusy(threads)) return false;
+            // Those before it can have taken minutes.
+            if (!(yield* isUnchanged(folder))) return false;
             if (!(yield* agentFolder.isOwn(folder)))
               return yield* passOver(folder, "it is not known who made them");
             const inside = yield* inspect(folder, []);
@@ -907,6 +919,8 @@ export const make = Effect.gen(function* () {
             if (time === null || !(inside.newest <= time - days * DAY_MS)) return false;
             const programs = yield* programsUsing([folder], { looksAtVariables: true });
             if (programs === null || programs.get(folder)!.size > 0) return false;
+            // Looking through it can have taken long as well.
+            if (!(yield* isUnchanged(folder))) return false;
             yield* withRemoval(folder, null, (removal) =>
               removeLookedAt(
                 removal,

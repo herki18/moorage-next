@@ -213,6 +213,10 @@ const fixtureWith = Effect.fnUntraced(function* (switches: Layer.Layer<never>) {
   };
   /** How far the clock of the disk is ahead: a file can't be given an older time than it has. */
   let daysLater = 0;
+  /** What happens while a folder is looked through: its files are read when the clock is asked. */
+  let meanwhile = () => {};
+  /** A name that another thread has as well. */
+  let sharedName: { readonly id: string; readonly name: string } | null = null;
   const activated = yield* Deferred.make<void>();
   const fakes = Layer.mergeAll(
     switches,
@@ -224,7 +228,10 @@ const fixtureWith = Effect.fnUntraced(function* (switches: Layer.Layer<never>) {
     }),
     Layer.succeed(AgentFolder.IsInMemory, () => Effect.succeed(false)),
     Layer.succeed(AgentFolder.DiskClock, () =>
-      Effect.map(DateTime.now, (now) => DateTime.toEpochMillis(now) + daysLater * DAY_MS),
+      Effect.map(DateTime.now, (now) => {
+        meanwhile();
+        return DateTime.toEpochMillis(now) + daysLater * DAY_MS;
+      }),
     ),
     Layer.succeed(ServerActivation, Deferred.await(activated)),
     Layer.succeed(ServerSettings.ServerSettingsService, {
@@ -296,7 +303,15 @@ const fixtureWith = Effect.fnUntraced(function* (switches: Layer.Layer<never>) {
   const context = yield* Layer.build(
     Storage.layer.pipe(
       Layer.provideMerge(StorageCleanup.layer),
-      Layer.provideMerge(AgentFolder.layer),
+      Layer.provideMerge(
+        Layer.effect(
+          AgentFolder.AgentFolder,
+          Effect.map(AgentFolder.AgentFolder, (own) => ({
+            ...own,
+            nameOf: (id: string) => (id === sharedName?.id ? sharedName.name : own.nameOf(id)),
+          })),
+        ).pipe(Layer.provide(AgentFolder.layer)),
+      ),
       Layer.provide(ProcessRunner.layer),
       Layer.provideMerge(fakes),
     ),
@@ -380,6 +395,12 @@ const fixtureWith = Effect.fnUntraced(function* (switches: Layer.Layer<never>) {
     question,
     setDaysLater: (days: number) => {
       daysLater = days;
+    },
+    setMeanwhile: (change: () => void) => {
+      meanwhile = change;
+    },
+    shareName: (id: string, name: string) => {
+      sharedName = { id, name };
     },
     temporaryOf,
     finish,
@@ -859,6 +880,60 @@ describe("Storage", () => {
         "reached",
         "deleted",
       ]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("clears nothing when something changed while it was looked through", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      t.setDaysLater(9);
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const { settings } = t.state;
+      /** Changes the one thread there is, and settles its files in the end. */
+      const change = (patch: Partial<OrchestrationV2ThreadShell>) => () => {
+        t.state.threads = t.state.threads.map((one) => ({ ...one, ...patch }));
+      };
+      const changes: Record<string, () => void> = {
+        "other days": () => {
+          t.state.settings = { ...settings, temporaryFilesAfterDays: 30 };
+        },
+        "switched off": () => {
+          t.state.settings = { ...settings, temporaryFilesAfterDays: null };
+        },
+        "opened again": change({ settledAt: null }),
+        "came back from the archive": change({ archivedAt: null }),
+        gone: () => {
+          t.state.threads = [];
+        },
+        "a task was set": () => {
+          t.state.scheduled = ["a task was set"];
+        },
+        "its agent runs": () => {
+          t.state.live = ["its agent runs"];
+        },
+        "same name": () => {
+          t.state.threads.push(shell({ id: ThreadId.make("double") }));
+        },
+        nothing: () => {},
+      };
+      const gone: string[] = [];
+      for (const [name, happens] of Object.entries(changes)) {
+        t.state.settings = settings;
+        t.state.threads = [
+          shell({
+            id: ThreadId.make(name),
+            settledAt: DateTime.makeUnsafe(now - 8 * DAY_MS),
+            archivedAt:
+              name === "came back from the archive" ? DateTime.makeUnsafe(now - 8 * DAY_MS) : null,
+          }),
+        ];
+        const folder = yield* t.temporaryOf(name);
+        t.shareName("double", t.path.basename(folder));
+        t.setMeanwhile(happens);
+        yield* t.storage.clearTemporaryFiles;
+        if (!(yield* t.fs.exists(folder))) gone.push(name);
+      }
+      expect(gone).toEqual(["nothing"]);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
