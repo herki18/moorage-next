@@ -23,8 +23,11 @@ export interface OldProduct {
   readonly projects: ReadonlyArray<OldProject>;
 }
 
+/** As the server tells names apart. */
+const folded = (name: string) => name.trim().normalize("NFC").toLowerCase();
+
 export const productNamed = (products: ReadonlyArray<ProductEntry>, name: string) =>
-  products.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+  products.find((entry) => folded(entry.name) === folded(name));
 
 const sameProject = (left: OldProject, right: OldProject) =>
   left.slug === right.slug &&
