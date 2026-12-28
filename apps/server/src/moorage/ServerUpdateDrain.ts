@@ -1374,6 +1374,8 @@ const make = Effect.gen(function* () {
   const checkForNewRelease = Effect.fn("ServerUpdateDrain.checkForNewRelease")(function* () {
     if (!launcher.managed) return;
     const channel = cliReleaseChannelOf(currentVersion);
+    // Preview builds are never offered as updates.
+    if (channel === "preview") return;
     if (managedUpdateRefusal(policy.document, channel) !== undefined) return;
     const mirror = managedUpdateMirror(policy.document);
     const targetVersion = yield* (

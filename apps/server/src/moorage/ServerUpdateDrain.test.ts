@@ -17,11 +17,13 @@ import { ServerSelfUpdateError, type ServerSelfUpdateInput } from "@t3tools/cont
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
@@ -1713,6 +1715,54 @@ it.effect("a refused release and one that fails to install do not make each othe
       expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
     }).pipe(Effect.provide(harness.layer));
   }),
+);
+
+it.effect(
+  "a new download removes old ones, but never what runs or what an update goes back to",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Duration.toMillis("1 day"));
+      const removed = yield* Deferred.make<unknown>();
+      const cleanup = Logger.make(({ message }) => {
+        if (Array.isArray(message) && message[0] === "Removed unused t3 runtimes.") {
+          Deferred.doneUnsafe(removed, Effect.succeed(message[1]));
+        }
+      });
+      const harness = yield* makeHarness();
+      yield* Effect.gen(function* () {
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const running = (yield* drain.getStatus).currentVersion;
+        const versions = path.join(config.baseDir, "runtime", "versions");
+        for (const version of ["0.0.1", "0.0.2", "0.0.3", running, "999.0.0"]) {
+          const installed = path.join(versions, version, ".install-complete");
+          yield* fs.makeDirectory(path.dirname(installed), { recursive: true });
+          yield* fs.writeFileString(installed, `${version}\n`);
+          yield* fs.utimes(installed, 0, 0);
+        }
+        yield* fs.writeFileString(
+          path.join(config.baseDir, "runtime", SERVICE_STATE_FILE),
+          JSON.stringify({
+            protocol: 4,
+            activeVersion: "0.0.3",
+            update: {
+              id: "update-1",
+              fromVersion: "0.0.3",
+              targetVersion: running,
+              dbPath: "/tmp/statev2.sqlite",
+              status: "pending",
+            },
+          }),
+        );
+        yield* TestClock.adjust("1 minute");
+        expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+        expect(yield* Deferred.await(removed)).toEqual({ versions: ["0.0.1", "0.0.2"] });
+        const left = yield* fs.readDirectory(versions);
+        expect(left.toSorted()).toEqual(["0.0.3", running, "999.0.0"].toSorted());
+      }).pipe(Effect.provide(harness.layer.pipe(Layer.provideMerge(Logger.layer([cleanup])))));
+    }),
 );
 
 it.effect("a release that was undone here is tried again only by a person", () =>
