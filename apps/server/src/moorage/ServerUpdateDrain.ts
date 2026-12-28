@@ -1389,7 +1389,7 @@ const make = Effect.gen(function* () {
       launcherUpdate?.targetVersion === targetVersion &&
       (launcherUpdate.status === "rolled-back" || launcherUpdate.status === "failed") &&
       !current.failures.has(targetVersion) &&
-      current.available?.downloadedAt == null
+      (current.available?.version !== targetVersion || current.available.downloadedAt === null)
     ) {
       // It already failed to start here, so only a person tries it again.
       yield* recordFailure({
