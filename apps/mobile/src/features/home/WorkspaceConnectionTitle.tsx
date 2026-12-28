@@ -14,7 +14,7 @@ import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSi
 import { cn } from "../../lib/cn";
 import { useDeadlinePassed, useNowMinuteMs } from "../../lib/clock";
 import { serverUpdateNoticeAtom } from "../../state/server";
-import { syncingThreadsEnvironmentIdsAtom } from "../../state/threads";
+import { quietThreadSyncAtom, syncingThreadsEnvironmentIdsAtom } from "../../state/threads";
 import { useWorkspaceState } from "../../state/workspace";
 import { openSettings } from "../settings/settings-navigation";
 import {
@@ -51,7 +51,8 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
     updateNotice === null
       ? null
       : serverUpdateLine(updateNotice.summary, toServerClock(updateNotice.environmentId, minuteMs));
-  const presentation = workspaceConnectionStatusPresentation(state, m, syncingRows);
+  const quietSync = useAtomValue(quietThreadSyncAtom);
+  const presentation = workspaceConnectionStatusPresentation(state, m, syncingRows, quietSync);
   const hasStatus = presentation !== null;
   // When the current status run began; a gap in the status restarts the delay.
   const [statusSince, setStatusSince] = useState(() => (hasStatus ? Date.now() : null));

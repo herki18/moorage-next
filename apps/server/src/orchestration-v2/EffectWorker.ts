@@ -229,6 +229,9 @@ export const layerExecutor: Layer.Layer<
               ...(effect.request.processLossCount === undefined
                 ? {}
                 : { processLossCount: effect.request.processLossCount }),
+              ...(effect.request.unheldQueuedRunIds === undefined
+                ? {}
+                : { unheldQueuedRunIds: effect.request.unheldQueuedRunIds }),
               ...(effect.request.outOfMemory === true
                 ? { cause: "out_of_memory" as const }
                 : effect.request.cause === undefined

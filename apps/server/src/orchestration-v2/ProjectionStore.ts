@@ -883,6 +883,7 @@ export interface ActiveThreadPageQuery {
   readonly projectId: ProjectId | null;
   readonly cursor: number;
   readonly limit: number;
+  readonly excludeLocalSubagents?: boolean;
 }
 
 export interface ActiveThreadPage {
@@ -10165,6 +10166,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 delegatedTaskMessagesOnly: true,
                 turnItemTypes: ["user_message", "notification"],
                 turnItemStatuses: ["pending"],
+                omitSettledSubagents: true,
               },
             );
             // Spells migration 84's order and predicate so the window walks that index.
@@ -14996,7 +14998,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const listActiveThreadPage: ProjectionStoreV2Shape["listActiveThreadPage"] = Effect.fn(
       "ProjectionStore.listActiveThreadPage",
-    )(function* ({ projectId, cursor, limit }) {
+    )(function* ({ projectId, cursor, limit, excludeLocalSubagents }) {
       const projectFilter =
         projectId === null
           ? sql``
@@ -15019,6 +15021,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
             AND ${indexedField("$.lineage.sideChat")} IS NOT 1
             AND ${indexedField("$.lineage.workflowStep")} IS NOT 1
+            ${
+              excludeLocalSubagents
+                ? sql`AND ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'`
+                : sql``
+            }
             ${projectFilter}
         ), page AS MATERIALIZED (
           SELECT updated_at FROM active ORDER BY updated_at DESC LIMIT ${limit} OFFSET ${cursor}
