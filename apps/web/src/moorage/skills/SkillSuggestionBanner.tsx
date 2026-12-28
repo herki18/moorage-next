@@ -9,7 +9,7 @@ import { useState } from "react";
 import { ComposerBanner } from "~/components/chat/ComposerBanner";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import { Button } from "~/components/ui/button";
-import { lazyPanel } from "~/lib/lazyPanel";
+import { latePanel } from "../shared/latePanel";
 import {
   useMayChangeSkills,
   useSkillsHome,
@@ -18,7 +18,7 @@ import {
 } from "./data";
 
 // It shows files and their differences, which the chat needs only once somebody looks at one.
-const SuggestionDialog = lazyPanel(async () => ({
+const SuggestionDialog = latePanel(async () => ({
   default: (await import("./SuggestionReview")).SuggestionDialog,
 }));
 

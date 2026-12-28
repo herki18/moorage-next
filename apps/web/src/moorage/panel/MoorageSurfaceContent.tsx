@@ -5,7 +5,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import * as Atom from "effect/reactivity/Atom";
 import { FlagIcon, PackageIcon, SquareKanbanIcon } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 
 import { ScrollArea } from "~/components/ui/scroll-area";
 import {
@@ -17,8 +17,6 @@ import {
 } from "~/components/ui/select";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
-import { trackRequiredChunkLoad } from "~/lib/chunkReloadGuard";
-import { lazyPanel } from "~/lib/lazyPanel";
 import { goalAddress, type GoalView } from "../goals/goal";
 import { productScope } from "../products/data";
 import { workOf, type WorkRowView } from "../products/model";
@@ -29,6 +27,7 @@ import {
   useProductsState,
   useProject,
 } from "../products/store";
+import { latePanel } from "../shared/latePanel";
 import { KIND_ICON } from "../shared/look";
 import { WorkFilterSelect } from "../shared/workFilter";
 import { WorkItemRow } from "../shared/WorkItemRow";
@@ -41,17 +40,15 @@ import { HOW_LABEL, tiedTo } from "./threadTies";
 import { findItem, itemKey, itemName } from "./workItem";
 
 // It shares parts with T3 Code's pull request panel, which the app loads only when one opens.
-export const WorkItemView = lazy(() =>
-  trackRequiredChunkLoad(() =>
-    import("./WorkItemView").then((module) => ({ default: module.WorkItemView })),
-  ),
-);
+export const WorkItemView = latePanel(async () => ({
+  default: (await import("./WorkItemView")).WorkItemView,
+}));
 
 // The chat opens without the panels nobody has opened yet, as T3 Code's own do.
-const ThreadArtifactsPanel = lazyPanel(async () => ({
+const ThreadArtifactsPanel = latePanel(async () => ({
   default: (await import("../artifacts/thread/ThreadArtifactsPanel")).ThreadArtifactsPanel,
 }));
-const MilestoneView = lazyPanel(async () => ({
+const MilestoneView = latePanel(async () => ({
   default: (await import("./MilestoneView")).MilestoneView,
 }));
 
