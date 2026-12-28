@@ -2,99 +2,51 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import type { PendingServiceUpdate } from "../cloud/serviceProtocol.ts";
+
 /** Moorage Next's own databases, which sit beside T3 Code's: `moorage.sqlite`, `moorage-*.sqlite`. */
 const COMPANION = /^moorage(?:-[\w-]+)?\.sqlite$/;
-const SUFFIXES = ["", "-wal", "-shm"] as const;
-
-/** The launcher's own copy and sync, so these files are saved exactly as T3 Code's is. */
-export interface DatabaseFileOps {
-  readonly copy: (source: string, destination: string, signal?: AbortSignal) => Promise<void>;
-  readonly syncFile: (path: string) => Promise<void>;
-  readonly syncDirectory: (path: string) => Promise<void>;
-}
-
-const exists = (path: string) =>
-  NodeFSP.access(path).then(
-    () => true,
-    () => false,
-  );
-
-const resolved = (path: string) => NodeFSP.realpath(path).catch(() => path);
-
-/** Beside T3 Code's backup of the same update, and removed with it. */
-const companionsDir = (backupDir: string) => `${backupDir}.moorage`;
 
 /**
- * Saves our databases while the server is stopped, once per update: a restarted trial may already
- * have changed them. A newer release that changed one would otherwise leave the old one unable to
- * open it after the update is undone.
+ * The launcher saves, puts back and drops each with its functions for T3 Code's database, which
+ * know about locks, other programs, cut-off copies and full disks. They take it for the database of
+ * an update of its own, whose backup is `ID.moorage.sqlite` beside T3 Code's `ID`.
  */
-export async function backupCompanionDatabases(
-  dbPath: string,
-  backupDir: string,
-  ops: DatabaseFileOps,
-  signal?: AbortSignal,
-): Promise<void> {
-  const target = companionsDir(backupDir);
-  if (await exists(target)) return;
-  const staging = `${target}.staging`;
-  await NodeFSP.rm(staging, { recursive: true, force: true });
-  await NodeFSP.mkdir(staging, { recursive: true, mode: 0o700 });
-  try {
-    const folder = NodePath.dirname(dbPath);
-    for (const name of await NodeFSP.readdir(folder)) {
-      if (!COMPANION.test(name)) continue;
-      const source = await resolved(NodePath.join(folder, name));
-      for (const suffix of SUFFIXES) {
-        signal?.throwIfAborted();
-        if (!(await exists(`${source}${suffix}`))) continue;
-        const copy = NodePath.join(staging, `${name}${suffix}`);
-        await ops.copy(`${source}${suffix}`, copy, signal);
-        await ops.syncFile(copy);
-      }
-    }
-    await NodeFSP.rename(staging, target);
-    await ops.syncDirectory(NodePath.dirname(target));
-  } catch (cause) {
-    await NodeFSP.rm(staging, { recursive: true, force: true }).catch(() => undefined);
+const updateFor = (update: PendingServiceUpdate, name: string): PendingServiceUpdate => ({
+  ...update,
+  id: `${update.id}.${name}`,
+  dbPath: NodePath.join(NodePath.dirname(update.dbPath), name),
+});
+
+const savedNames = async (backupDir: string) => {
+  const prefix = `${NodePath.basename(backupDir)}.`;
+  const entries = await NodeFSP.readdir(NodePath.dirname(backupDir)).catch((cause: unknown) => {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw cause;
-  }
-}
+  });
+  return entries.flatMap((entry) => {
+    const name = entry.startsWith(prefix) ? entry.slice(prefix.length) : "";
+    return COMPANION.test(name) ? [name] : [];
+  });
+};
 
-/** Puts back what was saved. A database the trial made new stays: the old release never opens it. */
-export async function restoreCompanionDatabases(
-  dbPath: string,
-  backupDir: string,
-  ops: DatabaseFileOps,
-): Promise<void> {
-  const saved = companionsDir(backupDir);
-  if (!(await exists(saved))) return;
-  const folder = NodePath.dirname(dbPath);
-  const names = (await NodeFSP.readdir(saved)).filter((name) => COMPANION.test(name));
-  for (const name of names) {
-    const live = await resolved(NodePath.join(folder, name));
-    for (const suffix of SUFFIXES) {
-      const copy = NodePath.join(saved, `${name}${suffix}`);
-      if (await exists(copy)) {
-        await ops.copy(copy, `${live}${suffix}`);
-        await ops.syncFile(`${live}${suffix}`);
-      } else {
-        await NodeFSP.rm(`${live}${suffix}`, { force: true });
-      }
-    }
-    await ops.syncDirectory(NodePath.dirname(live));
-  }
-}
+/** A newer release may change any of them, and the older one then refuses to open it. */
+export const companionsToSave = async (update: PendingServiceUpdate) =>
+  (await NodeFSP.readdir(NodePath.dirname(update.dbPath)))
+    .filter((name) => COMPANION.test(name))
+    .map((name) => updateFor(update, name));
 
-export async function discardCompanionDatabases(backupDir: string): Promise<void> {
-  const saved = companionsDir(backupDir);
-  for (const path of [saved, `${saved}.staging`]) {
-    await NodeFSP.rm(path, { recursive: true, force: true }).catch(() => undefined);
-  }
-}
+/** One that the newer release made is not among them and stays: the older one never opens it. */
+export const savedCompanions = async (backupDir: string, update: PendingServiceUpdate) =>
+  (await savedNames(backupDir)).map((name) => updateFor(update, name));
+
+export const savedCompanionIds = async (backupDir: string) =>
+  (await savedNames(backupDir)).map((name) => `${NodePath.basename(backupDir)}.${name}`);
 
 /** Kept with T3 Code's backup after an undone update, so its cleanup of `.retained` removes both. */
-export async function retainCompanionDatabases(backupDir: string): Promise<void> {
-  const saved = companionsDir(backupDir);
-  await NodeFSP.rename(saved, `${saved}.retained`).catch(() => undefined);
+export async function retainCompanions(backupDir: string): Promise<void> {
+  for (const name of await savedNames(backupDir).catch(() => [])) {
+    const saved = `${backupDir}.${name}`;
+    await NodeFSP.rename(saved, `${saved}.retained`).catch(() => undefined);
+  }
 }
