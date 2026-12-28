@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { hasPerson, openedByAgent } from "./startedByAgent.ts";
 
 const NAME_MAX = 120;
 
@@ -60,12 +61,24 @@ export const makeCallingAgent = Effect.fn("moorage.makeCallingAgent")(function* 
       providerInstanceId,
       title: shell?.title,
     });
+    const delegated = shell === null || isDelegatedAppThread(shell);
+    // Only the whole thread says from where an agent opened it.
+    const opened =
+      !delegated && shell.createdBy === "agent" && !hasPerson(shell)
+        ? yield* threads.getThreadRecords(threadId, []).pipe(
+            Effect.map(({ thread: whole }) => openedByAgent(whole)),
+            Effect.orElseSucceed(() => true),
+          )
+        : false;
     return {
       environmentId,
       threadId,
       actor,
-      /** Another agent started it. Also set when the thread can't be read, so nothing says who did. */
-      helper: shell === null || isDelegatedAppThread(shell),
+      /**
+       * Another agent started it, and what it is told is that agent's text. Also set when the thread
+       * can't be read, so nothing says who did.
+       */
+      helper: delegated || opened,
     };
   });
 });

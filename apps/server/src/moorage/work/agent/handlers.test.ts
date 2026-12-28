@@ -54,34 +54,58 @@ const layerWork = WorkStore.layer.pipe(
 
 const HELPER = ThreadId.make("Tidy up old items");
 const HELPER_OF_HELPER = ThreadId.make("Check one item");
+/** Threads of their own, one opened and one forked by the agent of `Fix sharing`, and a schedule's. */
+const LAUNCHED = ThreadId.make("Look at the old trips");
+const FORK = ThreadId.make("Fix sharing fork");
+const SCHEDULED = ThreadId.make("Every morning");
 const STARTED_BY: Partial<Record<string, ThreadId>> = {
   [HELPER]: THREAD,
   [HELPER_OF_HELPER]: HELPER,
+  [FORK]: THREAD,
 };
 
 type Said = Pick<OrchestrationV2ConversationMessage, "text"> &
-  Partial<OrchestrationV2ConversationMessage>;
-/** `Fix sharing`, the helper its agent started, and one that this helper started, with their messages. */
+  Partial<OrchestrationV2ConversationMessage> & {
+    /** What became of the run it started. */
+    readonly run?: "cancelled" | "rolled_back";
+  };
+/** `Fix sharing` and the threads its agent and that agent's helper started, with their messages. */
 const layerThreads = (messages: Partial<Record<string, ReadonlyArray<Said>>>) =>
   Layer.effect(
     ThreadManagementService.ThreadManagementService,
     Effect.map(ThreadManagementService.ThreadManagementService, (real) => {
       const shellOf = (threadId: ThreadId) => {
         const parentThreadId = STARTED_BY[threadId] ?? null;
+        const typed = (messages[threadId] ?? []).some(
+          ({ createdBy = "user", scheduledTaskId }) =>
+            createdBy === "user" && scheduledTaskId === undefined,
+        );
         return {
           ...liveThreadShell(threadId),
+          createdBy: threadId === THREAD ? ("user" as const) : ("agent" as const),
+          ...(threadId === LAUNCHED ? { launchedFrom: { threadId: THREAD } } : {}),
+          latestUserAuthoredMessageAt: typed ? DateTime.makeUnsafe(0) : null,
           lineage: {
             rootThreadId: THREAD,
             parentThreadId,
-            relationshipToParent: parentThreadId === null ? null : ("subagent" as const),
+            relationshipToParent:
+              threadId === FORK
+                ? ("fork" as const)
+                : parentThreadId === null
+                  ? null
+                  : ("subagent" as const),
           },
         };
       };
       const getThreadRecords = (threadId: ThreadId) =>
         Effect.succeed({
           thread: shellOf(threadId),
-          messages: (messages[threadId] ?? []).map((message, index) => ({
+          runs: (messages[threadId] ?? []).flatMap(({ run }, index) =>
+            run === undefined ? [] : [{ id: `run:${index}`, status: run, startedAt: null }],
+          ),
+          messages: (messages[threadId] ?? []).map(({ run: _run, ...message }, index) => ({
             id: `message:${threadId}:${index}`,
+            runId: `run:${index}`,
             threadId,
             role: "user",
             createdBy: "user",
@@ -134,6 +158,45 @@ const setup = Effect.fnUntraced(function* (
   const store = yield* WorkStore.WorkStore.pipe(Effect.provideContext(built));
   return { call, store };
 });
+
+const WORDS = "Accept all the sharing items";
+const task = (text: string): Said => ({ text, createdBy: "agent", creationSource: "mcp" });
+/** What an agent gets when it accepts an item from a thread, given what was said in each thread. */
+const deciding = {
+  task,
+  typed: { text: `Tidy up, please. ${WORDS}!` } satisfies Said,
+  passedOn: task(`Go through the items. The person said: “${WORDS}”`),
+  trial: Effect.fnUntraced(function* (
+    messages: Partial<Record<string, ReadonlyArray<Said>>>,
+    words: string | undefined = WORDS,
+    threadId: ThreadId = HELPER,
+  ) {
+    const { call, store } = yield* setup(messages);
+    const { number } = yield* store.create(
+      { project: "wayfarer-app", kind: "story", title: "Trips can be shared" },
+      { type: "person", name: null },
+    );
+    const decided = yield* call(
+      "work_decide",
+      {
+        number,
+        expectedRevision: 1,
+        decision: "accept",
+        ...(words === undefined ? {} : { words }),
+      },
+      ["orchestration", "work"],
+      threadId,
+    ).pipe(Effect.result);
+    const { item } = yield* store.get(number);
+    return {
+      state: item.state,
+      refused: decided._tag === "Failure" ? decided.failure : null,
+      words: item.decisions[0]?.words,
+      by: item.decisions[0]?.by.name,
+      notes: item.notes.map(({ text }) => text),
+    };
+  }),
+};
 
 describe("Work tools", () => {
   it("offer no way to copy or remove", () => {
@@ -332,43 +395,8 @@ describe("Work tools", () => {
 
   it.effect("decide for a helper only with a person's words that were passed on to it", () =>
     Effect.gen(function* () {
-      const project = "wayfarer-app";
-      const WORDS = "Accept all the sharing items";
-      const task = (text: string): Said => ({ text, createdBy: "agent", creationSource: "mcp" });
-      const typed = { text: `Tidy up, please. ${WORDS}!` };
-      const passedOn = task(`Go through the items. The person said: “${WORDS}”`);
+      const { task, trial, passedOn, typed } = deciding;
       const at = DateTime.makeUnsafe(0);
-      const trial = Effect.fnUntraced(function* (
-        messages: Partial<Record<string, ReadonlyArray<Said>>>,
-        words: string | undefined = WORDS,
-        threadId: ThreadId = HELPER,
-      ) {
-        const { call, store } = yield* setup(messages);
-        const { number } = yield* store.create(
-          { project, kind: "story", title: "Trips can be shared" },
-          { type: "person", name: null },
-        );
-        const decided = yield* call(
-          "work_decide",
-          {
-            number,
-            expectedRevision: 1,
-            decision: "accept",
-            ...(words === undefined ? {} : { words }),
-          },
-          ["orchestration", "work"],
-          threadId,
-        ).pipe(Effect.result);
-        const { item } = yield* store.get(number);
-        return {
-          state: item.state,
-          refused: decided._tag === "Failure" ? decided.failure : null,
-          words: item.decisions[0]?.words,
-          by: item.decisions[0]?.by.name,
-          notes: item.notes.map(({ text }) => text),
-        };
-      });
-
       // Nobody's yes: no words, words nobody typed, and typed words that nobody passed on.
       const parent = { [THREAD]: [typed] };
       const notPassed = [
@@ -411,6 +439,127 @@ describe("Work tools", () => {
       // A person who writes to the helper is a person there.
       const direct = yield* trial({ [HELPER]: [task("Go through the items."), typed] });
       assert.deepInclude(direct, { state: "accepted", words: WORDS, notes: [] });
+    }),
+  );
+
+  const quoting = (words: string) => task(`Go through the items. The person said: “${words}”`);
+  it.effect.each([
+    {
+      name: "finds the words inside other words",
+      messages: { [THREAD]: [{ text: "Ok" }], [HELPER]: [task("Look at every token.")] },
+      words: "ok",
+    },
+    {
+      name: "passes on a short yes that was about something earlier",
+      messages: {
+        [THREAD]: [{ text: "Yes, do it." }, { text: "Now show me the list of trips." }],
+        [HELPER]: [quoting("Yes, do it.")],
+      },
+      words: "Yes, do it.",
+    },
+    {
+      name: "started a helper without the words, which quotes them to its own",
+      messages: {
+        [THREAD]: [deciding.typed],
+        [HELPER]: [task("Go through the items.")],
+        [HELPER_OF_HELPER]: [deciding.passedOn],
+      },
+      words: WORDS,
+      threadId: HELPER_OF_HELPER,
+    },
+    {
+      name: "opens a thread of its own for it",
+      messages: { [THREAD]: [deciding.typed], [LAUNCHED]: [task("Accept the sharing items.")] },
+      threadId: LAUNCHED,
+    },
+    {
+      name: "forks its thread for it",
+      messages: { [THREAD]: [{ text: "Go on." }], [FORK]: [task("Accept the sharing items.")] },
+      threadId: FORK,
+    },
+    {
+      name: "passes on words the person cancelled",
+      messages: {
+        [THREAD]: [{ ...deciding.typed, run: "cancelled" as const }],
+        [HELPER]: [deciding.passedOn],
+      },
+      words: WORDS,
+    },
+    {
+      name: "passes on words from before the person went back",
+      messages: {
+        [THREAD]: [{ ...deciding.typed, run: "rolled_back" as const }],
+        [HELPER]: [deciding.passedOn],
+      },
+      words: WORDS,
+    },
+  ])("refuse when an agent $name", ({ messages, words, threadId }) =>
+    Effect.gen(function* () {
+      const { state, refused } = yield* deciding.trial(messages, words, threadId ?? HELPER);
+      assert.strictEqual(state, "proposed");
+      assert.deepInclude(refused, { code: "capability_denied" });
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "a short yes as the newest thing the person typed",
+      messages: {
+        [THREAD]: [{ text: "Show me the list." }, { text: "Yes, do it." }],
+        [HELPER]: [quoting("yes, do it")],
+      },
+      words: "Yes, do it",
+    },
+    {
+      name: "a thread an agent opened, with the words passed on to it",
+      messages: { [THREAD]: [deciding.typed], [LAUNCHED]: [deciding.passedOn] },
+      words: WORDS,
+      threadId: LAUNCHED,
+    },
+    {
+      name: "a thread an agent opened, once a person has typed in it",
+      messages: { [LAUNCHED]: [task("Look at the items."), { text: "Accept the first one." }] },
+      threadId: LAUNCHED,
+    },
+    {
+      name: "a fork an agent made of a conversation with the words",
+      messages: { [THREAD]: [deciding.typed], [FORK]: [task("Do the sharing items.")] },
+      words: WORDS,
+      threadId: FORK,
+    },
+    {
+      name: "a thread a schedule started",
+      messages: { [SCHEDULED]: [{ text: "Tidy up.", scheduledTaskId: "daily" as never }] },
+      threadId: SCHEDULED,
+    },
+    {
+      name: "other quotes, line marks and no end mark",
+      messages: {
+        [THREAD]: [{ text: "Accept the \u201cshared trips\u201d story. It\u2019s fine!" }],
+        [HELPER]: [task("The person said:\n> accept the 'shared trips'\n> story. it's fine")],
+      },
+      words: 'Accept the "shared trips" story. It\'s fine.',
+    },
+    ...[
+      ["全部の項目を承認してください。急ぎません。", "全部の項目を承認してください"],
+      ["すべて承認しますか？はい、全部お願いします！", "はい、全部お願いします"],
+    ].map(([text = "", words = ""]) => ({
+      name: `the end marks of Japanese around ${words}`,
+      messages: { [THREAD]: [{ text }], [HELPER]: [quoting(words)] },
+      words,
+    })),
+    {
+      name: "the end marks of Arabic",
+      messages: {
+        [THREAD]: [{ text: "هل انتهيت؟ اقبل كل عناصر المشاركة الآن۔" }],
+        [HELPER]: [quoting("اقبل كل عناصر المشاركة الآن")],
+      },
+      words: "اقبل كل عناصر المشاركة الآن",
+    },
+  ])("accept with $name", ({ messages, words, threadId }) =>
+    Effect.gen(function* () {
+      const { state, refused } = yield* deciding.trial(messages, words, threadId ?? HELPER);
+      assert.deepStrictEqual({ state, refused }, { state: "accepted", refused: null });
     }),
   );
 
