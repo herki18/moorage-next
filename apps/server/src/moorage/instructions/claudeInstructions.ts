@@ -8,6 +8,7 @@ import {
   productInstructionsByKey,
   subagentInstructions,
 } from "@t3tools/provider-core/server/moorageInstructions";
+import type { ProviderAdapterForkThreadInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import { SLASH_COMMAND_PATTERN } from "@t3tools/shared/model";
 
 // Claude Code records the system prompt with a conversation's first request and sends that record
@@ -31,6 +32,33 @@ export const heldInstructions = (instructions: Instructions): Digests =>
 /** Of what a conversation holds, our part, without the app notes. */
 export const heldInstructionsIn = (held: Digests | undefined): ReadonlyArray<[string, string]> =>
   [...(held ?? [])].filter(([key]) => key.startsWith(KEY));
+
+/**
+ * What a fork starts with of the instructions, for its provider metadata: everything where it has the
+ * whole conversation. A part of one can lack what a later turn was told.
+ */
+export const heldByFork = (
+  fork: Pick<
+    ProviderAdapterForkThreadInput,
+    "providerTurnId" | "sourceProviderThread" | "sourceProviderTurns"
+  >,
+  held: Digests | undefined,
+): { readonly claudeDeliveredAppContext?: Record<string, string> } => {
+  const recorded =
+    held ??
+    new Map(
+      Object.entries(fork.sourceProviderThread.nativeMetadata?.claudeDeliveredAppContext ?? {}),
+    );
+  const turns = (fork.sourceProviderTurns ?? []).filter(
+    ({ providerThreadId }) => providerThreadId === fork.sourceProviderThread.id,
+  );
+  const boundary = turns.find(({ id }) => id === fork.providerTurnId);
+  const whole =
+    fork.providerTurnId === undefined ||
+    (boundary !== undefined && turns.every(({ ordinal }) => ordinal <= boundary.ordinal));
+  const sections = whole ? heldInstructionsIn(recorded) : [];
+  return sections.length === 0 ? {} : { claudeDeliveredAppContext: Object.fromEntries(sections) };
+};
 
 /** Claude may have read these or not, so the next turn says again what holds then. */
 export const unsureOf = (held: Digests | undefined, keys: ReadonlyArray<string>): Digests =>
@@ -59,11 +87,15 @@ export const withUnseenInstructions = <Message extends SDKUserMessage | null>(in
   readonly held: ReadonlyArray<[string, string]>;
 } => {
   const { message } = input;
-  const seen = new Map([...heldInstructions(input.inPrompt), ...(input.held ?? [])]);
+  const seen = new Map([...heldInstructions(input.inPrompt), ...heldInstructionsIn(input.held)]);
   const now = heldInstructions(input.instructions);
   const unseen = [...now].flatMap(([key, value]) => (seen.get(key) === value ? [] : [key]));
   const sent = message === null || input.resume || isSlashCommand(message) ? [] : unseen;
-  const held = [...now].filter(([key]) => sent.includes(key) || !unseen.includes(key));
+  // One that is gone is news again when it comes back, also with the same text.
+  const held = [...new Set([...seen.keys(), ...now.keys()])].map((key): [string, string] => [
+    key,
+    unseen.includes(key) && !sent.includes(key) ? "" : (now.get(key) ?? ""),
+  ]);
   if (message === null || sent.length === 0) return { message, sent, held };
   const texts = [...productInstructionsByKey(input.instructions)]
     .filter(([key]) => sent.includes(KEY + key))

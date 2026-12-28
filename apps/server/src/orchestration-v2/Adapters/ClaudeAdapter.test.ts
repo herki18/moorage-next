@@ -5469,7 +5469,9 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     "sends changed Product instructions once, beside a message, and hands them over after a compaction",
     () =>
       Effect.gen(function* () {
-        const h = yield* makeClaudeHarness();
+        const h = yield* makeClaudeHarness({
+          query: { onForkSession: () => Effect.succeed({ sessionId: "forked-native-session" }) },
+        });
         const start = (request: string, version: number, text: string) =>
           h.startTurn(request, {
             runtimePolicy: {
@@ -5535,6 +5537,39 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         // A change of one section does not send the others again.
         assert.include(JSON.stringify(options?.systemPrompt), "The rules that stay.");
         assert.notInclude(JSON.stringify(h.claude.offers()), "The rules that stay.");
+
+        // A notice that ended is told again when it comes back, also with the same words.
+        const notices: Array<boolean> = [];
+        const withNotice = Effect.fnUntraced(function* (
+          notice: string,
+          more?: Parameters<typeof h.startTurn>[1],
+        ) {
+          yield* h.startTurn("Go on", {
+            runtimePolicy: {
+              productInstructions: [
+                serverText("work_items", "The rules that stay."),
+                ...(notice === "" ? [] : [serverText("managed_skills", notice)]),
+              ],
+            },
+            ...more,
+          });
+          yield* h.finishTurn("Understood.");
+          notices.push(JSON.stringify(h.claude.offers().at(-1)).includes("One skill ended."));
+        });
+        yield* withNotice("One skill ended.");
+        yield* withNotice("One skill ended.");
+        yield* withNotice("");
+        yield* withNotice("One skill ended.");
+        assert.deepEqual(notices, [true, false, false, true]);
+
+        // A fork has the whole conversation, so it has these too.
+        const providerThread = yield* h.runtime.forkThread({
+          sourceProviderThread: h.providerThread,
+          targetThreadId: ThreadId.make("thread-claude-instructions-fork"),
+        });
+        yield* withNotice("One skill ended.", { providerThread });
+        assert.isFalse(notices.at(-1));
+        assert.notInclude(JSON.stringify(h.claude.offers().at(-1)), "The rules that stay.");
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 

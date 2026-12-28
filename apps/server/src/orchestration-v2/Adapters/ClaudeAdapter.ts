@@ -19366,6 +19366,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (compaction.afterTokenCount === undefined || compaction.tokensAtCut === undefined) {
               return yield* backgroundCompactionError("Claude did not report the copy's size");
             }
+            // It ran without the hook that hands over what changed since this process started.
+            deliveredAppContext.set(
+              prepared.nativeThreadId,
+              ClaudeInstructions.heldInstructions(live.promptInstructions),
+            );
             return {
               ...prepared,
               afterTokenCount: compaction.afterTokenCount,
@@ -19509,7 +19514,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             yield* Ref.update(openedNativeThreads, (current) =>
               new Set(current).add(prepared.nativeThreadId),
             );
-            deliveredAppContext.set(prepared.nativeThreadId, new Map());
+            if (!deliveredAppContext.has(prepared.nativeThreadId))
+              deliveredAppContext.set(prepared.nativeThreadId, new Map());
             adoptedCompactions.set(prepared.nativeThreadId, {});
             // The next turn must rename the fork to the thread title.
             const {
@@ -20432,6 +20438,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               // usage even at an earlier fork point; this is conservative.
               const claudeAttachmentBudget =
                 forkInput.sourceProviderThread.nativeMetadata?.claudeAttachmentBudget;
+              const instructions = ClaudeInstructions.heldByFork(
+                forkInput,
+                deliveredAppContext.get(sourceNativeThreadId),
+              );
               return makeProviderThread({
                 idAllocator,
                 providerInstanceId: adapterOptions.instanceId,
@@ -20445,7 +20455,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     ? {}
                     : { providerTurnId: forkInput.providerTurnId }),
                 },
-                ...(forked.headMessageId === undefined && claudeAttachmentBudget === undefined
+                ...(forked.headMessageId === undefined &&
+                claudeAttachmentBudget === undefined &&
+                instructions.claudeDeliveredAppContext === undefined
                   ? {}
                   : {
                       nativeMetadata: {
@@ -20453,6 +20465,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                           ? {}
                           : { forkHeadMessageId: forked.headMessageId }),
                         ...(claudeAttachmentBudget === undefined ? {} : { claudeAttachmentBudget }),
+                        ...instructions,
                       },
                     }),
                 now,
