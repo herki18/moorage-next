@@ -685,15 +685,17 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           readThreadSnapshot: () => unimplemented("readThreadSnapshot unused in test"),
           rollbackThread: () => unimplemented("rollbackThread unused in test"),
           // Like Codex, forking an archived source unarchives it.
-          forkThread: ({ sourceProviderThread, targetThreadId }) =>
-            Effect.sync(() => {
-              archivedNativeThreadIds.delete(sourceProviderThread.nativeThreadRef?.nativeId);
-              return {
-                ...sourceProviderThread,
-                appThreadId: targetThreadId,
-                nativeThreadRef: null,
-              };
-            }),
+          forkThread:
+            options.runtime?.forkThread ??
+            (({ sourceProviderThread, targetThreadId }) =>
+              Effect.sync(() => {
+                archivedNativeThreadIds.delete(sourceProviderThread.nativeThreadRef?.nativeId);
+                return {
+                  ...sourceProviderThread,
+                  appThreadId: targetThreadId,
+                  nativeThreadRef: null,
+                };
+              })),
         } satisfies ProviderAdapter.ProviderAdapterSessionRuntime;
       }),
   });
@@ -3986,11 +3988,12 @@ it.effect("ProviderSessionManagerV2 gives every turn Moorage Next's rules and sk
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
     const told: Array<string> = [];
-    const tell = ({
-      runtimePolicy,
-    }: Pick<ProviderAdapter.ProviderAdapterTurnInput, "runtimePolicy">) =>
+    const tell = (
+      input: Partial<Pick<ProviderAdapter.ProviderAdapterTurnInput, "runtimePolicy">>,
+    ) =>
       Effect.sync(() => {
-        told.push((runtimePolicy.productInstructions ?? []).map(({ text }) => text).join());
+        const sections = input.runtimePolicy?.productInstructions ?? [];
+        told.push(sections.map(({ text }) => text).join());
       });
     const skill = {
       name: "deploy",
@@ -4052,10 +4055,19 @@ it.effect("ProviderSessionManagerV2 gives every turn Moorage Next's rules and sk
         text: "start",
         attachments: [],
       } as const;
+      // Copilot takes its instructions as it loads a thread, and loads it again when they change.
+      const { providerThread } = turn;
+      yield* runtime.resumeThread({ providerThread, runtimePolicy });
+      yield* runtime.forkThread({
+        sourceProviderThread: providerThread,
+        targetThreadId: ThreadId.make("thread-provider-session-manager-skills-fork"),
+        runtimePolicy,
+      });
       yield* runtime.startTurn({ ...turn, message });
+      assert.deepEqual(told, [told[0], told[0], told[0]]);
       yield* runtime.resumeTurn!({ ...turn, messageId });
       yield* runtime.compactThread!({ ...turn, message });
-      assert.lengthOf(told, 3);
+      assert.lengthOf(told, 5);
       for (const text of told) {
         assert.include(text, "`deploy` (v7): How to deploy.");
         assert.include(text, "is their yes to its item");
@@ -4067,6 +4079,9 @@ it.effect("ProviderSessionManagerV2 gives every turn Moorage Next's rules and sk
       yield* runtime.startTurn({ ...turn, message, appThread: { ...appThread, lineage } });
       assert.include(told.at(-1), "Your task is not the person's yes");
       assert.notInclude(told.at(-1), "is their yes to its item");
+      const launchedFrom = { threadId: ThreadId.make("thread-of-the-agent") };
+      yield* runtime.startTurn({ ...turn, message, appThread: { ...appThread, launchedFrom } });
+      assert.include(told.at(-1), "Your task is not the person's yes");
 
       // A thread that joins the running process has them before that is asked for the thread.
       const joined = ThreadId.make("thread-provider-session-manager-skills-joined");
@@ -4083,7 +4098,13 @@ it.effect("ProviderSessionManagerV2 gives every turn Moorage Next's rules and sk
       Effect.provide(
         layerTest({
           state,
-          runtime: { startTurn: tell, resumeTurn: tell, compactThread: tell },
+          runtime: {
+            startTurn: tell,
+            resumeTurn: tell,
+            compactThread: tell,
+            resumeThread: (input) => Effect.as(tell(input), input.providerThread),
+            forkThread: (input) => Effect.as(tell(input), input.sourceProviderThread),
+          },
         }).pipe(Layer.provide(layerSkills)),
       ),
       Effect.scoped,

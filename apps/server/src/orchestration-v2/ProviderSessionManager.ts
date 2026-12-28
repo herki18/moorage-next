@@ -3354,7 +3354,8 @@ export const layerWithOptions = (
                 providerInstanceId: runtime.instanceId,
               }),
             ).pipe(
-              Effect.andThen(runtime.forkThread(input)),
+              Effect.andThen(agentSession.forThread(runtime, input)),
+              Effect.flatMap((fork) => runtime.forkThread(fork)),
               Effect.tap((providerThread) =>
                 markProviderThreadLoaded({
                   providerSessionId,
