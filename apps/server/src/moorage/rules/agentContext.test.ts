@@ -13,6 +13,7 @@ import { skillsIndex } from "../skills/skillsText.ts";
 import budget from "./agentContext.json" with { type: "json" };
 import { agentRules } from "./agentRules.ts";
 import { setTurnInstalled } from "./heavyCommands.ts";
+import { HELPER_WORK_TOOLS, helperWorkRules, WORK_TOOLS, workRules } from "./workRules.ts";
 
 const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
@@ -64,6 +65,18 @@ describe("what Moorage Next adds to an agent's context", () => {
       },
       "Set agentContext.json to the measured values. Before you cut text to fit, run the evals that cover it (evals/README.md).",
     ).toEqual(budget);
+  });
+
+  it("names each Work tool, as Claude and Pi find them by name", () => {
+    const missing = (tools: ReadonlyArray<string>, rules: string) =>
+      tools.filter((tool) => !rules.includes(`\`${tool}\``));
+    expect(missing(WORK_TOOLS, workRules(""))).toEqual([]);
+    expect(missing(HELPER_WORK_TOOLS, helperWorkRules(""))).toEqual([]);
+    // The rules leave this to the tools that write an item.
+    for (const name of ["work_file", "work_update"]) {
+      const tool = MOORAGE_TOOLS.find((entry) => entry.name === name)!;
+      expect(Tool.getDescription(tool)).toContain("no file paths, line numbers or Given/When/Then");
+    }
   });
 
   it("stays below what Codex takes in one entry", () => {

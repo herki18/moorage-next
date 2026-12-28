@@ -211,7 +211,7 @@ const FileTool = Tool.make("work_file", {
 
 const UpdateTool = Tool.make("work_update", {
   description:
-    "Change a Work Item's words or its parent, from the revision you last read. To accept or reject it use work_decide, and work_mark_done to mark it Done.",
+    "Change a Work Item's words or its parent, from the revision you last read. Words say what a person gets and why, as in work_file: no file paths, line numbers or Given/When/Then. To accept or reject it use work_decide, and work_mark_done to mark it Done.",
   parameters: Schema.Struct({
     ...NumberParameter,
     expectedRevision: PositiveInt,
