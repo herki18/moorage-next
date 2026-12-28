@@ -9,14 +9,15 @@ import {
   anyAccountId,
   pickAnyAccount,
 } from "@t3tools/shared/moorageAnyAccount";
+import { composerCodeBlockRanges } from "@t3tools/shared/composerCodeFence";
 import { excludeOverlappingRanges } from "@t3tools/shared/composerInlineTokens";
 import { foldSearchText } from "@t3tools/shared/path";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { composerCodeBlockRanges } from "./composerEditor/codeFence.ts";
 import {
   collectComposerModelMentions,
+  composerModelMentionCandidates,
   type ComposerModelMentionOccurrence,
   formatComposerModelMention,
 } from "./composerModelMentions.ts";
@@ -81,6 +82,23 @@ export function collectModelMentionsAndDelegations(
   );
 }
 
+/** `composerModelMentionCandidates`; an effort after the model already ends its name. */
+const candidatesOf = (mention: ComposerModelMentionOccurrence | DelegationOccurrence) =>
+  "delegation" in mention && mention.delegation.effort !== null
+    ? [mention]
+    : composerModelMentionCandidates(mention);
+
+/** `composerModelMentionSources` for texts that may hand work over too. */
+export function modelMentionAndDelegationSources(text: string): ReadonlyArray<string> {
+  return [
+    ...new Set(
+      collectModelMentionsAndDelegations(text).flatMap((mention) =>
+        candidatesOf(mention).map(({ source }) => source),
+      ),
+    ),
+  ].sort();
+}
+
 /** Leaves out those in fenced code blocks, as `collectModelMentionsOutsideCodeBlocks` does. */
 export function mentionsOutsideCodeBlocks(
   text: string,
@@ -102,10 +120,13 @@ export function modelMentionsToPlainText(
   let result = "";
   let cursor = 0;
   for (const mention of mentionsOutsideCodeBlocks(text)) {
-    const label = labelFor(mention.source);
-    if (label === undefined) continue;
-    result += text.slice(cursor, mention.start) + label;
-    cursor = mention.end;
+    for (const candidate of candidatesOf(mention)) {
+      const label = labelFor(candidate.source);
+      if (label === undefined) continue;
+      result += text.slice(cursor, candidate.start) + label;
+      cursor = candidate.end;
+      break;
+    }
   }
   return result + text.slice(cursor);
 }

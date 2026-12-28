@@ -12,10 +12,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { render } from "../../../test/render";
 
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
+import { ScaledHtmlPage } from "../chat/ScaledHtmlPage";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
 import { PreviewPositionKey } from "./previewPosition";
 
@@ -49,6 +51,39 @@ const sizeChanged = (height: number) => ({
 });
 
 describe("HtmlRenderDocument", () => {
+  it("places a quote where it shows on a page drawn smaller", async () => {
+    const html = injectHtmlRenderBootstrap(
+      `<!doctype html><html><body style="margin:0"><span style="position:absolute;left:400px;top:200px">Revenue</span></body></html>`,
+    );
+    const src = URL.createObjectURL(
+      new Blob([html, HTML_RENDER_SELECTION_SCRIPT], { type: "text/html" }),
+    );
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const onCite = vi.fn((_text: string, _anchor?: AssistantCitationSourceAnchor) => true);
+    await using screen = await render(
+      <div data-assistant-citation-viewport="">
+        <div data-assistant-citation-source="">
+          <ScaledHtmlPage pageWidth={1000} height={600} scale={0.5}>
+            <HtmlRenderDocument
+              src={src}
+              title="Sketch"
+              className="block size-full"
+              onCite={onCite}
+            />
+          </ScaledHtmlPage>
+        </div>
+      </div>,
+    );
+    const frame = screen.getByTitle("Sketch");
+    await page.frameLocator(frame).getByText("Revenue").dblClick();
+    await screen.getByRole("button", { name: "Cite selection in composer" }).click();
+    const quote = onCite.mock.calls[0]![1]!.range.getBoundingClientRect();
+    const box = frame.element().getBoundingClientRect();
+    // Text sits a fraction inside its line, so not to the pixel.
+    expect(Math.abs(quote.left - box.left - 200)).toBeLessThan(2);
+    expect(Math.abs(quote.top - box.top - 100)).toBeLessThan(2);
+  });
+
   it("offers the same selection toolbar for preview text as for replies", async () => {
     const html =
       injectHtmlRenderBootstrap(`<!doctype html><html><body style="margin:0;height:1500px"><span style="position:absolute;top:276px">Revenue</span><script>
@@ -107,7 +142,7 @@ describe("HtmlRenderDocument", () => {
     await userEvent.keyboard("{Tab}");
     await expect.element(cite).toHaveFocus();
     await userEvent.keyboard("{Enter}");
-    expect(onCite).toHaveBeenCalledWith("Revenue");
+    expect(onCite).toHaveBeenCalledWith("Revenue", undefined);
     await expect.element(cite).not.toBeInTheDocument();
 
     await selectRevenue();
