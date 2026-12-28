@@ -153,7 +153,9 @@ fork's file.
   be removed on the page in this release: `CanRemove` in `Storage.ts` is the only switch for it, and
   the apps follow what the server says about each folder. The one thing that goes by itself is
   temporary files of finished threads, on Linux only; that has its own switch, `ClearsTemporaryFiles`,
-  so turning either on or off says nothing about the other. What an earlier version began is still
+  so turning either on or off says nothing about the other. A helper is settled by itself as soon as
+  its result is there, so `storageThreads.ts` asks every thread above it as well, and `mayGoOn` keeps
+  files without calling the thread open on the page. What an earlier version began is still
   settled at the start. Whether a checkout
   may go is decided by the checks of upstream's `storageCleanup.ts`, which it hands out as `checks`:
   add none beside them, and keep the functions there when merging. `remove` repeats the whole look

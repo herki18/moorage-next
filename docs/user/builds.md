@@ -71,7 +71,8 @@ On Linux, a thread's folder is cleared by itself once the thread has been finish
 
 A folder stays, however old it is, when:
 
-- its thread, or for a helper the thread that started it, is still open, or its agent still runs;
+- its thread, or for a helper or a side chat any thread above it, is still open, or its agent still runs. A helper that a thread on another computer started counts as open;
+- a scheduled task that is switched on continues in the thread, or the thread has a goal that isn't reached;
 - a program has something in it open, works in it, or was started to put its temporary files there. Programs of other users, such as some containers, can't be seen;
 - a Git repository or worktree is anywhere in it, or something in it is write-protected or can't be read;
 - Moorage Next didn't make it, or doesn't know its thread. The folder that several agents share always stays.

@@ -866,7 +866,10 @@ export const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const isDue = (threads: ReadonlyArray<StorageThread>) =>
       threads.length > 0 &&
-      threads.every(({ finishedAt }) => finishedAt !== null && now - finishedAt >= days * DAY_MS);
+      threads.every(
+        ({ finishedAt, mayGoOn }) =>
+          !mayGoOn && finishedAt !== null && now - finishedAt >= days * DAY_MS,
+      );
     const threadsOf = (folder: string) => byName.get(path.basename(folder)) ?? [];
     /** The database can be old or a copy, so the files themselves have to say that they are done with. */
     const passOver = (folder: string, why: string) => {

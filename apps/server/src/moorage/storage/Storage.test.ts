@@ -6,7 +6,7 @@ import type {
   ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
 import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
-import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { StorageEntry, StorageRemovePart } from "@t3tools/contracts/moorageStorage";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -170,7 +170,46 @@ const fixtureWith = Effect.fnUntraced(function* (switches: Layer.Layer<never>) {
       deletedAt: string | null;
     }[],
     terminals: [] as TerminalSummary[],
-    liveSession: false,
+    /** Threads whose agent waits for the next message. */
+    live: [] as string[],
+    /** Threads that a task still runs in. */
+    scheduled: [] as string[],
+    /** As the database has them: their lineage is all that is left of them. */
+    deleted: [] as {
+      readonly id: string;
+      readonly deletedAt: string;
+      readonly parentThreadId: string | null;
+      readonly relationship: "fork" | "subagent" | null;
+    }[],
+  };
+  const idsOf = (threads: ReadonlyArray<{ readonly id: string }>) =>
+    threads.map(({ id }) => ({ id }));
+  const rowsFor = (query: string, id: string | undefined) => {
+    if (query.includes("projection_provider_threads")) return [{ id }];
+    if (query.includes("scheduled_tasks")) return state.scheduled.map((one) => ({ id: one }));
+    if (query.includes("deleted_at IS NOT NULL"))
+      return state.deleted
+        .filter((one) => id === undefined || one.id === id)
+        .map((one) => ({
+          projectId: PROJECT,
+          title: "",
+          folder: null,
+          isReadable: 1,
+          isElsewhere: 0,
+          sideChat: null,
+          ...one,
+        }));
+    if (query.includes("FROM orchestration_v2_projection_threads"))
+      return [...idsOf(state.threads), ...idsOf(state.deleted)];
+    return [];
+  };
+  const sql = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const [value] = values as [string | { readonly id?: string } | undefined];
+    const id = typeof value === "object" ? value.id : value;
+    return Object.assign(
+      Effect.sync(() => rowsFor(strings.join(""), id)),
+      { id },
+    );
   };
   /** How far the clock of the disk is ahead: a file can't be given an older time than it has. */
   let daysLater = 0;
@@ -226,15 +265,13 @@ const fixtureWith = Effect.fnUntraced(function* (switches: Layer.Layer<never>) {
     Layer.succeed(IdAllocator.IdAllocatorV2, {} as never),
     Layer.succeed(GitWorkflowService.GitWorkflowService, {} as never),
     Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, {
-      isLive: () => Effect.sync(() => state.liveSession),
+      // Each thread has one session, which goes by its name here.
+      isLive: (id: string) => Effect.sync(() => state.live.includes(id)),
     } as unknown as ProviderSessionManager.ProviderSessionManagerV2["Service"]),
     Layer.succeed(Orchestrator.OrchestratorV2, {
       streamReactorEvents: () => Stream.empty,
     } as unknown as Orchestrator.OrchestratorV2["Service"]),
-    Layer.succeed(SqlClient.SqlClient, ((strings: TemplateStringsArray) =>
-      Effect.sync(() =>
-        strings.join("").includes("projection_provider_threads") ? [{ id: "session-1" }] : [],
-      )) as unknown as SqlClient.SqlClient),
+    Layer.succeed(SqlClient.SqlClient, sql as unknown as SqlClient.SqlClient),
     Layer.succeed(GitManager.GitManager, {
       invalidateStatus: () => Effect.void,
     } as unknown as GitManager.GitManager["Service"]),
@@ -733,16 +770,95 @@ describe("Storage", () => {
       yield* t.fs.symlink(elsewhere, `${folders.get("done")!}/folder`);
       yield* t.fs.symlink(`${elsewhere}/keep.txt`, `${folders.get("done")!}/file`);
       t.setDaysLater(9);
-      t.state.liveSession = true;
+      t.state.live = ["done"];
       yield* t.storage.clearTemporaryFiles;
       expect(yield* isThere("done")).toBe(true);
-      t.state.liveSession = false;
+      t.state.live = [];
       yield* t.storage.clearTemporaryFiles;
       expect(yield* isThere("done")).toBe(false);
       expect(yield* t.fs.readFileString(`${elsewhere}/keep.txt`)).toBe("keep");
       for (const name of ["open", "recent", "nobody"]) expect(yield* isThere(name)).toBe(true);
       const kinds = (yield* t.list()).map(({ kind, path }) => [path, kind] as const);
       expect(new Map(kinds).get(folders.get("nobody")!)).toBe("folder");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("keeps the files of a helper while a thread above it can want them", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const ago = (days: number) => DateTime.makeUnsafe(now - days * DAY_MS);
+      const done = { settledAt: ago(8) };
+      const below = (parent: string | null, of: "subagent" | "sideChat" = "subagent") => ({
+        lineage: {
+          rootThreadId: ThreadId.make("root"),
+          parentThreadId: parent === null ? null : ThreadId.make(parent),
+          ...(of === "subagent"
+            ? { relationshipToParent: "subagent" as const }
+            : { relationshipToParent: "fork" as const, sideChat: true }),
+        },
+      });
+      const removed = (id: string, parentThreadId: string) => ({
+        id,
+        deletedAt: DateTime.formatIso(ago(8)),
+        parentThreadId,
+        relationship: "subagent" as const,
+      });
+      const threads: Record<string, Partial<OrchestrationV2ThreadShell>> = {
+        open: {},
+        finished: done,
+        recent: { settledAt: ago(2) },
+        archived: { archivedAt: ago(8) },
+        busy: { ...done, status: "running" },
+        scheduled: done,
+        aiming: { ...done, goal: { objective: "Ship it", status: "paused" } },
+        // A helper is settled by itself once its result is there.
+        "below-open": { ...done, ...below("open") },
+        "archived-below-open": { archivedAt: ago(8), ...below("open") },
+        "chat-below-open": { ...done, ...below("open", "sideChat") },
+        "below-busy": { ...done, ...below("busy") },
+        "below-recent": { ...done, ...below("recent") },
+        "below-unknown": { ...done, ...below("nobody") },
+        "below-scheduled": { ...done, ...below("scheduled") },
+        "below-below-open": { ...done, ...below("below-open") },
+        "from-elsewhere": {
+          ...done,
+          delegatedFrom: {
+            environmentId: EnvironmentId.make("elsewhere"),
+            threadId: ThreadId.make("theirs"),
+            title: "Theirs",
+          },
+        },
+        "open-chat": below("finished", "sideChat"),
+        "below-finished": { ...done, ...below("finished") },
+        "unsettled-below-finished": below("finished"),
+        "below-archived": below("archived"),
+        "below-deleted": { ...done, ...below("deleted") },
+        reached: { ...done, goal: { objective: "Ship it", status: "complete" } },
+      };
+      t.state.threads = Object.entries(threads).map(([id, one]) =>
+        shell({ id: ThreadId.make(id), ...one }),
+      );
+      t.state.deleted = [removed("deleted", "finished"), removed("deleted-below-open", "open")];
+      t.state.scheduled = ["scheduled"];
+      const names = [...Object.keys(threads), "deleted", "deleted-below-open"];
+      const folders = new Map<string, string>();
+      for (const name of names) folders.set(name, yield* t.temporaryOf(name));
+      t.setDaysLater(9);
+      yield* t.storage.clearTemporaryFiles;
+      const gone = yield* Effect.filter(names, (name) =>
+        Effect.map(t.fs.exists(folders.get(name)!), (isThere) => !isThere),
+      );
+      expect(gone).toEqual([
+        "finished",
+        "archived",
+        "below-finished",
+        "unsettled-below-finished",
+        "below-archived",
+        "below-deleted",
+        "reached",
+        "deleted",
+      ]);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
