@@ -94,6 +94,28 @@ export const instructionsWithTools = <
       };
 
 /**
+ * For an adapter that puts its instructions into every prompt, where they stay in the conversation:
+ * leaves ours out of a turn that has them already.
+ */
+export const makeInstructionsOnce = () => {
+  let told: string | undefined;
+  return {
+    unlessTold: <Policy extends Pick<ProviderAdapterRuntimePolicy, "productInstructions">>(
+      policy: Policy,
+    ): Policy => {
+      const text = buildProductInstructions(policy.productInstructions);
+      if (text === told) return { ...policy, productInstructions: undefined };
+      told = text;
+      return policy;
+    },
+    /** The conversation may have lost them: it is new, was compacted, or dropped the last prompt. */
+    forget: () => {
+      told = undefined;
+    },
+  };
+};
+
+/**
  * For the subagents a provider starts by itself: no rules that are meant for the agent a person
  * talks to, and no word of a text that ended, which is news only to a conversation that had it.
  */

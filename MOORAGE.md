@@ -406,8 +406,9 @@ fork's file.
   - `buildRuntimeInstructions` carries the text to ACP, Cursor, Copilot, OpenCode and Muse Code, which need no
     lines of their own as long as they hand it their whole `runtimePolicy`. Codex gets entries of
     their own, each under its 4,000 bytes, which is where the limit people see comes from. Pi gets a
-    command before a turn. Muse Code's text rides on the prompt, so its adapter sends it only when it
-    changed or a compaction dropped it. Only Claude and OpenCode 2 tell their own subagents too.
+    command before a turn. Muse Code puts T3 Code's text into every prompt, which its recorded
+    conversations check; ours goes in only when it changed or a compaction dropped it
+    (`makeInstructionsOnce`). Only Claude and OpenCode 2 tell their own subagents too.
   - Claude Code records the system prompt with a conversation's first request and sends that record
     until it compacts, so a new process with another prompt changes nothing. Claude therefore gets
     the first text in its system prompt and each later one beside a message, each section tracked by
