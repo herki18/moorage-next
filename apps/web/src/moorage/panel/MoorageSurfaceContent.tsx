@@ -18,7 +18,7 @@ import {
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { trackRequiredChunkLoad } from "~/lib/chunkReloadGuard";
-import { ThreadArtifactsPanel } from "../artifacts/thread/ThreadArtifactsPanel";
+import { lazyPanel } from "~/lib/lazyPanel";
 import { goalAddress, type GoalView } from "../goals/goal";
 import { productScope } from "../products/data";
 import { workOf, type WorkRowView } from "../products/model";
@@ -33,9 +33,8 @@ import { KIND_ICON } from "../shared/look";
 import { WorkFilterSelect } from "../shared/workFilter";
 import { WorkItemRow } from "../shared/WorkItemRow";
 import { useWorkListChoice, workListOf } from "./itemList";
-import { MilestoneView } from "./MilestoneView";
-import { readOpenMode, setOpenMode, useOpenMode, type OpenMode } from "./openMode";
-import { openOnPage } from "./pageItem";
+import { setOpenMode, useOpenMode, type OpenMode } from "./openMode";
+import { openWorkItemBeside } from "./openWorkItem";
 import { PanelWindow } from "./PagePanel";
 import { moorageSurface, type MoorageSurface } from "./surface";
 import { HOW_LABEL, tiedTo } from "./threadTies";
@@ -48,6 +47,14 @@ export const WorkItemView = lazy(() =>
   ),
 );
 
+// The chat opens without the panels nobody has opened yet, as T3 Code's own do.
+const ThreadArtifactsPanel = lazyPanel(async () => ({
+  default: (await import("../artifacts/thread/ThreadArtifactsPanel")).ThreadArtifactsPanel,
+}));
+const MilestoneView = lazyPanel(async () => ({
+  default: (await import("./MilestoneView")).MilestoneView,
+}));
+
 export function MoorageSurfaceIcon({ surface }: { readonly surface: MoorageSurface }) {
   const row = findItem(useProducts(), surface.view === "work-item" ? surface.key : "");
   const Icon = surface.view.startsWith("artifact")
@@ -58,21 +65,6 @@ export function MoorageSurfaceIcon({ surface }: { readonly surface: MoorageSurfa
         ? KIND_ICON[row.kind]
         : SquareKanbanIcon;
   return <Icon className="size-3 shrink-0" />;
-}
-
-/**
- * Opens an item beside what shows it, in the place of the one that is open: on a page through its
- * address, in a thread as the panel's one item tab.
- */
-export function openWorkItemBeside(threadRef: ScopedThreadRef, row: WorkRowView) {
-  if (openOnPage(threadRef, row)) return;
-  const store = useRightPanelStore.getState();
-  const open = selectThreadRightPanelState(store.byThreadKey, threadRef).surfaces.find(
-    (surface) => surface.kind === "moorage" && surface.view === "work-item",
-  );
-  store.openMoorage(threadRef, moorageSurface("work-item", itemKey(row), itemName(row)), open?.id);
-  // "Full size" is T3 Code's maximized panel.
-  if (open === undefined) store.setMaximized(threadRef, readOpenMode() === "full");
 }
 
 const GROUP_HEADING = "px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground";

@@ -20,7 +20,7 @@ import {
   type WorkSortKey,
 } from "../shared/workSort";
 import { MILESTONE_GROUPS, milestoneRows, milestoneWork } from "./milestone";
-import { openWorkItemBeside } from "./MoorageSurfaceContent";
+import { openWorkItemBeside } from "./openWorkItem";
 import { itemKey } from "./workItem";
 
 export interface MilestoneChoices {

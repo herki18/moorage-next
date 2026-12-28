@@ -24,7 +24,6 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useSyncExternalStore } from "react";
 
-import { toastManager } from "~/components/ui/toast";
 import { environmentStartingAtom } from "~/components/workflows/useWorkflowEnvironmentIds";
 import { environmentCatalog } from "~/connection/catalog";
 import { mSource } from "gt-react";
@@ -45,7 +44,6 @@ import {
   type ProjectEntry,
   type WorkScope,
 } from "./data";
-import { BROWSER_COPY_KEY, planCopy, readBrowserCopy } from "./browserCopy";
 import { repositoryKey, repositoryLabel } from "./repository";
 
 /**
@@ -53,7 +51,7 @@ import { repositoryKey, repositoryLabel } from "./repository";
  * reads them from there and sends changes there; nothing is kept in the browser but the last
  * answer, for while that server is away.
  */
-const productsEnvironment = createMoorageProductsEnvironmentAtoms(connectionAtomRuntime);
+export const productsEnvironment = createMoorageProductsEnvironmentAtoms(connectionAtomRuntime);
 /** Work Items, Milestones and Goals, kept on the same server as the Products. */
 export const workEnvironment = createMoorageWorkEnvironmentAtoms(connectionAtomRuntime);
 /** Skills, kept on the same server as Products and Work. Only `forThread` asks a thread's own server. */
@@ -647,68 +645,6 @@ export async function addProduct(
   await untilShown((products) => products.some((entry) => entry.slug === sent.value.slug));
   return { slug: sent.value.slug };
 }
-
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
-let copying = false;
-
-/**
- * Copies the Products this browser kept before the server did, once: what came only from the
- * sample list stays behind, and the browser's copy is removed afterwards. A refusal for a name or
- * repository the server already has counts as done; one because the server is away is tried again.
- */
-async function copyBrowserProducts({ home, fresh, products }: ProductsState) {
-  if (copying || !fresh || home.server === null) return;
-  const old = readBrowserCopy();
-  if (old === null) return;
-  if (!appAtomRegistry.get(productsEnvironment.addProduct.permissionAtom(home.server.id))) return;
-  copying = true;
-  let madeProducts = 0;
-  let madeProjects = 0;
-  let again = false;
-  const settled = (sent: { readonly problem: string; readonly error?: unknown }) => {
-    const tag = (sent.error as { readonly _tag?: string } | undefined)?._tag;
-    if (tag !== "MoorageProductRejectedError") again = true;
-  };
-  for (const { old: product, existing, projects } of planCopy(old, products).products) {
-    let slug = existing?.slug;
-    if (slug === undefined) {
-      const sent = await send(productsEnvironment.addProduct, {
-        name: product.name,
-        areas: product.areas.filter((area) => area.trim() !== ""),
-      });
-      if ("problem" in sent) {
-        settled(sent);
-        continue;
-      }
-      slug = sent.value.slug;
-      madeProducts += 1;
-    }
-    for (const project of projects) {
-      const sent = await send(productsEnvironment.addProject, {
-        product: slug,
-        repository: project.repository,
-        name: project.name,
-        branch: project.branch || "main",
-        setup: project.setup,
-        checks: project.checks,
-      });
-      if ("problem" in sent) settled(sent);
-      else madeProjects += 1;
-    }
-  }
-  copying = false;
-  if (again) return;
-  globalThis.localStorage?.removeItem(BROWSER_COPY_KEY);
-  if (madeProducts + madeProjects > 0)
-    toastManager.add({
-      type: "success",
-      title: `Copied ${plural(madeProducts, "product")} and ${plural(madeProjects, "project")} from this browser to ${home.server.label}.`,
-    });
-}
-
-appAtomRegistry.subscribe(productsStateAtom, (state) => void copyBrowserProducts(state), {
-  immediate: true,
-});
 
 const WORK_ON_IT_KEY = "moorage:work-on-it";
 

@@ -9,13 +9,18 @@ import { useState } from "react";
 import { ComposerBanner } from "~/components/chat/ComposerBanner";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import { Button } from "~/components/ui/button";
+import { lazyPanel } from "~/lib/lazyPanel";
 import {
   useMayChangeSkills,
   useSkillsHome,
   useSkillsList,
   useWaitingSkillSuggestions,
 } from "./data";
-import { SuggestionDialog } from "./SuggestionReview";
+
+// It shows files and their differences, which the chat needs only once somebody looks at one.
+const SuggestionDialog = lazyPanel(async () => ({
+  default: (await import("./SuggestionReview")).SuggestionDialog,
+}));
 
 /** It also stays while an agent waits for an answer, which may be about the suggestion. */
 export const SKILL_SUGGESTIONS_BANNER_ID = "skill-suggestions";

@@ -1,10 +1,12 @@
+/* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { SAMPLE_PRODUCTS } from "@t3tools/client-runtime/moorage-sample-work";
 
+import { toastManager } from "~/components/ui/toast";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { ProductEntry } from "./data";
+import { BROWSER_COPY_KEY } from "./oldBrowserProducts";
 import { repositoryKey } from "./repository";
-
-/** Where this browser kept Products before the server did. Read once, then removed. */
-export const BROWSER_COPY_KEY = "moorage:products:v7";
+import { productsEnvironment, productsStateAtom, send, type ProductsState } from "./store";
 
 interface OldProject {
   readonly slug: string;
@@ -22,7 +24,7 @@ interface OldProduct {
   readonly projects: ReadonlyArray<OldProject>;
 }
 
-export function readBrowserCopy(): ReadonlyArray<OldProduct> | null {
+function readBrowserCopy(): ReadonlyArray<OldProduct> | null {
   try {
     const saved = globalThis.localStorage?.getItem(BROWSER_COPY_KEY);
     const parsed: unknown = saved ? JSON.parse(saved) : null;
@@ -52,7 +54,7 @@ function isUntouchedSample(product: OldProduct): boolean {
   );
 }
 
-export interface CopyPlan {
+interface CopyPlan {
   /** A Product to make, or one the server already has by that name to add to. */
   readonly products: ReadonlyArray<{
     readonly old: OldProduct;
@@ -62,10 +64,7 @@ export interface CopyPlan {
 }
 
 /** What the server does not have yet, leaving out what came only from the sample list. */
-export function planCopy(
-  old: ReadonlyArray<OldProduct>,
-  server: ReadonlyArray<ProductEntry>,
-): CopyPlan {
+function planCopy(old: ReadonlyArray<OldProduct>, server: ReadonlyArray<ProductEntry>): CopyPlan {
   const held = new Set(
     server.flatMap((product) =>
       product.projects.flatMap((project) => repositoryKey(project.repository) ?? []),
@@ -83,4 +82,71 @@ export function planCopy(
     }))
     .filter(({ existing, projects }) => existing === undefined || projects.length > 0);
   return { products };
+}
+
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+let copying = false;
+
+/**
+ * What came only from the sample list stays behind, and the browser's copy is removed afterwards. A
+ * refusal for a name or repository the server already has counts as done; one because the server is
+ * away is tried again.
+ */
+async function copyTo({ home, fresh, products }: ProductsState) {
+  if (copying || !fresh || home.server === null) return;
+  const old = readBrowserCopy();
+  if (old === null) return;
+  if (!appAtomRegistry.get(productsEnvironment.addProduct.permissionAtom(home.server.id))) return;
+  copying = true;
+  let madeProducts = 0;
+  let madeProjects = 0;
+  let again = false;
+  const settled = (sent: { readonly problem: string; readonly error?: unknown }) => {
+    const tag = (sent.error as { readonly _tag?: string } | undefined)?._tag;
+    if (tag !== "MoorageProductRejectedError") again = true;
+  };
+  for (const { old: product, existing, projects } of planCopy(old, products).products) {
+    let slug = existing?.slug;
+    if (slug === undefined) {
+      const sent = await send(productsEnvironment.addProduct, {
+        name: product.name,
+        areas: product.areas.filter((area) => area.trim() !== ""),
+      });
+      if ("problem" in sent) {
+        settled(sent);
+        continue;
+      }
+      slug = sent.value.slug;
+      madeProducts += 1;
+    }
+    for (const project of projects) {
+      const sent = await send(productsEnvironment.addProject, {
+        product: slug,
+        repository: project.repository,
+        name: project.name,
+        branch: project.branch || "main",
+        setup: project.setup,
+        checks: project.checks,
+      });
+      if ("problem" in sent) settled(sent);
+      else madeProjects += 1;
+    }
+  }
+  copying = false;
+  if (again) return;
+  globalThis.localStorage?.removeItem(BROWSER_COPY_KEY);
+  if (madeProducts + madeProjects > 0)
+    toastManager.add({
+      type: "success",
+      title: `Copied ${plural(madeProducts, "product")} and ${plural(madeProjects, "project")} from this browser to ${home.server.label}.`,
+    });
+}
+
+let started = false;
+
+/** Copies the Products this browser kept before the server did, once its list was read. */
+export function copyBrowserProducts() {
+  if (started) return;
+  started = true;
+  appAtomRegistry.subscribe(productsStateAtom, (state) => void copyTo(state), { immediate: true });
 }
