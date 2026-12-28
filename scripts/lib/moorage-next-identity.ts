@@ -4,13 +4,43 @@ import {
   PRODUCT_NAME,
   RELEASE_REPOSITORY,
   SERVICE_NAME,
+  withOwnCommands,
 } from "@t3tools/shared/productName";
+
+import {
+  SSH_TUNNEL_FILE,
+  SSH_TUNNEL_REPLACEMENTS,
+  usesT3HomeOverSsh,
+  type Replacement,
+} from "./moorage-next-ssh.ts";
+
+const CLI_RELEASE_FILE = "packages/shared/src/cliRelease.ts";
+
+// Its message about a server that holds the data folder in WSL, which is not translated.
+const WSL_HOME_OWNED =
+  "Another T3 Code server is using this distro's T3 home, or an older background service is set up for it. Stop that server or pair with it, or try `t3 update` in the distro. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI in the distro. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command.";
+
+const DESKTOP_REPLACEMENTS: Readonly<Record<string, ReadonlyArray<Replacement>>> = {
+  // The release address and this file's folder belong together: our server in T3 Code's folder would
+  // open its live database.
+  [SSH_TUNNEL_FILE]: SSH_TUNNEL_REPLACEMENTS,
+  // After the translation, which is looked up by T3 Code's own words.
+  "apps/desktop/src/backend/DesktopHomeOwner.ts": [
+    [
+      `import { m } from "../i18n/messages.ts";`,
+      `import { m as translated } from "../i18n/messages.ts";
+import { withOwnCommands } from "@t3tools/shared/productName";
+const m = (message) => withOwnCommands(translated(message));`,
+    ],
+  ],
+  "apps/desktop/src/wsl/DesktopWslBackend.ts": [[WSL_HOME_OWNED, withOwnCommands(WSL_HOME_OWNED)]],
+};
 
 // Without these, the server's own updater and background service belong to the official T3 Code:
 // it would download T3 Code over the fork, and take over T3 Code's service and data folder. They
 // are put in at build time so upstream's files, and the tests that name them, merge unchanged.
-const REPLACEMENTS: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
-  "packages/shared/src/cliRelease.ts": [
+const REPLACEMENTS: Readonly<Record<string, ReadonlyArray<Replacement>>> = {
+  [CLI_RELEASE_FILE]: [
     [
       `const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";`,
       `const CLI_RELEASE_REPOSITORY = "${RELEASE_REPOSITORY}";`,
@@ -58,6 +88,7 @@ const REPLACEMENTS: Readonly<Record<string, ReadonlyArray<readonly [string, stri
   "apps/server/src/cli/browser.ts": [
     [`path.join(home, ".t3")`, `path.join(home, "${DESKTOP_HOME_DIRECTORY}")`],
   ],
+  ...DESKTOP_REPLACEMENTS,
 };
 
 const sourceFileOf = (id: string) => {
@@ -77,13 +108,18 @@ export function moorageNextIdentityPlugin(input: { readonly required: ReadonlyAr
       const file = sourceFileOf(id);
       if (file === undefined) return;
       let replaced = code;
-      for (const [from, to] of REPLACEMENTS[file] ?? []) {
-        if (replaced.split(from).length !== 2) {
+      for (const [from, to, times = 1] of REPLACEMENTS[file] ?? []) {
+        if (replaced.split(from).length !== times + 1) {
           throw new Error(
-            `${file} no longer has exactly one \`${from}\`. T3 Code changed it: update scripts/lib/moorage-next-identity.ts, or this build would use the official T3 Code's releases or service.`,
+            `${file} no longer has \`${from}\` exactly ${times} time(s). T3 Code changed it: update the list in scripts/lib/${file === SSH_TUNNEL_FILE ? "moorage-next-ssh.ts" : "moorage-next-identity.ts"}, or this build would use the official T3 Code's releases, service or data.`,
           );
         }
-        replaced = replaced.replace(from, () => to);
+        replaced = replaced.replaceAll(from, () => to);
+      }
+      if (file === SSH_TUNNEL_FILE && usesT3HomeOverSsh(replaced)) {
+        throw new Error(
+          `${file} uses T3 Code's data folder in a new place. Give it Moorage Next's in scripts/lib/moorage-next-ssh.ts, or the desktop app would open T3 Code's data over SSH.`,
+        );
       }
       seen.add(file);
       return { code: replaced, map: null };
@@ -102,4 +138,10 @@ export function moorageNextIdentityPlugin(input: { readonly required: ReadonlyAr
 
 /** The bootstrap holds only the service launcher; the rest of the server is in its own bundle. */
 export const BOOTSTRAP_IDENTITY_FILES = ["apps/server/src/serviceLauncher.ts"];
-export const SERVER_IDENTITY_FILES = Object.keys(REPLACEMENTS);
+export const SERVER_IDENTITY_FILES = Object.keys(REPLACEMENTS).filter(
+  (file) => !(file in DESKTOP_REPLACEMENTS),
+);
+/** The main process, which also runs the server's releases on computers added over SSH. */
+export const DESKTOP_IDENTITY_FILES = [CLI_RELEASE_FILE, ...Object.keys(DESKTOP_REPLACEMENTS)];
+/** The part of it that does so. */
+export const SSH_IDENTITY_FILES = [CLI_RELEASE_FILE, SSH_TUNNEL_FILE];

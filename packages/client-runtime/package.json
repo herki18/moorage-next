@@ -33,6 +33,7 @@
     "./moorage-skills": "./src/moorageSkills.ts",
     "./state/moorage-copies": "./src/state/moorageCopies.ts",
     "./state/moorage-lines": "./src/state/moorageLines.ts",
+    "./state/moorage-linked-machines": "./src/state/moorageLinkedMachines.ts",
     "./state/moorage-memory": "./src/state/moorageMemory.ts",
     "./state/moorage-mcp-servers": "./src/state/moorageMcpServers.ts",
     "./state/moorage-instructions": "./src/state/moorageInstructions.ts",

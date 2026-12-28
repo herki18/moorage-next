@@ -58,6 +58,20 @@ fork's file.
   - Data folder `~/.moorage-next` when `T3CODE_HOME` is not set: `DesktopStatePaths.ts`, and inside
     WSL `apps/desktop/src/wsl/DesktopWslEnvironment.ts`. The server the app starts is given this
     folder.
+  - A computer added over SSH: the desktop build puts our release address and folder into T3 Code's
+    scripts (`packages/ssh/src/tunnel.ts`) through the same build step as the server's
+    (`scripts/lib/moorage-next-identity.ts`, its shell parts in `moorage-next-ssh.ts`). It needs both
+    files, because our server in `~/.t3` would open T3 Code's live data. The scripts look for the
+    folder that `moorage-next.service` names, then `~/.local/share/moorage-next/home`, and use
+    `~/.moorage-next` when neither is there. They keep the version that runs or that the service
+    starts; otherwise they install the newest release, which
+    `apps/desktop/src/moorage/sshRelease.ts` looks up, as the app's own version is T3 Code's.
+    `scripts/moorage-next/ssh-connect.test.ts` runs them beside a T3 Code that must stay the same. They also set
+    `T3CODE_HOME` to that folder for every program they start, because the login shell there can name
+    T3 Code's, and never use a `t3` they find on `PATH`.
+  - Advice about a server that holds the data folder names our command, not `t3` or `npx t3@latest`:
+    `withOwnCommands` in `productName.ts`, put into `DesktopHomeOwner.ts` and `DesktopWslBackend.ts` by
+    the same build step. It changes the text after the translation, which T3 Code's words look up.
   - Electron profile `moorage-next`, which also holds the single-instance lock: `DesktopUserData.ts`.
     It never copies from T3 Code's profiles, and `DesktopLegacyLocalStorage.ts` never imports their
     settings.
@@ -80,7 +94,7 @@ fork's file.
 - The server's release source, background service and data folder:
   `scripts/lib/moorage-next-identity.ts` puts the names from `productName.ts` in when the server is
   built, so upstream's files and the tests that name T3 Code's merge unchanged. A build stops when
-  upstream has changed one of those lines; fix the list there, never the check. A server run from
+  upstream has changed one of those lines, also the desktop app's; fix the list there, never the check. A server run from
   source (`vp run dev`, `node src/bin.ts`) still has T3 Code's names.
 - The help for a refused update is `docs/user/update-refused.md`, as T3 Code's page has people stop
   T3 Code's service. The list above puts its address in, and `splitMoreInfoLink` in
@@ -618,6 +632,14 @@ fork's file.
   the list, chip, card and line; the phone apps draw all but the card, in
   `apps/mobile/src/moorage/delegate/` and `apps/mobile-nitro/src/moorage/`. The first
   has been seen on an iPhone simulator; Android and the second have not been tried.
+- The new phone app's message box, model picker and `/` menu keep our parts in
+  `apps/mobile-nitro/src/moorage/`, with single lines in T3 Code's `Composer.tsx`, `ModelPicker.tsx`
+  and `ComposerCommandMenu.tsx`: `modelChipUsage.tsx` (the bar in the model button),
+  `modelPickerUsage.tsx` (what's left on each account), `composerMenu.tsx` (our commands, a list to
+  add to, and the ones a person turned off) and `threadSkills.ts`, which puts the managed skills among
+  the agent's own where the composer reads them, so its chips and menus need no lines for them.
+- Linked computers a phone has not added yet: `packages/client-runtime/src/state/moorageLinkedMachines.ts`
+  finds them for both phone apps; each app's `state/peerLinks.ts` gives it that app's atoms.
   - "Any account" is an account id the server makes up (`any-claudeAgent`), so an agent only copies
     it. `packages/shared/src/moorageAnyAccount.ts` holds the rule, and
     `apps/server/src/moorage/delegation/askedTarget.ts` applies it for `delegate_task` and

@@ -7,9 +7,12 @@ import {
 import {
   connectLinkedEnvironment,
   type LinkedEnvironmentConnection,
-  missingLinkedEnvironments,
   type LinkedThreadTarget,
 } from "@t3tools/client-runtime/linked-thread";
+import {
+  createMissingLinkedMachines,
+  type MissingLinkedMachine,
+} from "@t3tools/client-runtime/state/moorage-linked-machines";
 import {
   createPeerLinkEnvironmentAtoms,
   createThreadHandoffEnvironmentAtoms,
@@ -18,7 +21,6 @@ import { createPeerPairingCodeCommand } from "@t3tools/client-runtime/state/peer
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AuthAccessReadScope, type AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Result from "effect/Result";
@@ -176,108 +178,31 @@ export function useConnectLinkedEnvironment(target: LinkedThreadTarget) {
   return { state, connect: () => add(target) };
 }
 
-/**
- * Connected environments whose links this app may list and ask a client pairing over. There is no
- * primary environment on mobile, so every one of them can offer the machines it links to.
- */
-const pairingEnvironmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> => {
-  const configs = get(environmentServerConfigsAtom);
-  const next = get(connectedEnvironmentIdsAtom).filter(
-    (environmentId) =>
-      offersLinkedEnvironments(configs.get(environmentId)) &&
-      get(peerLinkEnvironment.pairClient.permissionAtom(environmentId)) &&
-      sessionHasScope(get(environmentSession.sessionStateAtom(environmentId)), AuthAccessReadScope),
-  );
-  const previous = Option.getOrNull(get.self<ReadonlyArray<EnvironmentId>>());
-  return previous !== null &&
-    previous.length === next.length &&
-    next.every((id, index) => id === previous[index])
-    ? previous
-    : next;
-}).pipe(Atom.withLabel("nitro-peer-links:pairing-environments"));
+export type { MissingLinkedMachine };
 
-/** A linked machine this device has not added, with the environment that links to it. */
-export interface MissingLinkedMachine extends LinkedEnvironmentToAdd {
-  readonly viaLabel: string;
-  /** The link has full access, so it can hand this app a pairing. */
-  readonly canAdd: boolean;
-  /** Offered unasked: neither removed on this device nor answered "Not now". */
-  readonly offered: boolean;
-}
+const missingLinkedMachines = createMissingLinkedMachines({
+  label: "nitro-peer-links",
+  peerLinks: peerLinkEnvironment,
+  catalog: environmentCatalog,
+  connectedEnvironmentIdsAtom,
+  canListLinks: (get, environmentId) =>
+    offersLinkedEnvironments(get(environmentServerConfigsAtom).get(environmentId)) &&
+    sessionHasScope(get(environmentSession.sessionStateAtom(environmentId)), AuthAccessReadScope),
+  dismissed: (get) =>
+    get(preferencesLoadedAtom) ? get(preferencesAtom).dismissedLinkedEnvironmentOffers : null,
+});
 
-const NONE_MISSING: ReadonlyArray<MissingLinkedMachine> = [];
-
-/**
- * apps/mobile's missingLinkedMachinesAtom: the linked machines this device has not added, each
- * once however many environments link to it.
- */
-const missingLinkedMachinesAtom = Atom.make((get): ReadonlyArray<MissingLinkedMachine> => {
-  const catalog = get(environmentCatalog.catalogValueAtom);
-  // Until both load it is unknown what is saved or set aside, so nothing flashes in.
-  if (!get(preferencesLoadedAtom) || !catalog.isReady) return NONE_MISSING;
-  const dismissed = new Set(get(preferencesAtom).dismissedLinkedEnvironmentOffers);
-  const removed = get(environmentCatalog.removedEnvironmentIdsValueAtom);
-  const machines = new Map<EnvironmentId, MissingLinkedMachine>();
-  for (const viaEnvironmentId of get(pairingEnvironmentIdsAtom)) {
-    const listed = get(peerLinkEnvironment.list({ environmentId: viaEnvironmentId, input: {} }));
-    const links = AsyncResult.getOrElse(listed, () => null)?.links ?? [];
-    const viaLabel = catalog.entries.get(viaEnvironmentId)?.target.label ?? "";
-    for (const { link, canAdd, offered } of missingLinkedEnvironments({
-      viaEnvironmentId,
-      links,
-      saved: catalog.entries,
-      removed,
-      dismissed,
-    })) {
-      // The first environment that can add it wins over one that can only read it.
-      if (canAdd ? machines.get(link.environmentId)?.canAdd : machines.has(link.environmentId)) {
-        continue;
-      }
-      machines.set(link.environmentId, {
-        viaEnvironmentId,
-        viaLabel,
-        environmentId: link.environmentId,
-        label: link.label,
-        canAdd,
-        offered,
-      });
-    }
-  }
-  const next = [...machines.values()];
-  const previous = Option.getOrNull(get.self<ReadonlyArray<MissingLinkedMachine>>());
-  return previous !== null &&
-    previous.length === next.length &&
-    next.every(
-      (machine, index) =>
-        machine.environmentId === previous[index]?.environmentId &&
-        machine.viaEnvironmentId === previous[index]?.viaEnvironmentId &&
-        machine.label === previous[index]?.label &&
-        machine.viaLabel === previous[index]?.viaLabel &&
-        machine.canAdd === previous[index]?.canAdd &&
-        machine.offered === previous[index]?.offered,
-    )
-    ? previous
-    : next;
-}).pipe(Atom.withLabel("nitro-peer-links:missing-machines"));
-
-/**
- * Linked machines this device has not added. Listing links asks every linked machine whether it
- * answers, so they are read when a reader mounts and when the app comes back, never on a timer.
- */
+/** Linked machines this device has not added, asked for again when the app comes back. */
 export function useMissingLinkedMachines(): ReadonlyArray<MissingLinkedMachine> {
   // Links change on the servers, which push nothing, so coming back to the app asks again.
   useEffect(
     () =>
       onAppStateChange((state) => {
-        if (state !== "active") return;
-        for (const environmentId of appAtomRegistry.get(pairingEnvironmentIdsAtom)) {
-          const atom = peerLinkEnvironment.list({ environmentId, input: {} });
-          if (!appAtomRegistry.get(atom).waiting) appAtomRegistry.refresh(atom);
-        }
+        if (state === "active") missingLinkedMachines.refresh(appAtomRegistry);
       }),
     [],
   );
-  return useAtomValue(missingLinkedMachinesAtom);
+  return useAtomValue(missingLinkedMachines.machinesAtom);
 }
 
 /**

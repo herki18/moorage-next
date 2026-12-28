@@ -21,3 +21,17 @@ export const DESKTOP_HOME_DIRECTORY = ".moorage-next";
 export const RELEASE_REPOSITORY = "herki18/moorage-next";
 /** systemd unit, scheduled task, and the folder Windows keeps the task's file in. */
 export const SERVICE_NAME = "moorage-next";
+/** The version the desktop app asks for over SSH when it finds no release to install. */
+export const NO_RELEASE_VERSION = "0.0.0-no-release";
+
+/**
+ * T3 Code's advice about a server that holds the data folder, in any language, for this app: `t3` and
+ * `npx t3@latest` are the official T3 Code, which would open our data or stop its own service. A
+ * server on this folder that the app did not start runs from the program named here.
+ */
+export const withOwnCommands = (text: string) =>
+  text
+    .replaceAll("`npx t3@latest`", `\`~/${DESKTOP_HOME_DIRECTORY}/runtime/versions/<version>/t3\``)
+    .replace(/`t3(?=[ `])/g, `\`${DESKTOP_COMMAND_NAME}`)
+    .replaceAll("T3 Code", PRODUCT_NAME)
+    .replaceAll("T3-Code", PRODUCT_NAME.replace(" ", "-"));

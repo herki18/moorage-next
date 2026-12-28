@@ -14,7 +14,6 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/base
 import { managedRuntimeModeDenial } from "@t3tools/contracts/managedPolicy";
 import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
@@ -88,19 +87,18 @@ import {
   withOption,
 } from "./modelOptions.ts";
 import { ProviderIcon, ProviderInstanceIcon } from "./ProviderIcon.tsx";
-import { environmentPresentations } from "../../state/environments.ts";
-import { type AccountUsage, accountUsageReader } from "@t3tools/shared/moorageAccountUsage";
-import { AccountLimits } from "../thread/ComposerUsageLimits.tsx";
 import {
-  modelUsageLabel,
-  sameUsageMark,
-  spokenUsage,
-  UsageBar,
-  UsageDot,
-  type UsageMark,
-  usageLevelColor,
-  usageMark,
-} from "../../moorage/accountUsage.tsx";
+  type AccountCard,
+  AccountCardView,
+  type ModelUsage,
+  ModelUsageText,
+  railAccessibilityTitle,
+  type RailUsage,
+  RailUsageMarks,
+  sameModelUsage,
+  sameRailUsage,
+  useModelPickerUsage,
+} from "../../moorage/modelPickerUsage.tsx";
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 export type DraftModelPickerTarget = {
@@ -198,13 +196,12 @@ export function useModelSummary(current: ModelOption | null, selection: ModelSel
 type RailRowMap = {
   rail: {
     readonly id: Rail;
-    /** What a screen reader says: the account's name, plan and what's left on it. */
     readonly title: string;
     readonly driver: string | null;
     readonly iconUrl: string | null;
     readonly badge: ModelOption["providerBadge"];
     readonly selected: boolean;
-    readonly usage: UsageMark | null;
+    readonly usage: RailUsage | null;
   };
 };
 
@@ -214,18 +211,12 @@ const isSameBadge = (left: ModelOption["providerBadge"], right: ModelOption["pro
   left?.accentColor === right?.accentColor;
 
 type MainRowMap = {
+  account: AccountCard;
   header: {
     readonly title: string;
     readonly driver: string | null;
     readonly iconUrl: string | null;
     readonly icon: string | null;
-  };
-  account: {
-    readonly usage: AccountUsage;
-    readonly environmentId: EnvironmentId;
-    readonly now: number;
-    /** What the card shows, so an unchanged account keeps its row. */
-    readonly signature: string;
   };
   model: {
     readonly option: ModelOption;
@@ -234,7 +225,7 @@ type MainRowMap = {
     readonly showProvider: boolean;
     /** Another listed row has an account badge, so every title starts after one. */
     readonly reserveBadge: boolean;
-    readonly usage: { readonly text: string; readonly level: AccountUsage["level"] } | null;
+    readonly usage: ModelUsage | null;
   };
   legacyToggle: {
     readonly providerKey: string;
@@ -285,7 +276,7 @@ function RailItemView(props: RailRowMap["rail"]) {
     <View layout={{ alignItems: "center", paddingBottom: 6 }}>
       <Pressable
         onPress={() => actions?.current.selectRail(props.id)}
-        accessibilityTitle={props.title}
+        accessibilityTitle={railAccessibilityTitle(props)}
         layout={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
         style={{
           background: props.selected ? theme.groupedCard : theme.screenClear,
@@ -313,7 +304,7 @@ function RailItemView(props: RailRowMap["rail"]) {
             <ProviderInstanceIcon
               driver={props.driver}
               iconUrl={props.iconUrl}
-              displayName={props.badge?.displayName ?? ""}
+              displayName={props.title}
               accentColor={props.badge?.accentColor}
               badgeText={props.badge?.initials}
               showBadge={props.badge?.showBadge === true}
@@ -322,8 +313,7 @@ function RailItemView(props: RailRowMap["rail"]) {
             />
           </View>
         )}
-        <UsageBar mark={props.usage} driver={props.driver} inset={10} bottom={4} />
-        <UsageDot mark={props.usage} />
+        <RailUsageMarks usage={props.usage} driver={props.driver} />
       </Pressable>
     </View>
   );
@@ -461,16 +451,7 @@ function ModelRowView(props: MainRowMap["model"]) {
               </Text>
             ) : null}
           </View>
-          {props.usage ? (
-            <Text
-              fontSize={12}
-              color={usageLevelColor(props.usage.level, theme.secondary)}
-              numberOfLines={1}
-              layout={{ flexShrink: 0 }}
-            >
-              {props.usage.text}
-            </Text>
-          ) : null}
+          <ModelUsageText usage={props.usage} />
           {props.selected ? <Icon name="checkmark" size={17} color={theme.icon} /> : null}
         </Pressable>
         <Pressable
@@ -724,31 +705,13 @@ function OptionsCardView(props: { readonly state: OptionsState; readonly bottomI
 }
 
 const mainRenderers: ListRenderers<MainRowMap> = {
-  header: ({ item }) => <SectionHeaderView {...item.data} />,
   account: ({ item }) => <AccountCardView {...item.data} />,
+  header: ({ item }) => <SectionHeaderView {...item.data} />,
   model: ({ item }) => <ModelRowView {...item.data} />,
   legacyToggle: ({ item }) => <LegacyToggleView {...item.data} />,
   empty: ({ item }) => <EmptyView message={item.data.message} />,
   options: () => <ListOptionsView />,
 };
-
-/** The selected account's name, plan and limits, at the top of its models. */
-function AccountCardView(props: MainRowMap["account"]) {
-  const theme = useTheme();
-  return (
-    <View layout={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 6 }}>
-      <View style={{ background: theme.groupedCard, cornerRadius: 12, cornerCurve: "continuous" }}>
-        <AccountLimits
-          account={{ ...props.usage.account, limits: props.usage.limits }}
-          environmentId={props.environmentId}
-          now={props.now}
-          trailing={null}
-          pickerLevels
-        />
-      </View>
-    </View>
-  );
-}
 
 function ListOptionsView() {
   const state = useContext(OptionsContext);
@@ -774,9 +737,6 @@ function ModelPickerContent() {
   const query = useAtomValue(queryAtom);
   const expandedLegacy = useAtomValue(expandedLegacyAtom);
   const railChoice = useAtomValue(railAtom);
-  const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
-  const [usageNow] = useState(() => Date.now());
-  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const threadTarget = isDraftTarget(target) ? null : target;
   const draftTarget = isDraftTarget(target) ? target : null;
   const threadPicks = useThreadPicks(threadTarget);
@@ -938,8 +898,8 @@ function ModelPickerContent() {
             left.data.driver === right.data.driver &&
             left.data.iconUrl === right.data.iconUrl &&
             isSameBadge(left.data.badge, right.data.badge) &&
-            left.data.selected === right.data.selected &&
-            sameUsageMark(left.data.usage, right.data.usage),
+            sameRailUsage(left.data.usage, right.data.usage) &&
+            left.data.selected === right.data.selected,
         },
       }),
   );
@@ -948,6 +908,7 @@ function ModelPickerContent() {
     () =>
       new ListDataSource<MainRowMap>({
         isContentEqualByType: {
+          account: (left, right) => left.data.signature === right.data.signature,
           header: (left, right) =>
             left.data.title === right.data.title &&
             left.data.driver === right.data.driver &&
@@ -965,10 +926,8 @@ function ModelPickerContent() {
             left.data.selected === right.data.selected &&
             left.data.favorite === right.data.favorite &&
             left.data.showProvider === right.data.showProvider &&
-            left.data.reserveBadge === right.data.reserveBadge &&
-            left.data.usage?.text === right.data.usage?.text &&
-            left.data.usage?.level === right.data.usage?.level,
-          account: (left, right) => left.data.signature === right.data.signature,
+            sameModelUsage(left.data.usage, right.data.usage) &&
+            left.data.reserveBadge === right.data.reserveBadge,
           legacyToggle: (left, right) =>
             left.data.providerKey === right.data.providerKey &&
             left.data.expanded === right.data.expanded,
@@ -1004,20 +963,7 @@ function ModelPickerContent() {
     showModelSubtitle: !currentInVisibleRail,
   };
 
-  const accountUsage = new Map<string, AccountUsage>();
-  if (target) {
-    const read = accountUsageReader({
-      presentations,
-      environmentId: target.environmentId,
-      now: usageNow,
-    });
-    for (const group of groups) {
-      const usage = read(ProviderInstanceId.make(group.providerKey), null);
-      if (usage) accountUsage.set(group.providerKey, usage);
-    }
-  }
-  const activeUsage = activeGroup ? accountUsage.get(activeGroup.providerKey) : undefined;
-
+  const usage = useModelPickerUsage(target?.environmentId ?? null, groups, selection);
   const railItems = [
     {
       type: "rail" as const,
@@ -1032,40 +978,29 @@ function ModelPickerContent() {
         usage: null,
       },
     },
-    ...groups.map((group) => {
-      const usage = accountUsage.get(group.providerKey);
-      return {
-        type: "rail" as const,
-        key: `provider:${group.providerKey}`,
-        data: {
-          id: group.providerKey as Rail,
-          title: [
-            group.providerLabel,
-            usage?.account.plan,
-            spokenUsage(usage, usageNow, showUsed, m),
-            usage && group.providerKey === selection?.instanceId
-              ? m(msg({ context: "the account the selected model runs on" })`In use`)
-              : null,
-          ]
-            .filter(Boolean)
-            .join(", "),
-          driver: group.driver as string | null,
-          iconUrl: group.providerIconUrl,
-          badge: group.providerBadge,
-          selected: rail === group.providerKey,
-          usage: usageMark(usage, showUsed),
-        },
-      };
-    }),
+    ...groups.map((group) => ({
+      type: "rail" as const,
+      key: `provider:${group.providerKey}`,
+      data: {
+        id: group.providerKey as Rail,
+        title: group.providerLabel,
+        driver: group.driver as string | null,
+        iconUrl: group.providerIconUrl,
+        badge: group.providerBadge,
+        selected: rail === group.providerKey,
+        usage: usage.rail(group.providerKey),
+      },
+    })),
   ];
 
   useEffect(() => {
     railDataSource.replaceData(railItems);
   }, [railDataSource, railItems]);
 
+  const accountCard = usage.card(activeGroup?.providerKey);
   const mainItems: Array<
+    | { readonly type: "account"; readonly key: string; readonly data: AccountCard }
     | { readonly type: "header"; readonly key: string; readonly data: MainRowMap["header"] }
-    | { readonly type: "account"; readonly key: string; readonly data: MainRowMap["account"] }
     | { readonly type: "model"; readonly key: string; readonly data: MainRowMap["model"] }
     | {
         readonly type: "legacyToggle";
@@ -1088,17 +1023,8 @@ function ModelPickerContent() {
           icon: "star.fill",
         },
       });
-    } else if (activeGroup !== null && activeUsage && target !== null) {
-      mainItems.push({
-        type: "account",
-        key: `account:${activeGroup.providerKey}`,
-        data: {
-          usage: activeUsage,
-          environmentId: target.environmentId,
-          now: usageNow,
-          signature: JSON.stringify([activeUsage.account, activeUsage.limits, showUsed]),
-        },
-      });
+    } else if (accountCard !== null) {
+      mainItems.push(accountCard);
     } else if (activeGroup !== null) {
       mainItems.push({
         type: "header",
@@ -1137,13 +1063,7 @@ function ModelPickerContent() {
           favorite: favoriteKeys.has(option.key),
           showProvider: showProviderOnRow,
           reserveBadge,
-          usage: modelUsageLabel(
-            accountUsage.get(option.providerKey),
-            option.selection.model,
-            usageNow,
-            showUsed,
-            m,
-          ),
+          usage: usage.model(option),
         },
       });
     }
