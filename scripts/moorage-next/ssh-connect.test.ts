@@ -11,7 +11,7 @@ import * as NodeURL from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Rolldown } from "vite-plus/pack";
 
-import { DESKTOP_IDENTITY_FILES, moorageNextIdentityPlugin } from "../lib/moorage-next-identity.ts";
+import { moorageNextIdentityPlugin, SSH_IDENTITY_FILES } from "../lib/moorage-next-identity.ts";
 
 const repoRoot = NodePath.resolve(import.meta.dirname, "../..");
 const target = { alias: "other", hostname: "other", username: null, port: null };
@@ -59,6 +59,7 @@ const http = require("node:http");
 const path = require("node:path");
 const [version, ...args] = process.argv.slice(2);
 const flag = (name) => args[args.indexOf(name) + 1];
+fs.appendFileSync(process.env.HOME + "/data-folders", process.env.T3CODE_HOME + "\\n");
 const probe = (port) =>
   new Promise((resolve) => {
     http.get({ host: "127.0.0.1", port }, (response) => resolve(response.resume().statusCode === 200))
@@ -159,7 +160,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")(
             resolveId: (id) => (id === entry ? entry : undefined),
             load: (id) => (id === entry ? ENTRY : undefined),
           },
-          moorageNextIdentityPlugin({ required: DESKTOP_IDENTITY_FILES }),
+          moorageNextIdentityPlugin({ required: SSH_IDENTITY_FILES }),
         ],
       });
       const file = NodePath.join(root, "app.mjs");
@@ -200,7 +201,15 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")(
       const officialHome = NodePath.join(home, ".t3");
       // Of the same version number as our release, the worst case.
       install(officialHome, RELEASE);
-      program(NodePath.join(bin, "t3"), RELEASE);
+      // Nothing may even ask the commands on PATH: ours starts the desktop app there.
+      for (const command of ["t3", "moorage-next"]) {
+        NodeFS.mkdirSync(bin, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(bin, command),
+          `#!/bin/sh\necho used >>"$HOME/.t3/used"\nexit 1\n`,
+          { mode: 0o755 },
+        );
+      }
       NodeFS.mkdirSync(NodePath.join(officialHome, "userdata"));
       NodeFS.writeFileSync(
         NodePath.join(officialHome, "userdata/statev2.sqlite"),
@@ -232,6 +241,10 @@ exec env -i HOME='${home}' SHELL=/bin/sh PATH='${bin}:/usr/bin:/bin' setsid -w s
         `#!/bin/sh\n[ "$1" = -s ] && set -- ${system}\n[ "$1" = -m ] && set -- ${system} && shift\necho "$1"\n`,
         { mode: 0o755 },
       );
+      NodeFS.writeFileSync(
+        NodePath.join(home, ".profile"),
+        `export T3CODE_HOME="$HOME/.t3" XDG_CONFIG_HOME="$HOME/settings"\n`,
+      );
       const officialFiles = () => [...listFiles(officialHome), ...listFiles(bin)];
       const before = officialFiles();
       downloads.length = 0;
@@ -242,7 +255,14 @@ exec env -i HOME='${home}' SHELL=/bin/sh PATH='${bin}:/usr/bin:/bin' setsid -w s
         connect: async (archiveVersion = RELEASE) => {
           const runner = { archiveVersion, releaseBaseUrl };
           const { remoteServerKind } = await app.launch(target, runner);
-          return { remoteServerKind, opened: (await app.pair(target, runner)).credential };
+          const { credential } = await app.pair(target, runner);
+          const folders = NodeFS.readFileSync(NodePath.join(home, "data-folders"), "utf8");
+          return {
+            remoteServerKind,
+            opened: credential,
+            // Each program's T3CODE_HOME, which the server hands on to its agents.
+            dataFolders: [...new Set(folders.trim().split("\n"))],
+          };
         },
         runningServer: (serverHome: string) =>
           JSON.parse(
@@ -258,10 +278,13 @@ exec env -i HOME='${home}' SHELL=/bin/sh PATH='${bin}:/usr/bin:/bin' setsid -w s
 
     it("installs our release in our folder and leaves T3 Code's alone", async () => {
       await using computer = setup("fresh");
+      // On a disk of its own, and not made yet.
       const ours = NodePath.join(computer.home, ".moorage-next");
+      NodeFS.symlinkSync("disk/moorage", ours);
       expect(await computer.connect()).toEqual({
         remoteServerKind: "managed",
         opened: `${RELEASE} on ${ours}`,
+        dataFolders: [ours],
       });
       // A newer release must not stop the agents of a server that is at work.
       const { pid } = computer.runningServer(ours);
@@ -272,9 +295,19 @@ exec env -i HOME='${home}' SHELL=/bin/sh PATH='${bin}:/usr/bin:/bin' setsid -w s
     });
 
     it.each([
-      { name: "runs", folder: ".local/share/moorage-next/home", kind: "external" },
-      { name: "is stopped, in a folder of its own", folder: "a disk/moorage", kind: "managed" },
-    ])("joins the installed background service that $name", async ({ folder, kind }) => {
+      {
+        name: "runs",
+        folder: ".local/share/moorage-next/home",
+        kind: "external",
+        config: ".config",
+      },
+      {
+        name: "is stopped, in a folder of its own",
+        folder: "a disk/moorage",
+        kind: "managed",
+        config: "settings",
+      },
+    ])("joins the installed background service that $name", async ({ folder, kind, config }) => {
       await using computer = setup(kind);
       const serviceHome = NodePath.join(computer.home, folder);
       install(serviceHome, OLDER);
@@ -282,7 +315,7 @@ exec env -i HOME='${home}' SHELL=/bin/sh PATH='${bin}:/usr/bin:/bin' setsid -w s
         NodePath.join(serviceHome, "runtime/service-state.json"),
         JSON.stringify({ protocol: 4, activeVersion: OLDER }, null, 2),
       );
-      const units = NodePath.join(computer.home, ".config/systemd/user");
+      const units = NodePath.join(computer.home, config, "systemd/user");
       NodeFS.mkdirSync(units, { recursive: true });
       NodeFS.writeFileSync(
         NodePath.join(units, "moorage-next.service"),
@@ -291,7 +324,10 @@ exec env -i HOME='${home}' SHELL=/bin/sh PATH='${bin}:/usr/bin:/bin' setsid -w s
       const service = NodeChildProcess.spawn(
         NodePath.join(serviceHome, "runtime/versions", OLDER, "t3"),
         kind === "external" ? ["serve", "--port", "0", "--base-dir", serviceHome] : ["--version"],
-        { stdio: ["ignore", "pipe", "inherit"] },
+        {
+          env: { HOME: computer.home, T3CODE_HOME: serviceHome },
+          stdio: ["ignore", "pipe", "inherit"],
+        },
       );
       using _stop = { [Symbol.dispose]: () => void service.kill() };
       await new Promise((resolve) => service.stdout.once("data", resolve));
@@ -299,15 +335,22 @@ exec env -i HOME='${home}' SHELL=/bin/sh PATH='${bin}:/usr/bin:/bin' setsid -w s
       expect(await computer.connect()).toEqual({
         remoteServerKind: kind,
         opened: `${OLDER} on ${serviceHome}`,
+        dataFolders: [serviceHome],
       });
       expect(downloads).toEqual([]);
       expect(NodeFS.existsSync(NodePath.join(computer.home, ".moorage-next"))).toBe(false);
+      const { pid } = computer.runningServer(serviceHome);
       await app.disconnect(target);
       if (kind === "external") expect(service.exitCode).toBeNull();
+      else expect(() => process.kill(pid, 0)).toThrow("ESRCH");
     });
 
     it("says why it can't install, without T3 Code's pages", async () => {
       await using computer = setup("no-release");
+      // What an interrupted removal can leave: marked as installed, without its program.
+      const broken = NodePath.join(computer.home, ".moorage-next/runtime/versions", OLDER);
+      NodeFS.mkdirSync(broken, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(broken, ".install-complete"), OLDER);
       await expect(computer.connect(NO_RELEASE_VERSION)).rejects.toThrow(
         "found no release for Linux x64 on https://github.com/herki18/moorage-next/releases",
       );

@@ -1,5 +1,4 @@
 import {
-  DESKTOP_COMMAND_NAME,
   DESKTOP_HOME_DIRECTORY,
   NO_RELEASE_VERSION,
   PRODUCT_NAME,
@@ -18,8 +17,9 @@ const templateText = (shell: string) => shell.replace(/[\\`]|\$\{/g, "\\$&");
 
 // The folder of the installed background service, as its unit or else install.sh names it. Without
 // one, the folder a Moorage Next desktop app on that computer uses.
+const UNIT = `systemd/user/${SERVICE_NAME}.service`;
 const FIND_HOME = templateText(
-  String.raw`MOORAGE_HOME="$(sed -n 's/^Environment=T3CODE_HOME=//p' "$HOME/.config/systemd/user/${SERVICE_NAME}.service" 2>/dev/null | sed 's/^"\(.*\)"$/\1/; s/%%/%/g')"
+  String.raw`MOORAGE_HOME="$(sed -n 's/^Environment=T3CODE_HOME=//p' "${"${XDG_CONFIG_HOME:-$HOME/.config}"}/${UNIT}" "$HOME/.config/${UNIT}" 2>/dev/null | head -n 1 | sed 's/^"\(.*\)"$/\1/; s/%%/%/g')"
 [ -e "$MOORAGE_HOME" ] || [ -L "$MOORAGE_HOME" ] || MOORAGE_HOME="$HOME/.local/share/moorage-next/home"
 [ -e "$MOORAGE_HOME" ] || [ -L "$MOORAGE_HOME" ] || MOORAGE_HOME="$HOME/${DESKTOP_HOME_DIRECTORY}"`,
 );
@@ -32,7 +32,8 @@ const FIND_VERSION = templateText(
   grep -o "\"$2\": *[^,}]*" "$1" 2>/dev/null | head -n 1 | sed 's/^[^:]*: *//; s/"//g'
 }
 moorage_use() {
-  [ -n "$1" ] && [ "$(cat "$MOORAGE_HOME/runtime/versions/$1/.install-complete" 2>/dev/null)" = "$1" ] &&
+  [ -n "$1" ] && [ -x "$MOORAGE_HOME/runtime/versions/$1/t3" ] &&
+    [ "$(cat "$MOORAGE_HOME/runtime/versions/$1/.install-complete" 2>/dev/null)" = "$1" ] &&
     T3_ARCHIVE_VERSION="$1"
 }
 MOORAGE_RUNNING="$MOORAGE_HOME/userdata/server-runtime.json"
@@ -61,18 +62,23 @@ export const SSH_TUNNEL_REPLACEMENTS: ReadonlyArray<Replacement> = [
   ],
   [
     `(cd "$HOME" && mkdir -p "$(readlink .t3)")`,
-    templateText('(cd "${MOORAGE_HOME%/*}" && mkdir -p "$(readlink "$MOORAGE_HOME")")'),
+    `(cd "$(dirname "$MOORAGE_HOME")" && mkdir -p "$(readlink "$MOORAGE_HOME")")`,
   ],
   [`"$HOME/.t3/runtime/versions`, `"$MOORAGE_HOME/runtime/versions`, 4],
+  // Every program the scripts start goes through the runner. The login shell there can name T3 Code's
+  // folder in T3CODE_HOME, which the server would hand on to its agents and their commands.
+  [
+    `T3_NODE_SCRIPT_PATH=@@T3_NODE_SCRIPT_PATH@@`,
+    `${FIND_HOME}\nexport T3CODE_HOME="$MOORAGE_HOME"\nT3_NODE_SCRIPT_PATH=@@T3_NODE_SCRIPT_PATH@@`,
+  ],
   [
     `T3_ARCHIVE_VERSION=@@T3_ARCHIVE_VERSION@@`,
-    `T3_ARCHIVE_VERSION=@@T3_ARCHIVE_VERSION@@\n${FIND_HOME}\n${FIND_VERSION}`,
+    `T3_ARCHIVE_VERSION=@@T3_ARCHIVE_VERSION@@\n${FIND_VERSION}`,
   ],
-  // T3 Code's command could be of the same version number.
-  [
-    `$(command -v t3 2>/dev/null || true)`,
-    `$(command -v ${DESKTOP_COMMAND_NAME} 2>/dev/null || true)`,
-  ],
+  // A `t3` on PATH is T3 Code's, even with our version number.
+  [`T3_SYSTEM_EXECUTABLE="$(command -v t3 2>/dev/null || true)"`, `T3_SYSTEM_EXECUTABLE=`],
+  // Stopping and reading the log look for the same folder as starting, which a login profile can move.
+  [`remoteCommandArgs: ["sh", "-s"],`, `remoteCommandArgs: remoteLoginShellArgs(),`, 2],
   // As service.env does for the background service.
   [`nohup env T3CODE_NO_BROWSER=1`, `nohup env DO_NOT_TRACK=1 T3CODE_NO_BROWSER=1`],
   [
