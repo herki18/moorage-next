@@ -79,14 +79,14 @@ export function usePicksWithThreadSkills(
     ),
   );
   // The composer's menu and chips compare it, so a keystroke must not make a new one.
-  return useMemo(() => {
-    const { config } = picks;
-    if (managed === null || !config) return picks;
+  const { config } = picks;
+  const instanceId = picks.selection?.instanceId;
+  const merged = useMemo(() => {
+    if (managed === null || !config) return config;
     const providers = config.providers.map((provider) =>
-      provider.instanceId === picks.selection?.instanceId
-        ? withManagedSkills(provider, managed)
-        : provider,
+      provider.instanceId === instanceId ? withManagedSkills(provider, managed) : provider,
     );
-    return { ...picks, config: { ...config, providers } };
-  }, [picks, managed]);
+    return { ...config, providers };
+  }, [config, instanceId, managed]);
+  return merged === config ? picks : { ...picks, config: merged };
 }
