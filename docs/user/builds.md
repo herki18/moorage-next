@@ -59,7 +59,7 @@ Opening the page starts to measure sizes, after everything else the computer doe
 
 ### One folder for what agents make
 
-Set **Folder for agents' files** to have new clones, worktrees and temporary files together, on a disk with room. Without it, they go to the data folder of Moorage Next, and new clones to the folder you pick. A place you chose for worktrees or clones in Settings still counts. Nothing that exists is moved.
+Set **Folder for agents' files** to have new clones, worktrees and temporary files together, on a disk with room. Without it, they go to the data folder of Moorage Next, and new clones to the folder you pick. **Worktree location** in Settings then shows the `worktrees` folder in it, and changes with it. A place you set for worktrees or clones yourself stays as it is. Nothing that exists is moved, and worktrees in an earlier folder are still used and cleaned up.
 
 Keep the path short: with more than about 49 characters, some programs, such as Chrome, can't use it for temporary files. The page says so, and agents keep the computer's usual folder for them until you choose a shorter one. The folder can't be a whole disk, in memory, or inside a Git repository.
 

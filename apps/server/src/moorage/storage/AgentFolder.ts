@@ -4,7 +4,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import type { StorageTemporary } from "@t3tools/contracts/moorageStorage";
+import type { ServerSettings as Settings, ServerSettingsError } from "@t3tools/contracts/settings";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -100,6 +102,8 @@ export class AgentFolder extends Context.Service<
   AgentFolder,
   {
     readonly place: Effect.Effect<AgentPlace>;
+    /** Saves the choice, and where worktrees go with it unless a person set another place. */
+    readonly choose: (folder: string) => Effect.Effect<void, ServerSettingsError>;
     /** The name of a thread's folder, which leads back to it. Its ID is too long for a path. */
     readonly nameOf: (threadId: string) => string;
     /** Whether this very server made the folder. */
@@ -200,6 +204,45 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => ""),
   );
   const place = Effect.flatMap(readSetting, placeFor);
+
+  // Every part of T3 Code that makes or looks for worktrees goes by its own setting alone.
+  const worktreesIn = (folder: string) => (folder === "" ? "" : path.join(folder, "worktrees"));
+  const isSame = (left: string, right: string) => path.resolve(left) === path.resolve(right);
+  const maySetWorktrees = !isManagedSettingPath(settings.managedPolicy, "worktreesDirectory");
+  const choose: AgentFolder["Service"]["choose"] = Effect.fn("AgentFolder.choose")(
+    function* (folder) {
+      const { agentFolder, worktreesDirectory } = yield* settings.getSettings;
+      const follows =
+        worktreesDirectory === "" ||
+        (agentFolder !== "" && isSame(worktreesDirectory, worktreesIn(agentFolder)));
+      yield* settings.updateSettings({
+        agentFolder: folder,
+        ...(maySetWorktrees && follows ? { worktreesDirectory: worktreesIn(folder) } : {}),
+      });
+    },
+  );
+  /**
+   * Earlier versions didn't write it. T3 Code remembers a place that was set before, so one that is
+   * there says that a person emptied the setting since.
+   */
+  const lacksWorktrees = (current: Settings) =>
+    current.agentFolder !== "" &&
+    current.worktreesDirectory === "" &&
+    !current.previousWorktreesDirectories.some((one) =>
+      isSame(one, worktreesIn(current.agentFolder)),
+    );
+  const writeWorktreesOnce = Effect.gen(function* () {
+    const current = yield* settings.getSettings;
+    if (!maySetWorktrees || !lacksWorktrees(current)) return;
+    yield* settings.updateSettings(
+      { worktreesDirectory: worktreesIn(current.agentFolder) },
+      (latest) => latest.agentFolder === current.agentFolder && lacksWorktrees(latest),
+    );
+  }).pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not write down where worktrees go", { cause }),
+    ),
+  );
 
   // Written down, so that what an earlier choice left behind is still found after a restart.
   const placesFile = path.join(stateDir, "moorage-temporary-folders.json");
@@ -344,11 +387,13 @@ export const make = Effect.gen(function* () {
     () => Effect.sync(() => applyAgentVariables(undefined)),
   );
   yield* forkParked(Stream.runForEach(changes, apply));
+  yield* forkParked(writeWorktreesOnce);
 
   return AgentFolder.of({
     nameOf,
     isOwn,
     place,
+    choose,
     temporaryFolders,
     environmentFor,
     withThreadFolder,

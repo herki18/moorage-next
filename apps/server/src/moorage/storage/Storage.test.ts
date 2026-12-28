@@ -1,7 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import type { ServerSettings as ServerSettingsData } from "@t3tools/contracts/settings";
+import type {
+  ServerSettings as ServerSettingsData,
+  ServerSettingsPatch,
+} from "@t3tools/contracts/settings";
 import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { StorageEntry, StorageRemovePart } from "@t3tools/contracts/moorageStorage";
@@ -13,6 +16,7 @@ import type { TerminalSummary } from "@t3tools/contracts/terminal";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -27,6 +31,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { RPC_REQUIRED_SCOPES } from "../../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../../config.ts";
@@ -47,6 +52,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as StorageCleanup from "../../storageCleanup.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { managedWorktreesDirectories } from "../../worktreesDirectory.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { withTurnStartLease } from "../../workspace/workspaceLease.ts";
 import * as AgentFolder from "./AgentFolder.ts";
@@ -184,9 +190,9 @@ const fixtureWith = Effect.fnUntraced(function* (switches: Layer.Layer<never>) {
     Layer.succeed(ServerActivation, Deferred.await(activated)),
     Layer.succeed(ServerSettings.ServerSettingsService, {
       getSettings: Effect.sync(() => state.settings),
-      updateSettings: (patch: Partial<ServerSettingsData>) =>
+      updateSettings: (patch: ServerSettingsPatch) =>
         Effect.sync(() => {
-          state.settings = { ...state.settings, ...patch };
+          state.settings = applyServerSettingsPatch(state.settings, patch);
           return state.settings;
         }),
       subscribeChanges: Effect.succeed(Stream.empty),
@@ -1091,6 +1097,55 @@ describe("the one folder", () => {
       expect((yield* temporaryOf)[0]).toBe("not-there");
       yield* t.agentFolder.environmentFor(threadIn(ThreadId.make("thread-1"), t.repo));
       expect(yield* t.fs.exists(long)).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("T3 Code's setting for worktrees follows it, until somebody sets another place", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      const [one, two] = [`${t.root}/one`, `${t.root}/two`];
+      const managed = () =>
+        managedWorktreesDirectories(t.state.settings, t.place.worktreesDir, t.path, t.root);
+      yield* t.storage.setFolder({ folder: `${one}/` });
+      expect(t.state.settings.worktreesDirectory).toBe(`${one}/worktrees`);
+      yield* t.storage.setFolder({ folder: two });
+      expect(t.state.settings.worktreesDirectory).toBe(`${two}/worktrees`);
+      yield* t.storage.setFolder({ folder: "" });
+      expect(t.state.settings.worktreesDirectory).toBe("");
+      // Worktrees that were made before are still the app's own.
+      expect(managed()).toEqual([t.place.worktreesDir, `${one}/worktrees`, `${two}/worktrees`]);
+      t.state.settings = { ...t.state.settings, worktreesDirectory: "/mine" };
+      for (const folder of [one, ""]) {
+        yield* t.storage.setFolder({ folder });
+        expect(t.state.settings.worktreesDirectory).toBe("/mine");
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("an earlier choice is written into T3 Code's setting for worktrees once", () =>
+    Effect.gen(function* () {
+      const start = Effect.fnUntraced(function* (before: Partial<ServerSettingsData>) {
+        const context = yield* Layer.build(
+          AgentFolder.layer.pipe(Layer.provideMerge(ServerSettings.layerTest(before))),
+        );
+        yield* TestClock.adjust("1 second");
+        return Context.get(context, ServerSettings.ServerSettingsService);
+      });
+      const updated = yield* start({
+        agentFolder: "/disk",
+        previousWorktreesDirectories: ["/old/worktrees"],
+      });
+      expect(yield* updated.getSettings).toMatchObject({
+        worktreesDirectory: "/disk/worktrees",
+        previousWorktreesDirectories: ["/old/worktrees"],
+      });
+      // Who empties it afterwards wants T3 Code's own place.
+      const emptied = yield* updated.updateSettings({ worktreesDirectory: "" });
+      const { agentFolder, previousWorktreesDirectories } = emptied;
+      const restarted = yield* start({ agentFolder, previousWorktreesDirectories });
+      expect((yield* restarted.getSettings).worktreesDirectory).toBe("");
+      const own = yield* start({ agentFolder: "/disk", worktreesDirectory: "/mine" });
+      expect((yield* own.getSettings).worktreesDirectory).toBe("/mine");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

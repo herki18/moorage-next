@@ -203,10 +203,13 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
   const remove = (beside: string) =>
-    // Git may still be closing its files.
-    fileSystem
-      .remove(beside, { recursive: true, force: true })
-      .pipe(Effect.retry({ schedule: Schedule.spaced("200 millis"), times: 5 }), Effect.ignore);
+    // The mark goes first: a clone of which only a part could be deleted isn't whole.
+    fileSystem.remove(path.join(beside, WHOLE_MARK), { force: true }).pipe(
+      Effect.andThen(fileSystem.remove(beside, { recursive: true, force: true })),
+      // Git may still be closing its files.
+      Effect.retry({ schedule: Schedule.spaced("200 millis"), times: 5 }),
+      Effect.ignore,
+    );
 
   const whole: UnfinishedClones["Service"]["whole"] = Effect.fn("UnfinishedClones.whole")(
     function* (destination, { remoteUrl, branch }) {
@@ -264,7 +267,7 @@ const make = Effect.gen(function* () {
               (names) => names.length === 0,
               () =>
                 refuse(
-                  `The code was cloned, but ${destination} has other files in it by now.`,
+                  `The code is downloaded, but ${destination} has other files in it by now. Move them away and try again: the download is kept.`,
                   error,
                 ),
             ),

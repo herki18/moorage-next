@@ -832,7 +832,7 @@ export const make = Effect.gen(function* () {
         .access(folder, { writable: true })
         .pipe(Effect.mapError(() => refuse("not-writable")));
     }
-    yield* settings.updateSettings({ agentFolder: text });
+    yield* agentFolder.choose(text);
     yield* Queue.offer(wake, undefined);
     yield* announce;
   }, mapFailure);

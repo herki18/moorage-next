@@ -144,8 +144,11 @@ fork's file.
   adapter and `terminal/Manager.ts`, which keeps them out of the owner's terminals.
 - Storage on the Builds page (`apps/server/src/moorage/storage/`,
   `packages/contracts/src/moorageStorage.ts`, `packages/client-runtime/src/state/moorageStorage.ts`,
-  a `StoragePart.tsx` per app). `packages/shared/src/agentFolder.ts` gives upstream's settings for
-  worktrees and clones their defaults from the one `agentFolder` setting; the "No project" folder
+  a `StoragePart.tsx` per app). Worktrees go by upstream's `worktreesDirectory` alone, so that new
+  parts of it need nothing of ours: `AgentFolder.choose` writes it together with our `agentFolder`,
+  unless a person set another place, and the first start after an older version writes it once. Clones
+  are different: `packages/shared/src/agentFolder.ts` gives them their default, because an empty
+  `addProjectBaseDirectory` also decides their `<host>/<owner>/<name>` folders. The "No project" folder
   stays in the data folder, because it is a project whose threads know its path. Nothing can
   be removed on the page in this release: `CanRemove` in `Storage.ts` is the only switch for it, and
   the apps follow what the server says about each folder. The one thing that goes by itself is
