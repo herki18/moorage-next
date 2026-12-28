@@ -34,7 +34,6 @@ import {
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { worktreesSetting } from "./agentFolder.ts";
 import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection, readCustomModelEntries } from "./model.ts";
@@ -569,8 +568,6 @@ export function applyServerSettingsPatch(
     };
   }
   const next = deepMerge(current, patchForMerge);
-  const currentWorktrees = worktreesSetting(current);
-  const nextWorktrees = worktreesSetting(next);
   const nextWithReplacementsBase = {
     ...next,
     disabledAgentMcpServers: setAgentMcpServerOff
@@ -627,15 +624,16 @@ export function applyServerSettingsPatch(
     ...(patch.defaultSidebarRowLayout !== undefined
       ? { defaultSidebarRowLayout: patch.defaultSidebarRowLayout }
       : {}),
-    ...(nextWorktrees !== currentWorktrees
+    ...(patch.worktreesDirectory !== undefined &&
+    patch.worktreesDirectory !== current.worktreesDirectory
       ? {
           previousWorktreesDirectories: [
             ...current.previousWorktreesDirectories.filter(
-              (directory) => directory !== nextWorktrees,
+              (directory) => directory !== patch.worktreesDirectory,
             ),
-            ...(currentWorktrees !== "" &&
-            !current.previousWorktreesDirectories.includes(currentWorktrees)
-              ? [currentWorktrees]
+            ...(current.worktreesDirectory !== "" &&
+            !current.previousWorktreesDirectories.includes(current.worktreesDirectory)
+              ? [current.worktreesDirectory]
               : []),
           ],
         }

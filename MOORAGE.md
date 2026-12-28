@@ -159,11 +159,19 @@ fork's file.
   adapter and `terminal/Manager.ts`, which keeps them out of the owner's terminals.
 - Storage on the Builds page (`apps/server/src/moorage/storage/`,
   `packages/contracts/src/moorageStorage.ts`, `packages/client-runtime/src/state/moorageStorage.ts`,
-  a `StoragePart.tsx` per app). `packages/shared/src/agentFolder.ts` gives upstream's settings for
-  worktrees and clones their defaults from the one `agentFolder` setting; the "No project" folder
-  stays in the data folder, because it is a project whose threads know its path. Nothing is removed
-  or cleared in this release: `CanRemove` in `Storage.ts` is the only switch, and the apps follow what
-  the server says about each folder. What an earlier version began is still settled at the start. Whether a checkout
+  a `StoragePart.tsx` per app). Worktrees go by upstream's `worktreesDirectory` alone, so that new
+  parts of it need nothing of ours: `AgentFolder.choose` writes it together with our `agentFolder`,
+  unless a person set another place, and the first start after an older version writes it once. Clones
+  are different: `packages/shared/src/agentFolder.ts` gives them their default, because an empty
+  `addProjectBaseDirectory` also decides their `<host>/<owner>/<name>` folders. The "No project" folder
+  stays in the data folder, because it is a project whose threads know its path. Nothing can
+  be removed on the page in this release: `CanRemove` in `Storage.ts` is the only switch for it, and
+  the apps follow what the server says about each folder. The one thing that goes by itself is
+  temporary files of finished threads, on Linux only; that has its own switch, `ClearsTemporaryFiles`,
+  so turning either on or off says nothing about the other. A helper is settled by itself as soon as
+  its result is there, so `storageThreads.ts` asks every thread above it as well, and `mayGoOn` keeps
+  files without calling the thread open on the page. What an earlier version began is still
+  settled at the start. Whether a checkout
   may go is decided by the checks of upstream's `storageCleanup.ts`, which it hands out as `checks`:
   add none beside them, and keep the functions there when merging. `remove` repeats the whole look
   under the workspace lease and compares it with the `proof` of what the owner agreed to. Everything
@@ -379,7 +387,9 @@ fork's file.
 - Clones (`products/UnfinishedClones.ts`, used by `ProjectCloneTracker.ts`). Git clones into a hidden
   folder beside the destination, which is then moved into place whole. So whatever is in a Project's
   folder is somebody's, and no Retry, Remove or crashed Git may empty it: never call T3 Code's
-  `discardClone` for one. Unfinished clones are kept over a restart, without passwords or tokens, and
+  `discardClone` for one. A download Git finished gets a mark, and from then on only Cancel, Remove or
+  its own success deletes it: on Windows a virus scanner can hold its files for longer than we wait,
+  and the next try then only moves it (`whole`). Unfinished clones are kept over a restart, without passwords or tokens, and
   come back as failed, never by themselves, because a retry runs with the rights of whoever asks for
   it. A thread's Try again also retries the clone it waits for (`CheckoutClone.resumeForThread`).
 - Getting a Project's code for a new thread is one piece of code for the web and both phone apps,

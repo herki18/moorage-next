@@ -5,7 +5,7 @@ import type * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { removeWorktreeContents } from "../../vcs/worktreeContentsWorker.ts";
+import { refuseMountPoints, removeWorktreeContents } from "../../vcs/worktreeContentsWorker.ts";
 import {
   deletingMarkOf,
   leftToDelete,
@@ -89,7 +89,7 @@ interface MeasuredFolder {
   /** Repositories and worktrees in it that aren't known, at any depth. */
   readonly repositories: ReadonlyArray<string>;
   readonly repositoryCount: number;
-  /** Folders whose contents can't be removed. */
+  /** Folders whose contents can't be removed, and everything that belongs to another user. */
   readonly readOnly: ReadonlyArray<string>;
   /** False when something in it could not be read, or is on another disk. */
   readonly isWhole: boolean;
@@ -153,6 +153,13 @@ interface Around {
   readonly gits: "none" | "top" | "inside" | "unknown";
 }
 
+/** Told by the server, whose tests run as another one. */
+interface Computer {
+  readonly platform: string;
+  /** Absent on Windows, where the numbers of files say nothing. */
+  readonly user?: number;
+}
+
 /** A commit on no branch, or a rebase, only shows there. */
 function addRecord(digest: NodeCrypto.Hash, admin: string, inside = "") {
   for (const name of fs.readdirSync(NodePath.join(admin, inside)).sort()) {
@@ -170,7 +177,10 @@ function addRecord(digest: NodeCrypto.Hash, admin: string, inside = "") {
  * Looks at every name in a folder, whatever Git or a build says about it. Sizes are as the disk
  * counts them. Links are not followed, and neither are other disks.
  */
-function measureFolder({ folder: root, skip, known, admin }: MeasureInput, platform: string) {
+function measureFolder(
+  { folder: root, skip, known, admin }: MeasureInput,
+  { platform, user }: Computer,
+) {
   const skipped = new Set(skip);
   const expected = new Set(known);
   const own = fs.lstatSync(root);
@@ -186,6 +196,12 @@ function measureFolder({ folder: root, skip, known, admin }: MeasureInput, platf
   let files = 0;
   let newest = 0;
   let isWhole = true;
+  /** Such as what a container or `sudo` left: nobody here knows what it is for. */
+  const isForeign = ({ uid }: NodeFS.Stats) => user !== undefined && uid !== user;
+  const refuse = (name: string, build: Around["build"]) => {
+    if (readOnly.length < NAMES_KEPT) readOnly.push(name || ".");
+    if (build !== null) build.stays ??= "read-only";
+  };
   const miss = (cause: unknown, build: Around["build"]) => {
     if (!stopsAt((cause as NodeJS.ErrnoException).code)) throw cause;
     isWhole = false;
@@ -224,10 +240,8 @@ function measureFolder({ folder: root, skip, known, admin }: MeasureInput, platf
     const { build, digest: to } = own ?? around;
     if (own !== null && isUnknown) own.build.repository = folder;
     // Others can't be told from this on Windows, where the system refuses by itself.
-    if (platform !== "win32" && (info.mode & 0o300) !== 0o300) {
-      readOnly.push(folder || ".");
-      if (build !== null) build.stays ??= "read-only";
-    }
+    if (isForeign(info) || (platform !== "win32" && (info.mode & 0o300) !== 0o300))
+      refuse(folder, build);
     for (const name of names) {
       const child = NodePath.join(folder, name);
       if (folder === "" && name === MARK) continue;
@@ -251,6 +265,7 @@ function measureFolder({ folder: root, skip, known, admin }: MeasureInput, platf
         continue;
       }
       const isFolder = entry.isDirectory();
+      if (!isFolder && isForeign(entry)) refuse(child, build);
       const into = around.gits === "top" && GITS_QUIET.test(name) ? null : to;
       newest = Math.max(newest, entry.mtimeMs, entry.ctimeMs);
       // The time of a folder changes with its contents, which are looked at themselves.
@@ -311,7 +326,7 @@ function measureFolder({ folder: root, skip, known, admin }: MeasureInput, platf
     newest: Math.max(newest, own.mtimeMs),
     repositories: repositories.slice(0, NAMES_KEPT),
     repositoryCount: repositories.length,
-    readOnly: readOnly.slice(0, NAMES_KEPT),
+    readOnly,
     isWhole,
     digest: digest.digest("hex"),
   } satisfies MeasuredFolder;
@@ -319,9 +334,8 @@ function measureFolder({ folder: root, skip, known, admin }: MeasureInput, platf
 
 /** Writes a line for each folder as soon as it is measured, or why it could not be. */
 export function runMeasureWorker(input: string): void {
-  const { folders, platform, isUrgent } = JSON.parse(input) as {
+  const { folders, isUrgent, ...computer } = JSON.parse(input) as Computer & {
     folders: ReadonlyArray<MeasureInput>;
-    platform: string;
     isUrgent: boolean;
   };
   if (!isUrgent) {
@@ -331,7 +345,7 @@ export function runMeasureWorker(input: string): void {
     } catch {
       // Some systems don't let a program change that.
     }
-    if (platform === "linux") {
+    if (computer.platform === "linux") {
       NodeChildProcess.spawnSync("ionice", ["-c", "3", "-p", String(process.pid)], {
         stdio: "ignore",
       });
@@ -341,7 +355,7 @@ export function runMeasureWorker(input: string): void {
     let measured: MeasuredFolder | null = null;
     let problem = "";
     try {
-      measured = measureFolder(one, platform);
+      measured = measureFolder(one, computer);
     } catch (cause) {
       problem = String(cause);
     }
@@ -350,7 +364,7 @@ export function runMeasureWorker(input: string): void {
   }
 }
 
-export interface RemoveInput {
+export interface RemoveInput extends Computer {
   /** `move` gives it another name, `delete` decides and deletes, `finish` deletes what is left. */
   readonly step: "move" | "delete" | "finish";
   readonly stateDir: string;
@@ -363,13 +377,15 @@ export interface RemoveInput {
     /** Every build that was found, and null in place of the digest where it may have changed. */
     readonly builds: Readonly<Record<string, string | null>>;
   } | null;
-  readonly platform: string;
 }
 
 /** Why a folder stays, or null when it may go. */
-function findObstacle({ agreed, known, platform, removal }: RemoveInput, folder: string) {
+function findObstacle(input: RemoveInput, folder: string) {
+  const { agreed, known, removal } = input;
   const { admin } = removal;
-  const seen = measureFolder({ folder, skip: [], known, admin }, platform);
+  // Another place shown in it can have the same disk, and would be emptied with it.
+  refuseMountPoints(fs, folder);
+  const seen = measureFolder({ folder, skip: [], known, admin }, input);
   if (seen.repositoryCount > 0)
     return { reason: "repository-inside", names: seen.repositories, count: seen.repositoryCount };
   if (!seen.isWhole) return { reason: "unclear" };

@@ -1,9 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import type { ServerSettings as ServerSettingsData } from "@t3tools/contracts/settings";
+import type {
+  ServerSettings as ServerSettingsData,
+  ServerSettingsPatch,
+} from "@t3tools/contracts/settings";
 import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
-import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { StorageEntry, StorageRemovePart } from "@t3tools/contracts/moorageStorage";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -13,6 +16,7 @@ import type { TerminalSummary } from "@t3tools/contracts/terminal";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -27,6 +31,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { RPC_REQUIRED_SCOPES } from "../../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../../config.ts";
@@ -47,6 +52,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as StorageCleanup from "../../storageCleanup.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { managedWorktreesDirectories } from "../../worktreesDirectory.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { withTurnStartLease } from "../../workspace/workspaceLease.ts";
 import * as AgentFolder from "./AgentFolder.ts";
@@ -105,7 +111,7 @@ const threadIn = (id: ThreadId, folder: string) => ({
   startsLoginShells: false,
 });
 
-const fixtureWith = Effect.fnUntraced(function* (canRemove: Layer.Layer<never>) {
+const fixtureWith = Effect.fnUntraced(function* (switches: Layer.Layer<never>) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const git = yield* GitVcsDriver.GitVcsDriver;
@@ -164,13 +170,56 @@ const fixtureWith = Effect.fnUntraced(function* (canRemove: Layer.Layer<never>) 
       deletedAt: string | null;
     }[],
     terminals: [] as TerminalSummary[],
-    liveSession: false,
+    /** Threads whose agent waits for the next message. */
+    live: [] as string[],
+    /** Threads that a task still runs in. */
+    scheduled: [] as string[],
+    /** As the database has them: their lineage is all that is left of them. */
+    deleted: [] as {
+      readonly id: string;
+      readonly deletedAt: string;
+      readonly parentThreadId: string | null;
+      readonly relationship: "fork" | "subagent" | null;
+    }[],
+  };
+  const idsOf = (threads: ReadonlyArray<{ readonly id: string }>) =>
+    threads.map(({ id }) => ({ id }));
+  const rowsFor = (query: string, id: string | undefined) => {
+    if (query.includes("projection_provider_threads")) return [{ id }];
+    if (query.includes("scheduled_tasks")) return state.scheduled.map((one) => ({ id: one }));
+    if (query.includes("deleted_at IS NOT NULL"))
+      return state.deleted
+        .filter((one) => id === undefined || one.id === id)
+        .map((one) => ({
+          projectId: PROJECT,
+          title: "",
+          folder: null,
+          isReadable: 1,
+          isElsewhere: 0,
+          sideChat: null,
+          ...one,
+        }));
+    if (query.includes("FROM orchestration_v2_projection_threads"))
+      return [...idsOf(state.threads), ...idsOf(state.deleted)];
+    return [];
+  };
+  const sql = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const [value] = values as [string | { readonly id?: string } | undefined];
+    const id = typeof value === "object" ? value.id : value;
+    return Object.assign(
+      Effect.sync(() => rowsFor(strings.join(""), id)),
+      { id },
+    );
   };
   /** How far the clock of the disk is ahead: a file can't be given an older time than it has. */
   let daysLater = 0;
+  /** What happens while a folder is looked through: its files are read when the clock is asked. */
+  let meanwhile = () => {};
+  /** A name that another thread has as well. */
+  let sharedName: { readonly id: string; readonly name: string } | null = null;
   const activated = yield* Deferred.make<void>();
   const fakes = Layer.mergeAll(
-    canRemove,
+    switches,
     Layer.succeed(ServerConfig.ServerConfig, place),
     Layer.succeed(HostProcess.HomeDirectory, `${root}/home`),
     Layer.succeed(HostProcess.Environment, {
@@ -179,14 +228,21 @@ const fixtureWith = Effect.fnUntraced(function* (canRemove: Layer.Layer<never>) 
     }),
     Layer.succeed(AgentFolder.IsInMemory, () => Effect.succeed(false)),
     Layer.succeed(AgentFolder.DiskClock, () =>
-      Effect.map(DateTime.now, (now) => DateTime.toEpochMillis(now) + daysLater * DAY_MS),
+      Effect.map(DateTime.now, (now) => {
+        meanwhile();
+        return DateTime.toEpochMillis(now) + daysLater * DAY_MS;
+      }),
     ),
     Layer.succeed(ServerActivation, Deferred.await(activated)),
     Layer.succeed(ServerSettings.ServerSettingsService, {
       getSettings: Effect.sync(() => state.settings),
-      updateSettings: (patch: Partial<ServerSettingsData>) =>
+      updateSettings: (
+        patch: ServerSettingsPatch,
+        guard: (current: ServerSettingsData) => boolean = () => true,
+      ) =>
         Effect.sync(() => {
-          state.settings = { ...state.settings, ...patch };
+          if (guard(state.settings))
+            state.settings = applyServerSettingsPatch(state.settings, patch);
           return state.settings;
         }),
       subscribeChanges: Effect.succeed(Stream.empty),
@@ -220,15 +276,13 @@ const fixtureWith = Effect.fnUntraced(function* (canRemove: Layer.Layer<never>) 
     Layer.succeed(IdAllocator.IdAllocatorV2, {} as never),
     Layer.succeed(GitWorkflowService.GitWorkflowService, {} as never),
     Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, {
-      isLive: () => Effect.sync(() => state.liveSession),
+      // Each thread has one session, which goes by its name here.
+      isLive: (id: string) => Effect.sync(() => state.live.includes(id)),
     } as unknown as ProviderSessionManager.ProviderSessionManagerV2["Service"]),
     Layer.succeed(Orchestrator.OrchestratorV2, {
       streamReactorEvents: () => Stream.empty,
     } as unknown as Orchestrator.OrchestratorV2["Service"]),
-    Layer.succeed(SqlClient.SqlClient, ((strings: TemplateStringsArray) =>
-      Effect.sync(() =>
-        strings.join("").includes("projection_provider_threads") ? [{ id: "session-1" }] : [],
-      )) as unknown as SqlClient.SqlClient),
+    Layer.succeed(SqlClient.SqlClient, sql as unknown as SqlClient.SqlClient),
     Layer.succeed(GitManager.GitManager, {
       invalidateStatus: () => Effect.void,
     } as unknown as GitManager.GitManager["Service"]),
@@ -253,7 +307,15 @@ const fixtureWith = Effect.fnUntraced(function* (canRemove: Layer.Layer<never>) 
   const context = yield* Layer.build(
     Storage.layer.pipe(
       Layer.provideMerge(StorageCleanup.layer),
-      Layer.provideMerge(AgentFolder.layer),
+      Layer.provideMerge(
+        Layer.effect(
+          AgentFolder.AgentFolder,
+          Effect.map(AgentFolder.AgentFolder, (own) => ({
+            ...own,
+            nameOf: (id: string) => (id === sharedName?.id ? sharedName.name : own.nameOf(id)),
+          })),
+        ).pipe(Layer.provide(AgentFolder.layer)),
+      ),
       Layer.provide(ProcessRunner.layer),
       Layer.provideMerge(fakes),
     ),
@@ -337,6 +399,12 @@ const fixtureWith = Effect.fnUntraced(function* (canRemove: Layer.Layer<never>) 
     question,
     setDaysLater: (days: number) => {
       daysLater = days;
+    },
+    setMeanwhile: (change: () => void) => {
+      meanwhile = change;
+    },
+    shareName: (id: string, name: string) => {
+      sharedName = { id, name };
     },
     temporaryOf,
     finish,
@@ -424,18 +492,19 @@ describe("Storage", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.live("removes and clears nothing while that is switched off", () =>
+  it.live("only temporary files go by themselves, and nothing can be removed on the page", () =>
     Effect.gen(function* () {
       const t = yield* fixtureWith(Layer.empty);
       const worktree = yield* t.addWorktree("one");
       yield* t.addBuilds(worktree);
       yield* t.finish(8, "done");
+      t.state.threads = t.state.threads.map((one) => ({ ...one, worktreePath: worktree }));
       const temporary = yield* t.temporaryOf("done");
       yield* t.fs.writeFileString(`${temporary}/file`, "x");
       const { overview } = yield* t.storage
         .page({ showsFolders: true })
         .pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
-      expect(overview?.temporary.clearsItself).toBe(false);
+      expect(overview?.temporary.clearsItself).toBe(true);
       const entries = yield* t.list();
       expect(entries.filter((one) => one.canRemove || one.canRemoveBuilds)).toEqual([]);
       const { id, measured } = entries.find(({ path }) => path === worktree)!;
@@ -447,9 +516,29 @@ describe("Storage", () => {
         expect(outcome).toMatchObject({ reason: "refused", refusals });
       }
       t.setDaysLater(9);
+      t.state.settings = { ...t.state.settings, temporaryFilesAfterDays: null };
       yield* t.storage.clearTemporaryFiles;
       expect(yield* t.fs.exists(`${temporary}/file`)).toBe(true);
+      t.state.settings = { ...t.state.settings, temporaryFilesAfterDays: 7 };
+      yield* t.storage.clearTemporaryFiles;
+      expect(yield* t.fs.exists(temporary)).toBe(false);
       expect(yield* t.fs.exists(`${worktree}/target/debug/big`)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("clears nothing by itself on other systems than Linux", () =>
+    Effect.gen(function* () {
+      const t = yield* fixtureWith(Layer.succeed(HostProcess.Platform, "darwin"));
+      yield* t.finish(8, "done");
+      const temporary = yield* t.temporaryOf("done");
+      yield* t.fs.writeFileString(`${temporary}/file`, "x");
+      const { overview } = yield* t.storage
+        .page({ showsFolders: true, isBrief: true })
+        .pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+      expect(overview?.temporary.clearsItself).toBe(false);
+      t.setDaysLater(9);
+      yield* t.storage.clearTemporaryFiles;
+      expect(yield* t.fs.exists(`${temporary}/file`)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -700,16 +789,155 @@ describe("Storage", () => {
         folders.set(name, folder);
       }
       const isThere = (name: string) => t.fs.exists(`${folders.get(name)!}/left.bin`);
+      const elsewhere = `${t.root}/elsewhere`;
+      yield* t.fs.makeDirectory(elsewhere);
+      yield* t.fs.writeFileString(`${elsewhere}/keep.txt`, "keep");
+      yield* t.fs.symlink(elsewhere, `${folders.get("done")!}/folder`);
+      yield* t.fs.symlink(`${elsewhere}/keep.txt`, `${folders.get("done")!}/file`);
       t.setDaysLater(9);
-      t.state.liveSession = true;
+      t.state.live = ["done"];
       yield* t.storage.clearTemporaryFiles;
       expect(yield* isThere("done")).toBe(true);
-      t.state.liveSession = false;
+      t.state.live = [];
       yield* t.storage.clearTemporaryFiles;
       expect(yield* isThere("done")).toBe(false);
+      expect(yield* t.fs.readFileString(`${elsewhere}/keep.txt`)).toBe("keep");
       for (const name of ["open", "recent", "nobody"]) expect(yield* isThere(name)).toBe(true);
       const kinds = (yield* t.list()).map(({ kind, path }) => [path, kind] as const);
       expect(new Map(kinds).get(folders.get("nobody")!)).toBe("folder");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("keeps the files of a helper while a thread above it can want them", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const ago = (days: number) => DateTime.makeUnsafe(now - days * DAY_MS);
+      const done = { settledAt: ago(8) };
+      const below = (parent: string | null, of: "subagent" | "sideChat" = "subagent") => ({
+        lineage: {
+          rootThreadId: ThreadId.make("root"),
+          parentThreadId: parent === null ? null : ThreadId.make(parent),
+          ...(of === "subagent"
+            ? { relationshipToParent: "subagent" as const }
+            : { relationshipToParent: "fork" as const, sideChat: true }),
+        },
+      });
+      const removed = (id: string, parentThreadId: string) => ({
+        id,
+        deletedAt: DateTime.formatIso(ago(8)),
+        parentThreadId,
+        relationship: "subagent" as const,
+      });
+      const threads: Record<string, Partial<OrchestrationV2ThreadShell>> = {
+        open: {},
+        finished: done,
+        recent: { settledAt: ago(2) },
+        archived: { archivedAt: ago(8) },
+        busy: { ...done, status: "running" },
+        scheduled: done,
+        aiming: { ...done, goal: { objective: "Ship it", status: "paused" } },
+        // A helper is settled by itself once its result is there.
+        "below-open": { ...done, ...below("open") },
+        "archived-below-open": { archivedAt: ago(8), ...below("open") },
+        "chat-below-open": { ...done, ...below("open", "sideChat") },
+        "below-busy": { ...done, ...below("busy") },
+        "below-recent": { ...done, ...below("recent") },
+        "below-unknown": { ...done, ...below("nobody") },
+        "below-scheduled": { ...done, ...below("scheduled") },
+        "below-below-open": { ...done, ...below("below-open") },
+        "from-elsewhere": {
+          ...done,
+          delegatedFrom: {
+            environmentId: EnvironmentId.make("elsewhere"),
+            threadId: ThreadId.make("theirs"),
+            title: "Theirs",
+          },
+        },
+        "open-chat": below("finished", "sideChat"),
+        "below-finished": { ...done, ...below("finished") },
+        "unsettled-below-finished": below("finished"),
+        "below-archived": below("archived"),
+        "below-deleted": { ...done, ...below("deleted") },
+        reached: { ...done, goal: { objective: "Ship it", status: "complete" } },
+      };
+      t.state.threads = Object.entries(threads).map(([id, one]) =>
+        shell({ id: ThreadId.make(id), ...one }),
+      );
+      t.state.deleted = [removed("deleted", "finished"), removed("deleted-below-open", "open")];
+      t.state.scheduled = ["scheduled"];
+      const names = [...Object.keys(threads), "deleted", "deleted-below-open"];
+      const folders = new Map<string, string>();
+      for (const name of names) folders.set(name, yield* t.temporaryOf(name));
+      t.setDaysLater(9);
+      yield* t.storage.clearTemporaryFiles;
+      const gone = yield* Effect.filter(names, (name) =>
+        Effect.map(t.fs.exists(folders.get(name)!), (isThere) => !isThere),
+      );
+      expect(gone).toEqual([
+        "finished",
+        "archived",
+        "below-finished",
+        "unsettled-below-finished",
+        "below-archived",
+        "below-deleted",
+        "reached",
+        "deleted",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("clears nothing when something changed while it was looked through", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      t.setDaysLater(9);
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const { settings } = t.state;
+      /** Changes the one thread there is, and settles its files in the end. */
+      const change = (patch: Partial<OrchestrationV2ThreadShell>) => () => {
+        t.state.threads = t.state.threads.map((one) => ({ ...one, ...patch }));
+      };
+      const changes: Record<string, () => void> = {
+        "other days": () => {
+          t.state.settings = { ...settings, temporaryFilesAfterDays: 30 };
+        },
+        "switched off": () => {
+          t.state.settings = { ...settings, temporaryFilesAfterDays: null };
+        },
+        "opened again": change({ settledAt: null }),
+        "came back from the archive": change({ archivedAt: null }),
+        gone: () => {
+          t.state.threads = [];
+        },
+        "a task was set": () => {
+          t.state.scheduled = ["a task was set"];
+        },
+        "its agent runs": () => {
+          t.state.live = ["its agent runs"];
+        },
+        "same name": () => {
+          t.state.threads.push(shell({ id: ThreadId.make("double") }));
+        },
+        nothing: () => {},
+      };
+      const gone: string[] = [];
+      for (const [name, happens] of Object.entries(changes)) {
+        t.state.settings = settings;
+        t.state.threads = [
+          shell({
+            id: ThreadId.make(name),
+            settledAt: DateTime.makeUnsafe(now - 8 * DAY_MS),
+            archivedAt:
+              name === "came back from the archive" ? DateTime.makeUnsafe(now - 8 * DAY_MS) : null,
+          }),
+        ];
+        const folder = yield* t.temporaryOf(name);
+        t.shareName("double", t.path.basename(folder));
+        t.setMeanwhile(happens);
+        yield* t.storage.clearTemporaryFiles;
+        if (!(yield* t.fs.exists(folder))) gone.push(name);
+      }
+      expect(gone).toEqual(["nothing"]);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -740,7 +968,7 @@ describe("Storage", () => {
   it.live("clears nothing by itself that it can't be sure of", () =>
     Effect.gen(function* () {
       const t = yield* fixture;
-      const names = ["fresh", "unmarked", "another", "running", "protected"];
+      const names = ["fresh", "unmarked", "another", "linked", "running", "inside", "protected"];
       yield* t.finish(8, ...names);
       const folders = new Map<string, string>();
       for (const name of names) folders.set(name, yield* t.temporaryOf(name));
@@ -750,6 +978,9 @@ describe("Storage", () => {
       const another = folders.get("another")!;
       for (const name of yield* t.fs.readDirectory(another))
         yield* t.fs.writeFileString(`${another}/${name}`, "another server");
+      const linked = folders.get("linked")!;
+      yield* t.fs.rename(linked, `${t.root}/moved`);
+      yield* t.fs.symlink(`${t.root}/moved`, linked);
       const locked = `${folders.get("protected")!}/module`;
       yield* t.fs.makeDirectory(locked);
       yield* t.fs.writeFileString(`${locked}/file`, "x");
@@ -759,6 +990,7 @@ describe("Storage", () => {
       yield* spawner.spawn(
         ChildProcess.make("sleep", ["60"], { env: { TMPDIR: folders.get("running")! } }),
       );
+      yield* spawner.spawn(ChildProcess.make("sleep", ["60"], { cwd: folders.get("inside")! }));
       for (const folder of folders.values()) yield* t.fs.writeFileString(`${folder}/result`, "x");
       const left = Effect.filter(names, (name) => t.fs.exists(`${folders.get(name)!}/result`));
       yield* t.storage.clearTemporaryFiles;
@@ -768,8 +1000,17 @@ describe("Storage", () => {
       expect(yield* left).toEqual(names);
       t.setDaysLater(9);
       yield* t.storage.clearTemporaryFiles;
-      expect(yield* left).toEqual(["unmarked", "another", "running", "protected"]);
+      expect(yield* left).toEqual(names.filter((name) => name !== "fresh"));
       expect(yield* t.fs.exists(`${locked}/file`)).toBe(true);
+
+      yield* t.finish(8, "foreign");
+      const foreign = yield* t.temporaryOf("foreign");
+      const userId = (yield* HostProcess.UserId)!;
+      // For somebody else, our files are what a container leaves here for us.
+      yield* t.storage.clearTemporaryFiles.pipe(
+        Effect.provideService(HostProcess.UserId, userId + 1),
+      );
+      expect(yield* t.fs.exists(foreign)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -1060,6 +1301,61 @@ describe("the one folder", () => {
       expect((yield* temporaryOf)[0]).toBe("not-there");
       yield* t.agentFolder.environmentFor(threadIn(ThreadId.make("thread-1"), t.repo));
       expect(yield* t.fs.exists(long)).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("T3 Code's setting for worktrees follows it, until somebody sets another place", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      const [one, two] = [`${t.root}/one`, `${t.root}/two`];
+      const managed = () =>
+        managedWorktreesDirectories(t.state.settings, t.place.worktreesDir, t.path, t.root);
+      yield* t.storage.setFolder({ folder: `${one}/` });
+      expect(t.state.settings.worktreesDirectory).toBe(`${one}/worktrees`);
+      yield* t.storage.setFolder({ folder: two });
+      expect(t.state.settings.worktreesDirectory).toBe(`${two}/worktrees`);
+      yield* t.storage.setFolder({ folder: "" });
+      expect(t.state.settings.worktreesDirectory).toBe("");
+      // Worktrees that were made before are still the app's own.
+      expect(managed()).toEqual([t.place.worktreesDir, `${one}/worktrees`, `${two}/worktrees`]);
+      t.state.settings = { ...t.state.settings, worktreesDirectory: "/mine" };
+      for (const folder of [one, ""]) {
+        yield* t.storage.setFolder({ folder });
+        expect(t.state.settings.worktreesDirectory).toBe("/mine");
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("an earlier choice is written into T3 Code's setting for worktrees once", () =>
+    Effect.gen(function* () {
+      const start = Effect.fnUntraced(function* (before: Partial<ServerSettingsData>) {
+        const context = yield* Layer.build(
+          AgentFolder.layer.pipe(Layer.provideMerge(ServerSettings.layerTest(before))),
+        );
+        yield* TestClock.adjust("1 second");
+        return Context.get(context, ServerSettings.ServerSettingsService);
+      });
+      const updated = yield* start({
+        agentFolder: "/disk",
+        previousWorktreesDirectories: ["/old/worktrees"],
+      });
+      expect(yield* updated.getSettings).toMatchObject({
+        worktreesDirectory: "/disk/worktrees",
+        previousWorktreesDirectories: ["/old/worktrees"],
+      });
+      // Who empties it afterwards wants T3 Code's own place.
+      const emptied = yield* updated.updateSettings({ worktreesDirectory: "" });
+      const { agentFolder, previousWorktreesDirectories } = emptied;
+      const restarted = yield* start({ agentFolder, previousWorktreesDirectories });
+      expect((yield* restarted.getSettings).worktreesDirectory).toBe("");
+      const home = yield* HostProcess.HomeDirectory;
+      const written = yield* start({
+        agentFolder: `${home}/disk`,
+        previousWorktreesDirectories: ["~/disk/worktrees"],
+      });
+      expect((yield* written.getSettings).worktreesDirectory).toBe("");
+      const own = yield* start({ agentFolder: "/disk", worktreesDirectory: "/mine" });
+      expect((yield* own.getSettings).worktreesDirectory).toBe("/mine");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

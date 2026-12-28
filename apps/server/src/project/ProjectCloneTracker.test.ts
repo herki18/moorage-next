@@ -14,8 +14,12 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerConfig from "../config.ts";
 import * as UnfinishedClones from "../moorage/products/UnfinishedClones.ts";
@@ -234,6 +238,132 @@ describe("ProjectCloneTracker", () => {
           Layer.merge(
             keepingClones(harness, root),
             GitVcsDriver.layer.pipe(Layer.provide(ServerConfig.layerTest(root, root))),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("a finished clone that Windows won't move yet is kept, and used by the next try", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "unfinished-clones-" });
+      const code = `${root}/code`;
+      const destinationPath = `${code}/app`;
+      yield* fileSystem.makeDirectory(destinationPath, { recursive: true });
+      let downloads = 0;
+      const harness = makeHarness({
+        clone: (input) =>
+          fileSystem.makeDirectory(`${input.destinationPath}/.git`, { recursive: true }).pipe(
+            Effect.andThen(() =>
+              fileSystem.writeFileString(`${input.destinationPath}/number`, `${++downloads}`),
+            ),
+            Effect.orDie,
+            Effect.as({ cwd: input.destinationPath, remoteUrl: "", repository: null }),
+          ),
+      });
+      let refusals = 0;
+      /** Written by somebody right after the folder was seen to be empty. */
+      let late: string | null = null;
+      const refused = yield* Queue.sliding<void>(1);
+      const isHeld = (folder: string) => folder === destinationPath && refusals > 0;
+      // It answers for the held folder without the disk, which the clock of a test doesn't wait for.
+      const holding = Layer.succeed(FileSystem.FileSystem, {
+        ...fileSystem,
+        readDirectory: (folder, options) =>
+          folder === destinationPath && late !== null
+            ? fileSystem.writeFileString(late, "mine").pipe(Effect.as([]))
+            : isHeld(folder)
+              ? Effect.succeed([])
+              : fileSystem.readDirectory(folder, options),
+        makeDirectory: (folder, options) =>
+          isHeld(folder) ? Effect.void : fileSystem.makeDirectory(folder, options),
+        remove: (folder, options) =>
+          isHeld(folder) ? Effect.void : fileSystem.remove(folder, options),
+        rename: (from, to) =>
+          Effect.suspend(() => {
+            if (!isHeld(to)) return fileSystem.rename(from, to);
+            refusals -= 1;
+            const error = PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "rename",
+              cause: Object.assign(new Error("held"), { code: "EPERM" }),
+            });
+            return Queue.offer(refused, undefined).pipe(Effect.andThen(Effect.fail(error)));
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        const ended = tracker.stream.pipe(
+          Stream.map((clones) => clones.find((clone) => clone.projectId === projectId)),
+          Stream.filter(
+            (clone): clone is ProjectCloneSnapshot =>
+              clone !== undefined && clone.phase !== "running",
+          ),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        const start = tracker.start({ ...startInput, destinationPath }, harness.hooks);
+        const downloaded = fileSystem.readFileString(`${destinationPath}/number`);
+
+        // Odd: two for each try, so that the last one goes on with the disk and needs no clock.
+        refusals = 19;
+        yield* start;
+        yield* Queue.take(refused);
+        yield* TestClock.adjust("15 seconds");
+        expect(yield* ended).toMatchObject({ phase: "done" });
+        expect(yield* downloaded).toBe("1");
+        expect(yield* fileSystem.readDirectory(code)).toEqual(["app"]);
+        yield* tracker.discard(projectId);
+        yield* fileSystem.remove(destinationPath, { recursive: true });
+
+        refusals = Infinity;
+        yield* Queue.clear(refused);
+        yield* start;
+        yield* Queue.take(refused);
+        yield* TestClock.adjust("5 minutes");
+        const failed = yield* ended;
+        expect(failed).toMatchObject({ phase: "failed" });
+        expect(failed.failure).toBeUndefined();
+        expect(failed.error).toContain("Another program");
+
+        refusals = 0;
+        yield* tracker.retry(projectId, () => Effect.succeed(harness.hooks));
+        expect(yield* ended).toMatchObject({ phase: "done" });
+        expect(yield* downloaded).toBe("2");
+        expect(downloads).toBe(2);
+        expect(yield* fileSystem.readDirectory(code)).toEqual(["app"]);
+        yield* tracker.discard(projectId);
+
+        // Somebody's files stay, and Remove takes the download along that found no place.
+        yield* start;
+        expect(yield* ended).toMatchObject({ phase: "failed", failure: "destination-taken" });
+        expect(yield* fileSystem.readDirectory(code)).toHaveLength(2);
+        yield* tracker.discard(projectId);
+        expect(yield* downloaded).toBe("2");
+        expect(yield* fileSystem.readDirectory(code)).toEqual(["app"]);
+
+        yield* fileSystem.remove(destinationPath, { recursive: true });
+        yield* fileSystem.makeDirectory(destinationPath);
+        late = `${destinationPath}/late`;
+        refusals = 1;
+        yield* start;
+        expect(yield* ended).toMatchObject({ phase: "failed", failure: "destination-taken" });
+        expect(yield* fileSystem.readFileString(late)).toBe("mine");
+        yield* tracker.discard(projectId);
+
+        // A file in its place is no folder that anybody holds, so nothing is tried again.
+        late = null;
+        yield* fileSystem.remove(destinationPath, { recursive: true });
+        yield* fileSystem.writeFileString(destinationPath, "a file");
+        yield* start;
+        expect(yield* ended).toMatchObject({ phase: "failed", failure: "destination-taken" });
+        expect(yield* fileSystem.readFileString(destinationPath)).toBe("a file");
+      }).pipe(
+        Effect.provide(
+          keepingClones(harness, root).pipe(
+            Layer.provide(Layer.merge(holding, Layer.succeed(HostProcess.Platform, "win32"))),
           ),
         ),
       );

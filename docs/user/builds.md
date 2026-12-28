@@ -59,13 +59,25 @@ Opening the page starts to measure sizes, after everything else the computer doe
 
 ### One folder for what agents make
 
-Set **Folder for agents' files** to have new clones, worktrees and temporary files together, on a disk with room. Without it, they go to the data folder of Moorage Next, and new clones to the folder you pick. A place you chose for worktrees or clones in Settings still counts. Nothing that exists is moved.
+Set **Folder for agents' files** to have new clones, worktrees and temporary files together, on a disk with room. Without it, they go to the data folder of Moorage Next, and new clones to the folder you pick. **Worktree location** in Settings then shows the `worktrees` folder in it, and changes with it. A place you set for worktrees or clones yourself stays as it is. Nothing that exists is moved, and worktrees in an earlier folder are still used and cleaned up.
 
 Keep the path short: with more than about 49 characters, some programs, such as Chrome, can't use it for temporary files. The page says so, and agents keep the computer's usual folder for them until you choose a shorter one. The folder can't be a whole disk, in memory, or inside a Git repository.
 
 ### Temporary files
 
 Each thread's agent, and everything it starts, gets a folder of its own for temporary files, on disk instead of in memory. If a folder called `tmp` is already there, that one is left alone, and `moorage-tmp` is used.
+
+On Linux, a thread's folder is cleared by itself once the thread has been finished, archived or deleted for 7 days and nothing in the folder has changed for as long. Moorage Next looks once an hour. Choose other days, or **Never**, at **Clear temporary files of finished threads** on the Storage page. If you go on with a thread after that, its agent starts with an empty folder.
+
+A folder stays, however old it is, when:
+
+- its thread, or for a helper or a side chat any thread above it, is still open, or its agent still runs. A helper that a thread on another computer started counts as open;
+- a scheduled task that is switched on continues in the thread, or the thread has a goal that isn't reached;
+- a program has something in it open, works in it, or was started to put its temporary files there. Programs of other users, such as some containers, can't be seen;
+- a Git repository or worktree is anywhere in it, or something in it is write-protected, belongs to another user of the computer, or can't be read;
+- Moorage Next didn't make it, or doesn't know its thread. The folder that several agents share always stays.
+
+On Windows and macOS no temporary files are cleared, and the setting isn't shown. This setting clears nothing else: clones, worktrees and builds stay.
 
 Terminals you open keep the computer's usual folder. So do programs that always write to `/tmp`. Cursor doesn't say which thread its commands belong to, so its files go to a folder shared by several agents, as do those Codex makes for itself. Programs installed as Snap or Flatpak may not be able to open files in these folders.
 
