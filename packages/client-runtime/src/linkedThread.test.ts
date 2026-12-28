@@ -446,4 +446,15 @@ describe("missingLinkedEnvironments", () => {
       ["dismissed", true, false],
     ]);
   });
+
+  it("offers a link known only by its name", () => {
+    const missing = missingLinkedEnvironments({
+      viaEnvironmentId: EnvironmentId.make("server"),
+      links: [{ environmentId: EnvironmentId.make("laptop"), label: "laptop" }],
+      saved: new Set(),
+      removed: new Set(),
+      dismissed: new Set(),
+    });
+    expect(missing).toMatchObject([{ canAdd: true, offered: true }]);
+  });
 });

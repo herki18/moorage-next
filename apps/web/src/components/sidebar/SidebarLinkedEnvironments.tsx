@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/linked-thread";
 import { AuthAccessReadScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
+import type { PeerLinkName } from "@t3tools/contracts/peerLink";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
@@ -57,16 +57,16 @@ function LinkedEnvironments({ viaEnvironmentId, via }: ViaProps) {
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const links = useEnvironmentQuery(
-    peerLinkEnvironment.list({ environmentId: viaEnvironmentId, input: {} }),
+    peerLinkEnvironment.names({ environmentId: viaEnvironmentId, input: {} }),
   );
-  // Listing probes every linked machine, so it is read on show, never on a timer. The key is the
-  // Settings list's: both read the same query.
+  // Names come from the stored links. The Settings list would contact every linked machine each
+  // time the window is shown; here only Add and Browse contact one.
   useLiveRefresh(
     () => {
       if (!links.isPending) links.refresh();
     },
     {
-      key: `linked-environments:${viaEnvironmentId}`,
+      key: `linked-environment-names:${viaEnvironmentId}`,
       intervalMs: null,
       refreshOnShow: true,
     },
@@ -110,14 +110,14 @@ function LinkedEnvironments({ viaEnvironmentId, via }: ViaProps) {
     setDismissed((current) => [...new Set([...current, ...environmentIds])]);
     for (const environmentId of environmentIds) setReason(environmentId, null);
   };
-  const browse = (link: PeerLinkSummary) =>
+  const browse = (link: PeerLinkName) =>
     openLinkedThreads({
       viaEnvironmentId,
       environmentId: link.environmentId,
       label: link.label,
       onOpenThread: leaveSidebar,
     });
-  const addButton = (link: PeerLinkSummary, retry = false) => {
+  const addButton = (link: PeerLinkName, retry = false) => {
     const adding = addLinked.isAdding(link.environmentId);
     return (
       <Button
@@ -130,7 +130,7 @@ function LinkedEnvironments({ viaEnvironmentId, via }: ViaProps) {
             .add({
               environmentId: link.environmentId,
               label: link.label,
-              host: link.urls[0] ?? null,
+              host: null,
             })
             .then((outcome) => {
               if (outcome !== null && outcome.type !== "unreachable") {
@@ -204,9 +204,9 @@ function OfferCard({
   addButton,
 }: {
   readonly via: string;
-  readonly links: ReadonlyArray<PeerLinkSummary>;
+  readonly links: ReadonlyArray<PeerLinkName>;
   readonly onNotNow: () => void;
-  readonly addButton: (link: PeerLinkSummary) => ReactNode;
+  readonly addButton: (link: PeerLinkName) => ReactNode;
 }) {
   const gt = useGT();
   const only = links.length === 1 ? links[0]! : null;
