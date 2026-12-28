@@ -5,11 +5,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
 } from "@t3tools/contracts/orchestrationV2";
-import type {
-  PeerLinkClientPairingResult,
-  PeerLinkName,
-  PeerLinkSummary,
-} from "@t3tools/contracts/peerLink";
+import type { PeerLinkClientPairingResult, PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -130,35 +126,29 @@ export async function connectLinkedEnvironment(options: {
     : { type: "manual", label, host };
 }
 
-/** A link as it is listed, or only its name, which is read without contacting the machine. */
-type ListedLink = PeerLinkName & Partial<Pick<PeerLinkSummary, "status" | "access">>;
-
 /** A linked machine this device has not added. */
-export interface MissingLinkedEnvironment<Link extends ListedLink = PeerLinkSummary> {
-  readonly link: Link;
-  /**
-   * Only full access lets a link hand out a client pairing; other links can still be read. A name
-   * alone doesn't tell, and adding then falls back to a pairing code.
-   */
+export interface MissingLinkedEnvironment {
+  readonly link: PeerLinkSummary;
+  /** Only full access lets a link hand out a client pairing; other links can still be read. */
   readonly canAdd: boolean;
   /** Offer it unasked. Once removed or set aside here, it is only listed. */
   readonly offered: boolean;
 }
 
 /** The machines `viaEnvironmentId` links to that this device has not added. */
-export function missingLinkedEnvironments<Link extends ListedLink>(input: {
+export function missingLinkedEnvironments(input: {
   readonly viaEnvironmentId: EnvironmentId;
-  readonly links: ReadonlyArray<Link>;
+  readonly links: ReadonlyArray<PeerLinkSummary>;
   readonly saved: ReadonlySet<EnvironmentId> | ReadonlyMap<EnvironmentId, unknown>;
   readonly removed: ReadonlySet<EnvironmentId>;
   readonly dismissed: ReadonlySet<EnvironmentId>;
-}): ReadonlyArray<MissingLinkedEnvironment<Link>> {
+}): ReadonlyArray<MissingLinkedEnvironment> {
   return input.links.flatMap((link) => {
     const id = link.environmentId;
     if (link.status === "expired" || id === input.viaEnvironmentId || input.saved.has(id)) {
       return [];
     }
-    const canAdd = link.access === undefined || link.access === "full-access";
+    const canAdd = link.access === "full-access";
     return [
       { link, canAdd, offered: canAdd && !input.removed.has(id) && !input.dismissed.has(id) },
     ];
