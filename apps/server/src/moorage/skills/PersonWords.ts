@@ -36,16 +36,23 @@ const sentencesOf = (text: string): ReadonlyArray<string> =>
     .map(plain)
     .filter((sentence) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(sentence));
 
-/** Whole sentences only: "publish it" is not what "don't publish it" says. */
-function saysSentences(message: string, words: string): boolean {
+/**
+ * Whether a person's message says these sentences. Whole ones only: "publish it" is not what "don't
+ * publish it" says.
+ */
+export function saysSentences(message: string, words: string): boolean {
   // What a person quotes from the agent is not theirs.
-  const said = sentencesOf(message.replace(/^\s*>.*$/gm, ""));
+  const said = sentencesOf(withoutAppLinks(message).replace(/^\s*>.*$/gm, ""));
   const quoted = sentencesOf(withoutAppLinks(words));
   return (
     quoted.length > 0 &&
     said.some((_, start) => quoted.every((sentence, at) => said[start + at] === sentence))
   );
 }
+
+/** Whether a text has these words somewhere, also inside a quote. */
+export const containsWords = (text: string, words: string): boolean =>
+  plain(text).includes(plain(words));
 
 /**
  * What people typed in the apps, noted as it arrives. The stored messages can't tell: there an agent

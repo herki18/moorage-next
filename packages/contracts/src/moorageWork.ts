@@ -527,6 +527,8 @@ export type MoorageWorkDecideInput = typeof MoorageWorkDecideInput.Type;
 export const MoorageWorkMarkDoneInput = Schema.Struct({
   number: MoorageWorkNumber,
   expectedRevision: PositiveInt,
+  /** What the person said, when an agent marks it. */
+  words: Schema.optionalKey(Words),
 });
 export type MoorageWorkMarkDoneInput = typeof MoorageWorkMarkDoneInput.Type;
 

@@ -21,8 +21,6 @@ import {
 } from "@t3tools/contracts/moorageWork";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { McpCapabilityUnavailableError } from "@t3tools/contracts/previewAutomation";
-import * as Context from "effect/Context";
-import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
@@ -30,19 +28,12 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import { offeredWhereWorkIsKept } from "../../offeredTools.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
   ThreadManagementService.ThreadManagementService,
 ];
-
-/** Offered only to a thread on the server that keeps Work: its session holds `work`. */
-export const offeredWhereWorkIsKept = (): boolean => {
-  const fiber = Fiber.getCurrent();
-  const scope =
-    fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-  return scope === undefined || (scope.thread !== undefined && scope.capabilities.has("work"));
-};
 
 const WorkToolFailure = Schema.Union([
   OrchestratorMcpFailure,
@@ -270,7 +261,15 @@ const DecideTool = Tool.make("work_decide", {
 const MarkDoneTool = Tool.make("work_mark_done", {
   description:
     "Mark a Work Item Done when the person asks you to, from the revision you last read. A Story or Bug must be Merged, On dev or Released first: it moves to Merged by itself once every acceptance line's landing is on the project's branch. An Epic or Feature must be accepted, with everything under it Done or Rejected.",
-  parameters: Schema.Struct({ ...NumberParameter, expectedRevision: PositiveInt }),
+  parameters: Schema.Struct({
+    ...NumberParameter,
+    expectedRevision: PositiveInt,
+    words: Schema.optionalKey(
+      TrimmedNonEmptyString.check(Schema.isMaxLength(4096)).annotate({
+        description: "The person's words, if any.",
+      }),
+    ),
+  }),
   success: WorkItemRef,
   failure: WorkToolFailure,
   dependencies,
