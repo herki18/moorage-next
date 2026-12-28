@@ -13,7 +13,6 @@ import {
 } from "@t3tools/client-runtime/composer-editor/trigger-continuation";
 import {
   isProviderSkillUserInvocable,
-  mergeMoorageSkillsIntoProviderSkills,
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
@@ -46,7 +45,6 @@ import type {
   OrchestrationMessageContext,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2PromptSuggestion } from "@t3tools/contracts/orchestrationV2";
 import {
   collectAssistantCitations,
@@ -207,9 +205,8 @@ import {
 } from "./composerLocalCommands.ts";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
-import { UsageBar } from "../../moorage/accountUsage.tsx";
-import { useThreadSkills } from "../../moorage/threadSkills.ts";
-import { useSelectedAccountUsage } from "../../moorage/useAccountUsage.ts";
+import { type ModelChipUsage, useModelChipUsage } from "../../moorage/modelChipUsage.tsx";
+import { usePicksWithThreadSkills } from "../../moorage/threadSkills.ts";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 import {
@@ -535,22 +532,23 @@ function ModelChip(props: {
   readonly threadRef: ScopedThreadRef;
   readonly compact: boolean;
   readonly summary: ReturnType<typeof useModelSummary>;
-  /** What the shown model runs on, whose usage the chip draws. */
-  readonly selection: ModelSelection | null;
-  readonly onLongPress: (() => void) | undefined;
+  readonly usage: ModelChipUsage;
 }) {
   const theme = useTheme();
   const { summary } = props;
-  const usage = useSelectedAccountUsage(props.threadRef.environmentId, props.selection);
-  const badged = summary.badge?.showBadge === true;
   const title = summary.effortLabel ? `${summary.label} · ${summary.effortLabel}` : summary.label;
+  const usage = useModelChipUsage(props.threadRef.environmentId, props.usage, summary, title);
   return (
     <Pressable
       onPress={() => openModelPicker(props.threadRef)}
-      onLongPress={props.onLongPress}
-      accessibilityTitle={[title, badged ? summary.badge?.displayName : null, usage.spoken]
-        .filter(Boolean)
-        .join(", ")}
+      accessibilityTitle={
+        !props.compact
+          ? undefined
+          : summary.badge?.showBadge
+            ? `${title}, ${summary.badge.displayName}`
+            : title
+      }
+      {...usage.press}
       layout={{
         flexDirection: "row",
         alignItems: "center",
@@ -564,31 +562,16 @@ function ModelChip(props: {
       }}
     >
       {summary.driver === null ? null : (
-        <View layout={{ height: 22, justifyContent: "center" }}>
-          <ProviderInstanceIcon
-            driver={summary.driver}
-            iconUrl={summary.iconUrl}
-            displayName={summary.badge?.displayName ?? ""}
-            accentColor={summary.badge?.accentColor}
-            badgeText={summary.badge?.initials}
-            showBadge={badged}
-            surfaceColor={theme.composerSurface}
-            size={16}
-          />
-          {/* Under the logo only, clear of the initials that overlap its right edge. */}
-          <View
-            isUserInteractionEnabled={false}
-            layout={{
-              position: "absolute",
-              left: 0,
-              bottom: 0,
-              height: 3,
-              width: badged ? 11 : 16,
-            }}
-          >
-            <UsageBar mark={usage.mark} driver={summary.driver} inset={0} bottom={0} />
-          </View>
-        </View>
+        <ProviderInstanceIcon
+          driver={summary.driver}
+          iconUrl={summary.iconUrl}
+          displayName={summary.badge?.displayName ?? ""}
+          accentColor={summary.badge?.accentColor}
+          badgeText={summary.badge?.initials}
+          showBadge={summary.badge?.showBadge === true}
+          surfaceColor={theme.composerSurface}
+          size={16}
+        />
       )}
       {props.compact ? null : (
         <Text
@@ -603,6 +586,7 @@ function ModelChip(props: {
         </Text>
       )}
       <Icon name="chevron.down" size={10} color={theme.secondary} />
+      {usage.bar}
     </Pressable>
   );
 }
@@ -781,33 +765,22 @@ export const Composer = memo(function Composer(props: {
   });
   const savingEdit = useQueuedRunEditSaving(props.threadRef);
   // Resolved once and shared, so the command menu and its hooks don't each subscribe again.
-  const picks = useThreadPicks(props.threadRef);
+  const picks = usePicksWithThreadSkills(
+    useThreadPicks(props.threadRef),
+    props.threadRef,
+    props.run !== undefined,
+  );
   const local = useComposerLocalCommands(props.threadRef, props.run !== undefined, picks);
   const { project, cwd } = useComposerWorkspace(props.threadRef, props.run !== undefined, picks);
   // What the draft's `$skill` and `model:` mentions chip as.
-  const threadSkills = useThreadSkills(
-    props.threadRef.environmentId,
-    props.run === undefined
-      ? { projectId: picks.projectId ?? undefined }
-      : { threadId: props.threadRef.threadId },
-  );
-  const skills = useMemo(
-    () =>
-      mergeMoorageSkillsIntoProviderSkills(
-        local.provider ? resolveProviderSkillsForCwd(local.provider, cwd) : [],
-        threadSkills,
-        local.provider?.driver,
-      ),
-    [local.provider, cwd, threadSkills],
-  );
   const skillLabels = useMemo(
     () =>
       new Map(
-        skills
+        (local.provider ? resolveProviderSkillsForCwd(local.provider, cwd) : [])
           .filter(isProviderSkillUserInvocable)
           .map((skill) => [skill.name, skill.displayName?.trim() || skill.name] as const),
       ),
-    [skills],
+    [local.provider, cwd],
   );
   const modelLabels = useMemo(
     () =>
@@ -1097,6 +1070,10 @@ export const Composer = memo(function Composer(props: {
           chipSelection,
         );
   const summary = useModelSummary(chipModel, chipSelection);
+  const usage: ModelChipUsage = {
+    selection: chipSelection,
+    onLongPress: local.offersUsageLimits ? () => setUsageOpenedAt(Date.now()) : undefined,
+  };
   const audioModel = queuedEdit?.followsThreadSelection ? picks.current : chipModel;
   const acceptsAudio =
     dictationEnabled && maxAudioBytes !== undefined && audioModel?.supportsAudioInput === true;
@@ -1897,13 +1874,7 @@ export const Composer = memo(function Composer(props: {
     <>
       {compactControl}
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
-      <ModelChip
-        threadRef={props.threadRef}
-        compact={!expanded}
-        summary={summary}
-        selection={chipSelection}
-        onLongPress={local.offersUsageLimits ? () => setUsageOpenedAt(Date.now()) : undefined}
-      />
+      <ModelChip threadRef={props.threadRef} compact={!expanded} summary={summary} usage={usage} />
       {expanded ? <View layout={{ flex: 1 }} /> : null}
       {dictation.isAvailable || dictating ? (
         <RoundButton
@@ -2020,7 +1991,6 @@ export const Composer = memo(function Composer(props: {
         local={local}
         project={project}
         cwd={cwd}
-        skills={skills}
         onEdit={menuEdit}
         onSettle={menuSettle}
         onExpandSkill={menuExpandSkill}
