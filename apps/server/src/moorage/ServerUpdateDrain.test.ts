@@ -165,6 +165,15 @@ const makeHarness = (options: HarnessOptions = {}) =>
     };
   });
 
+/** The first of two checks for a new release has ended once the second one reads the state file. */
+const twoMoreChecks = Effect.fn(function* (stateFileReads: Queue.Queue<string>) {
+  yield* Queue.clear(stateFileReads);
+  for (const _check of [1, 2]) {
+    yield* TestClock.adjust("10 minutes");
+    yield* Queue.take(stateFileReads);
+  }
+});
+
 const seedProjectAndThread = Effect.fn(function* (input: {
   readonly projectId: string;
   readonly projectTitle: string;
@@ -1627,6 +1636,7 @@ it.effect(
             const status = Option.getOrThrow(yield* Fiber.join(failed));
             expect(status.lastFailure?.reason).toBe(reason);
             yield* TestClock.adjust("1 day");
+            yield* twoMoreChecks(harness.stateFileReads);
             expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
             return status;
           });
@@ -1640,11 +1650,69 @@ it.effect(
         expect([passing.phase, passing.availableVersion]).toEqual(["waiting", "999.0.1"]);
         expect(yield* SubscriptionRef.get(refused)).toEqual(refusals);
 
+        // The other one is the newest again, as when a release is taken back.
+        yield* Ref.set(harness.releaseVersionRef, "999.0.0");
+        yield* twoMoreChecks(harness.stateFileReads);
+        expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
+        expect((yield* drain.getStatus).availableVersion).toBe("999.0.1");
+        const asked = yield* Effect.exit(drain.update({ targetVersion: "999.0.0" }));
+        expect(Exit.isFailure(asked)).toBe(true);
+        expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+
         yield* Ref.set(harness.failStagingRef, null);
         yield* drain.installNow;
         expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.1");
       }).pipe(Effect.provide(harness.layer));
     }),
+);
+
+it.effect("a refused release and one that fails to install do not make each other try again", () =>
+  Effect.gen(function* () {
+    const tries = yield* Queue.unbounded<string>();
+    const harness = yield* makeHarness({
+      failInstall: true,
+      onInstallStart: () => Queue.offer(tries, "install").pipe(Effect.asVoid),
+    });
+    yield* Effect.gen(function* () {
+      const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+      const failureOf = (version: string) =>
+        drain.subscribeStatus.pipe(
+          Stream.filter(({ lastFailure }) => lastFailure?.version === version),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+      const failed = yield* failureOf("999.0.0");
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.join(failed);
+      expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
+      expect(yield* Queue.take(tries)).toBe("install");
+
+      const reason = "This service cannot run it.";
+      const cause = new PinnedRuntimePreflightBlockedError({
+        version: "999.0.1",
+        reason,
+        untilRestart: true,
+      });
+      yield* Ref.set(harness.releaseVersionRef, "999.0.1");
+      yield* Ref.set(harness.failStagingRef, new ServerSelfUpdateError({ reason, cause }));
+      const refused = yield* failureOf("999.0.1");
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("10 minutes");
+      yield* Fiber.join(refused);
+      expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.1");
+
+      // The older one still waits for its next try, also when work ends.
+      yield* emitWorkEvent("thread-1", "run-1");
+      yield* twoMoreChecks(harness.stateFileReads);
+      expect(yield* Queue.size(tries)).toBe(0);
+      // Its failure is now the last one, which must not bring the refused one back.
+      expect(Exit.isFailure(yield* Effect.exit(drain.installNow))).toBe(true);
+      expect(yield* Queue.take(tries)).toBe("install");
+      yield* twoMoreChecks(harness.stateFileReads);
+      expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
+    }).pipe(Effect.provide(harness.layer));
+  }),
 );
 
 it.effect("a release that was undone here is tried again only by a person", () =>

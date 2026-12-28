@@ -149,7 +149,10 @@ interface DrainInternalState {
   readonly available: AvailableRelease | null;
   readonly drain: ActiveDrain | null;
   readonly installingVersion: string | null;
+  /** What clients see. Whether a version may be tried again is in `failures`. */
   readonly lastFailure: InstallFailure | null;
+  /** By version, for this server run, so that one release's failure can't undo another's. */
+  readonly failures: ReadonlyMap<string, InstallFailure>;
   readonly autoDrainFiber: Fiber.Fiber<void, never> | null;
   readonly installWatchdogFiber: Fiber.Fiber<void, never> | null;
 }
@@ -159,16 +162,19 @@ const INITIAL_INTERNAL_STATE: DrainInternalState = {
   drain: null,
   installingVersion: null,
   lastFailure: null,
+  failures: new Map(),
   autoDrainFiber: null,
   installWatchdogFiber: null,
 };
 
 const isAutomaticRetrySuppressed = (
-  { lastFailure }: DrainInternalState,
+  { failures }: DrainInternalState,
   version: string,
   nowMs: number,
-): boolean =>
-  lastFailure?.version === version && (lastFailure.retryAt === null || nowMs < lastFailure.retryAt);
+): boolean => {
+  const failure = failures.get(version);
+  return failure !== undefined && (failure.retryAt === null || nowMs < failure.retryAt);
+};
 
 const extractFailureReason = (cause: Cause.Cause<unknown>, fallback: string): string => {
   const err = Cause.squash(cause);
@@ -188,10 +194,12 @@ const extractFailureReason = (cause: Cause.Cause<unknown>, fallback: string): st
  * A release that did not start here, or refused this server, stays a person's decision, whatever a
  * later try ran into.
  */
-const withFailure = (state: DrainInternalState, failure: InstallFailure): InstallFailure =>
-  state.lastFailure?.version === failure.version && state.lastFailure.retryAt === null
-    ? { ...failure, step: state.lastFailure.step, retryAt: null }
-    : failure;
+const withFailure = (state: DrainInternalState, failure: InstallFailure) => {
+  const earlier = state.failures.get(failure.version);
+  const lastFailure =
+    earlier?.retryAt === null ? { ...failure, step: earlier.step, retryAt: null } : failure;
+  return { lastFailure, failures: new Map(state.failures).set(failure.version, lastFailure) };
+};
 
 /** The launcher notes a code; the person reads this. The code stays in the server's log. */
 const launcherFailureReason = (code: string | undefined): string => {
@@ -704,6 +712,8 @@ const make = Effect.gen(function* () {
         ) {
           return latest;
         }
+        const failures = new Map(latest.failures);
+        if (downloaded && failures.get(version)?.step === "download") failures.delete(version);
         return {
           ...latest,
           available: {
@@ -716,11 +726,8 @@ const make = Effect.gen(function* () {
             waitingSince: latest.available?.waitingSince ?? nowIso,
             autoDrainAnchorAt: latest.available?.autoDrainAnchorAt ?? nowIso,
           },
-          lastFailure:
-            latest.lastFailure?.version !== version ||
-            (downloaded && latest.lastFailure.step === "download")
-              ? null
-              : latest.lastFailure,
+          lastFailure: failures.get(version) ?? null,
+          failures,
         };
       }),
     );
@@ -749,7 +756,7 @@ const make = Effect.gen(function* () {
           return {
             ...latest,
             available: isOffered || offered.version !== failure.version ? offered : null,
-            lastFailure: withFailure(latest, failure),
+            ...withFailure(latest, failure),
           };
         });
       }),
@@ -843,7 +850,7 @@ const make = Effect.gen(function* () {
             current.available === null ? null : { ...current.available, autoDrainAnchorAt: nowIso },
           drain: null,
           installingVersion: null,
-          lastFailure: withFailure(current, {
+          ...withFailure(current, {
             version: input.targetVersion,
             reason: input.failureReason,
             step: "install",
@@ -1156,9 +1163,8 @@ const make = Effect.gen(function* () {
             yield* Ref.set(stateRef, { ...current, autoDrainFiber: null });
             return;
           }
-          const failure =
-            current.lastFailure?.version === current.available.version ? current.lastFailure : null;
-          if (failure !== null && failure.retryAt === null) {
+          const failure = current.failures.get(current.available.version);
+          if (failure?.retryAt === null) {
             yield* Ref.set(stateRef, { ...current, autoDrainFiber: null });
             return;
           }
@@ -1380,7 +1386,7 @@ const make = Effect.gen(function* () {
     if (
       launcherUpdate?.targetVersion === targetVersion &&
       (launcherUpdate.status === "rolled-back" || launcherUpdate.status === "failed") &&
-      current.lastFailure?.version !== targetVersion &&
+      !current.failures.has(targetVersion) &&
       current.available?.downloadedAt == null
     ) {
       // It already failed to start here, so only a person tries it again.
