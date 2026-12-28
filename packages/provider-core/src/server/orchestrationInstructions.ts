@@ -3,9 +3,6 @@ import * as NodeCrypto from "node:crypto";
 import type { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 import { skipProductInstructions } from "./moorageInstructions.ts";
-import { MOORAGE_DELEGATION_RULE } from "./moorageDelegationInstructions.ts";
-import { MOORAGE_VISUALS_RULE } from "./moorageVisualsInstructions.ts";
-import { MOORAGE_WORK_INSTRUCTIONS } from "./moorageWorkInstructions.ts";
 import { AGENT_FEEDBACK_INSTRUCTIONS } from "./runtimeInstructions.ts";
 
 // In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle T3 Code, so
@@ -38,7 +35,6 @@ Ordinary coding tasks need no T3 tools.
       : `Use \`delegate_task\` for subagents, including when the child uses your provider and model. Set \`isolation:"worktree"\` for a separate checkout.`
   } Workflow only when asked.
 - Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
-${MOORAGE_DELEGATION_RULE}
 - Reviews and re-checks: a new \`delegate_task\` by default, with original brief, prior findings and objections.
 - User wants to keep working with a reviewer: \`t3_thread_send\` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.
 - Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local \`git diff --binary\` against their base into the task or follow-up, plus new files and uncommitted edits.
@@ -63,7 +59,6 @@ ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
   `### Visuals and preview
 
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
-${MOORAGE_VISUALS_RULE}
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
 ];
 
@@ -120,8 +115,6 @@ export interface T3AcpInstructionState {
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
-  /** Moorage Next's Work tools. */
-  readonly hasWorkTools?: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
@@ -135,7 +128,6 @@ export function t3AcpInstructions(state: T3AcpInstructionState): string {
           ...(state.hasBrowserTools ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
           ...(state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
           T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
-          ...(state.hasWorkTools === true ? [MOORAGE_WORK_INSTRUCTIONS] : []),
           ...(state.toolExposure === "deferred-proxy"
             ? [T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS]
             : []),
@@ -170,7 +162,6 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
-    (input.previousState.hasWorkTools === true) === (input.state.hasWorkTools === true) &&
     input.previousState.toolExposure === input.state.toolExposure
   ) {
     return input.prompt;
@@ -251,15 +242,10 @@ export function stripT3PromptInstructions(text: string): string {
   return text.slice(...t3UserTextRange(text));
 }
 
-const orchestrationInstructions = (
-  hasDeviceTools: boolean,
-  hasBrowserTools: boolean,
-  hasWorkTools = false,
-) =>
+const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
   T3_CODE_ORCHESTRATION_INSTRUCTIONS +
   (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
-  (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "") +
-  (hasWorkTools ? `\n${MOORAGE_WORK_INSTRUCTIONS}\n` : "");
+  (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -271,13 +257,9 @@ export function t3OrchestrationPrompt(input: {
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
-  /** Moorage Next's Work tools; their rules go with the orchestration instructions. */
-  readonly hasWorkTools?: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
   readonly browserInstructionsDelivered: boolean;
-  /** Unset: Work is not tracked on its own and arrives only with the orchestration block. */
-  readonly workInstructionsDelivered?: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
@@ -292,17 +274,8 @@ export function t3OrchestrationPrompt(input: {
           input.hasDeviceTools && !input.deviceInstructionsDelivered
             ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
-          input.hasWorkTools === true && input.workInstructionsDelivered === false
-            ? MOORAGE_WORK_INSTRUCTIONS
-            : undefined,
         ]
-      : [
-          orchestrationInstructions(
-            input.hasDeviceTools,
-            input.hasBrowserTools,
-            input.hasWorkTools === true,
-          ),
-        ]),
+      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools)]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -314,9 +287,6 @@ export function t3OrchestrationSystemPrompt(
   hasT3Mcp: boolean,
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
-  hasWorkTools = false,
 ): string | undefined {
-  return hasT3Mcp
-    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, hasWorkTools)
-    : undefined;
+  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools, hasBrowserTools) : undefined;
 }

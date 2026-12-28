@@ -7,11 +7,14 @@ import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { makeCallingAgent } from "../../callingAgent.ts";
 import * as ProductStore from "../../products/ProductStore.ts";
 import * as WorkStore from "../WorkStore.ts";
+import { makePassedWords } from "./passedWords.ts";
 import { type WorkItemRef, WorkToolkit } from "./tools.ts";
 
 /** A Proposed item keeps no landings, so work on it would not show. */
 const PROPOSED_NEXT =
   "Nobody accepted this item yet. If the person asked you to build it, accept it with work_decide and their words; if not, ask them before you build. It takes landings only once it is accepted.";
+const HELPER_PROPOSED_NEXT =
+  "Nobody accepted this item yet, and it takes landings only once it is accepted. If your task quotes the person's own words for it, accept it with work_decide and that sentence. If not, do your task and say in your result that the item waits for the person's yes.";
 
 const refOf = (item: MoorageWorkItem): WorkItemRef => ({
   number: item.number,
@@ -79,6 +82,7 @@ const make = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(WorkStore.WorkStore);
   const products = yield* Effect.serviceOption(ProductStore.ProductStore);
   const caller = yield* makeCallingAgent("Work");
+  const passedWords = yield* makePassedWords;
 
   const work = Effect.fn("WorkTools.work")(function* () {
     yield* McpInvocationContext.requireMcpCapability("work");
@@ -213,22 +217,25 @@ const make = Effect.gen(function* () {
     work_decide: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const service = yield* work();
-        const { actor } = yield* caller();
-        return refOf(yield* service.decide(input, actor));
+        const agent = yield* caller();
+        const note = yield* passedWords(agent, input.words);
+        return refOf(yield* service.decide({ ...input, note }, agent.actor));
       }),
     ),
     work_mark_done: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const service = yield* work();
-        const { actor } = yield* caller();
-        return refOf(yield* service.markDone(input, actor));
+        const agent = yield* caller();
+        const note = yield* passedWords(agent, input.words);
+        return refOf(yield* service.markDone({ ...input, note }, agent.actor));
       }),
     ),
     work_send_back: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const service = yield* work();
-        const { actor } = yield* caller();
-        return refOf(yield* service.sendBack(input, actor));
+        const agent = yield* caller();
+        const note = yield* passedWords(agent, input.words);
+        return refOf(yield* service.sendBack({ ...input, note }, agent.actor));
       }),
     ),
     work_note: McpToolAccess.writesWithCapability((input) =>
@@ -256,7 +263,7 @@ const make = Effect.gen(function* () {
     work_attach: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const service = yield* work();
-        const { actor, environmentId, threadId } = yield* caller();
+        const { actor, environmentId, helper, threadId } = yield* caller();
         const tie = yield* service.tie(
           { number: input.number, environmentId, threadId, how: "worked_on" },
           actor,
@@ -266,7 +273,7 @@ const make = Effect.gen(function* () {
           number: tie.number,
           how: tie.how,
           state,
-          ...(state === "proposed" ? { next: PROPOSED_NEXT } : {}),
+          ...(state === "proposed" ? { next: helper ? HELPER_PROPOSED_NEXT : PROPOSED_NEXT } : {}),
         };
       }),
     ),

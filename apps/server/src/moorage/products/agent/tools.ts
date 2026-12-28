@@ -8,9 +8,7 @@ import {
 } from "@t3tools/contracts/moorageProducts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { McpCapabilityUnavailableError } from "@t3tools/contracts/previewAutomation";
-import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Fiber from "effect/Fiber";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
@@ -24,6 +22,7 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../../../vcs/VcsStatusBroadcaster.ts";
+import { offeredToLinksToo, offeredWhereWorkIsKept } from "../../offeredTools.ts";
 import * as CheckoutSetup from "../CheckoutSetup.ts";
 
 const dependencies = [
@@ -38,21 +37,6 @@ const dependencies = [
   Path.Path,
   SecureRandom.SecureRandom,
 ];
-
-const currentScope = () => {
-  const fiber = Fiber.getCurrent();
-  return fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-};
-
-/** Offered to a thread on the server that keeps Projects, which keeps Work by the same rule. */
-const offeredWhereProjectsAreKept = (): boolean => {
-  const scope = currentScope();
-  return scope === undefined || (scope.thread !== undefined && scope.capabilities.has("work"));
-};
-
-/** Also to a linked environment, whose server that keeps Projects asks it for their code. */
-const offeredToLinks = (): boolean =>
-  offeredWhereProjectsAreKept() || currentScope()?.client?.linked === true;
 
 const ToolFailure = Schema.Union([
   OrchestratorMcpFailure,
@@ -103,7 +87,7 @@ const CheckoutsTool = Tool.make("project_checkouts", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereProjectsAreKept);
+  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
 
 /** What a linked environment is given to clone, since only the server that keeps Projects knows. */
 export const ProjectCode = Schema.Struct({
@@ -147,6 +131,6 @@ const GetCodeTool = Tool.make("project_get_code", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, offeredToLinks);
+  .annotate(McpSchema.EnabledWhen, offeredToLinksToo);
 
 export const ProjectCheckoutToolkit = Toolkit.make(CheckoutsTool, GetCodeTool);

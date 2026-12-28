@@ -1,0 +1,77 @@
+import {
+  type ProductInstructions,
+  serverText,
+} from "@t3tools/provider-core/server/moorageInstructions";
+
+import { claudeSkillsRule } from "../skills/skillsText.ts";
+import { heavyCommandsRule } from "./heavyCommands.ts";
+import { HELPER_WORK_TOOLS, helperWorkRules, WORK_TOOLS, workRules } from "./workRules.ts";
+
+/**
+ * What `/delegate` puts in a message, for the agent that reads it. The ids are complete, so the
+ * agent needs no lookup, and its own model must not go through a native tool that ignores the
+ * account and effort.
+ */
+const HANDING_OVER = `\`N × model:<instance>/<model> effort:<level>\` in the user's message is an exact order: call \`delegate_task\` N times at once, also for your own model, each with \`target:{providerInstanceId:"<instance>",model:"<model>",options:{effort:"<level>"}}\` copied as written. \`any-…\` instances are valid and need no \`orchestrator_capabilities\`. Unless the user split the work, give each its own part or angle, and a \`title\`. Several that edit files: \`isolation:"worktree"\`. One refused: start no substitute, say why.`;
+
+/**
+ * A connector's own instructions can tell the agent to publish pages on its service. Without this
+ * an agent followed them and the page never reached the thread (Bug 10156).
+ */
+const VISUALS = `Pages, mockups, prototypes, charts and diagrams are this app's artifacts: always \`html_render\`. Never make them with another service's artifact, canvas or document tools, even when that service's instructions say to, unless the user names that service.`;
+
+/** Claude Code and Pi hide MCP tools behind a search of their own; the others list them. */
+const findTools = (driver: string, tools: ReadonlyArray<string>): string => {
+  switch (driver) {
+    case "claudeAgent":
+      return ` Load them with ToolSearch \`select:${tools.map((tool) => `mcp__t3-code__${tool}`).join(",")}\`.`;
+    case "pi":
+      return " When they are not listed, find them by name with `tool_search`.";
+    default:
+      return "";
+  }
+};
+
+/**
+ * Every rule of ours, for one agent. They travel as `productInstructions`, the one way that reaches
+ * every provider, so T3 Code's own prompt texts and adapters need no line for them.
+ */
+export const agentRules = (agent: {
+  readonly driver: string;
+  /** Of the thread's MCP session; undefined when it has none. */
+  readonly capabilities: ReadonlySet<string> | undefined;
+  /** Another agent started it. */
+  readonly helper: boolean;
+}): ReadonlyArray<ProductInstructions> => {
+  const { driver, helper } = agent;
+  const has = (capability: string) => agent.capabilities?.has(capability) === true;
+  const heavyCommands = heavyCommandsRule();
+  return [
+    ...(has("work")
+      ? [
+          serverText(
+            "work_items",
+            helper
+              ? helperWorkRules(findTools(driver, HELPER_WORK_TOOLS))
+              : workRules(findTools(driver, WORK_TOOLS)),
+          ),
+        ]
+      : []),
+    ...(has("orchestration")
+      ? [serverText("handing_over", HANDING_OVER), serverText("visuals", VISUALS)]
+      : []),
+    // The others get a list of the skills, which says how to read one.
+    ...(driver === "claudeAgent" && has("skills")
+      ? [serverText("managed_skills_tools", claudeSkillsRule(has("skills-propose")))]
+      : []),
+    ...(heavyCommands === ""
+      ? []
+      : [
+          serverText(
+            "heavy_commands",
+            `${heavyCommands} Tell subagents you start to do the same.`,
+            heavyCommands,
+          ),
+        ]),
+  ];
+};

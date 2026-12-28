@@ -1,7 +1,3 @@
-import {
-  setBuildQueueInstalled,
-  setTurnInstalled,
-} from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { PosixProbeTimeoutStart } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
@@ -17,6 +13,7 @@ import {
   linkStandIns,
   prependBuildServiceBinToPath,
 } from "./moorage/buildServiceRuntime.ts";
+import { setBuildQueueInstalled, setTurnInstalled } from "./moorage/rules/heavyCommands.ts";
 import { fixPath } from "./os-jank.ts";
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";

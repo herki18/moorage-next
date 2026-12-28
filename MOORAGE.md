@@ -285,9 +285,7 @@ fork's file.
     `packages/contracts/src`.
   - Client: `rpc/client.ts` (the subscription's name) and `package.json` in `packages/client-runtime`.
   - `SECURITY.md` names the share link among the principals.
-  - Tests and budgets: `auth/RpcAuthorization.test.ts` (the scopes of the new calls) and
-    `provider/agentContextBudget.json`, which counts the comment and Snap tools. A merge that brings
-    other tools changes that number; measure it again then.
+  - Tests: `auth/RpcAuthorization.test.ts` (the scopes of the new calls).
   - `package.json` in `apps/server`: `pngjs`, which shrinks a Snap's picture for a model.
 - Drawn pages opened large, and page-size sketches. T3 Code's files changed:
   `apps/web/src/components/chat/HtmlRenderDialog.tsx` and `HtmlRenderFrame.tsx` (sizes, Fit; the
@@ -295,8 +293,8 @@ fork's file.
   `apps/web/src/lib/assistantTextSelection.ts` (where Cite's comment box opens on a scaled page),
   `packages/shared/src/htmlRender.ts` and `htmlRender/bootstrap.js` (`pageWidth`, which the page also
   reports itself, since an artifact keeps only the file), `apps/server/src/htmlRender/HtmlRender.ts`
-  (measured at that one width) and `mcp/toolkits/html/tools.ts` (the option, counted in
-  `agentContextBudget.json`).
+  (measured at that one width) and `mcp/toolkits/html/tools.ts` (the option, taken out of T3 Code's
+  size budget by name in `moorage/agentTools.testkit.ts`).
 - Versions, comments and share links of artifacts. An agent's file made again in its thread under
   the same series (`artifacts.series`: its full path where known, else its name) is the next
   version, also when the earlier ones are in the bin. Versions go by when each file was made, not
@@ -305,7 +303,7 @@ fork's file.
   but undoing a Remove brings back only what it binned (by its `removedAt`), not older versions.
   A person's files never become versions, since pasted pictures share one name, and neither do files
   found after a crash, whose names are made up. Agents read and write comments through their own
-  tool group, `artifact_comments` and `artifact_comment` (also in `evals/mcp-tool-use/run.ts`), and
+  tool group, `artifact_comments` and `artifact_comment`, and
   only on what their own thread made. A comment, resolve or share changes no list: it is published
   with the artifact's numbers, and only pages showing it read it again.
   A share link is `<share id>.<signature>` signed with a server secret of its own, so nothing that
@@ -317,8 +315,8 @@ fork's file.
   can be reached without signing in (the tailnet, the network, a public address), and not through a
   relay that wants a sign-in.
 - Snaps for agents: `snap_list`, `snap_read`, `snap_take` and `snap_mark_fixed`
-  (`artifacts/SnapTools.ts`), registered with plain `toolkitRegistration` like the Work tools and
-  listed in `evals/mcp-tool-use/run.ts` (cases in `cases/snaps.ndjson`). Only agents in threads get
+  (`artifacts/SnapTools.ts`), registered with plain `toolkitRegistration` like the Work tools
+  (eval cases in `cases/snaps.ndjson`). Only agents in threads get
   them, and any thread reads every Snap, since one a person takes has no thread; one in the bin is
   not found. `snap_read` hands the model a copy no wider than `preview_snapshot`'s picture
   (`modelPicture.ts`): a PNG is shrunk, a JPEG or WebP goes only when it already fits, and the
@@ -361,8 +359,7 @@ fork's file.
   `environment.ts`, `clientRpcPermissions.ts` and `index.ts`; `rpc/client.ts` and `package.json`
   in `packages/client-runtime`.
 - Agents and Projects' code. `products/agent/` holds `project_checkouts` and `project_get_code`,
-  registered in `mcp/McpHttpServer.ts` like the Work tools, listed in `evals/mcp-tool-use/run.ts`
-  and counted in `provider/agentContextBudget.json`. A clone, the app's or an agent's, goes through
+  registered in `mcp/McpHttpServer.ts` like the Work tools. A clone, the app's or an agent's, goes through
   `products/CheckoutClone.ts`, which `ws.ts` calls for `projectCloneStart` and Retry, so both get the
   same folder, branch and setup. Another computer is reached only through a peer link: the server
   that keeps Products asks the linked environment's own `project_get_code` with the Project's
@@ -458,20 +455,37 @@ fork's file.
   - `buildRuntimeInstructions` carries the text to ACP, Cursor, Copilot, OpenCode and Muse Code, which need no
     lines of their own as long as they hand it their whole `runtimePolicy`. Codex gets entries of
     their own, each under its 4,000 bytes, which is where the limit people see comes from. Pi gets a
-    command before a turn. Other providers' own subagents than Claude's get none.
+    command before a turn. Muse Code puts T3 Code's text into every prompt, which its recorded
+    conversations check; ours goes in only when it changed or a compaction dropped it
+    (`makeInstructionsOnce`). Only Claude and OpenCode 2 tell their own subagents too.
   - Claude Code records the system prompt with a conversation's first request and sends that record
     until it compacts, so a new process with another prompt changes nothing. Claude therefore gets
-    the first text in its system prompt and each later one beside a message, tracked with the app
-    notes' digests. A `SessionStart` hook for `compact` hands over the newest text, as a compaction
-    builds the prompt from what the process started with. `SubagentStart` does it for its subagents.
+    the first text in its system prompt and each later one beside a message, each section tracked by
+    itself with the app notes' digests (`moorage/instructions/claudeInstructions.ts`). A
+    `SessionStart` hook for `compact` hands over what changed, as a compaction builds the prompt from
+    what the process started with. `SubagentStart` does it for its subagents.
   - A turn that is only a slash command goes without a text that changed since the last message, on
     Claude and the ACP agents alike; the next message brings it.
   - A server that keeps no Products answers from a copy (below); `instructions/instructionCopy.ts` is
     both ends of it.
   - `isT3RuntimeBlock` in `orchestrationInstructions.ts` must know every section that
-    `buildRuntimeInstructions` writes, or a replayed prompt shows it as the person's words.
+    `buildRuntimeInstructions` writes, or a replayed prompt shows it as the person's words. A new
+    section of ours only needs its name in `ServerSection` in `moorageInstructions.ts`.
   - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without
     that line; each edit then costs Codex a needless `thread/resume`.
+- Our own rules for agents: Work Items, `/delegate`, visuals, `turn` and the skill tools
+  (`apps/server/src/moorage/rules/`). `moorage/agentSession.ts` puts them on every turn, as sections
+  of `productInstructions`, so they reach each provider the way described above and T3 Code's prompt
+  texts hold none of ours.
+  - An agent gets a rule only with the tools for it. Cursor and both of OpenCode find out by
+    themselves whether T3 Code's tools arrived, so they ask `instructionsWithTools`.
+  - A provider's own subagents get only the `turn` rule and the skills
+    (`subagentInstructions`): a rule such as "asking you to build it is their yes" is for the agent
+    a person talks to. Such a subagent calls tools as its thread, so the server can't tell them apart.
+  - `agentRules.test.ts` tries every provider with the fakes of its own tests and fails when a rule
+    is missing or comes twice, also when a new provider is not in it. `agentContext.json` beside it
+    holds the size of our texts and tools; T3 Code's `provider/agentContextBudget.json` stays as it
+    is, since its test leaves ours out with `withoutMoorage`.
 - Copies on linked computers (`apps/server/src/moorage/copies/`). The server that keeps Products works
   out what a thread in each repository gets and posts that finished table over its links
   (`CopySender.ts`); the other server only looks a repository up (`ReceivedCopies.ts`) and never
@@ -504,39 +518,37 @@ fork's file.
   the agent's thread as filed there), update (its parent too), note, record a landing, link a pull
   request, accept or reject, mark Done, and add an item to the thread. Agents file no Tasks. The
   work kinds decide what may sit under what, for agents and people alike, and a move drops what the
-  item covered of its old parent's requirements. An accept needs no words. `put` and `remove` stay
-  with the person: no tool does them, and `WorkStore` refuses them from an agent. Each change keeps the agent and its thread
+  item covered of its old parent's requirements. An accept needs no words, but for a helper (below).
+  `put` and `remove` stay with the person: no tool does them, and `WorkStore` refuses them from an
+  agent. Each change keeps the agent and its thread
   (`MoorageWorkActor.thread`); the name the history shows carries the thread's title, and an
-  agent's update leaves a note that says what it changed. The tools and a short rules text
-  (`packages/provider-core/src/server/moorageWorkInstructions.ts`) reach only a thread whose
-  session holds the MCP capability `work`, which a server gives where its Work storage opened.
-  T3 Code's files hold a line or a few each:
-  - `mcp/McpHttpServer.ts`: the tools in `layerTools`, registered with `toolkitRegistration`, so
-    they need no work-log copy in `T3_MCP_TOOLS` and show as plain tool calls.
-  - `mcp/McpInvocationContext.ts` (the capability) and `orchestration-v2/ProviderSessionManager.ts`
-    (it is given, and a live credential without it is replaced).
-  - The rules go wherever T3 Code puts its own instructions for each provider: Claude's system
-    prompt append (`ClaudeAdapter.ts`), an additional-context entry of its own for Codex
-    (`CodexAdapter.ts`, `provider/CodexDeveloperInstructions.ts`), the ACP and OpenCode
-    instructions (`orchestrationInstructions.ts` in `packages/provider-core`, with one line each in
-    the adapters of `provider-acp`, which also carries Antigravity, Kiro and fx, `provider-cursor`,
-    which keeps a sent flag for them as it does for the browser guide, `provider-copilot`, and both
-    of `provider-opencode`), Pi's system prompt through T3's Pi extension (the `T3_MCP_WORK_TOOLS`
-    flag in `provider-pi`'s `mcpInjection.ts` and `mcpExtensionSource.ts`, with Pi's own copy that
-    says to find the tools with `tool_search`), and each Muse Code turn's input beside the browser
-    guide (`provider-muse`'s `adapter.ts`). `package.json` in `provider-core` exports the file. No
-    type or test fails if a merge drops the capability lines in `ProviderSessionManager.ts` or the
-    one-line uses in the ACP and OpenCode adapters; check them after a merge.
-  - After each T3 Code merge, search for every `has("preview")` and every use of
-    `T3_CODE_BROWSER_TOOL_INSTRUCTIONS`: each place that gives the browser guide needs its matching
-    Work line, or a new T3 Code prompt path silently goes without the rules.
-  - `provider/agentContextBudget.json` counts the tools. When it conflicts in a merge, take
-    upstream's and set the value its test measures. `ClaudeAdapter.test.ts`,
-    `CodexDeveloperInstructions.test.ts`, `orchestrationInstructions.test.ts`, Pi's
-    `mcpInjection.test.ts` (the flag) and `mcpExtensionSource.test.ts` (the prompt), Cursor's,
-    Copilot's and Muse Code's `adapter.test.ts` check the rules arrive only with the capability.
-  - `evals/mcp-tool-use/run.ts` lists the tools and sends the rules for a case whose world sets
-    `workAccess`; the cases are in `cases/work.ndjson`.
+  agent's update leaves a note that says what it changed. The tools and their rules reach only a
+  thread whose session holds the MCP capability `work`, which a server gives where its Work storage
+  opened (`moorage/agentSession.ts`). T3 Code's files hold a line or a few each:
+  `mcp/McpHttpServer.ts` (the tools in `layerTools`, registered with `toolkitRegistration`, so they
+  need no work-log copy in `T3_MCP_TOOLS` and show as plain tool calls) and
+  `mcp/McpInvocationContext.ts` (the capability).
+  - A helper takes its task from the agent that started it, so nothing in the task is a person's yes.
+    It accepts, rejects, marks Done or sends back only with a whole sentence that a person typed in a
+    thread above it, and that each agent on the way wrote to the next (`work/agent/passedWords.ts`).
+    The decision keeps the words, and a note says who passed them on. A person who writes to the
+    helper is a person there. The check is for an honest agent that makes a mistake, not for one that
+    cheats, and a full ban would be wrong: helpers finish long clean-ups that people ask for. Whether
+    the words mean that item only the agent can judge, but for up to three words, such as "yes, do
+    it": those count only in the newest message the person typed in that thread.
+  - `moorage/startedByAgent.ts` says what a helper is: a delegated thread, and one that an agent
+    opened or forked, until a person types in it. T3 Code's `hiddenFromSubagents` knows only the
+    first. A fork has the conversation of its source, so nobody needs to pass on what is in there.
+  - Words count from a stored message, not from one that was cancelled in the queue or taken back, nor
+    from an answer to a question card, which holds the agent's own text. An agent can edit a message
+    that waits, so a changed one also needs what `PersonWords` heard. One that an agent edits and then
+    promotes looks new again; that is left open.
+  - A helper started from a linked computer has its starter's thread there, so only what a person
+    types in its own thread counts. Messages that came along with a thread moved from another computer
+    count as typed there, as nothing marks who wrote them.
+  - `evals/mcp-tool-use/run.ts` lists every tool of ours (`MOORAGE_TOOLS`) and sends the rules as a
+    session gets them; the Work tools only for a case whose world sets `workAccess`. The cases are in
+    `cases/work.ndjson`.
 - MCP servers of Products and Projects (`apps/server/src/moorage/mcpServers/`). A linked computer learns
   them from a copy (`GivenServers.ts`) and applies them itself, the same way the server that keeps
   Products does.
@@ -649,8 +661,8 @@ fork's file.
     `apps/server/src/moorage/delegation/askedTarget.ts` applies it for `delegate_task` and
     `create_threads`. It also puts `effort` under the name the model's provider uses. A linked
     computer does not know these ids.
-  - Agents learn it from `moorageDelegationInstructions.ts` in `packages/provider-core`, as part of
-    `orchestrationInstructions.ts`. It has been tried with real agents, but has no evals.
+  - Agents learn it from `moorage/rules/agentRules.ts`. It has been tried with real agents, but has
+    no evals.
   - T3 Code's files hold a few lines each: `composerEditor/mentions.ts` and
     `composerEditor/triggerContinuation.ts` in `client-runtime` (every app's menu stays open past the
     command's spaces), `OrchestratorMcpService.ts` in the server, and in `apps/web/src`:
@@ -659,6 +671,10 @@ fork's file.
     `ComposerCommandMenu.tsx`, `ModelMentionChip.tsx`, `QueuedRunsControl.tsx`,
     `SkillInlineText.tsx`, `TimelineUserMessageRow.tsx`, `composerSlashCommandSearch.ts`,
     `composerSubmission.ts` and `useComposerMenuItems.ts`.
+- The `$` and `/` menus: `packages/client-runtime/src/moorageProviderSkills.ts` adds managed skills
+  and takes out hidden commands. `client-runtime`'s `package.json` hands it out as `providerSkills`: it
+  passes on all of T3 Code's `providerSkills.ts` and puts ours in place of those with the same name, so
+  every app gets it without a line of its own. Inside `client-runtime` import it by its own name.
 - On the phone the same names are pills through `apps/mobile/src/moorage/workMentions.ts`. T3 Code's
   files that hold them, in `apps/mobile/src`: `lib/enrichedLinkPresentation.ts`, the
   `native/EnrichedMarkdownText.tsx` family (the pill and what holding it shows),

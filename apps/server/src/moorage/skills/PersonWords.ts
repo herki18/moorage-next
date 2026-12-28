@@ -30,22 +30,50 @@ const plain = (text: string) =>
     .trim()
     .toLowerCase();
 
+/** In every script, once full-width marks are plain ones, without what stands around a sentence. */
 const sentencesOf = (text: string): ReadonlyArray<string> =>
   text
-    .split(/[.!?\u2026\r\n]+/)
-    .map(plain)
-    .filter((sentence) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(sentence));
+    .normalize("NFKC")
+    .split(/[\p{Sentence_Terminal}\r\n]+/u)
+    .map((sentence) =>
+      plain(sentence).replace(
+        /^[^\p{L}\p{N}\p{Extended_Pictographic}]+|[^\p{L}\p{M}\p{N}\p{Extended_Pictographic}]+$/gu,
+        "",
+      ),
+    )
+    .filter((sentence) => sentence !== "");
 
-/** Whole sentences only: "publish it" is not what "don't publish it" says. */
-function saysSentences(message: string, words: string): boolean {
+const segmenter = new Intl.Segmenter("en", { granularity: "word" });
+/** Also of a script that writes no spaces, and without quotes, line marks and end marks. */
+const wordsOf = (text: string): ReadonlyArray<string> =>
+  Array.from(segmenter.segment(plain(text))).flatMap(({ isWordLike, segment }) =>
+    isWordLike === true || /\p{Extended_Pictographic}/u.test(segment) ? [segment] : [],
+  );
+export const countWords = (text: string): number => wordsOf(text).length;
+
+/**
+ * Whether a person's message says these sentences. Whole ones only: "publish it" is not what "don't
+ * publish it" says.
+ */
+export function saysSentences(message: string, words: string): boolean {
   // What a person quotes from the agent is not theirs.
-  const said = sentencesOf(message.replace(/^\s*>.*$/gm, ""));
+  const said = sentencesOf(withoutAppLinks(message).replace(/^\s*>.*$/gm, ""));
   const quoted = sentencesOf(withoutAppLinks(words));
   return (
     quoted.length > 0 &&
     said.some((_, start) => quoted.every((sentence, at) => said[start + at] === sentence))
   );
 }
+
+/** Whether a text has these words one after the other somewhere, whatever stands around them. */
+export const containsWords = (text: string, words: string): boolean => {
+  const all = wordsOf(text);
+  const wanted = wordsOf(words);
+  return (
+    wanted.length > 0 &&
+    all.some((_, start) => wanted.every((word, at) => all[start + at] === word))
+  );
+};
 
 /**
  * What people typed in the apps, noted as it arrives. The stored messages can't tell: there an agent

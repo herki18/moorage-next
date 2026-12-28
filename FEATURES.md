@@ -124,7 +124,9 @@ and desktop app.
   [#14](https://github.com/herki18/moorage-next/pull/14))
 - Agents read, file and update Work Items, and accept, reject or mark one Done when you ask.
   Accepting is one click, with no words needed. An agent that takes on an item nobody accepted is
-  told to get your yes before it builds. (moorage#7037, Story 10001, Bug 10462,
+  told to get your yes before it builds. An agent that another agent started decides on an item only
+  with your own words for it, and the item's history shows them and who passed them on.
+  (moorage#7037, Story 10001, Bug 10462, Bug 11463,
   [#16](https://github.com/herki18/moorage-next/pull/16),
   [#31](https://github.com/herki18/moorage-next/pull/31))
 - An agent plans an Epic or a Feature with the items under it. You or an agent can move a Story or
