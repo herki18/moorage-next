@@ -1220,7 +1220,7 @@ async function discardDatabaseBackup(
     NodeFSP.rm(stagingDir, { recursive: true, force: true }),
 ): Promise<void> {
   const backupDir = databaseBackupDir(baseDir, updateId);
-  for (const id of await MoorageDatabases.savedCompanionIds(backupDir))
+  for (const id of await MoorageDatabases.companionBackupIds(backupDir))
     await discardDatabaseBackup(baseDir, id, removeStaging);
   const stagingDir = `${backupDir}.staging`;
   // Recovery trusts the published directory as a complete snapshot while the update is pending.
@@ -1889,8 +1889,12 @@ export class Launcher {
     if (await this.#deferForDiskSpace(() => this.#startTrial(pending))) return;
     try {
       await backupDatabaseOnce(this.#baseDir, pending, this.#stopSignal.signal);
-      for (const companion of await MoorageDatabases.companionsToSave(pending))
-        await backupDatabaseOnce(this.#baseDir, companion, this.#stopSignal.signal);
+      await MoorageDatabases.saveCompanions(
+        databaseBackupDir(this.#baseDir, pending.id),
+        pending,
+        (companion) => backupDatabaseOnce(this.#baseDir, companion, this.#stopSignal.signal),
+        syncDirectory,
+      );
     } catch (error) {
       // A stop aborts the copy and leaves the update pending for the next start.
       if (this.#stopRequested) return;
@@ -2326,13 +2330,22 @@ export class Launcher {
     await stagedRestorePath(pending)
       .then(removeStagedRestore)
       .catch(() => undefined);
+    const backupDir = databaseBackupDir(this.#baseDir, pending.id);
+    for (const companion of await MoorageDatabases.savedCompanions(backupDir, pending))
+      await stagedRestorePath(companion)
+        .then(removeStagedRestore)
+        .catch(() => undefined);
     const retry = () => this.#returnToPrevious(pending, status, reason);
     if (await this.#deferForDiskSpace(retry)) return;
     try {
       await restoreDatabaseBackup(this.#baseDir, pending);
-      const backupDir = databaseBackupDir(this.#baseDir, pending.id);
-      for (const companion of await MoorageDatabases.savedCompanions(backupDir, pending))
-        await restoreDatabaseBackup(this.#baseDir, companion);
+      await MoorageDatabases.restoreCompanions(
+        backupDir,
+        pending,
+        // Like the restore itself, this goes on when the launcher is asked to stop.
+        (companion) => backupDatabaseOnce(this.#baseDir, companion, new AbortController().signal),
+        (companion) => restoreDatabaseBackup(this.#baseDir, companion),
+      );
     } catch (error) {
       if (!isOutOfSpace(error)) throw error;
       this.#waitForDiskSpace(
