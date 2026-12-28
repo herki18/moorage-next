@@ -41,7 +41,7 @@ export function createMissingLinkedMachines(input: {
   readonly dismissed: (get: Atom.AtomContext) => ReadonlyArray<EnvironmentId> | null;
 }) {
   const listAtom = (environmentId: EnvironmentId) =>
-    input.peerLinks.list({ environmentId, input: {} });
+    input.peerLinks.list({ environmentId, input: { storedOnly: true } });
 
   /**
    * Connected environments whose links this app may list and ask a client pairing over. There is no
@@ -112,8 +112,8 @@ export function createMissingLinkedMachines(input: {
 
   return {
     /**
-     * Reading it lists the links, which asks every linked machine whether it answers. So they are
-     * read when a reader mounts and when the app comes back (`refresh`), never on a timer.
+     * Read from the saved links, without asking the machines; an older server asks every one. So they
+     * are read when a reader mounts and when the app comes back (`refresh`), never on a timer.
      */
     machinesAtom,
     /** Links change on the servers, which push nothing, so coming back to the app asks again. */
