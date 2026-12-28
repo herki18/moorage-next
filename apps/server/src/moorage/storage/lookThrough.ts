@@ -263,10 +263,14 @@ export const withRemoval = Effect.fn("storage.withRemoval")(function* <A, E, R>(
  * the question: in its place, and again once nobody can reach it by its name. `null` stands for a
  * folder with builds.
  */
-export const removeLookedAt = Effect.fn("storage.removeLookedAt")(function* (
+export const removeLookedAt = Effect.fn("storage.removeLookedAt")(function* <E = never, R = never>(
   removal: Removal,
   agreed: Agreed | null,
-  options: { readonly looksAtVariables: boolean },
+  options: {
+    readonly looksAtVariables: boolean;
+    /** Asked last of all, for what nobody looks at: false gives the folder its name back. */
+    readonly isStillWanted?: Effect.Effect<boolean, E, R>;
+  },
 ) {
   yield* runStep("move", removal, agreed);
   // By now a program can have started in it, which shows with the new name, or knows the old one.
@@ -276,6 +280,8 @@ export const removeLookedAt = Effect.fn("storage.removeLookedAt")(function* (
   if (names.length > 0)
     return yield* refused({ reason: "program", count: names.length, names: names.slice(0, 5) });
   if (removal.admin !== null && !isHeldBy(removal.admin, removal.id))
+    return yield* new StorageError({ reason: "changed" });
+  if (options.isStillWanted !== undefined && !(yield* options.isStillWanted))
     return yield* new StorageError({ reason: "changed" });
   yield* runStep("delete", removal, agreed);
 });

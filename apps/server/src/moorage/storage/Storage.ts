@@ -925,7 +925,7 @@ export const make = Effect.gen(function* () {
               removeLookedAt(
                 removal,
                 { known: [], seen: inside, builds: [] },
-                { looksAtVariables: true },
+                { looksAtVariables: true, isStillWanted: isUnchanged(folder) },
               ),
             );
             return true;

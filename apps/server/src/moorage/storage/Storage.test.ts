@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- a getter in one test has to look at the disk at once
+import * as NodeFS from "node:fs";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -938,6 +941,31 @@ describe("Storage", () => {
         if (!(yield* t.fs.exists(folder))) gone.push(name);
       }
       expect(gone).toEqual(["nothing"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("gives a folder its name back when its thread goes on at the last moment", () =>
+    Effect.gen(function* () {
+      const t = yield* fixture;
+      t.setDaysLater(9);
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      t.state.threads = [
+        shell({ id: ThreadId.make("late"), settledAt: DateTime.makeUnsafe(now - 8 * DAY_MS) }),
+      ];
+      const folder = yield* t.temporaryOf("late");
+      const names = yield* t.fs.readDirectory(folder);
+      let wasAside = false;
+      // Its agent starts once the folder has its other name, just before it would be deleted.
+      Object.defineProperty(t.state, "live", {
+        get: () => {
+          if (NodeFS.existsSync(folder)) return [];
+          wasAside = true;
+          return ["late"];
+        },
+      });
+      yield* t.storage.clearTemporaryFiles;
+      expect(wasAside).toBe(true);
+      expect(yield* t.fs.readDirectory(folder)).toEqual(names);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
