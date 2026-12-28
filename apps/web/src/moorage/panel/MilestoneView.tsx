@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
+import { IS_DEV_VERSION } from "../devVersion";
 import { StartDialog } from "../pages/StartDialog";
 import type { ProjectEntry } from "../products/data";
 import { workOf } from "../products/model";
@@ -80,10 +81,12 @@ export function MilestoneView({
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
           {done} of {total} done
         </span>
-        <Button size="xs" onClick={onRun ?? (() => setAsking(true))}>
-          <PlayIcon />
-          Run
-        </Button>
+        {IS_DEV_VERSION ? (
+          <Button size="xs" onClick={onRun ?? (() => setAsking(true))}>
+            <PlayIcon />
+            Run
+          </Button>
+        ) : null}
         {onRun ? null : (
           <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={close}>
             <XIcon />
@@ -143,12 +146,12 @@ export function MilestoneView({
           },
         )}
       </div>
-      {onRun ? null : (
+      {IS_DEV_VERSION && !onRun ? (
         <StartDialog
           pending={asking ? { kind: "milestone", milestone } : null}
           onClose={() => setAsking(false)}
         />
-      )}
+      ) : null}
     </div>
   );
 }

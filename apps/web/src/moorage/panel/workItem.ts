@@ -1,6 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { countUnder, rowsUnder } from "@t3tools/client-runtime/moorage-work-shapes";
 
+import { IS_DEV_VERSION } from "../devVersion";
 import type { ProductEntry, ProjectEntry } from "../products/data";
 import type { WorkRowView } from "../products/model";
 
@@ -228,8 +229,8 @@ function stepOf(row: WorkRowView): NextStep {
         ? readyFeature(row)
         : {
             title: row.kind === "bug" ? "Ready to fix" : "Ready to build",
-            note: "Start lets an agent do it. Work on it opens a thread for you",
-            actions: ["start", "work"],
+            note: `${IS_DEV_VERSION ? "Start lets an agent do it. " : ""}Work on it opens a thread for you`,
+            actions: IS_DEV_VERSION ? ["start", "work"] : ["work"],
           };
     case "in_progress": {
       const latest = row.record.events?.find(
