@@ -67,6 +67,17 @@ Keep the path short: with more than about 49 characters, some programs, such as 
 
 Each thread's agent, and everything it starts, gets a folder of its own for temporary files, on disk instead of in memory. If a folder called `tmp` is already there, that one is left alone, and `moorage-tmp` is used.
 
+On Linux, a thread's folder is cleared by itself once the thread has been finished, archived or deleted for 7 days and nothing in the folder has changed for as long. Moorage Next looks once an hour. Choose other days, or **Never**, at **Clear temporary files of finished threads** on the Storage page. If you go on with a thread after that, its agent starts with an empty folder.
+
+A folder stays, however old it is, when:
+
+- its thread, or for a helper the thread that started it, is still open, or its agent still runs;
+- a program has something in it open, works in it, or was started to put its temporary files there. Programs of other users, such as some containers, can't be seen;
+- a Git repository or worktree is anywhere in it, or something in it is write-protected or can't be read;
+- Moorage Next didn't make it, or doesn't know its thread. The folder that several agents share always stays.
+
+On Windows and macOS no temporary files are cleared, and the setting isn't shown. This setting clears nothing else: clones, worktrees and builds stay.
+
 Terminals you open keep the computer's usual folder. So do programs that always write to `/tmp`. Cursor doesn't say which thread its commands belong to, so its files go to a folder shared by several agents, as do those Codex makes for itself. Programs installed as Snap or Flatpak may not be able to open files in these folders.
 
 ### Rust builds

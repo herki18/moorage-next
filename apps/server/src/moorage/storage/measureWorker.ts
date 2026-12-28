@@ -5,7 +5,7 @@ import type * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { removeWorktreeContents } from "../../vcs/worktreeContentsWorker.ts";
+import { refuseMountPoints, removeWorktreeContents } from "../../vcs/worktreeContentsWorker.ts";
 import {
   deletingMarkOf,
   leftToDelete,
@@ -369,6 +369,8 @@ export interface RemoveInput {
 /** Why a folder stays, or null when it may go. */
 function findObstacle({ agreed, known, platform, removal }: RemoveInput, folder: string) {
   const { admin } = removal;
+  // Another place shown in it can have the same disk, and would be emptied with it.
+  refuseMountPoints(fs, folder);
   const seen = measureFolder({ folder, skip: [], known, admin }, platform);
   if (seen.repositoryCount > 0)
     return { reason: "repository-inside", names: seen.repositories, count: seen.repositoryCount };

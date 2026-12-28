@@ -105,11 +105,18 @@ const decodeMeasured = Schema.decodeEffect(MeasuredFile);
 const encodeMeasured = Schema.encodeEffect(MeasuredFile);
 
 /**
- * Whether anything goes: on the page, by a call, or by itself. Off for this release, and the only
- * place for it: the page is told with each folder. What an earlier version began still ends well.
+ * Whether anything goes on the page or by a call. Off for this release, and the only place for it:
+ * the page is told with each folder. What an earlier version began still ends well.
  */
 export const CanRemove = Context.Reference<boolean>("t3/moorage/storage/CanRemove", {
   defaultValue: () => false,
+});
+/**
+ * Whether temporary files of finished threads go by themselves, the one thing that does. It says
+ * nothing about removing them on the page.
+ */
+const ClearsTemporaryFiles = Context.Reference<boolean>("t3/moorage/storage/ClearsTemporaryFiles", {
+  defaultValue: () => true,
 });
 
 interface Page {
@@ -129,7 +136,7 @@ export class Storage extends Context.Service<
     readonly ask: (input: StorageAskInput) => Effect.Effect<StorageAnswer, StorageError>;
     readonly remove: (input: StorageRemoveInput) => Effect.Effect<void, StorageError>;
     readonly setFolder: (input: StorageSetFolderInput) => Effect.Effect<void, StorageError>;
-    /** Clears temporary files of threads that are finished for long enough. */
+    /** Clears temporary files of threads that are finished for long enough. Only on Linux. */
     readonly clearTemporaryFiles: Effect.Effect<void>;
   }
 >()("t3/moorage/storage/Storage") {}
@@ -218,7 +225,7 @@ export const make = Effect.gen(function* () {
   const diskClock = yield* AgentFolder.DiskClock;
   const isOn = yield* CanRemove;
   // It relies on seeing which programs use a folder, and was only tried here.
-  const clearsItself = isOn && platform === "linux";
+  const clearsItself = (yield* ClearsTemporaryFiles) && platform === "linux";
   const layerScope = yield* Effect.scope;
   const context = yield* Effect.context<
     | AgentFolder.AgentFolder
@@ -405,7 +412,7 @@ export const make = Effect.gen(function* () {
               },
         couldNotMeasure: size === undefined && failing.has(one.path),
         stays:
-          !isOn || one.kind !== "temporary" || size === undefined
+          !clearsItself || one.kind !== "temporary" || size === undefined
             ? null
             : size.repositoryCount > 0
               ? "repository"
@@ -877,6 +884,8 @@ export const make = Effect.gen(function* () {
         .withThreadFolder(
           name,
           Effect.gen(function* () {
+            // Many folders take minutes, and somebody can have changed their mind meanwhile.
+            if ((yield* settings.getSettings).temporaryFilesAfterDays !== days) return false;
             // A thread can have been opened again since they were read.
             const threads = threadsOf(folder);
             const fresh = yield* readAgain;

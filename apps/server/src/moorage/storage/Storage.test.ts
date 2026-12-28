@@ -105,7 +105,7 @@ const threadIn = (id: ThreadId, folder: string) => ({
   startsLoginShells: false,
 });
 
-const fixtureWith = Effect.fnUntraced(function* (canRemove: Layer.Layer<never>) {
+const fixtureWith = Effect.fnUntraced(function* (switches: Layer.Layer<never>) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const git = yield* GitVcsDriver.GitVcsDriver;
@@ -170,7 +170,7 @@ const fixtureWith = Effect.fnUntraced(function* (canRemove: Layer.Layer<never>) 
   let daysLater = 0;
   const activated = yield* Deferred.make<void>();
   const fakes = Layer.mergeAll(
-    canRemove,
+    switches,
     Layer.succeed(ServerConfig.ServerConfig, place),
     Layer.succeed(HostProcess.HomeDirectory, `${root}/home`),
     Layer.succeed(HostProcess.Environment, {
@@ -424,18 +424,19 @@ describe("Storage", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.live("removes and clears nothing while that is switched off", () =>
+  it.live("only temporary files go by themselves, and nothing can be removed on the page", () =>
     Effect.gen(function* () {
       const t = yield* fixtureWith(Layer.empty);
       const worktree = yield* t.addWorktree("one");
       yield* t.addBuilds(worktree);
       yield* t.finish(8, "done");
+      t.state.threads = t.state.threads.map((one) => ({ ...one, worktreePath: worktree }));
       const temporary = yield* t.temporaryOf("done");
       yield* t.fs.writeFileString(`${temporary}/file`, "x");
       const { overview } = yield* t.storage
         .page({ showsFolders: true })
         .pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
-      expect(overview?.temporary.clearsItself).toBe(false);
+      expect(overview?.temporary.clearsItself).toBe(true);
       const entries = yield* t.list();
       expect(entries.filter((one) => one.canRemove || one.canRemoveBuilds)).toEqual([]);
       const { id, measured } = entries.find(({ path }) => path === worktree)!;
@@ -447,9 +448,29 @@ describe("Storage", () => {
         expect(outcome).toMatchObject({ reason: "refused", refusals });
       }
       t.setDaysLater(9);
+      t.state.settings = { ...t.state.settings, temporaryFilesAfterDays: null };
       yield* t.storage.clearTemporaryFiles;
       expect(yield* t.fs.exists(`${temporary}/file`)).toBe(true);
+      t.state.settings = { ...t.state.settings, temporaryFilesAfterDays: 7 };
+      yield* t.storage.clearTemporaryFiles;
+      expect(yield* t.fs.exists(temporary)).toBe(false);
       expect(yield* t.fs.exists(`${worktree}/target/debug/big`)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("clears nothing by itself on other systems than Linux", () =>
+    Effect.gen(function* () {
+      const t = yield* fixtureWith(Layer.succeed(HostProcess.Platform, "darwin"));
+      yield* t.finish(8, "done");
+      const temporary = yield* t.temporaryOf("done");
+      yield* t.fs.writeFileString(`${temporary}/file`, "x");
+      const { overview } = yield* t.storage
+        .page({ showsFolders: true, isBrief: true })
+        .pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+      expect(overview?.temporary.clearsItself).toBe(false);
+      t.setDaysLater(9);
+      yield* t.storage.clearTemporaryFiles;
+      expect(yield* t.fs.exists(`${temporary}/file`)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -700,6 +721,11 @@ describe("Storage", () => {
         folders.set(name, folder);
       }
       const isThere = (name: string) => t.fs.exists(`${folders.get(name)!}/left.bin`);
+      const elsewhere = `${t.root}/elsewhere`;
+      yield* t.fs.makeDirectory(elsewhere);
+      yield* t.fs.writeFileString(`${elsewhere}/keep.txt`, "keep");
+      yield* t.fs.symlink(elsewhere, `${folders.get("done")!}/folder`);
+      yield* t.fs.symlink(`${elsewhere}/keep.txt`, `${folders.get("done")!}/file`);
       t.setDaysLater(9);
       t.state.liveSession = true;
       yield* t.storage.clearTemporaryFiles;
@@ -707,6 +733,7 @@ describe("Storage", () => {
       t.state.liveSession = false;
       yield* t.storage.clearTemporaryFiles;
       expect(yield* isThere("done")).toBe(false);
+      expect(yield* t.fs.readFileString(`${elsewhere}/keep.txt`)).toBe("keep");
       for (const name of ["open", "recent", "nobody"]) expect(yield* isThere(name)).toBe(true);
       const kinds = (yield* t.list()).map(({ kind, path }) => [path, kind] as const);
       expect(new Map(kinds).get(folders.get("nobody")!)).toBe("folder");
@@ -740,7 +767,7 @@ describe("Storage", () => {
   it.live("clears nothing by itself that it can't be sure of", () =>
     Effect.gen(function* () {
       const t = yield* fixture;
-      const names = ["fresh", "unmarked", "another", "running", "protected"];
+      const names = ["fresh", "unmarked", "another", "linked", "running", "inside", "protected"];
       yield* t.finish(8, ...names);
       const folders = new Map<string, string>();
       for (const name of names) folders.set(name, yield* t.temporaryOf(name));
@@ -750,6 +777,9 @@ describe("Storage", () => {
       const another = folders.get("another")!;
       for (const name of yield* t.fs.readDirectory(another))
         yield* t.fs.writeFileString(`${another}/${name}`, "another server");
+      const linked = folders.get("linked")!;
+      yield* t.fs.rename(linked, `${t.root}/moved`);
+      yield* t.fs.symlink(`${t.root}/moved`, linked);
       const locked = `${folders.get("protected")!}/module`;
       yield* t.fs.makeDirectory(locked);
       yield* t.fs.writeFileString(`${locked}/file`, "x");
@@ -759,6 +789,7 @@ describe("Storage", () => {
       yield* spawner.spawn(
         ChildProcess.make("sleep", ["60"], { env: { TMPDIR: folders.get("running")! } }),
       );
+      yield* spawner.spawn(ChildProcess.make("sleep", ["60"], { cwd: folders.get("inside")! }));
       for (const folder of folders.values()) yield* t.fs.writeFileString(`${folder}/result`, "x");
       const left = Effect.filter(names, (name) => t.fs.exists(`${folders.get(name)!}/result`));
       yield* t.storage.clearTemporaryFiles;
@@ -768,7 +799,7 @@ describe("Storage", () => {
       expect(yield* left).toEqual(names);
       t.setDaysLater(9);
       yield* t.storage.clearTemporaryFiles;
-      expect(yield* left).toEqual(["unmarked", "another", "running", "protected"]);
+      expect(yield* left).toEqual(names.filter((name) => name !== "fresh"));
       expect(yield* t.fs.exists(`${locked}/file`)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
