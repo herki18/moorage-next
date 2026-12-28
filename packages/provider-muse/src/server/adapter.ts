@@ -39,7 +39,6 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { T3_CODE_BROWSER_TOOL_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { MOORAGE_WORK_INSTRUCTIONS } from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
 import {
@@ -270,7 +269,13 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
       let thread: OrchestrationV2ProviderThread | undefined;
       let hasT3Mcp = false;
       let hasBrowserTools = false;
-      let hasWorkTools = false;
+      // The instructions the native conversation has. Undefined once it may have lost them.
+      let toldInstructions: string | undefined;
+      const unlessTold = <Part extends { readonly text: string }>(part: Part): Array<Part> => {
+        if (toldInstructions === part.text) return [];
+        toldInstructions = part.text;
+        return [part];
+      };
       let active: ActiveTurn | undefined;
       let lastProviderTurn: OrchestrationV2ProviderTurn | undefined;
       let latestSubscriptionUsage: MuseSubscriptionUsage | undefined;
@@ -770,6 +775,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
         } else if (item.kind === "reasoning") {
           turnItem = { ...base, type: "reasoning", text, streaming };
         } else if (item.kind === "compaction") {
+          toldInstructions = undefined;
           turnItem = {
             ...base,
             type: "compaction",
@@ -996,6 +1002,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
         for (const entry of pending.values())
           if (entry.request.providerTurnId !== null) yield* resolvePending(entry, "cancelled");
         turn.providerTurn = { ...turn.providerTurn, status, completedAt };
+        if (status !== "completed") toldInstructions = undefined;
         lastProviderTurn = turn.providerTurn;
         yield* emit({
           type: "provider_turn.updated",
@@ -2009,7 +2016,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               };
           hasT3Mcp = mcpSession !== undefined;
           hasBrowserTools = mcpSession?.capabilities?.has("preview") === true;
-          hasWorkTools = mcpSession?.capabilities?.has("work") === true;
+          toldInstructions = undefined;
           session = {
             ...session,
             model: result.session.modelId ?? args.modelSelection.model,
@@ -2190,8 +2197,8 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               "turn/start",
               {
                 input: [
-                  {
-                    type: "text",
+                  ...unlessTold({
+                    type: "text" as const,
                     text:
                       buildRuntimeInstructions({
                         agentFeedback: hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
@@ -2200,9 +2207,8 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                         reasoningEffort: effort,
                         runtimePolicy: turnInput.runtimePolicy,
                       }) +
-                      (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
-                      (hasWorkTools ? `\n${MOORAGE_WORK_INSTRUCTIONS}\n` : ""),
-                  },
+                      (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : ""),
+                  }),
                   ...parts,
                 ],
                 displayText: turnInput.message.text || "Image attachment",

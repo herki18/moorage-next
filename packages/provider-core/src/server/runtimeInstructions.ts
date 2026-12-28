@@ -1,6 +1,5 @@
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 
-import { buildQueueInstructions } from "./moorageBuildQueueInstructions.ts";
 import { buildProductInstructions } from "./moorageInstructions.ts";
 import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
 
@@ -26,7 +25,7 @@ export function buildRuntimeInstructions(runtime: {
   readonly reasoningEffort?: string | undefined;
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
-  /** Adds the folder list of a multi-folder thread, and its Product's and Projects' instructions. */
+  /** Adds the folder list of a multi-folder thread, and Moorage Next's instructions. */
   readonly runtimePolicy?:
     | Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace" | "productInstructions">
     | undefined;
@@ -39,7 +38,7 @@ export function buildRuntimeInstructions(runtime: {
     modelName && modelName !== model ? `${modelName} (model slug: ${model})` : model;
   const modelInfo = model && !isUnnamedSetting(model) ? `, as ${modelLabel}` : "";
   const effortInfo = effort && !isUnnamedSetting(effort) ? ` with ${effort} reasoning effort` : "";
-  const runtimeInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.${buildQueueInstructions()}</runtime_info>`;
+  const runtimeInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>`;
   const feedbackLine = AGENT_FEEDBACK_INSTRUCTIONS[runtime.agentFeedback ?? "off"];
   const feedback = feedbackLine ? `\n${feedbackLine}` : "";
   const workspace =
@@ -48,13 +47,8 @@ export function buildRuntimeInstructions(runtime: {
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [
-    linked + feedback,
-    workspace,
-    buildProductInstructions(runtime.runtimePolicy?.productInstructions),
-  ]
-    .filter((part) => part !== "")
-    .join("\n\n");
+  const product = buildProductInstructions(runtime.runtimePolicy?.productInstructions);
+  return [linked + feedback, workspace, product].filter((part) => part !== "").join("\n\n");
 }
 
 const isUnnamedSetting = (value: string) => /^(auto|default)$/i.test(value);

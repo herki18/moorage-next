@@ -1,11 +1,9 @@
 import { CopilotClient } from "@microsoft/copilot-sdk";
 import { assert, describe, it, vi } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { MOORAGE_WORK_INSTRUCTIONS } from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { ProviderContinuationRequests } from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -778,32 +776,6 @@ describe("CopilotAdapter", () => {
             assert.equal(
               calls.find((name) => name.includes("Project") || name.startsWith("withhold")),
               call,
-            );
-          }),
-        ),
-    );
-
-    it.effect.each(["work", "preview"] as const)(
-      "gives a session with the %s capability the Work rules only with Work tools",
-      (capability) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const { copilot, thread } = yield* open({});
-            yield* (yield* McpProviderSessions.McpProviderSessions).set({
-              environmentId: EnvironmentId.make("copilot-work"),
-              threadId: thread.threadId,
-              providerSessionId: "copilot-work",
-              providerInstanceId: MODEL.instanceId,
-              endpoint: "http://127.0.0.1:43123/mcp",
-              authorizationHeader: "Bearer test",
-              browserToolsAvailable: false,
-              capabilities: new Set([capability]),
-            });
-            yield* thread.turn("Hello");
-            const { systemMessage } = copilot.session.options;
-            assert.equal(
-              systemMessage?.content?.includes(MOORAGE_WORK_INSTRUCTIONS),
-              capability === "work",
             );
           }),
         ),

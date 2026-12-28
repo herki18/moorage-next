@@ -1,5 +1,5 @@
 import * as Layer from "effect/Layer";
-import { claudeSkillsRule } from "../../moorage/skills/skillsText.ts";
+import * as ClaudeInstructions from "../../moorage/instructions/claudeInstructions.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -286,9 +286,6 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildQueueSubagentInstructions } from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
-import { buildProductInstructions } from "@t3tools/provider-core/server/moorageInstructions";
-import { MOORAGE_WORK_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@t3tools/provider-core/server/moorageWorkInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   extractStreamedToolField,
@@ -3117,7 +3114,7 @@ const subagentInstructions =
       },
     });
 
-/** What the thread's current turn was told of its Product and Projects. */
+/** Moorage Next: the instructions the thread's current turn was told. */
 interface ClaudeToldInstructions {
   instructions: ProviderAdapter.ProviderAdapterRuntimePolicy["productInstructions"];
 }
@@ -3146,11 +3143,6 @@ export function makeClaudeQueryOptions(input: {
   readonly browserToolsAvailable?: boolean;
   /** The thread's T3 MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
-  /** The thread's T3 MCP session holds Moorage Next's `work` capability. */
-  readonly workToolsAvailable?: boolean;
-  /** The thread's T3 MCP session holds Moorage Next's `skills` and `skills-propose` capabilities. */
-  readonly skillsToolsAvailable?: boolean;
-  readonly skillsProposeAvailable?: boolean;
   /** The plugin with the thread's managed skills. */
   readonly mooragePluginDir?: string | undefined;
   readonly homeWidgetsAvailable?: boolean;
@@ -3271,28 +3263,22 @@ export function makeClaudeQueryOptions(input: {
   const subagentContext = [
     ...(browserInstructions ? [CLAUDE_BROWSER_INSTRUCTIONS] : []),
     ...(deviceInstructions ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH] : []),
-    buildQueueSubagentInstructions(),
-  ]
-    .filter((text) => text !== "")
-    .join("\n\n");
-  // One that ended is news only to a conversation that had it.
+  ].join("\n\n");
   const subagentContextNow = () =>
-    [
-      subagentContext,
-      buildProductInstructions(input.told?.instructions?.filter(({ version }) => version > 0)),
-    ]
+    [subagentContext, ClaudeInstructions.nativeSubagentInstructions(input.told?.instructions)]
       .filter((text) => text !== "")
       .join("\n\n");
   const hasSubagentContext = input.told !== undefined || subagentContext !== "";
-  // A compaction builds the prompt again from the text this process started with, and drops the
-  // message that carried a later one.
-  const promptInstructions = buildProductInstructions(input.told?.instructions);
+  const promptInstructions = input.told?.instructions;
   const instructionsAfterCompaction: HookCallback = () => {
-    const now = buildProductInstructions(input.told?.instructions);
+    const additionalContext = ClaudeInstructions.instructionsAfterCompaction(
+      promptInstructions,
+      input.told?.instructions,
+    );
     return Promise.resolve(
-      now === promptInstructions
+      additionalContext === ""
         ? {}
-        : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: now } },
+        : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } },
     );
   };
   const environment =
@@ -3382,12 +3368,6 @@ export function makeClaudeQueryOptions(input: {
               (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
-                : "") +
-              (input.workToolsAvailable
-                ? `\n${MOORAGE_WORK_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
-                : "") +
-              (input.skillsToolsAvailable
-                ? `\n${claudeSkillsRule(input.skillsProposeAvailable === true)}\n`
                 : "")),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
@@ -4294,37 +4274,6 @@ const withClaudeAppContext = (
       ...message.message,
       content: [
         ...contextBlocks,
-        ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
-      ],
-    },
-  };
-};
-
-// Claude Code records the system prompt with a conversation's first request and sends that record
-// until it compacts, whatever a later process starts with. So a conversation gets the first text in
-// its system prompt and every later one beside a message. Kept with the app notes' digests.
-const PRODUCT_INSTRUCTIONS_KEY = "product_instructions";
-const productInstructionsDigest = (text: string) =>
-  NodeCrypto.createHash("sha256").update(text).digest("hex");
-/** For a conversation that starts over with this text and without any app note. */
-const heldInstructions = (text: string): ReadonlyMap<string, string> =>
-  new Map(text === "" ? [] : [[PRODUCT_INSTRUCTIONS_KEY, productInstructionsDigest(text)]]);
-
-// As above, a slash command stays alone.
-const withProductInstructions = (message: SDKUserMessage, instructions: string): SDKUserMessage => {
-  const { content } = message.message;
-  if (
-    instructions === "" ||
-    (!message.client_composed && typeof content === "string" && SLASH_COMMAND_PATTERN.test(content))
-  ) {
-    return message;
-  }
-  return {
-    ...message,
-    message: {
-      ...message.message,
-      content: [
-        { type: "text", text: instructions },
         ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
       ],
     },
@@ -6696,8 +6645,8 @@ interface ActiveClaudeTurnContext {
   promptEcho: "pending" | "confirmed";
   // MCP app notes this turn's prompt carries, recorded as delivered only if the turn completes.
   appContextOffered?: ReadonlyMap<string, string> | undefined;
-  /** Its message carried Product instructions. */
-  instructionsSent?: boolean;
+  /** Moorage Next: the instruction sections its message carried. */
+  instructionsSent?: ReadonlyArray<string>;
   promptStarted: boolean;
   nativeWakeStarted: boolean;
   gatedFramesBeforeEcho: number;
@@ -6793,7 +6742,7 @@ interface ClaudeLiveQueryContext {
   readonly queryPolicyKey: string;
   readonly told: ClaudeToldInstructions;
   /** As the system prompt this process started with has them. */
-  readonly promptInstructions: string;
+  readonly promptInstructions: ClaudeToldInstructions["instructions"];
   /** Leaves out what may change without ending background work: folders and renewed tokens. */
   readonly backgroundWorkPolicyKey: string;
   readonly mcpToolsFingerprint: string | undefined;
@@ -12451,13 +12400,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
           if (input.status === "completed" && input.context.appContextOffered !== undefined) {
             deliveredAppContext.set(input.context.nativeThreadId, input.context.appContextOffered);
-          } else if (input.status !== "completed" && input.context.instructionsSent === true) {
-            // Claude may have read them or not, so the next turn says what holds then.
+          } else if (input.status !== "completed" && input.context.instructionsSent?.length) {
             deliveredAppContext.set(
               input.context.nativeThreadId,
-              new Map(deliveredAppContext.get(input.context.nativeThreadId)).set(
-                PRODUCT_INSTRUCTIONS_KEY,
-                "",
+              ClaudeInstructions.unsureOf(
+                deliveredAppContext.get(input.context.nativeThreadId),
+                input.context.instructionsSent,
               ),
             );
           }
@@ -14804,7 +14752,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (message.type === "conversation_reset") {
             deliveredAppContext.set(
               context.nativeThreadId,
-              heldInstructions((yield* Ref.get(queryContext))?.promptInstructions ?? ""),
+              ClaudeInstructions.heldInstructions(
+                (yield* Ref.get(queryContext))?.promptInstructions,
+              ),
             );
             context.appContextOffered = undefined;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
@@ -14883,12 +14833,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // The prompt or the hook that runs after a compaction hands these over.
             deliveredAppContext.set(
               context.nativeThreadId,
-              heldInstructions(
-                buildProductInstructions((yield* Ref.get(queryContext))?.told.instructions),
+              ClaudeInstructions.heldInstructions(
+                (yield* Ref.get(queryContext))?.told.instructions,
               ),
             );
             context.appContextOffered = undefined;
-            context.instructionsSent = false;
+            context.instructionsSent = [];
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             const postTokens = message.compact_metadata.post_tokens;
             const afterTokenCount =
@@ -17593,9 +17543,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : { mcpServers: mcpOverrides.mcpServers }),
             browserToolsAvailable: mcpSession?.capabilities?.has("preview") === true,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
-            workToolsAvailable: mcpSession?.capabilities?.has("work") === true,
-            skillsToolsAvailable: mcpSession?.capabilities?.has("skills") === true,
-            skillsProposeAvailable: mcpSession?.capabilities?.has("skills-propose") === true,
             mooragePluginDir: mcpSession?.moorageSkills?.pluginDir,
             homeWidgetsAvailable: Option.exists(
               yield* Effect.serviceOption(FeatureFlags.FeatureFlags),
@@ -17714,7 +17661,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
             told,
-            promptInstructions: buildProductInstructions(told.instructions),
+            promptInstructions: told.instructions,
             backgroundWorkPolicyKey,
             mcpToolsFingerprint: mcpSession?.tools?.fingerprint,
             moorageSkills: mcpSession?.moorageSkills,
@@ -18168,20 +18115,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               { concurrency: "unbounded" },
             );
             const { productInstructions } = turnInput.runtimePolicy;
-            const instructionsText = buildProductInstructions(productInstructions);
-            const instructionsDigest = productInstructionsDigest(instructionsText);
-            const seenInstructions =
-              delivered?.get(PRODUCT_INSTRUCTIONS_KEY) ??
-              (querySession.resumed
-                ? undefined
-                : productInstructionsDigest(querySession.promptInstructions));
-            const offeredMessage =
-              userMessage === null || turnInput.resume || seenInstructions === instructionsDigest
-                ? userMessage
-                : withProductInstructions(userMessage, instructionsText);
-            const instructionsSeen =
-              instructionsText !== "" &&
-              (offeredMessage !== userMessage || seenInstructions === instructionsDigest);
+            const { message: offeredMessage, ...offered } =
+              ClaudeInstructions.withUnseenInstructions({
+                message: userMessage,
+                resume: turnInput.resume === true,
+                instructions: productInstructions,
+                held: delivered,
+                inPrompt: querySession.resumed ? undefined : querySession.promptInstructions,
+              });
             yield* applySessionTitle(
               querySession.query,
               querySession.nativeThreadId,
@@ -18392,15 +18333,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               if (offerCommitted) return;
               offerCommitted = true;
               pdfReservation.commit();
-              if (appContextSent || instructionsSeen) {
+              if (appContextSent || offered.held.length > 0) {
                 context.appContextOffered = new Map([
                   ...(appContextSent ? claudeAppContextDigests(appContext) : (delivered ?? [])),
-                  ...(instructionsSeen
-                    ? [[PRODUCT_INSTRUCTIONS_KEY, instructionsDigest] as const]
-                    : []),
+                  ...offered.held,
                 ]);
               }
-              context.instructionsSent = offeredMessage !== userMessage;
+              context.instructionsSent = offered.sent;
               querySession.told.instructions = productInstructions;
             };
             const offerUserMessage =
@@ -18850,15 +18789,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // `offer` may call this twice; a second call must not restore notes compaction cleared.
             let offerCommitted = false;
             const appContextBefore = currentTurn.appContextOffered;
-            const seenInstructions = seenAppContext?.get(PRODUCT_INSTRUCTIONS_KEY);
             const appContextOffered =
               userMessage === steerMessage
                 ? undefined
                 : new Map([
                     ...claudeAppContextDigests(appContext),
-                    ...(seenInstructions === undefined
-                      ? []
-                      : [[PRODUCT_INSTRUCTIONS_KEY, seenInstructions] as const]),
+                    ...ClaudeInstructions.heldInstructionsIn(seenAppContext),
                   ]);
             const commitOffer = () => {
               if (offerCommitted) return;

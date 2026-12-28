@@ -1,6 +1,5 @@
-// Moorage Next: `turn` explains itself with `turn help`, and the older queue with
-// `t3-build-service guide`, so agents only learn that they are there. How a project is built stays
-// in the project.
+// `turn` explains itself with `turn help`, and the older queue with `t3-build-service guide`, so
+// agents only learn that they are there. How a project is built stays in the project.
 
 let hasTurn = false;
 let hasBuildQueue = false;
@@ -18,14 +17,8 @@ const TURN =
 const BUILD_QUEUE =
   "Heavy commands take turns in this computer's build queue. Before your first build, type check, large test run or other heavy command, run `t3-build-service guide` and follow it.";
 
-/** For a provider's own subagents, which don't see the runtime info. */
-export const buildQueueSubagentInstructions = (): string => {
+/** Empty where neither is installed: an agent would look for a command that isn't there. */
+export const heavyCommandsRule = (): string => {
   if (hasTurn) return TURN;
   return hasBuildQueue ? BUILD_QUEUE : "";
-};
-
-/** Empty where neither is installed: an agent would look for a command that isn't there. */
-export const buildQueueInstructions = (): string => {
-  const text = buildQueueSubagentInstructions();
-  return text && ` ${text} Tell subagents you start to do the same.`;
 };

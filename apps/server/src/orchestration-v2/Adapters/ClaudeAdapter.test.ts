@@ -61,7 +61,7 @@ import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { setBuildQueueInstalled } from "@t3tools/provider-core/server/moorageBuildQueueInstructions";
+import { serverText } from "@t3tools/provider-core/server/moorageInstructions";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import {
   expandAssistantCitationsForProvider,
@@ -1073,16 +1073,6 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.include(systemPrompt.append ?? "", "Use `delegate_task`");
     assert.include(systemPrompt.append ?? "", "call `t3_background_wait`");
     assert.notInclude(systemPrompt.append ?? "", "## T3 Code devices");
-    assert.notInclude(systemPrompt.append ?? "", "## Work Items");
-    const withWork = ClaudeAdapter.makeClaudeQueryOptions({
-      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-      nativeThreadId: "native-thread-claude-mcp",
-      resume: false,
-      cwd: "/workspace",
-      mcpServers: overrides.mcpServers ?? {},
-      workToolsAvailable: true,
-    }).systemPrompt as { readonly append?: string };
-    assert.include(withWork.append ?? "", "mcp__t3-code__work_file");
 
     const logged = ClaudeAdapter.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);
@@ -1176,15 +1166,6 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ),
       "t3_feedback",
     );
-    setBuildQueueInstalled(true);
-    try {
-      assert.include(
-        encodeJsonString(await subagentContext({ mcp: false, deviceToolsAvailable: false })),
-        "t3-build-service guide",
-      );
-    } finally {
-      setBuildQueueInstalled(false);
-    }
   });
 
   it.effect(
@@ -5492,7 +5473,10 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         const start = (request: string, version: number, text: string) =>
           h.startTurn(request, {
             runtimePolicy: {
-              productInstructions: [{ kind: "project", slug: "app", name: "App", version, text }],
+              productInstructions: [
+                serverText("work_items", "The rules that stay."),
+                { kind: "project", slug: "app", name: "App", version, text },
+              ],
             },
           });
         const turn = (request: string, version: number, text: string) =>
@@ -5523,6 +5507,7 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
           }),
         );
         assert.include(JSON.stringify(told), "Use spaces.");
+        assert.notInclude(JSON.stringify(told), "The rules that stay.");
 
         yield* start("Request 5", 2, "Use spaces.");
         yield* h.claude.emitAndWait(
@@ -5547,6 +5532,9 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         yield* h.awaitTerminal(8);
         yield* turn("Request 9", 5, "Use tabs.");
         assert.deepEqual(sent().slice(7), ["spaces", "tabs"]);
+        // A change of one section does not send the others again.
+        assert.include(JSON.stringify(options?.systemPrompt), "The rules that stay.");
+        assert.notInclude(JSON.stringify(h.claude.offers()), "The rules that stay.");
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 

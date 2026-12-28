@@ -3,7 +3,7 @@ import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { McpProviderSessionMoorageSkills } from "@t3tools/provider-core/server/mcpSession";
-import { managedSkillsText } from "@t3tools/provider-core/server/moorageInstructions";
+import { serverText } from "@t3tools/provider-core/server/moorageInstructions";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -226,7 +226,8 @@ export const make = Effect.fnUntraced(function* (options: {
                 ...runtimePolicy,
                 productInstructions: [
                   ...(runtimePolicy.productInstructions ?? []),
-                  managedSkillsText(text),
+                  // Its own subagents work with the same skills.
+                  serverText("managed_skills", text, text),
                 ],
               },
             }),

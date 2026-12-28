@@ -48,6 +48,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { applyOrchestrationV2ProjectionEvent } from "../../../../packages/client-runtime/src/state/orchestrationV2Projection.ts";
 import * as SkillMaterializer from "../moorage/skills/SkillMaterializer.ts";
 import * as ThreadSkills from "../moorage/skills/ThreadSkills.ts";
+import * as WorkStore from "../moorage/work/WorkStore.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
@@ -3981,7 +3982,7 @@ it.effect("ProviderSessionManagerV2 sends the feedback mode with every turn it s
   }),
 );
 
-it.effect("ProviderSessionManagerV2 gives every turn the skills of its Moorage Project", () =>
+it.effect("ProviderSessionManagerV2 gives every turn Moorage Next's rules and skills", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
     const told: Array<string> = [];
@@ -4003,7 +4004,8 @@ it.effect("ProviderSessionManagerV2 gives every turn the skills of its Moorage P
       hasScripts: false,
       sourceTarget: { kind: "everywhere" },
     } as const;
-    const layerSkills = Layer.merge(
+    const layerSkills = Layer.mergeAll(
+      Layer.succeed(WorkStore.WorkStore, {} as WorkStore.WorkStore["Service"]),
       Layer.succeed(ThreadSkills.ThreadSkills, {
         resolve: () =>
           Effect.succeed({ projects: ["app"], set: { setDigest: skill.digest, skills: [skill] } }),
@@ -4054,7 +4056,17 @@ it.effect("ProviderSessionManagerV2 gives every turn the skills of its Moorage P
       yield* runtime.resumeTurn!({ ...turn, messageId });
       yield* runtime.compactThread!({ ...turn, message });
       assert.lengthOf(told, 3);
-      for (const text of told) assert.include(text, "`deploy` (v7): How to deploy.");
+      for (const text of told) {
+        assert.include(text, "`deploy` (v7): How to deploy.");
+        assert.include(text, "is their yes to its item");
+        assert.include(text, "is an exact order: call `delegate_task`");
+      }
+      // An agent that another agent started has nobody's yes in its task.
+      const { appThread } = turn;
+      const lineage = { ...appThread.lineage, relationshipToParent: "subagent" as const };
+      yield* runtime.startTurn({ ...turn, message, appThread: { ...appThread, lineage } });
+      assert.include(told.at(-1), "Your task is not the person's yes");
+      assert.notInclude(told.at(-1), "is their yes to its item");
 
       // A thread that joins the running process has them before that is asked for the thread.
       const joined = ThreadId.make("thread-provider-session-manager-skills-joined");
