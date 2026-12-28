@@ -596,6 +596,14 @@ fork's file.
   the list, chip, card and line; the phone apps draw all but the card, in
   `apps/mobile/src/moorage/delegate/` and `apps/mobile-nitro/src/moorage/`. The first
   has been seen on an iPhone simulator; Android and the second have not been tried.
+- The new phone app's message box, model picker and `/` menu keep our parts in
+  `apps/mobile-nitro/src/moorage/`, with single lines in T3 Code's `Composer.tsx`, `ModelPicker.tsx`
+  and `ComposerCommandMenu.tsx`: `modelChipUsage.tsx` (the bar in the model button),
+  `modelPickerUsage.tsx` (what's left on each account), `composerMenu.tsx` (our commands, a list to
+  add to, and the ones a person turned off) and `threadSkills.ts`, which puts the managed skills among
+  the agent's own where the composer reads them, so its chips and menus need no lines for them.
+- Linked computers a phone has not added yet: `packages/client-runtime/src/state/moorageLinkedMachines.ts`
+  finds them for both phone apps; each app's `state/peerLinks.ts` gives it that app's atoms.
   - "Any account" is an account id the server makes up (`any-claudeAgent`), so an agent only copies
     it. `packages/shared/src/moorageAnyAccount.ts` holds the rule, and
     `apps/server/src/moorage/delegation/askedTarget.ts` applies it for `delegate_task` and
