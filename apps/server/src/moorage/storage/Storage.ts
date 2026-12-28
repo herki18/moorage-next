@@ -913,7 +913,7 @@ export const make = Effect.gen(function* () {
               return yield* passOver(folder, "there is a repository among them");
             if (!inside.isWhole) return yield* passOver(folder, "not all of them can be read");
             if (inside.readOnly.length > 0)
-              return yield* passOver(folder, "they are in a folder that can't be changed");
+              return yield* passOver(folder, "some are write-protected or another user's");
             const time = yield* diskClock(path.dirname(folder));
             // Also false for a time in the future.
             if (time === null || !(inside.newest <= time - days * DAY_MS)) return false;

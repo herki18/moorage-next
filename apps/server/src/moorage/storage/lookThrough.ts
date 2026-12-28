@@ -75,14 +75,19 @@ export const mapFailure = Effect.mapError((cause: unknown) =>
   isStorageError(cause) ? cause : isCausedByOne(cause) ? cause.cause : failed(cause),
 );
 
+const computer = Effect.gen(function* () {
+  const platform = yield* HostProcess.Platform;
+  const user = yield* HostProcess.UserId;
+  return platform === "win32" || user === undefined ? { platform } : { platform, user };
+});
+
 /** What is in each folder, as soon as it is known. */
 export const inspectAll = (folders: ReadonlyArray<MeasureInput>, isUrgent: boolean) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const platform = yield* HostProcess.Platform;
       const child = yield* spawnWorker([
         "__measure-folder",
-        yield* encodeInput({ folders, platform, isUrgent }),
+        yield* encodeInput({ folders, isUrgent, ...(yield* computer) }),
       ]);
       yield* Effect.acquireRelease(
         Effect.sync(() => ownReaders.add(String(child.pid))),
@@ -180,7 +185,7 @@ const runStep = Effect.fn("storage.runStep")(function* (
               ]),
             ),
           },
-    platform: yield* HostProcess.Platform,
+    ...(yield* computer),
   };
   const obstacle = yield* Effect.gen(function* () {
     const child = yield* spawnWorker(["__remove-looked-at", yield* encodeInput(input)]);

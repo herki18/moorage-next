@@ -998,6 +998,15 @@ describe("Storage", () => {
       yield* t.storage.clearTemporaryFiles;
       expect(yield* left).toEqual(names.filter((name) => name !== "fresh"));
       expect(yield* t.fs.exists(`${locked}/file`)).toBe(true);
+
+      yield* t.finish(8, "foreign");
+      const foreign = yield* t.temporaryOf("foreign");
+      const userId = (yield* HostProcess.UserId)!;
+      // For somebody else, our files are what a container leaves here for us.
+      yield* t.storage.clearTemporaryFiles.pipe(
+        Effect.provideService(HostProcess.UserId, userId + 1),
+      );
+      expect(yield* t.fs.exists(foreign)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
