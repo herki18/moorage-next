@@ -236,9 +236,13 @@ const fixtureWith = Effect.fnUntraced(function* (switches: Layer.Layer<never>) {
     Layer.succeed(ServerActivation, Deferred.await(activated)),
     Layer.succeed(ServerSettings.ServerSettingsService, {
       getSettings: Effect.sync(() => state.settings),
-      updateSettings: (patch: ServerSettingsPatch) =>
+      updateSettings: (
+        patch: ServerSettingsPatch,
+        guard: (current: ServerSettingsData) => boolean = () => true,
+      ) =>
         Effect.sync(() => {
-          state.settings = applyServerSettingsPatch(state.settings, patch);
+          if (guard(state.settings))
+            state.settings = applyServerSettingsPatch(state.settings, patch);
           return state.settings;
         }),
       subscribeChanges: Effect.succeed(Stream.empty),
@@ -1344,6 +1348,12 @@ describe("the one folder", () => {
       const { agentFolder, previousWorktreesDirectories } = emptied;
       const restarted = yield* start({ agentFolder, previousWorktreesDirectories });
       expect((yield* restarted.getSettings).worktreesDirectory).toBe("");
+      const home = yield* HostProcess.HomeDirectory;
+      const written = yield* start({
+        agentFolder: `${home}/disk`,
+        previousWorktreesDirectories: ["~/disk/worktrees"],
+      });
+      expect((yield* written.getSettings).worktreesDirectory).toBe("");
       const own = yield* start({ agentFolder: "/disk", worktreesDirectory: "/mine" });
       expect((yield* own.getSettings).worktreesDirectory).toBe("/mine");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),

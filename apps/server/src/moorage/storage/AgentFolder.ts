@@ -207,18 +207,32 @@ export const make = Effect.gen(function* () {
 
   // Every part of T3 Code that makes or looks for worktrees goes by its own setting alone.
   const worktreesIn = (folder: string) => (folder === "" ? "" : path.join(folder, "worktrees"));
-  const isSame = (left: string, right: string) => path.resolve(left) === path.resolve(right);
+  const isSame = (left: string, right: string) => {
+    const [one, other] = [left, right].map((setting) =>
+      path.resolve(expandHomePath(setting, home)),
+    );
+    return platform === "win32" ? one?.toLowerCase() === other?.toLowerCase() : one === other;
+  };
   const maySetWorktrees = !isManagedSettingPath(settings.managedPolicy, "worktreesDirectory");
   const choose: AgentFolder["Service"]["choose"] = Effect.fn("AgentFolder.choose")(
     function* (folder) {
-      const { agentFolder, worktreesDirectory } = yield* settings.getSettings;
-      const follows =
-        worktreesDirectory === "" ||
-        (agentFolder !== "" && isSame(worktreesDirectory, worktreesIn(agentFolder)));
-      yield* settings.updateSettings({
-        agentFolder: folder,
-        ...(maySetWorktrees && follows ? { worktreesDirectory: worktreesIn(folder) } : {}),
-      });
+      for (let isWritten = false; !isWritten;) {
+        const { agentFolder, worktreesDirectory } = yield* settings.getSettings;
+        const follows =
+          worktreesDirectory === "" ||
+          (agentFolder !== "" && isSame(worktreesDirectory, worktreesIn(agentFolder)));
+        yield* settings.updateSettings(
+          {
+            agentFolder: folder,
+            ...(maySetWorktrees && follows ? { worktreesDirectory: worktreesIn(folder) } : {}),
+          },
+          // Somebody can have set another place since, and then it is looked at again.
+          (latest) =>
+            (isWritten =
+              latest.agentFolder === agentFolder &&
+              latest.worktreesDirectory === worktreesDirectory),
+        );
+      }
     },
   );
   /**
@@ -387,6 +401,9 @@ export const make = Effect.gen(function* () {
     () => Effect.sync(() => applyAgentVariables(undefined)),
   );
   yield* forkParked(Stream.runForEach(changes, apply));
+  // Not before this server is the one that stays: after an undone update the older version would take
+  // it for a person's own place, and worktrees would no longer go with the folder. One made in the
+  // moment until it is written goes to the data folder, which always counts as the app's own.
   yield* forkParked(writeWorktreesOnce);
 
   return AgentFolder.of({
