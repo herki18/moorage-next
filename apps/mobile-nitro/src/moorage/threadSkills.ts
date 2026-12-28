@@ -11,6 +11,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import { useMemo } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import type { useThreadPicks } from "../features/modelPicker/ModelPicker.tsx";
@@ -77,12 +78,15 @@ export function usePicksWithThreadSkills(
       hasThread ? { threadId } : { projectId: picks.projectId ?? undefined },
     ),
   );
-  const { config } = picks;
-  if (managed === null || !config) return picks;
-  const providers = config.providers.map((provider) =>
-    provider.instanceId === picks.selection?.instanceId
-      ? withManagedSkills(provider, managed)
-      : provider,
-  );
-  return { ...picks, config: { ...config, providers } };
+  // The composer's menu and chips compare it, so a keystroke must not make a new one.
+  return useMemo(() => {
+    const { config } = picks;
+    if (managed === null || !config) return picks;
+    const providers = config.providers.map((provider) =>
+      provider.instanceId === picks.selection?.instanceId
+        ? withManagedSkills(provider, managed)
+        : provider,
+    );
+    return { ...picks, config: { ...config, providers } };
+  }, [picks, managed]);
 }
