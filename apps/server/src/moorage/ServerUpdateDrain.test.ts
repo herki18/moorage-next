@@ -29,6 +29,7 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -42,6 +43,7 @@ import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as UpdateDrainGate from "../orchestration-v2/UpdateDrainGate.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Settings from "../serverSettings.ts";
 import * as ServerUpdateDrain from "./ServerUpdateDrain.ts";
 import * as UpdateDrainHold from "./UpdateDrainHold.ts";
@@ -137,6 +139,8 @@ const makeHarness = (options: HarnessOptions = {}) =>
       Settings.layerTest(options.settings),
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-update-drain-" }),
       UpdateDrainHold.layerMemory,
+      ServerSelfUpdate.layerRefusedUpdates,
+      ManagedPolicy.layerTest(),
     ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, observedFsLayer)));
 
     const infraLayer = Layer.mergeAll(
@@ -1593,39 +1597,54 @@ it.effect("a release that arrives during a drain is installed, with automatic up
   }),
 );
 
-it.effect("a release that refuses this server says why and is not downloaded again for hours", () =>
-  Effect.gen(function* () {
-    const harness = yield* makeHarness();
-    yield* Effect.gen(function* () {
-      const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
-      const settings = yield* Settings.ServerSettingsService;
-      const reason = "This database is newer than the release supports.";
-      yield* Ref.set(
-        harness.failStagingRef,
-        new ServerSelfUpdateError({
-          reason,
-          cause: new PinnedRuntimePreflightBlockedError({ version: "999.0.0", reason }),
-        }),
-      );
-      const failed = yield* drain.subscribeStatus.pipe(
-        Stream.filter((status) => status.lastFailure !== null),
-        Stream.runHead,
-        Effect.forkChild,
-      );
-      yield* Effect.yieldNow;
-      yield* TestClock.adjust("1 minute");
-      expect(Option.getOrThrow(yield* Fiber.join(failed)).lastFailure).toEqual({
-        version: "999.0.0",
-        reason,
-      });
-      expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
-      yield* settings.updateSettings({ keepAwakeWhileAgentsWork: false });
-      yield* TestClock.adjust("5 hours");
-      expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
-      yield* TestClock.adjust("2 hours");
-      expect(yield* Queue.take(harness.stagedQueue)).toBe("999.0.0");
-    }).pipe(Effect.provide(harness.layer));
-  }),
+it.effect(
+  "a release that refuses this server is downloaded once, and offered only if it may help",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* Effect.gen(function* () {
+        const drain = yield* ServerUpdateDrain.ServerUpdateDrain;
+        const refused = yield* ServerSelfUpdate.RefusedUpdates;
+        const reason = "This database is newer than the release supports.";
+        const refuses = (version: string, untilRestart: boolean) =>
+          Effect.gen(function* () {
+            yield* Ref.set(harness.releaseVersionRef, version);
+            yield* Ref.set(
+              harness.failStagingRef,
+              new ServerSelfUpdateError({
+                reason,
+                cause: new PinnedRuntimePreflightBlockedError({ version, reason, untilRestart }),
+              }),
+            );
+            const failed = yield* drain.subscribeStatus.pipe(
+              Stream.filter((status) => status.lastFailure?.version === version),
+              Stream.runHead,
+              Effect.forkChild,
+            );
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("10 minutes");
+            expect(yield* Queue.take(harness.stagedQueue)).toBe(version);
+            const status = Option.getOrThrow(yield* Fiber.join(failed));
+            expect(status.lastFailure?.reason).toBe(reason);
+            yield* TestClock.adjust("1 day");
+            expect(yield* Queue.size(harness.stagedQueue)).toBe(0);
+            return status;
+          });
+
+        const lasting = yield* refuses("999.0.0", true);
+        expect([lasting.phase, lasting.availableVersion]).toEqual(["idle", null]);
+        const refusals = [{ targetVersion: "999.0.0", reason }];
+        expect(yield* SubscriptionRef.get(refused)).toEqual(refusals);
+
+        const passing = yield* refuses("999.0.1", false);
+        expect([passing.phase, passing.availableVersion]).toEqual(["waiting", "999.0.1"]);
+        expect(yield* SubscriptionRef.get(refused)).toEqual(refusals);
+
+        yield* Ref.set(harness.failStagingRef, null);
+        yield* drain.installNow;
+        expect(yield* Queue.take(harness.fullUpdateCalls)).toBe("999.0.1");
+      }).pipe(Effect.provide(harness.layer));
+    }),
 );
 
 it.effect("a release that was undone here is tried again only by a person", () =>
