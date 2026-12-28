@@ -1,4 +1,9 @@
-import { cliReleaseIndexPageUrl, newestCliReleaseVersion } from "@t3tools/shared/cliRelease";
+import {
+  CLI_RELEASE_CHECKSUMS_FILE,
+  cliArchiveFileName,
+  cliReleaseIndexPageUrl,
+  newestCliReleaseVersion,
+} from "@t3tools/shared/cliRelease";
 import { NO_RELEASE_VERSION } from "@t3tools/shared/productName";
 import type { RemoteT3RunnerOptions } from "@t3tools/ssh/tunnel";
 import * as Cache from "effect/Cache";
@@ -33,8 +38,12 @@ const newestLinuxRelease = Effect.fn("desktop.moorage.newestLinuxRelease")(funct
   );
   return (
     newestCliReleaseVersion(
-      releases.filter(({ assets }) =>
-        assets.some(({ name }) => name.endsWith("-linux-x64.tar.gz")),
+      // The script downloads both, and an upload can be under way or have failed.
+      releases.filter(({ tag_name, assets }) =>
+        [
+          cliArchiveFileName(tag_name.replace(/^v/, ""), "linux-x64"),
+          CLI_RELEASE_CHECKSUMS_FILE,
+        ].every((file) => assets.some(({ name }) => name === file)),
       ),
       "nightly",
     ) ?? NO_RELEASE_VERSION
@@ -50,10 +59,8 @@ export const makeWithReleaseToInstall = Effect.gen(function* () {
   // Every reconnect asks, and GitHub allows 60 requests an hour.
   const newest = yield* Cache.makeWith(newestLinuxRelease, {
     capacity: 1,
-    timeToLive: Exit.match({
-      onSuccess: () => "15 minutes" as const,
-      onFailure: () => "1 minute" as const,
-    }),
+    timeToLive: (exit) =>
+      Exit.isSuccess(exit) && exit.value !== NO_RELEASE_VERSION ? "15 minutes" : "1 minute",
   });
   return Effect.fn("desktop.moorage.withReleaseToInstall")(function* (
     resolve: Effect.Effect<RemoteT3RunnerOptions>,
