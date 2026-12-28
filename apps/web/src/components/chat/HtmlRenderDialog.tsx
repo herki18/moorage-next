@@ -24,6 +24,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { observeResize } from "~/lib/observeResize";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
@@ -97,7 +98,9 @@ function ToolbarButton(props: {
 
 export function HtmlRenderDialog(props: {
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
-  readonly onCite?: ((text: string) => boolean) | undefined;
+  readonly onCite?:
+    | ((text: string, sourceAnchor?: AssistantCitationSourceAnchor) => boolean)
+    | undefined;
   readonly src: string;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef?: ScopedThreadRef | undefined;

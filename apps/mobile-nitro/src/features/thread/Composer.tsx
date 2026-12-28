@@ -46,6 +46,7 @@ import type {
   OrchestrationMessageContext,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2PromptSuggestion } from "@t3tools/contracts/orchestrationV2";
 import {
   collectAssistantCitations,
@@ -208,7 +209,7 @@ import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { UsageBar } from "../../moorage/accountUsage.tsx";
 import { useThreadSkills } from "../../moorage/threadSkills.ts";
-import { useSelectedAccount } from "../../moorage/useAccountUsage.ts";
+import { useSelectedAccountUsage } from "../../moorage/useAccountUsage.ts";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 import {
@@ -257,46 +258,45 @@ function RoundButton(props: {
   readonly enabled?: boolean;
   /** A spinner in place of the icon; presses do nothing. */
   readonly busy?: boolean;
-  readonly tone?: "danger";
-  /** A native menu over the button, opened by a long press. */
+  readonly tone?: "danger" | "secondary";
+  /** A native menu over the button, opened by a long press. It takes the taps: give it `onPress`. */
   readonly menu?: React.ReactNode;
 }) {
   const theme = useTheme();
   const busy = props.busy === true;
   const enabled = (props.enabled ?? true) && !busy;
   const danger = props.tone === "danger";
+  const secondary = props.tone === "secondary";
   const sendSize = props.large ? 42 : 30;
   const sendIconSize = props.large ? 19 : 15;
   const iconSize = props.large ? 20 : 18;
-  return (
-    <Pressable
-      onPress={() => {
-        if (enabled) props.onPress();
-      }}
-      // The menu over the button brings its own title.
-      accessibilityTitle={props.menu ? undefined : props.title}
-      layout={{
-        width: props.filled && props.large ? 52 : BUTTON,
-        height: BUTTON,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      {props.filled ? (
+  const layout = {
+    width: props.filled && props.large ? 52 : BUTTON,
+    height: BUTTON,
+    justifyContent: "center",
+    alignItems: "center",
+  } as const;
+  const content = (
+    <>
+      {props.filled || (secondary && !busy) ? (
         <View
           layout={{
             width: sendSize,
             height: sendSize,
             justifyContent: "center",
             alignItems: "center",
+            ...(secondary ? { borderWidth: 1 } : {}),
           }}
           style={{
+            ...(secondary ? { borderColor: theme.secondaryFillBorder } : {}),
             background:
               !enabled && !busy
                 ? theme.composerSendDisabled
                 : danger
                   ? theme.dangerBackground
-                  : theme.primary,
+                  : secondary
+                    ? theme.secondaryFill
+                    : theme.primary,
             cornerRadius: sendSize / 2,
           }}
         >
@@ -306,7 +306,15 @@ function RoundButton(props: {
             <Icon
               name={props.icon}
               size={sendIconSize}
-              color={!enabled ? theme.tertiary : danger ? theme.danger : theme.primaryForeground}
+              color={
+                !enabled
+                  ? theme.tertiary
+                  : danger
+                    ? theme.danger
+                    : secondary
+                      ? theme.secondaryFillForeground
+                      : theme.primaryForeground
+              }
             />
           )}
         </View>
@@ -319,7 +327,27 @@ function RoundButton(props: {
           color={enabled ? theme.foreground : theme.tertiary}
         />
       )}
-      {props.menu}
+    </>
+  );
+  // The menu's native button covers this one and takes its taps. Android shows a parent's
+  // recognizer every touch its children take, so a Pressable here would press a second time.
+  if (props.menu) {
+    return (
+      <View layout={layout}>
+        {content}
+        {props.menu}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onPress={() => {
+        if (enabled) props.onPress();
+      }}
+      accessibilityTitle={props.title}
+      layout={layout}
+    >
+      {content}
     </Pressable>
   );
 }
@@ -503,22 +531,24 @@ function ComposerNotice(props: {
   );
 }
 
-/** The model the next message runs on; opens the picker. Spelled out only on a multi-line draft. */
 function ModelChip(props: {
   readonly threadRef: ScopedThreadRef;
   readonly compact: boolean;
+  readonly summary: ReturnType<typeof useModelSummary>;
+  /** What the shown model runs on, whose usage the chip draws. */
+  readonly selection: ModelSelection | null;
   readonly onLongPress: (() => void) | undefined;
 }) {
   const theme = useTheme();
-  const summary = useModelSummary(props.threadRef);
-  const account = useSelectedAccount(props.threadRef);
-  const badged = account.badge?.showBadge === true;
+  const { summary } = props;
+  const usage = useSelectedAccountUsage(props.threadRef.environmentId, props.selection);
+  const badged = summary.badge?.showBadge === true;
   const title = summary.effortLabel ? `${summary.label} · ${summary.effortLabel}` : summary.label;
   return (
     <Pressable
       onPress={() => openModelPicker(props.threadRef)}
       onLongPress={props.onLongPress}
-      accessibilityTitle={[title, badged ? account.badge?.displayName : null, account.spoken]
+      accessibilityTitle={[title, badged ? summary.badge?.displayName : null, usage.spoken]
         .filter(Boolean)
         .join(", ")}
       layout={{
@@ -538,10 +568,12 @@ function ModelChip(props: {
           <ProviderInstanceIcon
             driver={summary.driver}
             iconUrl={summary.iconUrl}
-            size={16}
-            displayName={account.badge?.displayName ?? ""}
-            accentColor={account.badge?.accentColor ?? undefined}
+            displayName={summary.badge?.displayName ?? ""}
+            accentColor={summary.badge?.accentColor}
+            badgeText={summary.badge?.initials}
             showBadge={badged}
+            surfaceColor={theme.composerSurface}
+            size={16}
           />
           {/* Under the logo only, clear of the initials that overlap its right edge. */}
           <View
@@ -554,7 +586,7 @@ function ModelChip(props: {
               width: badged ? 11 : 16,
             }}
           >
-            <UsageBar mark={account.mark} driver={summary.driver} inset={0} bottom={0} />
+            <UsageBar mark={usage.mark} driver={summary.driver} inset={0} bottom={0} />
           </View>
         </View>
       )}
@@ -1053,14 +1085,19 @@ export const Composer = memo(function Composer(props: {
 
   const keptAttachments = queuedEdit === null ? [] : keptQueuedEditAttachments(queuedEdit, draft);
   const maxAudioBytes = picks.config?.environment.capabilities.fileAttachments?.maxUploadBytes;
-  const audioModel =
-    queuedEdit && !queuedEdit.followsThreadSelection
-      ? findModelOption(
+  const chipSelection = queuedEdit?.followsThreadSelection
+    ? (picks.stored ?? queuedEdit.modelSelection)
+    : (queuedEdit?.modelSelection ?? picks.selection);
+  const chipModel =
+    chipSelection === picks.selection
+      ? picks.current
+      : findModelOption(
           picks.config,
-          buildModelOptions(picks.config, queuedEdit.modelSelection, picks.projectId),
-          queuedEdit.modelSelection,
-        )
-      : picks.current;
+          buildModelOptions(picks.config, chipSelection, picks.projectId),
+          chipSelection,
+        );
+  const summary = useModelSummary(chipModel, chipSelection);
+  const audioModel = queuedEdit?.followsThreadSelection ? picks.current : chipModel;
   const acceptsAudio =
     dictationEnabled && maxAudioBytes !== undefined && audioModel?.supportsAudioInput === true;
   const canEdit = !uploading && !savingEdit && !handingOff;
@@ -1863,6 +1900,8 @@ export const Composer = memo(function Composer(props: {
       <ModelChip
         threadRef={props.threadRef}
         compact={!expanded}
+        summary={summary}
+        selection={chipSelection}
         onLongPress={local.offersUsageLimits ? () => setUsageOpenedAt(Date.now()) : undefined}
       />
       {expanded ? <View layout={{ flex: 1 }} /> : null}
@@ -1878,6 +1917,7 @@ export const Composer = memo(function Composer(props: {
           }
           onPress={phase === "recording" ? dictation.stop : () => void startVoiceInput()}
           filled={false}
+          {...(phase === "recording" ? { tone: "secondary" as const } : {})}
           large={usesLargeControls}
           enabled={!dictation.sendQueued && (recording || editable)}
           busy={dictationBusy}

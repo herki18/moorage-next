@@ -245,6 +245,7 @@ fork's file.
   - `package.json` in `apps/server`: `pngjs`, which shrinks a Snap's picture for a model.
 - Drawn pages opened large, and page-size sketches. T3 Code's files changed:
   `apps/web/src/components/chat/HtmlRenderDialog.tsx` and `HtmlRenderFrame.tsx` (sizes, Fit),
+  `apps/web/src/lib/assistantTextSelection.ts` (where Cite's comment box opens on a scaled page),
   `packages/shared/src/htmlRender.ts` and `htmlRender/bootstrap.js` (`pageWidth`, which the page also
   reports itself, since an artifact keeps only the file), `apps/server/src/htmlRender/HtmlRender.ts`
   (measured at that one width) and `mcp/toolkits/html/tools.ts` (the option, counted in

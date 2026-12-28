@@ -11,6 +11,7 @@ import {
   detectDelegateTrigger,
   formatDelegation,
   matchDelegateTargets,
+  modelMentionAndDelegationSources,
   modelMentionsToPlainText,
   parseDelegation,
   usualEffort,
@@ -52,6 +53,19 @@ describe("the text of a delegation", () => {
     const written = formatDelegation(work);
     const block = `\`\`\`\n${written}\n\`\`\``;
     expect(modelMentionsToPlainText(`${written}\n${block}`, () => "Opus")).toBe(`Opus\n${block}`);
+  });
+
+  it("may end in a curly quote, which stays text unless a model has it in its name", () => {
+    const written = formatDelegation({ ...work, effort: null });
+    expect(modelMentionAndDelegationSources(`Hand “it to ${written}” now`)).toEqual([
+      written,
+      `${written}”`,
+    ]);
+    expect(
+      modelMentionsToPlainText(`Hand “it to ${written}” now`, (source) =>
+        source === written ? "Opus" : undefined,
+      ),
+    ).toBe("Hand “it to Opus” now");
   });
 
   it.each([

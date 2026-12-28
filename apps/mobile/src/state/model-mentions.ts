@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { collectModelMentionsAndDelegations } from "@t3tools/client-runtime/moorage-delegation";
+import { modelMentionAndDelegationSources } from "@t3tools/client-runtime/moorage-delegation";
 import {
   delegationAccount,
   delegationChipLabel,
@@ -54,9 +54,7 @@ const modelMentionsAtom = Atom.family((key: string) => {
 
 export function useModelMentions(environmentId: EnvironmentId | undefined, markdown: string) {
   const m = useMessages();
-  const sources = [
-    ...new Set(collectModelMentionsAndDelegations(markdown).map((mention) => mention.source)),
-  ].sort();
+  const sources = modelMentionAndDelegationSources(markdown);
   const models = useAtomValue(
     environmentId && sources.length
       ? modelMentionsAtom([environmentId, ...sources].join("\n"))

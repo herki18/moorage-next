@@ -98,6 +98,7 @@ const SYNCED_SKILL_PREFIX = "anthropic-skills:";
  * Claude Code lists each user-invocable skill as a native command too; those stay hidden even when skills are.
  * Providers whose same-named commands run natively keep them, and `dedupeSlashMenuItems` drops the skill instead.
  * A provider's own `/model` never shows, since every client offers T3's.
+ * Pi can list an extension command and a prompt template under one name. It runs the first, and menus need unique rows.
  */
 export function getProviderSlashCommandsForSlashMenu(
   slashCommands: ReadonlyArray<ServerProviderSlashCommand>,
@@ -106,9 +107,12 @@ export function getProviderSlashCommandsForSlashMenu(
   showSkillsInSlashMenu = true,
 ): ReadonlyArray<ServerProviderSlashCommand> {
   const hidden = new Set(skills.flatMap(({ inPlaceOf }) => inPlaceOf ?? []));
+  const seenNames = new Set<string>();
   const commands = slashCommands.filter((command) => {
-    const name = skillNameKey(command);
-    return name !== "model" && !hidden.has(name);
+    const key = skillNameKey(command);
+    if (key === "model" || hidden.has(key) || seenNames.has(command.name)) return false;
+    seenNames.add(command.name);
+    return true;
   });
   if (showSkillsInSlashMenu && getProviderClient(driver)?.nativeCommandsShadowSkills) {
     return commands;
