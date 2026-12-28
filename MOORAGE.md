@@ -66,7 +66,12 @@ fork's file.
     `~/.moorage-next` when neither is there. They keep the version that runs or that the service
     starts; otherwise they install the newest release, which
     `apps/desktop/src/moorage/sshRelease.ts` looks up, as the app's own version is T3 Code's.
-    `scripts/moorage-next/ssh-connect.test.ts` runs them beside a T3 Code that must stay the same.
+    `scripts/moorage-next/ssh-connect.test.ts` runs them beside a T3 Code that must stay the same. They also set
+    `T3CODE_HOME` to that folder for every program they start, because the login shell there can name
+    T3 Code's, and never use a `t3` they find on `PATH`.
+  - Advice about a server that holds the data folder names our command, not `t3` or `npx t3@latest`:
+    `withOwnCommands` in `productName.ts`, put into `DesktopHomeOwner.ts` and `DesktopWslBackend.ts` by
+    the same build step. It changes the text after the translation, which T3 Code's words look up.
   - Electron profile `moorage-next`, which also holds the single-instance lock: `DesktopUserData.ts`.
     It never copies from T3 Code's profiles, and `DesktopLegacyLocalStorage.ts` never imports their
     settings.
