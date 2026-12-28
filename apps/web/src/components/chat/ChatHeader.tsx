@@ -1,4 +1,4 @@
-import { ThreadScopeCrumbs } from "../../moorage/products/ScopeCrumbs";
+import { ThreadScopeCrumbs, useProjectCrumb } from "../../moorage/products/ScopeCrumbs";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -303,6 +303,7 @@ export const ChatHeader = memo(function ChatHeader({
       closeRename();
     }
   };
+  const projectCrumb = useProjectCrumb(activeProject);
   const projectLabel = activeProject ? (
     <>
       <ProjectFavicon
@@ -331,48 +332,47 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:6px]"
       >
-        <ThreadScopeCrumbs project={activeProject}>
-          {activeProject ? (
-            <>
-              <WorkspaceBreadcrumbItem className="shrink">
-                {onNewThreadInProject === undefined ? (
-                  <SharedTooltipTrigger
-                    render={
-                      <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground" />
-                    }
-                    label={activeProjectName}
-                  >
-                    {projectLabel}
-                  </SharedTooltipTrigger>
-                ) : (
-                  <SharedTooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        aria-label={gt`New thread in ${{ project: activeProjectName }}`}
-                        onClick={onNewThreadInProject}
-                        className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                        data-abandons-rename
-                      />
-                    }
-                    label={
-                      <>
-                        <T>
-                          New thread in <Var>{activeProjectName}</Var>
-                        </T>
-                      </>
-                    }
-                  >
-                    {projectLabel}
-                  </SharedTooltipTrigger>
-                )}
-              </WorkspaceBreadcrumbItem>
-              <WorkspaceBreadcrumbSeparator>
-                <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
-              </WorkspaceBreadcrumbSeparator>
-            </>
-          ) : null}
-        </ThreadScopeCrumbs>
+        <ThreadScopeCrumbs project={activeProject} />
+        {projectCrumb ? (
+          <>
+            <WorkspaceBreadcrumbItem className="shrink">
+              {onNewThreadInProject === undefined ? (
+                <SharedTooltipTrigger
+                  render={
+                    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground" />
+                  }
+                  label={activeProjectName}
+                >
+                  {projectLabel}
+                </SharedTooltipTrigger>
+              ) : (
+                <SharedTooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={gt`New thread in ${{ project: activeProjectName }}`}
+                      onClick={onNewThreadInProject}
+                      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      data-abandons-rename
+                    />
+                  }
+                  label={
+                    <>
+                      <T>
+                        New thread in <Var>{activeProjectName}</Var>
+                      </T>
+                    </>
+                  }
+                >
+                  {projectLabel}
+                </SharedTooltipTrigger>
+              )}
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator>
+              <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+            </WorkspaceBreadcrumbSeparator>
+          </>
+        ) : null}
         {originTitle !== null ? (
           <>
             <WorkspaceBreadcrumbItem>
