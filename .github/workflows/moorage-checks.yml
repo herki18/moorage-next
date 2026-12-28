@@ -63,3 +63,6 @@ jobs:
 
       - name: Count the files it loads at its start
         run: node apps/web/scripts/verify-eager-chunks.ts
+
+      - name: Look for the example items in them
+        run: node scripts/moorage-next/check-start-files.ts
