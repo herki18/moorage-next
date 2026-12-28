@@ -101,6 +101,10 @@ fork's file.
   and drops each with T3 Code's functions for its own database, as an update of its own with the id
   `ID.moorage.sqlite` (`apps/server/src/moorage/companionDatabases.ts`). Never copy one by other
   means: another program can have it open, and its content then ends up in the restored file. The
+  folder `ID.moorage` says that all are saved. With it nothing is saved again, since a trial has
+  changed them; without it no trial has started, so all are saved anew. Releases before 29 December
+  2026 kept the copies in that folder, and an update that one of them began can end under a newer
+  launcher, so they are still read from there. The
   launcher also refreshes the Linux build service's stable runtime copy
   (`apps/server/src/moorage/buildServiceRuntime.ts`) without interrupting active builds (the running
   service restarts itself once idle when its executable has been replaced).
