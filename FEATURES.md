@@ -243,7 +243,9 @@ and desktop app.
 - Moorage Next has its own name, installation and service beside T3 Code.
   ([#1](https://github.com/herki18/moorage-next/pull/1))
 - The desktop app, built from source, keeps its own data and never opens the official T3 Code's.
-  (moorage#7001, [#3](https://github.com/herki18/moorage-next/pull/3))
+  (moorage#7001, [#3](https://github.com/herki18/moorage-next/pull/3)) A computer it adds over SSH
+  gets Moorage Next too, or the one already installed there is used. That computer has to run Linux
+  x64. (Bug 11466)
 - Moorage Next publishes its own server releases for Linux and Windows. A server installed from them
   updates itself, and an update that does not start is undone, Moorage Next's own databases
   included. (moorage#7027, [#5](https://github.com/herki18/moorage-next/pull/5),

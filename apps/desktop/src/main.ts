@@ -66,6 +66,7 @@ import * as DesktopAppSettings from "./settings/DesktopAppSettings.ts";
 import * as DesktopPreReadyFileSystem from "./app/DesktopPreReadyFileSystem.ts";
 import * as DesktopPreReadyPlatform from "./app/DesktopPreReadyPlatform.ts";
 import * as DesktopShellEnvironment from "./shell/DesktopShellEnvironment.ts";
+import { makeWithReleaseToInstall } from "./moorage/sshRelease.ts";
 import * as DesktopSshEnvironment from "./ssh/DesktopSshEnvironment.ts";
 import * as DesktopSshPasswordPrompts from "./ssh/DesktopSshPasswordPrompts.ts";
 import * as DesktopState from "./app/DesktopState.ts";
@@ -123,7 +124,7 @@ const layerDesktopSshEnvironment = Layer.unwrap(
       // Per connect: the login shell's environment is installed after this layer is built.
       resolveCliRunner: Effect.sync(() =>
         DesktopSshEnvironment.resolveDesktopSshCliRunner(environment, env),
-      ),
+      ).pipe(yield* makeWithReleaseToInstall),
       resolveLauncherId: yield* Effect.cached(
         DesktopSshEnvironment.readOrCreateLauncherId(
           environment.path.join(environment.stateDir, "ssh-launcher-id"),

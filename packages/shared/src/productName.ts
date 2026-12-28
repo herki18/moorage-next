@@ -21,3 +21,5 @@ export const DESKTOP_HOME_DIRECTORY = ".moorage-next";
 export const RELEASE_REPOSITORY = "herki18/moorage-next";
 /** systemd unit, scheduled task, and the folder Windows keeps the task's file in. */
 export const SERVICE_NAME = "moorage-next";
+/** The version the desktop app asks for over SSH when it finds no release to install. */
+export const NO_RELEASE_VERSION = "0.0.0-no-release";

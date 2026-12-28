@@ -58,6 +58,15 @@ fork's file.
   - Data folder `~/.moorage-next` when `T3CODE_HOME` is not set: `DesktopStatePaths.ts`, and inside
     WSL `apps/desktop/src/wsl/DesktopWslEnvironment.ts`. The server the app starts is given this
     folder.
+  - A computer added over SSH: the desktop build puts our release address and folder into T3 Code's
+    scripts (`packages/ssh/src/tunnel.ts`) through the same build step as the server's
+    (`scripts/lib/moorage-next-identity.ts`, its shell parts in `moorage-next-ssh.ts`). It needs both
+    files, because our server in `~/.t3` would open T3 Code's live data. The scripts look for the
+    folder that `moorage-next.service` names, then `~/.local/share/moorage-next/home`, and use
+    `~/.moorage-next` when neither is there. They keep the version that runs or that the service
+    starts; otherwise they install the newest release, which
+    `apps/desktop/src/moorage/sshRelease.ts` looks up, as the app's own version is T3 Code's.
+    `scripts/moorage-next/ssh-connect.test.ts` runs them beside a T3 Code that must stay the same.
   - Electron profile `moorage-next`, which also holds the single-instance lock: `DesktopUserData.ts`.
     It never copies from T3 Code's profiles, and `DesktopLegacyLocalStorage.ts` never imports their
     settings.
@@ -80,7 +89,7 @@ fork's file.
 - The server's release source, background service and data folder:
   `scripts/lib/moorage-next-identity.ts` puts the names from `productName.ts` in when the server is
   built, so upstream's files and the tests that name T3 Code's merge unchanged. A build stops when
-  upstream has changed one of those lines; fix the list there, never the check. A server run from
+  upstream has changed one of those lines, also the desktop app's; fix the list there, never the check. A server run from
   source (`vp run dev`, `node src/bin.ts`) still has T3 Code's names.
 - The help for a refused update is `docs/user/update-refused.md`, as T3 Code's page has people stop
   T3 Code's service. The list above puts its address in, and `splitMoreInfoLink` in
