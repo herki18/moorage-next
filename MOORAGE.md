@@ -479,18 +479,24 @@ fork's file.
   `mcp/McpHttpServer.ts` (the tools in `layerTools`, registered with `toolkitRegistration`, so they
   need no work-log copy in `T3_MCP_TOOLS` and show as plain tool calls) and
   `mcp/McpInvocationContext.ts` (the capability).
-  - A helper, which another agent started here or from a linked computer, takes its task from that
-    agent, so nothing in the task is a person's yes. It accepts, rejects, marks Done or sends back
-    only with a whole sentence that a person typed in a thread it was started from, however far up,
-    and that its own messages quote (`work/agent/passedWords.ts`). The decision keeps the words, and a
-    note says who passed them on. A person who writes to the helper is a person there. A full ban
-    would be wrong: helpers finish long clean-ups that people ask for. Whether the words mean that
-    item only the agent can judge.
-  - Typed is what `PersonWords` heard, or a stored message a person sent that never changed since:
-    an agent can edit one that waits. One that an agent edits and then promotes looks new again; that
-    is left open, as the agent a person talks to needs no words at all.
+  - A helper takes its task from the agent that started it, so nothing in the task is a person's yes.
+    It accepts, rejects, marks Done or sends back only with a whole sentence that a person typed in a
+    thread above it, and that each agent on the way wrote to the next (`work/agent/passedWords.ts`).
+    The decision keeps the words, and a note says who passed them on. A person who writes to the
+    helper is a person there. The check is for an honest agent that makes a mistake, not for one that
+    cheats, and a full ban would be wrong: helpers finish long clean-ups that people ask for. Whether
+    the words mean that item only the agent can judge, but for up to three words, such as "yes, do
+    it": those count only in the newest message the person typed in that thread.
+  - `moorage/startedByAgent.ts` says what a helper is: a delegated thread, and one that an agent
+    opened or forked, until a person types in it. T3 Code's `hiddenFromSubagents` knows only the
+    first. A fork has the conversation of its source, so nobody needs to pass on what is in there.
+  - Words count from a stored message, not from one that was cancelled in the queue or taken back, nor
+    from an answer to a question card, which holds the agent's own text. An agent can edit a message
+    that waits, so a changed one also needs what `PersonWords` heard. One that an agent edits and then
+    promotes looks new again; that is left open.
   - A helper started from a linked computer has its starter's thread there, so only what a person
-    types in its own thread counts.
+    types in its own thread counts. Messages that came along with a thread moved from another computer
+    count as typed there, as nothing marks who wrote them.
   - `evals/mcp-tool-use/run.ts` lists every tool of ours (`MOORAGE_TOOLS`) and sends the rules as a
     session gets them; the Work tools only for a case whose world sets `workAccess`. The cases are in
     `cases/work.ndjson`.
