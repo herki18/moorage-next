@@ -4,6 +4,7 @@ import {
   PRODUCT_NAME,
   RELEASE_REPOSITORY,
   SERVICE_NAME,
+  withOwnCommands,
 } from "@t3tools/shared/productName";
 
 import {
@@ -14,6 +15,26 @@ import {
 } from "./moorage-next-ssh.ts";
 
 const CLI_RELEASE_FILE = "packages/shared/src/cliRelease.ts";
+
+// Its message about a server that holds the data folder in WSL, which is not translated.
+const WSL_HOME_OWNED =
+  "Another T3 Code server is using this distro's T3 home, or an older background service is set up for it. Stop that server or pair with it, or try `t3 update` in the distro. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI in the distro. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command.";
+
+const DESKTOP_REPLACEMENTS: Readonly<Record<string, ReadonlyArray<Replacement>>> = {
+  // The release address and this file's folder belong together: our server in T3 Code's folder would
+  // open its live database.
+  [SSH_TUNNEL_FILE]: SSH_TUNNEL_REPLACEMENTS,
+  // After the translation, which is looked up by T3 Code's own words.
+  "apps/desktop/src/backend/DesktopHomeOwner.ts": [
+    [
+      `import { m } from "../i18n/messages.ts";`,
+      `import { m as translated } from "../i18n/messages.ts";
+import { withOwnCommands } from "@t3tools/shared/productName";
+const m = (message) => withOwnCommands(translated(message));`,
+    ],
+  ],
+  "apps/desktop/src/wsl/DesktopWslBackend.ts": [[WSL_HOME_OWNED, withOwnCommands(WSL_HOME_OWNED)]],
+};
 
 // Without these, the server's own updater and background service belong to the official T3 Code:
 // it would download T3 Code over the fork, and take over T3 Code's service and data folder. They
@@ -67,9 +88,7 @@ const REPLACEMENTS: Readonly<Record<string, ReadonlyArray<Replacement>>> = {
   "apps/server/src/cli/browser.ts": [
     [`path.join(home, ".t3")`, `path.join(home, "${DESKTOP_HOME_DIRECTORY}")`],
   ],
-  // The release address above and the folder here belong together: our server in T3 Code's folder
-  // would open its live database.
-  [SSH_TUNNEL_FILE]: SSH_TUNNEL_REPLACEMENTS,
+  ...DESKTOP_REPLACEMENTS,
 };
 
 const sourceFileOf = (id: string) => {
@@ -120,7 +139,9 @@ export function moorageNextIdentityPlugin(input: { readonly required: ReadonlyAr
 /** The bootstrap holds only the service launcher; the rest of the server is in its own bundle. */
 export const BOOTSTRAP_IDENTITY_FILES = ["apps/server/src/serviceLauncher.ts"];
 export const SERVER_IDENTITY_FILES = Object.keys(REPLACEMENTS).filter(
-  (file) => file !== SSH_TUNNEL_FILE,
+  (file) => !(file in DESKTOP_REPLACEMENTS),
 );
-/** The main process, which runs the server's releases on computers added over SSH. */
-export const DESKTOP_IDENTITY_FILES = [CLI_RELEASE_FILE, SSH_TUNNEL_FILE];
+/** The main process, which also runs the server's releases on computers added over SSH. */
+export const DESKTOP_IDENTITY_FILES = [CLI_RELEASE_FILE, ...Object.keys(DESKTOP_REPLACEMENTS)];
+/** The part of it that does so. */
+export const SSH_IDENTITY_FILES = [CLI_RELEASE_FILE, SSH_TUNNEL_FILE];
