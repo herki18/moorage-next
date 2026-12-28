@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
-import type { WindowsJobEvent, WindowsProgram } from "../../process/windowsJob.ts";
+import type { WindowsJobEvent, WindowsProgram } from "./windowsJobs.ts";
 import { makeSharedAgentEnds } from "./sharedAgentEnds.ts";
 
 const CHECK_INTERVAL = "250 millis";
