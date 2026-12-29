@@ -693,8 +693,9 @@ fork's file.
   ask `peerLinks.list` with `storedOnly`, so showing the window contacts no machine. T3 Code's files
   hold a line each: `rpc.ts` in contracts (the option), `ws.ts` in the server (which answers it from
   `apps/server/src/moorage/storedPeerLinks.ts`) and `state/peerLinks.ts` in client-runtime.
-- Panels of ours that load late go through `latePanel` (`apps/web/src/moorage/shared/latePanel.tsx`),
+- New panels of ours that load late go through `latePanel` (`apps/web/src/moorage/shared/latePanel.tsx`),
   never T3 Code's `lazyPanel` directly: a file that can't be loaded then only takes the panel's place.
+  The Goal page and the parts of an artifact's page are older and still use `lazy`, without that.
 - The sidebar's footer keeps T3 Code's buttons on every page, where T3 Code shows only Back
   (`isOnUtilityPage` in `SidebarChrome.tsx`). Builds and Threads are in
   `apps/web/src/moorage/sidebar/FooterItems.tsx`.
