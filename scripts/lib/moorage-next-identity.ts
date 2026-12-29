@@ -83,6 +83,8 @@ const REPLACEMENTS: Readonly<Record<string, ReadonlyArray<Replacement>>> = {
   "apps/server/src/cli/update.ts": [[`"/t3code.service"`, `"/${SERVICE_NAME}.service"`]],
   // These have people install T3 Code, on the computer that runs our service.
   "apps/server/src/serverOwnership.ts": [
+    ["A T3 Code server already owns", `A ${PRODUCT_NAME} server already owns`],
+    ["The T3 Code background service", `The ${PRODUCT_NAME} background service`],
     ["A T3 Code background service", `A ${PRODUCT_NAME} background service`],
     [
       ", and use \\`npx t3@latest\\` if \\`t3\\` is not installed or is outdated.",
