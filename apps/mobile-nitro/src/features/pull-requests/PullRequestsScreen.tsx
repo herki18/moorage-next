@@ -1,5 +1,5 @@
 import { withoutForkOriginals } from "@t3tools/client-runtime/moorage-repositories";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   distinctIgnoringCase,
   filterPullRequestList,
@@ -24,6 +24,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Platform } from "nitro-ui-core";
@@ -64,6 +65,7 @@ import {
   pullRequestListInput,
   pullRequestListKey,
   pullRequestListNotices,
+  pullRequestListQueryAtom,
 } from "./pullRequestList.ts";
 import { PullRequestListFilters, usePullRequestListFilters } from "./PullRequestListFilters.tsx";
 import {
@@ -195,8 +197,20 @@ export function PullRequestsScreen() {
   const environments = useAtomValue(forgeEnvironmentsAtom);
   const allProjects = useAtomValue(environmentProjects.projectsAtom);
   const listControls = usePullRequestListControls();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useAtom(pullRequestListQueryAtom);
   const searchField = useSearchField();
+  const syncedQueryRef = useRef("");
+  const replaceQuery = (next: string) => {
+    syncedQueryRef.current = next;
+    searchField.setText(next);
+    setQuery(next);
+  };
+  // The author picker rewrites the query from its own screen; only `setText` reaches the native field.
+  useEffect(() => {
+    if (query === syncedQueryRef.current) return;
+    syncedQueryRef.current = query;
+    searchField.setText(query);
+  }, [query, searchField]);
 
   const environmentId = environments.some(
     (environment) => environment.environmentId === listControls.environmentId,
@@ -290,10 +304,7 @@ export function PullRequestsScreen() {
     onChange: (next, reset) => {
       const update = applyPullRequestFilterChange(query, controls.filters, next.filters, reset);
       void listControls.setControls(environmentId, { ...next, filters: update.filters });
-      if (update.query !== query) {
-        searchField.setText(update.query);
-        setQuery(update.query);
-      }
+      if (update.query !== query) replaceQuery(update.query);
     },
     authors: shownFacets.authors,
     labels: shownFacets.labels,
@@ -321,9 +332,7 @@ export function PullRequestsScreen() {
           }
           onApply={(view) => {
             void listControls.applyView(view);
-            const viewQuery = view.query.trim();
-            searchField.setText(viewQuery);
-            setQuery(viewQuery);
+            replaceQuery(view.query.trim());
           }}
         />
       }
@@ -493,7 +502,9 @@ export function PullRequestsScreen() {
               debounceMs: 180,
               placeholder: m(msg`Search, or ${{ example: "author:me label:bug" }}`),
               onChange: (text) => {
-                setQuery(text.trim());
+                const next = text.trim();
+                syncedQueryRef.current = next;
+                setQuery(next);
               },
               field: searchField,
               onSubmit: (text) => {

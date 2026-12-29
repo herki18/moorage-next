@@ -1,57 +1,34 @@
-import {
-  codeFolderOf,
-  codeFolderPatchForHostFolders,
-} from "@t3tools/client-runtime/moorage-code-folder";
-import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
+import { codeFolderOf, writeHostFolders } from "@t3tools/client-runtime/moorage-code-folder";
 import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 
 import { SettingsSection } from "../features/settings/components/SettingsSection";
-import { SettingsSwitchRow } from "../features/settings/components/SettingsSwitchRow";
+import { SettingSwitch } from "../features/settings/components/SettingSwitch";
+import type { ScopedSettings } from "../features/settings/useScopedSettingsTargets";
 
 export function CodeFolderSettingsSection(props: {
-  readonly baseDirectory: string | null;
-  readonly ghqCloneLayout: boolean | null;
-  readonly agentFolder: string | null;
+  readonly page: ScopedSettings;
   /** Opens the folder's form; null where no one computer's folder can be shown. */
   readonly folderRow: ReactNode;
   readonly footer: string | undefined;
-  readonly hostFoldersDisabled: boolean;
-  readonly hostFoldersManagedReason: string | undefined;
-  readonly onChange: (patch: ServerSettingsPatch) => void;
 }) {
   const gt = useGT();
-  const codeFolder =
-    props.baseDirectory === null
-      ? null
-      : codeFolderOf({
-          addProjectBaseDirectory: props.baseDirectory,
-          ghqCloneLayout: props.ghqCloneLayout === true,
-          agentFolder: props.agentFolder ?? "",
-        });
-  const subtitle = gt`Clones go to ${{ path: "github.com/owner/repo" }} under the code folder, like ${{ tool: "ghq" }}.`;
-
+  const { page } = props;
   return (
-    <SettingsSection title={gt`Clones`} footer={props.footer}>
+    <SettingsSection separated title={gt`Clones`} footer={props.footer}>
       {props.folderRow}
-      <SettingsSwitchRow
+      <SettingSwitch
+        page={{
+          ...page,
+          write: ({ ghqCloneLayout }) => writeHostFolders(page, ghqCloneLayout === true),
+        }}
+        setting="ghqCloneLayout"
         icon="list.bullet.indent"
         label={gt`Clone into host folders`}
-        subtitle={
-          props.hostFoldersManagedReason === undefined
-            ? subtitle
-            : gt`${{ subtitle }} ${{ reason: props.hostFoldersManagedReason }}`
-        }
-        value={codeFolder ? codeFolder.hostFolders : props.ghqCloneLayout}
-        // With mixed folders a default computer would ignore the switch, so it waits for one folder.
-        disabled={props.hostFoldersDisabled || codeFolder === null}
-        onValueChange={(value) =>
-          props.onChange(
-            codeFolder
-              ? codeFolderPatchForHostFolders(codeFolder, value)
-              : { ghqCloneLayout: value },
-          )
-        }
+        description={gt`Like ${{ path: "github.com/owner/repo" }}`}
+        // A computer on the default has them on, whatever its setting says.
+        isOn={(settings) => codeFolderOf(settings).hostFolders}
+        patch={(on) => ({ ghqCloneLayout: on })}
       />
     </SettingsSection>
   );

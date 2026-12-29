@@ -81,6 +81,35 @@ export function codeFolderPatchForHostFolders(
     : { ghqCloneLayout: hostFolders };
 }
 
+/**
+ * Turns host/owner/name folders on or off for everything a settings page selects. Computers on the
+ * default need their folder written too, so not every one of them gets the same patch.
+ */
+export async function writeHostFolders<Target extends { readonly settings: CodeFolderSettings }>(
+  page: {
+    readonly availability: (keys: ReadonlyArray<string>) => {
+      readonly targets: ReadonlyArray<Target>;
+    };
+    readonly write: (
+      patch: ReturnType<typeof codeFolderPatchForHostFolders>,
+      among: ReadonlyArray<Target>,
+    ) => Promise<boolean>;
+  },
+  hostFolders: boolean,
+): Promise<boolean> {
+  const byPatch = new Map<string, Array<Target>>();
+  for (const target of page.availability(["ghqCloneLayout"]).targets) {
+    const current = codeFolderOf(target.settings);
+    if (current.hostFolders === hostFolders) continue;
+    const patch = JSON.stringify(codeFolderPatchForHostFolders(current, hostFolders));
+    byPatch.set(patch, [...(byPatch.get(patch) ?? []), target]);
+  }
+  for (const [patch, targets] of byPatch) {
+    if (!(await page.write(JSON.parse(patch), targets))) return false;
+  }
+  return true;
+}
+
 /** Why a computer refused a code folder, in the reader's language; null for any other failure. */
 export function codeFolderRefusalText(error: unknown, resolve: M): string | null {
   if (typeof error !== "object" || error === null) return null;

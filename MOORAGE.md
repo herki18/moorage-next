@@ -370,7 +370,9 @@ fork's file.
   is read by `codeFolderSetting` there too, and the folders a clone goes in below it by
   `codeFolderBelow`. T3 Code's Base folder is that same setting. Both phone apps use its row and form
   for it, named Code folder and next to the switch for host folders. Its apps save only the folder, so
-  the server keeps the host folders that our default has (`keepHostFolders` in contracts).
+  the server keeps the host folders that our default has (`keepHostFolders` in contracts). The switch
+  is T3 Code's `SettingSwitch` with our reading of the setting and `writeHostFolders`, since computers
+  on the default need another patch than the rest.
 - A folder of its own for each thread in a Project is T3 Code's own worktree, and what turns it on is
   T3 Code's own Workspace setting (`defaultThreadEnvMode`), so every app, agent and schedule reads the
   same thing and nothing of ours decides it. A folder that becomes a Project's code gets New worktree
@@ -650,14 +652,6 @@ fork's file.
   the list, chip, card and line; the phone apps draw all but the card, in
   `apps/mobile/src/moorage/delegate/` and `apps/mobile-nitro/src/moorage/`. The first
   has been seen on an iPhone simulator; Android and the second have not been tried.
-- The new phone app's message box, model picker and `/` menu keep our parts in
-  `apps/mobile-nitro/src/moorage/`, with single lines in T3 Code's `Composer.tsx`, `ModelPicker.tsx`
-  and `ComposerCommandMenu.tsx`: `modelChipUsage.tsx` (the bar in the model button),
-  `modelPickerUsage.tsx` (what's left on each account), `composerMenu.tsx` (our commands, a list to
-  add to, and the ones a person turned off) and `threadSkills.ts`, which puts the managed skills among
-  the agent's own where the composer reads them, so its chips and menus need no lines for them.
-- Linked computers a phone has not added yet: `packages/client-runtime/src/state/moorageLinkedMachines.ts`
-  finds them for both phone apps; each app's `state/peerLinks.ts` gives it that app's atoms.
   - "Any account" is an account id the server makes up (`any-claudeAgent`), so an agent only copies
     it. `packages/shared/src/moorageAnyAccount.ts` holds the rule, and
     `apps/server/src/moorage/delegation/askedTarget.ts` applies it for `delegate_task` and
@@ -673,6 +667,22 @@ fork's file.
     `ComposerCommandMenu.tsx`, `ModelMentionChip.tsx`, `QueuedRunsControl.tsx`,
     `SkillInlineText.tsx`, `TimelineUserMessageRow.tsx`, `composerSlashCommandSearch.ts`,
     `composerSubmission.ts` and `useComposerMenuItems.ts`.
+- The new phone app's message box, model picker and `/` menu keep our parts in
+  `apps/mobile-nitro/src/moorage/`, with single lines in T3 Code's `Composer.tsx`, `ModelPicker.tsx`
+  and `ComposerCommandMenu.tsx`: `modelChipUsage.tsx` (the bar in the model button),
+  `modelPickerUsage.tsx` (what's left on each account), `composerMenu.tsx` (our commands, a list to
+  add to, and the ones a person turned off) and `threadSkills.ts`, which puts the managed skills among
+  the agent's own where the composer reads them, so its chips and menus need no lines for them.
+- Linked computers a phone has not added yet: `packages/client-runtime/src/state/moorageLinkedMachines.ts`
+  finds them for both phone apps; each app's `state/peerLinks.ts` gives it that app's atoms. T3 Code's
+  Linked environments page of a computer has our Add to this device and Browse threads under each link
+  (`LinkedEnvironmentsSection.tsx`, `LinkedEnvironmentsScreen.tsx`).
+- Server updates on the phones. T3 Code's apps look for newer releases themselves, for the environment
+  page and for Update all servers. They also connect to T3 Code's servers, whose versions look like ours
+  with higher numbers, so `packages/client-runtime/src/moorageReleases.ts` tells from what a server can do
+  whose releases it takes. Anything new that looks up a release for a server has to ask it. Once our
+  server has downloaded an update, its own section (`moorage/ServerUpdateSection.tsx`) takes the place of
+  T3 Code's offer there: it waits for running work instead of interrupting it.
 - The `$` and `/` menus: `packages/client-runtime/src/moorageProviderSkills.ts` adds managed skills
   and takes out hidden commands. `client-runtime`'s `package.json` hands it out as `providerSkills`: it
   passes on all of T3 Code's `providerSkills.ts` and puts ours in place of those with the same name, so
