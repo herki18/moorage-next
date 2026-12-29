@@ -1,6 +1,7 @@
 import {
   savedTextSetting,
   TEXT_SETTINGS,
+  textSettingForm,
   type TextSettingKey,
   textSettingValue,
 } from "@t3tools/client-runtime/settings-text";
@@ -54,7 +55,7 @@ export function TextSettingSheet(props: {
   const gt = useGT();
   const m = useMessages();
   const { setting, targets } = props;
-  const { title, placeholder, footer, multiline } = TEXT_SETTINGS[setting];
+  const { title, placeholder, footer, multiline } = textSettingForm(targets, setting);
   const [opened] = useState(() => ({
     keys: targetKeys(targets),
     saved: savedTextSetting(targets, setting),

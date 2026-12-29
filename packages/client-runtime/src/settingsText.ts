@@ -1,6 +1,8 @@
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import { mSource, msg, type M, type Msg } from "gt-i18n";
 
+import { codeFolderOf } from "./moorageCodeFolder.ts";
+
 /** Text settings mobile edits on a form of their own, saved to every selected environment. */
 export type TextSettingKey = "threadTitleInstructions" | "addProjectBaseDirectory";
 
@@ -23,14 +25,33 @@ export const TEXT_SETTINGS: Readonly<
     multiline: true,
   },
   addProjectBaseDirectory: {
-    title: msg("Base folder"),
-    placeholder: "~/",
-    footer: msg`Add project starts in this folder. Leave empty to use ${{ path: "~/" }}.`,
+    title: msg("Code folder"),
+    // Its default is each computer's own, so `textSettingForm` fills these two in.
+    placeholder: "",
+    footer: "",
     multiline: false,
   },
 };
 
-type TextSettingTarget = { readonly settings: Pick<ServerSettings, TextSettingKey> };
+type TextSettingTarget = {
+  readonly settings: Pick<ServerSettings, TextSettingKey | "agentFolder">;
+};
+
+/** The form of one setting, for the targets it saves to. */
+export function textSettingForm(targets: ReadonlyArray<TextSettingTarget>, key: TextSettingKey) {
+  const form = TEXT_SETTINGS[key];
+  if (key !== "addProjectBaseDirectory") return form;
+  const { folder } = codeFolderOf({
+    addProjectBaseDirectory: "",
+    ghqCloneLayout: false,
+    agentFolder: targets[0]?.settings.agentFolder,
+  });
+  return {
+    ...form,
+    placeholder: folder,
+    footer: msg`Where Project repositories are cloned on this computer. Leave empty to use the default (${{ folder }}).`,
+  };
+}
 
 /** The value every target has, or null when they differ. */
 export function savedTextSetting(
@@ -49,7 +70,8 @@ export function textSettingValue(
 ): string {
   const saved = savedTextSetting(targets, key);
   if (saved === null) return resolve(msg({ context: "values differ across targets" })`Mixed`);
-  if (!TEXT_SETTINGS[key].multiline) return saved || resolve(TEXT_SETTINGS[key].placeholder);
+  const { multiline, placeholder } = textSettingForm(targets, key);
+  if (!multiline) return saved || resolve(placeholder);
   return saved === ""
     ? resolve(msg({ context: "no instructions are set" })`None`)
     : resolve(msg({ context: "instructions are set" })`Custom`);

@@ -1,4 +1,4 @@
-import { savedTextSetting, TEXT_SETTINGS } from "@t3tools/client-runtime/settings-text";
+import { savedTextSetting, textSettingForm } from "@t3tools/client-runtime/settings-text";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { View } from "nitro-ui-renderer";
@@ -38,7 +38,7 @@ export function TextSettingScreen() {
           ?.members.map((member) => member.project) ?? [])
       : null,
   );
-  const { title, placeholder, footer, multiline } = TEXT_SETTINGS[setting];
+  const { title, placeholder, footer, multiline } = textSettingForm(targets, setting);
   const [opened] = useState(
     () => draft?.opened ?? { keys: targetKeys(targets), saved: savedTextSetting(targets, setting) },
   );

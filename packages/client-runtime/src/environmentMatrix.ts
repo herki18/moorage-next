@@ -4,6 +4,7 @@ import { isAtomCommandInterrupted, squashAtomCommandFailure } from "./state/runt
 import type { AtomCommandResult } from "./state/runtime.ts";
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import { errorDisplayMessage } from "./errors/index.ts";
+import { codeFolderRefusalText } from "./moorageCodeFolder.ts";
 import { msg, part, plural, type M, type Msg } from "gt-i18n";
 
 /**
@@ -307,7 +308,8 @@ export async function writeToEnvironments<Environment extends WrittenEnvironment
         reason: (resolve) =>
           interrupted
             ? resolve(msg("The connection dropped before this finished."))
-            : (errorDisplayMessage(error, resolve) ??
+            : (codeFolderRefusalText(error, resolve) ??
+              errorDisplayMessage(error, resolve) ??
               resolve(msg("The environment request failed."))),
       });
     }

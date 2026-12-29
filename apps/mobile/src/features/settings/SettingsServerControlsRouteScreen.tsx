@@ -283,6 +283,9 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     });
   };
 
+  // The code folder is each computer's own, so it is offered only while one is selected.
+  const oneComputer =
+    new Set(targets.map(({ environment }) => environment.environmentId)).size === 1;
   // Older environments always use the T3 home folder.
   const offersLocation =
     props.page === "worktrees" &&
@@ -683,16 +686,22 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 </SettingsSection>
                 <CodeFolderSettingsSection
-                  key={targetsKey}
                   baseDirectory={uniform("addProjectBaseDirectory")}
                   ghqCloneLayout={uniform("ghqCloneLayout")}
                   agentFolder={uniform("agentFolder")}
-                  oneComputer={
-                    new Set(targets.map((target) => target.environment.environmentId)).size === 1
+                  folderRow={
+                    projectSelected || !oneComputer ? null : (
+                      <TextSettingRow
+                        icon="folder"
+                        setting="addProjectBaseDirectory"
+                        targets={displayTargets}
+                        disabled={disabledFor("addProjectBaseDirectory")}
+                        onPress={() => setTextSetting("addProjectBaseDirectory")}
+                      />
+                    )
                   }
-                  folderDisabled={disabledFor("addProjectBaseDirectory")}
+                  footer={managed("addProjectBaseDirectory")}
                   hostFoldersDisabled={disabledFor("ghqCloneLayout")}
-                  folderManagedReason={managed("addProjectBaseDirectory")}
                   hostFoldersManagedReason={managed("ghqCloneLayout")}
                   onChange={write}
                 />

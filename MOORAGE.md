@@ -368,8 +368,9 @@ fork's file.
   `code` from anyone but a peer link. Whether a folder is a Project's checkout is decided once,
   `isMoorageCheckoutOf` in contracts, for the apps and the server alike; the code folder's setting
   is read by `codeFolderSetting` there too, and the folders a clone goes in below it by
-  `codeFolderBelow`. T3 Code's own row for that setting, Base folder, is left out of both phone apps,
-  as on the web: it would save a folder and turn off the host folders that our default has.
+  `codeFolderBelow`. T3 Code's Base folder is that same setting. Both phone apps use its row and form
+  for it, named Code folder and next to the switch for host folders. Its apps save only the folder, so
+  the server keeps the host folders that our default has (`keepHostFolders` in contracts).
 - A folder of its own for each thread in a Project is T3 Code's own worktree, and what turns it on is
   T3 Code's own Workspace setting (`defaultThreadEnvMode`), so every app, agent and schedule reads the
   same thing and nothing of ours decides it. A folder that becomes a Project's code gets New worktree

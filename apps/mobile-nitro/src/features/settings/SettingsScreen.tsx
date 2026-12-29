@@ -137,7 +137,7 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "AddProviderSignIn":
       return "providers";
     case "TextSetting":
-      return "threads";
+      return detail.params.setting === "addProjectBaseDirectory" ? "source-control" : "threads";
     case "ServerSettings":
       return typeof detail.params.page === "string" ? detail.params.page : null;
     case "ScheduledTasks":

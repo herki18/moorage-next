@@ -581,9 +581,9 @@ export function ServerSettingsScreen() {
       onChange={write}
     />
   );
-  const textRow = (setting: TextSettingKey, icon: string) => (
+  const textRow = (setting: TextSettingKey, icon?: string) => (
     <ValueRow
-      icon={icon}
+      {...(icon === undefined ? {} : { icon })}
       label={m(TEXT_SETTINGS[setting].title)}
       value={textSettingValue(displayTargets, setting, m)}
       chevron="right"
@@ -592,6 +592,9 @@ export function ServerSettingsScreen() {
     />
   );
 
+  // The code folder is each computer's own, so it is offered only while one is selected.
+  const oneComputer =
+    new Set(targets.map(({ environment }) => environment.environmentId)).size === 1;
   const firstTarget = selectedTargets[0] ?? null;
   const inactiveDays = autoSettleTargets.flatMap(
     ({ settings }) => settings.sidebarAutoSettleAfterDays ?? [],
@@ -938,17 +941,15 @@ export function ServerSettingsScreen() {
               )}
             </GroupedSection>
             <CodeFolderSettingsSection
-              key={targetsKey}
               baseDirectory={uniform("addProjectBaseDirectory")}
               ghqCloneLayout={uniform("ghqCloneLayout")}
               agentFolder={uniform("agentFolder")}
-              oneComputer={
-                new Set(targets.map((target) => target.environment.environmentId)).size === 1
+              folderRow={
+                projectSelected || !oneComputer ? null : textRow("addProjectBaseDirectory")
               }
-              folderDisabled={disabledFor("addProjectBaseDirectory")}
-              hostFoldersDisabled={disabledFor("ghqCloneLayout")}
+              footer={managed("addProjectBaseDirectory")}
               projectSelected={projectSelected}
-              folderManagedReason={managed("addProjectBaseDirectory")}
+              hostFoldersDisabled={disabledFor("ghqCloneLayout")}
               hostFoldersManagedReason={managed("ghqCloneLayout")}
               onChange={write}
             />
