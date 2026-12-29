@@ -1,7 +1,8 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ConversationMessage,
+import {
+  isCompactionCommandMessage,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
 } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as DateTime from "effect/DateTime";
@@ -34,6 +35,7 @@ const isPersons = (message: OrchestrationV2ConversationMessage): boolean =>
   message.delegatedCompletion === undefined &&
   message.idleCompaction === undefined &&
   message.context?.guest === undefined &&
+  !isCompactionCommandMessage(message) &&
   !message.id.startsWith("async-answer:");
 
 const newest = (messages: ReadonlyArray<OrchestrationV2ConversationMessage>) =>

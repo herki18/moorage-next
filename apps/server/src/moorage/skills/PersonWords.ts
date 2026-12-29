@@ -24,30 +24,30 @@ const withoutAppLinks = (text: string): string =>
 const plain = (text: string) =>
   text
     .normalize("NFKC")
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/["`\u00ab\u00bb\u2018-\u201f\u2039\u203a\u300c-\u300f]/g, "'")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
 
-/** In every script, once full-width marks are plain ones, without what stands around a sentence. */
+/**
+ * In every script, once full-width marks are plain ones, without the quotes, brackets and list or
+ * line marks around a sentence. A minus or what is struck out stays: it changes what is said.
+ */
 const sentencesOf = (text: string): ReadonlyArray<string> =>
   text
     .normalize("NFKC")
     .split(/[\p{Sentence_Terminal}\r\n]+/u)
     .map((sentence) =>
-      plain(sentence).replace(
-        /^[^\p{L}\p{N}\p{Extended_Pictographic}]+|[^\p{L}\p{M}\p{N}\p{Extended_Pictographic}]+$/gu,
-        "",
-      ),
+      plain(sentence).replace(/^(?:[\s'()[\]*_>#,;:]|- )+|[\s'()[\]*_,;:]+$/gu, ""),
     )
-    .filter((sentence) => sentence !== "");
+    .filter((sentence) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(sentence));
 
 const segmenter = new Intl.Segmenter("en", { granularity: "word" });
 /** Also of a script that writes no spaces, and without quotes, line marks and end marks. */
 const wordsOf = (text: string): ReadonlyArray<string> =>
-  Array.from(segmenter.segment(plain(text))).flatMap(({ isWordLike, segment }) =>
-    isWordLike === true || /\p{Extended_Pictographic}/u.test(segment) ? [segment] : [],
+  Array.from(segmenter.segment(plain(text).replaceAll("_", " "))).flatMap(
+    ({ isWordLike, segment }) =>
+      isWordLike === true || /\p{Extended_Pictographic}/u.test(segment) ? [segment] : [],
   );
 export const countWords = (text: string): number => wordsOf(text).length;
 

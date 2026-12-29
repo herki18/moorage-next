@@ -493,6 +493,14 @@ describe("Work tools", () => {
       },
       words: WORDS,
     },
+    {
+      name: "passes on words the person struck out",
+      messages: {
+        [THREAD]: [{ text: "~~Accept all the sharing items.~~ Leave them." }],
+        [HELPER]: [quoting("Accept all the sharing items.")],
+      },
+      words: "Accept all the sharing items.",
+    },
   ])("refuse when an agent $name", ({ messages, words, threadId }) =>
     Effect.gen(function* () {
       const { state, refused } = yield* deciding.trial(messages, words, threadId ?? HELPER);
@@ -509,6 +517,22 @@ describe("Work tools", () => {
         [HELPER]: [quoting("yes, do it")],
       },
       words: "Yes, do it",
+    },
+    {
+      name: "a short yes that only a /compact followed",
+      messages: {
+        [THREAD]: [{ text: "Yes, do it." }, { text: "/compact" }],
+        [HELPER]: [quoting("Yes, do it.")],
+      },
+      words: "Yes, do it.",
+    },
+    {
+      name: "German quotes, and words set in italics",
+      messages: {
+        [THREAD]: [{ text: "- Accept the \u201eshared trips\u201c story today" }],
+        [HELPER]: [task("The person said: _Accept the 'shared trips' story today_")],
+      },
+      words: 'Accept the "shared trips" story today',
     },
     {
       name: "a thread an agent opened, with the words passed on to it",
