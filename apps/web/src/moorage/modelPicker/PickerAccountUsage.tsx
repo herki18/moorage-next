@@ -15,7 +15,7 @@ import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usag
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment } from "react";
 
 import { AccountSummary } from "../../components/chat/ComposerUsageLimits";
 import { providerClients } from "../../components/settings/providerDriverMeta";
@@ -25,6 +25,7 @@ import {
   readUsagePagePreferences,
   saveUsagePagePreferences,
 } from "../../components/usage/usagePagePreferences";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -37,13 +38,13 @@ export interface PickerAccountUsage {
   readonly now: number;
 }
 
-/** The picker's numbers as of opening it, like the Usage page's at load. */
+/** Follows the clock: the picker can be prepared long before it opens. */
 export function usePickerAccountUsage(
   environmentId: EnvironmentId | null,
   entries: ReadonlyArray<ProviderInstanceEntry>,
 ): PickerAccountUsage {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
-  const [now] = useState(() => Date.now());
+  const now = Date.parse(`${useNowMinute()}:00Z`);
   const byInstance = new Map<ProviderInstanceId, AccountUsage>();
   if (environmentId) {
     const read = accountUsageReader({ presentations, environmentId, now });

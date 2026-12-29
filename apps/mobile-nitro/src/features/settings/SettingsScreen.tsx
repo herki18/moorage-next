@@ -136,6 +136,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "AddProviderSecret":
     case "AddProviderSignIn":
       return "providers";
+    case "TextSetting":
+      return detail.params.setting === "addProjectBaseDirectory" ? "source-control" : "threads";
     case "ServerSettings":
       return typeof detail.params.page === "string" ? detail.params.page : null;
     case "ScheduledTasks":
@@ -492,6 +494,9 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`tab complete`,
             msg({ context: "settings search keyword" })`autocomplete`,
             msg({ context: "settings search keyword" })`auto-settle`,
+            msg({ context: "settings search keyword" })`default model`,
+            msg({ context: "settings search keyword" })`fallback model`,
+            msg({ context: "settings search keyword" })`thread titles`,
           ],
           open: serverPage("threads"),
         },
@@ -550,6 +555,7 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`pin`,
             msg({ context: "settings search keyword" })`archive`,
             msg("Archive project"),
+            msg("Unarchive project"),
           ],
           open: openPage("Projects"),
         },
@@ -560,6 +566,9 @@ function settingsSections(input: {
           disabled: noServer,
           terms: [
             msg("Source control providers"),
+            msg("Code folder"),
+            msg({ context: "settings search keyword" })`new projects`,
+            msg("Base folder"),
             "git",
             msg({ context: "settings search keyword" })`pull requests`,
             msg({ context: "settings search keyword" })`agent credits`,
@@ -577,6 +586,9 @@ function settingsSections(input: {
             msg("Worktree branch naming"),
             msg("Branch naming instructions"),
             msg({ context: "settings search keyword" })`worktree`,
+            msg({ context: "settings search keyword" })`worktree cleanup`,
+            msg({ context: "settings search keyword" })`delete worktrees`,
+            msg("Worktree location"),
             msg({ context: "settings search keyword" })`branch naming`,
             msg({ context: "settings search keyword" })`branch prefix`,
             msg({ context: "settings search keyword" })`submodules`,

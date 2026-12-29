@@ -112,6 +112,7 @@ export type SettingsLinkScreen =
         | "PairingLink"
         | "AddEnvironment"
         | "ServerSettings"
+        | "TextSetting"
         | "ProviderEnvironments"
         | "Provider"
         | "ProviderModels"

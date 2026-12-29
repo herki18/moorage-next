@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -56,6 +57,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("code folder vali
           .pipe(Effect.provideService(HostProcess.HomeDirectory, tempHome));
         assert.equal(cleared.addProjectBaseDirectory, "");
       }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("keeps the default's host folders when an app saves only a folder", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const [first, second] = [
+        yield* fs.makeTempDirectoryScoped({ prefix: "moorage-code-first-" }),
+        yield* fs.makeTempDirectoryScoped({ prefix: "moorage-code-second-" }),
+      ];
+      const save = (patch: ServerSettingsPatch) =>
+        settings.updateSettings(patch).pipe(Effect.map((saved) => saved.ghqCloneLayout));
+
+      assert.isTrue(yield* save({ addProjectBaseDirectory: first }));
+      // A choice somebody made stays, also with another folder.
+      assert.isFalse(yield* save({ ghqCloneLayout: false }));
+      assert.isFalse(yield* save({ addProjectBaseDirectory: second }));
+      yield* save({ addProjectBaseDirectory: "" });
+      assert.isFalse(yield* save({ addProjectBaseDirectory: first, ghqCloneLayout: false }));
+    }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect(

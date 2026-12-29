@@ -3,6 +3,7 @@ import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { keepHostFolders } from "@t3tools/contracts/moorageCheckout";
 import { ProjectScript } from "@t3tools/contracts/project";
 import {
   type ProviderInstanceConfig,
@@ -2038,7 +2039,14 @@ const make = Effect.gen(function* () {
         patch,
         (current) =>
           ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
-            Effect.as(applyServerSettingsPatch(current, patch)),
+            Effect.as(
+              applyServerSettingsPatch(
+                current,
+                managed.lockedPaths.includes("ghqCloneLayout")
+                  ? patch
+                  : keepHostFolders(current, patch),
+              ),
+            ),
           ),
         guard,
       ),

@@ -135,6 +135,20 @@ export function codeFolderSetting(
 }
 
 /**
+ * The default has host folders, though the setting says false until somebody chooses. T3 Code's own
+ * apps save only a folder, which must not turn them off.
+ */
+export function keepHostFolders<
+  Patch extends { readonly addProjectBaseDirectory?: string; readonly ghqCloneLayout?: boolean },
+>(current: Parameters<typeof codeFolderSetting>[0], patch: Patch) {
+  return patch.addProjectBaseDirectory &&
+    patch.ghqCloneLayout === undefined &&
+    codeFolderSetting(current).isDefault
+    ? { ...patch, ghqCloneLayout: true }
+    : patch;
+}
+
+/**
  * The folders a Project's clone goes in below the code folder, from its repository's
  * `<host>/<owner>/<name>` path (`cloneUrlRepositoryPath`, which refuses `.`, `..` and empty
  * segments): all of it with host folders, else just its name. The apps and the server both put a
