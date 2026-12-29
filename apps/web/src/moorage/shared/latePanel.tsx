@@ -3,6 +3,7 @@ import { useState, type FunctionComponent } from "react";
 
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
 import { Button } from "~/components/ui/button";
+import { loadOptionalChunk } from "~/lib/chunkReloadGuard";
 import { lazyPanel } from "~/lib/lazyPanel";
 
 function CouldNotOpen({ onRetry }: { readonly onRetry: () => void }) {
@@ -27,7 +28,13 @@ function CouldNotOpen({ onRetry }: { readonly onRetry: () => void }) {
 export function latePanel<Props extends object>(
   load: () => Promise<{ default: FunctionComponent<Props> }>,
 ) {
-  const Panel = lazyPanel(load);
+  const Panel = lazyPanel(() =>
+    // The first file that can't be loaded reloads the whole app, also offline, unless it is an
+    // optional one. `lazyPanel` marks the error it gets as required, so it gets one of its own.
+    loadOptionalChunk(load).catch((cause: unknown) => {
+      throw new Error("A panel could not be loaded.", { cause });
+    }),
+  );
   return function LatePanel(props: Props) {
     const [tries, setTries] = useState(0);
     return (
