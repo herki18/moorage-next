@@ -4286,10 +4286,54 @@
       }
     ]
   ],
-  "6b76175b7c5c7080": [["others", "plural", { "one": [["tooltip"], " i ", ["others"], " więcej powiązanych; ogólnie otwarty"], "other": [["tooltip"], " i ", ["others"], " więcej powiązanych; ogólnie otwarty"] }]],
-  "0e697d50e6e5b9ae": [["others", "plural", { "one": [["tooltip"], " i ", ["others"], " więcej powiązanych; ogólnie roboczy"], "other": [["tooltip"], " i ", ["others"], " więcej powiązanych; ogólnie roboczy"] }]],
-  "4cbc54dbe086dd0b": [["others", "plural", { "one": [["tooltip"], " i ", ["others"], " więcej powiązanych; ogólnie zamknięty"], "other": [["tooltip"], " i ", ["others"], " więcej powiązanych; ogólnie zamknięty"] }]],
-  "72d4dd9bec240b93": [["others", "plural", { "one": [["tooltip"], " i ", ["others"], " więcej powiązanych; ogólnie scalony"], "other": [["tooltip"], " i ", ["others"], " więcej powiązanych; ogólnie scalony"] }]],
+  "6b76175b7c5c7080": [
+    [
+      "others",
+      "plural",
+      {
+        "one": [["tooltip"], " i jeszcze ", ["others"], " powiązany; ogólnie otwarty"],
+        "few": [["tooltip"], " i jeszcze ", ["others"], " powiązane; ogólnie otwarty"],
+        "many": [["tooltip"], " i jeszcze ", ["others"], " powiązanych; ogólnie otwarty"],
+        "other": [["tooltip"], " i jeszcze ", ["others"], " powiązanych; ogólnie otwarty"]
+      }
+    ]
+  ],
+  "0e697d50e6e5b9ae": [
+    [
+      "others",
+      "plural",
+      {
+        "one": [["tooltip"], " i jeszcze ", ["others"], " powiązany; ogólnie roboczy"],
+        "few": [["tooltip"], " i jeszcze ", ["others"], " powiązane; ogólnie roboczy"],
+        "many": [["tooltip"], " i jeszcze ", ["others"], " powiązanych; ogólnie roboczy"],
+        "other": [["tooltip"], " i jeszcze ", ["others"], " powiązanych; ogólnie roboczy"]
+      }
+    ]
+  ],
+  "4cbc54dbe086dd0b": [
+    [
+      "others",
+      "plural",
+      {
+        "one": [["tooltip"], " i jeszcze ", ["others"], " powiązany; ogólnie zamknięty"],
+        "few": [["tooltip"], " i jeszcze ", ["others"], " powiązane; ogólnie zamknięty"],
+        "many": [["tooltip"], " i jeszcze ", ["others"], " powiązanych; ogólnie zamknięty"],
+        "other": [["tooltip"], " i jeszcze ", ["others"], " powiązanych; ogólnie zamknięty"]
+      }
+    ]
+  ],
+  "72d4dd9bec240b93": [
+    [
+      "others",
+      "plural",
+      {
+        "one": [["tooltip"], " i jeszcze ", ["others"], " powiązany; ogólnie scalony"],
+        "few": [["tooltip"], " i jeszcze ", ["others"], " powiązane; ogólnie scalony"],
+        "many": [["tooltip"], " i jeszcze ", ["others"], " powiązanych; ogólnie scalony"],
+        "other": [["tooltip"], " i jeszcze ", ["others"], " powiązanych; ogólnie scalony"]
+      }
+    ]
+  ],
   "7c626c1b827282e6": [["term", "select", { "cr": "zgłoszenie zmian", "mr": "MR", "other": "PR" }], " otwarty"],
   "67f48ea219837606": [["term", "select", { "cr": "zgłoszenie zmian", "mr": "MR", "other": "PR" }], " #", ["number"], " - Otwarty"],
   "439345325a9ae520": [["term", "select", { "cr": "zgłoszenie zmian", "mr": "MR", "other": "PR" }], " roboczy"],
@@ -7154,8 +7198,8 @@
   "5ff008032f77bf33": "Dołącz",
   "bbdf85f06b8cc315": "Właściciel widzi Twoje imię i zatwierdza każdą wiadomość, zanim dotrze ona do agenta.",
   "dc1543f009a27f50": "Właściciel zatwierdza każdą wiadomość",
-  "adbd941b0bcc0657": ["Pozostało ", ["hours"], " h"],
-  "ef237bd6b17dbad7": ["Pozostało ", ["minutes"], " min"],
+  "adbd941b0bcc0657": [["hours", "plural", { "few": "Pozostały", "many": "Pozostało", "one": "Pozostała", "other": "Pozostało" }], " ", ["hours"], " h"],
+  "ef237bd6b17dbad7": [["minutes", "plural", { "few": "Pozostały", "many": "Pozostało", "one": "Pozostała", "other": "Pozostało" }], " ", ["minutes"], " min"],
   "9c9580fffa6eb6c2": ["Możesz załączyć do wiadomości maksymalnie ", ["count"], " plików."],
   "c82c2e3732669c2f": "Załączone pliki mogą łącznie mieć do 10 MB na wiadomość.",
   "b8fa79bd3694a4d5": "Tego pliku nie można załączyć. Obrazy muszą być w formacie PNG, JPEG, GIF lub WebP.",
@@ -8208,13 +8252,7 @@
   "ee7d53813ea9aa39": "Otwórz komentarz na hoście",
   "bc8ccbc339c3b31e": [["count", "plural", { "few": [["count"], " odpowiedzi"], "many": [["count"], " odpowiedzi"], "one": [["count"], " odpowiedź"], "other": [["count"], " odpowiedzi"] }]],
   "801cd3f59a6edbbd": "Napraw",
-  "0887eae742bd79c9": [
-    [
-      "count",
-      "plural",
-      { "few": ["Pokaż ", ["shown"], " starsze rozmowy (", ["count"], " ukryte)"], "many": ["Pokaż ", ["shown"], " starszych rozmów (", ["count"], " ukrytych)"], "one": ["Pokaż ", ["shown"], " starszą rozmowę (", ["count"], " ukryta)"], "other": ["Pokaż ", ["shown"], " starszych rozmów (", ["count"], " ukrytych)"] }
-    ]
-  ],
+  "0887eae742bd79c9": ["Pokaż ", ["shown"], " ", ["shown", "plural", { "few": "starsze rozmowy", "many": "starszych rozmów", "one": "starszą rozmowę", "other": "starszych rozmów" }], " (", ["count"], " ", ["count", "plural", { "few": "ukryte", "many": "ukrytych", "one": "ukryta", "other": "ukrytych" }], ")"],
   "b834492b2dc4da77": "Odrzucono przegląd",
   "71bd2e95345758b0": "Recenzenci",
   "cc01216ec16e1229": ["Opis ", ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }]],
@@ -11604,9 +11642,6 @@
   "3c0300c97b7abfeb": [{ "i": 1, "v": "v" }, ": nic nie wymagało czyszczenia."],
   "9e2be427e443b069": "Dziedzicz",
   "d292627e33bc2cc2": "Niestandardowe",
-  "a899361f5deb3476": "Dowolne lokalne pliki",
-  "8c92f29a2b29adb5": "Niezacommitowane zmiany",
-  "deb572d6e83f3818": "Edytowane pliki śledzone",
   "d359c0e820b71a1f": "Punkt końcowy trace'ów",
   "e3c9ceb7fbf1f7e7": "Punkt końcowy metryk",
   "92331a279d905231": "Punkt końcowy logów",
@@ -13196,7 +13231,7 @@
   "c404674ac931b4cd": "Łączenie…",
   "1787dd2b8d4ac56f": "Połącz urządzenia",
   "7a3993309ef1ada6": "Połącz wszystkie",
-  "b1300aafd1f80e70": "Zacznij mimo to",
+  "b1300aafd1f80e70": "Uruchom mimo to",
   "3def0d73d1916f2b": "Odczytywanie Twojego roku…",
   "7a4e5e17bc86fd03": "Rozpocznij",
   "e05cc9a80f484300": "Mój główny model",
@@ -13909,9 +13944,9 @@
   "bfd1e67fefb16ecf": "Może odczytywać i zmieniać pliki",
   "708b84cb718f782b": "Może wpuszczać inne urządzenia",
   "fa905b6d79cee6b4": "zostało <1 min",
-  "0e3706ce246e062c": ["zostało ", ["count"], " min"],
-  "0e6324cdcc5494c6": ["zostało ", ["count"], " godz."],
-  "51d1e328cda18a2f": ["zostało ", ["count"], " dn."],
+  "0e3706ce246e062c": [["count", "plural", { "few": "zostały", "many": "zostało", "one": "została", "other": "zostało" }], " ", ["count"], " min"],
+  "0e6324cdcc5494c6": [["count", "plural", { "few": "zostały", "many": "zostało", "one": "została", "other": "zostało" }], " ", ["count"], " godz."],
+  "51d1e328cda18a2f": [["count", "plural", { "few": "zostały", "many": "zostało", "one": "został", "other": "zostało" }], " ", ["count"], " dn."],
   "fad1f29684c130f6": ["Może nadal mieć dostęp do: ", ["environments"], "."],
   "b5d72a1a7d9e697e": "To może być urządzenie, którego używasz.",
   "ab7d5903575b6096": "Nie możesz unieważnić urządzenia, którego używasz.",
@@ -14213,7 +14248,6 @@
   "c8b11a034b3e39f6": "Nie udało się zmienić trybu kolejki",
   "c75422a6ba8f8cf2": "Kompilacje",
   "91c45b992a5471c8": "Ty · terminal",
-  "e2f5a3551c85ac34": "Ty",
   "4a9d1ef90a1471fa": "terminal",
   "c7895abf79eaa69e": "Żaden z jego adresów nie odpowiada stąd. Ta strona jest otwarta przez HTTPS, więc komputer też potrzebuje adresu HTTPS, np. swojej nazwy HTTPS w Tailscale.",
   "cf327cddcab51e1a": "Żaden z jego adresów nie odpowiada stąd. Dołącz do sieci, w której się znajduje, np. jego sieci Tailscale, i spróbuj ponownie.",
@@ -14633,7 +14667,6 @@
   "afb0f79fcd851cdb": ["Dodaj ", { "i": 1, "v": "v" }, " umiejętności"],
   "c2c2556863e28101": "poza folderem umiejętności",
   "14ab9a018015b0de": "nazwa zaczyna się od kropki albo nie jest dozwolona na niektórych komputerach",
-  "376bf97e90a3413a": "nie udało się odczytać",
   "c6b8cf485d55f422": "powtórzona nazwa, inna tylko wielkość liter",
   "6f4ccd8002fd592b": "Pliki umiejętności",
   "f49fffed3c58a6e8": "Nie można otworzyć tego pliku ZIP. Jest uszkodzony, chroniony hasłem albo większy niż 20 MB.",
@@ -15085,7 +15118,6 @@
   "01a07a3e26c3af43": "Ustaw jako domyślną",
   "7304cb919ff7edfe": "Usuń",
   "9bd31b8911a11607": "Przywróć",
-  "b1300aafd1f80e70": "Uruchom mimo to",
   "2ad8e9ee6185a317": "Kontynuuj w",
   "a8106374d5b6d6a7": "Komputer nie mógł sprawdzić, czy jest w nim niezapisana praca.",
   "6c4c853691162384": ["Te pliki nie są zacommitowane: ", ["files"], ". Najpierw je zacommituj lub usuń."],
@@ -15222,5 +15254,16 @@
   "1257e4530901783c": ["Znalezione na ", { "i": 1, "v": "v" }, ": w Twoich własnych folderach i w repozytoriach Twoich projektów. Dodanie kopiuje umiejętność tutaj. Pliki tam pozostają bez zmian."],
   "efc65defaf7c1e65": "Szukanie umiejętności…",
   "161556d00a646f37": "Nie ma żadnych. Moorage szuka w folderach takich jak .claude/skills i .agents/skills, w Twoim folderze domowym i w każdym projekcie.",
-  "c9e829d49bdce6ce": "Jej SKILL.md to dowiązanie do innego pliku, a Moorage nie podąża za dowiązaniami."
+  "c9e829d49bdce6ce": "Jej SKILL.md to dowiązanie do innego pliku, a Moorage nie podąża za dowiązaniami.",
+  "679d363a6d7ea46a": "Folder bazowy",
+  "eff7084a512aa140": ["Dodawanie projektu zaczyna się w tym folderze. Zostaw puste, aby użyć ", ["path"], "."],
+  "f40146e8bbf3761e": "Brak",
+  "3eb70b43b74b6b09": "Własne",
+  "20a81e67862a0c7b": "Instrukcje tytułów",
+  "3a8efe91af5691da": "Uwzględnia pliki ignorowane, poza node_modules.",
+  "1076a32182269155": "Zachowuje edycje i pliki nieśledzone. Usuwa pliki ignorowane, w tym .env.",
+  "57b6da999c6ba69d": "Usuwa pliki nieśledzone i ignorowane, w tym .env.",
+  "9a3b1725b04145eb": "Wył.",
+  "5558452323257b22": "Od razu",
+  "69753ecd20aba656": [["count", "plural", { "one": ["Po ", ["count"], " dniu"], "few": ["Po ", ["count"], " dniach"], "many": ["Po ", ["count"], " dniach"], "other": ["Po ", ["count"], " dnia"] }]]
 }
