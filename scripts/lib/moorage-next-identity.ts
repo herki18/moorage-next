@@ -122,9 +122,11 @@ const sourceFileOf = (id: string) => {
  */
 export function moorageNextIdentityPlugin(input: { readonly required: ReadonlyArray<string> }) {
   const seen = new Set<string>();
+  let isApp = false;
   return {
     name: "moorage-next:identity",
     transform(code: string, id: string) {
+      isApp ||= /[\\/](?:apps|packages)[\\/][^\\/]+[\\/]src[\\/]/.test(id);
       const file = sourceFileOf(id);
       if (file === undefined) return;
       let replaced = code;
@@ -145,7 +147,8 @@ export function moorageNextIdentityPlugin(input: { readonly required: ReadonlyAr
       return { code: replaced, map: null };
     },
     buildEnd(error?: Error) {
-      if (error !== undefined) return;
+      // A test of T3 Code's bundles a stand-in, outside the repository, with the desktop's settings.
+      if (error !== undefined || !isApp) return;
       const missing = input.required.filter((file) => !seen.has(file));
       if (missing.length > 0) {
         throw new Error(
