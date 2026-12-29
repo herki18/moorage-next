@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { Milestone } from "@t3tools/client-runtime/moorage-sample-work";
+import type { Milestone } from "@t3tools/client-runtime/moorage-work-shapes";
 
 import { workOf, type MilestoneView, type WorkRowView } from "../products/model";
 import { isPlanning } from "./workItem";

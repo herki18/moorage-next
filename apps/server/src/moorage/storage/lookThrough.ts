@@ -75,14 +75,19 @@ export const mapFailure = Effect.mapError((cause: unknown) =>
   isStorageError(cause) ? cause : isCausedByOne(cause) ? cause.cause : failed(cause),
 );
 
+const computer = Effect.gen(function* () {
+  const platform = yield* HostProcess.Platform;
+  const user = yield* HostProcess.UserId;
+  return platform === "win32" || user === undefined ? { platform } : { platform, user };
+});
+
 /** What is in each folder, as soon as it is known. */
 export const inspectAll = (folders: ReadonlyArray<MeasureInput>, isUrgent: boolean) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const platform = yield* HostProcess.Platform;
       const child = yield* spawnWorker([
         "__measure-folder",
-        yield* encodeInput({ folders, platform, isUrgent }),
+        yield* encodeInput({ folders, isUrgent, ...(yield* computer) }),
       ]);
       yield* Effect.acquireRelease(
         Effect.sync(() => ownReaders.add(String(child.pid))),
@@ -180,7 +185,7 @@ const runStep = Effect.fn("storage.runStep")(function* (
               ]),
             ),
           },
-    platform: yield* HostProcess.Platform,
+    ...(yield* computer),
   };
   const obstacle = yield* Effect.gen(function* () {
     const child = yield* spawnWorker(["__remove-looked-at", yield* encodeInput(input)]);
@@ -258,10 +263,14 @@ export const withRemoval = Effect.fn("storage.withRemoval")(function* <A, E, R>(
  * the question: in its place, and again once nobody can reach it by its name. `null` stands for a
  * folder with builds.
  */
-export const removeLookedAt = Effect.fn("storage.removeLookedAt")(function* (
+export const removeLookedAt = Effect.fn("storage.removeLookedAt")(function* <E = never, R = never>(
   removal: Removal,
   agreed: Agreed | null,
-  options: { readonly looksAtVariables: boolean },
+  options: {
+    readonly looksAtVariables: boolean;
+    /** Asked last of all, for what nobody looks at: false gives the folder its name back. */
+    readonly isStillWanted?: Effect.Effect<boolean, E, R>;
+  },
 ) {
   yield* runStep("move", removal, agreed);
   // By now a program can have started in it, which shows with the new name, or knows the old one.
@@ -271,6 +280,8 @@ export const removeLookedAt = Effect.fn("storage.removeLookedAt")(function* (
   if (names.length > 0)
     return yield* refused({ reason: "program", count: names.length, names: names.slice(0, 5) });
   if (removal.admin !== null && !isHeldBy(removal.admin, removal.id))
+    return yield* new StorageError({ reason: "changed" });
+  if (options.isStillWanted !== undefined && !(yield* options.isStillWanted))
     return yield* new StorageError({ reason: "changed" });
   yield* runStep("delete", removal, agreed);
 });

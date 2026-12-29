@@ -92,7 +92,9 @@ import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
-import { ArtifactCommentToolkit } from "../../apps/server/src/moorage/artifacts/artifactCommentTools.ts";
+import { productInstructionSections } from "@t3tools/provider-core/server/moorageInstructions";
+import { MOORAGE_TOOLS } from "../../apps/server/src/moorage/agentTools.testkit.ts";
+import { agentRules } from "../../apps/server/src/moorage/rules/agentRules.ts";
 import { MoorageSkillsToolkit } from "../../apps/server/src/moorage/skills/agent/tools.ts";
 import { skillsIndex } from "../../apps/server/src/moorage/skills/skillsText.ts";
 import { InstructionsToolkit } from "../../apps/server/src/moorage/instructions/agent/tools.ts";
@@ -113,7 +115,6 @@ import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts"
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
-import { SnapToolkit } from "../../apps/server/src/moorage/artifacts/SnapTools.ts";
 import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
@@ -611,29 +612,26 @@ export const normalizeToolInput = (name: string, input: unknown) => {
 // McpHttpServer advertises each tool's JSON schema, and Claude Code passes the MCP name,
 // description, and schema through unchanged.
 const t3SourceTools: ReadonlyArray<Tool.Any> = [
-  OrchestratorToolkit,
-  ThreadToolkit,
-  AttachmentToolkit,
-  ProjectToolkit,
-  EnvironmentToolkit,
-  ThemeToolkit,
-  HomeWidgetToolkit,
-  FeedbackToolkit,
-  PreviewControlsToolkit,
-  WorktreeToolkit,
-  PullRequestsToolkit,
-  PreviewToolkit,
-  IssuesToolkit,
-  DeviceToolkit,
-  HtmlToolkit,
-  MessageToolkit,
-  WorkToolkit,
-  ProjectCheckoutToolkit,
-  MoorageSkillsToolkit,
-  InstructionsToolkit,
-  ArtifactCommentToolkit,
-  SnapToolkit,
-].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
+  ...MOORAGE_TOOLS,
+  ...[
+    OrchestratorToolkit,
+    ThreadToolkit,
+    AttachmentToolkit,
+    ProjectToolkit,
+    EnvironmentToolkit,
+    ThemeToolkit,
+    HomeWidgetToolkit,
+    FeedbackToolkit,
+    PreviewControlsToolkit,
+    WorktreeToolkit,
+    PullRequestsToolkit,
+    PreviewToolkit,
+    IssuesToolkit,
+    DeviceToolkit,
+    HtmlToolkit,
+    MessageToolkit,
+  ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools)),
+];
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
 const t3InputDecoders = new Map(
   t3SourceTools.map((tool) => [
@@ -734,6 +732,25 @@ const visibleT3Tools = (options: {
       !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
   );
 
+/** Moorage Next's rules, as `moorage/agentSession.ts` gives them to a thread's agent. */
+const moorageRules = (
+  driver: "claudeAgent" | "codex",
+  options: {
+    readonly workAccess?: boolean;
+    readonly skillsAccess?: boolean;
+    readonly subagent?: boolean;
+  } = {},
+) =>
+  agentRules({
+    driver,
+    capabilities: new Set([
+      "orchestration",
+      ...(options.workAccess === true ? ["work"] : []),
+      ...(options.skillsAccess === true ? ["skills", "skills-propose"] : []),
+    ]),
+    helper: options.subagent === true,
+  });
+
 /**
  * T3's Claude Code options for an eval thread: its system prompt append and its hooks. `device` and
  * `browser` say whether the thread holds the `device` and `preview` capabilities, as agent device
@@ -744,16 +761,12 @@ const claudeQueryOptions = (
   device = true,
   browser = true,
   agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
-  work = false,
-  skills = false,
+  rules: ReturnType<typeof agentRules> = [],
 ) => {
   // Refs whose text follows a capability read its flag; older ones ignore it.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
     readonly deviceToolsAvailable?: boolean;
     readonly browserToolsAvailable?: boolean;
-    readonly workToolsAvailable?: boolean;
-    readonly skillsToolsAvailable?: boolean;
-    readonly skillsProposeAvailable?: boolean;
   } = {
     modelSelection: { instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER), model },
     nativeThreadId: "mcp-tool-use-eval",
@@ -763,9 +776,7 @@ const claudeQueryOptions = (
     agentFeedback,
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
-    workToolsAvailable: work,
-    skillsToolsAvailable: skills,
-    skillsProposeAvailable: skills,
+    ...(rules.length === 0 ? {} : { told: { instructions: rules } }),
     // The evals serve every toolkit, the Home Screen widgets behind their flag included.
     homeWidgetsAvailable: true,
   };
@@ -778,10 +789,9 @@ export const t3SystemAppend = (
   device = true,
   browser = true,
   agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
-  work = false,
-  skills = false,
+  rules = moorageRules("claudeAgent"),
 ) => {
-  const { systemPrompt } = claudeQueryOptions(model, device, browser, agentFeedback, work, skills);
+  const { systemPrompt } = claudeQueryOptions(model, device, browser, agentFeedback, rules);
   if (isRecord(systemPrompt) && systemPrompt.type === "preset" && systemPrompt.append) {
     return systemPrompt.append;
   }
@@ -908,8 +918,7 @@ export const buildBase = (
           options.deviceAccess,
           options.browserAccess,
           options.agentFeedback,
-          options.workAccess,
-          options.skillsAccess,
+          moorageRules("claudeAgent", options),
         ),
         options.arm,
       );
@@ -1064,13 +1073,15 @@ const buildCodexBase = (
     {
       browser: options.browserAccess ?? true,
       device: options.deviceAccess ?? true,
-      work: options.workAccess ?? false,
       homeWidgets: true,
     },
   );
   input.push(
     ...Object.entries(context).map(([key, entry]) =>
       message(`<${key}>${forArm(entry.value, options.arm)}</${key}>`),
+    ),
+    ...productInstructionSections(moorageRules("codex", options)).map((section, index) =>
+      message(`<t3_code_work_0${index + 1}>${section}</t3_code_work_0${index + 1}>`),
     ),
   );
   const nativeTools = input

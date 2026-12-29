@@ -10,6 +10,7 @@ import { SidebarInset } from "~/components/ui/sidebar";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { cn } from "~/lib/utils";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
+import { IS_DEV_VERSION } from "../devVersion";
 import { goalAddress, goalRows, goalsOf } from "../goals/goal";
 import { GoalsSidebar } from "../goals/GoalsSidebar";
 import { ArtifactServerSelect, ArtifactsPage } from "../artifacts/ArtifactsPage";
@@ -356,7 +357,7 @@ function ProjectPageFor({
         ) : null}
       </div>
 
-      <StartDialog pending={pending} onClose={() => setPending(null)} />
+      {IS_DEV_VERSION ? <StartDialog pending={pending} onClose={() => setPending(null)} /> : null}
     </SidebarInset>
   );
 }

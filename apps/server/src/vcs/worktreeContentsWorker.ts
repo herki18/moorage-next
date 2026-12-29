@@ -8,7 +8,7 @@ const unpatchedFs = () =>
   process.getBuiltinModule("node:fs");
 
 // A bind mount has the folder's own device number, and deleting would empty the folder it shows.
-function refuseMountPoints(fs: typeof NodeFS, targetPath: string) {
+export function refuseMountPoints(fs: typeof NodeFS, targetPath: string) {
   const mounts = "/proc/self/mountinfo";
   if (!fs.existsSync(mounts)) {
     // Only Linux lists its mounts. Elsewhere the device number shows a mounted volume.

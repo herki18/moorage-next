@@ -14,6 +14,7 @@ import { toastManager } from "~/components/ui/toast";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { cn } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { IS_DEV_VERSION } from "../devVersion";
 import { WorkText } from "../mentions/WorkText";
 import { StartDialog, type Pending } from "../pages/StartDialog";
 import { setFirstStart, startThreadIn } from "../products/firstStart";
@@ -140,7 +141,7 @@ export function WorkItemStrip({ row }: { readonly row: WorkRowView }) {
           </ul>
         </div>
       ) : null}
-      <StartDialog pending={pending} onClose={() => setPending(null)} />
+      {IS_DEV_VERSION ? <StartDialog pending={pending} onClose={() => setPending(null)} /> : null}
       <RejectDialog row={row} open={rejecting} onClose={() => setRejecting(false)} />
       <SendBackDialog row={row} open={sendingBack} onClose={() => setSendingBack(false)} />
     </section>

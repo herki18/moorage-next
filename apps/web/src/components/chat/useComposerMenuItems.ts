@@ -1,10 +1,10 @@
-import {
-  DELEGATE_DESCRIPTION,
-  DELEGATE_NO_MATCH,
-} from "@t3tools/client-runtime/moorage-delegation-text";
+import { DELEGATE_NO_MATCH } from "@t3tools/client-runtime/moorage-delegation-text";
 import { useArtifactMenuItems } from "../../moorage/artifacts/thread/findArtifacts";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
-import { useDelegateMenuItems } from "../../moorage/delegate/useDelegateMenuItems";
+import {
+  useDelegateMenuItems,
+  withDelegateCommand,
+} from "../../moorage/delegate/useDelegateMenuItems";
 import { msg, useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -312,13 +312,6 @@ export function useComposerMenuItems({
           description: messages(MODEL_COMMAND_DESCRIPTION),
         },
         {
-          id: "slash:delegate",
-          type: "slash-command",
-          command: "delegate",
-          label: "/delegate",
-          description: messages(DELEGATE_DESCRIPTION),
-        },
-        {
           id: "slash:wrapped",
           type: "slash-command",
           command: "wrapped",
@@ -415,7 +408,11 @@ export function useComposerMenuItems({
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(
         filterSlashMenuItems(
-          [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],
+          [
+            ...withDelegateCommand(builtInSlashCommandItems, messages),
+            ...visibleProviderSlashCommandItems,
+            ...skillItems,
+          ],
           slashMenuCommands,
           query,
         ),

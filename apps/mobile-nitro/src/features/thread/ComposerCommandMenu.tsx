@@ -11,12 +11,6 @@ import {
   matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
-import { formatDelegation } from "@t3tools/client-runtime/moorage-delegation";
-import {
-  DELEGATE_DESCRIPTION,
-  DELEGATE_NO_MATCH,
-  type DelegateChoice,
-} from "@t3tools/client-runtime/moorage-delegation-text";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { pullRequestComposerContext } from "@t3tools/client-runtime/pull-request-agent-tasks";
@@ -28,7 +22,6 @@ import {
 import {
   dedupeProviderSkillsByName,
   dedupeSlashMenuItems,
-  filterSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
@@ -36,6 +29,7 @@ import {
   providerSkillSearchText,
   type ProviderSkillSourceKind,
   resolveProviderSkillSourceKind,
+  resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
@@ -113,7 +107,6 @@ import {
 import { environmentPresentations } from "../../state/environments.ts";
 import { formatQueryError, pullRequests } from "../../state/forge.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
-import { preferencesAtom } from "../../state/preferences.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { providerWorkspaceSnapshotRefresh } from "../../state/providerWorkspace.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -127,9 +120,15 @@ import { fileIconName, Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
-import { DelegateRowText } from "../../moorage/DelegateRowText.tsx";
-import { rememberDelegation, useDelegateChoices } from "../../moorage/useDelegateChoices.ts";
 import { useComposerLocalCommands } from "./composerLocalCommands.ts";
+import { DelegateRowText } from "../../moorage/DelegateRowText.tsx";
+import {
+  ManagedSkillBadge,
+  type MoorageMenuItem,
+  rememberMoorageItem,
+  usageLimitsItem,
+  useMoorageMenu,
+} from "../../moorage/composerMenu.tsx";
 
 // apps/mobile's useComposerPathSearch.
 const PATH_SEARCH_DEBOUNCE_MS = 200;
@@ -140,22 +139,11 @@ const MAX_LIST_HEIGHT = 180;
 const MAX_PLAIN_ROWS = 50;
 const ESTIMATED_ROW_HEIGHT = 40;
 
-type LocalCommand =
-  | "side"
-  | "btw"
-  | "clear"
-  | "fork"
-  | "usage-limits"
-  | "secret"
-  | "delegate"
-  | "wrapped";
-
 type CommandItem =
-  | (DelegateChoice & { readonly type: "delegate" })
+  | MoorageMenuItem
   | {
       readonly id: string;
       readonly type: "model-picker";
-      readonly command: "model";
       readonly label: string;
       readonly description: string;
     }
@@ -163,7 +151,7 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-      readonly command: LocalCommand;
+      readonly command: "side" | "btw" | "clear" | "fork" | "usage" | "secret" | "wrapped";
       readonly label: string;
       readonly description: string;
     }
@@ -219,12 +207,6 @@ type CommandItem =
       readonly label: string;
       readonly description: string;
     };
-
-type SkillItem = Extract<CommandItem, { readonly type: "skill" }>;
-
-type SlashItem =
-  | SkillItem
-  | Extract<CommandItem, { readonly type: "model-picker" | "command" | "provider-slash-command" }>;
 
 /** Replaces the trigger's range of the draft with `replacement`. */
 export type ComposerMenuEdit = (
@@ -304,7 +286,7 @@ function scoreSlashSkillQuery(skill: ServerProviderSkill, query: string): number
   return scores.length > 0 ? Math.min(...scores) : null;
 }
 
-function skillItem(skill: ServerProviderSkill, label: string): SkillItem {
+function skillItem(skill: ServerProviderSkill, label: string): CommandItem {
   return {
     id: `skill:${skill.name}`,
     type: "skill",
@@ -327,29 +309,30 @@ function slashItems(input: {
   readonly trigger: ComposerTrigger;
   readonly atPromptStart: boolean;
   readonly provider: ServerProvider | null;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
   readonly cwd: string | null;
   readonly hasThread: boolean;
   readonly local: LocalCommands;
   readonly offersSecret: boolean;
-  readonly shownOverrides: Readonly<Record<string, boolean>>;
   readonly resolve: MessageResolver;
 }): CommandItem[] {
   const { resolve } = input;
   const query = foldSearchText(input.trigger.query);
-  const items: SlashItem[] = "model".includes(query)
+  const items: CommandItem[] = "model".includes(query)
     ? [
         {
           id: "cmd:model",
           type: "model-picker",
-          command: "model",
           label: "/model",
           description: resolve(msg("Switch model")),
         },
       ]
     : [];
-  const visibleSkills = getProviderSkillsForSlashMenu(input.skills, true);
-  const local = (command: LocalCommand, description: string) => {
+  const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
+  const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
+  const local = (
+    command: "side" | "btw" | "clear" | "fork" | "usage" | "secret" | "wrapped",
+    description: string,
+  ) => {
     if (command.includes(query)) {
       items.push({
         id: `cmd:${command}`,
@@ -360,8 +343,7 @@ function slashItems(input: {
       });
     }
   };
-  // Like /model, /delegate, /wrapped and /secret work anywhere in a message.
-  local("delegate", resolve(DELEGATE_DESCRIPTION));
+  // Like /model, /wrapped and /secret work anywhere in a message.
   local("wrapped", resolve(msg("Open your T3 Code Wrapped 2026")));
   if (input.offersSecret) local("secret", resolve(msg("Add a key or password, kept out of chat")));
   // Providers expand commands only at the start of a message, and T3's own run only there too.
@@ -387,7 +369,7 @@ function slashItems(input: {
       if (command.name === "clear" && input.local.offersFreshSession) continue;
       // Opens the Usage tab; sent as text, the provider would not know it.
       if (command.name === USAGE_LIMITS_COMMAND.name) {
-        if (input.local.offersUsageLimits) local("usage-limits", command.description ?? "");
+        if (input.local.offersUsageLimits) items.push(usageLimitsItem(command));
         continue;
       }
       if (command.name === "compact" && !input.local.hasCompactableConversation) continue;
@@ -410,20 +392,21 @@ function slashItems(input: {
     })
     .sort((left, right) => left.score - right.score)
     .map(({ skill }) => skillItem(skill, `skill:${skill.name}`));
-  return dedupeSlashMenuItems(
-    filterSlashMenuItems([...items, ...ranked], input.shownOverrides, input.trigger.query),
-  );
+  return dedupeSlashMenuItems([...items, ...ranked]);
 }
 
 /** `$`: apps/mobile's skill ranking, 20 at most. */
 function skillItems(
   trigger: ComposerTrigger,
-  offered: ReadonlyArray<ServerProviderSkill>,
+  provider: ServerProvider | null,
+  cwd: string | null,
   expandsSkillText: boolean,
 ) {
-  const skills = dedupeProviderSkillsByName(offered.filter(isProviderSkillUserInvocable)).filter(
-    (skill) => !expandsSkillText || providerSkillHasFile(skill),
-  );
+  const skills = dedupeProviderSkillsByName(
+    (provider ? resolveProviderSkillsForCwd(provider, cwd) : []).filter(
+      isProviderSkillUserInvocable,
+    ),
+  ).filter((skill) => !expandsSkillText || providerSkillHasFile(skill));
   const query = providerSkillSearchText(
     normalizeSearchQuery(trigger.query, { trimLeadingPattern: /^\p{Sc}+/u }),
   );
@@ -523,12 +506,10 @@ function modelItems(
 
 function replacementFor(item: CommandItem): string {
   switch (item.type) {
+    case "moorage":
+      return item.replacement;
     case "command":
-      return item.command === "side" || item.command === "btw" || item.command === "delegate"
-        ? `/${item.command} `
-        : "";
-    case "delegate":
-      return `${formatDelegation(item.delegation)} `;
+      return item.command === "side" || item.command === "btw" ? `/${item.command} ` : "";
     case "thread":
     case "environment":
     case "pull-request":
@@ -689,8 +670,6 @@ function usePullRequestSearch(input: {
   };
 }
 
-/** The product's name, so not translated. */
-const MANAGED_BADGE = "Moorage";
 const SKILL_SOURCE_SYMBOL: Record<ProviderSkillSourceKind, string> = {
   moorage: "star.fill",
   app: "square.grid.2x2",
@@ -708,8 +687,10 @@ function ItemIcon(props: { readonly item: CommandItem; readonly theme: Theme }) 
       <ProviderIcon driver={item.option.driver} iconUrl={item.option.providerIconUrl} size={16} />
     );
   }
-  if (item.type === "delegate") {
-    return <ProviderIcon driver={item.driver} iconUrl={item.iconUrl ?? null} size={16} />;
+  if (item.type === "moorage" && item.choice) {
+    return (
+      <ProviderIcon driver={item.choice.driver} iconUrl={item.choice.iconUrl ?? null} size={16} />
+    );
   }
   if (item.type === "pull-request") {
     const status = pullRequestStatus(item.pullRequest);
@@ -770,8 +751,8 @@ function Row(props: {
       }}
     >
       <ItemIcon item={item} theme={theme} />
-      {item.type === "delegate" ? (
-        <DelegateRowText choice={item} />
+      {item.type === "moorage" && item.choice ? (
+        <DelegateRowText choice={item.choice} />
       ) : props.slashSkill && item.type === "skill" ? (
         <View layout={{ flexDirection: "row", flexShrink: 0 }}>
           <Text
@@ -805,7 +786,7 @@ function Row(props: {
           {item.label}
         </Text>
       )}
-      {item.description === "" || item.type === "delegate" ? null : (
+      {item.description === "" ? null : (
         <Text
           fontSize={13}
           color={theme.muted}
@@ -817,22 +798,7 @@ function Row(props: {
           {item.description}
         </Text>
       )}
-      {item.type === "skill" && resolveProviderSkillSourceKind(item.skill) === "moorage" ? (
-        <View
-          style={{ background: theme.subtle, cornerRadius: 9 }}
-          layout={{
-            flexShrink: 0,
-            paddingLeft: 7,
-            paddingRight: 7,
-            paddingTop: 2,
-            paddingBottom: 2,
-          }}
-        >
-          <Text fontSize={10} fontWeight="semibold" color={theme.muted}>
-            {MANAGED_BADGE}
-          </Text>
-        </View>
-      ) : null}
+      {item.type === "skill" ? <ManagedSkillBadge skill={item.skill} /> : null}
     </Pressable>
   );
 }
@@ -896,7 +862,6 @@ function MenuPopover(props: {
   readonly trigger: ComposerTrigger;
   readonly atPromptStart: boolean;
   readonly provider: ServerProvider | null;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly options: ReadonlyArray<ModelOption>;
   readonly cwd: string | null;
@@ -915,10 +880,6 @@ function MenuPopover(props: {
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const { trigger } = props;
-  const slashMenuCommands = useAtomValue(
-    preferencesAtom,
-    (preferences) => preferences.slashMenuCommands,
-  );
   const environmentId = props.threadRef.environmentId;
   const pathQuery = trigger.kind === "path" ? composerSearchQuery(trigger) : "";
   const pathSearch = usePathSearch(
@@ -974,30 +935,20 @@ function MenuPopover(props: {
       link.label,
     ]),
   );
-  const delegateItems = useDelegateChoices({
-    trigger,
-    environmentId,
-    own: props.provider?.instanceId ?? null,
-    providers: props.providers,
-    options: props.options,
-  });
-  const results: CommandItem[] = delegateItems
-    ? delegateItems.map((choice): CommandItem => ({ ...choice, type: "delegate" }))
-    : trigger.kind === "slash-command"
+  const found: CommandItem[] =
+    trigger.kind === "slash-command"
       ? slashItems({
           trigger,
           atPromptStart: props.atPromptStart,
           provider: props.provider,
-          skills: props.skills,
           cwd: props.cwd,
           hasThread: props.hasThread,
           local: props.local,
           offersSecret: props.onAddSecret !== null,
-          shownOverrides: slashMenuCommands,
           resolve: m,
         })
       : trigger.kind === "skill"
-        ? skillItems(trigger, props.skills, props.expandsSkillText)
+        ? skillItems(trigger, props.provider, props.cwd, props.expandsSkillText)
         : trigger.kind === "pull-request"
           ? pullRequestSearch.entries.map((entry): CommandItem => ({
               id: `pr:${entry.projectId}:${threadPullRequestKeyOf(entry)}`,
@@ -1058,6 +1009,7 @@ function MenuPopover(props: {
                 };
               }),
             ];
+  const { results, notice } = useMoorageMenu(found, props);
   const { items, trigger: settledTrigger } = settleComposerSearch({
     trigger,
     results,
@@ -1068,17 +1020,16 @@ function MenuPopover(props: {
   useLayoutEffect(() => {
     if (settledTrigger !== trigger) onSettle(trigger, settledTrigger);
   });
-  const notice =
-    delegateItems?.length === 0
-      ? m(DELEGATE_NO_MATCH)
-      : trigger.kind !== "pull-request" || items.length > 0
-        ? null
-        : props.projectId === null || props.repository === null
-          ? m(msg("Pull requests are unavailable for this project."))
-          : pullRequestSearch.pending
-            ? m(msg("Loading…"))
-            : (pullRequestSearch.error ?? m(msg("No matching pull requests.")));
-  if (items.length === 0 && notice === null) return null;
+  const searchNotice =
+    trigger.kind !== "pull-request" || items.length > 0
+      ? null
+      : props.projectId === null || props.repository === null
+        ? m(msg("Pull requests are unavailable for this project."))
+        : pullRequestSearch.pending
+          ? m(msg("Loading…"))
+          : (pullRequestSearch.error ?? m(msg("No matching pull requests.")));
+  const pullRequestNotice = notice ?? searchNotice;
+  if (items.length === 0 && pullRequestNotice === null) return null;
   const label = groupLabel(trigger.kind, items, m)?.toUpperCase() ?? null;
   // Mentions put their chip in the text and the record it names in the draft's context.
   const attach = (record: ComposerContextRecord) => {
@@ -1139,14 +1090,12 @@ function MenuPopover(props: {
       if (props.onEdit(trigger, "")) props.onAddSecret?.();
       return;
     }
-    if (props.onEdit(trigger, replacementFor(item)) && item.type === "delegate") {
-      rememberDelegation(environmentId, item.delegation);
-    }
+    if (props.onEdit(trigger, replacementFor(item))) rememberMoorageItem(props.threadRef, item);
     if (item.type === "model-picker") openModelPicker(props.threadRef);
     if (item.type === "command" && item.command === "clear") {
       setFreshSessionPending(props.draftKey, true);
     }
-    if (item.type === "command" && item.command === "usage-limits") openAppLink({ kind: "usage" });
+    if (item.type === "command" && item.command === "usage") openAppLink({ kind: "usage" });
     if (item.type === "command" && item.command === "wrapped") navigation.navigate("Wrapped");
   };
   const rows = items.map((item, index) => ({
@@ -1183,7 +1132,7 @@ function MenuPopover(props: {
           {label}
         </Text>
       )}
-      {notice === null ? (
+      {pullRequestNotice === null ? (
         <SelectContext value={select}>
           {rows.length > MAX_PLAIN_ROWS ? (
             <VirtualizedRows rows={rows} />
@@ -1203,7 +1152,7 @@ function MenuPopover(props: {
           color={theme.tertiary}
           layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 10, paddingBottom: 10 }}
         >
-          {notice}
+          {pullRequestNotice}
         </Text>
       )}
     </View>
@@ -1255,8 +1204,6 @@ export const ComposerCommandMenu = memo(
     readonly local: LocalCommands;
     readonly project: ReturnType<typeof useComposerWorkspace>["project"];
     readonly cwd: string | null;
-    /** The provider's in this checkout and the managed ones. Must keep its identity across renders. */
-    readonly skills: ReadonlyArray<ServerProviderSkill>;
     /** Must keep its identity across renders. */
     readonly onEdit: ComposerMenuEdit;
     /** Must keep its identity across renders. */
@@ -1301,7 +1248,6 @@ export const ComposerCommandMenu = memo(
         trigger={props.trigger}
         atPromptStart={props.atPromptStart}
         provider={provider}
-        skills={props.skills}
         providers={providers}
         options={picks.options}
         cwd={cwd}
@@ -1341,7 +1287,6 @@ export const ComposerCommandMenu = memo(
       previous.local === next.local &&
       previous.project === next.project &&
       previous.cwd === next.cwd &&
-      previous.skills === next.skills &&
       previous.threadRef.environmentId === next.threadRef.environmentId &&
       previous.threadRef.threadId === next.threadRef.threadId
     );

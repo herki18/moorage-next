@@ -30,7 +30,7 @@ import {
   type ProjectStartApp,
   projectsWithoutCode,
 } from "../moorageProjectStart.ts";
-import type { ProjectEntry } from "../moorageSampleWork.ts";
+import type { ProjectEntry } from "../moorageWorkShapes.ts";
 import { type AtomCommand, executeAtomQuery, runAtomCommand } from "./runtime.ts";
 import type { EnvironmentProject } from "./shell.ts";
 

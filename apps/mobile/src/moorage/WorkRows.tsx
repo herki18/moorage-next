@@ -3,7 +3,7 @@ import {
   isOpenWork,
   type Milestone,
   type WorkRow,
-} from "@t3tools/client-runtime/moorage-sample-work";
+} from "@t3tools/client-runtime/moorage-work-shapes";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../components/ui/AppText";

@@ -1,4 +1,4 @@
-import type { ProductEntry, ProjectEntry } from "@t3tools/client-runtime/moorage-sample-work";
+import type { ProductEntry, ProjectEntry } from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   newerSkill,
   newestSkillRevAt,

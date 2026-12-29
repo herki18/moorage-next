@@ -124,7 +124,9 @@ and desktop app.
   [#14](https://github.com/herki18/moorage-next/pull/14))
 - Agents read, file and update Work Items, and accept, reject or mark one Done when you ask.
   Accepting is one click, with no words needed. An agent that takes on an item nobody accepted is
-  told to get your yes before it builds. (moorage#7037, Story 10001, Bug 10462,
+  told to get your yes before it builds. An agent that another agent started decides on an item only
+  with your own words for it, and the item's history shows them and who passed them on.
+  (moorage#7037, Story 10001, Bug 10462, Bug 11463,
   [#16](https://github.com/herki18/moorage-next/pull/16),
   [#31](https://github.com/herki18/moorage-next/pull/31))
 - An agent plans an Epic or a Feature with the items under it. You or an agent can move a Story or
@@ -243,7 +245,9 @@ and desktop app.
 - Moorage Next has its own name, installation and service beside T3 Code.
   ([#1](https://github.com/herki18/moorage-next/pull/1))
 - The desktop app, built from source, keeps its own data and never opens the official T3 Code's.
-  (moorage#7001, [#3](https://github.com/herki18/moorage-next/pull/3))
+  (moorage#7001, [#3](https://github.com/herki18/moorage-next/pull/3)) A computer it adds over SSH
+  gets Moorage Next too, or the one already installed there is used. That computer has to run Linux
+  x64. (Bug 11466)
 - Moorage Next publishes its own server releases for Linux and Windows. A server installed from them
   updates itself, and an update that does not start is undone, Moorage Next's own databases
   included. (moorage#7027, [#5](https://github.com/herki18/moorage-next/pull/5),

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { oneRepositorySpelling, repositoryKey } from "@t3tools/client-runtime/moorage-repositories";
-import type { ProductEntry } from "@t3tools/client-runtime/moorage-sample-work";
+import type { ProductEntry } from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   projectsSeeingSkill,
   skillErrorMessage,

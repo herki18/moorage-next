@@ -171,7 +171,8 @@ export function trackSwitchBlockReason(input: {
     : null;
 }
 
-export const make = Effect.fn("cloud.server_self_update.make")(function* () {
+/** `stages` is off in Moorage Next's server, where `ServerUpdateDrain` looks for new versions. */
+export const make = Effect.fn("cloud.server_self_update.make")(function* (stages = true) {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const desktopAppUpdate = yield* DesktopAppUpdate.DesktopAppUpdate;
   const policy = yield* ManagedPolicy.ManagedPolicy;
@@ -334,6 +335,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   const channel = cliReleaseChannelOf(packageJson.version);
   if (
+    stages &&
     capability === "boot-service" &&
     launcher.protocol !== undefined &&
     serverConfig.devUrl === undefined &&
@@ -410,7 +412,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   });
 });
 
-export const layer = Layer.effect(ServerSelfUpdate, make()).pipe(
+export const layer = Layer.effect(ServerSelfUpdate, make(false)).pipe(
   Layer.provide(ProcessRunner.layer),
 );
 

@@ -1,14 +1,7 @@
-/** Moorage Next: the one folder of a computer for what agents make gives the other places their defaults. */
-const within = (agentFolder: string, name: string) => {
-  const folder = agentFolder.replace(/[\\/]+$/, "");
-  return folder === "" ? "" : `${folder}/${name}`;
-};
-
-/** Where new worktrees go, as a setting. Empty for the server's own data folder. */
-export const worktreesSetting = (settings: {
-  readonly worktreesDirectory: string;
-  readonly agentFolder?: string;
-}) => settings.worktreesDirectory || within(settings.agentFolder ?? "", "worktrees");
+/**
+ * Moorage Next: the one folder of a computer for what agents make gives clones and new projects
+ * their default. Worktrees go by T3 Code's own setting, which choosing the folder writes.
+ */
 
 /** Where new clones are offered to go. Empty when nobody chose a place. */
 export const clonesSetting = (settings: {
@@ -17,5 +10,7 @@ export const clonesSetting = (settings: {
 }) => settings.addProjectBaseDirectory || projectsSetting(settings.agentFolder);
 
 /** Where projects started here go. Empty for the server's own data folder. */
-export const projectsSetting = (agentFolder: string | undefined) =>
-  within(agentFolder ?? "", "projects");
+export const projectsSetting = (agentFolder: string | undefined) => {
+  const folder = (agentFolder ?? "").replace(/[\\/]+$/, "");
+  return folder === "" ? "" : `${folder}/projects`;
+};

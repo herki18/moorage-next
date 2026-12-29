@@ -26,7 +26,6 @@ import type {
 } from "@t3tools/contracts/pullRequestReviewGuide";
 import type { ThreadPullRequestKey } from "@t3tools/contracts/threadPullRequest";
 import type { ReviewGuideStackLayer } from "@t3tools/provider-core/server/textGeneration";
-import { worktreesSetting } from "@t3tools/shared/agentFolder";
 import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -482,7 +481,7 @@ const make = Effect.gen(function* () {
       headSha,
       stack,
       runId,
-      worktreesSetting(settings),
+      settings.worktreesDirectory,
     ).pipe(
       Effect.flatMap((checkout) =>
         Effect.all(

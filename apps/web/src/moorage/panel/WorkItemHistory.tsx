@@ -1,4 +1,4 @@
-import type { WorkEvent } from "@t3tools/client-runtime/moorage-sample-work";
+import type { WorkEvent } from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   CheckIcon,
   CircleCheckIcon,

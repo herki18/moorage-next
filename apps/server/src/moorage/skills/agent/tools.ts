@@ -15,8 +15,6 @@ import {
 } from "@t3tools/contracts/moorageSkills";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { McpCapabilityUnavailableError } from "@t3tools/contracts/previewAutomation";
-import * as Context from "effect/Context";
-import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
@@ -24,18 +22,12 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import { offeredWith } from "../../offeredTools.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
   ThreadManagementService.ThreadManagementService,
 ];
-
-const offeredWith = (capability: "skills" | "skills-propose") => (): boolean => {
-  const fiber = Fiber.getCurrent();
-  const scope =
-    fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-  return scope === undefined || (scope.thread !== undefined && scope.capabilities.has(capability));
-};
 
 const SkillToolFailure = Schema.Union([
   OrchestratorMcpFailure,

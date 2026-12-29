@@ -57,6 +57,12 @@ type ChangeError =
   | MoorageWorkUnavailableError;
 type Change<A> = Effect.Effect<A, ChangeError>;
 
+/** A decision with what the history says beside it, such as who passed the person's words on. */
+type WithNote<Input> = Input & { readonly note?: string | undefined };
+type DecideInput = WithNote<MoorageWorkDecideInput>;
+type MarkDoneInput = WithNote<MoorageWorkMarkDoneInput>;
+type SendBackInput = WithNote<MoorageWorkSendBackInput>;
+
 /**
  * Work Items, Milestones and Goals, with everything Moorage keeps about them. The rules (which
  * kind sits under which, which state moves where, who decides) come from the taxonomy rows.
@@ -73,11 +79,11 @@ export class WorkStore extends Context.Service<
     readonly create: (input: MoorageWorkCreateInput, by: Actor) => Change<MoorageWorkItem>;
     readonly update: (input: MoorageWorkUpdateInput, by: Actor) => Change<MoorageWorkItem>;
     /** A person, or an agent a person asked, accepts or rejects; any words are kept. */
-    readonly decide: (input: MoorageWorkDecideInput, by: Actor) => Change<MoorageWorkItem>;
+    readonly decide: (input: DecideInput, by: Actor) => Change<MoorageWorkItem>;
     /** An Epic or Feature is Done only once nothing under it is open. */
-    readonly markDone: (input: MoorageWorkMarkDoneInput, by: Actor) => Change<MoorageWorkItem>;
+    readonly markDone: (input: MarkDoneInput, by: Actor) => Change<MoorageWorkItem>;
     /** A merged item that does not work is In progress again, until new landings are merged. */
-    readonly sendBack: (input: MoorageWorkSendBackInput, by: Actor) => Change<MoorageWorkItem>;
+    readonly sendBack: (input: SendBackInput, by: Actor) => Change<MoorageWorkItem>;
     readonly recordLanding: (
       input: MoorageWorkRecordLandingInput,
       by: Actor,
@@ -1065,7 +1071,26 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const decide = Effect.fn("WorkStore.decide")((input: MoorageWorkDecideInput, by: Actor) =>
+  const insertNote = Effect.fnUntraced(function* (
+    itemId: string,
+    text: string,
+    by: Actor,
+    at: number,
+  ) {
+    const note = { sequence: yield* nextSequence("work_notes", itemId), text, by, at };
+    yield* sql`
+      INSERT INTO work_notes ${sql.insert({
+        item_id: itemId,
+        sequence: note.sequence,
+        text,
+        by_json: ActorJson.write(by),
+        at,
+      })}
+    `;
+    return note satisfies MoorageWorkNote;
+  });
+
+  const decide = Effect.fn("WorkStore.decide")((input: DecideInput, by: Actor) =>
     committing(
       Effect.gen(function* () {
         const kinds = yield* taxonomy;
@@ -1096,6 +1121,7 @@ const make = Effect.gen(function* () {
         if (to === "accepted" && row.owner_json === null)
           yield* sql`UPDATE work_items SET owner_json = ${ActorJson.write(by)} WHERE id = ${row.id}`;
         yield* move(row, to, by, now, { decision: sequence });
+        if (input.note !== undefined) yield* insertNote(row.id, input.note, by, now);
         // A thread that took it on before the accept has already started it.
         const [working] = yield* sql<{ readonly thread_id: string }>`
           SELECT thread_id FROM work_threads WHERE item_id = ${row.id} AND how = 'worked_on' LIMIT 1
@@ -1106,7 +1132,7 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const markDone = Effect.fn("WorkStore.markDone")((input: MoorageWorkMarkDoneInput, by: Actor) =>
+  const markDone = Effect.fn("WorkStore.markDone")((input: MarkDoneInput, by: Actor) =>
     committing(
       Effect.gen(function* () {
         const kinds = yield* taxonomy;
@@ -1138,13 +1164,14 @@ const make = Effect.gen(function* () {
           UPDATE work_items SET done_json = ${DoneJson.write({ by, at: now, landings })}
           WHERE id = ${row.id}
         `;
-        yield* move(row, "done", by, now);
+        yield* move(row, "done", by, now, { why: input.words ?? null });
+        if (input.note !== undefined) yield* insertNote(row.id, input.note, by, now);
         return yield* readNumber(row.number);
       }),
     ),
   );
 
-  const sendBack = Effect.fn("WorkStore.sendBack")((input: MoorageWorkSendBackInput, by: Actor) =>
+  const sendBack = Effect.fn("WorkStore.sendBack")((input: SendBackInput, by: Actor) =>
     committing(
       Effect.gen(function* () {
         const kinds = yield* taxonomy;
@@ -1160,6 +1187,7 @@ const make = Effect.gen(function* () {
           UPDATE work_landings SET standing = 'for_review' WHERE item_id = ${row.id}
         `;
         yield* move(row, "in_progress", by, now, { why: input.words });
+        if (input.note !== undefined) yield* insertNote(row.id, input.note, by, now);
         return yield* readNumber(row.number);
       }),
     ),
@@ -1407,23 +1435,9 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const row = yield* existingItem(input.number);
         const now = yield* Clock.currentTimeMillis;
-        const note = {
-          sequence: yield* nextSequence("work_notes", row.id),
-          text: input.text,
-          by,
-          at: now,
-        };
-        yield* sql`
-          INSERT INTO work_notes ${sql.insert({
-            item_id: row.id,
-            sequence: note.sequence,
-            text: note.text,
-            by_json: ActorJson.write(by),
-            at: now,
-          })}
-        `;
+        const note = yield* insertNote(row.id, input.text, by, now);
         yield* touch(row.id, now);
-        return note satisfies MoorageWorkNote;
+        return note;
       }),
     ),
   );

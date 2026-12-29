@@ -27,7 +27,6 @@ import {
   type WorkspaceLayoutCommandsResult,
   type WorktreeLayoutCommandKind,
 } from "@t3tools/contracts/workspaceFolders";
-import { worktreesSetting } from "@t3tools/shared/agentFolder";
 import { isNetworkPath, isSameOrInsideProjectPath, isWslSharePath } from "@t3tools/shared/path";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -999,9 +998,8 @@ const make = Effect.gen(function* () {
     branch: string,
   ) {
     const parent = resolveWorktreesDirectory(
-      worktreesSetting(
-        yield* settings.getSettings.pipe(Effect.orElseSucceed(() => ({ worktreesDirectory: "" }))),
-      ),
+      (yield* settings.getSettings.pipe(Effect.orElseSucceed(() => ({ worktreesDirectory: "" }))))
+        .worktreesDirectory,
       config.worktreesDir,
       path,
       yield* HostProcess.HomeDirectory,

@@ -1,5 +1,5 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { ALL_SCOPE, findWorkScope } from "@t3tools/client-runtime/moorage-sample-work";
+import { ALL_SCOPE, findWorkScope } from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   askToEditSkillPrompt,
   skillHasStaleOrBrokenPin,

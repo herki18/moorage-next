@@ -18,7 +18,6 @@ import { goalOfItem, type GoalView } from "../goals/goal";
 import { workOf, type MilestoneView, type WorkRowView } from "../products/model";
 import { useProducts } from "../products/store";
 import { KIND_ICON, STATUS_LOOK } from "../shared/look";
-import { pretend } from "./pretend";
 import { useOpenTiedThread } from "./threadTies";
 import { untieThread, useMayChangeWork } from "./workActions";
 import { itemName, projectItem } from "./workItem";
@@ -184,10 +183,9 @@ export function usePlaces(
             <span className="sr-only">{checks.label}</span>
           </SharedTooltipTrigger>
         ),
-        onOpen: () =>
-          pullRequest.url
-            ? void window.open(pullRequest.url, "_blank", "noopener")
-            : pretend(`Pull request ${pullRequest.number}`),
+        onOpen: pullRequest.url
+          ? () => void window.open(pullRequest.url, "_blank", "noopener")
+          : undefined,
       };
     }),
     ...item("Feature", record.feature),

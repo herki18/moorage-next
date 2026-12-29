@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { countUnder, rowsUnder, type WorkRow } from "@t3tools/client-runtime/moorage-sample-work";
+import { countUnder, rowsUnder, type WorkRow } from "@t3tools/client-runtime/moorage-work-shapes";
 import { useState, type ReactNode } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -173,9 +173,6 @@ function NoteSection({ row }: { readonly row: WorkRow }) {
 }
 const PRIORITY = { p0: "Urgent", p1: "High", p2: "Medium", p3: "Low" };
 
-const notBuilt = (title: string) =>
-  Alert.alert(title, "Prototype: this doesn't start anything yet.");
-
 function Page({
   title,
   subtitle,
@@ -322,14 +319,6 @@ export function WorkItemScreen({
             fullWidth
             onPress={() => void markItemDone(row).then(told)}
           />
-        ) : row.kind === "feature" || row.kind === "epic" ? null : row.state === "accepted" ? (
-          <Button
-            label="Start"
-            icon="play.fill"
-            tone="primary"
-            fullWidth
-            onPress={() => notBuilt("Start")}
-          />
         ) : null
       }
     >
@@ -396,7 +385,6 @@ export function MilestoneScreen({
   const project = findProject(products, route.params.slug);
   const milestone = project?.milestones.find((entry) => entry.key === route.params.milestone);
   const members = project?.items.filter((row) => milestone?.numbers.includes(row.number)) ?? [];
-  const proposed = members.filter((row) => row.state === "proposed").length;
   const groups = GROUPS.map((group) => ({
     ...group,
     rows: members.filter((row) => group.states.includes(row.state)),
@@ -405,19 +393,7 @@ export function MilestoneScreen({
   const openItem = (row: WorkRow) =>
     navigation.dispatch(StackActions.push("WorkItem", { slug: project.slug, number: row.number }));
   return (
-    <Page
-      title="Milestone"
-      subtitle={`${project.product} / ${project.name}`}
-      action={
-        <Button
-          label={proposed > 0 ? `Accept ${proposed} and run` : "Run"}
-          icon="play.fill"
-          tone="primary"
-          fullWidth
-          onPress={() => notBuilt("Run")}
-        />
-      }
-    >
+    <Page title="Milestone" subtitle={`${project.product} / ${project.name}`} action={null}>
       <View className="gap-2 px-5 pt-5 pb-2">
         <Text selectable className="text-xl leading-7 font-t3-bold text-foreground">
           {milestone?.title ?? "Milestone"}

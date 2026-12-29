@@ -3,7 +3,6 @@ import {
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadImportInput,
 } from "@t3tools/contracts/orchestratorMcp";
-import { worktreesSetting } from "@t3tools/shared/agentFolder";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
@@ -175,11 +174,11 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-      const worktreesLocation = worktreesSetting(currentSettings);
+      const worktreesSetting = currentSettings.worktreesDirectory;
       const submodules = resolveProjectSettings(currentSettings, input.projectId).settings
         .worktreeSubmodules;
       const parent = resolveWorktreesDirectory(
-        worktreesLocation,
+        worktreesSetting,
         config.worktreesDir,
         path,
         yield* HostProcess.HomeDirectory,

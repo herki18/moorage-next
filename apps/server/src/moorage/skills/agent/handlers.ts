@@ -1,5 +1,3 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import {
   type MoorageResolvedSkill,
   type MoorageSkillFile,
@@ -27,7 +25,7 @@ import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
-import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
+import { makeCallingAgent } from "../../callingAgent.ts";
 import * as ProductStore from "../../products/ProductStore.ts";
 import * as PersonWords from "../PersonWords.ts";
 import * as SkillMaterializer from "../SkillMaterializer.ts";
@@ -36,25 +34,6 @@ import * as SkillStore from "../SkillStore.ts";
 import { skillNote, withoutSkillNote } from "../skillsText.ts";
 import * as ThreadSkills from "../ThreadSkills.ts";
 import { MoorageSkillsToolkit } from "./tools.ts";
-
-const NAME_MAX = 120;
-
-const agentActor = (input: {
-  readonly agent: string;
-  readonly client: string;
-  readonly threadTitle: string | undefined;
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-}): MoorageWorkActor => {
-  const title = input.threadTitle?.trim();
-  const named = title ? `${input.agent} in “${title}”` : input.agent;
-  return {
-    type: "agent",
-    name: named.length <= NAME_MAX ? named : `${named.slice(0, NAME_MAX - 2)}…”`,
-    client: input.client.slice(0, NAME_MAX),
-    thread: { environmentId: input.environmentId, threadId: input.threadId },
-  };
-};
 
 const bareName = (name: string) => name.replace(/^\$?moorage:/, "");
 
@@ -115,7 +94,7 @@ const make = Effect.gen(function* () {
   const threadSkills = yield* Effect.serviceOption(ThreadSkills.ThreadSkills);
   const materializer = yield* Effect.serviceOption(SkillMaterializer.SkillMaterializer);
   const products = yield* Effect.serviceOption(ProductStore.ProductStore);
-  const providers = yield* Effect.serviceOption(ProviderInstanceRegistry.ProviderInstanceRegistry);
+  const caller = yield* makeCallingAgent("Skills");
   const checkouts = yield* Effect.serviceOption(ProjectService.ProjectService);
   const personWords = yield* Effect.serviceOption(PersonWords.PersonWords);
   const fileSystem = yield* FileSystem.FileSystem;
@@ -124,27 +103,6 @@ const make = Effect.gen(function* () {
   const threadScope = McpInvocationContext.McpInvocationContext.pipe(
     Effect.flatMap((invocation) => McpInvocationContext.requireThreadScope(invocation, "Skills")),
   );
-
-  const caller = Effect.fn("SkillTools.caller")(function* () {
-    const { environmentId, thread } = yield* threadScope;
-    const { threadId, providerInstanceId } = thread;
-    const threads = yield* ThreadManagementService.ThreadManagementService;
-    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
-    const instance = Option.isNone(providers)
-      ? undefined
-      : yield* providers.value.getInstance(providerInstanceId);
-    const agent =
-      instance?.displayName ||
-      (instance === undefined ? undefined : PROVIDER_DISPLAY_NAMES[instance.driverKind]) ||
-      providerInstanceId;
-    return agentActor({
-      agent,
-      client: providerInstanceId,
-      threadTitle: shell?.title,
-      environmentId,
-      threadId,
-    });
-  });
 
   /** What the thread has, and which scopes it may see besides. */
   const current = Effect.fn("SkillTools.current")(function* () {
@@ -299,7 +257,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* McpInvocationContext.requireMcpCapability("skills-propose");
         if (Option.isNone(store)) return yield* elsewhere();
-        const actor = yield* caller();
+        const { actor } = yield* caller();
         const name = bareName(input.name);
 
         if (input.withdraw === true) {

@@ -14,7 +14,7 @@ import {
   mergeMoorageSkillsIntoProviderSkills,
   providerSkillSearchText,
   slashMenuCommandKey,
-} from "./providerSkills.ts";
+} from "./moorageProviderSkills.ts";
 import { resolveProviderInstanceDisplayName } from "./state/providerInstanceDisplay.ts";
 
 export interface SlashCommandRow {
