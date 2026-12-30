@@ -173,7 +173,8 @@ fork's file.
   `TURN_HOME`: an early one ended the agent that ran its tests.
 - Worker limits (`apps/server/src/moorage/agentWorkers.ts`, the `agentWorkers` setting): variables
   that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
-  adapter and `terminal/Manager.ts`, which keeps them out of the owner's terminals.
+  adapter, `AntigravityDriver.ts` and `terminal/Manager.ts`, which keeps them out of the owner's
+  terminals.
 - Storage on the Builds page (`apps/server/src/moorage/storage/`,
   `packages/contracts/src/moorageStorage.ts`, `packages/client-runtime/src/state/moorageStorage.ts`,
   a `StoragePart.tsx` per app). Worktrees go by upstream's `worktreesDirectory` alone, so that new
@@ -251,6 +252,12 @@ fork's file.
   is a `system` notification marked `memoryKill`, which `NotificationMailbox.ts` and the
   `unread-steers` query in `ProjectionStore.ts` treat like a launch notice. The build stand-in knows these units by name and does not
   hold a queued build to them (`is_agent_cgroup` in `native/build-shim/src/main.rs`).
+- Antigravity's threads share one process on Linux and macOS (T3 Code's `SharedAcpProcess.ts`), those
+  whose variables are alike. Each thread's folder for temporary files would make them all differ, so
+  `splitSessionEnvironment` treats it as the thread's own and hands it to the thread's commands; the
+  process gets the shared folder. If a merge drops that, no test of T3 Code fails, but every thread
+  has a process of its own again. `moorage/agentMemory/sharedAgentSessions.ts` tells the memory limits
+  whom the process serves, so that every thread hears why its turn ended.
 - The same limits on Windows (`windowsAgentScope.ts`, `windowsJobs.ts` and `windowsMemoryKills.ts` in
   `moorage/agentMemory/`; `process/agentScope.ts` calls the first in one line). They take the place of
   T3 Code's `process/windowsJob.ts`, which only passes ours on. When a merge conflicts there, keep
@@ -676,7 +683,7 @@ fork's file.
 - Linked computers a phone has not added yet: `packages/client-runtime/src/state/moorageLinkedMachines.ts`
   finds them for both phone apps; each app's `state/peerLinks.ts` gives it that app's atoms. T3 Code's
   Linked environments page of a computer has our Add to this device and Browse threads under each link
-  (`LinkedEnvironmentsSection.tsx`, `LinkedEnvironmentsScreen.tsx`).
+  (`LinkedEnvironmentsList.tsx`, `LinkedEnvironmentsScreen.tsx`).
 - Server updates on the phones. T3 Code's apps look for newer releases themselves, for the environment
   page and for Update all servers. They also connect to T3 Code's servers, whose versions look like ours
   with higher numbers, so `packages/client-runtime/src/moorageReleases.ts` tells from what a server can do

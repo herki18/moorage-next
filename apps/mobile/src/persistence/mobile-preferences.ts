@@ -37,7 +37,13 @@ import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 import type { FollowUpBehavior } from "../lib/followUpBehavior";
 import type { ReviewDefaultSection } from "../features/review/reviewModel";
 import { isMicrophoneKind, type MicrophoneEntry } from "../lib/microphonePriority";
-import { MOBILE_THEME_IDS, type MobileThemeId, type MobileThemeMode } from "../lib/mobileTheme";
+import type { ThemeDefinition } from "@t3tools/shared/themePalettes";
+import {
+  isMobileThemeId,
+  readSavedMobileThemes,
+  type MobileThemeId,
+  type MobileThemeMode,
+} from "../lib/mobileTheme";
 import * as MobileDatabase from "./mobile-database";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-storage";
@@ -155,6 +161,8 @@ export interface Preferences {
   readonly themeId?: MobileThemeId;
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
+  /** Themes added on this device; the theme ids name them as `custom:<id>`. */
+  readonly customThemes?: ReadonlyArray<ThemeDefinition>;
   readonly themeMode?: MobileThemeMode;
   readonly androidNavigationStyle?: AndroidNavigationStyle;
   readonly baseFontSize?: number;
@@ -211,7 +219,6 @@ export interface Preferences {
   readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
   /** When `threadRowLayout` was last set here or by an agent; only newer agent sets apply. */
   readonly threadRowLayoutSetAt?: string;
-  readonly sidebarThreadGroupTint?: boolean;
   readonly workingShelfEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
   readonly foldBackgroundUpdates?: boolean;
@@ -219,6 +226,8 @@ export interface Preferences {
   readonly labsWarningAccepted?: boolean;
   /** Moorage Next: the server whose Products the phone shows, kept while it is away. */
   readonly moorageProductsHome?: string;
+  /** Shows the hidden Labs section. Typing its phrase into settings search sets this. */
+  readonly hiddenSettingsUnlocked?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
@@ -300,6 +309,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     themeId?: MobileThemeId;
     lightThemeId?: MobileThemeId;
     darkThemeId?: MobileThemeId;
+    customThemes?: ReadonlyArray<ThemeDefinition>;
     themeMode?: MobileThemeMode;
     androidNavigationStyle?: AndroidNavigationStyle;
     baseFontSize?: number;
@@ -342,12 +352,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadSwipes?: ThreadSwipePreferences;
     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
     threadRowLayoutSetAt?: string;
-    sidebarThreadGroupTint?: boolean;
     workingShelfEnabled?: boolean;
     boringSidebarEnabled?: boolean;
     foldBackgroundUpdates?: boolean;
     labsWarningAccepted?: boolean;
     moorageProductsHome?: string;
+    hiddenSettingsUnlocked?: boolean;
     workflowQuestionKind?: string;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -408,24 +418,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.notificationsOnlyWhenNeeded === "boolean") {
     preferences.notificationsOnlyWhenNeeded = parsed.notificationsOnlyWhenNeeded;
   }
-  if (
-    typeof parsed.themeId === "string" &&
-    (MOBILE_THEME_IDS as readonly string[]).includes(parsed.themeId)
-  ) {
-    preferences.themeId = parsed.themeId as MobileThemeId;
+  if (parsed.customThemes !== undefined) {
+    preferences.customThemes = readSavedMobileThemes(parsed.customThemes);
   }
-  if (
-    typeof parsed.lightThemeId === "string" &&
-    (MOBILE_THEME_IDS as readonly string[]).includes(parsed.lightThemeId)
-  ) {
-    preferences.lightThemeId = parsed.lightThemeId as MobileThemeId;
-  }
-  if (
-    typeof parsed.darkThemeId === "string" &&
-    (MOBILE_THEME_IDS as readonly string[]).includes(parsed.darkThemeId)
-  ) {
-    preferences.darkThemeId = parsed.darkThemeId as MobileThemeId;
-  }
+  if (isMobileThemeId(parsed.themeId)) preferences.themeId = parsed.themeId;
+  if (isMobileThemeId(parsed.lightThemeId)) preferences.lightThemeId = parsed.lightThemeId;
+  if (isMobileThemeId(parsed.darkThemeId)) preferences.darkThemeId = parsed.darkThemeId;
   if (
     parsed.themeMode === "system" ||
     parsed.themeMode === "light" ||
@@ -582,9 +580,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.threadRowLayoutSetAt === "string") {
     preferences.threadRowLayoutSetAt = parsed.threadRowLayoutSetAt;
   }
-  if (typeof parsed.sidebarThreadGroupTint === "boolean") {
-    preferences.sidebarThreadGroupTint = parsed.sidebarThreadGroupTint;
-  }
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;
   }
@@ -600,6 +595,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.labsWarningAccepted === "boolean") {
     preferences.labsWarningAccepted = parsed.labsWarningAccepted;
+  }
+  if (typeof parsed.hiddenSettingsUnlocked === "boolean") {
+    preferences.hiddenSettingsUnlocked = parsed.hiddenSettingsUnlocked;
   }
   if (typeof parsed.workflowQuestionKind === "string") {
     preferences.workflowQuestionKind = parsed.workflowQuestionKind;

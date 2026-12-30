@@ -1,3 +1,4 @@
+import { sameChangeRequestRoute } from "@t3tools/client-runtime/change-request-routes";
 import type {
   NavigationAction,
   ParamListBase,
@@ -43,22 +44,29 @@ export function selectWorkspaceDetail(
   return { type: SELECT_WORKSPACE_DETAIL, payload: sheet ? { detail, sheet } : { detail } };
 }
 
-const IDENTITY = {
-  Thread: ["environmentId", "threadId"],
-  PullRequest: ["environmentId", "projectId", "repository", "number", "host"],
-  Issue: ["environmentId", "projectId", "tracker", "host", "scope", "issueKey"],
+/** What names each of our own pages. T3 Code's compare in `sameChangeRequestRoute` or by thread. */
+const MOORAGE_IDENTITY = {
   WorkItem: ["slug", "number"],
   Milestone: ["slug", "milestone"],
   Skill: ["name"],
 } as const;
-
 type RouteLike = { readonly name: string; readonly key?: string; readonly params?: object };
 
 function showsDetail(route: RouteLike, detail: WorkspaceDetail) {
   if (route.name !== detail.name) return false;
   const current = route.params as Readonly<Record<string, unknown>> | undefined;
   const target = detail.params as Readonly<Record<string, unknown>> | undefined;
-  return IDENTITY[detail.name].every((key) => current?.[key] === target?.[key]);
+  switch (detail.name) {
+    case "Thread":
+      return (
+        current?.environmentId === target?.environmentId && current?.threadId === target?.threadId
+      );
+    case "PullRequest":
+    case "Issue":
+      return sameChangeRequestRoute(detail.name, current, target);
+    default:
+      return MOORAGE_IDENTITY[detail.name].every((key) => current?.[key] === target?.[key]);
+  }
 }
 
 // UIKit pops a card by native Back before the router hears of it, so a row tapped meanwhile

@@ -26,6 +26,7 @@ import {
   antigravityLoginResponse,
   parseAntigravityAuthorizationUrl,
   prepareAntigravityProfile,
+  splitSessionEnvironment,
 } from "./antigravityAuthSupport.ts";
 
 const authorizationUrl =
@@ -158,6 +159,47 @@ describe("Antigravity process environment", () => {
     });
     expect(personal.SSH_CONNECTION).toBe("127.0.0.1 0 127.0.0.1 0");
     expect(personal.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe("1");
+  });
+
+  it("keeps every T3 Code variable of a thread out of a process its siblings share", () => {
+    const instance = { PATH: "/bin", T3CODE_HOME: "/home/t3", T3CODE_THREAD_ID: "outer" };
+    const split = (thread: string) =>
+      splitSessionEnvironment(
+        {
+          ...instance,
+          PROJECT_VARIABLE: "same for the project",
+          T3CODE_THREAD_ID: thread,
+          T3CODE_ADDED_LATER: `owner ${thread}`,
+          T3_ACP_MCP_AUTHORIZATION: `Bearer ${thread}`,
+        },
+        instance,
+      );
+    expect(split("one").process).toEqual(split("two").process);
+    expect(split("one")).toEqual({
+      session: {
+        T3CODE_THREAD_ID: "one",
+        T3CODE_ADDED_LATER: "owner one",
+        T3_ACP_MCP_AUTHORIZATION: "Bearer one",
+      },
+      process: {
+        PATH: "/bin",
+        T3CODE_HOME: "/home/t3",
+        PROJECT_VARIABLE: "same for the project",
+      },
+    });
+  });
+
+  it("lets threads share a process although each has its own folder for temporary files", () => {
+    const split = (thread: string, instance: NodeJS.ProcessEnv) =>
+      splitSessionEnvironment({ ...instance, TMPDIR: `/agents/tmp/${thread}` }, instance);
+    const inherited = { PATH: "/bin", TMPDIR: "/var/tmp" };
+    expect(split("one", inherited)).toEqual({
+      session: { TMPDIR: "/agents/tmp/one" },
+      process: inherited,
+    });
+    expect(split("one", { PATH: "/bin" }).process).toEqual(split("two", { PATH: "/bin" }).process);
+    // One that the owner set for this provider arrives unchanged, and stays for all of them.
+    expect(splitSessionEnvironment(inherited, inherited).process).toEqual(inherited);
   });
 });
 

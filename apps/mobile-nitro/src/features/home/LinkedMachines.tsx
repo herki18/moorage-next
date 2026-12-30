@@ -13,7 +13,7 @@ import { readPreferences, savePreferences } from "../../state/preferences.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { hideToast, impactHaptic, showToast } from "../../ui/uikit.ts";
+import { impactHaptic, showToast } from "../../ui/uikit.ts";
 
 /**
  * Adds a linked machine and follows up on the outcome: a machine that needs a code of the user's
@@ -25,14 +25,14 @@ export function useAddLinkedMachine(sidebarPane: boolean) {
     const outcome = await add(machine);
     if (outcome?.type === "connected") {
       impactHaptic();
-      showToast({
+      const dismiss = showToast({
         message: mNow(msg`${{ machine: machine.label }} is added to this device`),
         actionTitle: "",
         inSidebar: sidebarPane,
         onAction: () => {},
         onDismiss: () => {},
       });
-      setTimeout(() => hideToast(), 2_500);
+      setTimeout(dismiss, 2_500);
     } else if (outcome?.type === "manual") {
       openAppLink({
         kind: "settings",

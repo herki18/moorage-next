@@ -330,6 +330,14 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       ({ environment }) =>
         environment.serverConfig.environment.capabilities.worktreesDirectory === true,
     );
+  const offersFastCheckout =
+    props.page === "worktrees" &&
+    !projectSelected &&
+    targets.length > 0 &&
+    targets.every(
+      ({ environment }) =>
+        environment.serverConfig.environment.capabilities.fastWorktreeCheckout === true,
+    );
   const texts = useWorktreeTexts({
     targetsKey,
     saved: {
@@ -382,7 +390,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       | "promptSuggestionsEnabled"
       | "promptSuggestionsNearLimit"
       | "enableAgentBrowserAccess"
-      | "newWorktreesStartFromOrigin",
+      | "newWorktreesStartFromOrigin"
+      | "fastWorktreeCheckout",
   ) => ({
     ...settingSwitch(displayTargets, (settings) => settings[key], managed(key), m),
     disabled: disabledFor(key),
@@ -796,6 +805,19 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onChange={(on) => void write({ newWorktreesStartFromOrigin: on })}
                   />
                 </SettingsSection>
+                {offersFastCheckout ? (
+                  <SettingsSection
+                    footer={gt`Speed up new worktrees by caching on macOS or preparing them while you type.`}
+                  >
+                    <ScopedSwitchRow
+                      icon="bolt.circle"
+                      label={gt`Fast worktree checkout`}
+                      state={switchState("fastWorktreeCheckout")}
+                      saving={false}
+                      onChange={(on) => void write({ fastWorktreeCheckout: on })}
+                    />
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection
                   separated
                   footer={
