@@ -74,6 +74,8 @@ Each agent, together with everything it starts, has a memory limit, and so do al
 
 To change a limit or go back to these, open [**Builds → Limits**](./builds.md#limits) on any device. A change counts at once, also for agents that run.
 
+Threads of one Codex provider run in one agent and share its limit. On Linux, so do those of one Antigravity provider, for most ways to sign in.
+
 At a limit, Linux ends the process that uses the most memory, normally the command that ran away, and the agent carries on. The thread says that a command was stopped and what the limit was, the agent is told too, and **Builds → Ended** lists it for two weeks. Terminals you open and the OpenCode service count towards the limit for all agents, and terminals have no limit of their own. Commands started with [`turn --memory`](./builds.md) and builds in the older build queue have their own limit instead.
 
 On Linux, these limits need systemd user sessions.

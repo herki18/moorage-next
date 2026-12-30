@@ -20,8 +20,9 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
-import { View } from "nitro-ui-renderer";
-import { useEffect, useState } from "react";
+import { Platform } from "nitro-ui-core";
+import { Text, View } from "nitro-ui-renderer";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { useAppForeground, useIsFocused } from "../../lib/screenState.ts";
@@ -34,9 +35,9 @@ import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
-import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
+import { GroupedRow } from "../../ui/Grouped.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { rem } from "../../ui/typography.ts";
+import { rem, useTextRoles } from "../../ui/typography.ts";
 import { alert, confirm, showAlert } from "../../ui/uikit.ts";
 import { BrowseThreadsButton, Unreachable, useAddLinkedMachine } from "../home/LinkedMachines.tsx";
 import { accessLabel } from "../thread/LinkRequestCard.tsx";
@@ -64,17 +65,18 @@ export function LinkedEnvironmentsScreen() {
     },
     m,
   );
-  return (
-    <SettingsPage>
-      {presentation !== null && unavailable === null ? (
-        <LinkedEnvironments
-          environmentId={environmentId}
-          environmentLabel={presentation.entry.target.label}
-        />
-      ) : (
+  if (presentation === null || unavailable !== null) {
+    return (
+      <SettingsPage>
         <Note>{unavailable ?? ""}</Note>
-      )}
-    </SettingsPage>
+      </SettingsPage>
+    );
+  }
+  return (
+    <LinkedEnvironments
+      environmentId={environmentId}
+      environmentLabel={presentation.entry.target.label}
+    />
   );
 }
 
@@ -84,6 +86,7 @@ const startOfMinute = (nowMs: number) => nowMs - (nowMs % 60_000);
 
 function LinkedEnvironments({ environmentId, environmentLabel }: SectionProps) {
   const theme = useTheme();
+  const size = useTextRoles();
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const listAtom = peerLinkEnvironment.list({ environmentId, input: {} });
@@ -179,90 +182,159 @@ function LinkedEnvironments({ environmentId, environmentLabel }: SectionProps) {
     actions[choice - 1]?.run();
   };
 
+  const rows = [
+    ...(canLink
+      ? [
+          <GroupedRow
+            key="link"
+            icon="plus"
+            title={m(msg("Link an environment"))}
+            chevron
+            onPress={() => openForm(null)}
+          />,
+        ]
+      : []),
+    ...(result._tag === "Failure"
+      ? [
+          <ProblemRow
+            key="problem"
+            title={m(msg("Could not load linked environments"))}
+            reason={atomCommandFailureMessage(result, m)}
+          />,
+        ]
+      : links === null
+        ? [<GroupedRow key="loading" title={m(msg("Loading linked environments…"))} disabled />]
+        : []),
+    ...(links ?? []).map((link) => (
+      <LinkRow
+        key={link.environmentId}
+        link={link}
+        now={now}
+        disabled={forgetting.has(link.environmentId)}
+        onOpen={open}
+        viaEnvironmentId={environmentId}
+        machine={machine}
+        canAdd={addable.has(link.environmentId)}
+        canReadThreads={canReadThreads}
+      />
+    )),
+  ];
+  // One List cell per row: a machine that links to its short-lived VMs has thousands of links,
+  // and Android aborts the app when they all have views.
   return (
-    <GroupedSection
-      separated
-      footer={m(msg`Agents on ${{ environment: environmentLabel }} can work with threads there.`)}
-    >
-      {result._tag === "Failure" ? (
-        <ProblemRow
-          key="problem"
-          title={m(msg("Could not load linked environments"))}
-          reason={atomCommandFailureMessage(result, m)}
-        />
-      ) : links === null ? (
-        <GroupedRow key="loading" title={m(msg("Loading linked environments…"))} disabled />
-      ) : null}
-      {(links ?? []).map((link) => {
-        const health = peerLinkHealth(link, now);
-        const status = peerLinkStatusText(health, m);
-        const healthy = health.kind === "reachable" && health.expiresInDays === null;
-        const linked = {
-          viaEnvironmentId: environmentId,
-          environmentId: link.environmentId,
-          label: link.label,
-        };
-        const { state } = machine;
-        const adding = state.phase === "connecting";
-        const unreachable =
-          state.phase === "unreachable" && state.environmentId === link.environmentId
-            ? state
-            : null;
-        const showAdd = addable.has(link.environmentId);
-        const showRead = canReadThreads && health.kind !== "expired";
-        return (
-          <View key={link.environmentId}>
-            <GroupedRow
-              icon="link"
-              title={link.label}
-              subtitle={status}
-              subtitleLines={1}
-              {...(healthy ? {} : { subtitleColor: theme.danger })}
-              disabled={forgetting.has(link.environmentId)}
-              chevron
-              onPress={() => void open(link, status)}
-            />
-            {unreachable !== null || showAdd || showRead ? (
-              <View
-                layout={{
-                  gap: 8,
-                  paddingLeft: rem(3.25),
-                  paddingRight: rem(1),
-                  paddingBottom: rem(0.75),
-                }}
-              >
-                {unreachable === null ? null : (
-                  <Unreachable label={unreachable.label} offline={unreachable.offline} />
-                )}
-                <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  {showAdd ? (
-                    <Button
-                      compact
-                      label={
-                        adding && state.environmentId === link.environmentId
-                          ? m(msg("Adding…"))
-                          : m(msg("Add to this device"))
-                      }
-                      disabled={adding}
-                      onPress={() => void machine.add(linked)}
-                    />
-                  ) : null}
-                  {showRead ? <BrowseThreadsButton machine={linked} tab="SettingsTab" /> : null}
-                </View>
-              </View>
+    <SettingsPage lazy gap={0}>
+      {rows.map((row, index) => (
+        <CardRow key={row.key} first={index === 0} last={index === rows.length - 1}>
+          {row}
+        </CardRow>
+      ))}
+      <Text
+        key="footer"
+        fontSize={size("footnote")}
+        color={theme.muted}
+        numberOfLines={0}
+        layout={{ paddingTop: rem(0.5), paddingLeft: rem(1), paddingRight: rem(1) }}
+      >
+        {m(msg`Agents on ${{ environment: environmentLabel }} can work with threads there.`)}
+      </Text>
+    </SettingsPage>
+  );
+}
+
+function LinkRow(props: {
+  readonly link: PeerLinkSummary;
+  readonly now: DateTime.Utc;
+  readonly disabled: boolean;
+  readonly onOpen: (link: PeerLinkSummary, status: string) => Promise<void>;
+  readonly viaEnvironmentId: EnvironmentId;
+  readonly machine: ReturnType<typeof useAddLinkedMachine>;
+  readonly canAdd: boolean;
+  readonly canReadThreads: boolean;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { link, canAdd, machine } = props;
+  const health = peerLinkHealth(link, props.now);
+  const status = peerLinkStatusText(health, m);
+  const healthy = health.kind === "reachable" && health.expiresInDays === null;
+  const linked = {
+    viaEnvironmentId: props.viaEnvironmentId,
+    environmentId: link.environmentId,
+    label: link.label,
+  };
+  const { state } = machine;
+  const adding = state.phase === "connecting";
+  const unreachable =
+    state.phase === "unreachable" && state.environmentId === link.environmentId ? state : null;
+  const canBrowse = props.canReadThreads && health.kind !== "expired";
+  return (
+    <>
+      <GroupedRow
+        icon="link"
+        title={link.label}
+        subtitle={status}
+        subtitleLines={1}
+        {...(healthy ? {} : { subtitleColor: theme.danger })}
+        disabled={props.disabled}
+        chevron
+        onPress={() => void props.onOpen(link, status)}
+      />
+      {unreachable !== null || canAdd || canBrowse ? (
+        <View
+          layout={{
+            gap: 8,
+            paddingLeft: rem(3.25),
+            paddingRight: rem(1),
+            paddingBottom: rem(0.75),
+          }}
+        >
+          {unreachable === null ? null : (
+            <Unreachable label={unreachable.label} offline={unreachable.offline} />
+          )}
+          <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {canAdd ? (
+              <Button
+                compact
+                label={
+                  adding && state.environmentId === link.environmentId
+                    ? m(msg("Adding…"))
+                    : m(msg("Add to this device"))
+                }
+                disabled={adding}
+                onPress={() => void machine.add(linked)}
+              />
             ) : null}
+            {canBrowse ? <BrowseThreadsButton machine={linked} tab="SettingsTab" /> : null}
           </View>
-        );
-      })}
-      {canLink ? (
-        <GroupedRow
-          key="link"
-          icon="plus"
-          title={m(msg("Link an environment"))}
-          chevron
-          onPress={() => openForm(null)}
-        />
+        </View>
       ) : null}
-    </GroupedSection>
+    </>
+  );
+}
+
+/** One row of a separated GroupedSection, as a list cell of its own. */
+function CardRow(props: {
+  readonly first: boolean;
+  readonly last: boolean;
+  readonly children: ReactNode;
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      layout={{ overflow: "hidden" }}
+      style={{
+        background: theme.groupedCard,
+        cornerRadius: props.first || props.last ? (Platform.OS === "android" ? 28 : 24) : 0,
+        maskedCorners: [
+          ...(props.first ? (["topLeft", "topRight"] as const) : []),
+          ...(props.last ? (["bottomLeft", "bottomRight"] as const) : []),
+        ],
+      }}
+    >
+      {props.first ? null : (
+        <View layout={{ height: 1, marginLeft: 18 }} style={{ background: theme.separator }} />
+      )}
+      {props.children}
+    </View>
   );
 }

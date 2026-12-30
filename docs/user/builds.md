@@ -79,7 +79,7 @@ A folder stays, however old it is, when:
 
 On Windows and macOS no temporary files are cleared, and the setting isn't shown. This setting clears nothing else: clones, worktrees and builds stay.
 
-Terminals you open keep the computer's usual folder. So do programs that always write to `/tmp`. Cursor doesn't say which thread its commands belong to, so its files go to a folder shared by several agents, as do those Codex makes for itself. Programs installed as Snap or Flatpak may not be able to open files in these folders.
+Terminals you open keep the computer's usual folder. So do programs that always write to `/tmp`. Cursor doesn't say which thread its commands belong to, so its files go to a folder shared by several agents, as do those that Codex, and Antigravity on Linux and macOS, make for themselves. Programs installed as Snap or Flatpak may not be able to open files in these folders.
 
 ### Rust builds
 
