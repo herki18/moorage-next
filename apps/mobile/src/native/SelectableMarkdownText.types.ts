@@ -1,4 +1,6 @@
+import type { AppLinkContext } from "@t3tools/client-runtime/app-links";
 import type { DelegationChip } from "@t3tools/client-runtime/moorage-delegation-text";
+
 export interface NativeMarkdownTextStyle {
   readonly selectionColor?: string;
   readonly selectionHandleColor?: string;
@@ -111,6 +113,7 @@ export interface SelectableMarkdownTextProps {
   readonly renderImage?: MarkdownImageRenderer;
   readonly fileEmbedLabel?: (href: string, standalone: boolean) => string | null;
   readonly localFileLinks?: boolean;
+  readonly appLinkContext?: AppLinkContext;
   /** The host's `windowsDrivePaths` capability; `false` leaves inline `C:\x` as code. */
   readonly windowsDrivePaths?: boolean;
   readonly resolveImageSource?: MarkdownImageSourceResolver;

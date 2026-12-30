@@ -33,6 +33,7 @@ if (!skillSvg) {
 }
 
 const lucideIcons = [
+  "app-window",
   "blocks",
   "book-open",
   "bot",
