@@ -4,7 +4,11 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openAppLink, openTabDetail } from "../../navigation/rootNavigation.ts";
-import { type MissingLinkedMachine, useAddLinkedEnvironment } from "../../state/peerLinks.ts";
+import {
+  type LinkedEnvironmentToAdd,
+  type MissingLinkedMachine,
+  useAddLinkedEnvironment,
+} from "../../state/peerLinks.ts";
 import { readPreferences, savePreferences } from "../../state/preferences.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
@@ -12,29 +16,19 @@ import { useTheme } from "../../ui/theme.ts";
 import { hideToast, impactHaptic, showToast } from "../../ui/uikit.ts";
 
 /**
- * apps/mobile's LinkedMachines: the machines an environment of this app links to that this device
- * has not added. The first one not yet answered is offered on a card, and "Not now" shrinks it to
- * a row like the others.
+ * Adds a linked machine and follows up on the outcome: a machine that needs a code of the user's
+ * own opens the add-environment screen with what is known about it filled in.
  */
-export function LinkedMachines(props: {
-  readonly machines: ReadonlyArray<MissingLinkedMachine>;
-  readonly sidebarPane: boolean;
-}) {
-  const { machines } = props;
-  const theme = useTheme();
-  const m = useMessages();
+export function useAddLinkedMachine(sidebarPane: boolean) {
   const { state, add } = useAddLinkedEnvironment();
-  const busy = state.phase === "connecting";
-  const offer = machines.find((machine) => machine.offered);
-  const rows = machines.filter((machine) => machine !== offer);
-  const addMachine = async (machine: MissingLinkedMachine) => {
+  const addMachine = async (machine: LinkedEnvironmentToAdd) => {
     const outcome = await add(machine);
     if (outcome?.type === "connected") {
       impactHaptic();
       showToast({
         message: mNow(msg`${{ machine: machine.label }} is added to this device`),
         actionTitle: "",
-        inSidebar: props.sidebarPane,
+        inSidebar: sidebarPane,
         onAction: () => {},
         onDismiss: () => {},
       });
@@ -49,6 +43,25 @@ export function LinkedMachines(props: {
       });
     }
   };
+  return { state, add: addMachine };
+}
+
+/**
+ * apps/mobile's LinkedMachines: the machines an environment of this app links to that this device
+ * has not added. The first one not yet answered is offered on a card, and "Not now" shrinks it to
+ * a row like the others.
+ */
+export function LinkedMachines(props: {
+  readonly machines: ReadonlyArray<MissingLinkedMachine>;
+  readonly sidebarPane: boolean;
+}) {
+  const { machines } = props;
+  const theme = useTheme();
+  const m = useMessages();
+  const { state, add } = useAddLinkedMachine(props.sidebarPane);
+  const busy = state.phase === "connecting";
+  const offer = machines.find((machine) => machine.offered);
+  const rows = machines.filter((machine) => machine !== offer);
   const notNow = (machine: MissingLinkedMachine) => {
     const dismissed = readPreferences().dismissedLinkedEnvironmentOffers;
     void savePreferences({
@@ -69,7 +82,7 @@ export function LinkedMachines(props: {
             : m(msg("Try again"))
       }
       disabled={busy}
-      onPress={() => void addMachine(machine)}
+      onPress={() => void add(machine)}
     />
   );
   const failure = (machine: MissingLinkedMachine) => {
@@ -128,7 +141,14 @@ export function LinkedMachines(props: {
   );
 }
 
-function BrowseThreadsButton({ machine }: { readonly machine: MissingLinkedMachine }) {
+export function BrowseThreadsButton({
+  machine,
+  tab = "Chats",
+}: {
+  readonly machine: LinkedEnvironmentToAdd;
+  /** The tab the list opens in: the one the button is on. */
+  readonly tab?: "Chats" | "SettingsTab";
+}) {
   const m = useMessages();
   const canRead = useEnvironmentScope(machine.viaEnvironmentId, AuthOrchestrationReadScope);
   return canRead ? (
@@ -136,7 +156,7 @@ function BrowseThreadsButton({ machine }: { readonly machine: MissingLinkedMachi
       compact
       label={m(msg("Browse threads"))}
       onPress={() =>
-        openTabDetail("Chats", "LinkedEnvironmentThreads", {
+        openTabDetail(tab, "LinkedEnvironmentThreads", {
           viaEnvironmentId: machine.viaEnvironmentId,
           environmentId: machine.environmentId,
           label: machine.label,
@@ -146,8 +166,9 @@ function BrowseThreadsButton({ machine }: { readonly machine: MissingLinkedMachi
   ) : null;
 }
 
-function Unreachable(props: {
-  readonly machine: MissingLinkedMachine;
+/** Why a linked machine could not be added from here; `machine` offers reading its threads instead. */
+export function Unreachable(props: {
+  readonly machine?: LinkedEnvironmentToAdd;
   readonly label: string;
   readonly offline: boolean;
 }) {
@@ -176,7 +197,7 @@ function Unreachable(props: {
               ),
             )}
       </Text>
-      {props.offline ? null : (
+      {props.offline || props.machine === undefined ? null : (
         <View layout={{ flexDirection: "row", marginTop: 4 }}>
           <BrowseThreadsButton machine={props.machine} />
         </View>

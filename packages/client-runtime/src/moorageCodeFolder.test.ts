@@ -5,6 +5,7 @@ import {
   codeFolderOf,
   codeFolderPatchForHostFolders,
   codeFolderPatchForPath,
+  writeHostFolders,
 } from "./moorageCodeFolder.ts";
 
 describe("codeFolderOf", () => {
@@ -63,5 +64,38 @@ describe("codeFolderOf", () => {
       addProjectBaseDirectory: "/mnt/disk/projects",
       ghqCloneLayout: false,
     });
+  });
+
+  it("switches host folders on several computers, writing the folder only where it is the default", async () => {
+    const target = (name: string, addProjectBaseDirectory: string, ghqCloneLayout: boolean) => ({
+      name,
+      settings: { addProjectBaseDirectory, ghqCloneLayout },
+    });
+    const written: Array<readonly [string, unknown]> = [];
+    const page = {
+      availability: () => ({
+        targets: [
+          target("default", "", false),
+          target("on", "/srv/code", true),
+          target("off", "/mnt/code", false),
+        ],
+      }),
+      write: async (
+        patch: unknown,
+        among: ReadonlyArray<{ readonly name: string }>,
+      ): Promise<boolean> => {
+        written.push(...among.map(({ name }) => [name, patch] as const));
+        return true;
+      },
+    };
+    expect(await writeHostFolders(page, false)).toBe(true);
+    expect(written).toEqual([
+      ["default", { addProjectBaseDirectory: "~/code", ghqCloneLayout: false }],
+      ["on", { ghqCloneLayout: false }],
+    ]);
+    written.length = 0;
+    // The default has them on already, whatever its setting says.
+    await writeHostFolders(page, true);
+    expect(written).toEqual([["off", { ghqCloneLayout: true }]]);
   });
 });

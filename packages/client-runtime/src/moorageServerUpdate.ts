@@ -151,13 +151,19 @@ function waitingRows(status: ServerUpdateStatus): ReadonlyArray<ServerUpdateRow>
   });
 }
 
+/** Whether the server has downloaded an update, so `describeServerUpdate` has something to say. */
+export const hasServerUpdate = (
+  status: ServerUpdateStatus | null,
+): status is ServerUpdateStatus & { readonly availableVersion: string } =>
+  status !== null && status.phase !== "idle" && status.availableVersion !== null;
+
 /** What the update view says, for every client. Null while there is no update to speak of. */
 export function describeServerUpdate(
   status: ServerUpdateStatus | null,
   nowMs: number,
   formatTime: (iso: string) => string,
 ): ServerUpdateView | null {
-  if (status === null || status.phase === "idle" || status.availableVersion === null) return null;
+  if (!hasServerUpdate(status)) return null;
   const { drain, lastFailure, phase, availableVersion: version } = status;
   const running = runningRows(status, nowMs);
   const plain = { nested: false, stopRunId: null, canSendNow: false } as const;
