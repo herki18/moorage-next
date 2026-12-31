@@ -10,11 +10,7 @@ import {
   resolveProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type {
-  ServerProvider,
-  ServerProviderSkill,
-  ServerProviderSlashCommand,
-} from "@t3tools/contracts/server";
+import type { ServerProvider, ServerProviderSkill } from "@t3tools/contracts/server";
 import type { ComposerTrigger } from "@t3tools/shared/composerTrigger";
 import { foldSearchText } from "@t3tools/shared/path";
 import { Text, View } from "nitro-ui-renderer";
@@ -45,15 +41,6 @@ interface MenuItem {
   readonly label: string;
   readonly skill?: ServerProviderSkill;
 }
-
-/** T3 Code opens usage limits with its command `usage`; people type the name the provider lists. */
-export const usageLimitsItem = ({ name, description }: ServerProviderSlashCommand) => ({
-  id: `cmd:${name}`,
-  type: "command" as const,
-  command: "usage" as const,
-  label: `/${name}`,
-  description: description ?? "",
-});
 
 /**
  * The menu's rows with ours among them: `/` also offers our commands and leaves out what the person

@@ -40,6 +40,8 @@ fork's file.
   start (`apps/web/src/lib/bootError.ts`) our bug form and releases, and takes out its triage command,
   which installs T3 Code and reports to it. The build stops when T3 Code changes those lines; fix the
   list there. The bug form opens only while Issues are switched on in the repository's settings.
+- `apps/web/vite.config.ts`: a web app built by hand links its version and release notes to our
+  releases. On GitHub T3 Code's own setting already gives this repository.
 - `apps/web/src/components/T3Wordmark.tsx`: draws Moorage Next's mark instead of upstream's
   wordmark; `SidebarChrome.tsx` and `ui/standalone-page.tsx` print the product name beside it.
   `t3WordmarkPath.ts` beside it gives T3 Code's Wrapped the same mark, and `wrapped/shareCard.ts`
