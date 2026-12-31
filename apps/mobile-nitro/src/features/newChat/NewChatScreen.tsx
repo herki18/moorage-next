@@ -44,6 +44,7 @@ import {
   startNewChat,
   updateNewChat,
 } from "../../state/newChat.ts";
+import { formatQueryError } from "../../state/forge.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
@@ -181,8 +182,15 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     project,
     projectLabel,
   } = context;
-  const { branchesResult, branchList, isGitRepo, currentBranch, workspaceMode, baseBranch } =
-    context;
+  const {
+    branchesResult,
+    branchList,
+    knownIsGitRepo,
+    isGitRepo,
+    currentBranch,
+    workspaceMode,
+    baseBranch,
+  } = context;
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const { clone } = context;
   // It has no branches yet; the server picks the base of a worktree it makes once the code is there.
@@ -347,14 +355,11 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     if (cloneBlocksSend(clone, workspaceMode === "worktree"))
       return m(msg("Wait for the project clone to finish."));
     const ready = environmentId !== null && readEnvironmentReady(environmentId);
-    if (
-      ready &&
-      !cloning &&
-      branchesResult._tag === "Initial" &&
-      project !== null &&
-      !isScratchDraft
-    )
-      return m(msg("Still reading the project's branches."));
+    // Without the branches the workspace mode would be a guess. A clone has none yet.
+    if (ready && !cloning && branchList === null && project !== null && !isScratchDraft)
+      return branchesResult._tag === "Failure"
+        ? formatQueryError(branchesResult.cause, m)
+        : m(msg("Still reading the project's branches."));
     setSubmitting(true);
     // An incoming share waits for this, so it never lands on the thread being sent.
     return sendNewChat(draft.threadId, async () => {
@@ -364,7 +369,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         attachments,
         mentions,
         currentBranch,
-        isGitRepo: isScratchDraft ? false : branchList === null && !ready ? null : isGitRepo,
+        isGitRepo: knownIsGitRepo,
         tracksGitRepositories: context.tracksGitRepositories,
       });
       if (result.failure !== null) {
@@ -449,8 +454,6 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           : context.startFromOrigin
             ? m(msg`From ${{ branchName: shownBranch }} (remote)`)
             : m(msg`From ${{ branchName: shownBranch }}`);
-  // Unread refs count as a repository, like apps/mobile, so the controls do not flash disabled.
-  const gitRepo = branchList === null ? !isScratchDraft : isGitRepo;
 
   const environmentControl = (
     <Pressable
@@ -515,7 +518,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           chevron
         />
       ) : null}
-      {worktree && !gitRepo ? (
+      {worktree && !isGitRepo ? (
         <View layout={{ height: 44, justifyContent: "center", paddingLeft: 8, paddingRight: 8 }}>
           <Text
             fontSize={14}
@@ -531,7 +534,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         <InlineControl
           icon="arrow.triangle.branch"
           label={branchLabel}
-          {...(gitRepo && !cloning ? { onPress: () => openPicker("NewChatBranch") } : {})}
+          {...(isGitRepo && !cloning ? { onPress: () => openPicker("NewChatBranch") } : {})}
           chevron
         />
       )}

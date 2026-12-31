@@ -37,6 +37,7 @@ import { useProjects, useServerConfigs } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { uuidv4 } from "../../lib/uuid";
 import { createNewTaskDraft, retargetSavedNewTaskDraft } from "../../state/use-composer-drafts";
 import { useRemoteConnectionStatus } from "../../state/use-remote-environment-registry";
 import type { WorkspaceState } from "../../state/workspaceModel";
@@ -279,9 +280,10 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       : navigation.getParent();
     const rootState = root?.getState();
     const threadRoute = rootState?.routes[rootState.index - 1];
-    if (routeDraftId === undefined && isDraftThreadRoute(threadRoute)) {
-      const draftKey = setProject(project);
-      if (cloning) startInWorktree(draftKey);
+    const onDraft = routeDraftId === undefined && isDraftThreadRoute(threadRoute);
+    const openDraftKey = onDraft ? setProject(project) : null;
+    if (openDraftKey !== null) {
+      if (cloning) startInWorktree(openDraftKey);
       root?.goBack();
       return;
     }
@@ -317,6 +319,8 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
           draftId,
           incomingShareId: incomingShare?.id,
           ...(cloning ? { cloning: "1" } : {}),
+          // The open draft stays on the machine that saved its secret; the project gets its own.
+          requestId: onDraft ? uuidv4() : undefined,
         },
       },
     });

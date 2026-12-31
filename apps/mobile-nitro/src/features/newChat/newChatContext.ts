@@ -167,26 +167,32 @@ export function useNewChatContext(draft: NewChatDraft) {
         })
       : NO_RESULT,
   );
-  const branchList = AsyncResult.getOrElse(branchesResult, () => null);
   const cloneState = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
   const clone = cloneState === "pending" ? null : cloneState;
   const codeArrived = useCodeArrived(project);
-  // A clone's folder is read as no repository until it is moved into place.
-  const isGitRepo =
-    !isScratchDraft && (clone !== null || codeArrived || (branchList?.isRepo ?? false));
-  const currentBranch =
-    branchList?.refs.find((branch) => !branch.isRemote && branch.current)?.name ?? null;
-  // The default may only exist as origin/<default>, so remote refs count too.
-  const defaultBranch = branchList?.refs.find((branch) => branch.isDefault)?.name ?? null;
   const repositories = useWorktreeRepositoryChoices(isScratchDraft ? null : project);
-  // A non-Git project folder can still start a worktree of each tracked repository.
-  const canWorktree = !isScratchDraft && (isGitRepo || repositories.tracksGitRepositories);
   const defaultWorkspaceMode = useAtomValue(
     project === null
       ? NO_PROJECT_WORKSPACE_MODE
       : defaultWorkspaceModeAtom(project.environmentId)(project.id),
   );
+  const branchList = AsyncResult.getOrElse(branchesResult, () => null);
+  const readIsGitRepo = isScratchDraft ? false : (branchList?.isRepo ?? null);
+  // A clone's folder is read as no repository until it is moved into place.
+  const knownIsGitRepo =
+    !isScratchDraft && (clone !== null || codeArrived) && readIsGitRepo === false
+      ? null
+      : readIsGitRepo;
+  // Unread refs count as a repository, like apps/mobile, so a worktree draft does not turn local.
+  const isGitRepo = knownIsGitRepo ?? true;
+  // A non-Git project folder can still start a worktree of each tracked repository.
+  const canWorktree =
+    project !== null && !isScratchDraft && (isGitRepo || repositories.tracksGitRepositories);
   const workspaceMode = canWorktree ? (draft.workspaceMode ?? defaultWorkspaceMode) : "local";
+  const currentBranch =
+    branchList?.refs.find((branch) => !branch.isRemote && branch.current)?.name ?? null;
+  // The default may only exist as origin/<default>, so remote refs count too.
+  const defaultBranch = branchList?.refs.find((branch) => branch.isDefault)?.name ?? null;
   // A new worktree starts from the default branch, as apps/mobile's fillNewTaskWorkspaceBranch.
   const baseBranch = draft.baseBranch ?? defaultBranch ?? currentBranch;
   const startFromOrigin =
@@ -213,6 +219,7 @@ export function useNewChatContext(draft: NewChatDraft) {
     branchesResult,
     branchList,
     clone,
+    knownIsGitRepo,
     isGitRepo,
     currentBranch,
     defaultBranch,
