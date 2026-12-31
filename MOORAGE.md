@@ -725,6 +725,9 @@ fork's file.
   Moorage Next's own code: the default in `packages/contracts/src/settings.ts`, the order in
   `apps/server/src/mcp/McpHttpServer.test.ts` and `SettingInheritance.test.ts`, and
   `docs/user/telemetry.md`. On a conflict keep our default.
+- `apps/web/src/components/DiffPanel.browser.test.tsx`: the test that reopens a sheet waits until the
+  viewer has heard of the last scroll, since it failed on GitHub's busy machines. Take T3 Code's
+  version once it waits for that too.
 - `README.md`, `MOORAGE.md`, `FEATURES.md`, the second copyright line in `LICENSE`, `.local/` in `.gitignore`, and
   `scripts/moorage-next/`.
 
