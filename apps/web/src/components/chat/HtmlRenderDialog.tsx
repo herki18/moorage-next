@@ -122,7 +122,21 @@ export function HtmlRenderDialog(props: {
   // The card's toolbar lies on the dark backdrop. A wide page brings the app's own background, which
   // the desktop app's window buttons are colored for.
   const variant = wide ? "ghost" : "media-action";
+  const { document } = useOwnerWindow();
+  const [opener] = useState(() => document.activeElement);
+  const popupRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLIFrameElement>(null);
+  // Safari types at the text cursor, not at the focus, so a cursor left in the message box would
+  // take the keys pressed here. It goes back on close, unless something else was selected since.
+  const holdPopup = (popup: HTMLDivElement) => {
+    popupRef.current = popup;
+    const selection = document.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    selection?.removeAllRanges();
+    return () => {
+      if (range && selection?.rangeCount === 0) selection.addRange(range);
+    };
+  };
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const [room, setRoom] = useState<number>();
   // Callback refs, since the popup can mount after this component's first commit.
@@ -167,10 +181,20 @@ export function HtmlRenderDialog(props: {
   return (
     <Dialog
       open
-      onOpenChange={(open, eventDetails) => {
+      onOpenChange={(open, details) => {
         if (open) return;
-        if (eventDetails.reason === "escape-key" && wide) {
-          eventDetails.cancel();
+        if (
+          details.reason === "escape-key" &&
+          (details.event.metaKey ||
+            details.event.ctrlKey ||
+            details.event.altKey ||
+            details.event.shiftKey)
+        ) {
+          details.cancel();
+          return;
+        }
+        if (details.reason === "escape-key" && wide) {
+          details.cancel();
           stepBack();
           return;
         }
@@ -183,7 +207,8 @@ export function HtmlRenderDialog(props: {
         bottomStickOnMobile={false}
         // One pixel out on each side, past the popup's transparent border.
         className={wide ? "fixed -inset-px max-h-none max-w-none" : "row-start-1"}
-        initialFocus={previewRef}
+        ref={holdPopup}
+        initialFocus={popupRef}
       >
         <DialogTitle className="sr-only">{gt`Expanded ${{ title }} preview`}</DialogTitle>
         {/* 1144px is the widest the server measures a page; pages are written for the reply column and can stretch badly beyond it, so only the reader's choice goes wider. */}
@@ -286,7 +311,6 @@ export function HtmlRenderDialog(props: {
             </ToolbarButton>
           </div>
           {/* Keep the measured width fixed when a page reflows just enough to toggle the scrollbar. */}
-          {}
           <div
             className={cn(
               "overflow-y-auto overscroll-contain",
@@ -322,6 +346,15 @@ export function HtmlRenderDialog(props: {
                   onContentHeight={(height, measured) => {
                     setContentHeight(height);
                     setReportedPageWidth(measured.pageWidth);
+                    // Focus given to a frame before its page arrives stays with the blank document
+                    // the page replaces, so the popup holds it until the first height. A fast page
+                    // sends that while focus is still where it was before the popup opened.
+                    const active = document.activeElement;
+                    if (
+                      contentHeight === undefined &&
+                      (active === popupRef.current || active === opener || active === document.body)
+                    )
+                      previewRef.current?.focus({ preventScroll: true });
                   }}
                   {...(props.onComplete ? { onComplete: props.onComplete } : {})}
                   onCite={props.onCite}

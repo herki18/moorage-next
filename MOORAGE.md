@@ -85,6 +85,8 @@ fork's file.
     `DesktopClerk.ts` (incoming links and Clerk's sign-in callback), `DesktopLinuxUrlHandler.ts`,
     `DesktopPreReadyPlatform.ts` and `DesktopLifecycle.ts`. The window still loads from
     `t3code://app`: that scheme lives only inside the app, and servers and Clerk expect that origin.
+  - The name Clerk's device list shows for a sign-in: `RemoteRequestHeaders.ts`. It matters only in a
+    build with a Clerk key, which our releases don't have.
   - App ID, Linux desktop entry and window class: `DesktopEnvironment.ts`,
     `DesktopEarlyElectronStartup.ts`.
   - The command the app puts on `PATH` is `moorage-next` (never `t3`): `DesktopCliShim.ts`,
