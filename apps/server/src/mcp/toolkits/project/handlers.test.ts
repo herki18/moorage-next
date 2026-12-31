@@ -1089,7 +1089,8 @@ it.effect("a launch that omits its workspace follows the new-threads-in-a-worktr
         launched.map((launch) => launch.workspaceStrategy),
         source,
       ).toMatchObject([
-        { type: "worktree", baseRef: branch },
+        // Moorage Next: the project's own branch, not the one its folder is on.
+        { type: "worktree", baseRef: "main" },
         { type: "root" },
         { type: "worktree", baseRef: "origin/main" },
         { type: "worktree", baseRef: "main" },
