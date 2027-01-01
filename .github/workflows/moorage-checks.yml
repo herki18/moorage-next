@@ -37,6 +37,10 @@ jobs:
       - name: Install the test browser
         run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
 
+      # As in moorage-nightly-tests.yml: Cursor's tests start its command sandbox.
+      - name: Allow the command sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Check the changed files
         run: vp run check:changed "origin/${{ github.base_ref }}" --concurrency 1
 

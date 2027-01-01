@@ -75,5 +75,11 @@ jobs:
       - name: Install the test browser
         run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
 
+      # Cursor's tests start its command sandbox, which Ubuntu's AppArmor blocks
+      # ("Sandbox blocked on Ubuntu" in docs/user/providers-grok.md).
+      - name: Allow the command sandbox
+        if: matrix.name == 'Everything else'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Test
         run: ${{ matrix.command }}

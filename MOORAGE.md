@@ -98,6 +98,7 @@ fork's file.
   - The start-up recovery screen's releases link uses `RELEASE_REPOSITORY` from the same file:
     `RELEASES_URL` in `DesktopStartupRecovery.ts`. No check guards it, so on a conflict keep our
     line, and after a sync search `apps/desktop` for `pingdotgg/t3code`.
+  - So does the link to the commit a phone app was built from: `packages/client-runtime/src/appCommit.ts`.
 - The server's release source, background service and data folder:
   `scripts/lib/moorage-next-identity.ts` puts the names from `productName.ts` in when the server is
   built, so upstream's files and the tests that name T3 Code's merge unchanged. A build stops when
@@ -256,12 +257,14 @@ fork's file.
   is a `system` notification marked `memoryKill`, which `NotificationMailbox.ts` and the
   `unread-steers` query in `ProjectionStore.ts` treat like a launch notice. The build stand-in knows these units by name and does not
   hold a queued build to them (`is_agent_cgroup` in `native/build-shim/src/main.rs`).
-- Antigravity's threads share one process on Linux and macOS (T3 Code's `SharedAcpProcess.ts`), those
-  whose variables are alike. Each thread's folder for temporary files would make them all differ, so
-  `splitSessionEnvironment` treats it as the thread's own and hands it to the thread's commands; the
-  process gets the shared folder. If a merge drops that, no test of T3 Code fails, but every thread
-  has a process of its own again. `moorage/agentMemory/sharedAgentSessions.ts` tells the memory limits
-  whom the process serves, so that every thread hears why its turn ended.
+- Antigravity's threads can share one process on Linux and macOS (T3 Code's `SharedAcpProcess.ts`),
+  those whose variables are alike. That is off unless `T3CODE_ANTIGRAVITY_SHARED_PROCESS=1` is set
+  on the instance; the rest of this point is about it being on. Each thread's folder for temporary
+  files would make them all differ, so `splitSessionEnvironment` treats it as the thread's own and
+  hands it to the thread's commands; the process gets the shared folder. If a merge drops that, no
+  test of T3 Code fails, but every thread has a process of its own again.
+  `moorage/agentMemory/sharedAgentSessions.ts` tells the memory limits whom the process serves, so
+  that every thread hears why its turn ended.
 - The same limits on Windows (`windowsAgentScope.ts`, `windowsJobs.ts` and `windowsMemoryKills.ts` in
   `moorage/agentMemory/`; `process/agentScope.ts` calls the first in one line). They take the place of
   T3 Code's `process/windowsJob.ts`, which only passes ours on. When a merge conflicts there, keep

@@ -59,6 +59,12 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
   const updateHeldThreadIdsAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<ReadonlyArray<ThreadId>>([]),
   );
+  const hiddenThreadTagsAtom = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<ReadonlyArray<string> | null>(null),
+  );
+  const hiddenThreadTagsUnreadAtom = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make(false),
+  );
   const catalogValueAtom = Atom.make({
     isReady: true,
     entries: new Map(
@@ -86,13 +92,16 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
     threadFamilyAtom,
     threadGroupsEnabledAtom,
     updateHeldThreadIdsAtom,
+    hiddenThreadTagsAtom,
+    hiddenThreadTagsUnreadAtom,
     threads: createEnvironmentThreadShellAtoms({
       catalogValueAtom,
       snapshotAtom,
       connectionPhaseAtom,
       shellStateAtom,
       threadFamilyAtom,
-      hiddenThreadTagsAtom: () => Atom.make(null),
+      hiddenThreadTagsAtom,
+      hiddenThreadTagsUnreadAtom,
       threadGroupsEnabledAtom,
       updateHeldThreadIdsAtom,
     }),
@@ -156,6 +165,38 @@ describe("v2 thread shell lists", () => {
       ["working", true],
       ["working", true],
     ]);
+  });
+
+  it("lists no thread that a config not read yet could hide, without calling it hidden", () => {
+    const { registry, threads, snapshotAtom, hiddenThreadTagsAtom, hiddenThreadTagsUnreadAtom } =
+      makeHarness([environmentId, remoteEnvironmentId]);
+    const row = (id: string, fields: Partial<OrchestrationV2ThreadShell> = {}) => ({
+      ...v2ThreadShell,
+      id: ThreadId.make(id),
+      ...fields,
+    });
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [row("plain"), row("private", { tags: ["private"] })],
+    });
+    // Its parent is settled or archived, so no shell says whether that one is hidden.
+    const delegatedFrom = { environmentId, threadId: ThreadId.make("unlisted"), title: "Parent" };
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: [row("delegated", { delegatedFrom })],
+    });
+    const listed = () =>
+      registry.get(threads.navigationThreadShellsAtom).map((thread) => thread.id as string);
+    registry.mount(threads.navigationThreadShellsAtom);
+
+    registry.set(hiddenThreadTagsUnreadAtom(environmentId), true);
+    expect(listed()).toEqual(["plain"]);
+    expect(registry.get(threads.hiddenThreadKeysAtom).size).toBe(0);
+
+    registry.set(hiddenThreadTagsUnreadAtom(environmentId), false);
+    expect(listed()).toEqual(["plain", "private", "delegated"]);
+    registry.set(hiddenThreadTagsAtom(environmentId), ["private"]);
+    expect(listed()).toEqual(["plain"]);
   });
 
   it("hides a moved thread's copy only once its continuation is known to be archived or deleted", () => {

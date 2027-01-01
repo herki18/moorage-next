@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   projects: vi.fn(),
   status: vi.fn(),
   refs: vi.fn(),
+  launchFresh: vi.fn(),
   readFile: vi.fn(),
   session: vi.fn(),
   presentation: vi.fn(),
@@ -53,7 +54,6 @@ vi.mock("../../state/atom-registry", () => ({
 }));
 vi.mock("../../state/entities", () => ({
   useProjects: mocks.projects,
-  useThreadShells: () => [],
   useEnvironmentServerConfig: () => mocks.serverConfig() ?? null,
   useServerConfigs: () => new Map(),
 }));
@@ -86,9 +86,6 @@ vi.mock("../../state/presentation", () => ({
 vi.mock("../../state/orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("../../state/threads", () => ({ olderSettledThreads: {}, threadFamilies: {} }));
 vi.mock("../../state/pull-requests", () => ({ composerPullRequests: {} }));
-vi.mock("../../state/project-grouping", () => ({
-  useMobileProjectGroupingSettings: () => ({ sidebarProjectGroupingMode: "none" }),
-}));
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => mocks.openScratch }));
 vi.mock("../triage/usePrepareTriage", () => ({ usePrepareTriage: () => mocks.prepareTriage }));
@@ -124,6 +121,9 @@ vi.mock("../../state/use-composer-drafts", () => ({
     draft.text === "" && draft.attachments.length === 0,
 }));
 
+vi.mock("../../state/launch-fresh", () => ({
+  useLaunchFresh: (waits = true) => !waits || mocks.launchFresh(),
+}));
 vi.mock("../../state/peerLinks", () => ({ useLinkedEnvironments: () => new Map() }));
 vi.mock("../../state/project-has-threads", () => ({ useProjectHasThreads: () => false }));
 vi.mock("../../state/workspace", () => ({
@@ -293,6 +293,17 @@ function setup() {
     get current() {
       return current;
     },
+    async renderWithoutDraft() {
+      await act(async () =>
+        root.render(
+          <RegistryContext.Provider value={registry}>
+            <NewTaskFlowProvider active={false}>
+              <Probe />
+            </NewTaskFlowProvider>
+          </RegistryContext.Provider>,
+        ),
+      );
+    },
     async render(active: boolean, pickOnMount?: EnvironmentProject, routeDraftId?: string) {
       await act(async () =>
         root.render(
@@ -321,6 +332,19 @@ function setup() {
     },
   };
 }
+
+it("reads no branches for a launch that shows no draft, and serves a draft at once", async () => {
+  using screen = setup();
+  mocks.launchFresh.mockReturnValue(false);
+  await screen.renderWithoutDraft();
+  expect(screen.current.selectedProject).toBeNull();
+  expect(mocks.refs).not.toHaveBeenCalled();
+  expect(mocks.readFile).not.toHaveBeenCalled();
+
+  await screen.render(true);
+  expect(screen.current.selectedProject).toEqual(screen.projects[0]);
+  expect(mocks.refs).toHaveBeenCalled();
+});
 
 it("keeps the draft on a project the screen picks as it mounts", async () => {
   using screen = setup();

@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import * as ThreadInstructions from "../moorage/instructions/ThreadInstructions.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as AgentFolder from "../moorage/storage/AgentFolder.ts";
@@ -150,6 +151,7 @@ export const layerFromProjectStore: Layer.Layer<
     const agentFolder = yield* Effect.serviceOption(AgentFolder.AgentFolder);
     const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
+    const windows = yield* HostProcess.isWindows;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
@@ -206,10 +208,12 @@ export const layerFromProjectStore: Layer.Layer<
           );
         // A GitHub token set on the provider instance itself names who that agent is.
         const readEnvironment = Effect.gen(function* () {
+          // Windows reads variable names without regard to case.
+          const sameName = (name: string) => (windows ? name.toUpperCase() : name);
           const names = yield* serverSettings.getSettings.pipe(
             Effect.map((settings) =>
               (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).map(
-                ({ name }) => name,
+                ({ name }) => sameName(name),
               ),
             ),
             Effect.orElseSucceed((): ReadonlyArray<string> => []),
@@ -226,7 +230,7 @@ export const layerFromProjectStore: Layer.Layer<
           return {
             // So does a folder set there: it is the owner's own choice for this agent.
             ...Object.fromEntries(
-              Object.entries(folders).filter(([name]) => !names.includes(name)),
+              Object.entries(folders).filter(([name]) => !names.includes(sameName(name))),
             ),
             ...(instanceSetsToken ? {} : yield* agentEnvironment.forCheckout(cwd)),
           };
