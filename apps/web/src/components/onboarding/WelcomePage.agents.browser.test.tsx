@@ -448,6 +448,7 @@ it("opens the next agent once one is ready: a device code for Codex", async () =
   ]);
   signInsStartWith({ claudeAgent: claudeBrowser(true), codex: codexDeviceCode });
   await using _screen = await mountWelcome();
+  using writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
 
   await click("Set up all");
   await vi.waitFor(() => expect(pageText()).toContain("Sign in at claude.ai"));
@@ -466,6 +467,7 @@ it("opens the next agent once one is ready: a device code for Codex", async () =
   await vi.waitFor(() => expect(pageText()).toContain("K7QF-2MXD"));
   expect(pageText()).toContain("Copy your code");
   await click("Copy code");
+  expect(writeText).toHaveBeenCalledExactlyOnceWith("K7QF-2MXD");
   expect(pageText()).toContain("Enter it at auth.openai.com");
   expect(pageText()).toContain(
     "First time? Turn on device code sign-in in ChatGPT security settings.",

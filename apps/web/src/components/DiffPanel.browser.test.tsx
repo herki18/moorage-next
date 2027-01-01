@@ -537,7 +537,6 @@ async function renderLongFileDiff(context: ReturnType<typeof setup>, path: strin
             visible
           />
         </div>
-        <textarea aria-label="Paste target" />
       </RegistryContext.Provider>,
     ),
   );
@@ -552,14 +551,6 @@ async function renderLongFileDiff(context: ReturnType<typeof setup>, path: strin
     ),
   );
   await expect.element(screen.getByText(longFileLines[0]!, { exact: true })).toBeVisible();
-  const pasteTarget = screen
-    .getByRole("textbox", { name: "Paste target" })
-    .element() as HTMLTextAreaElement;
-  // A copy that writes nothing must not pass with an earlier test's clipboard.
-  pasteTarget.value = "nothing was copied";
-  pasteTarget.select();
-  await userEvent.copy();
-  pasteTarget.value = "";
   return {
     screen: stack.move(),
     row: (line: number) =>
@@ -568,10 +559,17 @@ async function renderLongFileDiff(context: ReturnType<typeof setup>, path: strin
         ?.shadowRoot?.querySelector<HTMLElement>(`[data-line="${line}"]`) ?? null,
     scroller: screen.container.querySelector<HTMLElement>(".diff-render-surface")!,
     copiedRows: async () => {
+      let copied = "";
+      // Test files running in parallel share the browser's clipboard, so pasting can return another's.
+      window.addEventListener(
+        "copy",
+        (event) => {
+          copied = event.clipboardData?.getData("text/plain") ?? "";
+        },
+        { once: true },
+      );
       await userEvent.copy();
-      pasteTarget.focus();
-      await userEvent.paste();
-      return pasteTarget.value.trimEnd().split("\n");
+      return copied.trimEnd().split("\n");
     },
   };
 }
