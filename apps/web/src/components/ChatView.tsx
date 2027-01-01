@@ -286,7 +286,7 @@ import {
   lockSelectionDuringTimelineDrag,
   TIMELINE_SELECTION_DRAG_LOCK_CLASS,
 } from "~/lib/timelineSelectionDragLock";
-import { useThreadPopoutStore } from "~/threadPopoutStore";
+import { onDragEndInAnyWindow, useThreadPopoutStore } from "~/threadPopoutStore";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
@@ -983,10 +983,8 @@ export default function ChatView(props: ChatViewProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window dragend listener that clears the workspace file drag state
   useEffect(() => {
     if (!isWorkspaceFileDragActive) return;
-    const clearWorkspaceFileDrag = () => setIsWorkspaceFileDragActive(false);
-    view.addEventListener("dragend", clearWorkspaceFileDrag);
-    return () => view.removeEventListener("dragend", clearWorkspaceFileDrag);
-  }, [isWorkspaceFileDragActive, view]);
+    return onDragEndInAnyWindow(() => setIsWorkspaceFileDragActive(false));
+  }, [isWorkspaceFileDragActive]);
   const prefersPlanSidebarSheet = useRightPanelSheetLayout();
   const isMobileViewport = useMediaQuery("max-sm");
   // Focusing the composer without a tap raises the on-screen keyboard on touch devices.
@@ -2610,6 +2608,8 @@ export default function ChatView(props: ChatViewProps) {
     return result;
   };
 
+  const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
+  const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
   const {
     showScrollToBottom,
     timelineLiveFollowEnabled,
@@ -2640,6 +2640,7 @@ export default function ChatView(props: ChatViewProps) {
     timelineEntries,
     timelineAnchorMessageId,
     setTimelineAnchor,
+    liveFollowPaused: isThreadFindActive,
   });
 
   useFocusComposerOnThreadOpen(
@@ -3420,8 +3421,6 @@ export default function ChatView(props: ChatViewProps) {
       : EMPTY_PROVIDER_SKILLS,
     threadSkills.data,
   );
-  const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
-  const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
       openThreadFind(activeThreadKey);
@@ -4482,7 +4481,7 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </ThreadWorkspaceMutationIdProvider>
 
-              {showScrollToBottom && !isThreadFindActive && (
+              {showScrollToBottom && (
                 <ScrollToEndButton
                   bottom={scrollToEndClearance + 4}
                   summary={scrollToEndSummary}
@@ -4650,7 +4649,7 @@ export default function ChatView(props: ChatViewProps) {
                                                     )))
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
-                                scrollToEndShown={showScrollToBottom && !isThreadFindActive}
+                                scrollToEndShown={showScrollToBottom}
                                 bannerItems={
                                   isDraftHeroState || composerBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
