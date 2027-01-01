@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@t3tools/shared/Net";
 import { it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PreviewTabId } from "@t3tools/contracts/preview";
@@ -3695,11 +3696,13 @@ it.live("a desktop tab's first snapshot lists what its page logged and requested
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const profile = yield* fs.makeTempDirectoryScoped();
+      // With port 0, Chromium reports that it listens before it writes the port to its profile.
+      const port = yield* (yield* NetService.NetService).reserveLoopbackPort("127.0.0.1");
       const desktop = yield* Effect.acquireRelease(
         Effect.promise(() =>
           chromium.launchPersistentContext(profile, {
             headless: true,
-            args: ["--remote-debugging-port=0"],
+            args: [`--remote-debugging-port=${port}`],
           }),
         ),
         (context) => Effect.promise(() => context.close()),
@@ -3715,7 +3718,6 @@ it.live("a desktop tab's first snapshot lists what its page logged and requested
             : route.fulfill({ status: 404 }),
         ),
       );
-      const [port] = (yield* fs.readFileString(`${profile}/DevToolsActivePort`)).split("\n");
       // The desktop loads the page itself, before the server connects to it.
       realDesktopPage = async () => {
         await desktop.pages()[0]!.goto(url, { waitUntil: "networkidle" });
@@ -3745,7 +3747,7 @@ it.live("a desktop tab's first snapshot lists what its page logged and requested
         ]),
       );
     }),
-  ).pipe(Effect.provide(layer)),
+  ).pipe(Effect.provide(Layer.merge(layer, NetService.layer))),
 );
 
 it.live.each([
