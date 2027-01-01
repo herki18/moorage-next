@@ -50,6 +50,7 @@ import * as AgentMemory from "./moorage/agentMemory/AgentMemory.ts";
 import * as AgentMemoryNotices from "./moorage/agentMemory/AgentMemoryNotices.ts";
 import * as ServerUpdateDrain from "./moorage/ServerUpdateDrain.ts";
 import * as HostTimeZone from "./scheduling/HostTimeZone.ts";
+import { RPC_WEBSOCKET_OPTIONS } from "./rpcFrameSocket.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -477,11 +478,7 @@ const layerHttpServer = Layer.unwrap(
         host: bindHost,
         port: config.port,
         gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
-        // Context takeover stays enabled (ws default) so the compression
-        // window is shared across frames — that also makes small frames cheap
-        // to compress, so no size threshold is set (ws only honors
-        // `threshold` when context takeover is disabled).
-        websocket: { perMessageDeflate: true },
+        websocket: RPC_WEBSOCKET_OPTIONS,
       },
     );
     const layerServe = needsLoopbackClaim(yield* HostProcess.Platform, bindHost)
