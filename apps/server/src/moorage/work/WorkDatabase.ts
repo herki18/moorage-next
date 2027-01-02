@@ -24,6 +24,9 @@ const LATEST_MIGRATION = Object.keys(MIGRATIONS).length;
 const MIGRATIONS_TABLE = "moorage_work_migrations";
 const WORK_DATABASE_FILE = "moorage-work.sqlite";
 
+/** For a backup, which reads a copy of this database without starting the part. */
+export const WORK_STEPS = { table: MIGRATIONS_TABLE, names: Object.keys(MIGRATIONS) };
+
 /** An older release is running on storage a newer one changed. It must not write to it. */
 export class WorkDatabaseNewerError extends Schema.TaggedError<WorkDatabaseNewerError>()(
   "WorkDatabaseNewerError",
