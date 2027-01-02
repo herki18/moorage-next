@@ -119,7 +119,7 @@ export function FeatureHeadingView({
   if (head === null)
     return (
       <View accessible accessibilityRole="header" className={place}>
-        <Text className="text-sm font-t3-bold text-foreground">Without a Feature · {count}</Text>
+        <Text className="text-sm font-t3-bold text-foreground">No Feature · {count}</Text>
       </View>
     );
   // Over all its items, also those the list leaves out.
