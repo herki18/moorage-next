@@ -43,7 +43,7 @@ const threadCaller: McpInvocationContext.McpInvocationScope = {
     providerInstanceId: ProviderInstanceId.make("codex"),
   },
   client: undefined,
-  capabilities: new Set<McpInvocationContext.McpCapability>(["orchestration", "work"]),
+  capabilities: new Set<McpInvocationContext.McpCapability>(["orchestration", "project-code"]),
   issuedAt: 1,
 };
 

@@ -104,6 +104,19 @@ vi.mock(import("../state/server"), async (original) => {
     "host-linux": hostConfig("linux", false),
     "host-windows": hostConfig("windows", true),
   };
+  // Servers whose agents use the Work of another one, here "work-home" and some other.
+  const asking = (moorageAsks: string) =>
+    Atom.make({
+      environment: {
+        platform: { os: "windows" },
+        capabilities: { moorageMainServer: true, moorageAsks },
+      },
+      availableEditors: [],
+      settings: { providerInstances: {} },
+      providers: [],
+    }) as never;
+  hostConfigs["asks-work-home"] = asking("work-home");
+  hostConfigs["asks-another"] = asking("another-home");
   return {
     ...actual,
     serverEnvironment: {
@@ -1143,8 +1156,13 @@ describe("ChatMarkdown Work Item chips", () => {
     const chip = "Bug 233, Needs your yes: Photo uploads stall on slow networks";
     expect(chips(screen.container)).toEqual([chip, chip]);
     expect(screen.container.textContent).toContain("not Bug 233 and its tests.");
-    await screen.rerender(reply("elsewhere", false));
-    expect(chips(screen.container)).toEqual([]);
+    await screen.rerender(reply("asks-work-home", false));
+    expect(chips(screen.container)).toEqual([chip, chip]);
+    for (const server of ["elsewhere", "asks-another"]) {
+      await screen.rerender(reply(server, false));
+      expect(chips(screen.container)).toEqual([]);
+      expect(screen.container.textContent).toContain("Filed Bug #233, then");
+    }
   });
 });
 

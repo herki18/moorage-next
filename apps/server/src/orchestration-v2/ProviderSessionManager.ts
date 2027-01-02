@@ -1057,7 +1057,7 @@ export const layerWithOptions = (
             );
             if (captain) capabilities.add("captain");
             // A captain leaves our tools to the threads it runs, as it does T3 Code's own.
-            else for (const capability of agentSession.capabilities) capabilities.add(capability);
+            else for (const capability of yield* agentSession.offered) capabilities.add(capability);
             const backgroundWait = yield* registry.get(providerInstanceId).pipe(
               Effect.flatMap((adapter) => adapter.getCapabilities()),
               Effect.map((adapter) => !captain && adapter.tools.supportsBackgroundWait === true),

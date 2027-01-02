@@ -16,7 +16,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-import { offeredWhereWorkIsKept } from "../../offeredTools.ts";
+import { offeredWith } from "../../offeredTools.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -42,22 +42,11 @@ export class InstructionsOutdatedError extends Schema.TaggedError<InstructionsOu
   }
 }
 
-/** A linked computer holds finished texts only, so nothing there can keep a suggestion. */
-export class InstructionsKeptElsewhereError extends Schema.TaggedError<InstructionsKeptElsewhereError>()(
-  "InstructionsKeptElsewhereError",
-  {},
-) {
-  override get message(): string {
-    return "This computer keeps no instructions of its own: it gets finished ones from the server that keeps Products. They can be read, suggested and changed only there, so tell the person what you would change.";
-  }
-}
-
 const InstructionsToolFailure = Schema.Union([
   InstructionsOutdatedError,
   OrchestratorMcpFailure,
   McpCapabilityUnavailableError,
   InstructionsNotOfThreadError,
-  InstructionsKeptElsewhereError,
   MoorageInstructionsNotFoundError,
   MoorageInstructionsTooLongError,
   MoorageProductsUnavailableError,
@@ -85,7 +74,7 @@ const ReadTool = Tool.make("instructions_read", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const SuggestTool = Tool.make("instructions_suggest", {
   description:
@@ -111,6 +100,6 @@ const SuggestTool = Tool.make("instructions_suggest", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 export const InstructionsToolkit = Toolkit.make(ReadTool, SuggestTool);

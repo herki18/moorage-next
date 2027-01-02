@@ -14422,6 +14422,7 @@
   "4f85f7af46f1ade0": ["El código está en ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "Se canceló la clonación.",
   "2ff9600d12402ef2": "Clonando",
+  "5865712bf8f65965": "Actualiza Moorage Next allí para que sus agentes puedan usar elementos de trabajo.",
   "09eceda83cf2e2d6": [["titles"], " y ", ["more"], " más"],
   "bf7c1266e9cde3a9": ["¿Quitar ", ["folder"], " de ", ["project"], "?"],
   "0a6b2a9ce6833221": ["La carpeta y sus archivos se quedan en ", ["computer"], ". «Usarla» en «Obtener el código» con la misma carpeta la recupera."],
@@ -14446,6 +14447,7 @@
   "53eccee766fc07f8": [["branch"], " está en uso en otra carpeta: ", ["folder"], "."],
   "4f7615309fb51ffa": [["name"], " no volvió a ", ["branch"]],
   "5b0ed3c4deb03dd0": [["name"], " ha vuelto a ", ["branch"]],
+  "a0e673172f0a85a2": "Servidor principal",
   "fcf16699f1c5c4a4": [
     [
       "count",

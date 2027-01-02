@@ -15,9 +15,9 @@ export const offeredWith = (capability: McpInvocationContext.McpCapability) => (
   return scope === undefined || (scope.thread !== undefined && scope.capabilities.has(capability));
 };
 
-/** The server that keeps Work keeps Products and Projects too, by the same rule. */
-export const offeredWhereWorkIsKept = offeredWith("work");
+/** Only on the server that keeps Projects: "here" is another computer for every other one. */
+export const offeredWhereProjectsAreKept = offeredWith("project-code");
 
 /** Also to a linked environment, whose server that keeps Projects asks it for their code. */
 export const offeredToLinksToo = (): boolean =>
-  offeredWhereWorkIsKept() || currentScope()?.client?.linked === true;
+  offeredWhereProjectsAreKept() || currentScope()?.client?.linked === true;

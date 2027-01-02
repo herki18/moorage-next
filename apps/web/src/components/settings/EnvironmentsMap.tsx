@@ -49,6 +49,9 @@ import {
   useState,
 } from "react";
 
+import { mainServerLine } from "@t3tools/client-runtime/moorage-products";
+import { MainServerMark } from "~/moorage/products/MainServerMark";
+import { useMainServerId } from "~/moorage/products/store";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "~/env";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
@@ -1385,6 +1388,7 @@ const FleetScene = memo(function FleetScene({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const mainServerId = useMainServerId();
   const [hover, setHover] = useState<FleetFocus | null>(null);
   const [roving, setRoving] = useState(FLEET_CLIENT_NODE_ID);
   const [linkDrag, setLinkDrag] = useState<LinkDrag | null>(null);
@@ -2202,7 +2206,7 @@ const FleetScene = memo(function FleetScene({
                 rect,
                 [
                   node.label,
-                  spoken,
+                  mainServerLine(spoken, node.environmentId === mainServerId, m),
                   ...routes.map(
                     (edge) =>
                       `${edge.routeLabel ?? routeKindLabel(edge.routeKind, gt)}: ${routeStateLabel(edge.state, gt)}`,
@@ -2240,6 +2244,7 @@ const FleetScene = memo(function FleetScene({
                 >
                   {node.label}
                 </span>
+                <MainServerMark environmentId={node.environmentId} className="text-2xs leading-4" />
                 <span
                   className={cn(
                     "block truncate text-2xs leading-4",

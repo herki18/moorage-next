@@ -42,8 +42,10 @@ export const agentRules = (agent: {
   readonly capabilities: ReadonlySet<string> | undefined;
   /** Another agent started it. */
   readonly helper: boolean;
+  /** Another computer keeps the Work Items, and this one asks it. */
+  readonly linked?: boolean;
 }): ReadonlyArray<ProductInstructions> => {
-  const { driver, helper } = agent;
+  const { driver, helper, linked = false } = agent;
   const has = (capability: string) => agent.capabilities?.has(capability) === true;
   // A captain has T3 Code's brief and only hands work over; the threads it runs get the rest.
   if (has("captain")) return [serverText("handing_over", HANDING_OVER)];
@@ -54,8 +56,8 @@ export const agentRules = (agent: {
           serverText(
             "work_items",
             helper
-              ? helperWorkRules(findTools(driver, HELPER_WORK_TOOLS))
-              : workRules(findTools(driver, WORK_TOOLS)),
+              ? helperWorkRules(findTools(driver, HELPER_WORK_TOOLS), linked)
+              : workRules(findTools(driver, WORK_TOOLS), linked),
           ),
         ]
       : []),

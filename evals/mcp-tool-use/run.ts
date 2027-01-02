@@ -392,8 +392,11 @@ const McpToolUseWorld = Schema.StructWithRest(
     browserAgentAccess: Schema.optional(Schema.Boolean),
     /** Override the server default for Agent feedback. */
     agentFeedback: Schema.optional(AgentFeedbackMode),
-    /** true: the server keeps Work (Moorage Next). T3 lists the Work tools and sends their rules. */
-    workAccess: Schema.optional(Schema.Boolean),
+    /**
+     * true: the server keeps Work (Moorage Next). T3 lists the Work tools and sends their rules.
+     * `linked`: another server keeps it, and this one asks there.
+     */
+    workAccess: Schema.optional(Schema.Union([Schema.Boolean, Schema.Literal("linked")])),
     /** true: the server keeps Skills (Moorage Next). T3 lists the Skills tools and sends their rules. */
     skillsAccess: Schema.optional(Schema.Boolean),
     /** true: telemetry is off, so a requested report stays on this machine. */
@@ -724,6 +727,11 @@ const workTools = new Set(
     Object.values(toolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
   ),
 );
+/** A server that only asks another one for Work can't say where Projects' code is. */
+const projectCodeTools = new Set(
+  Object.values(ProjectCheckoutToolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
+);
+type WorkAccess = boolean | "linked";
 // Moorage Next lists its Skills tools only on the server that keeps Skills.
 const skillsTools = new Set(
   Object.values(MoorageSkillsToolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
@@ -748,13 +756,15 @@ const visibleT3Tools = (options: {
   readonly forge?: boolean;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly arm?: Arm;
-  readonly workAccess?: boolean;
+  readonly workAccess?: WorkAccess;
   readonly skillsAccess?: boolean;
 }) =>
   t3Tools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
-      (options.workAccess === true || !workTools.has(tool.name)) &&
+      (options.workAccess === true ||
+        (options.workAccess === "linked" && !projectCodeTools.has(tool.name)) ||
+        !workTools.has(tool.name)) &&
       (options.skillsAccess === true || !skillsTools.has(tool.name)) &&
       ((options.agentFeedback ?? defaultAgentFeedback) !== "off" ||
         !hiddenWhileFeedbackOff.has(tool.name)) &&
@@ -767,7 +777,7 @@ const visibleT3Tools = (options: {
 const moorageRules = (
   driver: "claudeAgent" | "codex",
   options: {
-    readonly workAccess?: boolean;
+    readonly workAccess?: WorkAccess;
     readonly skillsAccess?: boolean;
     readonly subagent?: boolean;
   } = {},
@@ -776,10 +786,11 @@ const moorageRules = (
     driver,
     capabilities: new Set([
       "orchestration",
-      ...(options.workAccess === true ? ["work"] : []),
+      ...(options.workAccess ? ["work"] : []),
       ...(options.skillsAccess === true ? ["skills", "skills-propose"] : []),
     ]),
     helper: options.subagent === true,
+    linked: options.workAccess === "linked",
   });
 
 /**
@@ -927,7 +938,7 @@ export const buildBase = (
     readonly agentFeedback?: AgentFeedbackMode;
     readonly arm?: Arm;
     /** true: the server keeps Work, so the Work tools are listed and their rules sent. */
-    readonly workAccess?: boolean;
+    readonly workAccess?: WorkAccess;
     /** true: the server keeps Skills, so the Skills tools are listed and their rules sent. */
     readonly skillsAccess?: boolean;
   },
@@ -1069,7 +1080,7 @@ const buildCodexBase = (
     readonly agentFeedback?: AgentFeedbackMode;
     readonly arm?: Arm;
     /** true: the server keeps Work, so the Work tools are listed and their rules sent. */
-    readonly workAccess?: boolean;
+    readonly workAccess?: WorkAccess;
     /** true: the server keeps Skills, so the Skills tools are listed and their rules sent. */
     readonly skillsAccess?: boolean;
   },
@@ -4138,7 +4149,7 @@ const main = Effect.gen(function* () {
     browserAccess: boolean,
     forge: boolean,
     agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
-    workAccess = false,
+    workAccess: WorkAccess = false,
     skillsAccess = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
@@ -4185,7 +4196,7 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.world?.workAccess === true}:${setup.world?.skillsAccess === true}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.world?.workAccess ?? false}:${setup.world?.skillsAccess === true}`;
   const base = yield* buildFor("top", true, true, true);
   const bases = new Map<string, Base>([
     [`top:true:true:true:${defaultAgentFeedback}:false:false`, base],
@@ -4210,7 +4221,7 @@ const main = Effect.gen(function* () {
         browser === "true",
         forge === "true",
         feedback as AgentFeedbackMode,
-        work === "true",
+        work === "linked" ? work : work === "true",
         skills === "true",
       ),
     );

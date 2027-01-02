@@ -16,6 +16,7 @@ import {
   formatComposerContextReference,
   toComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -154,6 +155,7 @@ const makeSetup = Effect.gen(function* () {
 
   const toolsOver = Effect.fnUntraced(function* (
     services: Layer.Layer<never> | Layer.Layer<SkillStore.SkillStore | ProductStore.ProductStore>,
+    keeps: boolean,
   ) {
     const context = yield* Layer.build(
       McpToolAccess.HandlersLayer.layer(SkillHandlers.layer).pipe(
@@ -163,9 +165,15 @@ const makeSetup = Effect.gen(function* () {
             Layer.succeed(SkillSource.SkillSource, source),
             Layer.succeed(SkillMaterializer.SkillMaterializer, materializer),
             Layer.succeed(ThreadManagementService.ThreadManagementService, threads),
-            NodeServices.layer,
+            ServerConfig.layerTest(process.cwd(), { prefix: "moorage-skills-tools-" }).pipe(
+              Layer.provideMerge(NodeServices.layer),
+            ),
+            NodeCrypto.layerSecureRandom,
             Layer.succeed(PersonWords.PersonWords, personWords),
             services,
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { T3CODE_MOORAGE_PRODUCTS: String(keeps) } }),
+            ),
           ),
         ),
       ),
@@ -215,8 +223,9 @@ const makeSetup = Effect.gen(function* () {
         Layer.succeed(SkillStore.SkillStore, store),
         Layer.succeed(ProductStore.ProductStore, products),
       ),
+      true,
     ),
-    callOnCopy: yield* toolsOver(Layer.empty),
+    callOnCopy: yield* toolsOver(Layer.empty, false),
   };
 });
 
@@ -279,10 +288,7 @@ it.layer(layerThreads)("Skills tools", (it) => {
       assert.deepStrictEqual(names(yield* call("skill_list", { query: "OURS" })), ["ours"]);
       const all = yield* call("skill_list", { all: true });
       assert.sameMembers(names(all), ["everywhere", "ours", "switched-off"]);
-      assert.sameMembers(names(yield* callOnCopy("skill_list", { all: true })), [
-        "everywhere",
-        "ours",
-      ]);
+      assert.sameMembers(names(yield* callOnCopy("skill_list", {})), ["everywhere", "ours"]);
     }),
   );
 
@@ -324,9 +330,9 @@ it.layer(layerThreads)("Skills tools", (it) => {
         yield* fileSystem.chmod(`${skill.folder}/scripts`, 0o755);
         const script = yield* read("skill_read", { name: "deploy", path: "scripts/run.sh" });
         assert.deepInclude(script, { executable: true, text: "#!/bin/sh\necho one\n" });
-        const unseen = yield* read("skill_read", { name: "hidden" }).pipe(Effect.flip);
-        assert.strictEqual(unseen._tag, "MoorageSkillNotFoundError");
       }
+      const unseen = yield* call("skill_read", { name: "hidden" }).pipe(Effect.flip);
+      assert.strictEqual(unseen._tag, "MoorageSkillNotFoundError");
       // Version 1 is what this thread has: a change made from it must not undo version 2.
       const skill = yield* call("skill_read", { name: "deploy" });
       assert.include("newer" in skill ? skill.newer : "", "rev: 2");
@@ -352,7 +358,7 @@ it.layer(layerThreads)("Skills tools", (it) => {
     Effect.gen(function* () {
       const { call, otherProject, project, store } = yield* makeSetup;
       // Written from a skill on disk, with something new under Moorage's note.
-      const onDisk = `${withSkillNote(skillMd("smoke"), true)}\n## New\n`;
+      const onDisk = `${withSkillNote(skillMd("smoke"))}\n## New\n`;
       const changes = [{ path: "SKILL.md", text: onDisk }];
 
       const suggested = yield* call("skill_propose", { name: "moorage:smoke", changes });
@@ -578,10 +584,7 @@ it.layer(layerThreads)("Skills tools", (it) => {
         assert.deepInclude(yield* suggest(outside).pipe(Effect.flip), { code: "invalid_request" });
 
       const { proposalId } = yield* suggest("art/logo.png");
-      yield* fileSystem.writeFileString(
-        `${root}/work/copy.md`,
-        withSkillNote(skillMd("noted"), true),
-      );
+      yield* fileSystem.writeFileString(`${root}/work/copy.md`, withSkillNote(skillMd("noted")));
       const noted = yield* call("skill_propose", {
         name: "noted",
         changes: [{ path: "SKILL.md", copyOf: "copy.md" }],
@@ -598,14 +601,12 @@ it.layer(layerThreads)("Skills tools", (it) => {
 
   it.effect("refuse suggestions where the thread may only read", () =>
     Effect.gen(function* () {
-      const { call, callOnCopy } = yield* makeSetup;
+      const { call } = yield* makeSetup;
       const input = { name: "smoke", changes: [{ path: "SKILL.md", text: skillMd("smoke") }] };
       const refused = yield* call("skill_propose", input, { capabilities: ["skills"] }).pipe(
         Effect.flip,
       );
       assert.strictEqual(refused._tag, "McpCapabilityUnavailableError");
-      const onCopy = yield* callOnCopy("skill_propose", input).pipe(Effect.flip);
-      assert.deepInclude(onCopy, { _tag: "MoorageSkillUnavailableError", operation: "elsewhere" });
     }),
   );
 });

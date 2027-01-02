@@ -10,6 +10,7 @@ import {
 import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -34,6 +35,8 @@ import {
 } from "../../peer/PeerLinks.testkit.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
+import * as ProductsDatabase from "../products/ProductsDatabase.ts";
+import * as ProductStore from "../products/ProductStore.ts";
 import { copyDigest } from "./copyDigest.ts";
 import * as CopyHttp from "./copyHttp.ts";
 import * as CopySender from "./CopySender.ts";
@@ -54,6 +57,7 @@ const serve = Effect.fn(function* (descriptor: ReturnType<typeof descriptorOf>) 
   }>();
   const offers = yield* Ref.make<ReadonlyArray<string>>([]);
   const sessionsFail = yield* Ref.make(false);
+  const sessionsExpired = yield* Ref.make(false);
   const policy: { managedPolicy: ManagedPolicySummary | undefined } = { managedPolicy: undefined };
   const layerPolicy = Layer.effect(
     ServerSettings.ServerSettingsService,
@@ -70,17 +74,22 @@ const serve = Effect.fn(function* (descriptor: ReturnType<typeof descriptorOf>) 
     SessionStore.SessionStore,
     Effect.map(SessionStore.SessionStore, (sessions) => ({
       ...sessions,
-      verifyActive: (sessionId) =>
-        Effect.flatMap(Ref.get(sessionsFail), (fail) =>
-          fail
-            ? Effect.fail(
-                new SessionStore.SessionCredentialVerificationError({
-                  sessionId,
-                  cause: "disk I/O error",
-                }),
-              )
-            : sessions.verifyActive(sessionId),
-        ),
+      verifyActive: Effect.fnUntraced(function* (sessionId) {
+        if (yield* Ref.get(sessionsFail))
+          return yield* new SessionStore.SessionCredentialVerificationError({
+            sessionId,
+            cause: "disk I/O error",
+          });
+        if (yield* Ref.get(sessionsExpired)) {
+          const observedAt = yield* DateTime.now;
+          return yield* new SessionStore.SessionTokenExpiredError({
+            sessionId,
+            expiresAt: observedAt,
+            observedAt,
+          });
+        }
+        return yield* sessions.verifyActive(sessionId);
+      }),
     })),
   );
   const layerCopies = Layer.effect(
@@ -122,6 +131,7 @@ const serve = Effect.fn(function* (descriptor: ReturnType<typeof descriptorOf>) 
     /** One entry for each copy that changed or ended here. */
     changes,
     sessionsFail,
+    sessionsExpired,
     policy,
     holdOffers: (until: Effect.Effect<void>) => {
       hold = until;
@@ -146,6 +156,14 @@ const startLinux = Effect.fn(function* (
   const state = { body: first, blobs: new Map<string, Uint8Array>(), broken: false };
   const changed = yield* PubSub.unbounded<void>();
   const linking = yield* layerLinkingEnvironment(descriptor).pipe(Layer.build);
+  const services = yield* Layer.build(
+    Layer.mergeAll(
+      Layer.fresh(MoorageDatabase.layerMemory),
+      Layer.fresh(ProductStore.layer.pipe(Layer.provide(ProductsDatabase.layerMemory))),
+      Layer.succeedContext(linking),
+      FetchHttpClient.layer,
+    ),
+  );
   const { sender, sendDue } = yield* CopySender.make([
     {
       kind: KIND,
@@ -158,20 +176,12 @@ const startLinux = Effect.fn(function* (
       blob: (digest) => Effect.sync(() => state.blobs.get(digest) ?? null),
     },
     ...more,
-  ]).pipe(
-    Effect.provide(
-      yield* Layer.build(
-        Layer.mergeAll(
-          Layer.fresh(MoorageDatabase.layerMemory),
-          Layer.succeedContext(linking),
-          FetchHttpClient.layer,
-        ),
-      ),
-    ),
-  );
+  ]).pipe(Effect.provide(services));
   return {
     links: Context.get(linking, PeerLinks.PeerLinks),
     sendDue,
+    mainServerId: Context.get(services, ProductStore.ProductStore).mainServerId,
+    agentsAsk: Effect.map(sender.sent, ({ computers }) => computers[0]?.agentsAsk),
     state: sender.sent.pipe(Effect.map(({ computers }) => computers[0]?.copies[0])),
     expireLinks: Context.get(
       linking,
@@ -298,6 +308,55 @@ it.effect("ends a copy with its link, and never when the sessions can't be read"
       yield* linkTo(a.links, b, "full-access");
       yield* a.sendDue;
       assert.strictEqual(yield* b.held, `{"a":[]}`);
+    }),
+  ),
+);
+
+it.effect("tells which server is the main one, which stays known when its link expires", () =>
+  run(
+    Effect.gen(function* () {
+      const b = yield* serveLaptop;
+      const a = yield* startLinux(`{"a":[]}`);
+      assert.isNull(yield* b.copies.mainServer);
+      yield* linkTo(a.links, b, "full-access");
+      yield* a.sendDue;
+      const main = {
+        id: yield* a.mainServerId,
+        environmentId: linux.environmentId,
+        label: linux.label,
+      };
+      assert.match(main.id, /^[0-9a-f]{32}$/);
+      assert.deepStrictEqual(yield* b.copies.mainServer, main);
+      assert.strictEqual(yield* a.agentsAsk, false);
+      yield* Ref.set(
+        b.descriptor,
+        descriptorOf("environment-laptop", "Laptop", {
+          moorageCopies: [KIND],
+          moorageMainServer: true,
+        }),
+      );
+      yield* TestClock.adjust("15 minutes");
+      yield* a.sendDue;
+      assert.strictEqual(yield* a.agentsAsk, true);
+
+      yield* TestClock.adjust("1 second");
+      yield* linkTo(a.links, b, "full-access");
+      yield* a.sendDue;
+      assert.deepStrictEqual(yield* b.copies.mainServer, main);
+      yield* Ref.set(b.sessionsExpired, true);
+      assert.isNull(yield* b.held);
+      assert.deepStrictEqual(yield* b.copies.mainServer, main);
+
+      // A person who ends the link takes the computer out.
+      yield* Ref.set(b.sessionsExpired, false);
+      yield* TestClock.adjust("1 second");
+      yield* linkTo(a.links, b, "full-access");
+      yield* a.sendDue;
+      while ((yield* Queue.size(b.changes)) > 0) yield* Queue.take(b.changes);
+      yield* a.links.unlink(laptop.environmentId);
+      yield* Queue.take(b.changes);
+      yield* Effect.yieldNow;
+      assert.isNull(yield* b.copies.mainServer);
     }),
   ),
 );

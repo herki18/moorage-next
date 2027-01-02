@@ -1,6 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
-import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import {
   isDelegatedAppThread,
   type OrchestrationV2AppThread,
@@ -11,6 +10,7 @@ import * as Option from "effect/Option";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import type { AskingAgent } from "./mainServer/Served.ts";
 import { hasPerson, openedByAgent } from "./startedByAgent.ts";
 
 const NAME_MAX = 120;
@@ -26,7 +26,7 @@ export const makeAgentActor = Effect.gen(function* () {
     thread: Pick<OrchestrationV2AppThread, "id" | "providerInstanceId"> & {
       readonly title: string | undefined;
     },
-  ): Effect.fn.Return<MoorageWorkActor> {
+  ): Effect.fn.Return<AskingAgent> {
     const { providerInstanceId } = thread;
     const instance = Option.isNone(providers)
       ? undefined

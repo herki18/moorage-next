@@ -43,13 +43,21 @@ function linesOf(copies: ReadonlyArray<MoorageSentCopy>) {
     : copies.map((copy) => ({ copy, named: copies.length > 1 }));
 }
 
-function ComputerRow({ label, copies }: Pick<Computer, "label" | "copies">) {
+function ComputerRow({ label, copies, agentsAsk }: Omit<Computer, "environmentId">) {
+  const gt = useGT();
   return (
     <SettingsRow
       title={label}
-      description={linesOf(copies).map(({ copy, named }) => (
-        <CopyState key={copy.kind} copy={copy} named={named} />
-      ))}
+      description={
+        <>
+          {linesOf(copies).map(({ copy, named }) => (
+            <CopyState key={copy.kind} copy={copy} named={named} />
+          ))}
+          {agentsAsk === false ? (
+            <span className="block">{gt`Update Moorage Next there so its agents can use Work Items.`}</span>
+          ) : null}
+        </>
+      }
     />
   );
 }
@@ -64,8 +72,8 @@ export function LinkedCopies({ home }: { readonly home: ProductsHome }) {
       title={gt`Linked computers`}
       description={gt`Threads there get the instructions, skills and MCP servers from here, also while this server is away. Each computer keeps a copy for all your products.`}
     >
-      {rows.map(({ environmentId, label, copies }) => (
-        <ComputerRow key={environmentId} label={label} copies={copies} />
+      {rows.map(({ environmentId, ...computer }) => (
+        <ComputerRow key={environmentId} {...computer} />
       ))}
     </SettingsSection>
   );
