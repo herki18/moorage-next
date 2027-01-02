@@ -16,6 +16,7 @@ type Request = {
   readonly id: number;
   readonly method: string;
   readonly key?: string | undefined;
+  readonly atOnce?: boolean | undefined;
   readonly input: unknown;
 };
 
@@ -57,6 +58,8 @@ class WorkerClosedError extends Schema.TaggedError<WorkerClosedError>()("WorkerC
 type CallOptions = {
   /** A newer call with the same key replaces this one while it waits to run. */
   readonly key?: string;
+  /** Runs without waiting for its turn behind a call that is loading something. Only for a call that just reads. */
+  readonly atOnce?: boolean;
   /** Buffers to move to the worker rather than copy, such as the file's bytes or a transferred canvas. */
   readonly transfer?: readonly Transferable[];
   /** Drops the reply and a call still queued; a call that has started sees its handler's signal abort. */
@@ -158,9 +161,10 @@ export function createWorkerClient<M extends Methods>(worker: Worker) {
             reject(error);
           },
         });
-        worker.postMessage({ id, method, key: options.key, input } satisfies Request, [
-          ...(options.transfer ?? []),
-        ]);
+        worker.postMessage(
+          { id, method, key: options.key, atOnce: options.atOnce, input } satisfies Request,
+          [...(options.transfer ?? [])],
+        );
       });
     },
     /** Whether the worker stopped answering, so every call fails. */
@@ -179,8 +183,8 @@ type ServerState = {
 };
 
 /**
- * The worker's end: runs calls one at a time, in order, letting messages through between them. A handler's signal
- * aborts when its caller aborts the call.
+ * The worker's end: runs calls one at a time, in order, letting messages through between them, except for those to run
+ * at once. A handler's signal aborts when its caller aborts the call.
  */
 export function serveWorker<M extends Methods>(handlers: {
   readonly [K in keyof M]: (
@@ -198,7 +202,7 @@ export function serveWorker<M extends Methods>(handlers: {
   const reply = (response: Response, transfer: readonly Transferable[] = []) =>
     self.postMessage(response, { transfer: [...transfer] });
 
-  const run = async () => {
+  const run = async (queue: Request[], state: ServerState) => {
     if (state.running) return;
 
     state.running = true;
@@ -281,6 +285,12 @@ export function serveWorker<M extends Methods>(handlers: {
       return;
     }
 
+    if (event.data.atOnce) {
+      void run([event.data], { running: false, current: undefined });
+
+      return;
+    }
+
     const key = event.data.key;
     const replaced = key === undefined ? -1 : queue.findIndex((request) => request.key === key);
 
@@ -293,7 +303,7 @@ export function serveWorker<M extends Methods>(handlers: {
     }
 
     queue.push(event.data);
-    void run();
+    void run(queue, state);
   });
 }
 
