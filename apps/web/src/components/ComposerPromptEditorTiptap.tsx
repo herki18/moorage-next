@@ -164,6 +164,7 @@ import {
   saveComposerDraftEditorState,
 } from "@t3tools/client-runtime/composer-editor/draft-history";
 import type { ComposerEditorMode } from "@t3tools/client-runtime/composer-editor/draft-history-cache";
+import { modelCopySource, pastedModels } from "../moorage/delegate/pastedModels";
 import { ModelMentionChip, modelMentionKey, modelMentionKeysAtom } from "./chat/ModelMentionChip";
 import {
   getTimelinePageScrollKey,
@@ -1715,7 +1716,11 @@ function ComposerPromptEditorTiptapInner(
       );
       return true;
     }
-    let text = importPastedComposerText(paste, readCallbacks().importContextFragment);
+    let text = pastedModels(
+      importPastedComposerText(paste, readCallbacks().importContextFragment),
+      environmentId,
+      paste.copiedFrom,
+    );
     const tokens = literalText ? [] : collectComposerPromptInlineTokens(`${text}\n`);
     const isChip = (token: (typeof tokens)[number] | undefined) =>
       token?.type === "secret" ||
@@ -2879,7 +2884,8 @@ function ComposerPromptEditorTiptapInner(
     if (from === to) return;
     const text = serializeSelection(editor.state.doc, from, to);
     const contextIds = literalText ? [] : Array.from(new Set(collectInlineContextIds(text)));
-    const fragment = contextIds.length > 0 ? build?.(contextIds) : null;
+    const fragment =
+      (contextIds.length > 0 ? build?.(contextIds) : null) ?? modelCopySource(text, environmentId);
     event.preventDefault();
     clipboardData.setData("text/plain", text);
     if (fragment) {

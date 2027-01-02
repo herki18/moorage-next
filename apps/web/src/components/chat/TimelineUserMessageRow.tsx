@@ -1,5 +1,6 @@
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
+import { modelCopySource } from "~/moorage/delegate/pastedModels";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -899,7 +900,7 @@ function UserTimelineRow({
   const copyRecords = mediaOnly ? mediaCopyRecords : resolvedContext.records;
   const contextClipboardFragment =
     copyRecords.length === 0
-      ? null
+      ? modelCopySource(resolvedContext.text, ctx.activeThreadEnvironmentId)
       : encodeComposerContextFragment({
           version: 1,
           source: {
@@ -931,7 +932,8 @@ function UserTimelineRow({
     );
   };
   const onBodyCopyCapture = (event: React.ClipboardEvent<HTMLDivElement>) => {
-    if (resolvedContext.records.length === 0 || !event.clipboardData) return;
+    const source = modelCopySource(resolvedContext.text, ctx.activeThreadEnvironmentId);
+    if ((resolvedContext.records.length === 0 && source === null) || !event.clipboardData) return;
     const ownerDocument = event.currentTarget.ownerDocument;
     const selection = ownerDocument.getSelection();
     if (!selection || selection.isCollapsed) return;
@@ -946,13 +948,14 @@ function UserTimelineRow({
         copiedMarkdown.push(element.getAttribute("data-markdown-copy") ?? "");
       }
     }
-    const fragment = selectedMessageContextFragment({
-      markdown: copiedMarkdown.join("\n"),
-      records: resolvedContext.records,
-      environmentId: ctx.activeThreadEnvironmentId,
-      ...(ctx.threadRef ? { threadId: ctx.threadRef.threadId } : {}),
-      messageId: row.message.id,
-    });
+    const fragment =
+      selectedMessageContextFragment({
+        markdown: copiedMarkdown.join("\n"),
+        records: resolvedContext.records,
+        environmentId: ctx.activeThreadEnvironmentId,
+        ...(ctx.threadRef ? { threadId: ctx.threadRef.threadId } : {}),
+        messageId: row.message.id,
+      }) ?? source;
     if (!fragment) return;
     // Claim the copy: without preventDefault the browser default overwrites the
     // custom MIME type. The default content must then be written back explicitly.

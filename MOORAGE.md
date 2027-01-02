@@ -794,6 +794,11 @@ fork's file.
     `apps/server/src/moorage/delegation/askedTarget.ts` applies it for `delegate_task` and
     `create_threads`. It also puts `effort` under the name the model's provider uses. A linked
     computer does not know these ids.
+  - An account's id belongs to one computer, and the same id can be another account on the next. A copy
+    therefore says where it was made, also when it holds no context (`modelCopySource`), and a paste
+    puts in the ids of its own computer (`moorageModelPaste.ts` in `client-runtime`, called by
+    `moorage/delegate/pastedModels.ts` in `apps/web/src`). Besides the files below this has a line in
+    `composerInlineTokenPaste.ts`. The phone apps paste the text as it is.
   - Agents learn it from `moorage/rules/agentRules.ts`. It has been tried with real agents, but has
     no evals.
   - T3 Code's files hold a few lines each: `composerEditor/mentions.ts` and
