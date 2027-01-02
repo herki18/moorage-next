@@ -125,6 +125,8 @@ it("does not drop LAN onto the route that replaces its target under a stationary
   expect(command).not.toHaveBeenCalled();
   await expect.element(handle).toBeVisible();
 
+  // The rows still slide back into place, and a drag started meanwhile aims at the wrong one.
+  await vi.waitFor(() => expect(screen.container.getAnimations({ subtree: true })).toHaveLength(0));
   const retry = await startDrag();
   await expect.element(page.getByText(/moved over droppable area other/)).toBeInTheDocument();
   retry();
