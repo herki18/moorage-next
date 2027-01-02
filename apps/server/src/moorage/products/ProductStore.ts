@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
+import { onListsReplaced } from "../backups/listsReplaced.ts";
 import * as ProductsDatabase from "./ProductsDatabase.ts";
 import { repositoryKey, repositoryLabel } from "./repository.ts";
 
@@ -202,6 +203,12 @@ const make = Effect.gen(function* () {
   const listRevision = sql<{ readonly list_revision: number }>`
     SELECT list_revision FROM products_state
   `.pipe(Effect.map(([row]) => row!.list_revision));
+  yield* onListsReplaced(
+    listRevision.pipe(
+      Effect.flatMap((revision) => PubSub.publish(changed, { revision })),
+      Effect.ignore({ log: true }),
+    ),
+  );
 
   /** Commits, then tells the apps that the list changed, unless `body` says it changed nothing. */
   const committingIf = <A, E, R>(

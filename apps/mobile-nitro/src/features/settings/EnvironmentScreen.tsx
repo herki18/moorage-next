@@ -37,6 +37,9 @@ import { Text, View, type ViewRef } from "nitro-ui-renderer";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { BackupsSection } from "../../moorage/BackupsSection.tsx";
+import { backupsAtomOf } from "../../moorage/backups.ts";
+import { homeAtom as mainServerAtom } from "../../moorage/products.ts";
 import { ServerUpdateSection } from "../../moorage/ServerUpdateSection.tsx";
 import { copyText, openUrl } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
@@ -102,6 +105,7 @@ const ADD_ROUTE: PageBlock = { key: "add-route", node: <AddRouteRow /> };
 const AFTER: ReadonlyArray<PageBlock> = [
   { key: "routes-footer", node: <RoutesFooter /> },
   { key: "about", node: <AboutBlock />, gap: 0 },
+  { key: "backups", node: <BackupsBlock />, gap: 0 },
 ];
 
 function Environment({ presentation }: { readonly presentation: EnvironmentPresentation }) {
@@ -280,6 +284,20 @@ function UpdateBlock() {
             : { onPress: press })}
         />
       </GroupedSection>
+    </OptionalBlock>
+  );
+}
+
+function BackupsBlock() {
+  const { presentation, access } = useEnvironmentPage();
+  const { environmentId, label } = presentation.entry.target;
+  const isMainServer = useAtomValue(mainServerAtom) === environmentId;
+  const status = useAtomValue(
+    backupsAtomOf(isMainServer && access.connected ? environmentId : null),
+  );
+  return status === null ? null : (
+    <OptionalBlock>
+      <BackupsSection environmentId={environmentId} label={label} status={status} />
     </OptionalBlock>
   );
 }

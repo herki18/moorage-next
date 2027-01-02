@@ -583,6 +583,32 @@ fork's file.
   shows as "needs a newer version" instead of failing in its threads. A receiver takes copies from one home at a time and holds them only
   while that link is live. Digests decide what is sent, never version numbers, so a home restored
   from a backup is still right. No tool of an agent reaches any of it.
+- The daily backup (`apps/server/src/moorage/backups/`). `BackupSets.ts` saves, checks and restores
+  one set and knows nothing of a schedule or a link, so that moving the main server can use it.
+  `Backups.ts` runs it once a day on the server that keeps Products and sends the newest to one linked
+  computer, where `ReceivedBackups.ts` keeps it. How a person puts one back is in
+  `docs/user/restore-backup.md`.
+  - A set is the three databases of the lists and a manifest, which is written last. All read
+    transactions begin before the first copy, Products' last, so what an item or a skill names is in it.
+    A new database of the lists goes into `MOORAGE_BACKUP_DATABASES`, and the manifest's `format` up.
+  - `restore` takes a table with any row for somebody's data, except those in `OWN_ROWS`, which a new
+    server fills itself. A step that seeds a table adds it there.
+  - A restore is decided by `restoring/ready.json`, and then the next start finishes it, before each
+    of the databases opens (`finishRestore`), whatever stopped. With nobody using the lists it moves
+    the files. With a server using them (`replaceOpenLists.ts`) it holds the write lock of all three,
+    replaces every row, decides, and commits; `user_version` tells which of them have it. It copies
+    rows and not pages with SQLite's `backup()`, which can't hold a lock on all three meanwhile.
+  - Nobody hears of such a restore from a store's own changes. A store that tells the apps or keeps
+    something in memory registers with `onListsReplaced`.
+  - Whoever restores over lists that are in use must keep others from starting a change meanwhile:
+    one that waits for the lock is saved into the new lists.
+  - The receiver checks only that all bytes are there. It may be older than the main server, and a
+    backup it could not open itself is still one.
+  - A received backup stays when the link ends, as that may be the day it is for. They lie in a folder
+    of the main server's permanent id, so another server's never push them out.
+  - One computer gets them and keeps that job while it is off, until it has had no new one for
+    `MOORAGE_BACKUP_AWAY_MS`. Then the first other one that takes a backup has the job for good.
+    `receiversOf` says in which order they are asked, and `sendIfDue` when to go on to the next.
 - Work Items, Milestones and Goals, a part of their own, kept on the server that keeps Products
   (the same rule, `products/home.ts`) and apart from it: a Work failure leaves Products and
   Artifacts on. Ours alone: `apps/server/src/moorage/work/`, `packages/contracts/src/moorageWork.ts`,
@@ -830,6 +856,9 @@ Moorage Next keeps its own data beside T3 Code's, in the same state folder (`use
 - `moorage/artifacts`, one copy of every kept file, named by its SHA-256. T3 Code deletes from its own
   folders, so a record never points there. A file goes only when the bin is emptied and nothing else
   uses it.
+
+- `moorage/backups`, the daily backups of a main server's lists, and `moorage/backups-received`, those
+  another main server left here (The daily backup, below).
 
 Back up all of them together, with the server stopped. The backup an update makes holds every
 `moorage*.sqlite` beside `statev2.sqlite`, but not `moorage/artifacts`, which no update changes. The

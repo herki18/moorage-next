@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
 import { makeLayerFromPath, makeLayerSetup } from "../../persistence/Sqlite.ts";
+import { finishRestore } from "../backups/unfinishedRestore.ts";
 import Migration0001 from "./migrations/001_Skills.ts";
 import Migration0002 from "./migrations/002_SkillTrials.ts";
 import Migration0003 from "./migrations/003_SkillBinaries.ts";
@@ -23,6 +24,9 @@ const MIGRATIONS = {
 const LATEST_MIGRATION = Object.keys(MIGRATIONS).length;
 const MIGRATIONS_TABLE = "moorage_skills_migrations";
 const SKILLS_DATABASE_FILE = "moorage-skills.sqlite";
+
+/** For a backup, which works on a copy of this database without starting the part. */
+export const SKILLS_STEPS = { table: MIGRATIONS_TABLE, names: Object.keys(MIGRATIONS) };
 
 /** An older release is running on storage a newer one changed. It must not write to it. */
 export class SkillsDatabaseNewerError extends Schema.TaggedError<SkillsDatabaseNewerError>()(
@@ -43,7 +47,7 @@ export class SkillsDatabase extends Context.Service<
   { readonly sql: SqlClient.SqlClient }
 >()("t3/moorage/skills/SkillsDatabase") {}
 
-const migrate = Effect.gen(function* () {
+export const migrate = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* Migrator.make({})({ loader: Migrator.fromRecord(MIGRATIONS), table: MIGRATIONS_TABLE });
   const [row] = yield* sql<{ readonly found: number }>`
@@ -69,6 +73,7 @@ export const layerMemory = layerOver(
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
+    yield* finishRestore;
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
     return layerOver(

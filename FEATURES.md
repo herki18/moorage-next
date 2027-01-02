@@ -130,6 +130,11 @@ and desktop app.
   server. Each change shows the computer, thread and agent it came from, and a yes counts where you
   typed it. While the main server is off, agents carry on and say what wasn't recorded. The map of
   environments marks the main server. (Story 11766)
+- The main server backs up Work Items, skills, Products and their instructions every day, keeps 14
+  backups, and sends the newest to one linked computer with full access, or later if that one is off.
+  Settings > Products and the phone apps say when and where, and warn when it fails. A command puts a
+  backup on a new server ([how](docs/user/restore-backup.md)). (Story 11768,
+  [#142](https://github.com/herki18/moorage-next/pull/142))
 - Agents read, file and update Work Items, and accept, reject or mark one Done when you ask.
   Accepting is one click, with no words needed. An agent that takes on an item nobody accepted is
   told to get your yes before it builds. An agent that another agent started decides on an item only

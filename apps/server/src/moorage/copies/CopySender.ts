@@ -24,14 +24,12 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
-import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 import { forkParked } from "../../serverActivation.ts";
+import { makePostOverLink } from "../postOverLink.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import { copyDigest } from "./copyDigest.ts";
@@ -82,9 +80,6 @@ const ROUND = Duration.minutes(1);
 const CONFIRM_AFTER_MS = Duration.toMillis(Duration.minutes(15));
 /** Tries of the same copy that end in `failed` before it waits as long as a refused one. */
 const FAILED_TRIES = 3;
-const REQUEST_TIMEOUT = Duration.seconds(30);
-/** More time for a large blob: the computer has just answered as itself. */
-const SLOWEST_BYTES_PER_SECOND = 50_000;
 
 interface Newest extends CopyContent {
   readonly digest: string;
@@ -162,10 +157,7 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
   const links = yield* PeerLinks.PeerLinks;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const products = yield* Effect.serviceOption(ProductStore.ProductStore);
-  // A copy goes to the address that answered as the linked computer and is not passed on from there.
-  const httpClient = HttpClient.transform(yield* HttpClient.HttpClient, (response) =>
-    response.pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" })),
-  );
+  const postOverLink = yield* makePostOverLink;
 
   const newest = new Map<string, Newest>();
   /** Read again before the next round. Until then nobody is known to have the newest. */
@@ -221,53 +213,20 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
         problem_json = excluded.problem_json
     `;
 
-  const post = Effect.fn("CopySender.post")(function* (
+  const post = (
     peer: PeerLinks.ResolvedPeerLink,
     route: string,
     withBody: (request: HttpClientRequest.HttpClientRequest) => HttpClientRequest.HttpClientRequest,
-    bytes = 0,
-  ) {
-    const { environmentId } = peer.link;
-    return yield* Effect.gen(function* () {
-      const response = yield* httpClient.execute(
-        HttpClientRequest.post(`${peer.url}${route}`).pipe(
-          HttpClientRequest.setHeaders({ authorization: `Bearer ${peer.token}` }),
-          withBody,
-        ),
-      );
-      if (response.status === 204) return { response, json: undefined };
-      const json = yield* response.json.pipe(Effect.orElseSucceed(() => undefined));
-      return { response, json };
-    }).pipe(
-      Effect.timeout(
-        Duration.sum(REQUEST_TIMEOUT, Duration.seconds(bytes / SLOWEST_BYTES_PER_SECOND)),
-      ),
-      Effect.mapError((cause) => notTaken("unreachable", { cause })),
-      Effect.tap(({ response }) => {
-        const renewed = Option.flatMap(
-          Option.fromNullishOr(response.headers[McpInvocationContext.LINK_EXPIRES_AT_HEADER]),
-          DateTime.make,
-        );
-        return Option.isSome(renewed)
-          ? links.recordExpiry(environmentId, renewed.value)
-          : Effect.void;
-      }),
-      // A refusal still reached the computer, except where the link itself was turned away.
-      Effect.tap(({ response }) =>
-        links.recordOutcome(environmentId, {
-          error:
-            response.status === 401
-              ? `${peer.link.label} refused the link. It may have been revoked there; link it again.`
-              : null,
-        }),
-      ),
-      Effect.flatMap(({ response, json }) =>
-        response.status === 200 || response.status === 204
+    bytes?: number,
+  ) =>
+    postOverLink(peer, route, withBody, bytes).pipe(
+      Effect.mapError(({ cause }) => notTaken("unreachable", { cause })),
+      Effect.flatMap(({ status, json }) =>
+        status === 200 || status === 204
           ? Effect.succeed(json)
-          : Effect.fail(fromRefusal(response.status, Option.getOrUndefined(decodeRefusal(json)))),
+          : Effect.fail(fromRefusal(status, Option.getOrUndefined(decodeRefusal(json)))),
       ),
     );
-  });
 
   const deliver = Effect.fn("CopySender.deliver")(function* (
     peer: PeerLinks.ResolvedPeerLink,
