@@ -44,7 +44,7 @@ turn typecheck --memory 4 -- npx tsc --noEmit
 - `--memory` is optional. The command then also waits until that many gigabytes are free, and may use no more. Without it, the command only takes a place.
 - Output and exit code are the command's own. If a computer may not have `turn`, let the script test for it first: `command -v turn`, or `Get-Command turn` in PowerShell.
 - A person who types the command in a terminal doesn't wait, but takes a place that counts for the others.
-- On Windows, the number counts the memory that programs reserve, which is often more than they use, so ask for more there. At the limit Windows ends nothing: it refuses, and the command fails by itself.
+- On Windows, the number counts the memory that programs reserve, which is more than they use: ask for about half as much again. At the limit Windows ends nothing: it refuses, and the command fails by itself. .NET programs already stop at three quarters of the number, and **Ended** then only says that the command failed.
 - When the command ends, so does everything it started. Don't use `turn` for something that is meant to go on, such as a dev server.
 - Waiting counts towards an agent's time limit. If its command is cut off while waiting, the same command from the same folder gets its place back for ten minutes.
 

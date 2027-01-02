@@ -63,8 +63,8 @@ pub struct Entry {
     pub asks: Option<u64>,
     /// What it is expected to use: what it asked for, or less when it always used less so far.
     needs: Option<u64>,
-    /// So little memory and processor time, the last times, that it doesn't count in the total and waits for no memory. The
-    /// owner's limits for its kind and project still hold.
+    /// So little memory and processor time, the last times, that it doesn't count in the total and
+    /// waits for no memory. The owner's limits for its kind and project still hold.
     is_small: bool,
     pub group: Option<String>,
     /// The command this one runs within, whose place it shares.
