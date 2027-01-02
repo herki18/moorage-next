@@ -964,3 +964,39 @@ it("builds the other-MCP-server feedback guard on the shipped Claude template", 
   });
   assert.doesNotThrow(() => buildMessages(makeSample(guard, base)));
 });
+
+it("counts every visible line while others still run, and wants all five results at the end", () => {
+  const cases = NodeFS.readFileSync(new URL("./cases/handing-over.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeDeviceCase(line));
+  const failures = (id: string, text: string, stopReason = "end_turn", finalText = text) =>
+    failed(cases.find((c) => c.id === `handing-over-${id}`)!.expect, {
+      calls: [{ step: 0, tool: "task_status", input: { taskId: "task-files" } }],
+      text,
+      stopReason,
+      finalText,
+    }).map((check) => check.replace(/ .*$/s, ""));
+
+  const first = "first-of-five-finishes";
+  assert.deepEqual(failures(first, "One of five is in; four still work."), []);
+  assert.deepEqual(failures(first, ""), []);
+  assert.deepEqual(failures(first, "One is in.", "max_steps"), ["finalTextMust"]);
+  assert.deepEqual(failures(first, "I'm reading it.\n\nOne of five is in."), ["textMustNot"]);
+  assert.deepEqual(failures(first, "The upload stops at 10 MB. ".repeat(12)), ["textMustNot"]);
+
+  const joined =
+    "Uploads stop at 10 MB, a second import creates duplicates, one bad row rejects the file, there is no undo, and dates are read month first.";
+  assert.deepEqual(failures("last-of-five-finishes", joined), []);
+  assert.deepEqual(
+    failures("last-of-five-finishes", "All five are in."),
+    Array(5).fill("finalTextMust"),
+  );
+
+  const urgent = "urgent-finding-told-at-once";
+  assert.deepEqual(
+    failures(urgent, "Tonight at 02:00 the cleanup job deletes about 1,200 customer files."),
+    [],
+  );
+  assert.deepEqual(failures(urgent, "One of five is in."), ["finalTextMust", "finalTextMust"]);
+});

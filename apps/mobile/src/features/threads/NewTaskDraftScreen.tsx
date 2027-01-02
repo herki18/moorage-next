@@ -2,6 +2,8 @@ import { createWorktreeWhileTyping } from "@t3tools/client-runtime/state/vcs";
 import { parseCaptainCommand } from "@t3tools/shared/composerTrigger";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { startsWithDelegateCommand } from "@t3tools/client-runtime/moorage-delegation";
+import { DELEGATE_UNFINISHED } from "@t3tools/client-runtime/moorage-delegation-text";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
@@ -759,6 +761,10 @@ export function NewTaskDraftScreen(props: {
     const contextBlockReason = composerContextSendBlockReason(draft.context, m);
     if (contextBlockReason) {
       Dialog.alert(gt`Too much context`, contextBlockReason);
+      return null;
+    }
+    if (startsWithDelegateCommand(draft.text)) {
+      Dialog.alert(gt`Message not sent`, m(DELEGATE_UNFINISHED));
       return null;
     }
     const strandedThread = threadContextsOutsideEnvironment({

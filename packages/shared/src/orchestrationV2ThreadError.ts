@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
+type FailedRun = Pick<OrchestrationV2Run, "id" | "rootNodeId" | "status">;
 type ErrorTurnItem = Extract<OrchestrationV2TurnItem, { type: "error" }>;
 /** Only error items are read, so callers may pass items stripped of other fields. */
 type FailureScanTurnItem =
@@ -13,14 +14,14 @@ type FailureScanTurnItem =
   | { readonly type: Exclude<OrchestrationV2TurnItem["type"], "error"> };
 
 export function latestRootProviderFailure(
-  run: OrchestrationV2Run | null,
+  run: FailedRun | null,
   turnItems: ReadonlyArray<FailureScanTurnItem>,
 ): OrchestrationV2ProviderFailure | null {
   return latestRootProviderFailureItem(run, turnItems)?.failure ?? null;
 }
 
 export function latestRootProviderFailureItem(
-  run: OrchestrationV2Run | null,
+  run: FailedRun | null,
   turnItems: ReadonlyArray<FailureScanTurnItem>,
 ): ErrorTurnItem | null {
   if (run?.status !== "failed") return null;

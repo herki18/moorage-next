@@ -8,12 +8,15 @@ import {
 import {
   collectModelMentionsAndDelegations,
   type DelegateTarget,
+  delegateAccountTargets,
+  type DelegateAccount,
   detectDelegateTrigger,
   formatDelegation,
   matchDelegateTargets,
   modelMentionAndDelegationSources,
   modelMentionsToPlainText,
   parseDelegation,
+  startsWithDelegateCommand,
   usualEffort,
   withRecentDelegation,
 } from "./moorageDelegation.ts";
@@ -106,8 +109,35 @@ describe("detectDelegateTrigger", () => {
     "/delegated 5",
     "/delegate 5 opus\nand then",
     "/delegate is the command that hands work to helpers",
+    "/d",
+    "src/d 5",
+    "/de 5",
+    "cmd /d /c",
+    "cmd /d /c dir",
+    "reg add HKCU\\Key /v Name /t REG_DWORD /d 1",
   ])("is closed for %j", (text) => {
     expect(at(text)).toBeNull();
+  });
+
+  it("opens on `/d ` too", () => {
+    expect(at("/d ")).toEqual({
+      kind: "slash-command",
+      query: "delegate ",
+      rangeStart: 0,
+      rangeEnd: 3,
+    });
+    const text = "Use /d 5 opus";
+    const cursor = text.length;
+    const open = at(text)!;
+    expect(open).toMatchObject({ query: "delegate 5 opus", rangeStart: 4 });
+    expect(continueComposerTrigger({ previous: null, text, cursor })).toEqual(open);
+    expect(resolveActiveComposerTrigger(open, text, cursor)).toEqual(open);
+  });
+
+  it("holds back a message that opens with the command, and no ordinary text", () => {
+    const held = ["/delegate 5 opus", "/delegate", "/d 5 opus", " /d", "/D 5"];
+    const sent = ["cmd /d /c dir", "/d /c dir", "/diff 5", "Use /d 5 opus", "D /d 5"];
+    expect([...held, ...sent].filter((text) => startsWithDelegateCommand(text))).toEqual(held);
   });
 });
 
@@ -127,6 +157,7 @@ describe("matchDelegateTargets", () => {
     names: [model, ...names],
     efforts,
     defaultEffort: "medium",
+    accountName: null,
     isAny: false,
     isOwn: false,
     isOut: false,
@@ -175,6 +206,65 @@ describe("matchDelegateTargets", () => {
     expect(texts("2 opus any", recent)).toEqual([
       "2 × model:any-claudeAgent/claude-opus-5-6 effort:xhigh",
     ]);
+  });
+
+  it("keeps the last count of a choice while its words are typed, until a number is", () => {
+    const recent = [{ ...work, instanceId: "second" }];
+    expect(texts("op", recent).slice(0, 2)).toEqual([
+      "5 × model:second/claude-opus-5-6 effort:high",
+      "1 × model:any-claudeAgent/claude-opus-5-6 effort:high",
+    ]);
+    expect(texts("2 op", recent)[0]).toBe("2 × model:second/claude-opus-5-6 effort:high");
+  });
+
+  it("reads the count as the chip writes it, with a space before the x", () => {
+    expect(texts("5 x fable")).toEqual(["5 × model:second/claude-fable-5-2 effort:medium"]);
+    expect(texts("fable 5 ×")).toEqual(texts("5x fable"));
+  });
+
+  it.each([
+    ["opus 78", "3 × work78/opus"],
+    ["78", "3 × work78/opus"],
+    ["5 opus 78", "5 × work78/opus"],
+    ["78 opus 5", "5 × work78/opus"],
+    ["78x opus", "78 × work77/opus"],
+    ["opus x78", "78 × work77/opus"],
+    // The first of two such numbers is how many.
+    ["77 opus 78", "77 × work78/opus"],
+    ["opus 77 78", "77 × work78/opus"],
+    // No Gemini account ends in it.
+    ["78 gemini", "78 × any-antigravity/gemini"],
+    ["gemini 78", undefined],
+    // The `99` of an id nobody sees.
+    ["99 gemini", "99 × any-antigravity/gemini"],
+  ])("takes a number that ends an account's name as that account: %j", (query, first) => {
+    const account = (instanceId: string, driverKind: string, slug: string, name = instanceId) =>
+      ({
+        instanceId,
+        driverKind,
+        name,
+        providerName: driverKind,
+        models: [{ slug, name: slug, label: slug, capabilities: undefined }],
+        usageFor: () => null,
+      }) as unknown as DelegateAccount;
+    const accounts = [
+      account("work77", "claudeAgent", "opus"),
+      account("work78", "claudeAgent", "opus"),
+      account("gem99", "antigravity", "gemini", "gem.first"),
+      account("gem_b", "antigravity", "gemini"),
+    ];
+    const used = { model: "opus", effort: null };
+    const recent = [
+      { ...used, count: 2, instanceId: "work77" },
+      { ...used, count: 3, instanceId: "work78" },
+    ];
+    const [match] = matchDelegateTargets({
+      query,
+      targets: delegateAccountTargets(accounts, null),
+      recent,
+    });
+    const found = match?.delegation;
+    expect(found && `${found.count} × ${found.instanceId}/${found.model}`).toBe(first);
   });
 
   it("puts what has no room behind everything else, even when it was used last", () => {

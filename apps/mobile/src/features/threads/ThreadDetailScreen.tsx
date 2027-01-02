@@ -290,6 +290,7 @@ import { useThreadHasSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { HeldMessageBanner } from "../../moorage/HeldMessageBanner";
 import { SkillSuggestionBanner } from "../../moorage/SkillSuggestionBanner";
+import { UsedUpNotice } from "../../moorage/delegate/UsedUpNotice";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
@@ -2274,6 +2275,13 @@ function ThreadDetailBody(
                           : null
                       }
                     />
+                    {props.composerDraftKey && props.activePendingUserInput === null ? (
+                      <UsedUpNotice
+                        draftKey={props.composerDraftKey}
+                        environmentId={props.environmentId}
+                        thread={props.selectedThread}
+                      />
+                    ) : null}
                     {!isCaptain ? (
                       <ChildThreadApprovals
                         threadRef={props.selectedThreadDetailRef}

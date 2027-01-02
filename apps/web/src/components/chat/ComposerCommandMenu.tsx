@@ -50,6 +50,7 @@ import { ArtifactPicture } from "../../moorage/artifacts/ArtifactPicture";
 import type { ArtifactAt } from "../../moorage/artifacts/kinds";
 import {
   DELEGATE_ROW,
+  DelegateItemDescription,
   DelegateItemIcon,
   DelegateItemRoom,
 } from "../../moorage/delegate/DelegateMenuRow";
@@ -533,7 +534,9 @@ function ItemDescription({ item, isActive }: { item: ComposerCommandItem; isActi
       setTruncated(false);
       return;
     }
-    const measure = () => setTruncated(description.scrollWidth > description.clientWidth);
+    const isCut = (element: Element) => element.scrollWidth > element.clientWidth;
+    const parts = description.querySelectorAll("span:not(.sr-only)");
+    const measure = () => setTruncated([description, ...parts].some(isCut));
     measure();
     return observeResize(description, measure);
   }, [isActive]);
@@ -548,7 +551,9 @@ function ItemDescription({ item, isActive }: { item: ComposerCommandItem; isActi
       item.type === "delegate" && DELEGATE_ROW.description,
     ),
   };
-  if (!isActive && !popupMounted) return <span {...spanProps}>{item.description}</span>;
+  const content =
+    item.type === "delegate" ? <DelegateItemDescription item={item} /> : item.description;
+  if (!isActive && !popupMounted) return <span {...spanProps}>{content}</span>;
   return (
     <Tooltip
       open={open}
@@ -557,7 +562,7 @@ function ItemDescription({ item, isActive }: { item: ComposerCommandItem; isActi
       }}
     >
       <TooltipTrigger tabIndex={-1} render={<span ref={descriptionRef} {...spanProps} />}>
-        {item.description}
+        {content}
       </TooltipTrigger>
       <TooltipPopup dir={item.type === "path" ? "ltr" : undefined}>{item.description}</TooltipPopup>
     </Tooltip>

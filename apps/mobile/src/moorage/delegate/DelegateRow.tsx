@@ -40,9 +40,25 @@ export function DelegateRow(props: {
             </Text>
           ) : null}
         </View>
-        <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-          {choice.description}
-        </Text>
+        <View className="flex-row">
+          <Text
+            className="shrink text-xs text-foreground-muted"
+            numberOfLines={1}
+            ellipsizeMode="middle"
+          >
+            {choice.account}
+          </Text>
+          {choice.note ? (
+            // Gives way before the account, whose end tells similar names apart.
+            <Text
+              className="text-xs text-foreground-muted"
+              style={{ flexShrink: 99999 }}
+              numberOfLines={1}
+            >
+              {` · ${choice.note}`}
+            </Text>
+          ) : null}
+        </View>
       </View>
     </Pressable>
   );

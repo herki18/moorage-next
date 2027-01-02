@@ -8,7 +8,8 @@ import {
 } from "@t3tools/client-runtime/moorage-delegation";
 import {
   DELEGATE_DESCRIPTION,
-  delegateChoiceDetail,
+  delegateChoiceNote,
+  delegationAccount,
   delegationTitle,
 } from "@t3tools/client-runtime/moorage-delegation-text";
 import { type M, useMessages } from "gt-react";
@@ -33,6 +34,8 @@ export interface DelegateMenuItem {
   readonly now: number;
   readonly label: string;
   readonly description: string;
+  /** The part of the description after the account. */
+  readonly note: string;
 }
 
 /** T3 Code's own commands with `/delegate` second, after `/model`. */
@@ -69,13 +72,17 @@ export function useDelegateMenuItems(input: {
   const targets = webDelegateTargets({ ...models, own, usage });
   return matchDelegateTargets({ query, targets, recent })
     .slice(0, MAX_ITEMS)
-    .map(({ delegation, target, usedBefore }) => ({
-      id: `delegate:${target.instanceId}:${target.model}`,
-      type: "delegate",
-      delegation,
-      target,
-      now: usage.now,
-      label: delegationTitle(delegation, target),
-      description: delegateChoiceDetail({ target, usedBefore }, m),
-    }));
+    .map(({ delegation, target, usedBefore }) => {
+      const note = delegateChoiceNote({ target, usedBefore }, m);
+      return {
+        id: `delegate:${target.instanceId}:${target.model}`,
+        type: "delegate",
+        delegation,
+        target,
+        now: usage.now,
+        label: delegationTitle(delegation, target),
+        description: [delegationAccount(target, m), note].filter(Boolean).join(" · "),
+        note,
+      };
+    });
 }

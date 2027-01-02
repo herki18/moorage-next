@@ -1,3 +1,5 @@
+import { startsWithDelegateCommand } from "@t3tools/client-runtime/moorage-delegation";
+import { DELEGATE_UNFINISHED } from "@t3tools/client-runtime/moorage-delegation-text";
 import { getMessages, msg, T, useGT, useLocale, useMessages, Var } from "gt-react-native";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { weekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
@@ -870,6 +872,10 @@ function TaskForm({
         gt`Incomplete task`,
         gt`Add a name, prompt, project, model, valid schedule, and checkout path if needed.`,
       );
+      return;
+    }
+    if (startsWithDelegateCommand(draft.prompt)) {
+      Dialog.alert(gt`Incomplete task`, m(DELEGATE_UNFINISHED));
       return;
     }
     if (!projects.some((project) => project.id === draft.projectId)) {

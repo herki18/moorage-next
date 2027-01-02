@@ -1,15 +1,21 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import type { Delegation } from "@t3tools/client-runtime/moorage-delegation";
+import { type Delegation, formatDelegation } from "@t3tools/client-runtime/moorage-delegation";
 import {
   delegationAccount,
   delegationTitle,
 } from "@t3tools/client-runtime/moorage-delegation-text";
 import { plural, T, useGT, useMessages, Var } from "gt-react";
+import { useRef } from "react";
 
+import { ContextChipLabel } from "../../components/ContextChip";
 import { ContextChipPopover } from "../../components/contextChipParts";
 import { ProviderInstanceIcon } from "../../components/chat/ProviderInstanceIcon";
+import { MiddleTruncate } from "../../components/ui/middle-truncate";
+import { cn } from "../../lib/utils";
+import { ACCOUNT_NAME_TAIL } from "./AccountName";
 import { DelegateCard } from "./DelegateCard";
+import { rememberDelegation } from "./recentDelegations";
 
 /** What the chip shows of the model and account, kept up to date by the message that holds it. */
 export interface DelegateChipModel {
@@ -48,6 +54,9 @@ export function DelegateChip(props: {
   };
   const title = delegationTitle(delegation, named);
   const account = delegationAccount(named, m);
+  const { onChange } = props;
+  /** What the chip said when its card opened; null once it was taken out. */
+  const openedWith = useRef<string | null>(null);
   return (
     <ContextChipPopover
       kind="neutral"
@@ -63,16 +72,48 @@ export function DelegateChip(props: {
         />
       }
       label={title}
-      detail={account}
+      detail={
+        <ContextChipLabel
+          className={cn(
+            // Gives way first; a smaller factor would also cut the title by a hair.
+            "ms-[0.2em] shrink-[99999] font-normal opacity-70",
+            // Beside a long title, a long name keeps room for its end.
+            model.accountName !== null && model.accountName.length > 9 && "min-w-[4em]",
+          )}
+        >
+          {model.accountName === null ? (
+            account
+          ) : (
+            <MiddleTruncate
+              value={model.accountName}
+              tail={ACCOUNT_NAME_TAIL}
+              showTitle={false}
+              dir="ltr"
+              // Clipped only sideways, so the underline below the text shows.
+              className="flex overflow-x-clip overflow-y-visible [&>span]:overflow-x-clip [&>span]:overflow-y-visible"
+            />
+          )}
+        </ContextChipLabel>
+      }
       accessibleLabel={gt`Subagents: ${{ title }}, ${{ account }}`}
       copyMarkdown={props.source}
       onReturnFocus={props.onReturnFocus}
+      // Pressing Send closes the card too, before it sends.
+      onOpenChange={(open) => {
+        const now = formatDelegation(delegation);
+        if (open) openedWith.current = now;
+        else if (openedWith.current !== null && openedWith.current !== now)
+          rememberDelegation(props.environmentId, delegation);
+      }}
     >
-      {props.onChange ? (
+      {onChange ? (
         <DelegateCard
           environmentId={props.environmentId}
           delegation={delegation}
-          onChange={props.onChange}
+          onChange={(next) => {
+            if (next === null) openedWith.current = null;
+            onChange(next);
+          }}
         />
       ) : (
         <div className="space-y-1 p-2 text-sm">

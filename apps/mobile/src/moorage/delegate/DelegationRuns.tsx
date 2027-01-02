@@ -16,7 +16,9 @@ import { Pressable, View } from "react-native";
 import { type AppSymbolName, SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useOpenThreadInspector } from "../../features/threads/thread-inspector-navigation";
+import { useNowMinuteMs } from "../../lib/clock";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
 import {
@@ -45,6 +47,8 @@ function Lines({ environmentId, threadId, message }: Props) {
   const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(ref));
   const children = useAtomValue(environmentThreadShells.descendantSubagentsAtom(ref));
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const now = useNowMinuteMs();
   if (!thread || !providers) return null;
   const names = delegationNames(providers);
   const results = delegationResults({
@@ -52,11 +56,13 @@ function Lines({ environmentId, threadId, message }: Props) {
     runs: thread.projection.runs,
     messages: thread.projection.messages,
     subagents: thread.projection.subagents,
+    turnItems: thread.projection.turnItems,
     anyDriver: names.anyDriver,
     isOutOfLimit: (childThreadId) =>
       children.find(({ id }) => id === childThreadId)?.lastErrorClass === "usage_limit",
   });
-  const lines = results ? delegationLines(results, names, m) : [];
+  const limits = { presentations, environmentId, now, children };
+  const lines = results ? delegationLines(results, names, limits, m) : [];
   if (lines.length === 0) return null;
   return (
     <View className="mt-1 max-w-full items-end self-end">
@@ -168,10 +174,19 @@ function Helper({
       className="min-h-11 w-full flex-row items-center gap-2 active:opacity-60"
     >
       <SymbolView name={name} size={12} tintColorClassName={tint} type="monochrome" />
-      <Text className="min-w-0 shrink text-sm text-foreground" numberOfLines={1}>
+      <Text
+        className="min-w-0 text-sm text-foreground"
+        // Gives way before the account, whose end tells similar names apart.
+        style={{ flexShrink: 99999 }}
+        numberOfLines={1}
+      >
         {helper.title}
       </Text>
-      <Text className="ml-auto text-xs text-foreground-muted" numberOfLines={1}>
+      <Text
+        className="ml-auto shrink text-xs text-foreground-muted"
+        numberOfLines={1}
+        ellipsizeMode="middle"
+      >
         {helper.account}
       </Text>
     </Pressable>

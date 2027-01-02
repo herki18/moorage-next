@@ -67,7 +67,8 @@ describe("/delegate", () => {
           id: "delegate:work:claude-opus-5-6",
           delegation: { count: 5, instanceId: "work", model: "claude-opus-5-6", effort: "high" },
           label: "5 × Opus 5.6 · High",
-          description: "work",
+          account: "work",
+          note: "",
           room: null,
           driver: ProviderDriverKind.make("claudeAgent"),
           iconUrl: undefined,
@@ -173,7 +174,9 @@ describe("mobile model mentions", () => {
       "gpt",
       ["traex", "opencode", "hidden", "gone", "old"].map((id) => provider(id)),
     );
-    expect(items.map((item) => [item.id, item.description]).toSorted()).toEqual([
+    expect(
+      items.map((item) => [item.id, "description" in item && item.description]).toSorted(),
+    ).toEqual([
       ["model:opencode:traex/gpt-6.1", "OpenCode · Traex"],
       ["model:traex:gpt-6.1", "Traex"],
     ]);

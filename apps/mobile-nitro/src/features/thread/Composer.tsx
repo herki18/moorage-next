@@ -220,6 +220,7 @@ import {
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { type ModelChipUsage, useModelChipUsage } from "../../moorage/modelChipUsage.tsx";
+import { UsedUpNotice } from "../../moorage/UsedUpNotice.tsx";
 import { usePicksWithThreadSkills } from "../../moorage/threadSkills.ts";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
@@ -2170,6 +2171,9 @@ export const Composer = memo(function Composer(props: {
       />
       {recording || transcribing ? <DictationLevelPill levels={dictation.levels} /> : null}
       {props.accessory}
+      {props.run?.userInput ? null : (
+        <UsedUpNotice threadRef={props.threadRef} draft={draft} selection={picks.selection} />
+      )}
       {props.run?.userInput ? (
         <PendingUserInputCard
           key={props.run.userInput.requestId}

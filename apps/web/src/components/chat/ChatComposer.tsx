@@ -378,6 +378,7 @@ import {
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
 import { rememberDelegation } from "../../moorage/delegate/recentDelegations";
+import { useUsedUpBanner } from "../../moorage/delegate/useUsedUpBanner";
 import { managedSkillOfPath, skillsPageOf } from "../../moorage/skills/agentSkills";
 import { useThreadSkills } from "../../moorage/skills/data";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -3761,11 +3762,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         },
       ]
     : [];
+  const usedUpItems = useUsedUpBanner({
+    draft: activePendingProgress || multipleModelSelections !== null ? null : prompt,
+    environmentId,
+    selection: { instanceId: selectedInstanceId, model: selectedModel },
+    runtime: activeThread?.runtime,
+  });
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
-      ? [...props.bannerItems, ...replyBannerItems]
+      ? [...props.bannerItems, ...usedUpItems, ...replyBannerItems]
       : [
           ...props.bannerItems,
+          ...usedUpItems,
           ...replyBannerItems,
           {
             id: "managed-runtime-mode",

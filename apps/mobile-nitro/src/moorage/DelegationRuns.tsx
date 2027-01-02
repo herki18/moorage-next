@@ -13,12 +13,16 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../i18n/messages.ts";
 import { readComposerDraft } from "../state/composerDrafts.ts";
+import { environmentPresentations } from "../state/environments.ts";
 import { serverEnvironment } from "../state/server.ts";
 import { environmentThreadDetails, environmentThreadShells } from "../state/threads.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { middleEllipsis } from "../ui/middleEllipsis.ts";
 import { Pressable } from "../ui/Pressable.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { queueComposerDraft } from "../features/thread/Composer.tsx";
+import { ACCOUNT_MAX_CHARS } from "./DelegateRowText.tsx";
+import { useMinuteMs } from "./useServerUpdateActions.ts";
 
 interface Props {
   readonly threadRef: ScopedThreadRef;
@@ -40,6 +44,8 @@ function Lines({ threadRef, message, onOpenThread }: Props) {
   const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(threadRef));
   const children = useAtomValue(environmentThreadShells.descendantSubagentsAtom(threadRef));
   const providers = useAtomValue(serverEnvironment.providersValueAtom(threadRef.environmentId));
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const now = useMinuteMs();
   if (!thread || !providers) return null;
   const names = delegationNames(providers);
   const results = delegationResults({
@@ -47,11 +53,13 @@ function Lines({ threadRef, message, onOpenThread }: Props) {
     runs: thread.projection.runs,
     messages: thread.projection.messages,
     subagents: thread.projection.subagents,
+    turnItems: thread.projection.turnItems,
     anyDriver: names.anyDriver,
     isOutOfLimit: (childThreadId) =>
       children.find(({ id }) => id === childThreadId)?.lastErrorClass === "usage_limit",
   });
-  const lines = results ? delegationLines(results, names, m) : [];
+  const limits = { presentations, environmentId: threadRef.environmentId, now, children };
+  const lines = results ? delegationLines(results, names, limits, m) : [];
   if (lines.length === 0) return null;
   return (
     <View layout={{ alignItems: "flex-end", gap: 2 }}>
@@ -159,7 +167,7 @@ function Helper(props: {
         {helper.title}
       </Text>
       <Text fontSize={12} color={theme.muted} numberOfLines={1}>
-        {helper.account}
+        {middleEllipsis(helper.account, ACCOUNT_MAX_CHARS)}
       </Text>
     </Pressable>
   );

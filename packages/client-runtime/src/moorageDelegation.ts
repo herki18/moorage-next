@@ -138,15 +138,24 @@ export function parseDelegation(source: string): Delegation | null {
 }
 
 const DELEGATE_TRIGGER = /(?:^|\s)(\/delegate[ \u00a0]([^\n]*))$/iu;
+/** `/d `, unless a word after it starts with a slash too, as in `cmd /d /c`. */
+const SHORT_TRIGGER = /(?:^|\s)(\/d[ \u00a0]((?!\/)(?:(?!\s\/)[^\n])*))$/iu;
+/** A one-letter switch, as in `reg add … /v Name /d 1`: the line is a command for a Windows shell. */
+const SWITCH = /(?:^|\s)\/[a-z?](?=\s)/iu;
 const MAX_QUERY_WORDS = 7;
 
 /**
  * `/delegate 5 opus high` up to the caret. Unlike other commands its choices are typed with spaces,
- * so it stays open past them, but not into a sentence that only mentions the command.
+ * so it stays open past them, but not into a sentence that only mentions the command. `/d ` opens the
+ * same list.
  */
 export function detectDelegateTrigger(text: string, cursor: number) {
-  const lineStart = text.lastIndexOf("\n", cursor - 1) + 1;
-  const match = DELEGATE_TRIGGER.exec(text.slice(lineStart, cursor));
+  const line = text.slice(text.lastIndexOf("\n", cursor - 1) + 1, cursor);
+  let match = DELEGATE_TRIGGER.exec(line);
+  if (!match) {
+    match = SHORT_TRIGGER.exec(line);
+    if (match && SWITCH.test(line.slice(0, match.index + 1))) return null;
+  }
   if (!match) return null;
   const query = match[2]!;
   if (query.trim().split(/\s+/u).length > MAX_QUERY_WORDS || query.includes("model:")) return null;
@@ -166,7 +175,8 @@ export function delegateQuery(slashQuery: string): string | null {
 }
 
 /** A message that still opens with the command: an agent would take it for one of its own. */
-export const startsWithDelegateCommand = (text: string) => /^\s*\/delegate(?:\s|$)/iu.test(text);
+export const startsWithDelegateCommand = (text: string) =>
+  /^\s*\/(?:delegate(?:\s|$)|d(?:\s+[^\s/]|\s*$))/iu.test(text);
 
 export interface DelegateEffort {
   readonly id: string;
@@ -194,6 +204,8 @@ export interface DelegateTarget {
   readonly model: string;
   /** Everything a typed word may match: model, provider and account names. */
   readonly names: ReadonlyArray<string | undefined>;
+  /** Null for any account of the provider. */
+  readonly accountName: string | null;
   readonly efforts: ReadonlyArray<DelegateEffort>;
   readonly defaultEffort: string | null;
   readonly isAny: boolean;
@@ -220,13 +232,34 @@ function opensName(names: string, word: string): boolean {
   );
 }
 
-function parseQuery(query: string) {
+/** The two-digit numbers that end an account's name after a letter, as `78` in `work78`. */
+const accountNumbers = (targets: ReadonlyArray<DelegateTarget>): ReadonlySet<string> =>
+  new Set(
+    targets.flatMap(({ accountName }) =>
+      Array.from(
+        foldSearchText(accountName ?? "").matchAll(/\p{L}(\d\d)(?![\p{L}\p{N}])/gu),
+        (match) => match[1]!,
+      ),
+    ),
+  );
+
+/**
+ * The count and the other words. An account's number is not the count, unless another one follows
+ * it: in `10 opus 20` the first is how many, as in `5 opus 20`.
+ */
+function parseQuery(query: string, ofAccounts: ReadonlySet<string>) {
   const words = foldSearchText(query)
     .replace(/\bextra[ -]high\b|\bx-high\b/gu, "xhigh")
+    .replace(/(^|\s)(\d\d?)\s+[x×](?=\s|$)/gu, "$1$2x")
     .split(/\s+/u)
     .filter(Boolean);
-  const at = words.findIndex((word) => /^[x×]?[1-9]\d?[x×]?$/u.test(word));
-  if (at < 0) return { count: null, words };
+  const numbers = words.flatMap((word, index) =>
+    /^[x×]?[1-9]\d?[x×]?$/u.test(word) ? [index] : [],
+  );
+  const at =
+    numbers.find((index) => !ofAccounts.has(words[index]!)) ??
+    (numbers.length > 1 ? numbers[0] : undefined);
+  if (at === undefined) return { count: null, words };
   return {
     count: Number(words[at]!.replace(/[x×]/gu, "")),
     words: words.filter((_, index) => index !== at),
@@ -260,7 +293,8 @@ export function usualEffort(
 /**
  * The choices for what was typed after `/delegate`, best first: what was used last, then any
  * account, then single accounts with the thread's own behind them. Every word must match; a number
- * is how many, a word that is an effort sets it, and all others narrow the list.
+ * is how many, a word that is an effort sets it, and all others narrow the list. A choice used
+ * before keeps its count until one is typed.
  */
 export function matchDelegateTargets<Target extends DelegateTarget>(input: {
   readonly query: string;
@@ -268,8 +302,17 @@ export function matchDelegateTargets<Target extends DelegateTarget>(input: {
   /** Earlier choices, the latest first. */
   readonly recent: ReadonlyArray<Delegation>;
 }): ReadonlyArray<DelegateMatch<Target>> {
-  const { recent, targets } = input;
-  const { count, words } = parseQuery(input.query);
+  const found = matchQuery(input, parseQuery(input.query, accountNumbers(input.targets)));
+  // `10 gemini` where only a Claude account is called `work10`: the number is how many after all.
+  return found.length > 0 || !/^\s*\d\d\s/u.test(input.query)
+    ? found
+    : matchQuery(input, parseQuery(input.query, new Set()));
+}
+
+function matchQuery<Target extends DelegateTarget>(
+  { recent, targets }: Parameters<typeof matchDelegateTargets<Target>>[0],
+  { count, words }: ReturnType<typeof parseQuery>,
+): ReadonlyArray<DelegateMatch<Target>> {
   const typedNothing = count === null && words.length === 0;
   const found: Array<{ match: DelegateMatch<Target>; rank: number }> = [];
   for (const target of targets) {
@@ -294,7 +337,7 @@ export function matchDelegateTargets<Target extends DelegateTarget>(input: {
         target,
         usedBefore: usedAt >= 0,
         delegation: {
-          count: count ?? (typedNothing ? (last?.count ?? 1) : 1),
+          count: count ?? last?.count ?? 1,
           instanceId: target.instanceId,
           model: target.model,
           effort:
@@ -387,8 +430,6 @@ export interface DelegateAccountTarget extends DelegateTarget {
   readonly instanceId: ProviderInstanceId;
   readonly driverKind: ProviderDriverKind;
   readonly modelLabel: string;
-  /** Null for any account of the provider. */
-  readonly accountName: string | null;
   readonly providerName: string;
   /** For the model. For any account it is the one back first, and only once all are used up. */
   readonly usage: AccountUsage | null;

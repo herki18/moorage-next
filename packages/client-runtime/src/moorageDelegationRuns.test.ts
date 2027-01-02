@@ -1,4 +1,4 @@
-import { MessageId, NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MessageId, NodeId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
@@ -16,8 +16,39 @@ const run = (ordinal: number, status: Input["runs"][number]["status"] = "complet
   id: RunId.make(`run-${ordinal}`),
   ordinal,
   userMessageId: MessageId.make(`message-${ordinal}`),
+  rootNodeId: NodeId.make(`root-${ordinal}`),
   status,
 });
+const failure = (
+  ordinal: number,
+  reason: "usage_limit" | "provider_error",
+): Input["turnItems"][number] => {
+  const { id, rootNodeId } = run(ordinal);
+  return {
+    id: TurnItemId.make(`error-${ordinal}`),
+    threadId: ThreadId.make("main"),
+    runId: id,
+    nodeId: rootNodeId,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 1,
+    status: "failed",
+    title: null,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: DateTime.makeUnsafe("2026-12-24T10:01:00.000Z"),
+    type: "error",
+    failure: {
+      class: reason,
+      message: "Individual quota reached.",
+      code: null,
+      retryable: null,
+      resetAt: "2026-12-24T12:00:00.000Z",
+    },
+  };
+};
 const message = (ordinal: number, createdBy: "user" | "agent" = "user") => ({
   id: MessageId.make(`message-${ordinal}`),
   createdBy,
@@ -33,6 +64,7 @@ function helper(
     readonly status?: Input["subagents"][number]["status"];
     readonly child?: string;
     readonly at?: string;
+    readonly delivery?: NonNullable<Input["subagents"][number]["completionDelivery"]>["state"];
   } = {},
 ): Input["subagents"][number] {
   const at = DateTime.makeUnsafe(extra.at ?? "2026-12-24T10:00:10.000Z");
@@ -51,6 +83,9 @@ function helper(
       options: [{ id: "effort", value: extra.effort ?? "high" }],
     },
     status: extra.status ?? "completed",
+    ...(extra.delivery && {
+      completionDelivery: { state: extra.delivery, observedByRunId: null },
+    }),
     title: name,
     startedAt: at,
     updatedAt: at,
@@ -63,6 +98,7 @@ const results = (text: string, input: Partial<Input> = {}) =>
     runs: [run(1)],
     messages: [message(1)],
     subagents: [],
+    turnItems: [],
     anyDriver: (id) => (id === "any-claudeAgent" ? claude : null),
     isOutOfLimit: () => false,
     ...input,
@@ -101,6 +137,41 @@ describe("delegationResults", () => {
     expect(results(`Use ${opus(5)}`, running)?.[0]?.missing).toBe(0);
   });
 
+  it("waits with the missing ones while the agent may still start them itself", () => {
+    const missing = (last: Parameters<typeof helper>[1], input: Partial<Input> = {}) =>
+      results(`Use ${opus(5)}`, {
+        subagents: [helper("a", { delivery: "delivered" }), helper("b"), helper("c", last)],
+        ...input,
+      })?.[0]?.missing;
+    expect(missing({ status: "running" })).toBe(0);
+    // Waits for an answer.
+    expect(missing({ status: "waiting" })).toBe(0);
+    // Finished, and the agent is about to be woken with the result.
+    expect(missing({ delivery: "pending" })).toBe(0);
+    expect(missing({ delivery: "claimed" })).toBe(0);
+    const woken = { messages: [message(1), message(2, "agent")] };
+    const delivered = { delivery: "delivered" } as const;
+    expect(missing(delivered, { ...woken, runs: [run(1), run(2, "running")] })).toBe(0);
+    expect(missing(delivered, { ...woken, runs: [run(1), run(2)] })).toBe(2);
+    // Stopped by the user, so nobody is woken.
+    expect(missing({ status: "cancelled", delivery: "disposed" })).toBe(2);
+    // At a usage limit its work is over once the agent knows.
+    const isOutOfLimit: Input["isOutOfLimit"] = (id) => id === "thread-c";
+    expect(missing({ status: "failed", delivery: "claimed" }, { isOutOfLimit })).toBe(0);
+    expect(missing({ status: "failed", delivery: "delivered" }, { isOutOfLimit })).toBe(2);
+  });
+
+  it("knows when the main agent stopped at its own limit, unless it went on since", () => {
+    const text = `Use ${opus(5)}`;
+    const limited = { runs: [run(1, "failed")], turnItems: [failure(1, "usage_limit")] };
+    const resetAt = "2026-12-24T12:00:00.000Z";
+    expect(results(text, limited)?.[0]).toMatchObject({ missing: 5, agentLimit: { resetAt } });
+    const resumed = { ...limited, runs: [run(1, "failed"), run(2)], messages: [message(1)] };
+    expect(results(text, resumed)?.[0]?.agentLimit).toBeNull();
+    const broken = { ...limited, turnItems: [failure(1, "provider_error")] };
+    expect(results(text, broken)?.[0]?.agentLimit).toBeNull();
+  });
+
   it("keeps two delegations of one message apart, by model and account", () => {
     const text = `Use ${opus(1, "other")} and ${opus(2, "any-claudeAgent")}`;
     const subagents = [
@@ -119,6 +190,18 @@ describe("delegationResults", () => {
       missing: 0,
       helpers: [{ model: OPUS }, { model: "claude-haiku-5-5", effort: "low" }],
     });
+  });
+
+  it("leaves out what the agent starts for other work once all it was asked for have started", () => {
+    const other = { account: "other", model: "claude-haiku-5-5" };
+    const asked = [helper("a"), helper("b")];
+    const text = `Use ${opus(2)}`;
+    const found = results(text, { subagents: [helper("own", other), ...asked, helper("more")] });
+    expect(names(found)).toEqual([["a", "b"]]);
+    const short = results(text, {
+      subagents: [helper("a"), helper("x", other), helper("y", other)],
+    });
+    expect(names(short)).toEqual([["a", "x"]]);
   });
 
   it("counts what the agent starts later by itself, not what the next message asks for", () => {

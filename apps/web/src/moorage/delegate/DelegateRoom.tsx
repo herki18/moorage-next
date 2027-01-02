@@ -3,7 +3,10 @@ import { T, Var } from "gt-react";
 
 import { AccountRoom } from "../modelPicker/PickerAccountUsage";
 
-/** How much room a choice has: one account's limit, or how many accounts have any. */
+/**
+ * How much room a choice has: one account's limit, which gives way before the account's name, or how
+ * many accounts have any.
+ */
 export function DelegateRoom(props: {
   readonly target: Pick<DelegateAccountTarget, "usage" | "room" | "isOut">;
   readonly now: number;

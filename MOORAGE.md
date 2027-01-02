@@ -794,8 +794,9 @@ fork's file.
     `apps/server/src/moorage/delegation/askedTarget.ts` applies it for `delegate_task` and
     `create_threads`. It also puts `effort` under the name the model's provider uses. A linked
     computer does not know these ids.
-  - Agents learn it from `moorage/rules/agentRules.ts`. It has been tried with real agents, but has
-    no evals.
+  - Agents learn it from `moorage/rules/agentRules.ts`. It has been tried with real agents; its evals
+    (`evals/mcp-tool-use/cases/handing-over.ndjson`) have only been dry-run.
+  - `/d ` opens the same list and, like `/model`, comes before a command of that name an agent has.
   - T3 Code's files hold a few lines each: `composerEditor/mentions.ts` and
     `composerEditor/triggerContinuation.ts` in `client-runtime` (every app's menu stays open past the
     command's spaces), `OrchestratorMcpService.ts` in the server, and in `apps/web/src`:
