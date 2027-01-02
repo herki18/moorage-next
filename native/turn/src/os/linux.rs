@@ -128,6 +128,10 @@ pub fn end_with_reader() {
     handle(SIGPIPE, 0, 0);
 }
 
+pub fn arguments() -> Vec<OsString> {
+    env::args_os().skip(1).collect()
+}
+
 pub fn parent() -> c_int {
     // SAFETY: can't fail.
     unsafe { getppid() }

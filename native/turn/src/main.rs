@@ -23,8 +23,6 @@ use std::{
 const HELD: &str = "TURN_HELD";
 #[cfg(unix)]
 const GUARD: &str = "__guard";
-/// Everyone who waits reads the files of the whole line each time, so a long line must not look often.
-const POLL: Duration = Duration::from_secs(1);
 /// Agents' programs show nothing for a long wait otherwise, and one of them gives up after 30 min.
 const REMIND: Duration = Duration::from_secs(600);
 /// How often new numbers in a reason are written down: everyone who shows the line reads them.
@@ -66,8 +64,8 @@ place to others until it goes on. `systemd-run` inside a command escapes its mem
 #[cfg(windows)]
 const HELP_END: &str = "\
 When a command ends, everything it started ends too, a second later at the latest. One that does
-nothing for a minute lends its place to others until it goes on. What Windows itself starts for a
-command, such as WSL or Python from the Microsoft Store, escapes its memory limit and this end.
+nothing for a minute lends its place to others until it goes on. What a command has WSL run escapes
+its memory limit and this end.
 The limit counts what programs reserve, also when they don't use it. .NET sees it and keeps its own
 data below three quarters of it.";
 
@@ -88,7 +86,7 @@ fn fail(message: &str) -> ! {
 
 fn main() {
     os::notice_children();
-    let args: Vec<OsString> = env::args_os().skip(1).collect();
+    let args = os::arguments();
     #[cfg(unix)]
     if args.first().is_some_and(|arg| arg == GUARD) {
         exit(guard(&args[1..]));
@@ -188,7 +186,7 @@ fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
             }
             Ok(Answer::Wait(why)) => Some(why),
             Ok(Answer::Again) => {
-                thread::sleep(POLL);
+                thread::sleep(line.pause());
                 continue;
             }
             // Everyone who waits would start at once otherwise.
@@ -228,7 +226,7 @@ fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
             }
             _ => {}
         }
-        thread::sleep(POLL);
+        thread::sleep(line.pause());
         // Whoever wanted the result was killed. The place is kept, should they ask again.
         if os::is_abandoned(&parent) {
             return 143;

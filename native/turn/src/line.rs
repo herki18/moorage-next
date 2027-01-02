@@ -4,6 +4,7 @@
 
 use crate::os;
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -19,6 +20,10 @@ const VERSION: u32 = 1;
 const KEEP_PLACE: u64 = 600;
 /// Whoever holds the gate needs milliseconds. After this long it is stuck, and gets a new gate.
 const STUCK: Duration = Duration::from_secs(5);
+/// How often a waiting command looks for its turn. Everyone who waits reads the files of the whole
+/// line each time, alone with them, so in a long line on a slow disk it is less often.
+const POLL: Duration = Duration::from_secs(1);
+const LONGEST_POLL: Duration = Duration::from_secs(10);
 /// Seconds after which a command's use says more than its number.
 const SETTLED: u64 = 30;
 /// Runs of the same program in the same project that show what it usually needs.
@@ -199,6 +204,7 @@ struct Ended<'a> {
 pub struct Line {
     state: PathBuf,
     config: PathBuf,
+    pause: Cell<Duration>,
 }
 
 impl Ticket {
@@ -494,12 +500,14 @@ impl Line {
             Some(own) => Self {
                 state: own.clone(),
                 config: own,
+                pause: POLL.into(),
             },
             None => {
                 let home = os::home()?;
                 Self {
                     state: home.join(".local").join("state").join("turn"),
                     config: home.join(".config").join("turn"),
+                    pause: POLL.into(),
                 }
             }
         };
@@ -817,7 +825,13 @@ impl Line {
         if self.is_stopped(ticket) {
             return Ok(Answer::Stopped);
         }
-        match self.settings().plan(&self.look()?).remove(&ticket.entry.id) {
+        let start = Instant::now();
+        let all = self.look()?;
+        let waiting = all.iter().filter(|one| one.waits()).count() as u32;
+        // All of them together keep the gate for a quarter of the time at most.
+        let pause = start.elapsed() * waiting * 4;
+        self.pause.set(pause.clamp(POLL, LONGEST_POLL));
+        match self.settings().plan(&all).remove(&ticket.entry.id) {
             Some(Some(why)) => Ok(Answer::Wait(why)),
             Some(None) => {
                 ticket.entry.started = Some(now());
@@ -827,6 +841,11 @@ impl Line {
             }
             None => Err(io::Error::other("this command's file is gone")),
         }
+    }
+
+    /// Until the next look for a turn.
+    pub fn pause(&self) -> Duration {
+        self.pause.get()
     }
 
     pub fn finish(&self, ticket: Ticket, code: i32, how: &str, used: &Used) {

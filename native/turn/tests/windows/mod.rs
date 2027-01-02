@@ -72,6 +72,45 @@ fn a_helper_left_behind_is_ended_and_named() {
     assert!(begun.elapsed() < Duration::from_secs(30));
 }
 
+/// Windows starts what this Python starts outside the command's job.
+#[test]
+fn what_python_from_the_store_starts_belongs_to_the_command() {
+    let store = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join(r"Microsoft\WindowsApps");
+    let python = store.join("python.exe");
+    let runs = |python: &Path| Command::new(python).args(["-c", ""]).status();
+    if !runs(&python).is_ok_and(|status| status.success()) {
+        eprintln!("skipped: no Python from the Microsoft Store");
+        return;
+    }
+    let home = Home::new("store", "{}");
+    let mark = home.0.join("mark");
+    let script = "import subprocess, sys; child = subprocess.Popen(['sh', '-c', sys.argv[1]]); \
+                  sys.argv[2] == 'wait' and child.wait(); sys.exit(5)";
+    let inner = format!("sleep 9; touch {}", for_script(&mark));
+    let start = |how: &str| {
+        let words = [
+            "x",
+            "--",
+            python.to_str().unwrap(),
+            "-c",
+            script,
+            &inner,
+            how,
+        ];
+        home.command(TURN, &words).spawn().unwrap()
+    };
+    let output = start("leave").wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(5));
+    assert!(text(&output.stderr).contains("left running"), "{output:?}");
+    let mut forced = start("wait");
+    home.wait_for("running");
+    sleep(Duration::from_secs(4));
+    forced.kill().unwrap();
+    forced.wait().unwrap();
+    sleep(Duration::from_secs(9));
+    assert!(!mark.exists());
+}
+
 #[test]
 fn more_memory_than_asked_for_is_refused_and_named_as_the_reason() {
     let home = Home::new("refused", "{}");
@@ -206,6 +245,14 @@ fn arguments_arrive_unchanged_through_each_kind_of_program() {
             assert_eq!(said, args, "{front:?}");
         }
     }
+    // Everything behind a bare `--` that PowerShell would take for an option of its own.
+    let inner = format!("& '{TURN}' x -- by-cmd -m:4 -p:A='b c' --logger:trx -q");
+    let output = home.turn(&["x", "--", "powershell", "-NoProfile", "-Command", &inner]);
+    let said = text(&output.stdout);
+    assert_eq!(
+        said, r#"["-m:4","-p:A=b c","--logger:trx","-q"]"#,
+        "{output:?}"
+    );
     let output = home.turn(&["x", "--", "by-cmd", "two\nlines"]);
     assert_eq!(output.status.code(), Some(126), "{output:?}");
     assert!(output.stdout.is_empty());
@@ -265,6 +312,26 @@ fn a_command_gives_way_and_opens_no_window_and_its_result_is_its_own() {
         );
         assert_eq!(output.status.code(), Some(-1073741819));
     }
+}
+
+#[test]
+fn one_that_waits_goes_when_its_caller_and_its_reader_are_gone() {
+    let home = Home::new("gone", r#"{"total":1}"#);
+    let mut first = home.command(TURN, &["x", "--", "sleep", "99"]);
+    let mut first = first.env("TURN_IDLE_SECONDS", "99").spawn().unwrap();
+    home.wait_for("running");
+    let mut caller = home.command("cmd", &["/c", TURN, "x", "--", "true"]);
+    let mut caller = caller.spawn().unwrap();
+    home.wait_for("waiting");
+    let reader = caller.stderr.take();
+    caller.kill().unwrap();
+    caller.wait().unwrap();
+    sleep(Duration::from_secs(4));
+    assert!(home.list().contains("waiting"), "{}", home.list());
+    drop(reader);
+    home.wait_for("cut off");
+    first.kill().unwrap();
+    first.wait().unwrap();
 }
 
 /// Run by the test below, as it gives its own console away.

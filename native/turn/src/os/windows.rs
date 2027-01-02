@@ -3,6 +3,7 @@
 
 mod launch;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::mem::{MaybeUninit, zeroed};
@@ -20,25 +21,30 @@ use windows_sys::Wdk::Storage::FileSystem::{
 };
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
-    FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, ERROR_LOCK_VIOLATION,
+    ERROR_SHARING_VIOLATION, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle, SYNCHRONIZE,
 };
+use windows_sys::Win32::Storage::Packaging::Appx::GetPackageFullName;
 use windows_sys::Win32::System::Console::{
     CTRL_BREAK_EVENT, CTRL_C_EVENT, GetConsoleProcessList, GetStdHandle, STD_ERROR_HANDLE,
     SetConsoleCtrlHandler,
 };
 use windows_sys::Win32::System::IO::{CreateIoCompletionPort, GetQueuedCompletionStatus};
 use windows_sys::Win32::System::JobObjects::*;
-use windows_sys::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMANCE_INFORMATION};
-use windows_sys::Win32::System::SystemServices::JOB_OBJECT_MSG_JOB_MEMORY_LIMIT;
+use windows_sys::Win32::System::ProcessStatus::{
+    K32EnumProcesses, K32GetPerformanceInfo, PERFORMANCE_INFORMATION,
+};
+use windows_sys::Win32::System::SystemServices::{
+    JOB_OBJECT_MSG_JOB_MEMORY_LIMIT, JOB_OBJECT_MSG_NEW_PROCESS,
+};
 use windows_sys::Win32::System::Threading::{
     BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, CREATE_SUSPENDED, GetCurrentProcess,
     GetProcessTimes, INFINITE, OpenProcess, PROCESS_BASIC_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
-    TerminateProcess, WaitForSingleObject,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+    QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
 
 pub use launch::find;
@@ -85,6 +91,36 @@ fn is_code(error: &io::Error, codes: &[u32]) -> bool {
 }
 
 // ---- What reaches `turn` itself
+
+/// As they were given. After a bare `--`, PowerShell makes two of `-m:4`, whatever program it calls.
+pub fn arguments() -> Vec<OsString> {
+    let mut args: Vec<OsString> = env::args_os().skip(1).collect();
+    let is_torn = |arg: &OsString| {
+        let arg = arg.to_string_lossy();
+        arg.len() > 2 && arg.starts_with('-') && arg.ends_with(':')
+    };
+    let caller = || {
+        let parent = parent()?;
+        name_of(parent.as_raw_handle())
+    };
+    let mut at = args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(args.len());
+    if args[at..].iter().any(is_torn)
+        && caller()
+            .is_some_and(|name| ["powershell", "pwsh"].contains(&&*name.to_ascii_lowercase()))
+    {
+        while at + 1 < args.len() {
+            if is_torn(&args[at]) {
+                let rest = args.remove(at + 1);
+                args[at].push(rest);
+            }
+            at += 1;
+        }
+    }
+    args
+}
 
 static SENT: AtomicU32 = AtomicU32::new(0);
 static TYPED: AtomicU32 = AtomicU32::new(0);
@@ -138,28 +174,33 @@ pub fn send(pid: u32, signal: i32) {
     }
 }
 
-/// The program that started this one, if it still runs.
-pub fn parent() -> Option<OwnedHandle> {
+/// The number of the program that started this one. Another program may have it by now.
+fn parent_of(process: HANDLE) -> u32 {
     // SAFETY: all zero is a valid value of it, and it lives through the call.
-    let pid = unsafe {
+    unsafe {
         let mut about: PROCESS_BASIC_INFORMATION = zeroed();
         let size = size_of_val(&about) as u32;
         let about_at = (&raw mut about).cast();
         NtQueryInformationProcess(
-            GetCurrentProcess(),
+            process,
             ProcessBasicInformation,
             about_at,
             size,
             ptr::null_mut(),
         );
         about.InheritedFromUniqueProcessId as u32
-    };
+    }
+}
+
+/// The program that started this one, if it still runs.
+pub fn parent() -> Option<OwnedHandle> {
+    // SAFETY: needs no closing.
+    let pid = parent_of(unsafe { GetCurrentProcess() });
     let rights = PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
     // SAFETY: the handle is this function's own.
     let parent = owned(unsafe { OpenProcess(rights, 0, pid) }).ok()?;
     // SAFETY: needs no closing.
     let own = born(unsafe { GetCurrentProcess() });
-    // A later program may have its number by now.
     (born(parent.as_raw_handle()) <= own).then_some(parent)
 }
 
@@ -206,7 +247,7 @@ pub fn is_abandoned(parent: &Option<OwnedHandle>) -> bool {
 
 pub struct Job {
     job: OwnedHandle,
-    /// Where Windows says that memory was refused.
+    /// Where Windows says what happens in it.
     port: OwnedHandle,
 }
 
@@ -261,9 +302,9 @@ impl Job {
         Ok(())
     }
 
-    /// Whether Windows refused a program in it memory since the last call.
-    fn has_refused(&self) -> bool {
-        let mut has_refused = false;
+    /// What happened since the last call, each with the number of a program.
+    fn messages(&self) -> Vec<(u32, u32)> {
+        let mut messages = Vec::new();
         loop {
             let (mut message, mut key, mut pid) = (0, 0, ptr::null_mut());
             // SAFETY: all three live through the call, which doesn't wait.
@@ -277,9 +318,9 @@ impl Job {
                 )
             };
             if is_more == 0 {
-                return has_refused;
+                return messages;
             }
-            has_refused |= message == JOB_OBJECT_MSG_JOB_MEMORY_LIMIT;
+            messages.push((message, pid.addr() as u32));
         }
     }
 }
@@ -294,9 +335,13 @@ pub fn new_group(id: &str, memory: Option<u64>) -> Option<(String, Front)> {
 /// A command that runs.
 pub struct Running {
     child: Child,
-    /// None for what Windows lets into no job, such as Python from the Microsoft Store.
+    /// None when the job around `turn` allows none in it.
     job: Option<Job>,
     is_cygwin: bool,
+    was_refused_memory: bool,
+    /// Programs from the Microsoft Store in the job and what they started, with when they began.
+    from_store: BTreeMap<u32, u64>,
+    seen: BTreeSet<u32>,
 }
 
 /// Starts a command in its job, or in one without limits when it has none. None when it can't be in
@@ -328,6 +373,9 @@ pub fn start(command: &mut Command, front: Front) -> io::Result<Option<Running>>
         child,
         job,
         is_cygwin: launch::is_cygwin(Path::new(command.get_program())),
+        was_refused_memory: false,
+        from_store: BTreeMap::new(),
+        seen: BTreeSet::new(),
     }))
 }
 
@@ -338,7 +386,9 @@ impl Running {
 
     /// The command's own result, if it ends within `time`.
     pub fn result(&mut self, time: Duration) -> io::Result<Option<i32>> {
-        if !has_ended_within(self.child.as_raw_handle(), time) {
+        let has_ended = has_ended_within(self.child.as_raw_handle(), time);
+        self.take_in();
+        if !has_ended {
             return Ok(None);
         }
         let code = self.child.wait()?.code().unwrap_or(1);
@@ -353,7 +403,42 @@ impl Running {
     pub fn totals(&self) -> Option<(u64, u64, bool)> {
         let job = self.job.as_ref()?;
         let (peak, processor, _) = totals(job.job.as_raw_handle())?;
-        Some((peak, processor, job.has_refused()))
+        Some((peak, processor, self.was_refused_memory))
+    }
+
+    /// Windows starts outside the job what a program from the Microsoft Store starts, such as its
+    /// Python, but lets it in afterwards.
+    fn take_in(&mut self) {
+        let Some(job) = &self.job else { return };
+        for (message, pid) in job.messages() {
+            self.was_refused_memory |= message == JOB_OBJECT_MSG_JOB_MEMORY_LIMIT;
+            if message == JOB_OBJECT_MSG_NEW_PROCESS
+                && let Some(process) = Process::open(pid).filter(Process::is_from_store)
+            {
+                self.from_store.insert(pid, process.born);
+            }
+        }
+        if self.from_store.is_empty() {
+            return;
+        }
+        let all: BTreeSet<_> = all_pids().into_iter().collect();
+        let mut new: Vec<_> = all
+            .difference(&self.seen)
+            .filter_map(|pid| Process::open(*pid))
+            .collect();
+        self.seen = all;
+        // One may have started the next before it was found itself.
+        while let Some(at) = new.iter().position(|one| {
+            let parent = self.from_store.get(&one.parent);
+            parent.is_some_and(|born| *born <= one.born)
+        }) {
+            let one = new.swap_remove(at);
+            // SAFETY: both handles are held here. One that is in it already stays there.
+            unsafe {
+                AssignProcessToJobObject(job.job.as_raw_handle(), one.handle.as_raw_handle())
+            };
+            self.from_store.insert(one.pid, one.born);
+        }
     }
 
     /// Ends what the command left running, and names it. Most are just about to end by themselves,
@@ -367,11 +452,54 @@ impl Running {
         while !is_empty(job) && start.elapsed() < patience {
             thread::sleep(Duration::from_millis(5));
         }
-        let names = pids(job).into_iter().filter_map(name_of);
+        let names = pids(job).into_iter().filter_map(name_of_pid);
         // Windows starts that one beside a program without a console.
         let names: Vec<_> = names.filter(|name| name != "conhost").collect();
         end(job, SIGKILL);
         names
+    }
+}
+
+struct Process {
+    pid: u32,
+    parent: u32,
+    born: u64,
+    handle: OwnedHandle,
+}
+
+impl Process {
+    /// None for one that is gone, or is the system's or another person's.
+    fn open(pid: u32) -> Option<Self> {
+        let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA | PROCESS_TERMINATE;
+        // SAFETY: the handle is the result's own.
+        let handle = owned(unsafe { OpenProcess(rights, 0, pid) }).ok()?;
+        Some(Self {
+            pid,
+            parent: parent_of(handle.as_raw_handle()),
+            born: born(handle.as_raw_handle()),
+            handle,
+        })
+    }
+
+    fn is_from_store(&self) -> bool {
+        // SAFETY: asked with no room for it, it only says whether there is a name.
+        let answer =
+            unsafe { GetPackageFullName(self.handle.as_raw_handle(), &mut 0, ptr::null_mut()) };
+        answer == ERROR_INSUFFICIENT_BUFFER
+    }
+}
+
+fn all_pids() -> Vec<u32> {
+    let mut pids = vec![0; 4096];
+    loop {
+        let (size, mut filled) = (size_of_val(&*pids) as u32, 0);
+        // SAFETY: the list has that size.
+        unsafe { K32EnumProcesses(pids.as_mut_ptr(), size, &mut filled) };
+        if filled < size {
+            pids.truncate(filled as usize / size_of::<u32>());
+            return pids;
+        }
+        pids.resize(pids.len() * 2, 0);
     }
 }
 
@@ -529,21 +657,20 @@ pub fn end_group(name: &str) -> bool {
 
 pub fn forget_group(_: &str) {}
 
-fn name_of(pid: u32) -> Option<String> {
+fn name_of_pid(pid: u32) -> Option<String> {
     let rights = PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
     // SAFETY: the handle is this function's own.
     let process = owned(unsafe { OpenProcess(rights, 0, pid) }).ok()?;
+    name_of(process.as_raw_handle())
+}
+
+fn name_of(process: HANDLE) -> Option<String> {
     let mut text = [0; 1024];
     let mut length = text.len() as u32;
     // SAFETY: a number can outlive its program; this one still runs.
     let is_named = unsafe {
-        WaitForSingleObject(process.as_raw_handle(), 0) == WAIT_TIMEOUT
-            && QueryFullProcessImageNameW(
-                process.as_raw_handle(),
-                0,
-                text.as_mut_ptr(),
-                &mut length,
-            ) != 0
+        WaitForSingleObject(process, 0) == WAIT_TIMEOUT
+            && QueryFullProcessImageNameW(process, 0, text.as_mut_ptr(), &mut length) != 0
     };
     let path = String::from_utf16_lossy(&text[..length as usize]);
     let name = Path::new(&path).file_stem()?.to_string_lossy();
@@ -552,7 +679,7 @@ fn name_of(pid: u32) -> Option<String> {
 
 /// Whether a process with this number is a `turn`.
 pub fn is_turn(pid: u32) -> bool {
-    name_of(pid).is_some_and(|name| name.eq_ignore_ascii_case("turn"))
+    name_of_pid(pid).is_some_and(|name| name.eq_ignore_ascii_case("turn"))
 }
 
 /// Windows has no Ctrl-Z.
