@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../../config.ts";
+import { renameWhenFree } from "./renameWhenFree.ts";
 
 /** There once a restore is decided: from then on it is finished, whatever stops. */
 const READY = "ready.json";
@@ -89,9 +90,9 @@ export const finishRestore = Effect.gen(function* () {
       if (!(yield* fs.exists(`${file}${side}`))) continue;
       yield* replaced === null
         ? fs.remove(`${file}${side}`)
-        : fs.rename(`${file}${side}`, path.join(replaced, `${name}${side}`));
+        : renameWhenFree(`${file}${side}`, path.join(replaced, `${name}${side}`));
     }
-    yield* fs.rename(fresh, file);
+    yield* renameWhenFree(fresh, file);
   }
   yield* fs.remove(folder, { recursive: true });
 }).pipe(finishing.withPermit, Effect.withSpan("moorage.finishRestore"));

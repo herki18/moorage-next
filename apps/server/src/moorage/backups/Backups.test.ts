@@ -8,16 +8,21 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { MOORAGE_BACKUPS_ROUTE } from "@t3tools/contracts/moorageBackups";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as PlatformError from "effect/PlatformError";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as ServerConfig from "../../config.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
@@ -43,7 +48,14 @@ const layerSetsOn = (baseDir: string) =>
   );
 
 /** A computer that takes backups, on a real socket and a disk of its own. */
-const serve = Effect.fn(function* (name: string, home: string) {
+const serve = Effect.fn(function* (
+  name: string,
+  home: string,
+  disk?: {
+    readonly platform: NodeJS.Platform;
+    readonly rename: (fs: FileSystem.FileSystem) => FileSystem.FileSystem["rename"];
+  },
+) {
   const baseDir = NodePath.join(home, name);
   const descriptor = descriptorOf(`environment-${name}`, name, { moorageBackups: true });
   // One of its own, so that several run in one test.
@@ -52,7 +64,21 @@ const serve = Effect.fn(function* (name: string, home: string) {
     descriptor,
     Layer.empty,
     BackupHttp.layer.pipe(
-      Layer.provide(ReceivedBackups.layer),
+      Layer.provide(
+        disk === undefined
+          ? ReceivedBackups.layer
+          : ReceivedBackups.layer.pipe(
+              Layer.provide(
+                Layer.effect(
+                  FileSystem.FileSystem,
+                  Effect.map(FileSystem.FileSystem, (fs) => ({ ...fs, rename: disk.rename(fs) })),
+                ),
+              ),
+            ),
+      ),
+      HttpRouter.provideRequest(
+        disk === undefined ? Layer.empty : Layer.succeed(HostProcess.Platform, disk.platform),
+      ),
       Layer.provide(layerSetsOn(baseDir)),
     ),
   ).pipe(Effect.provide(server));
@@ -270,6 +296,97 @@ it.effect(
         assert.lengthOf(old.folders(), 1);
       }),
     ),
+);
+
+it.effect("moves to another computer once the one with the backups has stayed away", () =>
+  run((home) =>
+    Effect.gen(function* () {
+      const a = yield* start(home);
+      const laptop = yield* serve("laptop", home);
+      yield* linkTo(a.links, laptop, "full-access");
+      yield* a.look;
+      const nextDay = TestClock.adjust("1 day").pipe(Effect.andThen(a.look));
+      const elsewhere = Effect.map(a.status, (status) => status.elsewhere);
+      const first = yield* elsewhere;
+
+      // With no other computer it stays as it is, and says so.
+      yield* laptop.off;
+      for (let day = 0; day < 4; day++) yield* nextDay;
+      assert.deepEqual(yield* elsewhere, { ...first!, problem: "unreachable" });
+      yield* laptop.back;
+      yield* a.look;
+      assert.deepInclude(yield* elsewhere, { label: "laptop", problem: null });
+
+      const spare = yield* serve("a-spare", home);
+      yield* linkTo(a.links, spare, "full-access");
+      // Off for a weekend.
+      yield* laptop.off;
+      yield* nextDay;
+      yield* nextDay;
+      assert.deepEqual(spare.folders(), []);
+      assert.deepInclude(yield* elsewhere, { label: "laptop", problem: "unreachable" });
+      yield* laptop.back;
+      yield* a.look;
+      assert.deepInclude(yield* elsewhere, { label: "laptop", problem: null });
+      assert.deepEqual(spare.folders(), []);
+
+      yield* laptop.off;
+      yield* nextDay;
+      yield* nextDay;
+      assert.deepEqual(spare.folders(), []);
+      yield* nextDay;
+      const newest = () => a.folders().toSorted().at(-1);
+      assert.include(spare.folders(), newest());
+      assert.deepInclude(yield* elsewhere, { label: "a-spare", problem: null });
+      // And it stays there when the first one is back.
+      yield* laptop.back;
+      const before = laptop.folders();
+      yield* nextDay;
+      assert.deepEqual(laptop.folders(), before);
+      assert.include(spare.folders(), newest());
+    }),
+  ),
+);
+
+it.effect("keeps a backup on Windows although a virus scanner still has its files open", () =>
+  run((home) =>
+    Effect.gen(function* () {
+      const a = yield* start(home);
+      const tries = yield* Queue.unbounded<void>();
+      let scanning = 2;
+      const laptop = yield* serve("laptop", home, {
+        platform: "win32",
+        rename: (fs) => (from, to) =>
+          from.includes(".arriving-") && !from.includes("t3-write-")
+            ? Queue.offer(tries, undefined).pipe(
+                Effect.andThen(
+                  Effect.suspend(() =>
+                    scanning-- > 0
+                      ? Effect.fail(
+                          PlatformError.systemError({
+                            _tag: "PermissionDenied",
+                            module: "FileSystem",
+                            method: "rename",
+                            cause: Object.assign(new Error("in use"), { code: "EPERM" }),
+                          }),
+                        )
+                      : fs.rename(from, to),
+                  ),
+                ),
+              )
+            : fs.rename(from, to),
+      });
+      yield* linkTo(a.links, laptop, "full-access");
+      const looking = yield* a.look.pipe(Effect.forkScoped);
+      for (let wait = 0; wait < 2; wait++) {
+        yield* Queue.take(tries);
+        yield* TestClock.adjust("100 millis");
+      }
+      yield* Fiber.join(looking);
+      assert.deepInclude((yield* a.status).elsewhere, { label: "laptop", problem: null });
+      assert.deepEqual(laptop.folders(), a.folders());
+    }),
+  ),
 );
 
 it.effect("says when no backup could be made, and keeps those from before", () =>

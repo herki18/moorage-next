@@ -1,14 +1,13 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Moorage Next's own copy, English only */
-import type {
-  MoorageBackupSendProblem,
-  MoorageBackupStatus,
+import {
+  MOORAGE_BACKUP_AWAY_MS,
+  type MoorageBackupSendProblem,
+  type MoorageBackupStatus,
 } from "@t3tools/contracts/moorageBackups";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** One a day, so at two days one is missing. */
 const OLD_MS = 2 * DAY_MS;
-/** A computer that is off for a weekend is no fault. */
-const AWAY_MS = 3 * DAY_MS;
 
 export const BACKUPS_TITLE = "Backups";
 export const BACKUPS_NOTE =
@@ -100,7 +99,10 @@ export function backupPlaces(
   const { label } = elsewhere;
   const has = elsewhere.newest;
   const current = has !== null && has.takenAt === newest?.takenAt;
-  const away = elsewhere.problem === "unreachable" && has !== null && now - has.takenAt < AWAY_MS;
+  const away =
+    elsewhere.problem === "unreachable" &&
+    has !== null &&
+    now - has.takenAt < MOORAGE_BACKUP_AWAY_MS;
   return [
     here,
     {

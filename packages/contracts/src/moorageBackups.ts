@@ -71,6 +71,12 @@ export const MoorageBackupAnswer = Schema.Union([
 ]);
 export type MoorageBackupAnswer = typeof MoorageBackupAnswer.Type;
 
+/**
+ * How old the newest backup on a computer that is off may get, in milliseconds. Then apps warn, and
+ * another computer may take its place. A weekend is shorter.
+ */
+export const MOORAGE_BACKUP_AWAY_MS = 3 * 24 * 60 * 60 * 1000;
+
 /** Why a linked computer does not have the newest backup. */
 export const MoorageBackupSendProblem = Schema.Literals([
   "unreachable",

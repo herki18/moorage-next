@@ -1,5 +1,6 @@
 import { EnvironmentId, NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import {
+  MOORAGE_BACKUP_AWAY_MS,
   MOORAGE_BACKUP_PIECE_BYTES,
   MOORAGE_BACKUPS_ROUTE,
   MoorageBackupAnswer,
@@ -49,7 +50,7 @@ const AGAIN_AFTER_MS = Duration.toMillis(Duration.hours(1));
 
 /**
  * The computers that may get the backups, in the order they are tried: the one that has them
- * already, then the others by name. All that decides where the backups go is here.
+ * already, then the others by name. `sendIfDue` goes on to the next when one can't take it.
  */
 const receiversOf = (links: ReadonlyArray<PeerLinkSummary>, chosen: EnvironmentId | undefined) =>
   links
@@ -265,8 +266,14 @@ export const make = Effect.gen(function* () {
           cause,
         });
       refused.set(environmentId, { label, reason, of, at: now });
-      // The one that has the backups before this is off: it gets this one when it is back.
-      if (environmentId === receiver?.environmentId && reason === "unreachable") return;
+      // The one that has the backups is off, and gets this one when it is back. One that stays away
+      // may never be, and then the newest would be on no other disk than this server's.
+      if (
+        environmentId === receiver?.environmentId &&
+        reason === "unreachable" &&
+        now - receiver.takenAt < MOORAGE_BACKUP_AWAY_MS
+      )
+        return;
     }
   });
 

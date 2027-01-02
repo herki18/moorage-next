@@ -571,7 +571,9 @@ fork's file.
     backup it could not open itself is still one.
   - A received backup stays when the link ends, as that may be the day it is for. They lie in a folder
     of the main server's permanent id, so another server's never push them out.
-  - `receiversOf` alone decides which computer gets them.
+  - One computer gets them and keeps that job while it is off, until it has had no new one for
+    `MOORAGE_BACKUP_AWAY_MS`. Then the first other one that takes a backup has the job for good.
+    `receiversOf` says in which order they are asked, and `sendIfDue` when to go on to the next.
 - Work Items, Milestones and Goals, a part of their own, kept on the server that keeps Products
   (the same rule, `products/home.ts`) and apart from it: a Work failure leaves Products and
   Artifacts on. Ours alone: `apps/server/src/moorage/work/`, `packages/contracts/src/moorageWork.ts`,

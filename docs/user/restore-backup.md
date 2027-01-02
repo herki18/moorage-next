@@ -1,6 +1,6 @@
 # Put back Moorage Next's Work Items, skills and Products
 
-The main server saves its Work Items, skills, Products and their instructions together once a day. It keeps the last 14 backups, and sends the newest to one computer it is linked to with full access. Settings > Products, and the main server's page in the phone apps, say when the last one was made and in which folder it is, on both computers.
+The main server saves its Work Items, skills, Products and their instructions together once a day. It keeps the last 14 backups, and sends the newest to one computer it is linked to with full access. If that computer stays away for three days, another linked computer takes over. Settings > Products, and the main server's page in the phone apps, say when the last one was made and in which folder it is, on both computers.
 
 A backup does not hold artifacts, chat history or the keys of MCP servers.
 

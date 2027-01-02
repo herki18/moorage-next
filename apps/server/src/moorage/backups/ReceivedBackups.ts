@@ -13,6 +13,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ServerConfig from "../../config.ts";
 import * as BackupSets from "./BackupSets.ts";
 import { isDiskFull, MANIFEST } from "./BackupSets.ts";
+import { renameWhenFree } from "./renameWhenFree.ts";
 
 export class BackupNotKeptError extends Schema.TaggedError<BackupNotKeptError>()(
   "BackupNotKeptError",
@@ -78,7 +79,7 @@ const make = Effect.gen(function* () {
     const into = folderOf(manifest.mainServer);
     const folder = path.join(into, manifest.id);
     yield* fs.remove(folder, { recursive: true, force: true });
-    yield* fs.rename(arriving, folder);
+    yield* renameWhenFree(arriving, folder).pipe(Effect.provideService(FileSystem.FileSystem, fs));
     yield* sets.prune(into);
     return { status: "kept" as const, folder };
   });

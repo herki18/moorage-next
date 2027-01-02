@@ -28,6 +28,7 @@ import * as ProductsDatabase from "../products/ProductsDatabase.ts";
 import * as SkillsDatabase from "../skills/SkillsDatabase.ts";
 import * as WorkDatabase from "../work/WorkDatabase.ts";
 import { tellListsReplaced } from "./listsReplaced.ts";
+import { renameWhenFree } from "./renameWhenFree.ts";
 import { replaceOpenLists } from "./replaceOpenLists.ts";
 import {
   decideRestore,
@@ -353,7 +354,7 @@ const make = Effect.gen(function* () {
       };
       yield* finish(working, manifest);
       const folder = path.join(into, manifest.id);
-      yield* fs.rename(working, folder);
+      yield* renameWhenFree(working, folder).pipe(provideFiles);
       return { folder, manifest };
     },
     Effect.scoped,
