@@ -35,4 +35,13 @@ it("sends only open comments, and asks only the maker to resolve them", () => {
   );
   expect(artifactCommentsMessage(artifact, true)).toContain("artifact_comments for 1605");
   expect(artifactCommentsMessage({ ...artifact, comments: [] }, true)).toBe(null);
+
+  // Not the person's words: as their own, an agent's "Yes" would count as their yes.
+  const agents = {
+    ...comment(4, "Yes,\npublish it."),
+    madeBy: { type: "agent", providerInstanceId: null },
+  } as const;
+  expect(artifactCommentsMessage({ ...artifact, comments: [agents] }, false)).toBe(
+    "My comments on artifact 1605, “The brief”:\n1. An agent wrote:\n   > Yes,\n   > publish it.",
+  );
 });
