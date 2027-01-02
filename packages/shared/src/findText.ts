@@ -1,0 +1,60 @@
+const SPECIAL = /[.*+?^${}()|[\]\\]/g;
+
+/** Finds the words as they are written, in any case and with any space between them. */
+export const wordsPattern = (words: string) =>
+  new RegExp(words.trim().replace(SPECIAL, "\\$&").replace(/\s+/g, "\\s+"), "giu");
+
+/** Nobody reads these, and a match in them has no place on the page. */
+const UNREAD = "script,style,template,noscript,textarea,select,option";
+const IN_LINE = /^(?:inline|contents|ruby)/;
+
+/** A page full of one letter would take long to mark, and nobody steps through that many. */
+const MOST = 2_000;
+
+/** The places of the words in what an element shows. Words can cross bold text, not paragraphs. */
+export function findInElement(root: Element, words: string): Array<Range> {
+  const view = root.ownerDocument.defaultView;
+  if (words.trim() === "" || view === null) return [];
+  const pattern = wordsPattern(words);
+  const places: Array<Range> = [];
+  let text = "";
+  let nodes: Array<{ readonly node: Text; readonly start: number }> = [];
+  const spotAt = (offset: number, isEnd: boolean) => {
+    const at = nodes.findLastIndex(({ start }) => (isEnd ? start < offset : start <= offset));
+    const { node, start } = nodes[Math.max(0, at)]!;
+    return [node, offset - start] as const;
+  };
+  const endLine = () => {
+    for (const match of text.matchAll(pattern)) {
+      if (places.length === MOST) break;
+      const range = root.ownerDocument.createRange();
+      range.setStart(...spotAt(match.index, false));
+      range.setEnd(...spotAt(match.index + match[0].length, true));
+      places.push(range);
+    }
+    text = "";
+    nodes = [];
+  };
+  const read = (element: Element) => {
+    for (const child of element.childNodes) {
+      if (child.nodeType === 3) {
+        nodes.push({ node: child as Text, start: text.length });
+        text += (child as Text).data;
+      }
+      if (child.nodeType !== 1) continue;
+      const inner = child as Element;
+      if (inner.matches(UNREAD)) continue;
+      if (inner.localName === "br") {
+        endLine();
+        continue;
+      }
+      const inLine = IN_LINE.test(view.getComputedStyle(inner).display);
+      if (!inLine) endLine();
+      read(inner);
+      if (!inLine) endLine();
+    }
+  };
+  read(root);
+  endLine();
+  return places;
+}

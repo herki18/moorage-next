@@ -17,6 +17,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
+import { ownWindowsProgram } from "../moorage/windowsProgram.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
 import { runServicePreflight } from "./servicePreflight.ts";
@@ -1195,7 +1196,8 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(plan.unitPath).toBe(
         path.join(path.dirname(plan.baseDir), "AppData", "Local", "t3code", "t3code-task.xml"),
       );
-      expect(BootService.bootServiceProgramOf(task)).toBe(runtime.entryPath);
+      expect(BootService.bootServiceProgramOf(task)).toBe(ownWindowsProgram(runtime.entryPath));
+      expect(task).toContain("moorage-next.exe");
       expect(BootService.bootServiceBaseDirOf(task)).toBe(plan.baseDir);
       expect(task).toContain("<UserId>PC\\theo</UserId>");
       expect(task).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
@@ -1252,7 +1254,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       yield* newer.install({ start: false });
       const newerRuntime = pinnedRuntimePaths(yield* Path.Path, plan.baseDir, "1.2.4", "win32");
       expect(BootService.bootServiceProgramOf(control.task?.xml ?? "")).toBe(
-        newerRuntime.entryPath,
+        ownWindowsProgram(newerRuntime.entryPath),
       );
       expect(control.task?.enabled).toBe(true);
 
@@ -1261,7 +1263,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       control.task = { xml: control.task?.xml ?? "", enabled: false };
       yield* newer.install({ start: false });
       expect(control.task).toMatchObject({ enabled: false });
-      expect(BootService.bootServiceProgramOf(control.task.xml)).toBe(newerRuntime.entryPath);
+      expect(BootService.bootServiceProgramOf(control.task.xml)).toBe(
+        ownWindowsProgram(newerRuntime.entryPath),
+      );
       expect((yield* service.status).problems).toEqual(["service-disabled", "restart-pending"]);
 
       commands.length = 0;

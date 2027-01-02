@@ -1,7 +1,11 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { HTML_RENDER_MAX_FIT_HEIGHT, htmlRenderPageScale } from "@t3tools/shared/htmlRender";
+import {
+  HTML_RENDER_FIND_PARAM,
+  HTML_RENDER_MAX_FIT_HEIGHT,
+  htmlRenderPageScale,
+} from "@t3tools/shared/htmlRender";
 import { ExternalLinkIcon, Maximize2Icon } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -123,6 +127,13 @@ function PictureContent({
   );
 }
 
+/** Served like this, a page can look for words in itself, also one from before there was a search. */
+function findable(src: string) {
+  const url = new URL(src);
+  url.searchParams.set(HTML_RENDER_FIND_PARAM, "");
+  return url.href;
+}
+
 type PageDocument = ComponentProps<typeof HtmlRenderDocument>;
 
 interface PageProps extends Pick<PageDocument, "onCite" | "onAskInSideChat" | "onComment"> {
@@ -157,7 +168,7 @@ function DrawnPage({
   const state = useLongLivedAssetUrl(src === null ? environmentId : null, resourceOf(artifact));
   if (src === null && state._tag === "Success")
     // The page sends Escape and what is selected only when its address asks for it.
-    setSrc(previewSrc(state.url, true));
+    setSrc(findable(previewSrc(state.url, true)));
   const [height, setHeight] = useState(480);
   // An artifact is only its file, so the page tells its own width.
   const [pageWidth, setPageWidth] = useState<number>();
