@@ -1,6 +1,6 @@
 # Heavy commands on your computers
 
-Type checks, builds and large test runs of several agents can fill a computer's memory together. On Linux, Moorage Next brings `turn`: a command started with it waits until the computer has room, then runs in a memory group of its own. The **Builds** page shows what runs and waits on each computer, and holds the limits.
+Type checks, builds and large test runs of several agents can fill a computer's memory together. On Linux and Windows, Moorage Next brings `turn`: a command started with it waits until the computer has room, then runs in a memory group of its own. The **Builds** page shows what runs and waits on each computer, and holds the limits.
 
 - **Open Builds**: Click **Builds** beside **Usage** in the sidebar footer (web/desktop), open **Builds** beside **Usage** in navigation (in the tab bar or at the top of Settings on phones), or type **Builds** in the command palette. Pick the computer at the top of the page.
 - **Navigation indicator**: The **Builds** entry stays hidden while no connected computer takes turns, and shows a dot while something waits. You can also hide it in **Settings → Appearance → Sidebar** (web/desktop) or **Settings → Navigation tabs** (mobile).
@@ -30,7 +30,7 @@ The limits are kept in `~/.config/turn/settings.json` as well, where `turn` read
 
 If several Moorage Next servers run on one computer, the first one keeps its limits. The others show them, and say so.
 
-Taking turns works on Linux only for now. On Windows and macOS the page says so; the limit on workers works there as well, and on Windows the memory limits for agents do too.
+Taking turns works on Linux and Windows. On macOS it doesn't yet, and the page says so; the limit on workers works there as well.
 
 ## Use `turn` in a project's scripts
 
@@ -42,12 +42,15 @@ turn typecheck --memory 4 -- npx tsc --noEmit
 
 - `typecheck` is the kind: any word you like. Commands of the same kind share a limit.
 - `--memory` is optional. The command then also waits until that many gigabytes are free, and may use no more. Without it, the command only takes a place.
-- Output and exit code are the command's own. If a computer may not have `turn`, let the script test for it first: `command -v turn`.
+- Output and exit code are the command's own. If a computer may not have `turn`, let the script test for it first: `command -v turn`, or `Get-Command turn` in PowerShell.
 - A person who types the command in a terminal doesn't wait, but takes a place that counts for the others.
+- On Windows, the number counts the memory that programs reserve, which is often more than they use, so ask for more there. At the limit Windows ends nothing: it refuses, and the command fails by itself.
 - When the command ends, so does everything it started. Don't use `turn` for something that is meant to go on, such as a dev server.
 - Waiting counts towards an agent's time limit. If its command is cut off while waiting, the same command from the same folder gets its place back for ten minutes.
 
 `turn list` shows the line in a terminal, `turn stop` with the number from that list ends a command, and `TURN_OFF=1` in front of a command skips the wait once. Agents learn the rest from `turn help`. Notes for agents about one computer go in `~/.config/turn/notes.md`, which `turn help` prints too; don't put secrets there.
+
+On Windows, these files are in your user folder, such as `C:\Users\you\.config\turn`. Agents find `turn` there by its name. Your own terminal doesn't: the program is in `runtime\turn\bin` in the data folder of Moorage Next, usually `%LOCALAPPDATA%\MoorageNext\home`.
 
 ## Storage
 
@@ -91,7 +94,7 @@ Codex starts login shells, which can set that folder again. Its builds then stay
 
 ## The older build queue
 
-`cargo` and `dotnet` still go through the build queue Moorage Next had before `turn`. Where it is installed and has something to show, or is held, the page has it under **Now** as **Older build queue**. If it isn't running, one line there says so. The rest of this page is about that queue.
+On Linux, `cargo` and `dotnet` still go through the build queue Moorage Next had before `turn`. Where it is installed and has something to show, or is held, the page has it under **Now** as **Older build queue**. If it isn't running, one line there says so. The rest of this page is about that queue.
 
 ### What goes through the queue
 

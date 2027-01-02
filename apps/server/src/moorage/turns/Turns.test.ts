@@ -38,6 +38,9 @@ const clones = ["one", "two"].map((name) => ({
 }));
 const lonely = { id: ProjectId.make("lonely"), title: "Notes", identity: null };
 
+const platform = HostProcess.Platform.defaultValue();
+const isWindows = platform === "win32";
+
 /** A computer with a line of its own, and a `turn` that only has the name. */
 const setup = Effect.fnUntraced(function* (
   options: {
@@ -50,16 +53,20 @@ const setup = Effect.fnUntraced(function* (
     Effect.promise(async () =>
       NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "turns-"))),
     ),
-    (folder) => Effect.promise(() => NodeFSP.rm(folder, { recursive: true, force: true })),
+    (folder) =>
+      Effect.promise(() =>
+        NodeFSP.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }),
+      ),
   );
   const home = NodePath.join(root, "home");
-  const turn = NodePath.join(root, "turn");
+  const turn = NodePath.join(root, isWindows ? "turn.exe" : "turn");
   const folderOf = (project: string) => NodePath.join(root, project);
   yield* Effect.promise(async () => {
     await NodeFSP.mkdir(NodePath.join(home, "commands"), { recursive: true });
     for (const { id } of [...clones, lonely]) await NodeFSP.mkdir(folderOf(id));
+    if (isWindows) await NodeFSP.copyFile(process.execPath, turn);
     // The system names a script's process after the script.
-    await NodeFSP.writeFile(turn, "#!/bin/sh\nread -r _\n", { mode: 0o755 });
+    else await NodeFSP.writeFile(turn, "#!/bin/sh\nread -r _\n", { mode: 0o755 });
   });
   const put = (id: string, entry: object) =>
     Effect.promise(() =>
@@ -80,7 +87,11 @@ const setup = Effect.fnUntraced(function* (
       ),
     );
   const startTurn = Effect.acquireRelease(
-    Effect.sync(() => NodeChildProcess.spawn(turn, { stdio: "pipe" })),
+    Effect.sync(() =>
+      NodeChildProcess.spawn(turn, isWindows ? ["-e", "process.stdin.resume()"] : [], {
+        stdio: "pipe",
+      }),
+    ),
     (child) => Effect.sync(() => child.kill("SIGKILL")),
   );
 
@@ -161,7 +172,7 @@ const setup = Effect.fnUntraced(function* (
     Layer.provideMerge(layerFiles),
     Layer.provide(
       Layer.mergeAll(
-        Layer.succeed(HostProcess.Platform, "linux" as const),
+        Layer.succeed(HostProcess.Platform, platform),
         Layer.succeed(HostProcess.Environment, environment),
         // Without one there are no groups of other programs to look into.
         Layer.succeed(HostProcess.UserId, undefined),
@@ -202,7 +213,7 @@ const seePage = (
     Effect.flatMap(Effect.fromOption),
   );
 
-describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("Turns", () => {
+describe.skipIf(platform !== "linux" && !isWindows)("Turns", () => {
   it.live("sends the whole command only to people who may stop it", () =>
     Effect.gen(function* () {
       const { layer, home, put, startTurn } = yield* setup();
@@ -295,9 +306,12 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("Turns", () => 
       yield* put("1-1", { pid: child.pid, started: 101, group: "/no/such.scope" });
       yield* put("2-2", { pid: process.pid, started: 101, group: "/no/such.scope" });
       yield* put("3-3", { pid: process.pid });
-      yield* Effect.promise(() =>
-        NodeFSP.symlink("/vanished", NodePath.join(home, "commands", "4-4.json")),
-      );
+      // Windows lets only some people make links.
+      if (!isWindows) {
+        yield* Effect.promise(() =>
+          NodeFSP.symlink("/vanished", NodePath.join(home, "commands", "4-4.json")),
+        );
+      }
       yield* Effect.gen(function* () {
         const page = yield* seePage(
           [AuthSettingsWriteScope],

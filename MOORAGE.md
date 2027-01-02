@@ -169,10 +169,11 @@ fork's file.
   computer's `notes.md`, which `guide` prints. The prompt only says that the guide exists, and only
   if the installed stand-in has one when the server starts: update the queue before the server.
 - `turn` (`native/turn`): heavy commands wait until the computer has room, without a service. Its rules
-  are at the top of `line.rs` and `os.rs`. `build-release.sh` puts it in the Linux archive, and the
+  are at the top of `line.rs` and `os.rs`. `build-release.sh` puts it in both archives, and the
   server places it in `<data>/runtime/turn/bin` at its own start
   (`apps/server/src/moorage/turnRuntime.ts`, called in `serverStartup.ts`), because the launcher that
-  installs an update may be too old to know it. Its files are the interface: `ID.json`,
+  installs an update may be too old to know it. Windows replaces no program that runs, so there the
+  old one is renamed and removed at a later start. Its files are the interface: `ID.json`,
   `history.jsonl`, `settings.json` and `off` are read by servers of other versions, so fields are
   only added. A command whose caller was killed while it waited can't write its own line in the
   history, so the next one that looks, or one that runs, does. `history.jsonl` must hold no arguments, which may be
@@ -221,7 +222,10 @@ fork's file.
   `BuildsRouteScreen.tsx` and `BuildsScreen.tsx` on the phones). What a line of its lists says, their
   order and what is folded are in `moorageLines.ts`, once for all apps; a `PageLines.tsx` per app only
   draws them. The mark on Storage asks for a brief page, which looks at the disks and measures
-  nothing. The server watches `turn`'s files and
+  nothing. What only the system knows about a
+  command, such as its memory, comes from `turnSystem.ts` for Linux and `windowsTurns.ts` for Windows.
+  Whoever opens the job of a command there must close it at once: the command ends with the last
+  handle to it. The server watches `turn`'s files and
   starts no program to look; it reads nothing while nobody has the page or the button's count open.
   The `turnLimits` setting and each project's `turnLimits` override are the authority, and the server
   writes them to `~/.config/turn/settings.json`. That file is one per computer and names its owner in
