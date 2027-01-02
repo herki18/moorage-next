@@ -79,6 +79,8 @@ export const make = Effect.fnUntraced(function* (options: {
       if (!canRead || Option.isNone(threadSkills) || Option.isNone(materializer)) return undefined;
       const { cwd, workspace } = input.runtimePolicy;
       const thread = yield* threads.getThread(input.threadId);
+      // It does no work itself, so skills are for the threads it runs.
+      if (thread.captain != null) return undefined;
       const found = yield* threadSkills.value.resolve([
         ...(cwd === null ? [] : [cwd]),
         ...(workspace?.folders ?? []).map(({ path }) => path),

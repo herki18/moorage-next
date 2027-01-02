@@ -1485,7 +1485,7 @@ export const make = Effect.gen(function* () {
                 }),
             ),
           );
-        retiredEffects = result.cancelledEffectCount;
+        retiredEffects = result.cancelledEffectIds.length;
       }
       return {
         terminalizedRuns: runs.length,
@@ -1637,6 +1637,7 @@ export const make = Effect.gen(function* () {
   });
 
   const prepareForShutdown = Effect.gen(function* () {
+    yield* eventSink.drainProviderEvents;
     const enabled = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     if (!enabled) return;
     const enabledProjects = Object.entries(enabled.projectSettingsOverrides)

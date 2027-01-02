@@ -76,7 +76,7 @@ export const addProjectEnvironmentsAtom = Atom.make((get) => {
           label: environment.environmentLabel,
           platform: platformFromOs(config?.environment.platform.os),
           baseDirectory: config ? clonesSetting(config.settings) : null,
-          newProjectsRoot: config?.newProjectsRoot ?? null,
+          newProjectsRoot: config?.newProjectDestination ?? config?.newProjectsRoot ?? null,
           connectionState: environment.connectionState,
           status: canCreateProjectInEnvironment(environment.connectionState)
             ? null
