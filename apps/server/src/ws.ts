@@ -193,6 +193,7 @@ import * as ThreadManagementService from "./orchestration-v2/ThreadManagementSer
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import { makeArtifactRpcHandlers } from "./moorage/artifacts/artifactRpc.ts";
+import { connectionBackups, makeBackupRpcHandlers } from "./moorage/backups/backupRpc.ts";
 import { connectionCopySender, makeCopyRpcHandlers } from "./moorage/copies/copyRpc.ts";
 import { makeWithAskedServer } from "./moorage/mainServer/askedByAgents.ts";
 import * as MainServerChoice from "./moorage/mainServer/MainServerChoice.ts";
@@ -3866,6 +3867,7 @@ const layerWsRpc = (
           ...(yield* makeArtifactRpcHandlers),
           ...(yield* makeCopyRpcHandlers),
           ...(yield* makeMainServerRpcHandlers),
+          ...(yield* makeBackupRpcHandlers),
           ...(yield* makeInstructionRpcHandlers),
           ...(yield* makeMcpServerRpcHandlers),
           ...(yield* makeProductRpcHandlers),
@@ -5498,7 +5500,7 @@ export const layer = Layer.unwrap(
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
-    const layerCopySender = yield* connectionCopySender;
+    const layerCopySender = Layer.merge(yield* connectionCopySender, yield* connectionBackups);
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const captainClaims = yield* CaptainClaims.CaptainClaims;
     const sql = yield* SqlClient.SqlClient;

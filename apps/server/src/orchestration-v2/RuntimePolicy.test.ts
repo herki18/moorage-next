@@ -241,7 +241,10 @@ it.effect(
       const turn = yield* policy.resolve({ thread, modelSelection });
       assert.deepEqual(checkouts, ["/project-root"]);
       assert.notInclude(JSON.stringify(turn), "work-token");
-      assert.deepEqual(ProviderAdapter.runtimePolicyEnvironment(turn), { GH_TOKEN: "work-token" });
+      assert.deepEqual(ProviderAdapter.runtimePolicyEnvironment(turn), {
+        GH_TOKEN: "work-token",
+        T3CODE_PROJECT_ID: thread.projectId,
+      });
     }).pipe(Effect.provide(layerWithPolicy(undefined, { agentEnvironment })));
   },
 );
@@ -251,7 +254,9 @@ it.effect("leaves a provider instance's own GitHub token in charge of its agents
     const policy = yield* RuntimePolicy.RuntimePolicyV2;
     const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
     const turn = yield* policy.resolve({ thread, modelSelection });
-    assert.isUndefined(turn.environment);
+    assert.notProperty(turn.environment, "GH_TOKEN");
+    // Nothing that would end an agent of an earlier version of the thread.
+    assert.equal(ProviderAdapter.runtimePolicyEnvironmentKey(turn), "[]");
   }).pipe(
     Effect.provide(
       layerWithPolicy(undefined, {

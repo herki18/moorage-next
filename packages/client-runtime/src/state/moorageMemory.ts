@@ -198,6 +198,8 @@ export function memoryNotes({ agents, swap }: AgentMemoryPage, resolve: M) {
   const fromAgents = agents?.together.swap ?? null;
   const used = swap === null ? "" : formatBuildBytes(swap.used);
   const total = swap === null ? "" : formatBuildBytes(swap.total);
+  const keepsFree = agents?.keepsFree;
+  const programs = agents?.notHeld?.join(", ") ?? "";
   return {
     limits: resolve(
       agents === null
@@ -210,6 +212,18 @@ export function memoryNotes({ agents, swap }: AgentMemoryPage, resolve: M) {
               "When agents reach a limit, the system ends the largest program among them, and the agent usually goes on. Ended shows what it was. Terminals you opened count for all agents together. Heavy commands wait until they fit their limit instead, and none that runs is ended for it.",
             ),
     ),
+    room:
+      keepsFree === undefined
+        ? null
+        : resolve(
+            msg`The defaults follow from how much memory this computer has. They can be more than other programs leave free, so when less than ${{ size: formatBuildBytes(keepsFree) }} is free on the whole computer, of the programs that agents started the one that uses the most memory is ended, whatever the limits say. Programs that use less than 1 GB and the agents themselves are spared. If that frees little, the others are left alone for 10 minutes, unless they grow.`,
+          ),
+    notHeld:
+      programs === ""
+        ? null
+        : resolve(
+            msg`Agents started these programs, but Windows doesn't let the limits hold them: ${{ programs }}.`,
+          ),
     refused:
       agents?.isRefused === true
         ? resolve(

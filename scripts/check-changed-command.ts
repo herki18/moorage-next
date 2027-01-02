@@ -35,7 +35,7 @@ const TYPE_CHECK_GIGABYTES = { everything: 18, "some files": 6 };
 
 /**
  * The same command, waiting until this computer has room for another type check. Unchanged where
- * `turn` (native/turn) isn't installed, as in CI, on Windows and on most computers.
+ * `turn` (native/turn) isn't installed, as in CI and on most computers.
  */
 export function typeCheckInTurn(
   [name, args]: readonly [command: string, args: ReadonlyArray<string>],
@@ -45,7 +45,7 @@ export function typeCheckInTurn(
   const turn = (env.PATH ?? "")
     .split(NodePath.delimiter)
     .filter((dir) => dir !== "")
-    .map((dir) => NodePath.join(dir, "turn"))
+    .flatMap((dir) => ["turn", "turn.exe"].map((name) => NodePath.join(dir, name)))
     .find((file) => isProgram(file));
   return turn === undefined
     ? { command: [name, [...args]], takesTurn: false }

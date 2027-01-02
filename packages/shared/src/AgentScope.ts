@@ -12,6 +12,16 @@ export interface AgentProcess {
   readonly registeredAt: number;
 }
 
+export interface AgentProgram {
+  readonly pid: number;
+  readonly agent: string;
+  /** Undefined for an agent several threads share. */
+  readonly threadId: string | undefined;
+  readonly projectId: string | undefined;
+  /** What the limits count. */
+  readonly usedBytes: number;
+}
+
 /** Processes that were ended for memory. The agent that started them carried on, unless `agentEnded`. */
 export interface AgentMemoryKill {
   readonly unit: string;
@@ -27,7 +37,10 @@ export interface AgentMemoryKill {
   /** Whose memory was full: this agent's, that of all its server's agents together, or the whole computer's. */
   readonly reached: "agent" | "all-agents" | "computer";
   readonly limitBytes: number | undefined;
-  /** What the system calls the program it ended, such as `node`, where it tells. */
+  /**
+   * What the system calls the program it ended, such as `node`, where it tells. On Windows the one
+   * that held the most memory, as the one that was refused more may be a small one.
+   */
   readonly program?: string | undefined;
   /** The agent itself was ended, not just a command of it. */
   readonly agentEnded?: boolean | undefined;
@@ -57,6 +70,8 @@ export interface AgentMemoryUse {
       readonly threadId: string | undefined;
     }
   >;
+  /** Windows only: names of programs that agents started and that no limit holds. */
+  readonly notHeld?: ReadonlyArray<string> | undefined;
 }
 
 /** On systems that can hold agents to a memory limit. */
@@ -118,6 +133,8 @@ export interface AgentScopeShape {
   readonly hold: (unit: string, pid: number) => Effect.Effect<void>;
   /** Windows only: the processes in the unit's job, including workers whose shell has exited. */
   readonly windowsJobPids?: (unit: string) => ReadonlyArray<number>;
+  /** Windows only: what agents started, without the agents themselves. */
+  readonly windowsPrograms?: () => ReadonlyArray<AgentProgram>;
   /**
    * SIGKILLs every process in the thread's own scope, which works even while
    * the kernel throttles them. Shared scopes serve other threads and are never

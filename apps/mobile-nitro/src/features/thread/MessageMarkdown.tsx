@@ -36,6 +36,7 @@ import {
   workspaceRelativeFilePath,
 } from "@t3tools/shared/path";
 import {
+  bareThreadLinkHref,
   hostedThreadLink,
   parseThreadLinkHref,
   type ThreadLink,
@@ -64,6 +65,7 @@ import {
   openUrl,
   subscribeClipboardWriteStart,
 } from "../../platform/native.ts";
+import { copiedLinkApp } from "../../moorage/copiedLinkApp.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import {
   assetEnvironment,
@@ -694,7 +696,9 @@ function runLinkMenuAction(
       return;
     case "copy-thread-link":
       if (target.kind === "thread") {
-        copyText(hostedThreadLink(linkedThreadRef(target.link, threadRef.environmentId)));
+        const linked = linkedThreadRef(target.link, threadRef.environmentId);
+        const app = copiedLinkApp(linked.environmentId);
+        copyText(app === null ? bareThreadLinkHref(linked) : hostedThreadLink(linked, app));
       }
       return;
     case "copy-full-path":

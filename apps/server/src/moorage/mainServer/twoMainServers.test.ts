@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- names folders on a disk.
+import * as NodePath from "node:path";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -7,6 +10,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -23,6 +27,9 @@ import {
   linkTo,
   servePeer,
 } from "../../peer/PeerLinks.testkit.ts";
+import { rowsIn, setsOn } from "../backups/backups.testkit.ts";
+import * as BackupSets from "../backups/BackupSets.ts";
+import { restoreHere } from "../backups/restoreHere.ts";
 import * as CopyHttp from "../copies/copyHttp.ts";
 import * as CopySender from "../copies/CopySender.ts";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
@@ -48,10 +55,20 @@ const layerStores = Layer.mergeAll(
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerSecureRandom)),
 );
 
+/** The same on a disk, from one start to the next. */
+const layerDisk = (baseDir: string) =>
+  Layer.mergeAll(WorkStore.layer, SkillStore.layer).pipe(
+    Layer.provideMerge(ProductStore.layer),
+    Layer.provide(Layer.mergeAll(WorkDatabase.layer, SkillsDatabase.layer, ProductsDatabase.layer)),
+    Layer.provideMerge(MoorageDatabase.layer),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerSecureRandom)),
+  );
+
 /** A whole server as far as its lists go: it takes copies, sends them, and is linked both ways. */
 const start = Effect.fnUntraced(function* (
   name: string,
-  { lists = [] as ReadonlyArray<string>, main = true } = {},
+  { lists = [] as ReadonlyArray<string>, main = true, baseDir = "" } = {},
 ) {
   const descriptor = (here: boolean) =>
     descriptorOf(name.toLowerCase(), name, {
@@ -60,8 +77,10 @@ const start = Effect.fnUntraced(function* (
       ...(here ? { moorageProducts: true as const, moorageCopies: [] } : { moorageCopies: [KIND] }),
     });
   const own = yield* Layer.build(
-    Layer.merge(layerStores, layerChoiceIn(main, descriptor(true).environmentId)).pipe(
-      Layer.provideMerge(MoorageDatabase.layerMemory),
+    layerChoiceIn(main, descriptor(true).environmentId).pipe(
+      Layer.provideMerge(
+        baseDir === "" ? Layer.merge(layerStores, MoorageDatabase.layerMemory) : layerDisk(baseDir),
+      ),
       Layer.fresh,
     ),
   );
@@ -145,8 +164,7 @@ const start = Effect.fnUntraced(function* (
   };
 });
 
-const run = <A, E>(test: Effect.Effect<A, E, Effect.Services<ReturnType<typeof start>>>) =>
-  Effect.scoped(test);
+const run = <A, E, R>(test: Effect.Effect<A, E, R>) => Effect.scoped(test);
 
 it.effect("a new server joins the main one, whichever of them has the link", () =>
   run(
@@ -255,6 +273,83 @@ it.effect("one that was off hears of the move at once when it is back", () =>
       assert.strictEqual(yield* studio.asks, "Box");
     }),
   ),
+);
+
+it.effect("a backup on a new server makes it the main one, and the others follow unasked", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "moorage-restore-main-" });
+      const on = (name: string) => NodePath.join(home, name);
+      const restoreOn = Effect.fnUntraced(function* (name: string, folder: string) {
+        const config = ServerConfig.layerTest(process.cwd(), on(name));
+        yield* fs.makeDirectory(NodePath.join(on(name), "userdata"), { recursive: true });
+        yield* fs.writeFileString(
+          NodePath.join(on(name), "userdata/environment-id"),
+          name.toLowerCase(),
+        );
+        return yield* restoreHere(folder, { replace: false }).pipe(
+          Effect.provide(
+            BackupSets.layer.pipe(
+              Layer.provideMerge(config),
+              Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layerSecureRandom)),
+            ),
+            { local: true },
+          ),
+        );
+      });
+      const studio = yield* start("Studio", { lists: ["Wayfarer"], baseDir: on("Studio") });
+      const phone = yield* start("Phone", { main: false });
+      yield* studio.link(phone);
+      yield* studio.send;
+      const backup = yield* (yield* setsOn(on("Studio"))).save({
+        into: on("backups"),
+        from: "Studio",
+      });
+
+      const { choice } = yield* restoreOn("Box", backup.folder);
+      assert.deepEqual(choice, { outcome: "here" });
+      const box = yield* start("Box", { baseDir: on("Box") });
+      assert.deepEqual(yield* box.lists, ["Wayfarer"]);
+      yield* box.link(phone);
+      yield* box.send;
+      assert.strictEqual(yield* phone.asks, "Box");
+
+      // The old one was not lost after all. Its own link only tells it to ask.
+      yield* studio.link(box);
+      yield* TestClock.adjust("15 minutes");
+      yield* studio.send;
+      assert.strictEqual(yield* studio.asks, "Studio");
+      assert.deepEqual(yield* studio.others, [["Box", 1]]);
+      // A link the other way, as the command says, and it gives up the job by itself.
+      yield* box.link(studio);
+      yield* box.send;
+      assert.strictEqual(yield* studio.asks, "Box");
+
+      // A server that asks another one keeps doing so.
+      const joined = yield* start("Van", { baseDir: on("Van") });
+      yield* joined.choice.follow({ ...(yield* phone.choice.current).main!, sessionId: "" }, "van");
+      const before = yield* joined.choice.current;
+      assert.deepEqual((yield* restoreOn("Van", backup.folder)).choice, {
+        outcome: "kept",
+        main: "Box",
+      });
+      assert.deepEqual(
+        yield* Effect.flatMap(start("Van", { baseDir: on("Van") }), ({ choice }) => choice.current),
+        before,
+      );
+
+      // The lists can be back although the choice is not saved, and then it says so.
+      yield* fs.makeDirectory(NodePath.join(on("Yard"), "userdata"), { recursive: true });
+      yield* fs.writeFileString(NodePath.join(on("Yard"), "userdata/moorage.sqlite"), "gone wrong");
+      const yard = yield* restoreOn("Yard", backup.folder);
+      assert.deepEqual(yard.choice, { outcome: "not-saved" });
+      assert.deepEqual(
+        rowsIn(NodePath.join(on("Yard"), "userdata")),
+        rowsIn(NodePath.join(on("Box"), "userdata")),
+      );
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("two new servers agree on one", () =>

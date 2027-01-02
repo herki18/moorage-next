@@ -71,7 +71,9 @@ const bareDelegatedTaskPrefix = /^(?:node:)?delegated-task:/;
 
 // A pasted link (bare, Markdown, or hosted) names its thread; only this environment's can be read here.
 const candidateThreadIds = (threadId: ThreadId, environmentId: EnvironmentId) => {
-  if (!hasThreadLinks(threadId)) {
+  // A copied link has the address its app was open at, so any origin may serve the thread's page.
+  const link = parseThreadLinkHref(threadId, [threadId]);
+  if (link === null && !hasThreadLinks(threadId)) {
     const ids = [threadId];
     if (
       threadId.startsWith(attachedThreadContextPrefix) &&
@@ -88,7 +90,6 @@ const candidateThreadIds = (threadId: ThreadId, environmentId: EnvironmentId) =>
       return id === threadId ? candidates : [id, ...candidates];
     });
   }
-  const link = parseThreadLinkHref(threadId);
   const refs =
     link === null
       ? threadLinkRefs(threadId, environmentId)

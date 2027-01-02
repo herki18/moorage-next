@@ -4,27 +4,32 @@
 
 mod line;
 mod os;
+mod program;
 
 use line::{Answer, Line, Reason, Ticket, Used};
 use serde::{Deserialize, Serialize};
+use std::env;
 use std::ffi::OsString;
-use std::io::{self, BufRead, BufReader, Write};
-use std::os::fd::{AsRawFd, FromRawFd, RawFd};
-use std::os::unix::process::CommandExt;
+use std::io::{self, Write};
 use std::process::{Command, exit};
 use std::sync::Once;
 use std::time::{Duration, Instant};
-use std::{env, thread};
+#[cfg(unix)]
+use std::{
+    io::{BufRead, BufReader},
+    os::fd::{AsRawFd, FromRawFd, RawFd},
+};
 
 const HELD: &str = "TURN_HELD";
+#[cfg(unix)]
 const GUARD: &str = "__guard";
-const POLL: Duration = Duration::from_millis(300);
 /// Agents' programs show nothing for a long wait otherwise, and one of them gives up after 30 min.
 const REMIND: Duration = Duration::from_secs(600);
 /// How often new numbers in a reason are written down: everyone who shows the line reads them.
 const NEW_NUMBERS: Duration = Duration::from_secs(5);
-/// Claude ends everything 0.4 s after it has asked.
-const ASKED_FROM_OUTSIDE: Duration = Duration::from_millis(200);
+/// On Linux, Claude ends everything 0.4 s after it has asked. On Windows only the system asks, when
+/// its window is closed, and ends everything after 5 s.
+const ASKED_FROM_OUTSIDE: Duration = Duration::from_millis(if cfg!(windows) { 4000 } else { 200 });
 /// For what a command leaves running when it ends by itself.
 const LEFTOVERS: Duration = Duration::from_secs(1);
 const ASKED_BY_OWNER: Duration = Duration::from_secs(2);
@@ -49,10 +54,19 @@ turn off             new commands stop waiting; `turn on` again. TURN_OFF=1 does
 KIND is any word: the project's script picks it. Best put `turn` into the project's own scripts.
 Waiting counts towards a time limit: run a long one in the background with the longest limit you
 have, and don't start it a second time. A waiting command that is cut off keeps its place for ten
-minutes for the same command from the same folder.
+minutes for the same command from the same folder.";
+
+#[cfg(unix)]
+const HELP_END: &str = "\
 When a command ends, everything it started ends too. One that is asked to end with SIGTERM gets
 0.2 s for it. One that does nothing for a minute lends its
 place to others until it goes on. `systemd-run` inside a command escapes its memory limit.";
+#[cfg(windows)]
+const HELP_END: &str = "\
+When a command ends, everything it started ends too, a second later at the latest. One that does
+nothing for a minute lends its place to others until it goes on. What runs in WSL escapes its
+memory limit and this end. The limit counts what programs reserve, also when they don't use it.
+.NET sees it and keeps its own data below three quarters of it.";
 
 /// For the person or agent who waits. Nobody may be reading any more, which must not end the command.
 pub fn say(message: &str) {
@@ -71,7 +85,8 @@ fn fail(message: &str) -> ! {
 
 fn main() {
     os::notice_children();
-    let args: Vec<OsString> = env::args_os().skip(1).collect();
+    let args = os::arguments();
+    #[cfg(unix)]
     if args.first().is_some_and(|arg| arg == GUARD) {
         exit(guard(&args[1..]));
     }
@@ -83,9 +98,9 @@ fn main() {
         }
         let memory = match words[1..at] {
             [] => None,
-            ["--memory", gb] => match gb.parse::<u64>() {
-                Ok(gb @ 1..=65536) => Some(gb << 30),
-                _ => fail("--memory takes a whole number of GB"),
+            ["--memory", gb] => match gb.parse::<f64>() {
+                Ok(gb) if (0.1..=65536.0).contains(&gb) => Some((gb * f64::from(1 << 30)) as u64),
+                _ => fail("--memory takes a number of GB, like 2 or 1.5"),
             },
             _ => fail("before the `--` comes a KIND, and maybe --memory GB"),
         };
@@ -100,11 +115,11 @@ fn main() {
         ["off"] => line.set_off(true),
         ["on"] => line.set_off(false),
         ["help" | "--help" | "-h"] => {
-            println!("{HELP}\n\n{}", line.notes());
+            println!("{HELP}\n{HELP_END}\n\n{}", line.notes());
             Ok(())
         }
         _ => {
-            eprintln!("{HELP}");
+            eprintln!("{HELP}\n{HELP_END}");
             exit(2);
         }
     };
@@ -127,8 +142,7 @@ fn run(kind: &str, memory: Option<u64>, command: &[OsString]) -> i32 {
         let inside = env::var(HELD).ok().and_then(|id| line.live(id));
         if inside.is_some() && memory.is_none() {
             // It has the place and the group of the command around it.
-            let error = Command::new(&command[0]).args(&command[1..]).exec();
-            exit(cannot_start(command, &error));
+            exit(cannot_start(command, &os::replace_by(command)));
         }
         let is_off = line.is_off() || env::var_os("TURN_OFF").is_some_and(|value| value == "1");
         // A person at a terminal doesn't wait. What they start counts for the others.
@@ -171,7 +185,7 @@ fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
             }
             Ok(Answer::Wait(why)) => Some(why),
             Ok(Answer::Again) => {
-                thread::sleep(POLL);
+                line.pause(&ticket);
                 continue;
             }
             // Everyone who waits would start at once otherwise.
@@ -211,9 +225,9 @@ fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
             }
             _ => {}
         }
-        thread::sleep(POLL);
+        line.pause(&ticket);
         // Whoever wanted the result was killed. The place is kept, should they ask again.
-        if os::is_abandoned(parent) {
+        if os::is_abandoned(&parent) {
             return 143;
         }
     }
@@ -223,8 +237,9 @@ fn is_same_code(one: Option<&Reason>, other: Option<&Reason>) -> bool {
     one.map(std::mem::discriminant) == other.map(std::mem::discriminant)
 }
 
-/// What the guard tells `turn`, one line each.
+/// How a command went. On Linux the guard tells `turn`, one line each.
 #[derive(Serialize, Deserialize)]
+#[cfg_attr(windows, allow(dead_code))]
 enum Report {
     Started {
         pid: u32,
@@ -240,7 +255,17 @@ enum Report {
     },
 }
 
+fn say_ended(left: &[String]) {
+    if !left.is_empty() {
+        say(&format!(
+            "ended what this command left running, as it does with everything it started: {}",
+            left.join(", ")
+        ));
+    }
+}
+
 /// Runs around the command, in the group made for it if there is one.
+#[cfg(unix)]
 fn guard(args: &[OsString]) -> i32 {
     let number = |at: usize| {
         args.get(at)
@@ -277,13 +302,7 @@ fn guard(args: &[OsString]) -> i32 {
         processor: totals.map(|(_, processor, _)| processor),
         out_of_memory: totals.is_some_and(|(.., kills)| kills > 0),
     });
-    let ended = os::end_leftovers(LEFTOVERS, own);
-    if !ended.is_empty() {
-        say(&format!(
-            "ended what this command left running, as it does with everything it started: {}",
-            ended.join(", ")
-        ));
-    }
+    say_ended(&os::end_leftovers(LEFTOVERS, own));
     code
 }
 
@@ -300,6 +319,7 @@ fn run_in_place(line: Option<&Line>, mut ticket: Ticket, command: &[OsString]) -
         work: 0,
         quiet_since: line::now(),
         looked: Instant::now(),
+        looks: 0,
         used: Used::default(),
     };
     // Known before it exists: should this program be killed now, the next one still finds it.
@@ -308,13 +328,16 @@ fn run_in_place(line: Option<&Line>, mut ticket: Ticket, command: &[OsString]) -
         Some(front) => watch.run(front, command),
         None => Outcome::Refused,
     };
-    // Only when systemd itself said no. A command that was killed while starting must not run.
+    // Only when the system itself said no. A command that was killed while starting must not run.
     if matches!(outcome, Outcome::Refused) {
         if watch.ticket.entry.asks.is_some() {
-            say("running without its memory limit: systemd can't make a group for it here.");
+            say(&format!(
+                "running without its memory limit: {}.",
+                os::NO_GROUP
+            ));
         }
         watch.set_group(None);
-        outcome = watch.run(Vec::new(), command);
+        outcome = watch.run(os::Front::default(), command);
     }
     let (how, seen) = (watch.how, watch.used);
     if let Some(group) = &group {
@@ -334,7 +357,8 @@ fn run_in_place(line: Option<&Line>, mut ticket: Ticket, command: &[OsString]) -
                 let asks = ticket.entry.asks;
                 let asked = asks.map(|bytes| format!(" It may use {}.", line::gigabytes(bytes)));
                 say(&format!(
-                    "a program in this command was ended because memory ran out.{}",
+                    "{}{}",
+                    os::OUT_OF_MEMORY,
                     asked.unwrap_or_default()
                 ));
             }
@@ -366,11 +390,12 @@ fn run_in_place(line: Option<&Line>, mut ticket: Ticket, command: &[OsString]) -
     code
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 enum Outcome {
     Reported(Report),
     /// Killed together with its guard, or before it could start.
     Killed,
-    /// systemd made no group, and nothing was started.
+    /// The system made no group, and nothing was started.
     Refused,
 }
 
@@ -386,6 +411,7 @@ struct Watch<'a> {
     work: u64,
     quiet_since: u64,
     looked: Instant,
+    looks: u32,
     /// Read along the way, for a command that ends together with its guard.
     used: Used,
 }
@@ -401,14 +427,60 @@ impl Watch<'_> {
         let _ = self.line.map(|line| line.write(&self.ticket.entry));
     }
 
-    fn run(&mut self, front: Vec<OsString>, command: &[OsString]) -> Outcome {
+    fn run(&mut self, front: os::Front, command: &[OsString]) -> Outcome {
         self.start(front, command).unwrap_or_else(|error| {
             say(&format!("can't start the command: {error}"));
             Outcome::Reported(Report::Failed { code: 126 })
         })
     }
 
-    fn start(&mut self, front: Vec<OsString>, command: &[OsString]) -> io::Result<Outcome> {
+    /// For the command and everything in it.
+    fn set_environment(&self, process: &mut Command) {
+        process.env(HELD, &self.ticket.entry.id);
+        for (name, value) in FOR_COMMANDS {
+            if env::var_os(name).is_none() {
+                process.env(name, value);
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn start(&mut self, front: os::Front, command: &[OsString]) -> io::Result<Outcome> {
+        let failed = |error| {
+            let code = cannot_start(command, &error);
+            Ok(Outcome::Reported(Report::Failed { code }))
+        };
+        let mut process = match os::find(command) {
+            Ok(process) => process,
+            Err(error) => return failed(error),
+        };
+        self.set_environment(&mut process);
+        // What was typed until now reaches no command by itself.
+        self.look(None);
+        let mut running = match os::start(&mut process, front) {
+            Ok(Some(running)) => running,
+            Ok(None) => return Ok(Outcome::Refused),
+            Err(error) => return failed(error),
+        };
+        let code = loop {
+            if let Some(code) = running.result(Duration::from_millis(50))? {
+                break code;
+            }
+            self.look(Some(running.id()));
+        };
+        self.look(None);
+        let totals = running.totals();
+        say_ended(&running.end_leftovers(LEFTOVERS));
+        Ok(Outcome::Reported(Report::Ended {
+            code,
+            peak: totals.map(|(peak, ..)| peak),
+            processor: totals.map(|(_, processor, _)| processor),
+            out_of_memory: totals.is_some_and(|(.., was_refused)| was_refused),
+        }))
+    }
+
+    #[cfg(unix)]
+    fn start(&mut self, front: os::Front, command: &[OsString]) -> io::Result<Outcome> {
         let (reader, writer) = io::pipe()?;
         let has_front = !front.is_empty();
         let mut words = front;
@@ -425,12 +497,8 @@ impl Watch<'_> {
         words.push(self.ticket.entry.group.clone().unwrap_or_default().into());
         words.extend(command.iter().cloned());
         let mut process = Command::new(&words[0]);
-        process.args(&words[1..]).env(HELD, &self.ticket.entry.id);
-        for (name, value) in FOR_COMMANDS {
-            if env::var_os(name).is_none() {
-                process.env(name, value);
-            }
-        }
+        process.args(&words[1..]);
+        self.set_environment(&mut process);
         if has_front {
             process.env("XDG_RUNTIME_DIR", os::runtime_folder());
         }
@@ -530,6 +598,10 @@ impl Watch<'_> {
         self.measure(&group);
         // Should that fail, others don't see this command for a while. It goes on.
         let _ = self.line.map(|line| line.keep(self.ticket));
+        self.looks += 1;
+        if self.looks.is_multiple_of(5) {
+            self.line.inspect(|line| line.note_cut_off());
+        }
         let Some((work, waits)) = group.as_deref().and_then(os::group_work) else {
             return;
         };

@@ -47,6 +47,7 @@ import { McpServersSection } from "./McpServersSection";
 import { CrumbIcon } from "./Crumbs";
 import { renameCheckouts } from "./firstStart";
 import { ProjectCheckouts } from "./ProjectCheckouts";
+import { BackupsSection } from "./BackupsSection";
 import { LinkedCopies } from "./LinkedCopies";
 import { MainServerMatters } from "./MainServerMatters";
 import type { ProductEntry, ProjectEntry } from "./data";
@@ -844,6 +845,7 @@ export function ProductsSettings() {
       <KeptOn home={home} />
       <MainServerMatters />
       <LinkedCopies home={home} />
+      <BackupsSection home={home} />
       <MainServerMatters unused />
       <AddProductDialog open={adding} onOpenChange={setAdding} onAdded={(slug) => pick(slug)} />
     </SettingsPageContainer>

@@ -57,6 +57,7 @@ import * as SqlError from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
+import { onListsReplaced } from "../backups/listsReplaced.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import {
   applyBundleChanges,
@@ -526,6 +527,12 @@ const make = Effect.gen(function* () {
   const listRevision = sql<{ readonly list_revision: number }>`
     SELECT list_revision FROM skill_state WHERE id = 1
   `.pipe(Effect.map(([row]) => row!.list_revision));
+  yield* onListsReplaced(
+    listRevision.pipe(
+      Effect.flatMap((revision) => PubSub.publish(changed, { revision })),
+      Effect.ignore({ log: true }),
+    ),
+  );
 
   /** Commits, then tells the apps; not interrupted in between, or they would not hear of it. */
   const committing = <A, E>(

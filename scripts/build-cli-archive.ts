@@ -748,8 +748,9 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     }
   }
   if (Option.isSome(input.turn)) {
-    yield* fs.copyFile(input.turn.value, path.join(contentDir, "turn"));
-    yield* fs.chmod(path.join(contentDir, "turn"), 0o755);
+    const turn = path.join(contentDir, input.platform === "win" ? "turn.exe" : "turn");
+    yield* fs.copyFile(input.turn.value, turn);
+    yield* fs.chmod(turn, 0o755);
   }
   yield* stageRuntimeExternals({
     repoRoot,
@@ -834,7 +835,7 @@ const command = Command.make(
       Flag.optional,
     ),
     turn: Flag.String("turn").pipe(
-      Flag.withDescription("Path to the compiled turn binary to include in the archive (Linux)."),
+      Flag.withDescription("Path to the compiled turn binary to include in the archive."),
       Flag.optional,
     ),
     buildShim: Flag.String("build-shim").pipe(

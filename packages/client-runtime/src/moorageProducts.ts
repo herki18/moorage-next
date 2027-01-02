@@ -1,5 +1,9 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import type {
+  ExecutionEnvironmentDescriptor,
+  ScopedThreadRef,
+} from "@t3tools/contracts/environment";
+import type { MoorageInstructionsWaiting } from "@t3tools/contracts/moorageInstructions";
 import type { MoorageProduct } from "@t3tools/contracts/moorageProducts";
 import type { MoorageWorkList } from "@t3tools/contracts/moorageWork";
 import { msg, type M as MessageResolver } from "gt-i18n";
@@ -118,3 +122,47 @@ export const usesWorkOf = (
 ): boolean =>
   mainServer !== null &&
   (mainServer === environmentId || config?.environment.capabilities.moorageAsks === mainServer);
+
+type Waiting = MoorageInstructionsWaiting["owners"][number];
+
+/** A Product or Project with suggested instructions that wait for a person. */
+export interface WaitingInstructions {
+  readonly kind: Waiting["kind"];
+  readonly slug: string;
+  readonly name: string;
+  /** The slug of the Product it is, or is in. */
+  readonly product: string;
+  readonly count: number;
+  /** Empty for a server that only counts them. */
+  readonly suggestions: NonNullable<Waiting["suggestions"]>;
+}
+
+/** What the server says waits, with names. One whose Product or Project is gone is left out. */
+export const waitingInstructionsOf = (
+  products: ReadonlyArray<ProductEntry>,
+  owners: ReadonlyArray<Waiting>,
+): ReadonlyArray<WaitingInstructions> =>
+  owners.flatMap(
+    ({ kind, slug, count, suggestions = NONE }): ReadonlyArray<WaitingInstructions> => {
+      for (const product of products) {
+        const named =
+          kind === "product" ? product : product.projects.find((project) => project.slug === slug);
+        if (named?.slug === slug)
+          return [{ kind, slug, name: named.name, product: product.slug, count, suggestions }];
+      }
+      return NONE;
+    },
+  );
+
+/** The waiting suggestions an agent made in this thread, on this computer. */
+export const instructionsSuggestedIn = (
+  waiting: ReadonlyArray<WaitingInstructions>,
+  { environmentId, threadId }: ScopedThreadRef,
+) =>
+  waiting.flatMap((owner) =>
+    owner.suggestions
+      .filter(
+        ({ thread }) => thread?.environmentId === environmentId && thread.threadId === threadId,
+      )
+      .map(({ id }) => ({ id, owner })),
+  );
