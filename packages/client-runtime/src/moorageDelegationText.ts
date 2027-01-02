@@ -71,13 +71,12 @@ export const delegationAccount = (
   resolve: MessageResolver,
 ) => accountName ?? resolve(msg`any ${{ provider: providerName }} account`);
 
-/** What stands beside a choice in the list: whose account it is, and why it is where it is. */
-export const delegateChoiceDetail = (
+/** Why a choice is where it is in the list. Apart from the account, whose end must stay readable. */
+export const delegateChoiceNote = (
   { target, usedBefore }: Pick<DelegateMatch<DelegateAccountTarget>, "target" | "usedBefore">,
   resolve: MessageResolver,
 ) =>
   [
-    delegationAccount(target, resolve),
     target.isOwn ? resolve(msg("this thread's account")) : null,
     usedBefore ? resolve(msg("used last")) : null,
   ]
@@ -204,7 +203,9 @@ export interface DelegateChoice {
   readonly id: string;
   readonly delegation: Delegation;
   readonly label: string;
-  readonly description: string;
+  readonly account: string;
+  /** Empty when there is nothing to say. */
+  readonly note: string;
   readonly room: ReturnType<typeof delegateRoomText>;
   readonly driver: ProviderDriverKind;
   readonly iconUrl: string | undefined;
@@ -263,7 +264,8 @@ export function delegateChoices(input: {
       id: `delegate:${target.instanceId}:${target.model}`,
       delegation,
       label: delegationTitle(delegation, target),
-      description: delegateChoiceDetail({ target, usedBefore }, resolve),
+      account: delegationAccount(target, resolve),
+      note: delegateChoiceNote({ target, usedBefore }, resolve),
       room: delegateRoomText(target, { now, showUsed, resolve }),
       driver: target.driverKind,
       iconUrl: providers.find((provider) => provider.driver === target.driverKind)?.iconUrl,

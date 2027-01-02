@@ -1,8 +1,12 @@
 import type { DelegateChoice } from "@t3tools/client-runtime/moorage-delegation-text";
 import { Text, View } from "nitro-ui-renderer";
 
+import { middleEllipsis } from "../ui/middleEllipsis.ts";
 import { useTheme } from "../ui/theme.ts";
 import { usageLevelColor } from "./accountUsage.tsx";
+
+/** About what a phone's row has room for; the end of a name tells similar accounts apart. */
+export const ACCOUNT_MAX_CHARS = 32;
 
 /** Who would do the work and what's left there; the account goes below, where it has room. */
 export function DelegateRowText({ choice }: { readonly choice: DelegateChoice }) {
@@ -39,7 +43,9 @@ export function DelegateRowText({ choice }: { readonly choice: DelegateChoice })
         iosRenderer="core-text"
         ellipsizeMode="tail"
       >
-        {choice.description}
+        {[middleEllipsis(choice.account, ACCOUNT_MAX_CHARS), choice.note]
+          .filter(Boolean)
+          .join(" · ")}
       </Text>
     </View>
   );

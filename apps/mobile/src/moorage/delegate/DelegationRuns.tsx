@@ -168,10 +168,19 @@ function Helper({
       className="min-h-11 w-full flex-row items-center gap-2 active:opacity-60"
     >
       <SymbolView name={name} size={12} tintColorClassName={tint} type="monochrome" />
-      <Text className="min-w-0 shrink text-sm text-foreground" numberOfLines={1}>
+      <Text
+        className="min-w-0 text-sm text-foreground"
+        // Gives way before the account, whose end tells similar names apart.
+        style={{ flexShrink: 99999 }}
+        numberOfLines={1}
+      >
         {helper.title}
       </Text>
-      <Text className="ml-auto text-xs text-foreground-muted" numberOfLines={1}>
+      <Text
+        className="ml-auto shrink text-xs text-foreground-muted"
+        numberOfLines={1}
+        ellipsizeMode="middle"
+      >
         {helper.account}
       </Text>
     </Pressable>

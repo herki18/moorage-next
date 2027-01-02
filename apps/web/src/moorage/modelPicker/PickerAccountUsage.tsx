@@ -385,7 +385,7 @@ export function ModelRowUsage(props: {
 
 /**
  * What's left of the limit that stops a model first, or when it can go on, shorter on a narrow
- * screen. For one model's usage.
+ * screen. For one model's usage. Gives way before the account's name, like `DelegateRoom`.
  */
 export function AccountRoom({
   usage,
@@ -402,7 +402,12 @@ export function AccountRoom({
   const out = outTill(usage, now);
   const limit = shortName(usage, window) ?? window.label;
   return (
-    <span className={cn("shrink-0 text-xs tabular-nums", LEVEL_TEXT[usage.level])}>
+    <span
+      className={cn(
+        "min-w-0 shrink-[99999] truncate text-xs tabular-nums",
+        LEVEL_TEXT[usage.level],
+      )}
+    >
       {out ?? (
         <>
           {limit} <span className="max-sm:hidden">{share(window, true)}</span>

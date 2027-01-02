@@ -21,6 +21,7 @@ import {
 } from "../../providerInstances";
 import { useDescendantSubagentShells, useQuietThreadProjection } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
+import { AccountName } from "./AccountName";
 
 type Message = Pick<Parameters<typeof delegationResults>[0]["message"], "text" | "createdAt"> & {
   readonly id: string;
@@ -140,10 +141,10 @@ function Helper({ helper }: { readonly helper: DelegationLine["helpers"][number]
         aria-label={helper.stateLabel}
         className={cn("size-3.5 shrink-0", iconClassName)}
       />
-      <span className="min-w-0 truncate text-foreground" dir="auto">
+      <span className="min-w-0 shrink-[99999] truncate text-foreground" dir="auto">
         {helper.title}
       </span>
-      <span className="ms-auto shrink-0">{helper.account}</span>
+      <AccountName name={helper.account} className="ms-auto" />
     </>
   );
   const className = "flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-start";

@@ -94,20 +94,20 @@ const choices = (query: string) =>
     showUsed: false,
     recent: [],
     resolve: mSource,
-  }).map(({ label, description, room }) => [label, description, room?.text]);
+  }).map(({ label, account, note, room }) => [label, account, note, room?.text]);
 
 describe("delegateChoices", () => {
   it("offers any account, then each one, with the room it has", () => {
     expect(choices("3 opus extra high")).toEqual([
-      ["3 × Opus 5.6 · Extra High", "any Claude account", "2 of 3 have room"],
-      ["3 × Opus 5.6 · Extra High", "second", "Session 60%"],
-      ["3 × Opus 5.6 · Extra High", "first · this thread's account", "Session 100%"],
-      ["3 × Opus 5.6 · Extra High", "third", "resets in 2h 0m"],
+      ["3 × Opus 5.6 · Extra High", "any Claude account", "", "2 of 3 have room"],
+      ["3 × Opus 5.6 · Extra High", "second", "", "Session 60%"],
+      ["3 × Opus 5.6 · Extra High", "first", "this thread's account", "Session 100%"],
+      ["3 × Opus 5.6 · Extra High", "third", "", "resets in 2h 0m"],
     ]);
   });
 
   it("keeps a model's full name where its short one would run into the count", () => {
-    expect(choices("2 sol")).toEqual([["2 × GPT-6.2-Sol · Medium", "codex", "Session 90%"]]);
+    expect(choices("2 sol")).toEqual([["2 × GPT-6.2-Sol · Medium", "codex", "", "Session 90%"]]);
   });
 });
 

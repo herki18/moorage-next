@@ -29,6 +29,7 @@ import {
   deriveProviderInstanceEntries,
 } from "../../providerInstances";
 import { serverEnvironment } from "../../state/server";
+import { AccountName } from "./AccountName";
 import { DelegateRoom } from "./DelegateRoom";
 import { delegateUsageAtom, type WebDelegateTarget, webDelegateTargets } from "./delegateTargets";
 import { useRecentDelegations } from "./recentDelegations";
@@ -190,9 +191,13 @@ function TargetRow({ target, now }: { readonly target: WebDelegateTarget; readon
         iconClassName="size-4"
       />
       <span className="shrink-0">{target.modelLabel}</span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">
-        {delegationAccount(target, m)}
-      </span>
+      {target.accountName === null ? (
+        <span className="min-w-0 flex-auto truncate text-muted-foreground">
+          {delegationAccount(target, m)}
+        </span>
+      ) : (
+        <AccountName name={target.accountName} className="flex-auto text-muted-foreground" />
+      )}
       <DelegateRoom target={target} now={now} />
     </span>
   );

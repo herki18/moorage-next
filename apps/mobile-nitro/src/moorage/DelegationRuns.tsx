@@ -16,10 +16,12 @@ import { readComposerDraft } from "../state/composerDrafts.ts";
 import { serverEnvironment } from "../state/server.ts";
 import { environmentThreadDetails, environmentThreadShells } from "../state/threads.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { middleEllipsis } from "../ui/middleEllipsis.ts";
 import { Pressable } from "../ui/Pressable.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { queueComposerDraft } from "../features/thread/Composer.tsx";
 import { usageLevelColor } from "./accountUsage.tsx";
+import { ACCOUNT_MAX_CHARS } from "./DelegateRowText.tsx";
 
 interface Props {
   readonly threadRef: ScopedThreadRef;
@@ -160,7 +162,7 @@ function Helper(props: {
         {helper.title}
       </Text>
       <Text fontSize={12} color={theme.muted} numberOfLines={1}>
-        {helper.account}
+        {middleEllipsis(helper.account, ACCOUNT_MAX_CHARS)}
       </Text>
     </Pressable>
   );
