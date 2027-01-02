@@ -93,7 +93,8 @@ and desktop app.
   same Put back, in a computer's settings under Source control & issues. (Bug 10645,
   [#108](https://github.com/herki18/moorage-next/pull/108))
 - A thread that an agent starts from another thread gets a folder of its own too, by the same Workspace
-  setting, unless the agent asks for the shared one. (Bug 11800)
+  setting, unless the agent asks for the shared one. (Bug 11800,
+  [#147](https://github.com/herki18/moorage-next/pull/147))
 - A folder that becomes a Project's code goes by the Project's name in the app, unless you named it.
   ([#108](https://github.com/herki18/moorage-next/pull/108))
 - A download of a Project's code that a restart cut off can be tried again, from its own banner or
