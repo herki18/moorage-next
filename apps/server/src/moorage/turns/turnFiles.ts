@@ -1,5 +1,9 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the names of folders as Windows has them.
+import * as NodeFSP from "node:fs/promises";
+
 import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import { TurnWhy } from "@t3tools/contracts/moorageTurns";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -88,7 +92,11 @@ export const LimitsFile = Schema.Struct({
         // `turn` names a folder without a slash at its end, and people often don't.
         Schema.String.pipe(
           Schema.decode({
-            decode: SchemaGetter.transform((folder: string) => folder.replace(/(.)\/+$/, "$1")),
+            decode: SchemaGetter.transform((folder: string) =>
+              /^[a-z]:[\\/]/i.test(folder)
+                ? folder.replaceAll("/", "\\").replace(/([^:])\\+$/, "$1")
+                : folder.replace(/(.)\/+$/, "$1"),
+            ),
             encode: SchemaGetter.passthrough(),
           }),
         ),
@@ -222,7 +230,13 @@ export const mainFolder = Effect.fnUntraced(function* (folder: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const read = (file: string) => fileSystem.readFileString(file).pipe(Effect.option);
-  const here = yield* fileSystem.realPath(folder).pipe(Effect.orElseSucceed(() => folder));
+  const isWindows = (yield* HostProcess.Platform) === "win32";
+  const realPath = (written: string) =>
+    isWindows
+      ? // Effect's keeps the case a path was written in, and `turn` names it as the disk has it.
+        Effect.promise(() => NodeFSP.realpath(written).catch(() => written))
+      : fileSystem.realPath(written).pipe(Effect.orElseSucceed(() => written));
+  const here = yield* realPath(folder);
   let isSubmodule = false;
   for (let at = here; at !== path.dirname(at); at = path.dirname(at)) {
     const git = path.join(at, ".git");
@@ -239,7 +253,7 @@ export const mainFolder = Effect.fnUntraced(function* (folder: string) {
       continue;
     }
     const shared = path.resolve(own, common.value.trim());
-    const real = yield* fileSystem.realPath(shared).pipe(Effect.orElseSucceed(() => shared));
+    const real = yield* realPath(shared);
     return { folder: path.basename(real) === ".git" ? path.dirname(real) : real, isSubmodule };
   }
   return { folder: here, isSubmodule: false };

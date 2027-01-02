@@ -12,6 +12,16 @@ export interface AgentProcess {
   readonly registeredAt: number;
 }
 
+export interface AgentProgram {
+  readonly pid: number;
+  readonly agent: string;
+  /** Undefined for an agent several threads share. */
+  readonly threadId: string | undefined;
+  readonly projectId: string | undefined;
+  /** What the limits count. */
+  readonly usedBytes: number;
+}
+
 /** Processes that were ended for memory. The agent that started them carried on, unless `agentEnded`. */
 export interface AgentMemoryKill {
   readonly unit: string;
@@ -123,6 +133,8 @@ export interface AgentScopeShape {
   readonly hold: (unit: string, pid: number) => Effect.Effect<void>;
   /** Windows only: the processes in the unit's job, including workers whose shell has exited. */
   readonly windowsJobPids?: (unit: string) => ReadonlyArray<number>;
+  /** Windows only: what agents started, without the agents themselves. */
+  readonly windowsPrograms?: () => ReadonlyArray<AgentProgram>;
   /**
    * SIGKILLs every process in the thread's own scope, which works even while
    * the kernel throttles them. Shared scopes serve other threads and are never

@@ -90,6 +90,11 @@ export const TurnCommand = Schema.Struct({
   /** Uses so little that it doesn't count in the total. */
   isSmall: Schema.Boolean,
   used: Schema.NullOr(NonNegativeInt),
+  /**
+   * What it uses is part of what all agents use. Absent from an older server, where that is so for
+   * those that asked for no memory.
+   */
+  amongAgents: Schema.optionalKey(Schema.Boolean),
   why: Schema.NullOr(TurnWhy),
 });
 export type TurnCommand = typeof TurnCommand.Type;

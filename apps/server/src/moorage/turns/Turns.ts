@@ -37,15 +37,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as AgentMemoryEnds from "../agentMemory/agentMemoryEnds.ts";
 import { agentMemoryLimits, DEFAULT_AGENT_MEMORY } from "../agentMemory/agentMemoryLimits.ts";
 import { agentWorkers } from "../agentWorkers.ts";
-import {
-  CGROUPS,
-  groupMemory,
-  type LooseProcess,
-  type SeenCommands,
-  readLoose,
-  readText,
-  userGroup,
-} from "./looseCommands.ts";
+import { type LooseProcess, userGroup } from "./looseCommands.ts";
 import {
   automaticTotal,
   HISTORY_NEWEST,
@@ -58,6 +50,8 @@ import {
   readLine,
 } from "./turnFiles.ts";
 import * as TurnLimits from "./turnLimits.ts";
+import { linuxTurns } from "./turnSystem.ts";
+import { windowsTurns } from "./windowsTurns.ts";
 
 const GB = 1024 ** 3;
 /** The memory of commands, while somebody has the page open. */
@@ -88,7 +82,7 @@ const countsOf = ({ status, off, commands }: TurnsPage): TurnsCounts => {
 function namesOfFolders(folders: ReadonlyArray<string>, taken: ReadonlyArray<string>) {
   const endOf = (folder: string, parts: number) =>
     folder
-      .split("/")
+      .split(/[\\/]/)
       .filter((part) => part !== "")
       .slice(-parts)
       .join("/");
@@ -260,8 +254,10 @@ export const make = Effect.gen(function* () {
   const processors = NodeOS.availableParallelism();
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const platform = yield* HostProcess.Platform;
+  const isWindows = platform === "win32";
   const isInstalled =
-    platform === "linux" && (yield* isCommandAvailable("turn", { env: environment }));
+    (isWindows || platform === "linux") &&
+    (yield* isCommandAvailable("turn", { env: environment }));
 
   const ownHome = environment.TURN_HOME || undefined;
   const stateFolder = ownHome ?? path.join(homeDirectory, ".local", "state", "turn");
@@ -270,13 +266,16 @@ export const make = Effect.gen(function* () {
   const historyFile = path.join(stateFolder, "history.jsonl");
   const offFile = path.join(configFolder, "off");
   const systemGroup = Option.getOrUndefined(yield* userGroup(yield* HostProcess.UserId));
+  const system = isWindows
+    ? windowsTurns(agentScope.windowsPrograms)
+    : linuxTurns({ systemGroup, controlGroups: agentScope.controlGroups });
   const agents = settings.getSettings.pipe(
     Effect.map(({ agentMemory }) => agentMemory),
     Effect.orElseSucceed(() => DEFAULT_AGENT_MEMORY),
     Effect.map((setting) => agentMemoryLimits(readTotalMemory(), setting, platform)),
     Effect.map(({ one, all }): TurnsPage["agents"] => ({
       automaticWorkers: agentWorkers(null, processors) ?? processors,
-      memory: systemGroup === undefined ? null : { one: one.max, all: all.max },
+      memory: isWindows || systemGroup !== undefined ? { one: one.max, all: all.max } : null,
     })),
   );
 
@@ -302,24 +301,17 @@ export const make = Effect.gen(function* () {
       line,
       (entry) =>
         Effect.gen(function* () {
-          const state = /^\d+ \(turn\) (\S)/.exec(yield* readText(`/proc/${entry.pid}/stat`))?.[1];
-          if (state === undefined) {
-            // Its place is free only once nothing of it runs any more.
-            const events =
-              entry.started === null || entry.group === null
-                ? ""
-                : yield* readText(`${CGROUPS}${entry.group}/cgroup.events`);
-            if (!/^populated 1$/m.test(events)) return [];
-          }
+          const state = yield* system.stateOf(entry);
+          if (state === null) return [];
           let used = figures?.get(entry.id) ?? null;
           if (figures !== null && used === null && entry.group !== null) {
-            used = yield* groupMemory(entry.group);
+            used = yield* system.memoryOf(entry.group);
             figures.set(entry.id, used);
           }
           return [
             {
               ...entry,
-              paused: state === "T" || state === "t",
+              paused: state === "paused",
               used,
             } satisfies LiveEntry,
           ];
@@ -437,6 +429,7 @@ export const make = Effect.gen(function* () {
         inside: entry.inside !== null,
         asks: entry.asks,
         used: entry.used === null ? null : roundUsed(entry.used),
+        amongAgents: system.isAmongAgents(entry),
         needs: entry.needs,
         isSmall: entry.isSmall,
         why: entry.why && {
@@ -519,7 +512,7 @@ export const make = Effect.gen(function* () {
     });
 
     const looseFolders = new Map<string, string>();
-    const seen: SeenCommands = new Map();
+    const readLoose = system.looseReader();
     let loose: ReadonlyArray<LooseProcess> = [];
     let looseAt = 0;
     /** Much may start and end in a second, and none of that is a reason to read them again. */
@@ -532,36 +525,27 @@ export const make = Effect.gen(function* () {
       if (!hasPage || Math.abs(now - figuresAt) >= Duration.toMillis(FIGURES_INTERVAL)) {
         figures.clear();
         figuresAt = hasPage ? now : 0;
-        available = hasPage
-          ? Number(/^MemAvailable:\s+(\d+)/m.exec(yield* readText("/proc/meminfo"))?.[1] ?? 0) *
-            1024
-          : 0;
+        available = hasPage ? yield* system.freeMemory : 0;
       }
       const live = yield* liveEntries(line, hasPage ? figures : null);
       if (!hasPage) {
         loose = [];
         looseAt = 0;
-      } else if (systemGroup !== undefined && Math.abs(now - looseAt) >= LOOSE_INTERVAL_MS) {
+      } else if (Math.abs(now - looseAt) >= LOOSE_INTERVAL_MS) {
         looseAt = now;
-        const withoutGroup = live.filter(
-          ({ started, group }) => started !== null && group === null,
-        );
-        loose = yield* readLoose({
-          root: `${systemGroup}/app.slice/app-t3code.slice`,
-          inLine: new Set(withoutGroup.map(({ pid }) => pid)),
-          owned: agentScope.controlGroups,
-          seen,
-        });
+        loose = yield* readLoose(live.filter(({ started }) => started !== null));
       }
       for (const { folder } of loose) {
-        if (!looseFolders.has(folder)) looseFolders.set(folder, (yield* mainFolder(folder)).folder);
+        if (folder !== null && !looseFolders.has(folder))
+          looseFolders.set(folder, (yield* mainFolder(folder)).folder);
       }
       const groups = hasPage ? yield* knownGroups : [];
       /** As `turn` does it: a copy in a folder that is no project belongs to its agent's one. */
       const projectOf = ({ folder, projectId }: LooseProcess) => {
-        const own = looseFolders.get(folder) ?? folder;
-        if (groups.some(({ folders }) => folders.includes(own))) return own;
-        return groups.find(({ ids }) => ids.some((id) => id === projectId))?.folders[0] ?? own;
+        const own = folder === null ? undefined : (looseFolders.get(folder) ?? folder);
+        if (own !== undefined && groups.some(({ folders }) => folders.includes(own))) return own;
+        const ofAgent = groups.find(({ ids }) => ids.some((id) => id === projectId))?.folders[0];
+        return ofAgent ?? own ?? "?";
       };
       const next = buildPage({
         off,

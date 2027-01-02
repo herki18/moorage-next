@@ -4,11 +4,7 @@ import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
-import type {
-  WindowsJobEvent,
-  WindowsProgram,
-  WindowsProgramMemory,
-} from "./windowsJobs.ts";
+import type { WindowsJobEvent, WindowsProgram, WindowsProgramMemory } from "./windowsJobs.ts";
 import { makeSharedAgentEnds } from "./sharedAgentEnds.ts";
 
 const CHECK_INTERVAL = "250 millis";
@@ -223,7 +219,7 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
     }
   };
 
-  /** The programs that may be ended. */
+  /** What agents started, without the agents themselves. */
   const commands = () =>
     input
       .programs()
@@ -338,6 +334,7 @@ export const make = Effect.fn("windowsMemoryKills.make")(function* (input: {
 
   return {
     kills: Stream.fromPubSub(kills),
+    commands,
     started: (
       name: string,
       agent: string,

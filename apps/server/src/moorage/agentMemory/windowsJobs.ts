@@ -11,6 +11,7 @@ const PROCESS_TERMINATE = 0x0001;
 const PROCESS_SET_QUOTA = 0x0100;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 const SYNCHRONIZE = 0x0010_0000;
+const JOB_OBJECT_QUERY = 0x0004;
 const JOIN_RIGHTS = PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
 const STILL_ACTIVE = 259;
 // PROCESS_BASIC_INFORMATION on 64-bit Windows: InheritedFromUniqueProcessId at 40.
@@ -313,6 +314,40 @@ const readMemory = (job: bigint) => {
     usedBytes: query(MEMORY_USAGE, usage) ? Number(usage.readBigUInt64LE(0)) : 0,
     limitBytes: limited ? Number(limits.readBigUInt64LE(JOB_MEMORY_LIMIT_OFFSET)) : undefined,
   };
+};
+
+/**
+ * A job that another program made and gave this name. Closed at once: one that ends with its last
+ * handle must not live on for this one. Undefined when there is none.
+ */
+export const readNamedJob = (name: string) => {
+  const job = call(
+    "OpenJobObjectW",
+    [JOB_OBJECT_QUERY, 0, Buffer.from(`${name}\0`, "utf16le")],
+    true,
+  );
+  if (typeof job !== "bigint" || job === 0n) return undefined;
+  try {
+    return { pids: jobPids(job), usedBytes: readMemory(job).usedBytes };
+  } finally {
+    close(job);
+  }
+};
+
+/** Name, and the Unix time in seconds at which it started. Undefined for one that is gone. */
+export const describeProcess = (pid: number) => {
+  const process = openProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE);
+  if (process === undefined) return undefined;
+  try {
+    // Windows keeps an ended one as long as somebody has it open.
+    if (call("WaitForSingleObject", [process, 0]) === 0) return undefined;
+    const name = programName(process);
+    const created = creationTime(process);
+    if (name === undefined || created === undefined) return undefined;
+    return { name, started: Math.floor(unixMillis(created) / 1000) };
+  } finally {
+    close(process);
+  }
 };
 
 export interface WindowsKillJob {

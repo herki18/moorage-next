@@ -8,7 +8,7 @@ import { heldBytes } from "../agentMemory/linuxAgentMemory.ts";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 
 export const CGROUPS = "/sys/fs/cgroup";
-const LARGE_BYTES = 2 * 1024 ** 3;
+export const LARGE_BYTES = 2 * 1024 ** 3;
 const COMMAND_LENGTH = 300;
 const SHELL = /^(?:ba|z|fi|da|k)?sh$/;
 /** Linux counts start times in hundredths of a second for programs, whatever it uses itself. */
@@ -19,7 +19,8 @@ export interface LooseProcess {
   readonly thread: string | null;
   /** That of its agent. */
   readonly projectId: string | null;
-  readonly folder: string;
+  /** Null where the system doesn't tell. */
+  readonly folder: string | null;
   readonly program: string;
   readonly command: string;
   readonly started: number;

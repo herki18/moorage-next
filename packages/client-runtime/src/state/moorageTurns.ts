@@ -211,8 +211,11 @@ export function turnsMemory({ memory, commands, loose }: TurnsPage, agentsUse: n
   const inUse = Math.max(0, memory.total - memory.available);
   // Memory that programs share is counted for each of them.
   const heavy = Math.min(usedBy([...commands, ...loose]), inUse);
-  // Those without a number of their own run among the agents, and are in their sum as well.
-  const among = usedBy([...commands.filter(({ asks }) => asks === null), ...loose]);
+  // In the sum of all agents as well.
+  const among = usedBy([
+    ...commands.filter(({ amongAgents, asks }) => amongAgents ?? asks === null),
+    ...loose,
+  ]);
   const agents =
     agentsUse === null ? null : Math.min(Math.max(0, agentsUse - among), inUse - heavy);
   return { heavy, agents, other: inUse - heavy - (agents ?? 0), total: memory.total };
@@ -471,7 +474,6 @@ export function describeTurnsState(
   resolve: M,
   os: ExecutionEnvironmentPlatformOs = "unknown",
 ): { readonly title: string; readonly detail: string } {
-  const system = { windows: "Windows", darwin: "macOS", linux: undefined, unknown: undefined }[os];
   switch (state) {
     case "offline":
       return {
@@ -487,19 +489,15 @@ export function describeTurnsState(
       return {
         title: resolve(msg`Heavy commands don't take turns on ${{ computer }}.`),
         detail:
-          system === undefined
+          os === "darwin"
             ? resolve(
-                msg("The turn program isn't available there. It comes with Moorage Next on Linux."),
+                msg`Taking turns doesn't work on ${{ system: "macOS" }} yet. The limit on workers for agents' tests and builds does work there: you find it under Limits.`,
               )
-            : os === "windows"
-              ? resolve(
-                  msg(
-                    "Taking turns doesn't work on Windows yet. The limits on workers and on memory for agents do work there: you find them under Limits.",
-                  ),
-                )
-              : resolve(
-                  msg`Taking turns doesn't work on ${{ system }} yet. The limit on workers for agents' tests and builds does work there: you find it under Limits.`,
+            : resolve(
+                msg(
+                  "The turn program isn't available there. It comes with Moorage Next on Linux and Windows.",
                 ),
+              ),
       };
   }
 }
