@@ -3,6 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   HTML_RENDER_FIND_PARAM,
+  HTML_RENDER_FIND_VERSION,
   HTML_RENDER_MAX_FIT_HEIGHT,
   htmlRenderPageScale,
 } from "@t3tools/shared/htmlRender";
@@ -130,7 +131,7 @@ function PictureContent({
 /** Served like this, a page can look for words in itself, also one from before there was a search. */
 function findable(src: string) {
   const url = new URL(src);
-  url.searchParams.set(HTML_RENDER_FIND_PARAM, "");
+  url.searchParams.set(HTML_RENDER_FIND_PARAM, HTML_RENDER_FIND_VERSION);
   return url.href;
 }
 
