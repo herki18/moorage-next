@@ -235,6 +235,24 @@ fn ending_turn_ends_everything_the_command_started() {
 }
 
 #[test]
+fn a_file_nobody_can_read_stops_the_line_only_while_its_command_lives() {
+    let home = Home::new("unreadable", r#"{"total":1}"#);
+    let file = |end: &str| home.0.join("commands").join(format!("1-1.{end}"));
+    fs::create_dir_all(file("json")).unwrap();
+    let run = || home.turn(&["x", "--", "echo", "done"]);
+    assert_eq!(run().stderr, b"");
+    assert!(home.turn(&["list"]).status.success());
+    // It may hold the only place.
+    let lock = fs::File::create(file("lock")).unwrap();
+    lock.lock().unwrap();
+    let mut waiting = home.start("x", "echo done");
+    sleep(Duration::from_secs(3));
+    assert!(waiting.try_wait().unwrap().is_none());
+    drop(lock);
+    assert!(waiting.wait().unwrap().success());
+}
+
+#[test]
 fn turning_it_off_lets_new_commands_go_and_keeps_the_waiting_ones_in_line() {
     let home = Home::new("off", r#"{"total":1}"#);
     let mut first = home.start("x", "sleep 60");

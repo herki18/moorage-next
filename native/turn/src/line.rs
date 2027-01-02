@@ -589,6 +589,10 @@ impl Line {
         }
     }
 
+    fn is_held(&self, id: &str) -> bool {
+        File::open(self.file(id, "lock")).is_ok_and(|lock| lock.try_lock().is_err())
+    }
+
     /// None for a command that is gone. One whose file can't be read is still there, and has its
     /// place.
     fn read(&self, id: &str) -> io::Result<Option<Entry>> {
@@ -661,7 +665,8 @@ impl Line {
             entry.is_small = needs < SMALL && more(usual.processor) < SMALL_PROCESSOR;
         }
         let _gate = self.enter()?;
-        let all = self.look()?;
+        // Only for a place that was kept. Without it this one waits all the same, behind the others.
+        let all = self.look().unwrap_or_default();
         if let Some(old) = all
             .iter()
             .find(|old| old.cut_off.is_some() && old.same == entry.same)
@@ -723,8 +728,12 @@ impl Line {
                 continue;
             }
             let id = path.file_stem().and_then(OsStr::to_str).unwrap_or("");
-            let Some(mut entry) = self.read(id)? else {
-                continue;
+            let mut entry = match self.read(id) {
+                Ok(Some(entry)) => entry,
+                Ok(None) => continue,
+                // It has its place as long as its `turn` lives. Nobody's file must not stop the line.
+                Err(error) if self.is_held(id) => return Err(error),
+                Err(_) => continue,
             };
             // One of a `turn` from before an update doesn't know this yet.
             entry.needs = entry.needs.or(entry.asks);

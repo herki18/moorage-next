@@ -476,7 +476,8 @@ impl Running {
     /// then only lets them into a job that is new and empty.
     fn hold(&mut self, process: &Process) {
         let Some(own) = self.jobs.first() else { return };
-        if self.jobs.iter().any(|job| job.takes(process)) || process.has_ended() {
+        let mut jobs = self.jobs.iter();
+        if jobs.any(|job| job.has(process) || job.takes(process)) || process.has_ended() {
             return;
         }
         let name = own.name.as_ref().map(|name| beside(name, self.jobs.len()));
@@ -724,6 +725,8 @@ pub fn signal_group(name: &str, signal: i32) {
 }
 
 /// Ends what is left in a job. False when something can't be ended.
+// `all` would stop at the first of them that can't.
+#[allow(clippy::unnecessary_fold)]
 pub fn end_group(name: &str) -> bool {
     match open(name, JOB_OBJECT_TERMINATE | JOB_OBJECT_QUERY) {
         Ok(jobs) => handles(&jobs).fold(true, |ended, job| end(job, SIGKILL) && ended),
