@@ -122,6 +122,32 @@ tap() {
   sleep 3
 }
 
+# AXe can stop in the middle of a text, so what arrived is read back and only the rest is typed.
+type_text() {
+  local rest="$1"
+  for _ in $(seq 1 8); do
+    axe type "$rest" --udid "$udid" && return
+    sleep 3
+    rest=$(axe describe-ui --udid "$udid" 2>/dev/null | python3 -c '
+import json, sys
+want = sys.argv[1]
+def walk(node):
+    if isinstance(node, list):
+        for child in node: yield from walk(child)
+    elif isinstance(node, dict):
+        yield node
+        yield from walk(node.get("children") or [])
+try: screen = json.load(sys.stdin)
+except ValueError: sys.exit(print(want))
+got = next((node.get("AXValue") or "" for node in walk(screen) if node.get("type") == "TextArea"), "")
+if not want.startswith(got): sys.exit(1)
+print(want[len(got):])
+' "$1") || return 1
+    [ -n "$rest" ] || return 0
+  done
+  return 1
+}
+
 # Opens a page of the app by its address and waits for the text on it. iOS first asks whether the
 # app may open it.
 open_page() {
@@ -200,7 +226,7 @@ for runtime in sorted(runtimes, key=lambda r: [int(n) for n in re.findall(r"\d+"
   picture_light_and_dark "6-held-message"
   # On the iPad AXe stops in the middle of typing and leaves a key held down.
   if [ "$name" = iphone ] && tap "Ask anything"; then
-    axe type "Use /delegate 3 wayfarer" --udid "$udid"
+    type_text "Use /d 3 wayfarer" || echo "Could not type on $name" >&2
     sleep 3
     picture "9-delegate-list"
     tap '3 × ' && picture "10-delegate-chip"
