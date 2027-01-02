@@ -129,7 +129,7 @@ and desktop app.
 - Which server is the main one is a saved choice. A new server that is linked joins the main one by
   itself. When both already have lists, nothing is merged or deleted: Settings > Environments asks
   which ones to use, and the others stay on their server, where you can go back to them.
-  (Story 11767)
+  (Story 11767, [#140](https://github.com/herki18/moorage-next/pull/140))
 - Agents read, file and update Work Items, and accept, reject or mark one Done when you ask.
   Accepting is one click, with no words needed. An agent that takes on an item nobody accepted is
   told to get your yes before it builds. An agent that another agent started decides on an item only
