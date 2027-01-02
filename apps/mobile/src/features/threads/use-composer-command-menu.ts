@@ -67,7 +67,6 @@ import {
   dedupeProviderSkillsByName,
   dedupeSlashMenuItems,
   filterSlashMenuItems,
-  offersShortDelegate,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
@@ -131,17 +130,11 @@ export function detectComposerMenuTrigger(
   text: string,
   cursor: number,
   previous?: ComposerTriggerSnapshot | null,
-  shortDelegate?: boolean,
 ) {
   const trigger =
     previous === undefined
-      ? (detectDelegateTrigger(text, cursor, shortDelegate) ?? detectComposerTrigger(text, cursor))
-      : continueComposerTrigger({
-          previous,
-          text,
-          cursor,
-          offersShortDelegate: shortDelegate,
-        });
+      ? (detectDelegateTrigger(text, cursor) ?? detectComposerTrigger(text, cursor))
+      : continueComposerTrigger({ previous, text, cursor });
   return trigger && !isInsideMarkdownCode(text, cursor) ? trigger : null;
 }
 
@@ -471,9 +464,6 @@ export function useComposerCommandMenu({
     moorageSkills,
     selectedProviderStatus?.driver,
   );
-  const shortDelegate =
-    delegateMenu !== undefined &&
-    offersShortDelegate(slashMenuCommands, selectedProviderStatus, projectCwd);
   const selectedProviderInstanceId = selectedProviderStatus?.instanceId;
   const refreshWorkspaceSnapshot = useAtomRefresh(
     environmentId && projectCwd && selectedProviderInstanceId
@@ -518,12 +508,7 @@ export function useComposerCommandMenu({
   const detectedTrigger =
     !enabled || selection.start !== selection.end
       ? null
-      : detectComposerMenuTrigger(
-          draftMessage,
-          triggerCursor,
-          previous?.snapshot ?? null,
-          shortDelegate,
-        );
+      : detectComposerMenuTrigger(draftMessage, triggerCursor, previous?.snapshot ?? null);
   const trigger =
     previous !== null && sameComposerTrigger(previous.snapshot.trigger, detectedTrigger)
       ? previous.snapshot.trigger
@@ -850,16 +835,11 @@ export function useComposerCommandMenu({
       const end = rangeEnd + offset;
       const extended = /\S/u.test(text[end] ?? "") && text[end] !== draftMessage[rangeEnd];
       if (extended && live.end <= end) return;
-      const mapped = detectComposerMenuTrigger(
-        text,
-        extended ? live.end : end,
-        {
-          text: null,
-          cursor: end,
-          trigger: { ...trigger, rangeStart: rangeStart + offset, rangeEnd: end },
-        },
-        shortDelegate,
-      );
+      const mapped = detectComposerMenuTrigger(text, extended ? live.end : end, {
+        text: null,
+        cursor: end,
+        trigger: { ...trigger, rangeStart: rangeStart + offset, rangeEnd: end },
+      });
       if (!mapped || mapped.kind !== trigger.kind || mapped.rangeStart !== rangeStart + offset)
         return;
       active = mapped;

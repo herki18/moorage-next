@@ -8,7 +8,6 @@ import {
   filterSlashMenuItems,
   getProviderSlashCommandsForSlashMenu,
   mergeMoorageSkillsIntoProviderSkills,
-  offersShortDelegate,
   resolveProviderSkillSourceKind,
   setSlashMenuCommandsShown,
 } from "./moorageProviderSkills.ts";
@@ -78,18 +77,6 @@ describe("slash menu visibility", () => {
     expect(names(hidden, "pd")).toEqual(["side"]);
     expect(names(hidden, "pdf")).toEqual(["side", "PDF"]);
     expect(names(hidden, "skill:review")).toEqual(["side", "review"]);
-  });
-
-  it("leaves `/d ` to a person's own command, and turns it off with `/delegate`", () => {
-    const own = { ...provider, slashCommands: [{ name: "D" }] };
-    expect(offersShortDelegate({}, null, null)).toBe(true);
-    expect(offersShortDelegate({}, provider, "/workspace/project-a")).toBe(true);
-    expect(offersShortDelegate({}, own, null)).toBe(false);
-    expect(offersShortDelegate({}, own, "/workspace/project-a")).toBe(true);
-    const ownSkill = { name: "d", path: "/d/SKILL.md", enabled: true };
-    expect(offersShortDelegate({}, { ...provider, skills: [ownSkill] }, null)).toBe(false);
-    const off = setSlashMenuCommandsShown({}, ["delegate"], false);
-    expect(offersShortDelegate(off, provider, null)).toBe(false);
   });
 
   it("stores only differences from the default", () => {

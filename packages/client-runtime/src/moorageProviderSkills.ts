@@ -98,23 +98,6 @@ export function isSlashMenuCommandShown(overrides: SlashMenuOverrides, name: str
   return overrides[key] ?? !SLASH_MENU_HIDDEN_BY_DEFAULT.has(key);
 }
 
-/**
- * Whether `/d ` is short for `/delegate `: not while that is turned off, nor for an agent with a
- * command or skill of its own called `d`.
- */
-export function offersShortDelegate(
-  overrides: SlashMenuOverrides,
-  provider: ServerProvider | null | undefined,
-  cwd: string | null | undefined,
-): boolean {
-  if (!isSlashMenuCommandShown(overrides, "delegate")) return false;
-  if (!provider) return true;
-  return ![
-    ...ProviderSkills.resolveProviderSlashCommandsForCwd(provider, cwd),
-    ...ProviderSkills.resolveProviderSkillsForCwd(provider, cwd),
-  ].some(({ name }) => slashMenuCommandKey(name) === "d");
-}
-
 /** Drops overrides that match the default, so "reset" is an empty record. */
 export function setSlashMenuCommandsShown(
   overrides: SlashMenuOverrides,

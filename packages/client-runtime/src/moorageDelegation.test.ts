@@ -12,7 +12,6 @@ import {
   type DelegateAccount,
   detectDelegateTrigger,
   formatDelegation,
-  isShortDelegateTrigger,
   matchDelegateTargets,
   modelMentionAndDelegationSources,
   modelMentionsToPlainText,
@@ -120,7 +119,7 @@ describe("detectDelegateTrigger", () => {
     expect(at(text)).toBeNull();
   });
 
-  it("opens on `/d ` too, where that is offered", () => {
+  it("opens on `/d ` too", () => {
     expect(at("/d ")).toEqual({
       kind: "slash-command",
       query: "delegate ",
@@ -131,21 +130,14 @@ describe("detectDelegateTrigger", () => {
     const cursor = text.length;
     const open = at(text)!;
     expect(open).toMatchObject({ query: "delegate 5 opus", rangeStart: 4 });
-    expect(isShortDelegateTrigger(open)).toBe(true);
-    expect(isShortDelegateTrigger(at("Use /delegate 5 opus")!)).toBe(false);
-    const typed = { previous: null, text, cursor };
-    expect(continueComposerTrigger(typed)).toEqual(open);
-    expect(continueComposerTrigger({ ...typed, offersShortDelegate: false })).toBeNull();
+    expect(continueComposerTrigger({ previous: null, text, cursor })).toEqual(open);
     expect(resolveActiveComposerTrigger(open, text, cursor)).toEqual(open);
-    expect(resolveActiveComposerTrigger(open, text, cursor, false)).toBeNull();
-    expect(detectDelegateTrigger("/delegate 5", 11, false)).not.toBeNull();
   });
 
   it("holds back a message that opens with the command, and no ordinary text", () => {
     const held = ["/delegate 5 opus", "/delegate", "/d 5 opus", " /d", "/D 5"];
     const sent = ["cmd /d /c dir", "/d /c dir", "/diff 5", "Use /d 5 opus", "D /d 5"];
     expect([...held, ...sent].filter((text) => startsWithDelegateCommand(text))).toEqual(held);
-    expect(held.filter((text) => startsWithDelegateCommand(text, false))).toEqual(held.slice(0, 2));
   });
 });
 

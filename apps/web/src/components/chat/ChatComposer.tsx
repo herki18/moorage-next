@@ -372,7 +372,6 @@ import { hasNewApproval } from "@t3tools/client-runtime/state/thread-requests";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
   mergeMoorageSkillsIntoProviderSkills,
-  offersShortDelegate,
   providerSkillHasFile,
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
@@ -1477,11 +1476,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const selectedProviderSlashCommands = selectedProviderStatus
     ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SLASH_COMMANDS;
-  const shortDelegate = offersShortDelegate(
-    settings.slashMenuCommands,
-    selectedProviderStatus,
-    gitCwd,
-  );
   const { refresh: refreshWorkspaceSnapshotOnTyping, scanning: workspaceSkillsScanning } =
     useProviderWorkspaceSnapshotRefresh({
       environmentId,
@@ -1532,9 +1526,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     settleTrigger: settleComposerTrigger,
     dismissTrigger: dismissComposerTrigger,
     resetTrigger: resetComposerTrigger,
-  } = useComposerTriggerState(
-    () => (isLiteralPendingAnswer ? null : detectComposerTrigger(prompt, prompt.length)),
-    shortDelegate,
+  } = useComposerTriggerState(() =>
+    isLiteralPendingAnswer ? null : detectComposerTrigger(prompt, prompt.length),
   );
   const [composerMenuHighlight] = useState(createComposerMenuHighlight);
   const { clear: clearComposerHighlight } = composerMenuHighlight;
@@ -2027,7 +2020,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }
 
   if (composerSubmissionError !== null) {
-    const nextError = getComposerPromptValidationMessage(prompt, m, shortDelegate);
+    const nextError = getComposerPromptValidationMessage(prompt, m);
     if (nextError !== composerSubmissionError) {
       setComposerSubmissionError(nextError);
     }
@@ -3229,7 +3222,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             : null;
         submitComposerDraft({
           resolve: m,
-          shortDelegate,
           prompt: transcribedText,
           submissionTarget: capturedSubmissionTarget,
           event: undefined,
@@ -3329,7 +3321,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     const submission = submitComposerDraft({
       resolve: m,
-      shortDelegate,
       prompt: promptRef.current,
       submissionTarget,
       event,
@@ -5139,7 +5130,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           {
             prompt: promptRef.current,
             providerInput,
-            shortDelegate,
             submissionTarget: "provider-turn",
           },
           m,

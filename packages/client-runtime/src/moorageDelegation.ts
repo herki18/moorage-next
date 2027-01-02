@@ -11,7 +11,6 @@ import {
 } from "@t3tools/shared/moorageAnyAccount";
 import { composerCodeBlockRanges } from "@t3tools/shared/composerCodeFence";
 import { excludeOverlappingRanges } from "@t3tools/shared/composerInlineTokens";
-import type { ComposerTrigger } from "@t3tools/shared/composerTrigger";
 import { foldSearchText } from "@t3tools/shared/path";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -148,12 +147,12 @@ const MAX_QUERY_WORDS = 7;
 /**
  * `/delegate 5 opus high` up to the caret. Unlike other commands its choices are typed with spaces,
  * so it stays open past them, but not into a sentence that only mentions the command. `/d ` opens the
- * same list, where `offersShortDelegate` allows it.
+ * same list.
  */
-export function detectDelegateTrigger(text: string, cursor: number, offersShort = true) {
+export function detectDelegateTrigger(text: string, cursor: number) {
   const line = text.slice(text.lastIndexOf("\n", cursor - 1) + 1, cursor);
   let match = DELEGATE_TRIGGER.exec(line);
-  if (!match && offersShort) {
+  if (!match) {
     match = SHORT_TRIGGER.exec(line);
     if (match && SWITCH.test(line.slice(0, match.index + 1))) return null;
   }
@@ -175,16 +174,9 @@ export function delegateQuery(slashQuery: string): string | null {
     : null;
 }
 
-/** Whether `/d ` opened the list, although the trigger names the command in full. */
-export const isShortDelegateTrigger = (trigger: ComposerTrigger) =>
-  trigger.kind === "slash-command" &&
-  delegateQuery(trigger.query) !== null &&
-  trigger.rangeEnd - trigger.rangeStart <= trigger.query.length;
-
 /** A message that still opens with the command: an agent would take it for one of its own. */
-export const startsWithDelegateCommand = (text: string, offersShort = true) =>
-  /^\s*\/delegate(?:\s|$)/iu.test(text) ||
-  (offersShort && /^\s*\/d(?:\s+[^\s/]|\s*$)/iu.test(text));
+export const startsWithDelegateCommand = (text: string) =>
+  /^\s*\/(?:delegate(?:\s|$)|d(?:\s+[^\s/]|\s*$))/iu.test(text);
 
 export interface DelegateEffort {
   readonly id: string;

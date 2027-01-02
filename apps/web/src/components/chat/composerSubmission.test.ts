@@ -38,20 +38,6 @@ describe("submitComposerDraft", () => {
     expect(validationMessage).toBeNull();
   });
 
-  it("holds back an unfinished `/d ` only where that is short for `/delegate `", () => {
-    const sends = (prompt: string, shortDelegate = true) =>
-      submitComposerDraft({
-        prompt,
-        shortDelegate,
-        submissionTarget: "provider-turn",
-        event: undefined,
-        onSend: () => true,
-      }).didDispatch;
-    expect(sends("/d 5 opus")).toBe(false);
-    expect(sends("/d 5 opus", false)).toBe(true);
-    expect(sends("cmd /d /c dir")).toBe(true);
-  });
-
   it("does not finish submission when the send boundary rejects composed provider input", () => {
     const preventDefault = vi.fn();
 
