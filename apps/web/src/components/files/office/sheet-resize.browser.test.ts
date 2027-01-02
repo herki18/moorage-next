@@ -105,7 +105,10 @@ it("copies the selected cell with Ctrl+C on a non-Latin layout", async () => {
   const summary = screen.getByRole("grid", { name: "Summary" });
   await expect.element(summary).toBeVisible();
   const root = summary.element();
-  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const copied = Promise.withResolvers<string>();
+  using _write = vi
+    .spyOn(navigator.clipboard, "writeText")
+    .mockImplementation(async (text) => copied.resolve(text));
   const init = { bubbles: true, cancelable: true, code: "KeyC", ctrlKey: true };
   // The grid attaches its key listener in an effect that can run after the grid is visible.
   await vi.waitFor(() =>
@@ -113,5 +116,6 @@ it("copies the selected cell with Ctrl+C on a non-Latin layout", async () => {
   );
   // Dvorak types J on this physical key, so it must not copy.
   expect(root.dispatchEvent(new KeyboardEvent("keydown", { ...init, key: "j" }))).toBe(true);
-  await vi.waitFor(() => expect(write).toHaveBeenCalledWith("42"));
+  // The worker answers in its own time, which on a busy machine can outlast `vi.waitFor`.
+  expect(await copied.promise).toBe("42");
 });

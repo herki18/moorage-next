@@ -19,6 +19,11 @@ import * as Schema from "effect/Schema";
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 
 import * as ServerConfig from "../config.ts";
+import {
+  ownWindowsProgram,
+  releasedWindowsProgram,
+  withReleasedProgram,
+} from "../moorage/windowsProgram.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
@@ -294,7 +299,7 @@ export function renderBootServiceTask(
   options: { readonly userId: string; readonly homeDir: string; readonly conhostPath: string },
 ): string {
   const launcherArguments = [
-    ...plan.program,
+    ...plan.program.map(ownWindowsProgram),
     "--base-dir",
     plan.baseDir,
     "--log-file",
@@ -971,7 +976,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   readonly cliVersion: string;
   readonly host?: BootServiceHost;
 }) {
-  const hostExecPath = yield* HostProcess.ExecutablePath;
+  const hostExecPath = releasedWindowsProgram(yield* HostProcess.ExecutablePath);
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
   const uid = yield* HostProcess.UserId;
@@ -2078,7 +2083,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     const normalizeUnit = (contents: string) =>
       manager.kind === "launchd"
         ? contents.replace(/(<key>PATH<\/key>\n\s*<string>)[^<]*(<\/string>)/, "$1$2")
-        : contents;
+        : withReleasedProgram(contents);
     const problems: BootServiceProblem[] =
       manager.kind === "systemd"
         ? [...(yield* readSystemdProblems(true))]

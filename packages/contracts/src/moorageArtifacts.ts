@@ -109,6 +109,18 @@ export const MoorageArtifactThread = Schema.Struct({
 });
 export type MoorageArtifactThread = typeof MoorageArtifactThread.Type;
 
+/** Where the words of a search stand in what an artifact says. */
+export const MoorageArtifactFound = Schema.Struct({
+  /** What to look for in it: all the words where they stand together, else one of them. */
+  words: Schema.String,
+  /** The line around the first place. */
+  before: Schema.String,
+  match: Schema.String,
+  after: Schema.String,
+  places: PositiveInt,
+});
+export type MoorageArtifactFound = typeof MoorageArtifactFound.Type;
+
 const MoorageArtifactSummaryFields = {
   number: MoorageArtifactNumber,
   kind: MoorageArtifactKind,
@@ -136,6 +148,8 @@ const MoorageArtifactSummaryFields = {
   version: Schema.optionalKey(PositiveInt),
   /** Comments on it that are not resolved. Older servers omit it. */
   openComments: Schema.optionalKey(NonNegativeInt),
+  /** Only in a list asked for `in`, and only where the text has the words. */
+  found: Schema.optionalKey(MoorageArtifactFound),
 };
 
 export const MoorageArtifactSummary = Schema.Struct(MoorageArtifactSummaryFields);
@@ -256,6 +270,11 @@ export const MoorageArtifactsListInput = Schema.Struct({
   repositoryKeys: Schema.optionalKey(Schema.Array(RepositoryKey).check(Schema.isMaxLength(500))),
   /** Every word has to be in the title or the thread's name, or start the number (`#12`). */
   words: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
+  /**
+   * `title` looks where `words` does without it. `text` looks in what an artifact says too, and
+   * leaves out what `title` finds. Older servers ignore it: see `moorageArtifactText`.
+   */
+  in: Schema.optionalKey(Schema.Literals(["title", "text"])),
   /** Lists what is in the bin instead of what is not. */
   inBin: Schema.optionalKey(Schema.Boolean),
   /** Only Snaps that are fixed (true) or still open (false). */

@@ -19,13 +19,17 @@ and desktop app.
   Project's repository gets both, whichever model runs it: your own message comes first, then the
   Project's, then the Product's. Earlier versions stay and can be brought back, and a thread's
   details show word for word what its agent was told. Agents can suggest new text; it counts only
-  once a person approves it there. A removed Project gets its instructions back when its repository
+  once a person approves it. A removed Project gets its instructions back when its repository
   is added again. (Feature 10589,
   [#98](https://github.com/herki18/moorage-next/pull/98))
 - A thread whose agent suggested new instructions says so above the message box and opens the
   suggestion with one click, and the Product and Project menus count what waits. The phone apps have
   no screens for instructions, so they don't say it. (Story 11795,
   [#145](https://github.com/herki18/moorage-next/pull/145))
+- Suggested instructions are decided in the chat, as skills are: the notice opens them in a window
+  there, and a yes or no you type in that thread is enough, on the phone too. A yes from before the
+  suggestion, to another text or in another thread does not count. (Story 11825,
+  [#155](https://github.com/herki18/moorage-next/pull/155))
 - The top bar says which Product or Project you are in and narrows the pages to it. Each browser
   tab keeps its own. In the thread sidebar it narrows the list the way T3 Code's machine filter
   does, and the two apply together. (moorage#7010, Story 10239,
@@ -259,6 +263,8 @@ and desktop app.
 - The list of artifacts stands on the left of the open one, beside a thread and on the Artifacts page,
   with whole titles, versions and open comments. One button hides it. (Story 11801,
   [#143](https://github.com/herki18/moorage-next/pull/143))
+- The search finds artifacts by what they say too, shows the sentence around the words, and opens the
+  artifact at that place. (Story 11823, [#149](https://github.com/herki18/moorage-next/pull/149))
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.

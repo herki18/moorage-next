@@ -29,7 +29,7 @@ function Fail([string] $message) {
 # Only the server's own programs: projects and worktrees under the data folder run programs too.
 function Get-OwnProcesses {
   $folders = @((Join-Path $root "releases"), $versions) | ForEach-Object { $_ + "\" }
-  @(Get-Process -Name "t3", "t3-resource-monitor" -ErrorAction SilentlyContinue | Where-Object {
+  @(Get-Process -Name "t3", "t3-resource-monitor", "moorage-next", "moorage-next-resource-monitor" -ErrorAction SilentlyContinue | Where-Object {
       $path = $_.Path
       $path -and ($folders | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) })
     })

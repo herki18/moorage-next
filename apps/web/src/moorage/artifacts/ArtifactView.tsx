@@ -39,6 +39,7 @@ import { WorkItemWhere } from "../panel/WorkItemWhere";
 import { useProducts } from "../products/store";
 import { ArtifactAge } from "./ArtifactAge";
 import { ArtifactComments, CommentButton, CommentSpots, useCommentDraft } from "./ArtifactComments";
+import { ArtifactFind } from "./ArtifactFind";
 import { ArtifactShare, shareLabel, useMayShareArtifact } from "./ArtifactShare";
 import { ArtifactCompare, ArtifactVersionMenu } from "./ArtifactVersions";
 import { bringBack, remove } from "./change";
@@ -221,6 +222,7 @@ export function ArtifactView({
   onMove,
   onClose,
   listToggle,
+  find,
 }: {
   readonly environmentId: EnvironmentId;
   readonly artifact: MoorageArtifact;
@@ -239,6 +241,8 @@ export function ArtifactView({
   readonly onClose: () => void;
   /** Shows and hides the list on its left. With a list, nothing else walks it. */
   readonly listToggle?: ReactNode;
+  /** The words a search found in it. */
+  readonly find?: string | undefined;
 }) {
   const { number, kind, title, file, facts, removedAt } = artifact;
   const inBin = removedAt !== null;
@@ -424,6 +428,9 @@ export function ArtifactView({
           )}
         </div>
         <Waiting environmentId={environmentId} artifact={artifact} mayChange={mayChange} />
+        {find && compared === null ? (
+          <ArtifactFind key={find} words={find} scroller={scroller} />
+        ) : null}
         <div
           ref={setScroller}
           data-assistant-citation-viewport="true"
@@ -440,6 +447,7 @@ export function ArtifactView({
           ) : (
             <section
               aria-label={labelOf(artifact)}
+              data-artifact-content
               data-assistant-citation-source={artifactCitationId(number)}
               {...(threadRef && {
                 "data-assistant-citation-environment": threadRef.environmentId,
