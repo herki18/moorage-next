@@ -143,6 +143,8 @@ describe("makeAskedTarget", () => {
       const refused = yield* Effect.flip(pick("1"));
       assert.equal(refused.code, "provider_unavailable");
       assert.include(refused.message, `a is back first, at ${soon}`);
+      const none = yield* Effect.flip(pick("1", { named: "any-codex" }));
+      assert.include(none.message, "No codex account can run");
       // A repeat of a call that already went through must reach its earlier answer.
       assert.equal(yield* pick("2", { isReplay: true }), "own");
     }),
@@ -165,7 +167,6 @@ describe("makeAskedTarget", () => {
     Effect.gen(function* () {
       const { pick } = yield* make([account("a", { five_hour: 100 }), account("b", {})]);
       assert.equal(yield* pick("1", { named: "a" }), "a");
-      assert.equal(yield* pick("2", { named: "any-codex" }), "any-codex");
     }),
   );
 });

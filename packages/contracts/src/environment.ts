@@ -305,6 +305,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   issueTrackerAccounts: Schema.optionalKey(Schema.Boolean),
   /** Follows the relay's signed mint key manifests; older servers trust only the key pinned at link. */
   cloudMintKeyManifests: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Moorage Next: `t3_thread_launch` picks the account for an "any account" id, and takes
+   * `delegatedFromRun`. Older servers refuse both.
+   */
+  moorageAnyAccount: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps artifacts and answers `moorage.artifacts.*`. */
   moorageArtifacts: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: says what deleting a worktree loses, and answers `moorage.threadFolders.*`. */

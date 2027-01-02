@@ -1,4 +1,4 @@
-import { EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   OrchestratorMcpFailure,
@@ -6,19 +6,16 @@ import {
 } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { accountUsageReader } from "@t3tools/shared/moorageAccountUsage";
 import {
   type AccountChoice,
-  anyAccountDriver,
+  anyAccountOf,
   pickAnyAccount,
 } from "@t3tools/shared/moorageAnyAccount";
-import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
-import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
+import { readAccountUsage } from "./accountUsage.ts";
 
-const HERE = EnvironmentId.make("here");
 /** Long enough for a provider to answer, short enough not to hold up the agent's call. */
 const LIMITS_TIMEOUT = "4 seconds";
 const REMEMBERED_REQUESTS = 200;
@@ -27,10 +24,10 @@ const refuse = (code: OrchestratorMcpFailure["code"], message: string) =>
   new OrchestratorMcpFailure({ code, message });
 
 function usedUp(driver: string, model: string | undefined, backFirst: AccountChoice | null) {
+  // By its own name: the answer can go to a linked computer, and a usage hub's label can be an email.
+  const name = backFirst?.usage?.provider.displayName?.trim() || backFirst?.instanceId;
   const back =
-    backFirst === null
-      ? ""
-      : ` ${backFirst.usage?.account.label ?? backFirst.instanceId} is back first, at ${backFirst.usage?.tightest?.resetsAt}.`;
+    backFirst === null ? "" : ` ${name} is back first, at ${backFirst.usage?.tightest?.resetsAt}.`;
   return refuse(
     "provider_unavailable",
     `Every ${driver} account is used up${model === undefined ? "" : ` for ${model}`}, so nothing was started.${back} Tell the user; start no substitute.`,
@@ -108,7 +105,11 @@ export const makeAskedTarget = (deps: {
   }) {
     const { target, parent } = input;
     const named = target.providerInstanceId;
-    if (named === undefined || anyAccountDriver(named, yield* deps.loadProviders) === null) {
+    const driver = named === undefined ? null : anyAccountOf(named);
+    if (
+      driver === null ||
+      (yield* deps.loadProviders).some(({ instanceId }) => instanceId === named)
+    ) {
       return target;
     }
     const given = givenFor(input.request);
@@ -118,7 +119,6 @@ export const makeAskedTarget = (deps: {
       yield* deps.refreshLimits.pipe(Effect.timeoutOption(LIMITS_TIMEOUT));
     }
     const providers = deps.inFolder(yield* deps.loadProviders, input.cwd);
-    const driver = anyAccountDriver(named, providers);
     const { model } = target;
     const candidates = yield* Effect.filter(
       providers.filter(
@@ -133,19 +133,7 @@ export const makeAskedTarget = (deps: {
         `No ${driver} account can run ${model ?? "a child task"} here. Tell the user; start no substitute.`,
       );
     }
-    const sources = yield* Effect.serviceOption(UsageLimitSources);
-    const usageLimitSources = Option.isSome(sources) ? yield* sources.value.current : [];
-    const now = yield* Clock.currentTimeMillis;
-    const read = accountUsageReader({
-      presentations: new Map([
-        [
-          HERE,
-          { entry: { target: { label: "" } }, serverConfig: { providers, usageLimitSources } },
-        ],
-      ]),
-      environmentId: HERE,
-      now,
-    });
+    const read = yield* readAccountUsage(providers);
     const counts = new Map<ProviderInstanceId, number>();
     for (const instanceId of given.values()) {
       counts.set(instanceId, (counts.get(instanceId) ?? 0) + 1);
@@ -160,7 +148,7 @@ export const makeAskedTarget = (deps: {
     });
     const picked = pick.instanceId ?? (input.isReplay ? candidates[0]!.instanceId : null);
     if (picked === null)
-      return yield* usedUp(driver!, model, "backFirst" in pick ? pick.backFirst : null);
+      return yield* usedUp(driver, model, "backFirst" in pick ? pick.backFirst : null);
     given.set(input.helper, picked);
     return { ...target, providerInstanceId: picked };
   });
@@ -179,3 +167,9 @@ export const makeAskedTarget = (deps: {
     );
   });
 };
+
+/** Shared by every tool that starts work, so that one request's helpers are spread together. */
+export class AskedTarget extends Context.Service<
+  AskedTarget,
+  { readonly resolve: ReturnType<typeof makeAskedTarget> }
+>()("t3/moorage/delegation/askedTarget") {}

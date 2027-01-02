@@ -57,7 +57,8 @@ export const hasReset = (window: ServerProviderUsageWindow, now: number) =>
 export function usageLevel(window: ServerProviderUsageWindow | null): AccountUsageLevel {
   if (window === null) return "ok";
   const left = remainingPercent(window);
-  if (window.usedPercent >= 100) return "out";
+  // At extra cost the account goes on past this one, so it is low rather than used up.
+  if (window.usedPercent >= 100 && window.overageAllowed !== true) return "out";
   return left < LOW_USAGE_REMAINING_PERCENT ? "low" : "ok";
 }
 
@@ -109,15 +110,16 @@ function allowances(provider: ServerProvider, driver: Driver, all: Windows, mode
   }
 }
 
+/** How near a window is to stopping the account; a full one that lets it go on comes just below. */
+const usedUp = (window: ServerProviderUsageWindow) =>
+  usageLevel(window) === "out" ? 101 : Math.min(100, window.usedPercent);
+
 /** The window an allowance stops at first, or once used up the last one it waits for. */
 function tightestOf(windows: Windows, now: number): ServerProviderUsageWindow | null {
   let tightest: ServerProviderUsageWindow | null = null;
   for (const window of windows) {
     if (hasReset(window, now)) continue;
-    const more =
-      tightest === null
-        ? 1
-        : Math.min(100, window.usedPercent) - Math.min(100, tightest.usedPercent);
+    const more = tightest === null ? 1 : usedUp(window) - usedUp(tightest);
     if (more > 0 || (more === 0 && tightest && resetTime(window) > resetTime(tightest))) {
       tightest = window;
     }

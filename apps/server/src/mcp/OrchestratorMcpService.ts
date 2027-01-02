@@ -213,7 +213,8 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import { makeAskedTarget } from "../moorage/delegation/askedTarget.ts";
+import { agentUsageLeft, readAccountUsage } from "../moorage/delegation/accountUsage.ts";
+import { AskedTarget, makeAskedTarget } from "../moorage/delegation/askedTarget.ts";
 import { openQuestionsText } from "../peer/remoteQuestion.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -1925,6 +1926,36 @@ function threadListRowsWithinBudget(
   return count;
 }
 
+/** The choice of account for a target that asks for any, for the tools here and `t3_thread_launch`. */
+export const layerAskedTarget = Layer.effect(
+  AskedTarget,
+  Effect.gen(function* () {
+    const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+    const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    return {
+      resolve: makeAskedTarget({
+        loadProviders: providerRegistry.getProviders,
+        refreshLimits: providerRegistry.refreshUsageLimits(),
+        inFolder: withWorkspaceModels,
+        canRun: (provider, projectId) =>
+          providerAdapters.list().pipe(
+            Effect.flatMap((capable) =>
+              providerConstraints(provider, capable.includes(provider.instanceId)).length > 0
+                ? Effect.succeed(false)
+                : threadManagement.isProviderInstanceEnabledForProject({
+                    projectId,
+                    instanceId: provider.instanceId,
+                  }),
+            ),
+          ),
+        hasModel: (provider, model) =>
+          provider.models.length === 0 || advertisedModel(provider, model) !== undefined,
+      }),
+    };
+  }),
+);
+
 const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const observe = yield* HistoryReads.HistoryReads;
@@ -2230,24 +2261,7 @@ const make = Effect.gen(function* () {
   });
 
   const loadProviders = providerRegistry.getProviders;
-  const askedTarget = makeAskedTarget({
-    loadProviders,
-    refreshLimits: providerRegistry.refreshUsageLimits(),
-    inFolder: withWorkspaceModels,
-    canRun: (provider, projectId) =>
-      loadOrchestrationCapableInstanceIds().pipe(
-        Effect.flatMap((capable) =>
-          providerConstraints(provider, capable.has(provider.instanceId)).length > 0
-            ? Effect.succeed(false)
-            : threadManagement.isProviderInstanceEnabledForProject({
-                projectId,
-                instanceId: provider.instanceId,
-              }),
-        ),
-      ),
-    hasModel: (provider, model) =>
-      provider.models.length === 0 || advertisedModel(provider, model) !== undefined,
-  });
+  const { resolve: askedTarget } = yield* AskedTarget;
 
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
@@ -3741,6 +3755,9 @@ const make = Effect.gen(function* () {
         toScan.length > 0 ? yield* loadProviders : machineProviders,
         cwd,
       );
+      // What an account has left stays on this computer: a linked one names an account or asks for any.
+      const readUsage =
+        scope.client?.linked === true ? () => null : yield* readAccountUsage(providers);
       const inherited = parent?.thread.modelSelection;
       const callerSettings = resolveProjectSettings(
         settings,
@@ -3784,10 +3801,12 @@ const make = Effect.gen(function* () {
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
+          const usageLeft = agentUsageLeft(provider, readUsage);
           return {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
             displayName: provider.displayName ?? null,
+            ...usageLeft.ofAccount,
             models: listed.map((model) => {
               const options = model.capabilities?.optionDescriptors ?? [];
               // The tier a child gets when its target names none, as resolveTarget picks it.
@@ -3814,6 +3833,7 @@ const make = Effect.gen(function* () {
                       options: options.map((option) => capabilityModelOption(option, serviceTier)),
                     }),
                 ...(isFavorite(model) ? { favorite: true as const } : {}),
+                ...usageLeft.ofModel(model.slug),
               };
             }),
             ...(omitted === 0 ? {} : { omittedModels: omitted }),
@@ -5350,4 +5370,4 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
   | SqlClient.SqlClient
-> = Layer.effect(OrchestratorMcpService, make);
+> = Layer.effect(OrchestratorMcpService, make).pipe(Layer.provide(layerAskedTarget));

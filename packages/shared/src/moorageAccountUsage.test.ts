@@ -162,6 +162,7 @@ describe("accountUsageReader", () => {
     ["claudeAgent", ["monthly_spend"], ["claude-opus-5-5"]],
     ["codex", ["primary", "secondary", "individual"], ["gpt-5.5"]],
     ["codex", ["individual"], ["gpt-5.5"]],
+    ["githubCopilot", ["chat", "premium (extra cost)"], ["gpt-5.5"]],
     [
       "cursor",
       ["totalPercentUsed", "autoPercentUsed", "apiPercentUsed"],
@@ -179,6 +180,7 @@ describe("accountUsageReader", () => {
       const windows = ids.map((id, index) =>
         window(id, spent & (2 ** index) ? 100 : 30, {
           resetsAt: `2026-12-16T${13 + index}:00:00.000Z`,
+          ...(id.includes("extra cost") ? { overageAllowed: true } : {}),
         }),
       );
       const account = provider("work", { driver, email: "work@example.com", windows });
