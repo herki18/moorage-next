@@ -459,8 +459,13 @@ fork's file.
   - Main servers that were linked hear of each other in the copies they send (`claim`), and
     `settle.ts` decides for both alike. An empty one joins. For the same lists (`id`) the later
     `chosenAt` counts, which is when a person gave it the job, so one that was off gives way when it is
-    back, also when a third server tells it. Two servers with lists of their own each go on until a
+    back. Two servers with lists of their own each go on until a
     person chooses; the later choice wins (`over`). Nobody else's word counts for other lists.
+  - Only a request is believed in full: a link with full access let it in, which may do anything here.
+    What comes back over this server's own link is no more than an answer, from a server that may have
+    no rights here. An empty server may join on it; one with lists asks the person. No session says
+    which computer it belongs to, so this can't be looked up. Instead the server with the newer choice
+    sends its own request at once when it hears from the other (`mustHear`).
   - Giving way only stops using the own lists. They stay in their databases, with the keys of their
     MCP servers, and can be chosen again. Nothing here may merge, send or delete them.
   - `take` and `follow` are on disk before they return (`synchronous = FULL` for that one write): a

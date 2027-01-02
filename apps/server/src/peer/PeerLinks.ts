@@ -149,7 +149,7 @@ export class PeerLinks extends Context.Service<
       environmentId: EnvironmentId,
       expiresAt: DateTime.Utc,
     ) => Effect.Effect<void>;
-    /** One event after each link made here. */
+    /** One event after each link made or removed here. */
     readonly changes?: Stream.Stream<void>;
   }
 >()("t3/peer/PeerLinks") {}
@@ -874,7 +874,7 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const unlink: PeerLinks["Service"]["unlink"] = Effect.fn("PeerLinks.unlink")(
+  const removeLink: PeerLinks["Service"]["unlink"] = Effect.fn("PeerLinks.unlink")(
     function* (environmentId) {
       const deleted = yield* sql<{ secret_name: string; urls_json: string }>`
         DELETE FROM peer_environment_links WHERE environment_id = ${environmentId}
@@ -904,6 +904,9 @@ const make = Effect.gen(function* () {
       return { removed: deleted.length > 0, endedThere };
     },
   );
+
+  const unlink: PeerLinks["Service"]["unlink"] = (environmentId) =>
+    removeLink(environmentId).pipe(Effect.tap(() => PubSub.publish(linked, undefined)));
 
   const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
     function* (environmentId) {

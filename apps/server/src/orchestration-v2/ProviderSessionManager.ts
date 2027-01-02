@@ -1067,7 +1067,6 @@ export const layerWithOptions = (
               capabilities.add("background-wait");
             }
             const existing = yield* mcpSessions.read(threadId);
-            const required = yield* agentSession.capabilities;
             if (existing !== undefined) {
               // Reserve before async validation so release cannot revoke between validation and reservation.
               reserveMcpCredential(threadId, existing.providerSessionId);
@@ -1088,7 +1087,8 @@ export const layerWithOptions = (
                 resolved.thread.providerInstanceId === providerInstanceId &&
                 resolved.capabilities.has("preview") === browserToolsAvailable &&
                 resolved.capabilities.has("device") === deviceToolsAvailable &&
-                (captain || required.every((name) => resolved.capabilities.has(name))) &&
+                (captain ||
+                  agentSession.capabilities.every((name) => resolved.capabilities.has(name))) &&
                 // A failed capability read cannot tell that the live credential is wrong.
                 (Option.isNone(backgroundWait) ||
                   resolved.capabilities.has("background-wait") === backgroundWait.value) &&

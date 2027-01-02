@@ -49,7 +49,7 @@ export const makeMainServerRpcHandlers = Effect.gen(function* () {
         return yield* state;
       }
       const main = others.find((other) => other.environmentId === environmentId);
-      if (main === undefined || !(yield* choice.follow({ ...main, sessionId: "" }, own.id)))
+      if (main === undefined || !(yield* choice.follow(main, own.id)))
         return yield* new MoorageMainServerError({ reason: "not-offered" });
       return yield* state;
     }),

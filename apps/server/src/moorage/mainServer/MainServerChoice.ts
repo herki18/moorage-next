@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type MoorageMainServerClaim,
+  type MoorageChosenMainServer,
+  type MoorageListSizes,
   MoorageMainServerError,
   MoorageMainServerId,
 } from "@t3tools/contracts/moorageMainServer";
@@ -20,6 +21,19 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import { keepsListsAtFirst } from "../products/home.ts";
 
+/**
+ * In place of a session, for a main server this one learned of over its own link. Empty where no
+ * link told of it.
+ */
+export const OWN_LINK = "own-link";
+
+/** A server that says it is the main one, or that a third one says is. */
+export interface OtherClaim extends MoorageChosenMainServer {
+  readonly has: MoorageListSizes | null;
+  /** The session it came over, or `OWN_LINK`, or empty. */
+  readonly sessionId: string;
+}
+
 /** The server that keeps Work Items, skills and instructions, as one that asks it knows it. */
 export interface OtherMainServer {
   /** Of the lists, for good; null while that server is too old to send it. */
@@ -28,7 +42,7 @@ export interface OtherMainServer {
   readonly label: string;
   readonly chosenAt: number;
   readonly over: ReadonlyArray<string>;
-  /** The session its copies came over; empty when this server learned of it over its own link. */
+  /** The session its copies came over, or `OWN_LINK`, or empty. */
   readonly sessionId: string;
 }
 
@@ -80,11 +94,11 @@ export class MainServerChoice extends Context.Service<
       /** For a server that stops being the main one: what its own lists are called. */
       own?: string,
     ) => Effect.Effect<boolean, MoorageMainServerError>;
-    /** A person ended the link the main server sends its copies over. */
+    /** A person ended the link the main server is known by: its session here, or `OWN_LINK`. */
     readonly linkEnded: (sessionId: string) => Effect.Effect<void, MoorageMainServerError>;
     /** Linked servers with lists of their own that only a person can decide between. */
-    readonly others: Effect.Effect<ReadonlyArray<MoorageMainServerClaim>>;
-    readonly met: (claim: MoorageMainServerClaim) => Effect.Effect<void>;
+    readonly others: Effect.Effect<ReadonlyArray<OtherClaim>>;
+    readonly met: (claim: OtherClaim) => Effect.Effect<void>;
     /** It is no open question any more. */
     readonly settled: (environmentId: EnvironmentId) => Effect.Effect<void>;
     /**
@@ -92,6 +106,12 @@ export class MainServerChoice extends Context.Service<
      * for these from now on, also for the servers that asked it.
      */
     readonly gaveWay: (environmentId: EnvironmentId) => Effect.Effect<void>;
+    /**
+     * A linked server that should give way was heard from, so it is awake: it believes only what
+     * this one tells it itself.
+     */
+    readonly mustHear: (environmentId: EnvironmentId) => Effect.Effect<void>;
+    readonly tell: Stream.Stream<EnvironmentId>;
   }
 >()("t3/moorage/mainServer/MainServerChoice") {}
 
@@ -124,7 +144,8 @@ const make = Effect.gen(function* () {
   const self = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId;
   const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
   const writing = yield* Semaphore.make(1);
-  const others = new Map<EnvironmentId, { claim: MoorageMainServerClaim; at: number }>();
+  const telling = yield* Effect.acquireRelease(PubSub.sliding<EnvironmentId>(16), PubSub.shutdown);
+  const others = new Map<EnvironmentId, { claim: OtherClaim; at: number }>();
 
   /**
    * On disk before it returns, unlike other writes here: a power cut that undid it could leave two
@@ -263,6 +284,10 @@ const make = Effect.gen(function* () {
     settled: Effect.fnUntraced(function* (environmentId) {
       if (others.delete(environmentId)) yield* PubSub.publish(changed, undefined);
     }),
+    mustHear: Effect.fnUntraced(function* (environmentId) {
+      yield* PubSub.publish(telling, environmentId);
+    }),
+    tell: Stream.fromPubSub(telling),
     gaveWay: Effect.fn("MainServerChoice.gaveWay")(
       function* (environmentId) {
         const left = others.get(environmentId)?.claim.id;
@@ -290,6 +315,8 @@ const unknown = (cause: unknown) => {
     met: nothing,
     settled: nothing,
     gaveWay: nothing,
+    mustHear: nothing,
+    tell: Stream.empty,
   });
 };
 

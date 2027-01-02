@@ -6,9 +6,11 @@ import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -117,13 +119,23 @@ const start = Effect.fnUntraced(function* (
     peer,
     say,
     link: (to: { readonly peer: typeof peer }) => linkTo(links, to.peer, "full-access"),
+    unlink: (to: { readonly peer: typeof peer }) =>
+      Effect.flatMap(Ref.get(to.peer.descriptor), ({ environmentId }) =>
+        links.unlink(environmentId),
+      ),
+    expireLinks: Context.get(
+      linking,
+      SqlClient.SqlClient,
+    )`UPDATE peer_environment_links SET expires_at = linked_at`,
     send: sendDue,
     sent: Effect.map(sender.sent, ({ computers }) => computers[0]?.copies[0]?.problem ?? null),
     copy: Effect.map(copies.read(KIND), (copy) => copy?.body ?? null),
     asks: Effect.map(choice.current, ({ here, main: other }) =>
       here ? name : (other?.label ?? null),
     ),
-    others: Effect.map(choice.others, (all) => all.map(({ label, has }) => [label, has.products])),
+    others: Effect.map(choice.others, (all) =>
+      all.map(({ label, has }) => [label, has?.products ?? null]),
+    ),
     lists: Effect.map(products.list, (all) => all.products.map((product) => product.name)),
     choose: (to: { readonly peer: typeof peer }) =>
       Effect.flatMap(Ref.get(to.peer.descriptor), ({ environmentId }) =>
@@ -151,6 +163,96 @@ it.effect("a new server joins the main one, whichever of them has the link", () 
       yield* van.link(studio);
       yield* van.send;
       assert.deepEqual([yield* studio.asks, yield* van.asks], ["Studio", "Studio"]);
+    }),
+  ),
+);
+
+it.effect("one that joined over its own link is left alone once a person removes that link", () =>
+  run(
+    Effect.gen(function* () {
+      const studio = yield* start("Studio", { lists: ["Wayfarer"] });
+      const van = yield* start("Van");
+      yield* van.link(studio);
+      yield* van.send;
+      assert.strictEqual(yield* van.asks, "Studio");
+      // An expired one can be renewed, and until then its agents are told whom to link again.
+      yield* van.expireLinks;
+      yield* van.send;
+      assert.strictEqual(yield* van.asks, "Studio");
+
+      yield* van.unlink(studio);
+      yield* van.send;
+      const { here, main, leftAlone } = yield* van.choice.current;
+      assert.deepEqual([here, main, leftAlone], [false, null, true]);
+    }),
+  ),
+);
+
+it.effect("nobody takes the job from a server with lists by what it answers", () =>
+  run(
+    Effect.gen(function* () {
+      const studio = yield* start("Studio", { lists: ["Wayfarer"] });
+      // It may do nothing on Studio, and says that it was chosen over Studio's lists.
+      const box = yield* start("Box", { lists: ["Lantern"] });
+      yield* box.choice.take({ id: yield* box.listsId, over: [yield* studio.listsId] });
+      yield* studio.link(box);
+      yield* studio.send;
+      assert.strictEqual(yield* studio.asks, "Studio");
+      assert.deepEqual(yield* studio.others, [["Box", 1]]);
+
+      // Nor does a third server that it only asks.
+      const phone = yield* start("Phone", { main: false });
+      yield* phone.choice.follow({
+        id: yield* studio.listsId,
+        environmentId: descriptorOf("elsewhere", "Elsewhere").environmentId,
+        label: "Elsewhere",
+        chosenAt: 5,
+        over: [],
+        sessionId: "",
+      });
+      yield* studio.link(phone);
+      yield* studio.send;
+      assert.strictEqual(yield* studio.asks, "Studio");
+      assert.sameDeepMembers(
+        [...(yield* studio.others)],
+        [
+          ["Box", 1],
+          ["Elsewhere", null],
+        ],
+      );
+
+      // The person says it, or Box gets full access here and says it itself.
+      yield* box.link(studio);
+      yield* box.send;
+      assert.strictEqual(yield* studio.asks, "Box");
+      assert.deepEqual(yield* studio.lists, ["Wayfarer"]);
+    }),
+  ),
+);
+
+it.effect("one that was off hears of the move at once when it is back", () =>
+  run(
+    Effect.gen(function* () {
+      const studio = yield* start("Studio", { lists: ["Wayfarer"] });
+      const box = yield* start("Box", { lists: ["Lantern"] });
+      yield* studio.link(box);
+      yield* box.link(studio);
+      yield* box.choice.take({ id: yield* box.listsId, over: [yield* studio.listsId] });
+      yield* Ref.set(studio.peer.descriptor, descriptorOf("other", "Other"));
+      yield* box.send;
+      assert.strictEqual(yield* studio.asks, "Studio");
+
+      yield* studio.say;
+      const gaveWay = yield* studio.choice.changes.pipe(
+        Stream.mapEffect(() => studio.asks),
+        Stream.filter((asks) => asks === "Box"),
+        Stream.runHead,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      // Its own request is what Box answers with one of its own.
+      yield* studio.send;
+      yield* Fiber.join(gaveWay);
+      assert.strictEqual(yield* studio.asks, "Box");
     }),
   ),
 );
@@ -265,7 +367,7 @@ it.effect("the old server can be chosen again, and the new one gives way when it
   ),
 );
 
-it.effect("one that was off while the job moved gives way, also when a third one tells it", () =>
+it.effect("one that was off while the job moved asks when only a third one tells it", () =>
   run(
     Effect.gen(function* () {
       const studio = yield* start("Studio", { lists: ["Wayfarer"] });
@@ -286,7 +388,12 @@ it.effect("one that was off while the job moved gives way, also when a third one
       yield* phone.choice.follow(moved);
       yield* TestClock.adjust("15 minutes");
       yield* studio.send;
-      assert.deepEqual([yield* studio.asks, yield* phone.asks], ["Box", "Box"]);
+      assert.deepEqual([yield* studio.asks, yield* phone.asks], ["Studio", "Box"]);
+      assert.deepEqual(yield* studio.others, [["Box", null]]);
+      yield* studio.choose({
+        peer: { ...studio.peer, descriptor: yield* Ref.make(descriptorOf("box", "Box")) },
+      });
+      assert.strictEqual(yield* studio.asks, "Box");
     }),
   ),
 );

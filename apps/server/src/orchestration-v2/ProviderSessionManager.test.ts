@@ -2906,7 +2906,8 @@ it.effect(
         ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
       >([]);
       const none = { here: false, main: null, leftAlone: false, chosenAt: 0, over: [] };
-      const choice = yield* Ref.make<MainServerChoice.Choice>(none);
+      // It starts as the main server, and becomes another and the main one again while it runs.
+      const choice = yield* Ref.make<MainServerChoice.Choice>({ ...none, here: true });
       const layerMain = Layer.merge(
         Layer.effect(
           MainServerChoice.MainServerChoice,
@@ -2950,6 +2951,7 @@ it.effect(
           ["thread-main-lost", main, none],
           ["thread-main-here", none, { ...none, here: true }],
           ["thread-main-joined", { ...none, here: true }, main],
+          ["thread-main-again", main, { ...none, here: true }],
         ] as const) {
           const threadId = ThreadId.make(name);
           const now = yield* DateTime.now;

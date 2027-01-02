@@ -272,8 +272,9 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
         Effect.gen(function* () {
           if (response.status === 200 || response.status === 204) return json;
           const refusal = Option.getOrUndefined(decodeRefusal(json));
-          // Nobody speaks for a third server, except of a newer choice for these same lists.
-          if (refusal?.claim?.environmentId === environmentId) yield* claims.hear(refusal.claim);
+          // Of a third server only a newer choice for these same lists is news.
+          if (refusal?.claim?.environmentId === environmentId)
+            yield* claims.hear(refusal.claim, MainServerChoice.OWN_LINK);
           else if (refusal?.main !== undefined) yield* claims.hearOf(refusal.main);
           return yield* fromRefusal(response.status, refusal);
         }),
@@ -478,7 +479,18 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
   });
 
   const round = Effect.gen(function* () {
-    if (links.disabled !== undefined || !(yield* choice.current).here) return;
+    if (links.disabled !== undefined) return;
+    const { here, main } = yield* choice.current;
+    if (!here) {
+      // An expired link is still there and can be made again; one that a person removed is not. The
+      // command line removes it in another process, so this looks instead of being told.
+      if (
+        main?.sessionId === MainServerChoice.OWN_LINK &&
+        Option.isNone(yield* links.get(main.environmentId))
+      )
+        yield* choice.linkEnded(MainServerChoice.OWN_LINK);
+      return;
+    }
     yield* Effect.forEach(sources, readNewest, { discard: true });
     const live = yield* links.names;
     for (const { environmentId, link } of yield* expired(live)) {
@@ -526,6 +538,15 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
   // A link that was just made is used at once: a new server must not get lists of its own meanwhile.
   yield* forkParked(
     (links.changes ?? Stream.empty).pipe(Stream.runForEach(() => Queue.offer(wake, undefined))),
+  );
+  yield* forkParked(
+    choice.tell.pipe(
+      Stream.runForEach((environmentId) =>
+        Effect.sync(() => {
+          for (const { kind } of sources) asked.delete(askedKey(environmentId, kind));
+        }).pipe(Effect.andThen(Queue.offer(wake, undefined))),
+      ),
+    ),
   );
   // A new choice is told at once, also to those that refused the one before.
   yield* forkParked(

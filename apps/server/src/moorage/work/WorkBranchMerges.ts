@@ -218,8 +218,11 @@ export const start = Effect.gen(function* () {
   const checkAll = (changed: boolean) =>
     Effect.flatMap(isMain, (here) => (here ? check(changed) : Effect.void));
 
-  // Items an earlier release left In progress with everything merged.
-  const settleLeftBehind = store.settleAll(WATCH).pipe(
+  // Items an earlier release left In progress with everything merged. Lists that are kept and not
+  // used stay as they are.
+  const settleLeftBehind = Effect.flatMap(isMain, (here) =>
+    here ? store.settleAll(WATCH) : Effect.succeed({ moved: [] }),
+  ).pipe(
     Effect.tap(({ moved }) =>
       moved.length > 0 ? Effect.logInfo("Work Items moved to Merged", { moved }) : Effect.void,
     ),

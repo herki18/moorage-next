@@ -245,8 +245,9 @@ const make = Effect.gen(function* () {
         by,
         ...(main?.id == null ? {} : { main: { ...main, id: main.id } }),
       });
-    // Learned over this server's own link, so no session of it says whether it still holds.
-    if (instead === false || (instead === undefined && main?.sessionId === ""))
+    // Without a session of it here, nothing says that it no longer holds.
+    const withoutSession = main?.sessionId === "" || main?.sessionId === MainServerChoice.OWN_LINK;
+    if (instead === false || (instead === undefined && withoutSession))
       return yield* otherHome(main!.label);
     const others = yield* sql<Pick<CopyRow, "session_id" | "from_label">>`
       SELECT DISTINCT session_id, from_label FROM copies_received

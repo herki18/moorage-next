@@ -36,7 +36,6 @@ export const make = Effect.fnUntraced(function* (
     ...(hasWork ? (["work", "project-code"] as const) : []),
     ...(skills.canPropose ? (["skills-propose"] as const) : []),
   ];
-  const mainAtStart = yield* isMain;
 
   const withRules = Effect.fnUntraced(function* (
     runtime: Runtime,
@@ -68,12 +67,10 @@ export const make = Effect.fnUntraced(function* (
   return {
     ...skills,
     /**
-     * What a session must have, or it gets new credentials. It leaves out what another main server
-     * adds, and what this one gives since it became the main one: neither may restart an agent.
+     * What a session must have, or it gets new credentials. It leaves out all that depends on which
+     * server is the main one: that can change back and forth, and must never restart an agent.
      */
-    capabilities: Effect.map(isMain, (here): ReadonlyArray<McpCapability> =>
-      here && mainAtStart ? [...skills.capabilities, ...ofMain] : skills.capabilities,
-    ),
+    capabilities: skills.capabilities,
 
     /** What a new session gets. */
     offered: Effect.gen(function* () {

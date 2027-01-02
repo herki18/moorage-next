@@ -70,7 +70,8 @@ export const MoorageMainServerState = Schema.Struct({
     Schema.Struct({
       environmentId: EnvironmentId,
       label: Schema.String,
-      has: MoorageListSizes,
+      /** Null when only a third server told of it. */
+      has: Schema.NullOr(MoorageListSizes),
     }),
   ),
 });

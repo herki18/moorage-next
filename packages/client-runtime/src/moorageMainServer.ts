@@ -19,13 +19,18 @@ interface WithLists extends Server {
   readonly has: MoorageListSizes;
 }
 
+/** Null when only a third server told of it. */
+interface MayHaveLists extends Server {
+  readonly has: MoorageListSizes | null;
+}
+
 /** Something about the main server only a person can decide, or may want to take back. */
 export type MainServerMatter =
   /** Two linked servers each have lists, and nobody has said which ones to use. */
   | {
       readonly kind: "ask";
       readonly key: string;
-      readonly servers: readonly [WithLists, WithLists];
+      readonly servers: readonly [WithLists, MayHaveLists];
     }
   /** Lists that are kept and not used. */
   | {
@@ -114,11 +119,15 @@ export function mainServerMatterText(matter: MainServerMatter, m: M): MainServer
       return {
         title: m(msg("Which lists should your computers use?")),
         lines: [
-          m(
-            msg`${{ one: one.label }} and ${{ other: other.label }} are linked, and each has products, Work Items and skills of its own.`,
-          ),
-          ...matter.servers.map(({ label, has }) =>
-            m(msg`${{ server: label }}: ${{ sizes: sizesText(has, m) }}.`),
+          other.has === null
+            ? m(
+                msg`A linked server says that ${{ other: other.label }} is the main server now. ${{ one: one.label }} has not heard it from ${{ other: other.label }} itself.`,
+              )
+            : m(
+                msg`${{ one: one.label }} and ${{ other: other.label }} are linked, and each has products, Work Items and skills of its own.`,
+              ),
+          ...matter.servers.flatMap(({ label, has }) =>
+            has === null ? [] : [m(msg`${{ server: label }}: ${{ sizes: sizesText(has, m) }}.`)],
           ),
           m(
             msg(
