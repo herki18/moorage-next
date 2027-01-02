@@ -208,6 +208,7 @@ import * as MoorageThreadSkills from "./moorage/skills/ThreadSkills.ts";
 import { makeMemoryRpcHandlers } from "./moorage/agentMemory/AgentMemory.ts";
 import { makeStorageRpcHandlers } from "./moorage/storage/storageRpc.ts";
 import { storedPeerLinks } from "./moorage/storedPeerLinks.ts";
+import * as OwnSuggestions from "./moorage/suggestions/OwnSuggestions.ts";
 import { makeTurnRpcHandlers } from "./moorage/turns/turnRpc.ts";
 import { makeWorkRpcHandlers } from "./moorage/work/workRpc.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
@@ -3801,6 +3802,7 @@ const layerWsRpc = (
         });
 
         const moorageSkillsOf = yield* MoorageThreadSkills.makeSkillsOf;
+        const subscribePromptSuggestion = yield* OwnSuggestions.makeSubscribe;
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* makeArtifactRpcHandlers),
           ...(yield* makeCopyRpcHandlers),
@@ -4118,7 +4120,7 @@ const layerWsRpc = (
               ),
             ),
           [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: (input) =>
-            providerSessionManager.subscribePromptSuggestion(input.threadId),
+            subscribePromptSuggestion(input.threadId),
           [WS_METHODS.workflowsSubscribe]: (input) =>
             input.changes === true ? workflows.watch : Workflows.wholeLists(workflows.watch),
           [WS_METHODS.workflowsCounts]: (_input) => workflows.counts,

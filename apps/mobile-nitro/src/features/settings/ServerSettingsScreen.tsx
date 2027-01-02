@@ -22,6 +22,10 @@ import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import type { PullRequestMergeMethod } from "@t3tools/contracts/pullRequest";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
+  SUGGESTION_SOURCE_TITLE,
+  SUGGESTION_SOURCES,
+} from "@t3tools/client-runtime/moorage-suggestions";
+import {
   type AgentFeedbackMode,
   type ProjectScopedServerSettingKey,
   type ResponseStreamingMode,
@@ -179,6 +183,12 @@ const RUNTIME_MODE_CHOICES: ReadonlyArray<Choice<RuntimeMode>> = [
     description: msg("Allow commands and edits without prompts."),
   },
 ];
+
+const SUGGESTION_SOURCE_CHOICES = SUGGESTION_SOURCES.map(({ source, label, description }) => ({
+  value: source,
+  title: label,
+  description,
+}));
 
 const STREAMING_CHOICES: ReadonlyArray<Choice<ResponseStreamingMode>> = [
   {
@@ -770,6 +780,18 @@ export function ServerSettingsScreen() {
                     m(msg("Only affects Claude")),
                     displayTargets,
                     uniform("promptSuggestionsEnabled") !== false,
+                  )}
+              {projectSelected ||
+              !displayTargets.every(
+                ({ environment }) =>
+                  environment.serverConfig.environment.capabilities.moorageSuggestions === true,
+              )
+                ? null
+                : choiceRow(
+                    "promptSuggestionSource",
+                    "brain",
+                    SUGGESTION_SOURCE_TITLE,
+                    SUGGESTION_SOURCE_CHOICES,
                   )}
               {switchRow(
                 "enableAgentBrowserAccess",

@@ -31,6 +31,7 @@
     "./moorage-delegation": "./src/moorageDelegation.ts",
     "./moorage-delegation-runs": "./src/moorageDelegationRuns.ts",
     "./moorage-delegation-text": "./src/moorageDelegationText.ts",
+    "./moorage-suggestions": "./src/moorageSuggestions.ts",
     "./moorage-products": "./src/moorageProducts.ts",
     "./moorage-project-start": "./src/moorageProjectStart.ts",
     "./moorage-links": "./src/moorageLinks.ts",

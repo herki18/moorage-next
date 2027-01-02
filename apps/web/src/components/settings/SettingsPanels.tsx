@@ -130,6 +130,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
+import { SuggestionRows } from "~/moorage/suggestions/SuggestionRows";
 import { AutomaticUpdatesRow } from "~/moorage/updates/AutomaticUpdatesRow";
 import { CodeFolderLinkRow } from "~/moorage/codeFolder/CodeFolderLinkRow";
 import { ServerUpdateCard } from "~/moorage/updates/ServerUpdateCard";
@@ -2500,6 +2501,7 @@ export function ThreadsSettingsPanel() {
         />
         <PromptSuggestionsRow />
         <PromptSuggestionsNearLimitRow />
+        <SuggestionRows />
         <AdvancedSettings
           targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
         >

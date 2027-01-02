@@ -16,6 +16,10 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadEnvMode, WorktreeSubmodules } from "@t3tools/contracts/environment";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
+  SUGGESTION_SOURCE_TITLE,
+  SUGGESTION_SOURCES,
+} from "@t3tools/client-runtime/moorage-suggestions";
+import {
   codexMcpToolApprovalKey,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type AgentFeedbackMode,
@@ -176,6 +180,11 @@ const WORKSPACE_CHOICES: ReadonlyArray<{
     description: msg("Give each new thread a separate checkout."),
   },
 ];
+
+const SUGGESTION_SOURCE_CHOICES = SUGGESTION_SOURCES.map(({ source, ...words }) => ({
+  mode: source,
+  ...words,
+}));
 
 const STREAMING_CHOICES: ReadonlyArray<{
   readonly mode: ResponseStreamingMode;
@@ -569,6 +578,18 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onChange={(value) => write({ promptSuggestionsNearLimit: value })}
                     />
                   )}
+                  {projectSelected ||
+                  !displayTargets.every(
+                    ({ environment }) =>
+                      environment.serverConfig.environment.capabilities.moorageSuggestions === true,
+                  )
+                    ? null
+                    : choiceRow(
+                        "promptSuggestionSource",
+                        "brain",
+                        SUGGESTION_SOURCE_TITLE,
+                        SUGGESTION_SOURCE_CHOICES,
+                      )}
                   <ScopedSwitchRow
                     icon="globe"
                     label={gt`Agent browser access`}

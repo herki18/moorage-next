@@ -58,6 +58,8 @@ Choose a default in **Settings → Threads** on web or desktop. A project's avai
 
 Use Tab or Right Arrow to accept a suggested prompt (space on mobile) or Escape to dismiss. Suggestions use your plan. You also see one after an answer that something else started, such as a helper's result or a pull request update, if the agent sent one. Disable **Settings → Threads → Suggest next prompt** to stop requests. Claude stops suggesting when the account gets close to its plan limit. To keep suggestions until the limit is reached, turn on **Settings → Threads → Keep suggesting near the plan limit**.
 
+Where the provider sends no suggestion, a small model writes one from the thread's latest messages while you have the thread open. It uses the thread's own account. When that account has less than 20% of a limit left, or fails, the accounts you add under **Settings → Threads → Accounts that step in** are tried in their order. They receive the thread's latest messages, so the list starts out empty. To leave out the provider's suggestions, which reread the whole conversation, set **Who writes suggestions** to **Always a small model**.
+
 ## Switch providers
 
 When switching providers or resuming a fork without native history, repeat essential constraints and reattach files. The new session gets selected history, prioritizing the original request and recent turns. It can retrieve older messages. Attachments and reasoning traces don't transfer. Set `T3CODE_CONTEXT_HANDOFF_TOKEN_CAP` on the server to change the initial allowance (default 16,000 tokens, range 1,024–64,000).

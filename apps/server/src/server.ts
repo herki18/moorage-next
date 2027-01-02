@@ -195,6 +195,7 @@ import * as MoorageProductsLayer from "./moorage/products/layer.ts";
 import * as MoorageCheckoutSetup from "./moorage/products/CheckoutSetup.ts";
 import * as UnfinishedClones from "./moorage/products/UnfinishedClones.ts";
 import * as MoorageSkillsLayer from "./moorage/skills/layer.ts";
+import * as OwnSuggestions from "./moorage/suggestions/OwnSuggestions.ts";
 import * as ThreadFolders from "./moorage/threadFolders/ThreadFolders.ts";
 import * as MoorageWorkLayer from "./moorage/work/layer.ts";
 import * as MoorageWorkBranchMerges from "./moorage/work/WorkBranchMerges.ts";
@@ -860,6 +861,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   KeepAwake.layer,
   AgentWorkers.layer,
   AgentMemory.layer.pipe(Layer.provideMerge(Turns.layer)),
+  OwnSuggestions.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
