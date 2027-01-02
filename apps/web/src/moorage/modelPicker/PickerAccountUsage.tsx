@@ -177,22 +177,21 @@ const providerLabel = (driver: ProviderInstanceEntry["driverKind"]) =>
   providerClients.get(driver)?.label ?? driver;
 
 /**
- * What's left of a limit or used of it, by the limits setting, after the limit's name. Worded when
- * used even if `worded` is false, as a bare share reads as what's left.
+ * What's left of a limit or used of it, by the limits setting, after the limit's name. Bare where
+ * space is short: with "used" after each, a name and its limits don't fit in every language.
  */
 function useShare() {
   const gt = useGT();
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   return (window: ServerProviderUsageWindow, worded: boolean) => {
     const remaining = remainingPercent(window);
-    if (showUsed) {
-      return gt({
-        context: "follows a limit's name, as in Weekly 40% used",
-      })`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`;
-    }
-    return worded
-      ? gt({ context: "follows a limit's name, as in Weekly 60% left" })`${{ remaining }}% left`
-      : `${remaining}%`;
+    const shown = usageLimitDisplayPercent(remaining, showUsed);
+    if (!worded) return `${shown}%`;
+    return showUsed
+      ? gt({
+          context: "follows a limit's name, as in Weekly 40% used",
+        })`${{ used: shown }}% used`
+      : gt({ context: "follows a limit's name, as in Weekly 60% left" })`${{ remaining }}% left`;
   };
 }
 
@@ -426,7 +425,7 @@ function LowLimit({ usage }: { readonly usage: AccountUsage }) {
 function AccountShares({ usage, now }: { readonly usage: AccountUsage; readonly now: number }) {
   const gt = useGT();
   const m = useMessages();
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const share = useShare();
   const outTill = useOutTill();
   const shortName = useShortLimitName();
   const readingAge = useReadingAge();
@@ -448,8 +447,7 @@ function AccountShares({ usage, now }: { readonly usage: AccountUsage; readonly 
             <>
               {name}{" "}
               <span className={cn("tabular-nums", LEVEL_TEXT[usageLevel(window)])}>
-                {/* Bare in both settings: with "used" after each, two limits don't fit. */}
-                {usageLimitDisplayPercent(remainingPercent(window), showUsed)}%
+                {share(window, false)}
               </span>
             </>
           ),
