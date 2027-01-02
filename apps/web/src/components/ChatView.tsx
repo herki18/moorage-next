@@ -54,6 +54,7 @@ import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
+import { ContinueOnAccount } from "~/moorage/continueOn/ContinueOnAccount";
 import {
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
@@ -3326,6 +3327,39 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
+  const { onResume, isResuming } = useComposerResume({
+    environmentId,
+    routeThreadKey,
+    currentRouteThreadKeyRef,
+    activeThread,
+    resumableRunId,
+    hasHeldQueuedRuns,
+    canResume: canResume && missingWorkspace === null,
+    isSendBusy,
+    isRevertingCheckpoint,
+    threadDetailLoading,
+    activeEnvironmentUnavailable,
+    runtimeMode,
+    localCheckoutBranchMismatch,
+    composerRef,
+    persistThreadSettingsForNextTurn,
+    clearUsageLimitsFor,
+    scrollToEnd,
+    setThreadError,
+  });
+  // Moorage Next: the run another account may take over, when Resume could start it here.
+  const stoppedRun =
+    resumableRunId !== null &&
+    canResume &&
+    canOperateThread &&
+    supportsProviderSwitchingViaHandoff &&
+    missingWorkspace === null &&
+    !queuedRunEdit.isEditing &&
+    !threadDetailLoading &&
+    !activeEnvironmentUnavailable &&
+    threadHandoffSendBlockReason(activeThreadShell, messages) === null
+      ? serverProjection?.runs.find((run) => run.id === resumableRunId)
+      : undefined;
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
@@ -3349,6 +3383,17 @@ export default function ChatView(props: ChatViewProps) {
             });
             if (result._tag === "Failure") throw squashAtomCommandFailure(result);
           },
+          continueOn:
+            stoppedRun !== undefined ? (
+              <ContinueOnAccount
+                key={stoppedRun.id}
+                environmentId={environmentId}
+                run={stoppedRun}
+                threadSelection={activeThreadShell.modelSelection}
+                entries={providerInstanceEntries}
+                onContinue={onResume}
+              />
+            ) : null,
         }
       : null,
     messages,
@@ -3810,26 +3855,6 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadEnvModeEntry,
     setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus: scheduleComposerFocusStable,
-  });
-  const { onResume, isResuming } = useComposerResume({
-    environmentId,
-    routeThreadKey,
-    currentRouteThreadKeyRef,
-    activeThread,
-    resumableRunId,
-    hasHeldQueuedRuns,
-    canResume: canResume && missingWorkspace === null,
-    isSendBusy,
-    isRevertingCheckpoint,
-    threadDetailLoading,
-    activeEnvironmentUnavailable,
-    runtimeMode,
-    localCheckoutBranchMismatch,
-    composerRef,
-    persistThreadSettingsForNextTurn,
-    clearUsageLimitsFor,
-    scrollToEnd,
-    setThreadError,
   });
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
