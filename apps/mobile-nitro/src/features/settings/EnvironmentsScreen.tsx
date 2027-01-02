@@ -26,6 +26,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { useRef, useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { MainServerMatters } from "../../moorage/MainServerMatters.tsx";
 import { homeAtom as mainServerAtom } from "../../moorage/products.ts";
 import { copyText } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
@@ -107,6 +108,7 @@ export function EnvironmentsScreen() {
         {presentations.length === 0 && !accountHasRows ? (
           <NoEnvironments key="empty" onAdd={add} />
         ) : null}
+        <MainServerMatters key="main-server" />
         <UpdateAllServersSection key="update" />
         {pinned.length === 0 ? null : (
           <GroupedSection
@@ -123,6 +125,7 @@ export function EnvironmentsScreen() {
           </GroupedSection>
         )}
         {signedIn ? <AccountSection key="account" /> : null}
+        <MainServerMatters key="unused-lists" unused />
         {catalog.entries.size < 2 ? null : (
           <GroupedSection
             key="all"

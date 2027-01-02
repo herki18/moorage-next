@@ -126,6 +126,10 @@ and desktop app.
   server. Each change shows the computer, thread and agent it came from, and a yes counts where you
   typed it. While the main server is off, agents carry on and say what wasn't recorded. The map of
   environments marks the main server. (Story 11766)
+- Which server is the main one is a saved choice. A new server that is linked joins the main one by
+  itself. When both already have lists, nothing is merged or deleted: Settings > Environments asks
+  which ones to use, and the others stay on their server, where you can go back to them.
+  (Story 11767)
 - Agents read, file and update Work Items, and accept, reject or mark one Done when you ask.
   Accepting is one click, with no words needed. An agent that takes on an item nobody accepted is
   told to get your yes before it builds. An agent that another agent started decides on an item only

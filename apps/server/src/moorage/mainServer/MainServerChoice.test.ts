@@ -96,7 +96,7 @@ it.effect("stays joined over a restart, also once the link was ended", () =>
       assert.strictEqual(again.main?.environmentId, box);
       yield* started(({ linkEnded }) => linkEnded("link"));
       const ended = yield* started(({ current }) => current);
-      assert.deepEqual([ended.here, ended.main], [false, null]);
+      assert.deepEqual([ended.here, ended.main, ended.leftAlone], [false, null, true]);
     }),
   ),
 );

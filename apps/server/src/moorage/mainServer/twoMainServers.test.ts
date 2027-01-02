@@ -218,6 +218,53 @@ it.effect("asks between two lists, keeps both, and every server follows the answ
   ),
 );
 
+it.effect("the old server can be chosen again, and the new one gives way when it comes back", () =>
+  run(
+    Effect.gen(function* () {
+      const studio = yield* start("Studio", { lists: ["Wayfarer"] });
+      const phone = yield* start("Phone", { main: false });
+      // The same lists, as after a move, and then it is lost.
+      const box = yield* start("Box", { lists: ["Wayfarer"] });
+      const id = yield* studio.listsId;
+      yield* TestClock.setTime(10_000);
+      yield* box.choice.take({ id });
+      const { chosenAt, over } = yield* box.choice.current;
+      const moved = {
+        id,
+        environmentId: descriptorOf("box", "Box").environmentId,
+        label: "Box",
+        chosenAt,
+        over,
+        sessionId: "",
+      };
+      yield* studio.choice.follow(moved, id);
+      yield* phone.choice.follow(moved);
+      assert.deepEqual([yield* studio.asks, yield* phone.asks], ["Box", "Box"]);
+
+      // Even by a clock that is behind the one of the lost server.
+      yield* TestClock.setTime(5_000);
+      yield* studio.choose(studio);
+      yield* studio.say;
+      yield* studio.link(phone);
+      yield* studio.send;
+      assert.deepEqual([yield* studio.asks, yield* phone.asks], ["Studio", "Studio"]);
+
+      // Back after all, it still takes itself for the main one, until it hears from either of them.
+      assert.strictEqual(yield* box.asks, "Box");
+      assert.isFalse(yield* studio.choice.follow(moved, id));
+      assert.isFalse(yield* phone.choice.follow(moved));
+      const again = yield* studio.choice.current;
+      assert.isAbove(again.chosenAt, chosenAt);
+      const { environmentId } = descriptorOf("studio", "Studio");
+      yield* box.choice.follow(
+        { ...moved, environmentId, label: "Studio", chosenAt: again.chosenAt, over: again.over },
+        id,
+      );
+      assert.strictEqual(yield* box.asks, "Studio");
+    }),
+  ),
+);
+
 it.effect("one that was off while the job moved gives way, also when a third one tells it", () =>
   run(
     Effect.gen(function* () {

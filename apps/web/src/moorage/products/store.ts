@@ -104,6 +104,14 @@ const keepsProductsAtom = Atom.family((environmentId: EnvironmentId) =>
   }),
 );
 
+const asksAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities.moorageAsks ??
+      null,
+  ),
+);
+
 const exampleWorkAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make(
     (get) =>
@@ -123,6 +131,7 @@ const homeAtom = Atom.make((get): ProductsHome => {
     servers.map(({ id }) => ({
       id,
       keepsProducts: get(keepsProductsAtom(id)),
+      asks: get(asksAtom(id)),
       starting: enabled.has(id) && get(environmentStartingAtom(id)),
       exampleWork: get(exampleWorkAtom(id)),
     })),

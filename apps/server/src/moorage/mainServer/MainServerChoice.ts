@@ -37,10 +37,14 @@ export interface Choice {
   readonly here: boolean;
   /** The server this one asks; null on the main server, and where none is known or linked. */
   readonly main: OtherMainServer | null;
+  /** It gave way to a main server whose link a person ended since. */
+  readonly leftAlone: boolean;
   /** When a person gave this server the job, 0 when nobody did, and the lists they left for its. */
   readonly chosenAt: number;
   readonly over: ReadonlyArray<string>;
 }
+
+const NONE: Choice = { here: false, main: null, leftAlone: false, chosenAt: 0, over: [] };
 
 /** A server that is away is no open question, and says it again when it is back. */
 const SAYS_IT_FOR_MS = Duration.toMillis(Duration.minutes(40));
@@ -58,7 +62,8 @@ export class MainServerChoice extends Context.Service<
     /**
      * Makes this server the main one, by a person's word, for the lists named `id`. The choice is
      * newer than every one this server has heard of, so each server that hears of both follows it,
-     * also one that was off. `over` names the lists that are left for these.
+     * also one that was off. `over` names the lists that are left for these. It is on disk, and
+     * counts here, before this returns.
      */
     readonly take: (input: {
       readonly id: string;
@@ -68,7 +73,7 @@ export class MainServerChoice extends Context.Service<
     }) => Effect.Effect<void, MoorageMainServerError>;
     /**
      * Makes `main` the main server instead of this one or the one before. False, and nothing
-     * changes, when a newer choice for the same lists is known here.
+     * changes, when a newer choice for the same lists is known here. True only once it is on disk.
      */
     readonly follow: (
       main: OtherMainServer,
@@ -89,6 +94,10 @@ export class MainServerChoice extends Context.Service<
     readonly gaveWay: (environmentId: EnvironmentId) => Effect.Effect<void>;
   }
 >()("t3/moorage/mainServer/MainServerChoice") {}
+
+/** What `decided` says: it was no main server itself before the one it asks, or it was. */
+const NEVER_MAIN = 1;
+const WAS_MAIN = 2;
 
 interface Row {
   readonly id: string | null;
@@ -117,32 +126,41 @@ const make = Effect.gen(function* () {
   const writing = yield* Semaphore.make(1);
   const others = new Map<EnvironmentId, { claim: MoorageMainServerClaim; at: number }>();
 
-  const save = (row: Omit<Row, "decided">) =>
-    sql`INSERT OR REPLACE INTO main_server ${sql.insert({ one: 1, ...row, decided: 1 })}`;
+  /**
+   * On disk before it returns, unlike other writes here: a power cut that undid it could leave two
+   * main servers. The setting is the connection's, so a write beside it at most waits for the disk.
+   */
+  const save = (row: Row) =>
+    sql`PRAGMA synchronous = FULL`.pipe(
+      Effect.andThen(sql`INSERT OR REPLACE INTO main_server ${sql.insert({ one: 1, ...row })}`),
+      Effect.ensuring(Effect.ignore(sql`PRAGMA synchronous = NORMAL`)),
+    );
   const ownRow = (chosenAt: number, over: ReadonlyArray<string>) => ({
     id: null,
     environment_id: self,
     label: "",
     session_id: "",
+    decided: WAS_MAIN,
     chosen_at: chosenAt,
     over_json: encodeOver(over),
     ended: 0,
   });
 
   let [row] = yield* sql<Row>`SELECT * FROM main_server`;
-  if (row?.decided !== 1 && (yield* keepsListsAtFirst)) {
+  if ((row === undefined || row.decided === 0) && (yield* keepsListsAtFirst)) {
     // The server people have today stays the main one, and a new one starts as its own.
     yield* save(ownRow(0, []));
     [row] = yield* sql<Row>`SELECT * FROM main_server`;
   }
 
   const choiceOf = Effect.fnUntraced(function* (found: Row | undefined) {
-    if (found === undefined) return { here: false, main: null, chosenAt: 0, over: [] };
+    if (found === undefined) return NONE;
     const over = yield* decodeOver(found.over_json);
     const chosenAt = found.chosen_at;
-    if (found.environment_id === self) return { here: true, main: null, chosenAt, over };
+    if (found.environment_id === self) return { ...NONE, here: true, chosenAt, over };
     return {
-      here: false,
+      ...NONE,
+      leftAlone: found.ended === 1 && found.decided === WAS_MAIN,
       main:
         found.ended === 1
           ? null
@@ -154,15 +172,13 @@ const make = Effect.gen(function* () {
               over,
               sessionId: found.session_id,
             },
-      chosenAt: 0,
-      over: [],
     };
   });
   let choice: Choice = yield* choiceOf(row);
 
-  const replace = Effect.fnUntraced(function* (next: Omit<Row, "decided">) {
+  const replace = Effect.fnUntraced(function* (next: Row) {
     yield* save(next);
-    row = { ...next, decided: 1 };
+    row = next;
     choice = yield* choiceOf(row);
     yield* PubSub.publish(changed, undefined);
   });
@@ -217,6 +233,7 @@ const make = Effect.gen(function* () {
           environment_id: main.environmentId,
           label: main.label,
           session_id: main.sessionId,
+          decided: row?.decided === WAS_MAIN ? WAS_MAIN : NEVER_MAIN,
           chosen_at: main.chosenAt,
           over_json: encodeOver(main.over),
           ended: 0,
@@ -264,7 +281,7 @@ const unknown = (cause: unknown) => {
   const fails = Effect.fn("MainServerChoice.unknown")(() => notSaved(cause));
   const nothing = Effect.fn("MainServerChoice.nothing")(() => Effect.void);
   return MainServerChoice.of({
-    current: Effect.succeed({ here: false, main: null, chosenAt: 0, over: [] }),
+    current: Effect.succeed(NONE),
     changes: Stream.empty,
     take: fails,
     follow: fails,

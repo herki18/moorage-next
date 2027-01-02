@@ -2843,7 +2843,7 @@ it.effect(
       const mcpConfigs = yield* Ref.make<
         ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
       >([]);
-      const none = { here: false, main: null, chosenAt: 0, over: [] };
+      const none = { here: false, main: null, leftAlone: false, chosenAt: 0, over: [] };
       const choice = yield* Ref.make<MainServerChoice.Choice>(none);
       const layerMain = Layer.merge(
         Layer.effect(

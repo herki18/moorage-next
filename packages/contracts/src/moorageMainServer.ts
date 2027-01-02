@@ -56,6 +56,11 @@ export const MoorageMainServerState = Schema.Struct({
   /** The other server it asks; null on the main server, and where none is known. */
   main: Schema.NullOr(Schema.Struct({ environmentId: EnvironmentId, label: Schema.String })),
   /**
+   * It was a main server, joined another one, and a person ended the link to that. It starts using
+   * lists of its own only when a person says so.
+   */
+  leftAlone: Schema.Boolean,
+  /**
    * What this server's own lists hold. On one that asks another server they are kept and not used.
    * Null where their storage did not open.
    */

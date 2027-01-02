@@ -18,11 +18,12 @@ export const makeMainServerRpcHandlers = Effect.gen(function* () {
   const self = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
 
   const state = Effect.gen(function* () {
-    const { here, main } = yield* choice.current;
+    const { here, main, leftAlone } = yield* choice.current;
     const own = yield* claims.own;
     return {
       here,
       main: main === null ? null : { environmentId: main.environmentId, label: main.label },
+      leftAlone,
       own: own === null ? null : own.has,
       others: here
         ? (yield* choice.others).map(({ environmentId, label, has }) => ({
