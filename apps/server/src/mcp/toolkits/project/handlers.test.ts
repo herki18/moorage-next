@@ -47,6 +47,7 @@ import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   idleThreadProjection,
@@ -322,9 +323,13 @@ const clientLaunchHarness = (input: {
           ),
         ).pipe(Layer.provide(layerSupport));
 
+  const layerProviders = ProviderRegistryMock.layer(input.providers ?? []);
   const layerDependencies = Layer.mergeAll(
     layerSupport,
-    ProviderRegistryMock.layer(input.providers ?? []),
+    layerProviders,
+    OrchestratorMcpService.layerAskedTarget.pipe(
+      Layer.provide(Layer.mergeAll(layerProviders, layerWrappedThreads, layerSupport)),
+    ),
     layerWrappedThreads,
     layerWrappedLaunch,
     layerWrappedProjects,
@@ -1081,13 +1086,30 @@ it.effect("a launch that omits its workspace follows the new-threads-in-a-worktr
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const branch = "topic\u00a0";
-    for (const source of ["setting", "t3.json"] as const) {
+    for (const [source, caller] of [
+      ["setting", "client"],
+      ["t3.json", "client"],
+      // Moorage Next: an agent's new thread follows it too.
+      ["setting", "thread"],
+    ] as const) {
       const repo = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-env-mode-" });
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
       const { projectId, built, call } = yield* clientLaunchHarness({
         runtimeModeCeiling: "auto",
         launched,
         workspaceRoot: repo,
+        ...(caller === "thread"
+          ? {
+              callerThread: {
+                ...liveThreadShell(ThreadId.make("thread:caller"), {
+                  runtimeMode: "auto",
+                  interactionMode: "default",
+                  activeRunId: RunId.make("run:caller"),
+                }),
+                projectId: ProjectId.make("project:client-target"),
+              },
+            }
+          : {}),
         ...(source === "setting"
           ? { defaultThreadEnvMode: "worktree" as const, newWorktreesStartFromOrigin: false }
           : {}),
@@ -1124,7 +1146,7 @@ it.effect("a launch that omits its workspace follows the new-threads-in-a-worktr
 
       expect(
         launched.map((launch) => launch.workspaceStrategy),
-        source,
+        `${source}, ${caller}`,
       ).toMatchObject([
         // Moorage Next: the project's own branch, not the one its folder is on.
         { type: "worktree", baseRef: "main" },
@@ -1405,6 +1427,7 @@ it.live("notifyOnCompletion wakes the caller after a restart resumes the launche
     // Each build is a server on the same database; the second runs startup recovery.
     const makeServer = (restarted: boolean) =>
       McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+        Layer.provideMerge(OrchestratorMcpService.layerAskedTarget),
         Layer.provideMerge(
           Layer.mergeAll(
             McpToolkitSupport.makeMcpTestBaseLayer({

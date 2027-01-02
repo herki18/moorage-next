@@ -13,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { nextLocalHour } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { weekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
+import { offersOtherAccount } from "@t3tools/client-runtime/moorage-task-accounts";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import {
   SCHEDULED_TASK_TEMPLATES,
@@ -60,6 +61,7 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
 import { m as mNow, type MessageResolver, useLocale, useMessages } from "../../i18n/messages.ts";
+import { OtherAccountRow, TaskAccountNotes } from "../../moorage/taskAccounts.tsx";
 import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -252,6 +254,7 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
                 {task.blockedByPolicy}
               </Text>
             ) : null}
+            <TaskAccountNotes environmentId={environmentId} task={task} now={props.now} />
             {task.lastRunError ? (
               <Text fontSize={14} color={theme.danger} numberOfLines={2}>
                 {m(msg`Last run failed: ${{ error: task.lastRunError }}`)}
@@ -752,6 +755,9 @@ function ScheduledTaskEditor(props: {
         currentDraft.runtimeMode,
       interactionMode: task?.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(offersGateScripts ? { gateScript: currentDraft.gateScript.trim() || null } : {}),
+      ...(currentDraft.useAnotherAccount === (task?.useAnotherAccount ?? false)
+        ? {}
+        : { useAnotherAccount: currentDraft.useAnotherAccount }),
       creationSource: task?.creationSource ?? "mobile",
     };
     submissionPending.current = true;
@@ -949,6 +955,21 @@ function ScheduledTaskEditor(props: {
             })
           }
         />
+        {offersOtherAccount(
+          config,
+          config?.environment.capabilities.moorageTaskAccounts,
+          draft,
+          task,
+        ) ? (
+          <OtherAccountRow
+            key="other-account"
+            value={draft.useAnotherAccount}
+            disabled={disabled}
+            onChange={(useAnotherAccount) =>
+              updateDraft((current) => ({ ...current, useAnotherAccount }))
+            }
+          />
+        ) : null}
         <ValueRow
           label={m(msg("Permissions"))}
           value={m(runtimeModeLabel)}

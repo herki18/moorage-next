@@ -12,7 +12,7 @@ import { ArtifactAge } from "../artifacts/ArtifactAge";
 import { InstructionsDiff } from "./InstructionsDiff";
 import { decideSuggestion, suggestionHash } from "./instructions";
 import { useMayChangeProducts } from "./store";
-import { hidesCharacters, visibleText } from "./visibleText";
+import { hidesCharacters, visibleText } from "@t3tools/shared/moorageVisibleText";
 
 const STILL_AFTER_MS = 1_000;
 
@@ -37,12 +37,14 @@ function Suggestion({
   suggestion,
   current,
   still,
+  inItsThread,
   onDecided,
   onRefused,
 }: {
   readonly suggestion: MoorageInstructionsSuggestion;
   readonly current: MoorageInstructions;
   readonly still: boolean;
+  readonly inItsThread: boolean;
   readonly onDecided: (now: MoorageInstructions, id: number) => void;
   readonly onRefused: () => void;
 }) {
@@ -86,7 +88,7 @@ function Suggestion({
     >
       <p className="text-sm wrap-anywhere">
         <span className="font-medium">
-          {by.thread === undefined ? (
+          {by.thread === undefined || inItsThread ? (
             name
           ) : (
             <Link
@@ -150,11 +152,14 @@ function Suggestion({
 export function InstructionsSuggestions({
   current,
   suggestions,
+  inItsThread = false,
   onDecided,
   onRefused,
 }: {
   readonly current: MoorageInstructions;
   readonly suggestions: ReadonlyArray<MoorageInstructionsSuggestion>;
+  /** Shown in the thread that made them, which then needs no link. */
+  readonly inItsThread?: boolean;
   readonly onDecided: (now: MoorageInstructions) => void;
   readonly onRefused: () => void;
 }) {
@@ -170,6 +175,7 @@ export function InstructionsSuggestions({
       suggestion={suggestion}
       current={current}
       still={still}
+      inItsThread={inItsThread}
       onDecided={(now, id) => {
         setDecided((before) => new Set(before).add(id));
         onDecided(now);

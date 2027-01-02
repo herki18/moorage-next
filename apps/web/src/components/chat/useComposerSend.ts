@@ -143,6 +143,7 @@ import {
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { threadMessageModel } from "../../moorage/messageModel";
 import {
   countPreparingComposerImages,
   holdComposerSend,
@@ -865,8 +866,8 @@ export function useComposerSend(input: ComposerSendInput) {
         if (promptRef.current === promptAtSend) {
           setComposerDraftPrompt(composerDraftTarget, "");
           promptRef.current = "";
+          composerRef.current?.resetCursorState();
         }
-        composerRef.current?.resetCursorState();
       }
       return;
     }
@@ -1700,7 +1701,10 @@ export function useComposerSend(input: ComposerSendInput) {
             attachments: [],
             idleCompaction: "onReturn",
           },
-          modelSelection: ctxSelectedModelSelection,
+          ...threadMessageModel(
+            scopeThreadRef(environmentId, threadIdForSend),
+            ctxSelectedModelSelection,
+          ),
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
           waitForSession: true,
@@ -1790,7 +1794,12 @@ export function useComposerSend(input: ComposerSendInput) {
               ),
             }),
           },
-          modelSelection: ctxSelectedModelSelection,
+          ...(bootstrap
+            ? { modelSelection: ctxSelectedModelSelection }
+            : threadMessageModel(
+                scopeThreadRef(environmentId, threadIdForSend),
+                ctxSelectedModelSelection,
+              )),
           titleSeed: title,
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,

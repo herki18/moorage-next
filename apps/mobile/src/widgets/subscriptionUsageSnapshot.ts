@@ -1,4 +1,5 @@
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import {
   collectLimitAccounts,
   collectLimitPools,
@@ -285,7 +286,7 @@ function subscriptionUsageProps(
           windows: fresh
             ? selectedWindows.map((window) => ({
                 kind: window.kind,
-                label: window.label,
+                label: limitName(window, resolve),
                 remaining: Math.round(window.remainingPercent),
                 reset: window.resets[0]
                   ? isUpcoming(window.resets[0])

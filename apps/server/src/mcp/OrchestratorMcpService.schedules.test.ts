@@ -61,3 +61,32 @@ it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
     expect(result._tag).toBe("Failure");
   }).pipe(Effect.provide(layerCore)),
 );
+
+it.effect("an agent can let a task use another account, but only with a new thread per run", () =>
+  Effect.gen(function* () {
+    const { schedules, id } = yield* fixture;
+    const saved: Array<boolean | undefined> = [];
+    const noting = Schedules.ScheduledTaskService.of({
+      ...schedules,
+      upsert: ({ useAnotherAccount, ...input }) => {
+        saved.push(useAnotherAccount);
+        return schedules.upsert(input);
+      },
+    });
+    yield* Effect.gen(function* () {
+      const mcp = yield* Mcp.OrchestratorMcpService;
+      const ask = { scheduledTaskId: id, useAnotherAccount: true };
+      const refused = yield* mcp
+        .updateScheduledTask(client, { ...ask, freshSession: true })
+        .pipe(Effect.flip);
+      expect(refused.code).toBe("invalid_request");
+      expect(saved).toEqual([]);
+      yield* mcp.updateScheduledTask(client, ask);
+      yield* mcp.updateScheduledTask(client, { scheduledTaskId: id, title: "Renamed" });
+      expect(saved).toEqual([true, undefined]);
+    }).pipe(
+      Effect.provide(Mcp.layer),
+      Effect.provideService(Schedules.ScheduledTaskService, noting),
+    );
+  }).pipe(Effect.provide(layerCore)),
+);

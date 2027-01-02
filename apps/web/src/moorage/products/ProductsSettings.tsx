@@ -223,6 +223,7 @@ function ChoiceRow({
         <SharedTooltipTrigger
           render={<span className="min-w-0 truncate text-sm font-medium" dir="auto" />}
           label={label}
+          clickThrough
         >
           {label}
         </SharedTooltipTrigger>
@@ -231,6 +232,7 @@ function ChoiceRow({
             <span className="min-w-0 truncate text-xs text-muted-foreground @min-[32rem]/choice:min-w-40 @min-[32rem]/choice:flex-1" />
           }
           label={fullDetail}
+          clickThrough
           disabled={!fullDetail}
         >
           {detail}

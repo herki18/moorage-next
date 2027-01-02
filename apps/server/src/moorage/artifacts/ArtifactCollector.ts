@@ -1,5 +1,8 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2StoredEvent } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2StoredEvent,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -9,6 +12,7 @@ import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
+import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
@@ -19,12 +23,14 @@ import {
 } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
+import type * as ProgressBuffer from "../../orchestration-v2/ProgressBuffer.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { cutTitle } from "./artifactKind.ts";
 import * as ArtifactKeeper from "./ArtifactKeeper.ts";
 import * as ArtifactOrigin from "./ArtifactOrigin.ts";
 import { type ArtifactSource, attachmentKey, screenshotKey } from "./ArtifactSource.ts";
 import * as ArtifactStore from "./ArtifactStore.ts";
+import { itemsSavedSince } from "./savedItems.ts";
 import {
   filesOfTurnItem,
   type KnownFolders,
@@ -47,11 +53,13 @@ type CollectError =
   | SqlError.SqlError
   | PlatformError.PlatformError
   | EventSink.EventSinkV2Error
+  | ProgressBuffer.ProgressRejected
   | ArtifactOrigin.OriginError;
 
 /**
  * Finds what people and agents made by reading T3 Code's events, and at startup everything that
- * was made while nobody was looking. It reads from where it last stopped, so a crash skips nothing.
+ * was made while nobody was looking. It reads from where it last stopped, and also what T3 Code
+ * saved without an event, so a crash skips nothing that T3 Code itself still has.
  */
 export class ArtifactCollector extends Context.Service<
   ArtifactCollector,
@@ -68,6 +76,7 @@ const make = Effect.gen(function* () {
   const keeper = yield* ArtifactKeeper.ArtifactKeeper;
   const origin = yield* ArtifactOrigin.ArtifactOrigin;
   const events = yield* EventSink.EventSinkV2;
+  const sql = yield* SqlClient.SqlClient;
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -78,9 +87,7 @@ const make = Effect.gen(function* () {
     (yield* events.latestSequence().pipe(Effect.tap((latest) => store.remember([], latest))));
 
   // Runs for every changed item, streamed text included; most return before reading anything.
-  const handleItem = Effect.fnUntraced(function* ({ event, sequence }: OrchestrationV2StoredEvent) {
-    if (event.type !== "turn-item.updated") return;
-    const item = event.payload;
+  const handleItem = Effect.fnUntraced(function* (item: OrchestrationV2TurnItem, sequence: number) {
     const text = pictureText(item);
     const sites = siteText(item);
     const workspaceRoot =
@@ -99,6 +106,8 @@ const make = Effect.gen(function* () {
     yield* keeper.remember(made, sequence);
     savedSequence = sequence;
   });
+  const handleEvent = ({ event, sequence }: OrchestrationV2StoredEvent) =>
+    event.type === "turn-item.updated" ? handleItem(event.payload, sequence) : Effect.void;
 
   const filesNewerThanBirth = Effect.fnUntraced(function* (folder: string) {
     const names = yield* fileSystem.readDirectory(folder).pipe(
@@ -245,7 +254,11 @@ const make = Effect.gen(function* () {
     const after = Math.min((yield* store.eventSequence) ?? latest, latest);
     yield* events
       .stream({ afterSequence: after, throughSequence: latest, eventType: "turn-item.updated" })
-      .pipe(Stream.runForEach(handleItem));
+      .pipe(Stream.runForEach(handleEvent));
+    const saved = yield* itemsSavedSince(after).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    yield* Effect.forEach(saved, (item) => handleItem(item, after), { discard: true });
     yield* keeper.remember([], latest);
     savedSequence = latest;
     yield* keepLeftFiles(files);
@@ -259,7 +272,7 @@ const make = Effect.gen(function* () {
       [
         events
           .stream({ afterSequence: after, eventType: "turn-item.updated" })
-          .pipe(Stream.runForEach(handleItem)),
+          .pipe(Stream.runForEach(handleEvent)),
         events
           .stream({ afterSequence: after, eventType: "thread.metadata-updated" })
           .pipe(

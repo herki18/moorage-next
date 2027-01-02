@@ -305,8 +305,15 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   issueTrackerAccounts: Schema.optionalKey(Schema.Boolean),
   /** Follows the relay's signed mint key manifests; older servers trust only the key pinned at link. */
   cloudMintKeyManifests: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Moorage Next: `t3_thread_launch` picks the account for an "any account" id, and takes
+   * `delegatedFromRun`. Older servers refuse both.
+   */
+  moorageAnyAccount: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps artifacts and answers `moorage.artifacts.*`. */
   moorageArtifacts: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: a list of artifacts honors `in`, so what they say can be searched. */
+  moorageArtifactText: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: says what deleting a worktree loses, and answers `moorage.threadFolders.*`. */
   moorageThreadFolders: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the Products and Projects every app shows, at `moorage.products.*`. */
@@ -347,6 +354,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   moorageTurns: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: tells what agents use and changes their memory limits, at `moorage.memory.*`. */
   moorageMemory: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: saves a scheduled task's `useAnotherAccount`; other servers drop it. */
+  moorageTaskAccounts: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: a dev version, whose example Projects show made-up Work. */
   moorageExampleWork: Schema.optionalKey(Schema.Boolean),
   /** Max count-windowed stream chunks a single WebSocket Ack releases when `?ackWindow=<n>` is set. */

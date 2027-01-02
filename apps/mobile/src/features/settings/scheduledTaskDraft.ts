@@ -12,6 +12,7 @@ import {
   type ScheduledTaskWebhookSignature,
 } from "@t3tools/contracts/scheduledTask";
 
+import { toAsciiDigits } from "@t3tools/client-runtime/ascii-digits";
 import {
   parseMaxDeliveryAge,
   parseWebhookFilterDrafts,
@@ -87,7 +88,7 @@ export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): Sch
 }
 
 export function parseIntervalMinutes(value: string): number {
-  return Number(value.trim().replace(",", "."));
+  return Number(toAsciiDigits(value.trim()).replace(/[,\u066b]/, "."));
 }
 
 export function scheduleFromDraft(
@@ -101,7 +102,7 @@ export function scheduleFromDraft(
     const coalesceKey = draft.coalesceKey.trim();
     if ([replayKey, coalesceKey].some((key) => key && !isWebhookDedupeTemplate(key))) return null;
     const coalesceWindowSeconds = draft.coalesceWindowSeconds?.trim()
-      ? Number(draft.coalesceWindowSeconds)
+      ? Number(toAsciiDigits(draft.coalesceWindowSeconds))
       : undefined;
     if (
       coalesceWindowSeconds !== undefined &&
@@ -182,6 +183,7 @@ export type ScheduledTaskDraft = {
   readonly runtimeMode: RuntimeMode;
   readonly sendMode: ScheduledTaskSendMode;
   readonly gateScript: string;
+  readonly useAnotherAccount: boolean;
 };
 
 function draftSignature(draft: ScheduledTaskDraft): string {
@@ -197,7 +199,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
       .map((option) => [option.id, option.value]),
     draft.schedule.mode,
     draft.schedule.timeOfDay,
-    draft.schedule.runAt,
+    draft.schedule.mode === "once" ? draft.schedule.runAt : null,
     [...draft.schedule.weekdays].sort((a, b) => a - b),
     draft.schedule.intervalMinutes,
     draft.schedule.maxDeliveryAgeMinutes,
@@ -214,6 +216,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.runtimeMode,
     draft.sendMode,
     draft.gateScript,
+    draft.useAnotherAccount,
   ]);
 }
 
@@ -286,6 +289,7 @@ export function createDraft(
     runtimeMode: "full-access",
     sendMode: "queue",
     gateScript: "",
+    useAnotherAccount: false,
   };
 }
 
@@ -305,5 +309,6 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     runtimeMode: task.runtimeMode,
     sendMode: task.sendMode,
     gateScript: task.gateScript ?? "",
+    useAnotherAccount: task.useAnotherAccount === true,
   };
 }

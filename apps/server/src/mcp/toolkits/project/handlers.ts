@@ -32,6 +32,7 @@ import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
+import { AskedTarget } from "../../../moorage/delegation/askedTarget.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
@@ -473,7 +474,27 @@ const launchesThread = McpToolAccess.startsThreads(
           : project?.workspaceRoot;
       let validatedModelSelection = input.modelSelection;
       if (!replaying && input.modelSelection !== undefined) {
-        const requestedSelection = input.modelSelection;
+        // A linked environment cannot choose among the accounts here, so it asks for any.
+        const asked = yield* (yield* AskedTarget).resolve({
+          target: {
+            providerInstanceId: input.modelSelection.instanceId,
+            model: input.modelSelection.model,
+            options: input.modelSelection.options,
+          },
+          parent: {
+            thread: { projectId, modelSelection: caller?.modelSelection ?? input.modelSelection },
+          },
+          cwd,
+          request:
+            (scope.client?.linked === true ? input.delegatedFromRun : undefined) ?? commandId,
+          helper: commandId,
+          isReplay: false,
+        });
+        const requestedSelection: ModelSelection = {
+          ...input.modelSelection,
+          instanceId: asked?.providerInstanceId ?? input.modelSelection.instanceId,
+          ...(asked?.options === undefined ? {} : { options: asked.options }),
+        };
         const { instanceId, model } = requestedSelection;
         const registry = yield* ProviderRegistry.ProviderRegistry;
         const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
@@ -533,11 +554,10 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             );
       }
-      // An outside caller that names no workspace follows the new-threads-in-a-worktree
-      // default, as the composer does.
+      // A caller that names no workspace follows the new-threads-in-a-worktree default, as the
+      // composer does. Moorage Next: also an agent in a thread, which T3 Code puts in the root.
       const requestedStrategy =
         workspaceStrategy === undefined &&
-        caller === undefined &&
         project !== undefined &&
         projectSettings !== undefined &&
         (projectSettings.defaultThreadEnvMode ??

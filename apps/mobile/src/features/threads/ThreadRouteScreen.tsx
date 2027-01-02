@@ -44,6 +44,7 @@ import {
   AuthTerminalReadScope,
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, MessageId, ThreadId, type RunId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -71,7 +72,6 @@ import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useDelayedStatus } from "../../lib/useDelayedStatus";
 import { useStableCallback } from "../../lib/useStableCallback";
-import { connectionRetryLabel } from "./floating-working-status";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useQuietThreadShell } from "../../state/entities";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
@@ -120,6 +120,7 @@ import { useSelectedThreadRequests } from "../../state/use-selected-thread-reque
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useMissingWorkspace } from "./useThreadWorkspace";
 import { threadComposerErrorsAtom } from "../../state/thread-composer-error";
+import { updateComposerDraftSettings } from "../../state/use-composer-drafts";
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
 import type {
   ThreadStructure,
@@ -140,10 +141,11 @@ import { useStartAnyway } from "../../moorage/startAnyway";
 import { useProjects, useSideChats } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import {
+  connectionRetryLabel,
   projectThreadContentPresentation,
   THREAD_CONTENT_READY,
   threadSyncStatusLabel,
-} from "./threadContentPresentation";
+} from "@t3tools/client-runtime/thread-connection-status";
 import {
   Inspector,
   useAdaptiveWorkspaceLayout,
@@ -1154,15 +1156,20 @@ function ThreadRouteContent(
     });
   });
 
-  const handleResumeQueue = async () => {
+  const resumingThreadsRef = useRef(new Set<string>());
+  const handleResumeQueue = async (continueOn?: ModelSelection) => {
     if (!selectedThread || missingWorkspace) return;
+    const threadKey = scopedThreadKey(selectedThread.environmentId, selectedThread.id);
+    // Resume and the limit notice's other account are two buttons for one run.
+    if (resumingThreadsRef.current.has(threadKey)) return;
+    resumingThreadsRef.current.add(threadKey);
     const result = await resumeThread({
       thread: selectedThread,
       resumableRunId: composer.resumableRunId,
       queueHeld: composer.queueHeld,
       runtimeMode: composer.runtimeMode ?? selectedThread.runtimeMode,
       interactionMode: composer.interactionMode ?? selectedThread.interactionMode,
-      modelSelection: composer.modelSelection,
+      modelSelection: continueOn ?? composer.modelSelection,
       messageId: MessageId.make(uuidv4()),
       createdAt: new Date().toISOString(),
       setRuntimeMode: setThreadRuntimeMode,
@@ -1170,6 +1177,7 @@ function ThreadRouteContent(
       startTurn: continueThreadRun,
       resumeQueue: resumeThreadQueue,
     });
+    resumingThreadsRef.current.delete(threadKey);
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -1180,6 +1188,8 @@ function ThreadRouteContent(
       }
       return;
     }
+    // Replaces an earlier pick; the draft lets go of it once the thread shows this account.
+    if (continueOn) updateComposerDraftSettings(threadKey, { modelSelection: continueOn });
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: selectedThread.environmentId,
       threadTitle: selectedThread.title,
@@ -1514,7 +1524,6 @@ function ThreadRouteContent(
             detailError: props.detailError === null ? null : threadErrorText(props.detailError, m),
             detailDeleted: props.detailStatus === "deleted",
             connectionState: routeConnectionState,
-            resolve: m,
           },
           m,
         );

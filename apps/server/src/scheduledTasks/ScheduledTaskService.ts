@@ -53,6 +53,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
+import * as Function from "effect/Function";
 import * as Duration from "effect/Duration";
 import * as Metric from "effect/Metric";
 import * as Layer from "effect/Layer";
@@ -76,6 +77,7 @@ import {
 } from "../orchestration-v2/Orchestrator.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
+import { TaskAccounts } from "../moorage/scheduledTasks/TaskAccounts.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -139,13 +141,12 @@ const WEBHOOK_DEDUPE_LOG_PER_MINUTE = 10;
 const WEBHOOK_FILTERED_LOG_PER_MINUTE = 10;
 const WEBHOOK_DELIVERY_LOG_BODY_LIMIT = 64 * 1024;
 const WEBHOOK_DELIVERY_LOG_PROMPT_LIMIT = 64 * 1024;
-const loggedWebhookPrompt = (prompt: string) =>
-  prompt.slice(
-    0,
-    splitsSurrogatePair(prompt, WEBHOOK_DELIVERY_LOG_PROMPT_LIMIT)
-      ? WEBHOOK_DELIVERY_LOG_PROMPT_LIMIT - 1
-      : WEBHOOK_DELIVERY_LOG_PROMPT_LIMIT,
-  );
+const loggedWebhookPrompt = (prompt: string) => {
+  if (prompt.length <= WEBHOOK_DELIVERY_LOG_PROMPT_LIMIT) return prompt;
+  const marker = "\n\n[truncated]";
+  const end = WEBHOOK_DELIVERY_LOG_PROMPT_LIMIT - marker.length;
+  return prompt.slice(0, splitsSurrogatePair(prompt, end) ? end - 1 : end) + marker;
+};
 const WEBHOOK_MAX_QUEUED_PER_TASK = 20;
 // Enforce the relay's per-task/minute limit here too; tunnel hostnames are public.
 const WEBHOOK_RATE_LIMIT_PER_MINUTE = 60;
@@ -600,6 +601,11 @@ export const layer = Layer.effect(
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
+    const taskAccounts = yield* TaskAccounts;
+    const describeTask = (task: ScheduledTask) =>
+      taskAccounts.describe([task]).pipe(Effect.map(([described]) => described ?? task));
+    const describeResult = <A extends { readonly task: ScheduledTask }>(result: A) =>
+      describeTask(result.task).pipe(Effect.map((task) => ({ ...result, task })));
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
     // Scratch, and a plain folder holding no repository, cannot hold a worktree; a plain
     // folder that holds repositories gets a task folder, as a hand-started thread does.
@@ -698,7 +704,7 @@ export const layer = Layer.effect(
         rows,
         (row) => decodeRow(row, origin).pipe(Effect.map(withPolicy)),
         { concurrency: 1 },
-      );
+      ).pipe(Effect.flatMap(taskAccounts.describe));
     });
 
     const getRows = (id: ScheduledTaskId) =>
@@ -1475,7 +1481,11 @@ export const layer = Layer.effect(
             graceAnchorMs + MAX_OVERDUE_ARM_MS - (yield* Clock.currentTimeMillis);
           if (armed || remainingGraceMs >= 0) {
             yield* threadManagement
-              .streamStoredEventsFrom({ threadId, afterSequence: waitFromSequence })
+              .streamStoredEventsFrom({
+                threadId,
+                afterSequence: waitFromSequence,
+                lifecycleOnly: true,
+              })
               .pipe(
                 Stream.filter(
                   ({ event }) =>
@@ -1500,18 +1510,20 @@ export const layer = Layer.effect(
           (updated[0] ?? stillThisRun).retrying === 1 &&
           latestExecutedRun(runs)?.id === run.id
         ) {
-          yield* threadManagement.streamStoredEventsFrom({ threadId, afterSequence }).pipe(
-            Stream.filter(
-              ({ event }) =>
-                event.type === "thread.deleted" ||
-                event.type === "run.created" ||
-                (event.type === "run.updated" &&
-                  event.payload.id === run.id &&
-                  event.payload.status !== "failed"),
-            ),
-            Stream.runHead,
-            Effect.timeoutOption(RUN_OUTCOME_WAIT_MS),
-          );
+          yield* threadManagement
+            .streamStoredEventsFrom({ threadId, afterSequence, lifecycleOnly: true })
+            .pipe(
+              Stream.filter(
+                ({ event }) =>
+                  event.type === "thread.deleted" ||
+                  event.type === "run.created" ||
+                  (event.type === "run.updated" &&
+                    event.payload.id === run.id &&
+                    event.payload.status !== "failed"),
+              ),
+              Stream.runHead,
+              Effect.timeoutOption(RUN_OUTCOME_WAIT_MS),
+            );
           continue;
         }
         return yield* finished;
@@ -1899,6 +1911,11 @@ export const layer = Layer.effect(
               }),
             );
 
+        const modelSelection =
+          threadMode === "new_thread"
+            ? yield* taskAccounts.selectionFor(active, startedAtIso)
+            : active.modelSelection;
+
         // Capture defects and interrupts too so dispatch failures still reach markCompleted.
         const dispatch =
           boundThreadId === null
@@ -1910,7 +1927,7 @@ export const layer = Layer.effect(
                       projectId: active.projectId,
                       title: active.title,
                       titleRenamed: true,
-                      modelSelection: active.modelSelection,
+                      modelSelection,
                       runtimeMode: active.runtimeMode,
                       interactionMode: active.interactionMode,
                       workspaceStrategy,
@@ -2554,7 +2571,14 @@ export const layer = Layer.effect(
       const origin = yield* readWebhookOrigin;
       const saved = yield* sql
         .withTransaction(
-          saveTaskInTx(id, { ...input, threadId, workspaceStrategy }, initial, origin),
+          saveTaskInTx(id, { ...input, threadId, workspaceStrategy }, initial, origin).pipe(
+            // Last, so that a choice that can't be saved takes the task's save back with it.
+            Effect.tap(() =>
+              input.useAnotherAccount === undefined
+                ? Effect.void
+                : taskAccounts.save(id, input.useAnotherAccount),
+            ),
+          ),
         )
         .pipe(
           Effect.mapError((cause) =>
@@ -2827,6 +2851,7 @@ export const layer = Layer.effect(
 
     const deleteTask: ScheduledTaskService["Service"]["delete"] = (input) =>
       deleteRow(input.id).pipe(
+        Effect.andThen(taskAccounts.forget(input.id)),
         Effect.andThen(forgetWebhookTask(input.id)),
         Effect.andThen(notifyChanged),
         Effect.as({ id: input.id }),
@@ -3865,16 +3890,19 @@ export const layer = Layer.effect(
 
     return ScheduledTaskService.of({
       list,
-      find: findTask,
+      find: Function.flow(
+        (id: ScheduledTaskId) => findTask(id),
+        Effect.flatMap((task) => (task === null ? Effect.succeed(null) : describeTask(task))),
+      ),
       findSettled,
       subscribeList,
-      upsert,
-      setEnabled,
+      upsert: Function.flow(upsert, Effect.flatMap(describeResult)),
+      setEnabled: Function.flow(setEnabled, Effect.flatMap(describeResult)),
       delete: deleteTask,
       deleteForThread,
       moveThreadTasks,
-      runNow,
-      rotateWebhookToken,
+      runNow: Function.flow(runNow, Effect.flatMap(describeResult)),
+      rotateWebhookToken: Function.flow(rotateWebhookToken, Effect.flatMap(describeResult)),
       listWebhookDeliveries,
       getWebhookDelivery,
       triggerWebhook,

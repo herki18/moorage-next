@@ -1,3 +1,4 @@
+import * as ProgressBuffer from "../orchestration-v2/ProgressBuffer.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 import {
@@ -213,7 +214,8 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import { makeAskedTarget } from "../moorage/delegation/askedTarget.ts";
+import { agentUsageLeft, readAccountUsage } from "../moorage/delegation/accountUsage.ts";
+import { AskedTarget, makeAskedTarget } from "../moorage/delegation/askedTarget.ts";
 import { openQuestionsText } from "../peer/remoteQuestion.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -400,6 +402,8 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
         ? "running"
         : task.lastRunStatus,
     ...(task.lastRunQueued ? { lastRunQueued: true } : {}),
+    ...(task.useAnotherAccount ? { useAnotherAccount: true } : {}),
+    ...(task.lastRunAccount === undefined ? {} : { lastRunAccount: task.lastRunAccount }),
     ...(task.webhook?.url == null || !mayRun || task.blockedByPolicy !== undefined
       ? {}
       : { webhookUrl: task.webhook.url }),
@@ -409,6 +413,20 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     ...(task.blockedByPolicy === undefined ? {} : { blockedByPolicy: task.blockedByPolicy }),
   };
 }
+
+/** A run in an existing thread keeps that thread's account, so the choice would do nothing there. */
+const requireNewThreadForOtherAccount = (
+  input: { readonly useAnotherAccount?: boolean | undefined },
+  threadMode: ScheduledTaskUpsertInput["threadMode"],
+) =>
+  input.useAnotherAccount === true && threadMode !== "new_thread"
+    ? Effect.fail(
+        failure(
+          "invalid_request",
+          "useAnotherAccount needs a new thread for each run: also set bindToCurrentThread: false, without freshSession. Nothing was saved.",
+        ),
+      )
+    : Effect.void;
 
 /**
  * Large catalogs (OpenCode, Cursor, Pi) can list hundreds of models, so agents
@@ -1925,6 +1943,36 @@ function threadListRowsWithinBudget(
   return count;
 }
 
+/** The choice of account for a target that asks for any, for the tools here and `t3_thread_launch`. */
+export const layerAskedTarget = Layer.effect(
+  AskedTarget,
+  Effect.gen(function* () {
+    const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+    const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    return {
+      resolve: makeAskedTarget({
+        loadProviders: providerRegistry.getProviders,
+        refreshLimits: providerRegistry.refreshUsageLimits(),
+        inFolder: withWorkspaceModels,
+        canRun: (provider, projectId) =>
+          providerAdapters.list().pipe(
+            Effect.flatMap((capable) =>
+              providerConstraints(provider, capable.includes(provider.instanceId)).length > 0
+                ? Effect.succeed(false)
+                : threadManagement.isProviderInstanceEnabledForProject({
+                    projectId,
+                    instanceId: provider.instanceId,
+                  }),
+            ),
+          ),
+        hasModel: (provider, model) =>
+          provider.models.length === 0 || advertisedModel(provider, model) !== undefined,
+      }),
+    };
+  }),
+);
+
 const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const observe = yield* HistoryReads.HistoryReads;
@@ -2230,24 +2278,7 @@ const make = Effect.gen(function* () {
   });
 
   const loadProviders = providerRegistry.getProviders;
-  const askedTarget = makeAskedTarget({
-    loadProviders,
-    refreshLimits: providerRegistry.refreshUsageLimits(),
-    inFolder: withWorkspaceModels,
-    canRun: (provider, projectId) =>
-      loadOrchestrationCapableInstanceIds().pipe(
-        Effect.flatMap((capable) =>
-          providerConstraints(provider, capable.has(provider.instanceId)).length > 0
-            ? Effect.succeed(false)
-            : threadManagement.isProviderInstanceEnabledForProject({
-                projectId,
-                instanceId: provider.instanceId,
-              }),
-        ),
-      ),
-    hasModel: (provider, model) =>
-      provider.models.length === 0 || advertisedModel(provider, model) !== undefined,
-  });
+  const { resolve: askedTarget } = yield* AskedTarget;
 
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
@@ -3294,11 +3325,15 @@ const make = Effect.gen(function* () {
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
+        ...(input.useAnotherAccount === undefined
+          ? {}
+          : { useAnotherAccount: input.useAnotherAccount }),
         createdBy: "agent",
         creationSource: "mcp",
         ...(createdFrom === undefined ? {} : { createdFrom }),
         ...(commandId === undefined ? {} : { commandId }),
       };
+      yield* requireNewThreadForOtherAccount(input, upsertInput.threadMode);
       // A replayed key rewrites the task it created, which its user may since have raised or
       // rebound: that is an edit of the task as it now stands.
       if (commandId !== undefined) {
@@ -3412,12 +3447,16 @@ const make = Effect.gen(function* () {
           workspaceStrategy,
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
+          ...(input.useAnotherAccount === undefined
+            ? {}
+            : { useAnotherAccount: input.useAnotherAccount }),
           modelSelection: existing.modelSelection,
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
         };
+        yield* requireNewThreadForOtherAccount(input, upsertInput.threadMode);
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)
           .pipe(
@@ -3741,6 +3780,9 @@ const make = Effect.gen(function* () {
         toScan.length > 0 ? yield* loadProviders : machineProviders,
         cwd,
       );
+      // What an account has left stays on this computer: a linked one names an account or asks for any.
+      const readUsage =
+        scope.client?.linked === true ? () => null : yield* readAccountUsage(providers);
       const inherited = parent?.thread.modelSelection;
       const callerSettings = resolveProjectSettings(
         settings,
@@ -3784,10 +3826,12 @@ const make = Effect.gen(function* () {
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
+          const usageLeft = agentUsageLeft(provider, readUsage);
           return {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
             displayName: provider.displayName ?? null,
+            ...usageLeft.ofAccount,
             models: listed.map((model) => {
               const options = model.capabilities?.optionDescriptors ?? [];
               // The tier a child gets when its target names none, as resolveTarget picks it.
@@ -3814,6 +3858,7 @@ const make = Effect.gen(function* () {
                       options: options.map((option) => capabilityModelOption(option, serviceTier)),
                     }),
                 ...(isFavorite(model) ? { favorite: true as const } : {}),
+                ...usageLeft.ofModel(model.slug),
               };
             }),
             ...(omitted === 0 ? {} : { omittedModels: omitted }),
@@ -4732,9 +4777,11 @@ const make = Effect.gen(function* () {
       });
       // One snapshot for every read, so a run that starts meanwhile cannot make a row contradict
       // the filter or the total. `cursor` counts `counted`, which includes threads with no shell.
+      // The index applies the limit and offset by updated_at before shells are built.
+      yield* ProgressBuffer.flush(sql).pipe(Effect.mapError(listFailure));
       const { total, counted, decided, decodeShells } = yield* sql
         .withTransaction(readPage)
-        .pipe(NodeSqliteClient.readOnly, Effect.mapError(listFailure));
+        .pipe(NodeSqliteClient.readOnly, ProgressBuffer.capture(sql), Effect.mapError(listFailure));
       const shells = new Map(
         [...decided, ...(yield* decodeShells.pipe(Effect.mapError(listFailure)))].map((shell) => [
           shell.id,
@@ -5350,4 +5397,4 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
   | SqlClient.SqlClient
-> = Layer.effect(OrchestratorMcpService, make);
+> = Layer.effect(OrchestratorMcpService, make).pipe(Layer.provide(layerAskedTarget));

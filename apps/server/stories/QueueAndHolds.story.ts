@@ -192,6 +192,50 @@ describe("Spec: Queue and Holds", () => {
     resetInMs: 60 * 60_000,
   } as const;
 
+  it.effect("runs a queue that names no model on the account a limited thread continues on", () => {
+    const story = Story.make({
+      name: "queue-continue-elsewhere",
+      defaultModel: codexModel,
+      providers: {
+        codex: { driver: "codex" },
+        codex_alt: { driver: "codex" },
+        claude: { driver: "claudeAgent" },
+      },
+    });
+    const { codex, codex_alt, claude } = story.providers;
+    const t1 = Thread.ref("continue-elsewhere");
+    const runsOnAlt = (text: RegExp) => [
+      Story.call(codex_alt.startTurn, { threadId: t1, text }),
+      Story.succeed(codex_alt.startTurn),
+      Story.emit(Provider.turnRunning(t1)),
+      Story.emit(Provider.turnCompleted(t1)),
+    ];
+    return story(
+      Story.runningTurn(t1, "limited"),
+      Story.when(Thread.queue(t1, "first follow-up"), Thread.queue(t1, "second follow-up")),
+      // The agent never reads this steer, so the limit puts it back in the queue.
+      Story.when(Thread.steer(t1, "unread steer")),
+      Story.call(codex.steerTurn, { threadId: t1, text: "unread steer" }),
+      Story.succeed(codex.steerTurn),
+      Story.emit(Provider.steerUpdated(t1, { status: "pending" })),
+      Story.when(Thread.queue(t1, "picked for claude", { modelSelection: claudeModel })),
+      Story.emit(Provider.turnFailed(t1, usageLimitReached)),
+      Story.when(Thread.continue(t1, { modelSelection: altModel })),
+      Story.call(codex.unloadThread, { threadId: t1 }),
+      Story.succeed(codex.unloadThread),
+      ...runsOnAlt(/[^]*/),
+      ...runsOnAlt(/first follow-up/),
+      ...runsOnAlt(/second follow-up/),
+      ...runsOnAlt(/unread steer/),
+      Story.call(codex_alt.unloadThread, { threadId: t1 }),
+      Story.succeed(codex_alt.unloadThread),
+      Story.call(claude.startTurn, { threadId: t1, text: /picked for claude/ }),
+      Story.succeed(claude.startTurn),
+      Story.emit(Provider.turnRunning(t1)),
+      Story.emit(Provider.turnCompleted(t1)),
+    );
+  });
+
   it.effect.each(["after", "before"] as const)(
     "holds the queue behind a rewound usage-limited turn for an edit sent %s the rewind ends",
     (sent) => {
@@ -630,6 +674,28 @@ describe("Spec: Queue and Holds", () => {
           "the message failed and its sender was never told",
         );
       }),
+    );
+  });
+
+  it.effect("[#26987] queued messages run before queued pull request updates", () => {
+    const story = Story.make({ name: "queue-before-pr-updates" });
+    const t1 = Thread.ref("queue-before-pr-updates");
+    const news = (text: string) =>
+      Thread.prNews(t1, 7, text, { outcome: "updated", checksPending: false });
+    return story(
+      Story.runningTurn(t1, "work"),
+      Story.when(Thread.watchPr(t1, 7)),
+      Story.when(news("First update")),
+      Story.advance("1 second"),
+      Story.when(news("Second update")),
+      Story.advance("1 second"),
+      Story.when(Thread.queue(t1, "First message")),
+      Story.advance("1 second"),
+      Story.when(Thread.queue(t1, "Second message")),
+      ...["First message", "Second message", "First update", "Second update"].flatMap((text) => [
+        Story.emit(Provider.turnCompleted(t1)),
+        ...Story.turnStarts(t1, text),
+      ]),
     );
   });
 });
