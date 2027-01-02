@@ -1,6 +1,9 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import {
+  countUnder,
   isOpenWork,
+  rowsUnder,
+  type FeatureGroup,
   type Milestone,
   type WorkRow,
 } from "@t3tools/client-runtime/moorage-work-shapes";
@@ -11,7 +14,7 @@ import { SymbolView } from "../components/ui/AppSymbol";
 import { cn } from "../lib/cn";
 import { STATE_COLOR } from "./work";
 
-const KIND = { story: "Story", bug: "Bug", feature: "Feature", epic: "Epic" };
+export const KIND = { story: "Story", bug: "Bug", feature: "Feature", epic: "Epic" };
 const PRIORITY = { p0: "Urgent", p1: "High", p2: "Medium", p3: "Low" };
 
 export function ago(hours: number) {
@@ -40,6 +43,7 @@ export function StateDot({
 export function WorkRowView({
   row,
   projectName,
+  featureTitle,
   selected,
   sidebar,
   onPress,
@@ -47,6 +51,8 @@ export function WorkRowView({
   readonly row: WorkRow;
   /** Given where rows of several Projects are listed together. */
   readonly projectName?: string | undefined;
+  /** Given where no heading already says it. */
+  readonly featureTitle?: string | undefined;
   readonly selected?: boolean;
   readonly sidebar?: boolean;
   readonly onPress: () => void;
@@ -62,7 +68,7 @@ export function WorkRowView({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: selected === true }}
-      accessibilityLabel={`${row.number}, ${row.title}, ${row.stateLabel}`}
+      accessibilityLabel={`${row.number}, ${row.title}, ${row.stateLabel}${featureTitle ? `, in Feature ${featureTitle}` : ""}`}
       onPress={onPress}
       className={cn(
         "flex-row gap-3 px-4 active:bg-row-hover",
@@ -83,7 +89,72 @@ export function WorkRowView({
         <Text className="text-base leading-5 font-t3-medium text-foreground" numberOfLines={2}>
           {row.title}
         </Text>
-        <Text className="text-xs text-foreground-muted">{row.stateLabel}</Text>
+        <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+          {row.stateLabel}
+          {featureTitle ? ` · in ${featureTitle}` : null}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+/** A Feature or Epic over its items, or the words over the items without a Feature. */
+export function FeatureHeadingView({
+  head,
+  count,
+  projectName,
+  selected,
+  sidebar,
+  onPress,
+}: {
+  readonly head: NonNullable<FeatureGroup["head"]> | null;
+  /** How many items the list shows under it. */
+  readonly count: number;
+  readonly projectName?: string | undefined;
+  readonly selected?: boolean;
+  readonly sidebar?: boolean;
+  readonly onPress: () => void;
+}) {
+  const place = cn("bg-subtle px-4 py-2.5", sidebar && "px-5");
+  if (head === null)
+    return (
+      <View accessible accessibilityRole="header" className={place}>
+        <Text className="text-sm font-t3-bold text-foreground">Without a Feature · {count}</Text>
+      </View>
+    );
+  // Over all its items, also those the list leaves out.
+  const { done, total } = countUnder(rowsUnder(head, head.project.items));
+  const progress = total === 0 ? null : `${done} of ${total} done`;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: selected === true }}
+      accessibilityLabel={[
+        `${KIND[head.kind]} ${head.number}`,
+        head.title,
+        head.stateLabel,
+        progress,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      onPress={onPress}
+      className={cn(place, "flex-row gap-3 active:bg-row-hover", selected && "bg-thread-selected")}
+    >
+      <View className="pt-1">
+        <StateDot state={head.state} />
+      </View>
+      <View className="min-w-0 flex-1 gap-1">
+        <View className="flex-row items-center gap-1.5">
+          <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
+            {[projectName, `${KIND[head.kind]} ${head.number}`, head.stateLabel]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+          <Text className="text-xs tabular-nums text-foreground-muted">{progress}</Text>
+        </View>
+        <Text className="text-base leading-5 font-t3-bold text-foreground" numberOfLines={2}>
+          {head.title}
+        </Text>
       </View>
     </Pressable>
   );
