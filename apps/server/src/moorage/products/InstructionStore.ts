@@ -99,7 +99,10 @@ export class InstructionStore extends Context.Service<
      */
     readonly ownersOf: (
       key: string,
-    ) => Effect.Effect<ReadonlyArray<ProductInstructions>, MoorageProductsUnavailableError>;
+    ) => Effect.Effect<
+      ReadonlyArray<ProductInstructions & Pick<MoorageInstructionsOwner, "kind">>,
+      MoorageProductsUnavailableError
+    >;
   }
 >()("t3/moorage/products/InstructionStore") {}
 
