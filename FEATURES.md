@@ -249,7 +249,8 @@ and desktop app.
   versions of a page or a text file show which words changed. (Stories 11788 and
   11789, [#137](https://github.com/herki18/moorage-next/pull/137))
 - A brief, plan or document you ask an agent for comes as a page among the artifacts, not as a file it
-  only links. Status stays in the chat, and the project's own docs in its repository. (Story 11834)
+  only links. Status stays in the chat, and the project's own docs in its repository. (Story 11834,
+  [#162](https://github.com/herki18/moorage-next/pull/162))
 - The list of artifacts stands on the left of the open one, beside a thread and on the Artifacts page,
   with whole titles, versions and open comments. One button hides it. (Story 11801,
   [#143](https://github.com/herki18/moorage-next/pull/143))
