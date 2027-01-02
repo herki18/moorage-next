@@ -312,6 +312,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   moorageAnyAccount: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps artifacts and answers `moorage.artifacts.*`. */
   moorageArtifacts: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: a list of artifacts honors `in`, so what they say can be searched. */
+  moorageArtifactText: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: says what deleting a worktree loses, and answers `moorage.threadFolders.*`. */
   moorageThreadFolders: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the Products and Projects every app shows, at `moorage.products.*`. */

@@ -43,6 +43,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_at`;
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_what`;
         yield* sql`ALTER TABLE artifact_comments DROP COLUMN quote`;
+        yield* sql`DROP TABLE artifact_texts`;
         yield* sql`DROP TABLE thread_instructions`;
         yield* sql`DROP TABLE thread_skills`;
         yield* sql`DROP TABLE placed_mcp_servers`;
@@ -78,7 +79,8 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         "10_PlacedMcpServers",
         "11_MainServer",
         "12_CommentQuote",
-        "13_ScheduledTaskAccounts",
+        "13_ArtifactTexts",
+        "14_ScheduledTaskAccounts",
       ],
     );
     yield* opened((sql) => sql`SELECT fixed_at, fixed_what FROM artifacts`);
@@ -90,6 +92,7 @@ it.effect("knows the main server of a computer that had its copies before", () =
     yield* opened((sql) =>
       Effect.gen(function* () {
         yield* sql`ALTER TABLE artifact_comments DROP COLUMN quote`;
+        yield* sql`DROP TABLE artifact_texts`;
         yield* sql`DROP TABLE main_server`;
         yield* sql`DROP TABLE answered_requests`;
         yield* sql`DROP TABLE scheduled_task_accounts`;
