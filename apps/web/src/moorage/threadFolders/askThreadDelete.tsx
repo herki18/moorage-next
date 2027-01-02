@@ -128,7 +128,7 @@ export async function askThreadDelete({
         ? {
             alternative: {
               label: m(msg("Delete, keep folder")),
-              onChoose: () => {
+              onSelect: () => {
                 keepsFolder = true;
               },
             },
@@ -136,5 +136,6 @@ export async function askThreadDelete({
         : {}),
     },
   ) ?? false);
-  return !confirmed ? "cancel" : keepsFolder ? "thread" : "both";
+  // The second answer runs `onSelect` and then answers false.
+  return confirmed ? "both" : keepsFolder ? "thread" : "cancel";
 }

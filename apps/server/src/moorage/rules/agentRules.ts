@@ -45,6 +45,8 @@ export const agentRules = (agent: {
 }): ReadonlyArray<ProductInstructions> => {
   const { driver, helper } = agent;
   const has = (capability: string) => agent.capabilities?.has(capability) === true;
+  // A captain has T3 Code's brief and only hands work over; the threads it runs get the rest.
+  if (has("captain")) return [serverText("handing_over", HANDING_OVER)];
   const heavyCommands = heavyCommandsRule();
   return [
     ...(has("work")
