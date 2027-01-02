@@ -1,5 +1,7 @@
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
@@ -17,6 +19,7 @@ vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) 
 }));
 
 import { render } from "../../../test/render";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import { useComposerResume } from "./useComposerResume";
 
@@ -45,6 +48,7 @@ function composerShowing(selectedModelSelection: typeof threadAModel) {
 function ResumeButton(props: {
   readonly composerRef: ComposerHandleRef;
   readonly persistSettings: () => Promise<AtomCommandResult<void, unknown>>;
+  readonly continueOn?: ModelSelection;
 }) {
   const { onResume } = useComposerResume({
     environmentId: EnvironmentId.make("environment:test"),
@@ -67,7 +71,7 @@ function ResumeButton(props: {
     setThreadError: () => undefined,
   });
   return (
-    <button type="button" onClick={() => void onResume()}>
+    <button type="button" onClick={() => void onResume(props.continueOn)}>
       Resume
     </button>
   );
@@ -91,4 +95,28 @@ it("continues on the resumed thread's model after the composer moves to another 
     manualContinuationOfRunId: "run:interrupted",
     modelSelection: threadAModel,
   });
+});
+
+it("continues on the offered account and lets go of another pick in the composer", async () => {
+  const { startedTurn } = setup();
+  const threadRef = scopeThreadRef(EnvironmentId.make("environment:test"), threadA);
+  const picked = () => useComposerDraftStore.getState().getComposerDraft(threadRef)?.activeProvider;
+  useComposerDraftStore.getState().setModelSelection(threadRef, threadBModel, { explicit: true });
+  expect(picked()).toBe(threadBModel.instanceId);
+  const continueOn = { ...threadAModel, instanceId: ProviderInstanceId.make("codex_spare") };
+  await using screen = await render(
+    <ResumeButton
+      composerRef={{ current: composerShowing(threadBModel) }}
+      persistSettings={async () => AsyncResult.success(undefined)}
+      continueOn={continueOn}
+    />,
+  );
+
+  await screen.getByRole("button", { name: "Resume" }).click();
+
+  expect(await startedTurn.promise).toMatchObject({
+    manualContinuationOfRunId: "run:interrupted",
+    modelSelection: continueOn,
+  });
+  await vi.waitFor(() => expect(picked()).toBeFalsy());
 });

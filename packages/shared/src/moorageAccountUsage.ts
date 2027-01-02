@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProviderUsageLimits,
@@ -8,10 +9,12 @@ import type {
 import type { ServerProvider } from "@t3tools/contracts/server";
 
 import {
+  accountKeyResolver,
   collectProviderUsageLimits,
   instanceHubs,
   type LimitPresentations,
   limitAccountsByInstance,
+  nativeReport,
   planUsageWindows,
   poolMember,
   remainingPercent,
@@ -54,7 +57,8 @@ export const hasReset = (window: ServerProviderUsageWindow, now: number) =>
 export function usageLevel(window: ServerProviderUsageWindow | null): AccountUsageLevel {
   if (window === null) return "ok";
   const left = remainingPercent(window);
-  if (window.usedPercent >= 100) return "out";
+  // At extra cost the account goes on past this one, so it is low rather than used up.
+  if (window.usedPercent >= 100 && window.overageAllowed !== true) return "out";
   return left < LOW_USAGE_REMAINING_PERCENT ? "low" : "ok";
 }
 
@@ -106,15 +110,16 @@ function allowances(provider: ServerProvider, driver: Driver, all: Windows, mode
   }
 }
 
+/** How near a window is to stopping the account; a full one that lets it go on comes just below. */
+const usedUp = (window: ServerProviderUsageWindow) =>
+  usageLevel(window) === "out" ? 101 : Math.min(100, window.usedPercent);
+
 /** The window an allowance stops at first, or once used up the last one it waits for. */
 function tightestOf(windows: Windows, now: number): ServerProviderUsageWindow | null {
   let tightest: ServerProviderUsageWindow | null = null;
   for (const window of windows) {
     if (hasReset(window, now)) continue;
-    const more =
-      tightest === null
-        ? 1
-        : Math.min(100, window.usedPercent) - Math.min(100, tightest.usedPercent);
+    const more = tightest === null ? 1 : usedUp(window) - usedUp(tightest);
     if (more > 0 || (more === 0 && tightest && resetTime(window) > resetTime(tightest))) {
       tightest = window;
     }
@@ -228,3 +233,60 @@ function narrow(
 /** One account's limits narrowed to one model, without reading the account again. */
 export const accountUsageForModel = (usage: AccountUsage, model: string | null, now: number) =>
   narrow(usage.provider, usage.account, model, now);
+
+/**
+ * The accounts of a usage report with the one the selection runs on first and marked, each with the
+ * numbers the model picker shows. Behind a hub with several accounts nobody knows which one answers,
+ * so none is marked; a lone account needs no mark.
+ */
+export function accountsInUseFirst(
+  input: Parameters<typeof accountUsageReader>[0],
+  selection: Pick<ModelSelection, "instanceId">,
+  accounts: UsageLimitsReport["accounts"],
+): ReadonlyArray<{ readonly account: AccountUsage["account"]; readonly inUse: boolean }> {
+  const config = input.presentations.get(input.environmentId)?.serverConfig;
+  const providers = config?.providers ?? [];
+  const sources = config?.usageLimitSources ?? [];
+  const read = accountUsageReader(input);
+  const resolveKey = accountKeyResolver([
+    ...providers.filter((provider) => provider.enabled).map(nativeReport),
+    ...sources.flatMap((source) => source.accounts),
+  ]);
+  // Two instances can share a login, and the report names it after either one.
+  const loginOf = (instanceId: ProviderInstanceId) => {
+    const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+    return (provider && resolveKey(nativeReport(provider))) ?? instanceId;
+  };
+  const hubLogins = new Map(
+    sources.flatMap((source) =>
+      source.accounts.map((account) => [`${source.id}:${account.id}`, resolveKey(account)]),
+    ),
+  );
+  const selected = providers.find((provider) => provider.instanceId === selection.instanceId);
+  const marks =
+    accounts.length > 1 && selected !== undefined && instanceHubs(selected, sources).length === 0;
+  const login = loginOf(selection.instanceId);
+  const used = marks
+    ? accounts.findIndex(
+        ({ id, instanceId }) => (instanceId ? loginOf(instanceId) : hubLogins.get(id)) === login,
+      )
+    : -1;
+  const shown = accounts.map((account, index) => {
+    const inUse = index === used;
+    const instanceId = inUse ? selection.instanceId : account.instanceId;
+    const usage = instanceId ? read(instanceId, null) : null;
+    if (!usage) return { account, inUse };
+    const { resetCreditInput, limits } = account;
+    return {
+      account: {
+        // Named like the model button names it, not after another instance with the same login.
+        ...(inUse ? usage.account : account),
+        ...(resetCreditInput ? { resetCreditInput } : {}),
+        // The report's credits belong to the redemption it offers.
+        limits: { ...usage.limits, resetCredits: limits.resetCredits },
+      },
+      inUse,
+    };
+  });
+  return [...shown.filter(({ inUse }) => inUse), ...shown.filter(({ inUse }) => !inUse)];
+}

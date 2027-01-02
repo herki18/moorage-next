@@ -129,7 +129,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         // The wide list writes the name out.
         showBadge={showInstanceBadge && !props.wide}
         badgeText={props.badgeText}
-        className="size-6 z-30"
+        className={cn("size-6 z-30", accountUsage?.level === "out" && "opacity-50")}
         iconClassName="size-5"
         indicatorBackground={
           props.hovered && !isDisabled
@@ -158,6 +158,8 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
           side={PICKER_TOOLTIP_SIDE}
           sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
           align="center"
+          // The button's aria-label is the same text.
+          describesTrigger={false}
         >
           {tooltip}
         </TooltipPopup>
@@ -215,7 +217,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
 
   return (
     <Toolbar.Root
-      className={cn("flex w-11 shrink-0 flex-col overflow-hidden bg-muted/30", wide && "w-66")}
+      className={cn("flex w-11 shrink-0 flex-col overflow-hidden bg-muted/30", wide && "w-70")}
       data-model-picker-sidebar="true"
       aria-label={m(msg("Providers"))}
       orientation="vertical"

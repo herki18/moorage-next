@@ -9,6 +9,7 @@ import type {
   ProviderConsumeResetCreditOutcome,
   ServerProviderResetCredits,
 } from "@t3tools/contracts/providerUsageLimits";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import {
   collectLimitAccounts,
   collectLimitPools,
@@ -227,7 +228,7 @@ export function UsageAccountScreen() {
           </View>
           <Card>
             <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-              {window.label}
+              {limitName(window, m)}
             </Text>
             <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
               {showUsed

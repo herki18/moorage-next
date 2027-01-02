@@ -7,6 +7,7 @@ import type {
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import {
   type LimitPace,
   type LimitPoolMember,
@@ -218,7 +219,7 @@ export function ThreadDetailsUsage({
                   <span className="truncate">{label}</span>
                   {weekly ? (
                     <span className="truncate text-xs font-normal text-muted-foreground group-aria-expanded/limits:hidden">
-                      {weekly.reading.window.label}
+                      {limitName(weekly.reading.window, m)}
                     </span>
                   ) : null}
                   {accountLabel ? (
@@ -248,7 +249,7 @@ export function ThreadDetailsUsage({
                   >
                     {summary.map(({ key, reading: { window, displayed, tone } }) => (
                       <span key={key} className={limitValueColor(tone)}>
-                        {!weekly && <span className="sr-only">{window.label} </span>}
+                        {!weekly && <span className="sr-only">{limitName(window, m)} </span>}
                         {displayed}%
                       </span>
                     ))}
@@ -497,6 +498,7 @@ function LimitRow({
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const { window, pool, left, displayed, pace, timeLeft, next, ahead, tone } = reading;
+  const label = limitName(window, m);
   const accounts = pool?.members.length ?? 1;
   const from = member ? poolSources({ members: [member] }) : pool && poolSources(pool);
   const name = member?.account.displayName ?? member?.account.email;
@@ -530,13 +532,13 @@ function LimitRow({
   const details = account ? [account, ...timing] : timing;
   const title = showUsed
     ? accounts > 1
-      ? gt`${{ label: window.label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
-      : gt`${{ label: window.label }}: ${{ used: displayed }}% used`
+      ? gt`${{ label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
+      : gt`${{ label }}: ${{ used: displayed }}% used`
     : accounts > 1
-      ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-      : gt`${{ label: window.label }}: ${{ left }}% left`;
+      ? gt`${{ label }}: ${{ left }}% left across ${{ accounts }} accounts`
+      : gt`${{ label }}: ${{ left }}% left`;
   const ariaValue = showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`;
-  const wide = member !== undefined || window.label.length > 9 || window.label.includes("·");
+  const wide = member !== undefined || label.length > 9 || label.includes("·");
   return (
     <Tooltip>
       <TooltipTrigger
@@ -546,7 +548,7 @@ function LimitRow({
             onClick={openUsageLimits}
             // A description is only read on focus, so NVDA browse mode would skip these details.
             aria-label={[
-              accounts > 1 ? title : gt`${{ label: window.label }}: ${{ value: ariaValue }}`,
+              accounts > 1 ? title : gt`${{ label }}: ${{ value: ariaValue }}`,
               ...timing,
               ...(account ? [account] : []),
             ].join(". ")}
@@ -580,7 +582,7 @@ function LimitRow({
           ) : null}
         </span>
         <span className="flex min-w-0 items-center gap-1.5 wrap-anywhere">
-          {window.label}
+          {label}
           {chip ? (
             <AccountChip email={chip} />
           ) : name ? (

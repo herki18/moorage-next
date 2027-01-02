@@ -586,6 +586,21 @@ describe("compaction before a queued send", () => {
     dispatchMode: "queue",
   };
 
+  it("names a model only for a message that was given its own", async () => {
+    setOperateGrant("secondary", true);
+    const picked = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+    await state.manager.enqueue(message());
+    await runDrain();
+    await state.manager.enqueue(
+      message({ messageId: MessageId.make("message-picked"), modelSelection: picked }),
+    );
+    await runDrain();
+    expect(state.start.mock.calls.map(([call]) => call.input.modelSelection)).toEqual([
+      undefined,
+      picked,
+    ]);
+  });
+
   it("queues /compact ahead of the message and resends the same /compact on a retry", async () => {
     setOperateGrant("secondary", true);
     const queued = message({ compactBeforeSend: true, dispatchMode: "queue" });

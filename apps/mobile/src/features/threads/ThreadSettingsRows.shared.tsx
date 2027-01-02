@@ -17,6 +17,8 @@ export type ModelRowProps = {
   readonly showProvider?: boolean;
   /** What's left of the account's limit for this model. */
   readonly usage?: ReactNode;
+  /** The same for screen readers, which hear only the row's label. */
+  readonly usageLabel?: string | null;
 };
 
 type RowSelectionProps = {
@@ -51,6 +53,7 @@ export function ModelRowContent(
           props.showProvider ? props.option.providerLabel : null,
           props.option.subtitle,
           props.option.notice,
+          props.usageLabel,
         ]
           .filter(Boolean)
           .join(", ")}

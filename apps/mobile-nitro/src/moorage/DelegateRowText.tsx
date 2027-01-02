@@ -23,7 +23,7 @@ export function DelegateRowText({ choice }: { readonly choice: DelegateChoice })
         {choice.room ? (
           <Text
             fontSize={12}
-            color={usageLevelColor(choice.room.level, theme.muted)}
+            color={usageLevelColor(choice.room.level, theme, theme.muted)}
             numberOfLines={1}
             iosRenderer="core-text"
             layout={{ flexShrink: 0 }}

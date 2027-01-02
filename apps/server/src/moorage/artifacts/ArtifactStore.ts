@@ -36,6 +36,7 @@ import * as Stream from "effect/Stream";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ArtifactBytes from "./ArtifactBytes.ts";
 import { noteWordCount } from "./artifactKind.ts";
+import { folded, foundIn } from "./artifactText.ts";
 import { type ArtifactSource, ArtifactSourceJson, attachmentKey } from "./ArtifactSource.ts";
 
 const DEFAULT_PAGE_SIZE = 60;
@@ -266,8 +267,6 @@ const decodeNote = Schema.decodeSync(NoteJson);
 const encodeSource = Schema.encodeSync(ArtifactSourceJson);
 const decodeSource = Schema.decodeSync(ArtifactSourceJson);
 
-// SQLite lower-cases ASCII only, so a title is folded here and searched as it is stored.
-const folded = (text: string) => text.normalize("NFC").toLowerCase();
 const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
 const nullable = <A>(value: string | null, make: (value: string) => A) =>
   value === null ? null : make(value);
@@ -770,6 +769,8 @@ const make: Effect.Effect<
           if (changesSnap && row.kind !== "snap") {
             return yield* new MoorageArtifactRejectedError({ reason: "not-a-snap" });
           }
+          // Its words are read again.
+          yield* sql`DELETE FROM artifact_texts WHERE number = ${number}`;
           if (noteJson !== undefined) {
             yield* sql`UPDATE artifact_notes SET note_json = ${noteJson} WHERE number = ${number}`;
           }
@@ -927,30 +928,39 @@ const make: Effect.Effect<
       // Asked for no place at all, as for a Product that has none yet: nothing belongs there.
       conditions.push(places.length === 0 ? sql`FALSE` : sql.or(places));
     }
-    for (const word of folded(input.words ?? "")
+    const words = folded(input.words ?? "")
       .split(/\s+/)
-      .filter(Boolean)) {
+      .filter(Boolean);
+    const named = words.map((word) => {
       const digits = /^#?(\d+)$/.exec(word)?.[1];
-      conditions.push(
-        sql.or([
-          sql`instr(a.title_search, ${word}) > 0`,
-          // Listed once, as its newest version, it is still found by what it was called before.
-          ...(input.newest === true
-            ? [
-                sql`EXISTS (
+      return sql.or([
+        sql`instr(a.title_search, ${word}) > 0`,
+        // Listed once, as its newest version, it is still found by what it was called before.
+        ...(input.newest === true
+          ? [
+              sql`EXISTS (
                   SELECT 1 FROM artifact_versions v
                   JOIN artifact_versions w ON w.first = v.first
                   JOIN artifacts n ON n.number = w.number
                   WHERE v.number = a.number AND instr(n.title_search, ${word}) > 0
                 )`,
-              ]
-            : []),
-          sql`instr(t.title_search, ${word}) > 0`,
-          ...(digits === undefined ? [] : [sql`CAST(a.number AS TEXT) LIKE ${`${digits}%`}`]),
-        ]),
-      );
-    }
-    return conditions;
+            ]
+          : []),
+        // Null without a thread, which would leave the whole condition unknown.
+        sql`COALESCE(instr(t.title_search, ${word}), 0) > 0`,
+        ...(digits === undefined ? [] : [sql`CAST(a.number AS TEXT) LIKE ${`${digits}%`}`]),
+      ]);
+    });
+    if (input.in !== "text") return [...conditions, ...named];
+    if (words.length === 0) return [...conditions, sql`FALSE`];
+    // Every word is in its text or its name, and not all of them in the name alone.
+    const said = words.map((word, index) =>
+      sql.or([
+        sql`a.number IN (SELECT x.number FROM artifact_texts x WHERE instr(x.text_search, ${word}) > 0)`,
+        named[index]!,
+      ]),
+    );
+    return [...conditions, ...said, sql`NOT (${sql.and(named)})`];
   };
 
   const list: ArtifactStore["Service"]["list"] = Effect.fn("ArtifactStore.list")(
@@ -977,8 +987,20 @@ const make: Effect.Effect<
         LIMIT ${limit + 1}
       `;
       const page = rows.slice(0, limit);
+      const query = input.in === undefined ? "" : (input.words ?? "").trim();
+      const texts =
+        query === ""
+          ? []
+          : yield* sql<{ readonly number: number; readonly text: string }>`
+              SELECT number, text FROM artifact_texts
+              WHERE number IN ${sql.in(page.map((row) => row.number))}
+            `;
+      const found = new Map(texts.map(({ number, text }) => [number, foundIn(text, query)]));
       return {
-        artifacts: page.map(summaryOf),
+        artifacts: page.map((row) => {
+          const place = found.get(row.number);
+          return place ? { ...summaryOf(row), found: place } : summaryOf(row);
+        }),
         next: rows.length > limit ? page.at(-1)!.number : null,
         counts: counts.map(({ kind, count }) => ({ kind, count })),
         revision,

@@ -116,7 +116,13 @@ fork's file.
 - What Windows shows of the server and its resource monitor (Task Manager, firewall questions, file
   properties): `build-release.sh` puts our name, version and icon into both programs with
   `scripts/moorage-next/windows-details.ts`, as the server is Node's `node.exe` and would say Node.js.
-  The file stays `t3.exe`, because an installed version looks for that name in an update.
+  A release keeps the file `t3.exe`, because an installed version looks for that name in an update. The
+  service runs it as `moorage-next.exe`, a second name of the same file that
+  `apps/server/src/moorage/windowsProgram.ts` makes beside it, and its scheduled task names that one.
+  After an update from a version without this, the server has the name once the service has started
+  anew, and its launcher once more after that. The monitor
+  has its name in the release. T3 Code's checks for `t3.exe` also know ours: `servicePreflight.ts`,
+  `pinnedRuntime.ts`, `selfUpdate.ts`, `bootService.ts` and `serviceLauncher.ts`.
 - The help for a refused update is `docs/user/update-refused.md`, as T3 Code's page has people stop
   T3 Code's service. The list above puts its address in, and `splitMoreInfoLink` in
   `packages/client-runtime/src/state/server.ts` lets both addresses become a link.
@@ -201,6 +207,8 @@ fork's file.
   that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
   adapter, `AntigravityDriver.ts` and `terminal/Manager.ts`, which keeps them out of the owner's
   terminals.
+- Settings of ours on both phone apps are saved with T3 Code's `saveEnvironmentSettings`, the one queue
+  all its settings pages use. A save past it breaks no type, but can undo one made on another page.
 - Storage on the Builds page (`apps/server/src/moorage/storage/`,
   `packages/contracts/src/moorageStorage.ts`, `packages/client-runtime/src/state/moorageStorage.ts`,
   a `StoragePart.tsx` per app). Worktrees go by upstream's `worktreesDirectory` alone, so that new
@@ -429,6 +437,11 @@ fork's file.
   `moorageProjectStart.ts`), which every app's `watchFoundCheckouts` calls for the folders that were
   there before the Project was; a choice in their `t3.json` stays. Turning
   it off is choosing Current checkout there. Don't add a switch of ours beside it.
+- A Project's setup command is saved on each of its folders as a T3 Code script, and the same watch
+  keeps it as the Project has it (`refreshSetups`). The script's id is made from what it runs, so one a
+  person changed is told apart without keeping what was given (`withMoorageWorktreeSetup` in
+  contracts). An app does it, not the server: a setup is a command that runs on that computer, so it
+  takes a session that may save scripts there, while changing a Project does not.
 - What a thread's worktree needs that T3 Code does not do. Ours alone:
   `apps/server/src/moorage/threadFolders/`, `packages/contracts/src/moorageThreadFolders.ts`,
   `packages/client-runtime/src/state/moorageThreadFolders.ts` and `apps/web/src/moorage/threadFolders/`.
@@ -510,8 +523,8 @@ fork's file.
     a live session is checked against, leaves out what it adds (`offered`). A running thread gets the
     tools with its next session. `project-code` is a capability of its own because "here" means another
     computer for the tools about Projects' code.
-  - `skill_decide` asks the main server how long a suggestion has waited, never since when: two
-    computers' clocks differ.
+  - `skill_decide` and `instructions_decide` ask the main server how long a suggestion has waited,
+    never since when: two computers' clocks differ.
   - A version that doesn't fit is named by the capability `moorageMainServer` and the answer `unknown`.
     An error of a tool reaches another server as its text alone, so it can't carry a code.
 - Instructions of a Product and a Project. People write them, every version stays
@@ -531,14 +544,17 @@ fork's file.
     lie on every phone. T3 Code's files hold a line or two each: `threadDetailsItems.ts` and
     `ThreadDetailsPanel.tsx` (the row), `settingsSearch.ts`, and the same wiring files as Products.
   - `moorage.instructions.waiting` names the thread of every suggestion, never its text, so the notice
-    in that thread (`InstructionsSuggestionBanner.tsx`) costs the chat one small read. Its T3 Code
+    in that thread (`InstructionsSuggestionBanner.tsx`) costs the chat one small read. Its window loads
+    when somebody opens it (`InstructionsSuggestionDialog.tsx`). Its T3 Code
     lines are beside those of the skills notice, in `useSystemComposerBanners.tsx` and
     `ChatComposer.tsx`.
-  - Agents read and suggest them with `instructions_read` and `instructions_suggest`
-    (`moorage/instructions/agent/`), offered with the Work tools and named in their rules text, also
-    on a linked computer. A
-    suggestion waits in the store; `moorage.instructions.decide` is the only way to approve one, and
-    agents have no tool for it. An approved text becomes a version in the agent's name. An agent with a
+  - Agents read, suggest and decide on them with `instructions_read`, `instructions_suggest` and
+    `instructions_decide` (`moorage/instructions/agent/`), offered with the Work tools and named in
+    their rules text, also on a linked computer. A suggestion waits in the store until a person approves
+    it, by a click (`moorage.instructions.decide`) or by a yes typed in the thread that suggested it,
+    which `instructions_decide` passes on. That yes is checked as for skills (below), and counts only for
+    the text that waited when it was typed. Hidden characters always need the click, as only the
+    windows show them. An approved text becomes a version in the agent's name. An agent with a
     terminal, or with the preview browser while a person is signed in there, can still act as that
     person; the rule keeps out what an agent was talked into, not an agent that has the person's keys.
   - `buildRuntimeInstructions` carries the text to ACP, Cursor, Copilot, OpenCode and Muse Code, which need no
@@ -562,6 +578,10 @@ fork's file.
     section of ours only needs its name in `ServerSection` in `moorageInstructions.ts`.
   - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without
     that line; each edit then costs Codex a needless `thread/resume`.
+- A Project's delivery branch travels with its instructions, as an entry of the kind `delivery` that
+  `InstructionStore.ts` makes from the Project's settings. Nobody wrote it, so `instructions_read` and
+  a thread's details leave it out. A linked computer from before this kind refuses the copy and keeps
+  its last one until it is updated.
 - Our own rules for agents: Work Items, `/delegate`, folders of new threads, visuals, `turn` and the skill tools
   (`apps/server/src/moorage/rules/`). `moorage/agentSession.ts` puts them on every turn, as sections
   of `productInstructions`, so they reach each provider the way described above and T3 Code's prompt

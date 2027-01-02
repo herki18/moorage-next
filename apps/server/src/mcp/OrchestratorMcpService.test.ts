@@ -2823,6 +2823,93 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     }),
   );
 
+  it.effect("capabilities say which accounts are low or used up, to agents here only", () =>
+    Effect.gen(function* () {
+      const back = "2099-01-01T00:00:00.000Z";
+      const opus = "claude-opus-5-6";
+      const fable = "claude-fable-5-2";
+      const account = (name: string, used: Readonly<Record<string, number>>): ServerProvider => {
+        const provider = providerSnapshot({
+          instanceId: ProviderInstanceId.make(name),
+          driver: ProviderDriverKind.make("claudeAgent"),
+        });
+        return {
+          ...provider,
+          auth: { status: "authenticated", email: `${name}@example.com` },
+          models: [opus, fable].map((slug) => ({
+            slug,
+            name: slug,
+            isCustom: false,
+            capabilities: null,
+          })),
+          usageLimits: {
+            checkedAt: provider.checkedAt,
+            windows: Object.entries(used).map(([id, usedPercent]) => ({
+              id,
+              kind: "weekly" as const,
+              label: id,
+              usedPercent,
+              resetsAt: back,
+            })),
+          },
+        };
+      };
+      const providers = [
+        account("fine", { seven_day: 30 }),
+        account("low", { seven_day: 90 }),
+        account("out", { seven_day: 100 }),
+        account("no-fable", { seven_day: 90, seven_day_fable: 100 }),
+        account("unknown", {}),
+      ];
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const left = (result: OrchestratorMcpCapabilitiesResult) =>
+          result.providers.map(({ providerInstanceId, usageLeft, backAt, models }) => [
+            providerInstanceId,
+            usageLeft,
+            backAt,
+            models.flatMap((model) => (model.usageLeft ? [[model.id, model.backAt]] : [])),
+          ]);
+        const here = yield* service.capabilities(scope);
+        assert.deepEqual(left(here), [
+          ["fine", undefined, undefined, []],
+          ["low", "low", undefined, []],
+          ["out", "none", back, []],
+          ["no-fable", "low", undefined, [[fable, back]]],
+          ["unknown", undefined, undefined, []],
+        ]);
+        // The user can still order a used-up account by name.
+        assert.isTrue(here.providers.every((provider) => provider.canRunChildTask));
+        assert.notInclude(JSON.stringify(here), "@example.com");
+
+        const linked = yield* service.capabilities({
+          ...scope,
+          thread: undefined,
+          client: { sessionId: "link", label: "Laptop", access: "full-access", linked: true },
+        });
+        assert.isTrue(linked.providers.every(({ usageLeft }) => usageLeft === undefined));
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            settings: {
+              providerInstances: Object.fromEntries(
+                providers.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
+              ),
+            },
+            providers,
+            adapterInstanceIds: providers.map(({ instanceId }) => instanceId),
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                getThreadRecords: () => Effect.succeed(parentProjection([])),
+              }),
+          }),
+        ),
+      );
+    }),
+  );
+
   // docs/user/multi-repo-projects.md: each repository branches from the thread's base branch.
   it.effect(
     "starts a worktree child of a multi-repository project from the parent task folder's branch",

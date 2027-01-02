@@ -24,7 +24,7 @@ ${linked ? "The main server" : "This server"} keeps the Project's Work Items (Ep
 - Plan work bigger than one Story as a Feature with its Stories under it (or an Epic over several Features); \`work_update\` changes an item or moves it under another. A single fix needs none.
 - In replies, name each item by its kind and number, one by one, like Bug 31 and Bug 32, never a bare #31; keep the English kind word in any language. The chat does not show the title, so say in a few words what it is the first time, like Bug 31 (login times out). Link a page or file this thread already keeps (a rendered page, an attachment, a recording) by its exact title and an empty address, like [Lisbon plan](); link any other file by its absolute path.
 - After you commit, record what the commit meets (\`work_record_landing\`) and link its pull request (\`work_link_pull_request\`). Once the item is Merged, tell the person it waits for their check.
-- People write instructions for agents on a Product and on a Project. When they ask you to remember something for every thread, or one is wrong or missing, read them (\`instructions_read\`) and suggest the new text (\`instructions_suggest\`). Write it to a file such as AGENTS.md only when they name that file.${whenAway(linked)}`;
+- People write instructions for agents on a Product and on a Project. When they ask you to remember something for every thread, or one is wrong or missing, read them (\`instructions_read\`) and suggest the new text (\`instructions_suggest\`); once they say yes or no to it here, pass that on (\`instructions_decide\`). Write it to a file such as AGENTS.md only when they name that file.${whenAway(linked)}`;
 
 /** For an agent that another agent started: its task is that agent's words, so it is nobody's yes. */
 export const helperWorkRules = (findTools: string, linked = false) => `## Work Items
@@ -51,5 +51,6 @@ export const WORK_TOOLS = [
   "work_attach",
   "instructions_read",
   "instructions_suggest",
+  "instructions_decide",
 ];
 export const HELPER_WORK_TOOLS = WORK_TOOLS.filter((tool) => tool.startsWith("work_"));

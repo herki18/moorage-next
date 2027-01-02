@@ -77,17 +77,32 @@ it.effect("runs the repository's t3.json setup script instead of the Project's c
       runOnWorktreeCreate: false,
     } as const;
     const worktreeScripts = { checkoutPath: "/code/github.com/o/n", command: "make setup" };
-    assert.deepStrictEqual(yield* setup.worktreeScripts({ ...worktreeScripts, scripts: [lint] }), [
-      lint,
-      {
-        id: "moorage-setup",
-        name: "Install",
-        command: "pnpm install",
-        icon: "configure",
-        runOnWorktreeCreate: true,
-        async: false,
-      },
-    ]);
+    const [first, given] =
+      (yield* setup.worktreeScripts({ ...worktreeScripts, scripts: [lint] })) ?? [];
+    assert.deepStrictEqual(
+      [first, given],
+      [
+        lint,
+        {
+          id: given!.id,
+          name: "Install",
+          command: "pnpm install",
+          icon: "configure",
+          runOnWorktreeCreate: true,
+          async: false,
+        },
+      ],
+    );
+    // It is ours until a person changes it, also where the id does not say yet what was given.
+    const install = { ...given!, id: "moorage-setup" };
+    for (const [scripts, next] of [
+      [[given!], null],
+      [[install], [given!]],
+      [[{ ...install, command: "my setup" }], null],
+      [[{ ...given!, command: "my setup" }], null],
+      [[{ ...given!, runOnWorktreeCreate: false }], null],
+    ] as const)
+      assert.deepStrictEqual(yield* setup.worktreeScripts({ ...worktreeScripts, scripts }), next);
     // A setup script of the person's own stays.
     assert.isNull(
       yield* setup.worktreeScripts({
