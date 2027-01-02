@@ -116,7 +116,12 @@ import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thr
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
-import { hasThreadLinks, hostedThreadLink, parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import {
+  bareThreadLinkHref,
+  hasThreadLinks,
+  hostedThreadLink,
+  parseThreadLinkHref,
+} from "@t3tools/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH, sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
 import { parseWorkflowRunHref } from "@t3tools/shared/workflowRunLinks";
 import {
@@ -399,6 +404,7 @@ import { useWorkMentions } from "../../moorage/workMentions";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { composerDocumentAttachmentRecord } from "../../lib/composerContext";
 import * as Option from "effect/Option";
+import { copiedLinkApp } from "../../moorage/copiedLinkApp";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
   environmentThreadDetails,
@@ -558,6 +564,7 @@ const USER_MESSAGE_COPY_MENU_ACTIONS = [
 ];
 
 function UserMessageCopyButton(props: {
+  readonly environmentId: EnvironmentId;
   readonly text: string;
   readonly onBeforeCopy: () => void;
   readonly onCopy: (() => Promise<void>) | undefined;
@@ -592,7 +599,7 @@ function UserMessageCopyButton(props: {
       onPressAction={({ nativeEvent }) => {
         if (nativeEvent.event === "copy-prompt-link") {
           props.onBeforeCopy();
-          void copyPromptLink(linkText);
+          void copyPromptLink(linkText, props.environmentId);
         }
       }}
       shouldOpenOnLongPress
@@ -2040,6 +2047,7 @@ function ThreadAutomationMessageRow(props: {
             {props.timestampLabel}
           </Text>
           <UserMessageCopyButton
+            environmentId={props.environmentId}
             text={props.text}
             onBeforeCopy={props.onCancelPendingWorkRowCopy}
             onCopy={undefined}
@@ -3173,6 +3181,7 @@ function renderFeedEntry(
               ) : null}
               {renderedText.trim().length > 0 ? (
                 <UserMessageCopyButton
+                  environmentId={props.environmentId}
                   text={renderedText}
                   onBeforeCopy={props.onCancelPendingWorkRowCopy}
                   onCopy={
@@ -4339,7 +4348,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         if (actionId === "open-thread") onMarkdownLinkPress(href);
         else if (actionId === "copy-thread-link") {
           cancelPendingWorkRowCopy();
-          copyTextWithHaptic(hostedThreadLink(thread));
+          const app = copiedLinkApp(thread.environmentId);
+          copyTextWithHaptic(
+            app === null ? bareThreadLinkHref(thread) : hostedThreadLink(thread, app),
+          );
         }
         return;
       }

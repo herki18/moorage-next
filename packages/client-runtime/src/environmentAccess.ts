@@ -467,13 +467,13 @@ export function resolveDirectPairingUrl(endpointUrl: string, credential: string)
   return setPairingTokenOnUrl(url, credential).toString();
 }
 
-/** The hosted app's pairing URL, or null for an address it cannot reach: it is served over HTTPS. */
+/** The hosted app's pairing URL, or null without one or for an address it cannot reach: it is served over HTTPS. */
 export function resolveHostedPairingUrl(
   endpointUrl: string,
   credential: string,
-  hostedAppUrl: string,
+  hostedAppUrl: string | null,
 ): string | null {
-  if (new URL(endpointUrl).protocol !== "https:") {
+  if (hostedAppUrl === null || new URL(endpointUrl).protocol !== "https:") {
     return null;
   }
   const url = new URL("/pair", hostedAppUrl);
@@ -484,7 +484,7 @@ export function resolveHostedPairingUrl(
 export function resolveAdvertisedEndpointPairingUrl(
   endpoint: AdvertisedEndpoint,
   credential: string,
-  hostedAppUrl: string,
+  hostedAppUrl: string | null,
 ): string {
   if (endpoint.compatibility.hostedHttpsApp === "compatible") {
     return (
@@ -560,7 +560,8 @@ export function pairingShareOptions(
   input: {
     readonly endpoints: ReadonlyArray<AdvertisedEndpoint>;
     readonly credential: string;
-    readonly hostedAppUrl: string;
+    /** Null in Moorage Next, which has no hosted app: links open the address itself. */
+    readonly hostedAppUrl: string | null;
   },
   resolve: M = mSource,
 ): ReadonlyArray<PairingShareOption> {

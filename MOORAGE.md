@@ -104,6 +104,15 @@ fork's file.
   built, so upstream's files and the tests that name T3 Code's merge unchanged. A build stops when
   upstream has changed one of those lines, also the desktop app's; fix the list there, never the check. A server run from
   source (`vp run dev`, `node src/bin.ts`) still has T3 Code's names.
+- T3 Connect and the hosted app are T3's, and nothing of ours may use them. The server, `apps/web`
+  and `apps/mobile` have T3 Connect off unless a build is given one (`docs/operations/02_connect-setup.md`;
+  never build with T3 Code's `.env.example`). T3 Code writes its own values into `apps/mobile-nitro`:
+  `src/cloud/config.ts` there now reads what `bundler/connectConfig.ts` puts in, and `HAS_CONNECT` hides
+  the sign-in without it. On a conflict keep our `config.ts`, and after a sync look for a new use of it.
+- Links never open `app.t3.codes`. Pairing links open the address itself (`hostedAppUrl: null`), and
+  copied thread and prompt links open the page's own address (`copiedLinkAppUrl` in
+  `apps/web/src/hostedPairing.ts`), on the phones the thread's server (`moorage/copiedLinkApp.ts`).
+  `packages/shared/src/moorageThreadLinks.ts` makes them paste as chips. Links copied before still work.
 - What Windows shows of the server and its resource monitor (Task Manager, firewall questions, file
   properties): `build-release.sh` puts our name, version and icon into both programs with
   `scripts/moorage-next/windows-details.ts`, as the server is Node's `node.exe` and would say Node.js.
