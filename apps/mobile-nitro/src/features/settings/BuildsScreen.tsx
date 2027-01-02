@@ -47,7 +47,6 @@ import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { memoryEnvironment, storageEnvironment, turnsEnvironment } from "../../state/builds.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
@@ -69,6 +68,7 @@ import {
   useOpenLines,
   useThreadTitles,
 } from "./PageLines.tsx";
+import { saveEnvironmentSettings } from "./settingsWrites.ts";
 import { StoragePart } from "./StoragePart.tsx";
 
 const PARTS = [
@@ -396,10 +396,7 @@ function AgentsSection({ environmentId, page }: PartProps) {
             selected={choice === agentWorkers}
             onPress={() => {
               setIsChoosing(false);
-              void runAtomCommand(appAtomRegistry, serverEnvironment.updateSettings, {
-                environmentId,
-                input: { patch: { agentWorkers: choice } },
-              });
+              void saveEnvironmentSettings(environmentId, { agentWorkers: choice });
             }}
           />
         ))

@@ -16,13 +16,13 @@ import {
   TEMPORARY_DAYS,
 } from "@t3tools/client-runtime/state/moorage-storage";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentSettingsChange } from "@t3tools/client-runtime/state/scoped-settings-writer";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   StorageEntry,
   StorageOverview,
   StorageRemovePart,
 } from "@t3tools/contracts/moorageStorage";
-import type { ClientServerSettingsPatch } from "@t3tools/contracts/settings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -32,11 +32,11 @@ import { copyText } from "../../platform/native.ts";
 import { storageEnvironment } from "../../state/builds.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { alert, confirmAlert } from "../../ui/uikit.ts";
 import { ActionRow, ChoiceRow, FieldRow, Note, TextBlock, ToggleRow } from "./controls.tsx";
+import { saveEnvironmentSettings } from "./settingsWrites.ts";
 import {
   LineRows,
   LineSearch,
@@ -97,11 +97,8 @@ function SettingsPart(props: {
   if (settings === undefined) return null;
   const saved = overview.isFolderChosen ? (overview.folder ?? "") : "";
   const problem = describeTemporaryProblem(overview, m);
-  const change = (patch: typeof ClientServerSettingsPatch.Type) =>
-    void runAtomCommand(appAtomRegistry, serverEnvironment.updateSettings, {
-      environmentId,
-      input: { patch },
-    });
+  const change = async (patch: EnvironmentSettingsChange) =>
+    void report(await saveEnvironmentSettings(environmentId, patch), mNow(STORAGE_COPY.notSaved));
   const handleSave = async () => {
     const result = await runAtomCommand(appAtomRegistry, storageEnvironment.setFolder, {
       environmentId,
@@ -140,7 +137,7 @@ function SettingsPart(props: {
                 selected={days === settings.temporaryFilesAfterDays}
                 onPress={() => {
                   setIsChoosing(false);
-                  change({ temporaryFilesAfterDays: days });
+                  void change({ temporaryFilesAfterDays: days });
                 }}
               />
             ))
@@ -159,7 +156,7 @@ function SettingsPart(props: {
             title={m(STORAGE_COPY.rust)}
             description={m(STORAGE_COPY.rustHint)}
             value={settings.rustBuilds === "worktree"}
-            onChange={(isOn) => change({ rustBuilds: isOn ? "worktree" : "computer" })}
+            onChange={(isOn) => void change({ rustBuilds: isOn ? "worktree" : "computer" })}
           />
         )}
         {(overview.rust?.projects ?? []).length === 0 ? null : (
@@ -175,14 +172,14 @@ function SettingsPart(props: {
             title={name}
             value={resolveProjectSettings(settings, id).settings.rustBuilds === "worktree"}
             onChange={(isOn) =>
-              change({
+              void change((latest) => ({
                 projectSettingsOverrides: {
                   [id]: {
-                    ...settings.projectSettingsOverrides[id],
+                    ...latest.projectSettingsOverrides[id],
                     rustBuilds: isOn ? "worktree" : "computer",
                   },
                 },
-              })
+              }))
             }
           />
         ))}
@@ -190,7 +187,7 @@ function SettingsPart(props: {
           title={m(STORAGE_COPY.incremental)}
           description={m(STORAGE_COPY.incrementalHint)}
           value={settings.rustIncremental}
-          onChange={(isOn) => change({ rustIncremental: isOn })}
+          onChange={(isOn) => void change({ rustIncremental: isOn })}
         />
       </GroupedSection>
     </>
