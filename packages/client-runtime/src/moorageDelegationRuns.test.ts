@@ -121,6 +121,18 @@ describe("delegationResults", () => {
     });
   });
 
+  it("leaves out what the agent starts for other work once all it was asked for have started", () => {
+    const other = { account: "other", model: "claude-haiku-5-5" };
+    const asked = [helper("a"), helper("b")];
+    const text = `Use ${opus(2)}`;
+    const found = results(text, { subagents: [helper("own", other), ...asked, helper("more")] });
+    expect(names(found)).toEqual([["a", "b"]]);
+    const short = results(text, {
+      subagents: [helper("a"), helper("x", other), helper("y", other)],
+    });
+    expect(names(short)).toEqual([["a", "x"]]);
+  });
+
   it("counts what the agent starts later by itself, not what the next message asks for", () => {
     const subagents = [helper("a"), helper("b", { run: 2 }), helper("c", { run: 3 })];
     const runs = [run(1), run(2), run(3)];

@@ -135,13 +135,9 @@ export function delegationResults(input: {
   });
   const settled = runs.every(({ status }) => SETTLED_RUNS.has(status));
   return delegations.map((delegation, index) => {
-    // The rest went elsewhere than asked, or are more than were asked for; they still show.
-    const others = claim(
-      () => true,
-      index === delegations.length - 1
-        ? Number.POSITIVE_INFINITY
-        : delegation.count - claimed[index]!.length,
-    );
+    // Those that went elsewhere than asked stand in for the missing ones. Any more are the agent's
+    // own, for other work.
+    const others = claim(() => true, delegation.count - claimed[index]!.length);
     const helpers = [...claimed[index]!, ...others].map((subagent): DelegationHelper => ({
       id: subagent.id,
       childThreadId: subagent.childThreadId,
