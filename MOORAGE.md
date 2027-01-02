@@ -458,9 +458,9 @@ fork's file.
     never at start. Every server opens the lists' databases: that a store is there says nothing.
   - Main servers that were linked hear of each other in the copies they send (`claim`), and
     `settle.ts` decides for both alike. An empty one joins. For the same lists (`id`) the later
-    `chosenAt` counts, which is when a person gave it the job, so one that was off gives way when it is
-    back. Two servers with lists of their own each go on until a
-    person chooses; the later choice wins (`over`). Nobody else's word counts for other lists.
+    `chosenAt` counts, which is when a person gave it the job, so one that was off gives way when it
+    is back. Two servers with lists of their own each go on until a person chooses; the later choice
+    wins (`over`). Nobody else's word counts for other lists.
   - Only a request is believed in full: a link with full access let it in, which may do anything here.
     What comes back over this server's own link is no more than an answer, from a server that may have
     no rights here. An empty server may join on it; one with lists asks the person. No session says

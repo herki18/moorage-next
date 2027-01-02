@@ -14702,6 +14702,7 @@
   "fa67b233fb17eac7": [["count", "plural", { "one": "1 Work Item", "other": [["count"], " Work Items"] }]],
   "91930922f8d8e09f": [["count", "plural", { "one": "1 Skill", "other": [["count"], " Skills"] }]],
   "e0110678d9433c43": "Welche Listen sollen deine Computer verwenden?",
+  "9f469669cce57820": ["Ein verknüpfter Server meldet, dass jetzt ", ["other"], " der Hauptserver ist. ", ["one"], " hat es nicht von ", ["other"], " selbst erfahren."],
   "bacc61a12b3191eb": [["one"], " und ", ["other"], " sind verknüpft, und beide haben eigene Produkte, Work Items und Skills."],
   "4d92caee6baac66c": [["server"], ": ", ["sizes"], "."],
   "b92cecfe0768bd32": "Nichts wird zusammengeführt oder gelöscht. Die Listen, die du nicht wählst, bleiben auf ihrem Server, und du kannst zu ihnen zurückkehren. Bis du wählst, verwendet jeder Server seine eigenen.",

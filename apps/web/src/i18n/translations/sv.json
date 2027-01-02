@@ -14180,6 +14180,7 @@
   "fa67b233fb17eac7": [["count", "plural", { "one": "1 Work Item", "other": [["count"], " Work Items"] }]],
   "91930922f8d8e09f": [["count", "plural", { "one": "1 färdighet", "other": [["count"], " färdigheter"] }]],
   "e0110678d9433c43": "Vilka listor ska dina datorer använda?",
+  "9f469669cce57820": ["En länkad server säger att ", ["other"], " är huvudserver nu. ", ["one"], " har inte hört det från ", ["other"], " själv."],
   "bacc61a12b3191eb": [["one"], " och ", ["other"], " är länkade, och båda har egna produkter, Work Items och färdigheter."],
   "4d92caee6baac66c": [["server"], ": ", ["sizes"], "."],
   "b92cecfe0768bd32": "Inget slås ihop eller raderas. Listorna du inte väljer stannar på sin server, och du kan gå tillbaka till dem. Tills du väljer använder varje server sina egna.",

@@ -8563,6 +8563,7 @@
   "fa67b233fb17eac7": [["count", "plural", { "one": "1 Work Item", "other": [["count"], " Work Items"] }]],
   "91930922f8d8e09f": [["count", "plural", { "one": "1 skill", "other": [["count"], " skills"] }]],
   "e0110678d9433c43": "Which lists should your computers use?",
+  "9f469669cce57820": ["A linked server says that ", ["other"], " is the main server now. ", ["one"], " has not heard it from ", ["other"], " itself."],
   "bacc61a12b3191eb": [["one"], " and ", ["other"], " are linked, and each has products, Work Items and skills of its own."],
   "4d92caee6baac66c": [["server"], ": ", ["sizes"], "."],
   "b92cecfe0768bd32": "Nothing is merged or deleted. The lists you don't choose stay on their server, and you can go back to them. Until you choose, each server uses its own.",

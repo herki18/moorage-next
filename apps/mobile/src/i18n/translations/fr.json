@@ -9371,6 +9371,7 @@
   "fa67b233fb17eac7": [["count", "plural", { "one": "1 Work Item", "other": [["count"], " Work Items"] }]],
   "91930922f8d8e09f": [["count", "plural", { "one": "1 skill", "other": [["count"], " skills"] }]],
   "e0110678d9433c43": "Quelles listes vos ordinateurs doivent-ils utiliser ?",
+  "9f469669cce57820": ["Un serveur associé indique que ", ["other"], " est désormais le serveur principal. ", ["one"], " ne l’a pas appris de ", ["other"], " directement."],
   "bacc61a12b3191eb": [["one"], " et ", ["other"], " sont associés, et chacun a ses propres produits, Work Items et skills."],
   "4d92caee6baac66c": [["server"], " : ", ["sizes"], "."],
   "b92cecfe0768bd32": "Rien n’est fusionné ni supprimé. Les listes que vous ne choisissez pas restent sur leur serveur, et vous pouvez y revenir. Tant que vous n’avez pas choisi, chaque serveur utilise les siennes.",

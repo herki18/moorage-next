@@ -10011,6 +10011,7 @@
   "fa67b233fb17eac7": [["count", "plural", { "few": [["count"], " Work Items"], "many": [["count"], " Work Items"], "one": [["count"], " Work Item"], "other": [["count"], " Work Items"] }]],
   "91930922f8d8e09f": [["count", "plural", { "few": [["count"], " umiejętności"], "many": [["count"], " umiejętności"], "one": [["count"], " umiejętność"], "other": [["count"], " umiejętności"] }]],
   "e0110678d9433c43": "Których list mają używać Twoje komputery?",
+  "9f469669cce57820": ["Powiązany serwer podaje, że serwerem głównym jest teraz ", ["other"], ". ", ["one"], " nie ma tej informacji od samego ", ["other"], "."],
   "bacc61a12b3191eb": [["one"], " i ", ["other"], " są powiązane, a każdy ma własne produkty, Work Items i umiejętności."],
   "4d92caee6baac66c": [["server"], ": ", ["sizes"], "."],
   "b92cecfe0768bd32": "Nic nie jest scalane ani usuwane. Listy, których nie wybierzesz, zostają na swoim serwerze i możesz do nich wrócić. Dopóki nie wybierzesz, każdy serwer używa własnych.",
