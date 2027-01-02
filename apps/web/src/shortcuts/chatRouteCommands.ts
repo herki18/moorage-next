@@ -178,11 +178,13 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         const moorageScope = readProjectScope();
         const groups = groupsInScope(moorageScope, readProjectGroups(excludedEnvironmentIds));
         const settings = getClientSettings();
-        const scopeKeys = resolveSidebarProjectScopeKeys({
-          groups,
-          keys: sidebarProjectScopeKeys,
-          settings: selectProjectGroupingSettings(settings),
-        });
+        const scopeKeys = new Set(
+          resolveSidebarProjectScopeKeys({
+            groups,
+            keys: sidebarProjectScopeKeys,
+            settings: selectProjectGroupingSettings(settings),
+          }),
+        );
         const { activeThread, activeDraftThread } = readThreadContext();
         if (startInProject(moorageScope, activeThread ?? activeDraftThread, handleNewThread))
           return claim(event);
@@ -195,7 +197,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
               ? visibleGroups
               : settings.boringSidebarEnabled
                 ? []
-                : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
+                : visibleGroups.filter((group) => scopeKeys.has(group.projectKey)),
           viewed: activeThread ?? activeDraftThread,
         });
         if (scopedProjectRef) {
