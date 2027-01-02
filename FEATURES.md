@@ -28,7 +28,8 @@ and desktop app.
   [#145](https://github.com/herki18/moorage-next/pull/145))
 - Suggested instructions are decided in the chat, as skills are: the notice opens them in a window
   there, and a yes or no you type in that thread is enough, on the phone too. A yes from before the
-  suggestion, to another text or in another thread does not count. (Story 11825)
+  suggestion, to another text or in another thread does not count. (Story 11825,
+  [#155](https://github.com/herki18/moorage-next/pull/155))
 - The top bar says which Product or Project you are in and narrows the pages to it. Each browser
   tab keeps its own. In the thread sidebar it narrows the list the way T3 Code's machine filter
   does, and the two apply together. (moorage#7010, Story 10239,
