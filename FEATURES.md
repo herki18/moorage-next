@@ -104,7 +104,7 @@ and desktop app.
   [#154](https://github.com/herki18/moorage-next/pull/154))
 - Agents run a Project's Checks before they open a pull request and write in it whether they passed,
   failed or could not run, and why. After later changes they run them again. This holds for every
-  model and on linked computers too.
+  model and on linked computers too. ([#163](https://github.com/herki18/moorage-next/pull/163))
 - A Project's setup command that is changed, added or emptied reaches the folders the Project already
   has, on a computer that was away once it is connected with an app open. A setup somebody changed on
   one computer stays, and so does one the repository brings in its `t3.json`. One that was only
