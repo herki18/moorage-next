@@ -61,7 +61,8 @@ export function WorkItemHistory({ row }: { readonly row: WorkRowView }) {
     <Timeline>
       {events.map((event) => (
         <Happening
-          key={`${event.kind}:${event.hoursAgo}`}
+          // Two notes, or two pull requests, can be of one hour.
+          key={[event.kind, event.hoursAgo, event.pullRequest, event.words].join(":")}
           icon={EVENTS[event.kind].icon}
           title={EVENTS[event.kind].title(event)}
           facts={[

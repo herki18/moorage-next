@@ -760,8 +760,16 @@ export function MilestoneDialog({
 }
 
 /** A note on the item's history, which any state takes. */
-export function NoteBox({ row }: { readonly row: WorkRowView }) {
-  const [text, setText] = useState("");
+export function NoteBox({
+  row,
+  text,
+  onText: setText,
+}: {
+  readonly row: WorkRowView;
+  /** Kept by the item, so that a half-written note is still there after a look at another tab. */
+  readonly text: string;
+  readonly onText: (text: string) => void;
+}) {
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const save = async () => {

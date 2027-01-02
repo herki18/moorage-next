@@ -1,9 +1,15 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import type { Proof, SamplePicture, WorkTask } from "@t3tools/client-runtime/moorage-work-shapes";
+import {
+  newestNote,
+  type Proof,
+  type SamplePicture,
+  type WorkTask,
+} from "@t3tools/client-runtime/moorage-work-shapes";
 import { ChevronRightIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { Badge } from "~/components/ui/badge";
+import { InlineButton } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
@@ -26,9 +32,6 @@ import {
   provedLines,
   timeAgo,
 } from "./workItem";
-import { WorkItemHistory } from "./WorkItemHistory";
-import { useMayChangeWork } from "./workActions";
-import { NoteBox } from "./WorkDialogs";
 
 interface ItemProps {
   readonly row: WorkRowView;
@@ -41,7 +44,7 @@ function Section({
   children,
 }: {
   readonly title: string;
-  readonly count?: string | null;
+  readonly count?: string | number | null;
   readonly children: ReactNode;
 }) {
   return (
@@ -49,44 +52,15 @@ function Section({
       aria-label={title}
       className="border-t px-4 py-4 text-sm leading-relaxed first:border-t-0 @lg/item:px-5"
     >
-      <h3 className="mb-1.5 flex items-baseline gap-2 font-semibold">
+      <h3 className="mb-1.5 flex flex-wrap items-baseline gap-x-2 font-semibold">
         {title}
         {count ? (
           <span className="text-xs font-normal text-muted-foreground tabular-nums">{count}</span>
         ) : null}
       </h3>
-      {children}
+      {/* On a wide panel a line of text would otherwise be too long to read. */}
+      <div className="max-w-3xl">{children}</div>
     </section>
-  );
-}
-
-function Fold({
-  title,
-  count,
-  children,
-}: {
-  readonly title: string;
-  readonly count?: number | string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <Collapsible render={<section aria-label={title} />} className="border-t">
-      <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @lg/item:px-5">
-        <ChevronRightIcon
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90"
-        />
-        <span className="font-medium">{title}</span>
-        {count === undefined ? null : (
-          <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
-        )}
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        <div className="pr-4 pb-4 pl-10.5 text-sm leading-relaxed @lg/item:pr-5 @lg/item:pl-11.5">
-          {children}
-        </div>
-      </CollapsiblePanel>
-    </Collapsible>
   );
 }
 
@@ -212,8 +186,9 @@ function FinishedWhen({ row }: { readonly row: WorkRowView }) {
   const lines = row.detail?.acceptance ?? [];
   if (lines.length === 0) return null;
   const { proved, of } = provedLines(row);
-  // A landing can come before anybody marked the item started.
-  const started = !notStarted(row) || proved > 0;
+  // A landing can come before anybody marked the item started. What is built for a Feature or Epic
+  // lands on the items under it, so its own lines wait for nothing.
+  const started = (!notStarted(row) && !isPlanning(row)) || proved > 0;
   return (
     <Section
       title={row.kind === "bug" ? "Fixed when" : "Finished when"}
@@ -374,9 +349,58 @@ function StoriesAndBugs({ row, onOpen }: ItemProps) {
 
 const hasTasks = ({ record }: WorkRowView) => (record.tasks?.length ?? 0) > 0;
 
-/** What the item is and how far it is, in the order a person asks. */
-export function WorkItemMain({ row, onOpen }: ItemProps) {
+/** Longer than this, a note would push the rest of the overview away. */
+const LONG_NOTE = 320;
+
+/** Cut between words, so that the button always has more to show, however wide the panel is. */
+const shortened = (words: string) =>
+  words.length <= LONG_NOTE ? words : `${words.slice(0, LONG_NOTE - 60).replace(/\s+\S*$/, "")}…`;
+
+function NewestNote({ row }: { readonly row: WorkRowView }) {
+  const note = newestNote(row);
+  /** The note opened whole, so that a newer one starts short again. */
+  const [opened, setOpened] = useState<string | null>(null);
+  const textId = useId();
+  if (!note?.words) return null;
+  const whole = opened === note.words;
+  const short = shortened(note.words);
+  return (
+    <Section title="Newest note" count={`${note.by} · ${timeAgo(note.hoursAgo)}`}>
+      <p id={textId} className="[overflow-wrap:anywhere]">
+        <WorkText>{whole ? note.words : short}</WorkText>
+      </p>
+      {short === note.words ? null : (
+        <InlineButton
+          tone="muted"
+          touchTarget="padded"
+          className="mt-1 pointer-coarse:-ml-1.5"
+          aria-expanded={whole}
+          aria-controls={textId}
+          onClick={() => setOpened(whole ? null : (note.words ?? null))}
+        >
+          {whole ? "Show less" : "Read all of it"}
+        </InlineButton>
+      )}
+    </Section>
+  );
+}
+
+const whyOf = (row: WorkRowView) => (row.kind === "bug" ? "" : (row.detail?.problem ?? ""));
+
+/** Whether WhatFor has anything to show. Only a Bug shows who notices it and how it looks. */
+const saysWhatFor = ({ kind, detail, record }: WorkRowView) =>
+  Boolean(
+    detail?.problem ||
+    detail?.purpose ||
+    record.included ||
+    record.ask ||
+    (kind === "bug" && (record.picture || record.affects)),
+  );
+
+/** What is wrong, what you get, and why. */
+function WhatFor({ row }: { readonly row: WorkRowView }) {
   const { detail, record } = row;
+  const why = whyOf(row);
   return (
     <>
       {row.kind === "bug" && (detail?.problem || record.picture || record.affects) ? (
@@ -408,50 +432,8 @@ export function WorkItemMain({ row, onOpen }: ItemProps) {
           ) : null}
         </Section>
       ) : null}
-      {isPlanning(row) ? (
-        <StoriesAndBugs row={row} onOpen={onOpen} />
-      ) : (
-        <>
-          <FinishedWhen row={row} />
-          {hasTasks(row) && !isFinished(row) ? (
-            <Section title="Tasks" count={tasksDone(record.tasks ?? [])}>
-              <Tasks row={row} />
-            </Section>
-          ) : null}
-        </>
-      )}
-    </>
-  );
-}
-
-/** What is there when somebody wants to know more, each behind its own line. */
-export function WorkItemFolds({ row, onOpen }: ItemProps) {
-  const products = useProducts();
-  const mayChange = useMayChangeWork();
-  const { detail, record } = row;
-  const spec = record.spec ?? [];
-  // The strip shows what is still to agree to, beside Accept.
-  const agreed = linesToAgree(row).length > 0 ? [] : spec.filter((line) => line.agreed);
-  const builders = spec.filter((line) => !line.agreed);
-  const why = row.kind === "bug" ? "" : (detail?.problem ?? "");
-  const later = (detail?.requirements ?? []).filter(
-    (_, index) => record.requirementLinks?.[index + 1]?.later,
-  );
-  const notIncluded = [
-    ...(record.notIncluded ?? []),
-    ...later.map((line) => `Left for later: ${line}`),
-  ];
-  const related = (record.related ?? []).flatMap((key) => findItem(products, key) ?? []);
-  const findings = record.findings ?? [];
-  return (
-    <>
-      {hasTasks(row) && isFinished(row) ? (
-        <Fold title="Tasks" count={tasksDone(record.tasks ?? [])}>
-          <Tasks row={row} />
-        </Fold>
-      ) : null}
       {record.ask || why ? (
-        <Fold title={record.ask ? "Why, in your words" : "Why"}>
+        <Section title={record.ask ? "Why, in your words" : "Why"}>
           {record.ask ? (
             <blockquote>
               “<WorkText>{record.ask.words}</WorkText>”
@@ -463,63 +445,124 @@ export function WorkItemFolds({ row, onOpen }: ItemProps) {
               <WorkText>{why}</WorkText>
             </p>
           ) : null}
-        </Fold>
-      ) : null}
-      {agreed.length > 0 ? (
-        <Fold title="Rules you agreed to" count={agreed.length}>
-          <ul>
-            {agreed.map((line) => (
-              <PromiseLine key={line.text} text={line.text} proof={line.proof} mark={null} />
-            ))}
-          </ul>
-        </Fold>
-      ) : null}
-      {builders.length > 0 ? (
-        <Fold title="Rules for the builder" count={builders.length}>
-          <ul>
-            {builders.map((line) => (
-              <PromiseLine key={line.text} text={line.text} proof={line.proof} mark={null} />
-            ))}
-          </ul>
-        </Fold>
-      ) : null}
-      {record.approach ? (
-        <Fold title={row.kind === "bug" ? "How it is fixed" : "How it is built"}>
-          <p>
-            <WorkText>{record.approach}</WorkText>
-          </p>
-        </Fold>
-      ) : null}
-      {notIncluded.length > 0 ? (
-        <Fold title="Not included" count={notIncluded.length}>
-          <Bullets lines={notIncluded} />
-        </Fold>
-      ) : null}
-      {related.length > 0 ? (
-        <Fold title="Related" count={related.length}>
-          <ItemRows rows={related} from={row} onOpen={onOpen} />
-        </Fold>
-      ) : null}
-      {findings.length > 0 ? (
-        <Fold title="Findings" count={findings.length}>
-          <Bullets lines={findings} />
-        </Fold>
-      ) : null}
-      {(record.events?.length ?? 0) > 0 ? (
-        <Fold title="History">
-          {mayChange && row.item ? <NoteBox row={row} /> : null}
-          <WorkItemHistory row={row} />
-        </Fold>
+        </Section>
       ) : null}
     </>
   );
 }
 
-/** An item that is only a title so far. */
-export const isBare = ({ detail, record }: WorkRowView) =>
-  detail === null && Object.keys(record).length === 0;
+/** Where the item stands: what it has to do, what is proved, and what was said last. */
+export function WorkItemOverview({
+  row,
+  loading,
+  onOpen,
+}: ItemProps & {
+  /** Its text is still on the way, so nothing may say that there is none. */
+  readonly loading: boolean;
+}) {
+  const showsTasks = hasTasks(row) && !isFinished(row);
+  const showsWork =
+    (row.detail?.acceptance.length ?? 0) > 0 || (isPlanning(row) && itemsUnder(row).length > 0);
+  return (
+    <>
+      {showsWork ? null : <WhatFor row={row} />}
+      {showsWork || loading || saysWhatFor(row) || showsTasks || newestNote(row) ? null : (
+        <NothingWritten row={row} />
+      )}
+      <FinishedWhen row={row} />
+      <NewestNote row={row} />
+      {showsTasks ? (
+        <Section title="Tasks" count={tasksDone(row.record.tasks ?? [])}>
+          <Tasks row={row} />
+        </Section>
+      ) : null}
+      {isPlanning(row) ? <StoriesAndBugs row={row} onOpen={onOpen} /> : null}
+    </>
+  );
+}
 
-export function NothingWritten({ row }: { readonly row: WorkRowView }) {
+/** What the item is, in the order a person asks. */
+export function WorkItemSpec({
+  row,
+  loading,
+  onOpen,
+}: ItemProps & {
+  readonly loading: boolean;
+}) {
+  const products = useProducts();
+  const { record } = row;
+  const spec = record.spec ?? [];
+  // The strip shows what is still to agree to, beside Accept.
+  const agreed = linesToAgree(row).length > 0 ? [] : spec.filter((line) => line.agreed);
+  const builders = spec.filter((line) => !line.agreed);
+  const later = (row.detail?.requirements ?? []).filter(
+    (_, index) => record.requirementLinks?.[index + 1]?.later,
+  );
+  const notIncluded = [
+    ...(record.notIncluded ?? []),
+    ...later.map((line) => `Left for later: ${line}`),
+  ];
+  const related = (record.related ?? []).flatMap((key) => findItem(products, key) ?? []);
+  const findings = record.findings ?? [];
+  const builtTasks = isFinished(row) && hasTasks(row) ? (record.tasks ?? []) : [];
+  const empty =
+    !saysWhatFor(row) &&
+    !record.approach &&
+    [spec, notIncluded, related, findings, builtTasks].every((lines) => lines.length === 0);
+  if (empty) return loading ? null : <NothingWritten row={row} />;
+  return (
+    <>
+      <WhatFor row={row} />
+      {agreed.length > 0 ? (
+        <Section title="Rules you agreed to" count={agreed.length}>
+          <ul>
+            {agreed.map((line) => (
+              <PromiseLine key={line.text} text={line.text} proof={line.proof} mark={null} />
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+      {builders.length > 0 ? (
+        <Section title="Rules for the builder" count={builders.length}>
+          <ul>
+            {builders.map((line) => (
+              <PromiseLine key={line.text} text={line.text} proof={line.proof} mark={null} />
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+      {record.approach ? (
+        <Section title={row.kind === "bug" ? "How it is fixed" : "How it is built"}>
+          <p>
+            <WorkText>{record.approach}</WorkText>
+          </p>
+        </Section>
+      ) : null}
+      {builtTasks.length > 0 ? (
+        <Section title="Tasks" count={tasksDone(builtTasks)}>
+          <Tasks row={row} />
+        </Section>
+      ) : null}
+      {notIncluded.length > 0 ? (
+        <Section title="Not included" count={notIncluded.length}>
+          <Bullets lines={notIncluded} />
+        </Section>
+      ) : null}
+      {related.length > 0 ? (
+        <Section title="Related" count={related.length}>
+          <ItemRows rows={related} from={row} onOpen={onOpen} />
+        </Section>
+      ) : null}
+      {findings.length > 0 ? (
+        <Section title="Findings" count={findings.length}>
+          <Bullets lines={findings} />
+        </Section>
+      ) : null}
+    </>
+  );
+}
+
+function NothingWritten({ row }: { readonly row: WorkRowView }) {
   return (
     <p className="px-4 py-4 text-sm text-muted-foreground @lg/item:px-5">
       Nothing is written about this {KIND_LABEL[row.kind]} yet.
