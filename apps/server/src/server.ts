@@ -184,6 +184,7 @@ import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as MoorageLayer from "./moorage/layer.ts";
 import * as ArtifactShareHttp from "./moorage/artifacts/artifactShareHttp.ts";
+import * as MoorageBackupsLayer from "./moorage/backups/layer.ts";
 import * as MoorageCopyHttp from "./moorage/copies/copyHttp.ts";
 import * as MoorageCopiesLayer from "./moorage/copies/layer.ts";
 import * as MoorageInstructionsLayer from "./moorage/instructions/layer.ts";
@@ -1112,6 +1113,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ArtifactShareHttp.layer,
     LinkThreadHttp.layer,
     MoorageCopyHttp.layer,
+    MoorageBackupsLayer.layerHttp,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1187,6 +1189,7 @@ const layerMakeRoutes = Layer.mergeAll(
       PeerThreadRelay.layer,
       PeerClientPairing.layer,
       MoorageCopiesLayer.layerSender,
+      MoorageBackupsLayer.layer,
     ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.

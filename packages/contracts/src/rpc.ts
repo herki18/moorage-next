@@ -565,6 +565,7 @@ import {
   MOORAGE_THREAD_FOLDERS_WS_METHODS,
   MoorageThreadFoldersRpcs,
 } from "./moorageThreadFolders.ts";
+import { MOORAGE_BACKUPS_WS_METHODS, MoorageBackupsRpcs } from "./moorageBackups.ts";
 import { MOORAGE_COPIES_WS_METHODS, MoorageCopiesRpcs } from "./moorageCopies.ts";
 import { MOORAGE_INSTRUCTIONS_WS_METHODS, MoorageInstructionsRpcs } from "./moorageInstructions.ts";
 import { MOORAGE_MCP_WS_METHODS, MoorageMcpRpcs } from "./moorageMcpServers.ts";
@@ -579,6 +580,7 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 export const WS_METHODS = {
   ...MOORAGE_ARTIFACTS_WS_METHODS,
   ...MOORAGE_THREAD_FOLDERS_WS_METHODS,
+  ...MOORAGE_BACKUPS_WS_METHODS,
   ...MOORAGE_COPIES_WS_METHODS,
   ...MOORAGE_INSTRUCTIONS_WS_METHODS,
   ...MOORAGE_MCP_WS_METHODS,
@@ -3257,6 +3259,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribePromptSuggestionRpc,
   ...MoorageArtifactsRpcs,
   ...MoorageThreadFoldersRpcs,
+  ...MoorageBackupsRpcs,
   ...MoorageCopiesRpcs,
   ...MoorageInstructionsRpcs,
   ...MoorageMcpRpcs,

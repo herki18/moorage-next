@@ -37,7 +37,9 @@ const STEPS: Record<DatabaseName, { readonly table: string; readonly names: stri
 /** What a new server writes there by itself. A row in any other table is somebody's. */
 const OWN_ROWS = ["work_state", "work_kinds", "work_kind_states", "skill_state", "products_state"];
 
-const MANIFEST = "manifest.json";
+export const MANIFEST = "manifest.json";
+/** One a day, so about as many days. By number, so that none goes while new ones fail. */
+const KEPT = 14;
 const UNFINISHED = ".unfinished-";
 const LEFT_BEHIND_MS = Duration.toMillis(Duration.days(1));
 const SIDE_FILES = ["", "-wal", "-shm"] as const;
@@ -137,6 +139,8 @@ export class BackupSets extends Context.Service<
     }) => Effect.Effect<BackupSet, BackupNotSavedError>;
     /** The finished ones in a folder, newest first. Reads only their manifests. */
     readonly list: (into: string) => Effect.Effect<ReadonlyArray<BackupSet>>;
+    /** Drops the oldest finished ones in a folder, beyond the two weeks that are kept. */
+    readonly prune: (into: string) => Effect.Effect<void>;
     /** Every file is there, byte for byte. It may still be from a newer version. */
     readonly verify: (folder: string) => Effect.Effect<MoorageBackupManifest, BackupUnusableError>;
     /** `verify`, and every database is sound and one this version can open. */
@@ -180,16 +184,15 @@ const hasCode = (error: unknown, codes: ReadonlyArray<unknown>): boolean => {
   }
   return false;
 };
-/** SQLITE_FULL is 13; SQLITE_CORRUPT and SQLITE_NOTADB are 11 and 26. */
+/** SQLITE_FULL is 13. */
+export const isDiskFull = (cause: unknown) => hasCode(cause, ["ENOSPC", "EDQUOT", 13]);
+
+/** SQLITE_CORRUPT and SQLITE_NOTADB are 11 and 26. */
 const notSaved = (cause: unknown) =>
   isNotSaved(cause)
     ? cause
     : new BackupNotSavedError({
-        reason: hasCode(cause, ["ENOSPC", "EDQUOT", 13])
-          ? "disk-full"
-          : hasCode(cause, [11, 26])
-            ? "damaged"
-            : "failed",
+        reason: isDiskFull(cause) ? "disk-full" : hasCode(cause, [11, 26]) ? "damaged" : "failed",
         cause,
       });
 
@@ -510,7 +513,12 @@ const make = Effect.gen(function* () {
     return sets.flatMap(Option.toArray).toSorted((a, b) => b.manifest.takenAt - a.manifest.takenAt);
   });
 
-  return BackupSets.of({ save, list, verify, check, restore });
+  const prune = Effect.fn("BackupSets.prune")(function* (into: string) {
+    for (const { folder } of (yield* list(into)).slice(KEPT))
+      yield* fs.remove(folder, { recursive: true }).pipe(Effect.ignore({ log: true }));
+  });
+
+  return BackupSets.of({ save, list, prune, verify, check, restore });
 });
 
 export const layer = Layer.effect(BackupSets, make);

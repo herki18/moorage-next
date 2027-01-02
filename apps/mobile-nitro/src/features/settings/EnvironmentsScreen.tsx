@@ -12,6 +12,8 @@ import {
 } from "@t3tools/client-runtime/environment-page";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { backupWarning } from "@t3tools/client-runtime/moorage-backups";
 import { mainServerLine } from "@t3tools/client-runtime/moorage-products";
 import { pullRequestRoutingSummary } from "@t3tools/client-runtime/pull-request-routing-options";
 import type { Discovery } from "@t3tools/client-runtime/relay";
@@ -26,6 +28,8 @@ import { Text, View } from "nitro-ui-renderer";
 import { useRef, useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { backupsAtomOf } from "../../moorage/backups.ts";
+import { useMinuteMs } from "../../moorage/useServerUpdateActions.ts";
 import { homeAtom as mainServerAtom } from "../../moorage/products.ts";
 import { copyText } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
@@ -214,6 +218,10 @@ function EnvironmentRow(props: {
   const { environmentId, label } = entry.target;
   const access = useEnvironmentAccess(presentation);
   const isMainServer = useAtomValue(mainServerAtom) === environmentId;
+  const backups = useAtomValue(
+    backupsAtomOf(isMainServer && access.connected ? environmentId : null),
+  );
+  const backupsFail = backupWarning(backups, toServerClock(environmentId, useMinuteMs()));
   const off = !entry.enabled && connection.phase !== "unsupported";
   // The last freeze stays known after a machine drops; the drop is what matters then.
   const freeze = access.connected
@@ -224,7 +232,9 @@ function EnvironmentRow(props: {
       ? { text: m(msg("Update required")), tone: "warning" }
       : freeze !== null
         ? { text: freeze.title, tone: "warning" }
-        : environmentListLine(presentation, access.route, m);
+        : backupsFail !== null
+          ? { text: backupsFail, tone: "warning" }
+          : environmentListLine(presentation, access.route, m);
   const run = (action: EnvironmentAction) =>
     runEnvironmentAction(action, environmentId, { onRename: onOpen });
   const swipeTitles: Partial<Record<EnvironmentAction, string>> = {
