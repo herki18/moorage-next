@@ -2,7 +2,7 @@
 import { diffLines } from "diff";
 
 import { cn } from "~/lib/utils";
-import { visibleText } from "./visibleText";
+import { visibleText } from "@t3tools/shared/moorageVisibleText";
 
 /**
  * The text in use and another one together: what goes, what comes, and what stays around it. In full

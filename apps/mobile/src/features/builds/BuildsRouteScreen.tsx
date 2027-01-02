@@ -55,11 +55,11 @@ import { useBarOverlap } from "../../components/ui/useBarInset";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { memoryEnvironment, storageEnvironment, turnsEnvironment } from "../../state/builds";
 import { environmentPresentations } from "../../state/presentation";
-import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
+import { saveEnvironmentSettings } from "../settings/useSettingsWriter";
 import { MemoryLimits } from "./MemoryLimits";
 import { OlderBuildQueue } from "./OlderBuildQueue";
 import {
@@ -356,7 +356,6 @@ function AgentsSection({ environmentId, page }: Pick<PartProps, "environmentId" 
   const settings = useAtomValue(environmentPresentations.presentationsAtom).get(environmentId)
     ?.serverConfig?.settings;
   const canChange = useAtomValue(turnsEnvironment.setLimit.permissionAtom(environmentId));
-  const updateSettings = useAtomCommand(serverEnvironment.updateSettings);
   const [isChoosing, setIsChoosing] = useState(false);
   const isOlder = useAtomValue(memoryEnvironment.view(environmentId)).state === "needs-update";
   if (settings === undefined) return null;
@@ -389,10 +388,7 @@ function AgentsSection({ environmentId, page }: Pick<PartProps, "environmentId" 
               selected={choice === agentWorkers}
               onPress={() => {
                 setIsChoosing(false);
-                void updateSettings({
-                  environmentId,
-                  input: { patch: { agentWorkers: choice } },
-                });
+                void saveEnvironmentSettings(environmentId, { agentWorkers: choice });
               }}
             />
           ))

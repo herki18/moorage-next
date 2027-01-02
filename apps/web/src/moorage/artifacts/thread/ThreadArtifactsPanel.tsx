@@ -13,7 +13,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { useDebouncedValue } from "~/state/queries";
 import type { MoorageSurface } from "../../panel/surface";
 import { ArtifactSideList } from "../ArtifactSideList";
-import { total, useArtifactList } from "../data";
+import { total, useArtifactList, useArtifactSearch } from "../data";
 import { setListShown, useListShown } from "../listShown";
 import { ListToggle } from "../ListToggle";
 import { OpenArtifact } from "../OpenArtifact";
@@ -104,7 +104,7 @@ function ArtifactTab({
   const words = useDebouncedValue(query.trim(), 200);
   const filter = { threadId, newest: true };
   const everything = useArtifactList(environmentId, filter);
-  const found = useArtifactList(environmentId, words === "" ? filter : { ...filter, words });
+  const found = useArtifactSearch(environmentId, filter, words);
   const [width, setWidth] = useState(0);
   const wide = width >= ROOM_FOR_BOTH;
   const shownBeside = useListShown();
@@ -159,7 +159,7 @@ function ArtifactTab({
               size="sm"
               autoFocus={isOver}
               aria-label="Find an artifact of this thread"
-              placeholder="Find in this thread"
+              placeholder="Find in titles and text"
               value={query}
               maxLength={200}
               onChange={(event) => setQuery(event.target.value)}
@@ -169,6 +169,8 @@ function ArtifactTab({
             <ArtifactSideList
               environmentId={environmentId}
               artifacts={found.artifacts}
+              texts={found.texts}
+              words={words}
               open={number}
               arrowsOpen={wide}
               onOpen={(next) => {
@@ -178,13 +180,13 @@ function ArtifactTab({
               onOpenInTab={(next) => openArtifactInTab(threadRef, next)}
               dragOf={(artifact) => dragArtifact(environmentId, artifact)}
             />
-            {found.artifacts.length === 0 ? (
+            {found.all.length === 0 ? (
               <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
                 {found.error ?? (found.loading ? "Loading…" : "Nothing matches this search.")}
               </p>
             ) : null}
             {found.more && !found.loading && found.error === null ? (
-              <ReadMore key={found.artifacts.length} onNear={found.readMore} />
+              <ReadMore key={found.all.length} onNear={found.readMore} />
             ) : null}
           </ScrollArea>
         </aside>
@@ -196,6 +198,7 @@ function ArtifactTab({
           threadRef={threadRef}
           number={number}
           list={everything.artifacts}
+          find={found.all.find((entry) => entry.number === number)?.found?.words}
           of={total(everything.counts ?? [])}
           listToggle={<ListToggle ref={toggle} shown={shown} onToggle={() => show(!shown)} />}
           onMove={open}

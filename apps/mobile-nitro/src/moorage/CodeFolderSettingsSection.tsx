@@ -11,16 +11,11 @@ export function CodeFolderSettingsSection(props: {
   readonly page: ScopedSettings;
   /** Opens the folder's form; null where no one computer's folder can be shown. */
   readonly folderRow: ReactNode;
-  readonly footer: string | undefined;
 }) {
   const m = useMessages();
   const { page } = props;
   return (
-    <GroupedSection
-      separated
-      title={m(msg("Clones"))}
-      {...(props.footer === undefined ? {} : { footer: props.footer })}
-    >
+    <GroupedSection separated title={m(msg("Clones"))}>
       {props.folderRow}
       <SettingSwitch
         page={{

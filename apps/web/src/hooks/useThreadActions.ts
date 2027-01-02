@@ -502,7 +502,10 @@ export function useThreadActions() {
     return result;
   };
 
-  const archiveThread = async (target: ScopedThreadRef, opts: { onArchived?: () => void } = {}) => {
+  const archiveThread = async (
+    target: ScopedThreadRef,
+    opts: { onArchived?: () => void; beforeNavigate?: (() => void) | undefined } = {},
+  ) => {
     const resolved = resolveThreadTarget(target);
     if (!resolved) return AsyncResult.success(undefined);
     const { thread, threadRef } = resolved;
@@ -551,6 +554,7 @@ export function useThreadActions() {
     });
 
     if (shouldNavigateToDraft && !navigatedDuringArchive) {
+      opts.beforeNavigate?.();
       const navigationResult = await settlePromise(() =>
         handleNewThread(
           readNewThreadProjectRef(scopeProjectRef(thread.environmentId, thread.projectId)),
@@ -582,6 +586,7 @@ export function useThreadActions() {
     target: ScopedThreadRef,
     opts: {
       deletedThreadKeys?: ReadonlySet<string>;
+      beforeNavigate?: (() => void) | undefined;
       /** Asks this first, in one question with the one about the thread's worktree. */
       question?: string;
     } = {},
@@ -876,6 +881,7 @@ export function useThreadActions() {
     clearDeletedThreadPanelState(threadRef);
 
     if (shouldNavigateToFallback && !navigatedDuringDelete) {
+      opts.beforeNavigate?.();
       const fallbackThread = fallbackThreadId
         ? readThreadShell(scopeThreadRef(threadRef.environmentId, fallbackThreadId))
         : null;
@@ -1329,25 +1335,27 @@ export function useThreadActions() {
     );
   };
 
-  const confirmAndDeleteThread = async (target: ScopedThreadRef, knownTitle?: string) => {
+  const confirmAndDeleteThread = async (
+    target: ScopedThreadRef,
+    knownTitle?: string,
+    opts: { beforeNavigate?: (() => void) | undefined } = {},
+  ) => {
     const title =
       resolveThreadTarget(target)?.thread.title ??
       knownTitle ??
       readArchivedThreadShell(target)?.title ??
       null;
-    const result = await deleteThread(
-      target,
-      confirmThreadDelete
-        ? {
-            question: [
-              title === null
-                ? m(msg('Delete thread "this thread"?'))
-                : m(msg`Delete thread "${{ title }}"?`),
-              m(msg("This permanently clears conversation history for this thread.")),
-            ].join("\n"),
-          }
-        : {},
-    );
+    const result = await deleteThread(target, {
+      ...opts,
+      ...(confirmThreadDelete && {
+        question: [
+          title === null
+            ? m(msg('Delete thread "this thread"?'))
+            : m(msg`Delete thread "${{ title }}"?`),
+          m(msg("This permanently clears conversation history for this thread.")),
+        ].join("\n"),
+      }),
+    });
     return result === DELETE_CANCELLED ? AsyncResult.success(undefined) : result;
   };
 

@@ -142,14 +142,16 @@ function agentSkillTargets(
   { environmentId, label, serverConfig, canWrite }: SlashCommandEnvironment,
   key: string,
   names: ReadonlyArray<string>,
+  resolve: M,
 ): ReadonlyArray<SwitchTarget<AgentSkillEnvironment>> {
   if (serverConfig === null) return [];
   const { settings } = serverConfig;
   return settingSwitchTargets(
     [{ environment: { environmentId, label, serverConfig }, projectId: null, settings }],
-    "disabledSkills",
+    ["disabledSkills"],
     ({ disabledSkills }) => disabledSkills.every((name) => slashMenuCommandKey(name) !== key),
     { checkouts: null, canWrite: () => canWrite },
+    resolve,
   ).map((target) => ({
     ...target,
     environment: {
@@ -273,7 +275,9 @@ export function buildSlashCommandRows(
         ...row,
         agents: environments.flatMap((environment) => {
           const names = owned?.names.get(environment.environmentId);
-          return names === undefined ? [] : agentSkillTargets(environment, row.key, [...names]);
+          return names === undefined
+            ? []
+            : agentSkillTargets(environment, row.key, [...names], resolve);
         }),
         unaffected: [...(owned?.unaffected ?? [])],
       };

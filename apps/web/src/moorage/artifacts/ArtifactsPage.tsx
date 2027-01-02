@@ -55,7 +55,7 @@ import { addFiles, addNote, bringBack, emptyBin, type MadeFor } from "./change";
 import {
   total,
   useArtifactCounts,
-  useArtifactList,
+  useArtifactSearch,
   useMayChangeArtifacts,
   type ArtifactFilter,
 } from "./data";
@@ -96,8 +96,8 @@ function ArtifactsSidebar({ show, countOf, query, onShow, onQuery }: ListChoices
     <>
       <PageSidebarSection>
         <Input
-          aria-label="Find an artifact by number, name or thread"
-          placeholder="Find by name or thread"
+          aria-label="Find an artifact by number, name, thread or what it says"
+          placeholder="Find in titles and text"
           value={query}
           maxLength={200}
           onChange={(event) => onQuery(event.target.value)}
@@ -332,6 +332,7 @@ function ArtifactsMain({
   connected,
   list,
   listTotal,
+  words,
   madeFor,
   selected,
   compact,
@@ -344,8 +345,10 @@ function ArtifactsMain({
   readonly environmentId: EnvironmentId;
   readonly serverName: string;
   readonly connected: boolean;
-  readonly list: ReturnType<typeof useArtifactList>;
+  readonly list: ReturnType<typeof useArtifactSearch>;
   readonly listTotal: number;
+  /** What the list was last asked for, a little behind what is typed. */
+  readonly words: string;
   /** The name of the one thread the list shows. */
   readonly thread: string | undefined;
   readonly onAllThreads: () => void;
@@ -366,7 +369,7 @@ function ArtifactsMain({
   const [snapping, setSnapping] = useState(false);
   const [dropping, setDropping] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-  const shown = list.artifacts;
+  const shown = list.all;
   const everything = countOf("all");
 
   const upload = async (files: ReadonlyArray<File>) => {
@@ -549,7 +552,9 @@ function ArtifactsMain({
           ) : layout === "list" && compact && !bin ? (
             <ArtifactSideList
               environmentId={environmentId}
-              artifacts={shown}
+              artifacts={list.artifacts}
+              texts={list.texts}
+              words={words}
               open={selected}
               arrowsOpen
               onOpen={onOpen}
@@ -557,8 +562,26 @@ function ArtifactsMain({
           ) : layout === "list" ? (
             <div>
               <ArtifactHead bin={bin} />
-              {shown.map((artifact) => (
-                <ArtifactRow key={artifact.number} {...entry(artifact)} showsSnapState />
+              {list.artifacts.map((artifact) => (
+                <ArtifactRow
+                  key={artifact.number}
+                  {...entry(artifact)}
+                  words={words}
+                  showsSnapState
+                />
+              ))}
+              {list.texts.length > 0 ? (
+                <h3 className="border-b px-4 pt-5 pb-2 text-xs font-medium text-muted-foreground">
+                  In the text
+                </h3>
+              ) : null}
+              {list.texts.map((artifact) => (
+                <ArtifactRow
+                  key={artifact.number}
+                  {...entry(artifact)}
+                  words={words}
+                  showsSnapState
+                />
               ))}
             </div>
           ) : (
@@ -630,6 +653,7 @@ function PageArtifactPanel({
   environmentId,
   number,
   list,
+  find,
   of,
   place,
   onMove,
@@ -638,6 +662,7 @@ function PageArtifactPanel({
   readonly environmentId: EnvironmentId;
   readonly number: number;
   readonly list: ReadonlyArray<Artifact>;
+  readonly find: string | undefined;
   readonly of: number;
   readonly place: ItemPlace;
   readonly onMove: (artifact: Pick<Artifact, "number">) => void;
@@ -659,6 +684,7 @@ function PageArtifactPanel({
         environmentId={environmentId}
         number={number}
         list={list}
+        find={find}
         of={of}
         mode={place.narrow ? null : place.mode}
         covers={place.narrow}
@@ -739,13 +765,18 @@ function ArtifactsOf({
   const counts = useArtifactCounts(asked, where);
   // Emptying the bin empties all of it, so it shows all of it, whatever the page is narrowed to.
   const binned = useArtifactCounts(environmentId, { inBin: true });
-  const list = useArtifactList(show === "bin" ? environmentId : asked, {
-    ...(show === "bin" ? { inBin: true } : where),
-    ...(show === "bin" || show === "all" ? {} : { kind: show }),
-    ...(words === "" ? {} : { words }),
-  });
+  const list = useArtifactSearch(
+    show === "bin" ? environmentId : asked,
+    {
+      ...(show === "bin" ? { inBin: true } : where),
+      ...(show === "bin" || show === "all" ? {} : { kind: show }),
+    },
+    words,
+  );
   const listTotal = total(
-    (list.counts ?? []).filter(({ kind }) => show === "all" || show === "bin" || kind === show),
+    [...(list.counts ?? []), ...(list.textCounts ?? [])].filter(
+      ({ kind }) => show === "all" || show === "bin" || kind === show,
+    ),
   );
   const threadName = useThreadName(thread, list.artifacts);
 
@@ -764,10 +795,7 @@ function ArtifactsOf({
     });
   const choose = (artifact: Pick<Artifact, "number">) => {
     // Near the end of what was read, so the arrows can go on.
-    if (
-      list.artifacts.findIndex(({ number }) => number === artifact.number) >
-      list.artifacts.length - 5
-    )
+    if (list.all.findIndex(({ number }) => number === artifact.number) > list.all.length - 5)
       list.readMore();
     open.choose(artifact);
   };
@@ -808,6 +836,7 @@ function ArtifactsOf({
             connected={connected}
             list={list}
             listTotal={listTotal}
+            words={words}
             madeFor={madeFor}
             selected={address.artifact}
             compact={place !== null && place.mode !== "modal" && !place.covers}
@@ -825,7 +854,8 @@ function ArtifactsOf({
           <PageArtifactPanel
             environmentId={environmentId}
             number={address.artifact}
-            list={list.artifacts}
+            list={list.all}
+            find={list.all.find(({ number }) => number === address.artifact)?.found?.words}
             of={listTotal}
             place={place}
             onMove={choose}

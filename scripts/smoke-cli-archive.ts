@@ -18,6 +18,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { ownWindowsProgram } from "../apps/server/src/moorage/windowsProgram.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -271,8 +272,21 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
 
+  // On Windows the service runs the same file as moorage-next.exe.
+  const program = platform === "win32" ? ownWindowsProgram(executable) : executable;
+  const monitor = path.join(
+    contentDir,
+    "resource-monitor/win32-x64/moorage-next-resource-monitor.exe",
+  );
+  if (platform === "win32" && (program === executable || !(yield* fs.exists(monitor)))) {
+    return yield* new CliArchiveSmokeError({
+      step: "naming the programs",
+      detail: `the server would run as ${program}, and the monitor ${(yield* fs.exists(monitor)) ? "is there" : "is missing"}`,
+    });
+  }
+
   // The service launcher loads outside the embedded CLI; without T3CODE_HOME it exits right away.
-  const launcher = yield* runExecutable(executable, ["__service-launcher"], contentDir);
+  const launcher = yield* runExecutable(program, ["__service-launcher"], contentDir);
   if (launcher.exitCode !== 1 || !launcher.stderr.includes("T3CODE_HOME is required")) {
     return yield* new CliArchiveSmokeError({
       step: "running __service-launcher",
@@ -307,7 +321,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   }
   const server = yield* spawner.spawn(
     ChildProcess.make(
-      executable,
+      program,
       ["serve", "--host", "127.0.0.1", "--port", String(port), "--no-browser"],
       {
         cwd: contentDir,

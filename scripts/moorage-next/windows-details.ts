@@ -6,7 +6,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-import { PRODUCT_NAME } from "@t3tools/shared/productName";
+import { DESKTOP_COMMAND_NAME, PRODUCT_NAME } from "@t3tools/shared/productName";
 import * as ResEdit from "resedit";
 
 const ICON = NodeURL.fileURLToPath(
@@ -64,8 +64,8 @@ if (import.meta.main) {
   if (version === undefined || name === undefined || file === undefined) {
     throw new Error("windows-details.ts: usage: windows-details.ts <version> <name> <program.exe>");
   }
-  // The server's file is called t3.exe in a release, whatever the build names it.
-  const fileName = NodePath.basename(file).replace(/-win-x64\.exe$/, ".exe");
+  // The name the server runs under, apps/server/src/moorage/windowsProgram.ts.
+  const fileName = NodePath.basename(file).replace("t3-win-x64", DESKTOP_COMMAND_NAME);
   NodeFS.writeFileSync(
     file,
     withWindowsDetails(NodeFS.readFileSync(file), { version, name, fileName }),
