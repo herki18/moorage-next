@@ -64,10 +64,9 @@ place to others until it goes on. `systemd-run` inside a command escapes its mem
 #[cfg(windows)]
 const HELP_END: &str = "\
 When a command ends, everything it started ends too, a second later at the latest. One that does
-nothing for a minute lends its place to others until it goes on. What a command has WSL run escapes
-its memory limit and this end.
-The limit counts what programs reserve, also when they don't use it. .NET sees it and keeps its own
-data below three quarters of it.";
+nothing for a minute lends its place to others until it goes on. What runs in WSL escapes its
+memory limit and this end. The limit counts what programs reserve, also when they don't use it.
+.NET sees it and keeps its own data below three quarters of it.";
 
 /// For the person or agent who waits. Nobody may be reading any more, which must not end the command.
 pub fn say(message: &str) {

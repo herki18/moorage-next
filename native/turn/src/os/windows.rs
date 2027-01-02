@@ -821,6 +821,26 @@ mod tests {
     }
 
     #[test]
+    fn a_command_that_cannot_be_in_its_job_has_not_run() {
+        let mark = env::temp_dir().join(format!("turn-refused-{}", std::process::id()));
+        let words = ["cmd", "/c", "echo x>%TURN_MARK% & exit 3"].map(OsString::from);
+        let command = || {
+            let mut command = find(&words).unwrap();
+            command.env("TURN_MARK", &mark);
+            command
+        };
+        let name = format!("{GROUP}{:020}-{}", 2, std::process::id());
+        let mut job = Job::new(Some(&name), None).unwrap();
+        // One that may only be looked at takes no program in.
+        job.job = open(&name, JOB_OBJECT_QUERY).unwrap();
+        assert!(start(&mut command(), Some(job)).unwrap().is_none());
+        assert!(!mark.exists());
+        let mut running = start(&mut command(), None).unwrap().unwrap();
+        assert_eq!(running.result(Duration::MAX).unwrap(), Some(3));
+        fs::remove_file(&mark).unwrap();
+    }
+
+    #[test]
     fn a_folder_has_one_spelling() {
         let folder = env::temp_dir().join(format!("Turn Spelled {}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
