@@ -132,11 +132,14 @@ describe("connectedPairingEndpoints", () => {
     ),
   });
   const relayTarget = new RelayConnectionTarget({ environmentId, label: "Host" });
-  const share = (input: Parameters<typeof connectedPairingEndpoints>[0]) =>
+  const share = (
+    input: Parameters<typeof connectedPairingEndpoints>[0],
+    hostedAppUrl: string | null = "https://app.t3.codes",
+  ) =>
     pairingShareOptions({
       endpoints: connectedPairingEndpoints(input),
       credential: "CODE",
-      hostedAppUrl: "https://app.t3.codes",
+      hostedAppUrl,
     }).map(({ url }) => url);
 
   it("offers the address in use first, then each other address once", () => {
@@ -160,6 +163,21 @@ describe("connectedPairingEndpoints", () => {
       "http://192.168.1.5:3773/pair#token=CODE",
       "http://100.80.1.2:3773/pair#token=CODE",
     ]);
+  });
+
+  it("opens the address itself when there is no hosted app", () => {
+    const saved = bearer("https://host.tailnet.example:9450/");
+    expect(
+      share(
+        {
+          entry: { ...saved, enabled: true },
+          directEndpoints: [],
+          prepared: { target: saved.target, httpBaseUrl: "https://host.tailnet.example:9450/" },
+          connectHttpBaseUrl: undefined,
+        },
+        null,
+      ),
+    ).toEqual(["https://host.tailnet.example:9450/pair#token=CODE"]);
   });
 
   it("leaves out a WSL address only this machine can open", () => {

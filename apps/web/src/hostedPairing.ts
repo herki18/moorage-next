@@ -10,8 +10,19 @@ export interface HostedPairingRequest {
 
 export type HostedAppChannel = "latest" | "nightly";
 
-export function configuredHostedAppUrl(): string {
-  return import.meta.env.VITE_HOSTED_APP_URL?.trim() || DEFAULT_HOSTED_APP_URL;
+const hostedAppUrl = () => import.meta.env.VITE_HOSTED_APP_URL?.trim() || DEFAULT_HOSTED_APP_URL;
+
+/** Moorage Next has no hosted app unless a build names one. T3 Code's is never used for pairing. */
+export const ownHostedAppUrl = (): string | null =>
+  import.meta.env.VITE_HOSTED_APP_URL?.trim() || null;
+
+/**
+ * The app that copied links open: our hosted app if there is one, else the address of this page.
+ * Null in the desktop window, whose own address no browser can open.
+ */
+export function copiedLinkAppUrl(): string | null {
+  const page = typeof window === "undefined" ? undefined : window.location;
+  return ownHostedAppUrl() ?? (/^https?:$/.test(page?.protocol ?? "") ? page!.origin : null);
 }
 
 function configuredBackendUrl(): string {
@@ -44,7 +55,7 @@ export function isHostedStaticApp(url?: URL): boolean {
     return false;
   }
 
-  const hostedOrigin = originFromUrl(configuredHostedAppUrl());
+  const hostedOrigin = originFromUrl(hostedAppUrl());
   return hostedOrigin !== null && (url ?? new URL(window.location.href)).origin === hostedOrigin;
 }
 
@@ -71,7 +82,7 @@ export function hasHostedPairingRequest(url: URL = new URL(window.location.href)
 export function buildHostedChannelSelectionUrl(input: {
   readonly channel: HostedAppChannel;
 }): string {
-  const url = new URL("/__t3code/channel", configuredHostedAppUrl());
+  const url = new URL("/__t3code/channel", hostedAppUrl());
   url.searchParams.set("channel", input.channel);
   return url.toString();
 }

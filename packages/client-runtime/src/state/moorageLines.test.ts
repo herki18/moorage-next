@@ -3,6 +3,7 @@ import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EndedTurn, TurnCommand, TurnsPage } from "@t3tools/contracts/moorageTurns";
 import { mSource } from "gt-i18n";
 
+import { withTurnsUpdate } from "./moorageTurns.ts";
 import { endedLines, isFailedLine, pressTwice, runningLines, searchLines } from "./moorageLines.ts";
 
 const thread = ThreadId.make("thread-1");
@@ -83,6 +84,16 @@ it("does not fold across memory running out in the thread, nor runs of threads i
   ]);
   const seen = [ran("2", 20), ran("1", 10)].map(({ thread: _, ...rest }) => rest);
   expect(ended({ ended: seen })).toEqual([fold("2"), fold("1")]);
+});
+
+it("puts the changes of a page into its lists", () => {
+  const page = pageWith({ ended: [ran("2", 20), ran("1", 10)], total: 4 });
+  const added = [ran("3", 30)];
+  const next = withTurnsUpdate(page, { total: 5, endedChanges: { added, gone: ["1"] } });
+  expect(next.ended.map(({ id }) => id)).toEqual(["3", "2"]);
+  expect(next.total).toBe(5);
+  // An older server sends the whole list.
+  expect(withTurnsUpdate(next, { ended: added }).ended).toEqual(added);
 });
 
 it("puts what is stuck first, and finds a line by the title of its thread", () => {

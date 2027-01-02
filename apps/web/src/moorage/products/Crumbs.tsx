@@ -7,11 +7,13 @@ import {
   ChevronsUpDownIcon,
   FolderGit2Icon,
   PlusIcon,
+  ScrollTextIcon,
   SettingsIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Menu,
@@ -33,6 +35,7 @@ import { useCutTooltip } from "../sidebar/cutTooltip";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { ALL_SCOPE, productScope } from "./data";
 import type { ProductEntry, ProjectEntry, WorkScope } from "./data";
+import { suggestionPlace, useWaitingInstructions } from "./instructions";
 import { useCheckouts } from "./scope";
 import { useProducts } from "./store";
 import { useWrongBranchHint, WrongBranchMark } from "../threadFolders/WrongBranch";
@@ -235,6 +238,7 @@ function ScopeMenu({
         ))}
         <MenuSeparator />
         {children}
+        <SuggestionsItem />
       </MenuPopup>
     </Menu>
   );
@@ -278,6 +282,36 @@ function SettingsItem({
       <MenuItemLabel>
         {project ? "Project settings" : product ? "Product settings" : "Products settings"}
       </MenuItemLabel>
+    </MenuItem>
+  );
+}
+
+/** What agents suggested for instructions, whichever Product it is for, while something waits. */
+function SuggestionsItem() {
+  const navigate = useNavigate();
+  const owners = useWaitingInstructions();
+  const [first] = owners;
+  if (first === undefined) return null;
+  const count = owners.reduce((sum, owner) => sum + owner.count, 0);
+  // Those for several are all marked in the list of Products.
+  const place =
+    owners.length === 1
+      ? suggestionPlace(first, first.suggestions[0]?.id)
+      : ({ to: "/settings/products", search: {} } as const);
+  return (
+    <MenuItem onClick={() => void navigate(place)}>
+      <ScrollTextIcon />
+      <MenuItemLabel>Suggested instructions</MenuItemLabel>
+      <span className="ms-auto">
+        <Badge
+          size="sm"
+          variant="decision"
+          role="img"
+          aria-label={`${count} ${count === 1 ? "suggestion waits" : "suggestions wait"}`}
+        >
+          {count}
+        </Badge>
+      </span>
     </MenuItem>
   );
 }

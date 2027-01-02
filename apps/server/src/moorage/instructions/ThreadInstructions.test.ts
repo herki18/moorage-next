@@ -23,6 +23,10 @@ import * as ThreadInstructions from "./ThreadInstructions.ts";
 
 const PERSON: MoorageWorkActor = { type: "person", name: null };
 const AGENT: MoorageWorkActor = { type: "agent", name: "Claude in “Fix sharing”" };
+const threadOf = (thread: string) => ({
+  environmentId: EnvironmentId.make("laptop"),
+  threadId: ThreadId.make(thread),
+});
 const remote = (canonicalKey: string): RepositoryIdentity => ({
   canonicalKey,
   locator: {
@@ -258,7 +262,7 @@ describe("InstructionStore", () => {
       const suggest = (thread: string, text: string, base: number) =>
         store.suggest(
           { owner: APP, text, reason: "Seen twice.", base, threadId: ThreadId.make(thread) },
-          AGENT,
+          { ...AGENT, thread: threadOf(thread) },
         );
       const waiting = Effect.map(store.get(APP), ({ suggestions }) =>
         suggestions.map(({ text }) => text),
@@ -268,6 +272,18 @@ describe("InstructionStore", () => {
       const kept = yield* suggest("a", "Two spaces.", 1);
       const other = yield* suggest("b", "Four spaces.", 1);
       assert.deepEqual(yield* waiting, ["Two spaces.", "Four spaces."]);
+      assert.deepEqual(yield* store.waiting, {
+        owners: [
+          {
+            ...APP,
+            count: 2,
+            suggestions: [
+              { id: kept!.id, thread: threadOf("a") },
+              { id: other!.id, thread: threadOf("b") },
+            ],
+          },
+        ],
+      });
       assert.deepEqual((yield* forTurn("/app"))[0], ["app", 1, "Tabs."]);
 
       // The person saves their own text before they decide.
@@ -281,7 +297,7 @@ describe("InstructionStore", () => {
       assert.deepEqual(yield* waiting, ["Two spaces.", "Four spaces."]);
       const now = yield* approve(kept!.id, 2);
       assert.deepInclude(now, { text: "Two spaces.", version: 3 });
-      assert.deepEqual(now.versions[0]?.by, AGENT);
+      assert.deepEqual(now.versions[0]?.by, { ...AGENT, thread: threadOf("a") });
       assert.deepEqual((yield* forTurn("/app"))[0], ["app", 3, "Two spaces."]);
 
       yield* store.decide({ suggestion: other!.id, decision: "reject", expectedVersion: 3 });

@@ -1,4 +1,5 @@
 import type { AgentMemorySetting } from "@t3tools/contracts/moorageMemory";
+import { AGENT_PROJECT_ENV } from "@t3tools/provider-core/server/ProviderAdapter";
 import { AgentScope, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -11,7 +12,7 @@ import {
   withdrawWindowsLaunch,
 } from "../../process/windowsLaunches.ts";
 import { currentAgentWorkers } from "../agentWorkers.ts";
-import { agentMemoryLimits } from "./agentMemoryLimits.ts";
+import { agentMemoryLimits, memoryToKeepFree } from "./agentMemoryLimits.ts";
 import { openWindowsJobs, openWindowsProgram, type WindowsJobs } from "./windowsJobs.ts";
 import * as WindowsMemoryKills from "./windowsMemoryKills.ts";
 
@@ -59,6 +60,11 @@ export const make = Effect.fn("agentScope.makeWindows")(function* (
   const memoryKills = yield* WindowsMemoryKills.make({
     events: () => opened?.jobs?.events() ?? [],
     open: openWindowsProgram,
+    freeBytes: () => opened?.jobs?.freeBytes(),
+    keepFreeBytes: () => memoryToKeepFree(totalMemoryBytes()),
+    programs: () => opened?.jobs?.programs() ?? [],
+    childOf: (unit, pid) => opened?.jobs?.childOf(unit, pid),
+    end: (unit, pid) => opened?.jobs?.end(unit, pid) ?? false,
   });
   /** Agents by unit, from their launch until they stop. */
   const launched = new Map<
@@ -66,6 +72,7 @@ export const make = Effect.fn("agentScope.makeWindows")(function* (
     {
       readonly agent: string;
       readonly threadId: string | undefined;
+      readonly projectId: string | undefined;
       readonly serves: (() => ReadonlyArray<string>) | undefined;
     }
   >();
@@ -89,7 +96,8 @@ export const make = Effect.fn("agentScope.makeWindows")(function* (
         setCurrentWindowsWorkers(hostEnvironment, env);
       }
       const owner = threadId === undefined || shared === true ? undefined : threadId;
-      launched.set(unit, { agent: name, threadId: owner, serves });
+      const projectId = env?.[AGENT_PROJECT_ENV];
+      launched.set(unit, { agent: name, threadId: owner, projectId, serves });
       const jobs = yield* openJobs;
       if (jobs === undefined) return { command, args, unit };
       // Also for what else the server starts for this agent, until it stops.
@@ -116,6 +124,13 @@ export const make = Effect.fn("agentScope.makeWindows")(function* (
       }
     }),
     windowsJobPids: (unit) => opened?.jobs?.pids(unit) ?? [],
+    windowsPrograms: () =>
+      memoryKills.commands().flatMap(({ unit, pid, reserved }) => {
+        const agent = launched.get(unit);
+        if (agent === undefined) return [];
+        const { threadId, projectId } = agent;
+        return [{ pid, agent: agent.agent, threadId, projectId, usedBytes: reserved }];
+      }),
     stop: Effect.fn("AgentScope.stop")(function* (unit, options) {
       // Before any stopDelay: a program the agent does not outlive for long took it along.
       yield* memoryKills.ended(unit);
@@ -144,6 +159,7 @@ export const make = Effect.fn("agentScope.makeWindows")(function* (
         const { all, units } = jobs.memory();
         return {
           all: { ...all, swapBytes: undefined },
+          notHeld: jobs.notHeld(),
           agents: units.flatMap(({ unit, ...memory }) => {
             const agent = launched.get(unit);
             if (agent === undefined) return [];

@@ -1,6 +1,6 @@
 # Heavy commands on your computers
 
-Type checks, builds and large test runs of several agents can fill a computer's memory together. On Linux, Moorage Next brings `turn`: a command started with it waits until the computer has room, then runs in a memory group of its own. The **Builds** page shows what runs and waits on each computer, and holds the limits.
+Type checks, builds and large test runs of several agents can fill a computer's memory together. On Linux and Windows, Moorage Next brings `turn`: a command started with it waits until the computer has room, then runs in a memory group of its own. The **Builds** page shows what runs and waits on each computer, and holds the limits.
 
 - **Open Builds**: Click **Builds** beside **Usage** in the sidebar footer (web/desktop), open **Builds** beside **Usage** in navigation (in the tab bar or at the top of Settings on phones), or type **Builds** in the command palette. Pick the computer at the top of the page.
 - **Navigation indicator**: The **Builds** entry stays hidden while no connected computer takes turns, and shows a dot while something waits. You can also hide it in **Settings → Appearance → Sidebar** (web/desktop) or **Settings → Navigation tabs** (mobile).
@@ -11,26 +11,26 @@ Every list has one line for each entry; the arrow at its start opens the rest, a
 
 - **Now**: The computer's memory, with the share of heavy commands and of agents. What runs, with the memory it uses, and what waits, with its place in line and the reason. A command that has done nothing for a minute, or was paused, stands first: others may take its place until it goes on. **Stop** and **Remove** ask once: press again within a few seconds. **Not in line** lists commands of agents that use at least 2 GB without having taken a turn. Some agents don't tell which thread a command belongs to; it then says **Unknown thread**.
 - **Limits**: How many heavy commands may run at once, for the computer and for each project, and how much memory agents and heavy commands use and may use.
-- **Ended**: When a command started, how long it waited and ran, how much memory and processor time it used, and how it ended. Runs of the same command that worked are one line, such as **×6**, up to a run that failed; open it to see each. **Failed** shows only those. It also lists programs of agents that the system ended because memory ran out, or that ended themselves when Windows gave them no more, with the thread, the program and the limit it reached, for two weeks.
+- **Ended**: When a command started, how long it waited and ran, how much memory and processor time it used, and how it ended. Beside the newest it keeps, for a day, what was stopped, ran out of memory or gave up waiting, and the newest that failed. A command that **gave up waiting** never started, because the program that asked for it was ended first; open it to see how long it waited and for what. Runs of the same command that worked are one line, such as **×6**, up to a run that failed; open it to see each. **Failed** shows only those. It also lists programs of agents that the system ended because memory ran out, or that ended themselves when Windows gave them no more, with the thread, the program and the limit it reached, for two weeks.
 - **Storage**: [What agents left on the disks](#storage), how much room it takes, and where new things go.
 
 People allowed to change a computer's settings can stop a command, take it out of the line, and change limits. Everyone else sees the project, the kind of command, the program's name and the numbers, but not the whole command or whose thread it is, and can't change anything.
 
 ## Limits
 
-- **How many may run at once**: The first number counts all heavy commands together. If you don't set it, it follows the computer's processor and memory. Each kind of command, such as `typecheck`, can have a lower number of its own; a kind appears once it was used. 0 holds new commands until you raise it. A change counts at once, also for what waits already. Commands that turned out to use little don't count in the first number.
-- **Projects**: Every project can have limits of its own, which count besides those of the computer, or be switched off, so that its commands run straight away. Clones and worktrees of one repository are one project, and a submodule shares the switch and limits of the project around it.
+- **How many may run at once**: The first number counts all heavy commands together. If you don't set it, it is half the processor's threads. Each kind of command, such as `typecheck`, can have a lower number of its own; a kind appears once it was used. 0 holds new commands until you raise it. A change counts at once, also for what waits already. Commands that turned out to need little memory and little processor time don't count in the first number.
+- **Projects**: Every project can have limits of its own, which count besides those of the computer, or be switched off, so that its commands run straight away. Clones and worktrees of one repository are one project, and a submodule shares the switch and limits of the project around it. A command that an agent starts in some other folder, such as a copy it made, counts for the project of its thread. Cursor, OpenCode 2 and external OpenCode servers can't be told which project that is, so there it counts for the folder.
 - **Off for a computer**: Switch **Take turns** off, or run `turn off` in a terminal; it is the same switch. New commands then start at once. What waits already stays in line, and a memory limit a command asked for still holds. `turn on` switches it on again.
 - **All computers**: Switches every connected computer and names those it couldn't reach. One that was offline isn't changed when it comes back: the page shows which are on and which are off.
 - **Agents**: How many [workers](./background-service.md#keep-tests-from-using-the-whole-processor) their tests and builds start.
 - **Memory**: The most one agent, all agents together, and all heavy commands together may use, beside what they use now. Pick another size, or **Default** to go back; it counts at once, also for agents that run. If agents already use more than the new limit, the page asks first, because the system may end their largest programs. On Windows they get no more memory then, and may fail. See [memory limits for agents](./background-service.md#memory-limits-for-agents).
-- **Memory of heavy commands**: Without a limit, commands wait only until the computer has room. With one, a new command that says how much memory it needs also waits until it fits under the limit together with those that run. Commands that turned out to use little don't count here either. Nothing that runs is ended for it, and a command that needs more than the limit runs when no other large one does.
+- **Memory of heavy commands**: Without a limit, commands wait only until the computer has room. With one, a new command that says how much memory it needs also waits until it fits under the limit together with those that run. Commands that turned out to need little don't count here either. Nothing that runs is ended for it, and a command that needs more than the limit runs when no other large one does.
 
 The limits are kept in `~/.config/turn/settings.json` as well, where `turn` reads them. You can edit that file: what you change there shows on the page and is kept. If it can't be read, `turn` goes by its usual limits, and the page says so and leaves the file alone.
 
 If several Moorage Next servers run on one computer, the first one keeps its limits. The others show them, and say so.
 
-Taking turns works on Linux only for now. On Windows and macOS the page says so; the limit on workers works there as well, and on Windows the memory limits for agents do too.
+Taking turns works on Linux and Windows. On macOS it doesn't yet, and the page says so; the limit on workers works there as well.
 
 ## Use `turn` in a project's scripts
 
@@ -42,12 +42,17 @@ turn typecheck --memory 4 -- npx tsc --noEmit
 
 - `typecheck` is the kind: any word you like. Commands of the same kind share a limit.
 - `--memory` is optional. The command then also waits until that many gigabytes are free, and may use no more. Without it, the command only takes a place.
-- Output and exit code are the command's own. If a computer may not have `turn`, let the script test for it first: `command -v turn`.
+- Output and exit code are the command's own. If a computer may not have `turn`, let the script test for it first: `command -v turn`, or `Get-Command turn` in PowerShell.
 - A person who types the command in a terminal doesn't wait, but takes a place that counts for the others.
+- On Windows, the number counts the memory that programs reserve, which is more than they use: ask for about half as much again. At the limit Windows ends nothing: it refuses, and the command fails by itself. .NET programs already stop at three quarters of the number, and **Ended** then only says that the command failed.
 - When the command ends, so does everything it started. Don't use `turn` for something that is meant to go on, such as a dev server.
 - Waiting counts towards an agent's time limit. If its command is cut off while waiting, the same command from the same folder gets its place back for ten minutes.
 
 `turn list` shows the line in a terminal, `turn stop` with the number from that list ends a command, and `TURN_OFF=1` in front of a command skips the wait once. Agents learn the rest from `turn help`. Notes for agents about one computer go in `~/.config/turn/notes.md`, which `turn help` prints too; don't put secrets there.
+
+Git Bash on Windows rewrites words that start with a slash for every program of Windows, and `turn` is one: `/api` becomes `C:/Program Files/Git/api`. Put `MSYS_NO_PATHCONV=1` in front of the command if a script needs such a word as it is.
+
+On Windows, these files are in your user folder, such as `C:\Users\you\.config\turn`. Agents find `turn` there by its name. Your own terminal doesn't: the program is in `runtime\turn\bin` in the data folder of Moorage Next, usually `%LOCALAPPDATA%\MoorageNext\home`.
 
 ## Storage
 
@@ -91,7 +96,7 @@ Codex starts login shells, which can set that folder again. Its builds then stay
 
 ## The older build queue
 
-`cargo` and `dotnet` still go through the build queue Moorage Next had before `turn`. Where it is installed and has something to show, or is held, the page has it under **Now** as **Older build queue**. If it isn't running, one line there says so. The rest of this page is about that queue.
+On Linux, `cargo` and `dotnet` still go through the build queue Moorage Next had before `turn`. Where it is installed and has something to show, or is held, the page has it under **Now** as **Older build queue**. If it isn't running, one line there says so. The rest of this page is about that queue.
 
 ### What goes through the queue
 

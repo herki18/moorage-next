@@ -8,6 +8,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import * as ThreadInstructions from "../moorage/instructions/ThreadInstructions.ts";
@@ -228,6 +229,9 @@ export const layerFromProjectStore: Layer.Layer<
                 startsLoginShells: instance?.driverKind === "codex",
               });
           return {
+            [ProviderAdapter.AGENT_PROJECT_ENV]: Redacted.make<string>(input.thread.projectId, {
+              label: ProviderAdapter.NEXT_START_LABEL,
+            }),
             // So does a folder set there: it is the owner's own choice for this agent.
             ...Object.fromEntries(
               Object.entries(folders).filter(([name]) => !names.includes(sameName(name))),
@@ -249,7 +253,7 @@ export const layerFromProjectStore: Layer.Layer<
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
           ...(productInstructions.length === 0 ? {} : { productInstructions }),
-          ...(Object.keys(environment).length === 0 ? {} : { environment }),
+          environment,
         });
       }),
     });

@@ -12,6 +12,8 @@ import {
   type EnvironmentStatusLine,
   environmentSwipeActions,
 } from "@t3tools/client-runtime/environment-page";
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { backupWarning } from "@t3tools/client-runtime/moorage-backups";
 import { mainServerLine } from "@t3tools/client-runtime/moorage-products";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
@@ -34,6 +36,8 @@ import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-typ
 import { serverEnvironment } from "../../state/server";
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import type { RelayEnvironmentView } from "../connection/useConnectionController";
+import { useNowMinuteMs } from "../../lib/clock";
+import { backupsAtomOf } from "../../moorage/backups";
 import { workHomeAtom } from "../../moorage/products";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { useEnvironmentAccess, useEnvironmentActions } from "./environmentActions";
@@ -100,6 +104,13 @@ export function EnvironmentListRow(props: {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const access = useEnvironmentAccess(environmentId, presentation);
   const isMainServer = useAtomValue(workHomeAtom) === environmentId;
+  const backups = useAtomValue(
+    backupsAtomOf(isMainServer && access.connected ? environmentId : null),
+  );
+  const backupsFail = backupWarning(
+    backups,
+    toServerClock(environmentId, useNowMinuteMs(isMainServer)),
+  );
   const off = !environment.isEnabled && phase !== "unsupported";
   // The last freeze stays known after a machine drops; the drop is what matters then.
   const freeze = access.connected
@@ -110,18 +121,20 @@ export function EnvironmentListRow(props: {
       ? { text: gt`Update required`, tone: "warning" }
       : freeze !== null
         ? { text: freeze.title, tone: "warning" }
-        : environmentListLine(
-            {
-              entry: { enabled: environment.isEnabled },
-              connection: {
-                phase,
-                error: environment.connectionError,
-                awaitingApproval: presentation?.connection.awaitingApproval,
+        : backupsFail !== null
+          ? { text: backupsFail, tone: "warning" }
+          : environmentListLine(
+              {
+                entry: { enabled: environment.isEnabled },
+                connection: {
+                  phase,
+                  error: environment.connectionError,
+                  awaitingApproval: presentation?.connection.awaitingApproval,
+                },
               },
-            },
-            access.route,
-            m,
-          );
+              access.route,
+              m,
+            );
   const run = (action: EnvironmentAction) => runAction(action, environmentId, { onRename: onOpen });
   const swipeAction = (action: EnvironmentAction) => {
     const title =

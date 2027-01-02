@@ -94,7 +94,7 @@ import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProcessRunner from "../processRunner.ts";
 import * as WindowsProcessTable from "../process/windowsProcessTable.ts";
-import { isAgentWorkerVariable } from "../moorage/agentWorkers.ts";
+import { isAgentOnlyVariable } from "../moorage/agentWorkers.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
@@ -2159,7 +2159,7 @@ function shouldExcludeTerminalEnvKey(key: string): boolean {
   if (normalizedKey.startsWith("VITE_")) {
     return true;
   }
-  return TERMINAL_ENV_BLOCKLIST.has(normalizedKey) || isAgentWorkerVariable(normalizedKey);
+  return TERMINAL_ENV_BLOCKLIST.has(normalizedKey) || isAgentOnlyVariable(normalizedKey);
 }
 
 // `npx t3` exports the launching Node's own prefix as npm_config_prefix. In a terminal it makes nvm

@@ -1,3 +1,4 @@
+import { AGENT_PROJECT_ENV } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { AgentControlGroups } from "@t3tools/shared/AgentScope";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -7,7 +8,7 @@ import { heldBytes } from "../agentMemory/linuxAgentMemory.ts";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 
 export const CGROUPS = "/sys/fs/cgroup";
-const LARGE_BYTES = 2 * 1024 ** 3;
+export const LARGE_BYTES = 2 * 1024 ** 3;
 const COMMAND_LENGTH = 300;
 const SHELL = /^(?:ba|z|fi|da|k)?sh$/;
 /** Linux counts start times in hundredths of a second for programs, whatever it uses itself. */
@@ -16,7 +17,10 @@ const TICKS_PER_SECOND = 100;
 export interface LooseProcess {
   readonly pid: number;
   readonly thread: string | null;
-  readonly folder: string;
+  /** That of its agent. */
+  readonly projectId: string | null;
+  /** Null where the system doesn't tell. */
+  readonly folder: string | null;
   readonly program: string;
   readonly command: string;
   readonly started: number;
@@ -123,14 +127,14 @@ const describe = Effect.fnUntraced(function* (
   const words = (yield* readText(`/proc/${pid}/cmdline`))
     .split("\0")
     .map((word) => (word.startsWith("/") ? word.slice(word.lastIndexOf("/") + 1) : word));
-  const thread = (yield* readText(`/proc/${pid}/environ`))
-    .split("\0")
-    .find((variable) => variable.startsWith(`${AGENT_THREAD_ENV}=`))
-    ?.slice(AGENT_THREAD_ENV.length + 1);
+  const environment = (yield* readText(`/proc/${pid}/environ`)).split("\0");
+  const valueOf = (name: string) =>
+    environment.find((variable) => variable.startsWith(`${name}=`))?.slice(name.length + 1) || null;
   const bootedAt = Number(/^btime (\d+)$/m.exec(yield* readText("/proc/stat"))?.[1] ?? 0);
   const found = {
     pid,
-    thread: owner ?? (thread || null),
+    thread: owner ?? valueOf(AGENT_THREAD_ENV),
+    projectId: valueOf(AGENT_PROJECT_ENV),
     folder: yield* fileSystem.readLink(`/proc/${pid}/cwd`).pipe(Effect.orElseSucceed(() => "")),
     program: words[0]?.split(" ")[0] || shown.name,
     command: words.join(" ").trim().slice(0, COMMAND_LENGTH) || shown.name,
