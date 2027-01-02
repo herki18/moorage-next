@@ -235,21 +235,21 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       const installed = yield* second.install;
       yield* fs.rename(`${firstHome}.offline`, firstHome);
 
-      const link = path.join(bin, "t3");
+      const link = path.join(bin, "moorage-next");
       expect(yield* second.state).toMatchObject({ installedPath: link, onPath: true });
       env.PATH = `${localBin}:${bin}`;
       expect(yield* second.state).toMatchObject({
         installedPath: link,
-        shadowedBy: path.join(localBin, "t3"),
+        shadowedBy: path.join(localBin, "moorage-next"),
       });
       yield* first.uninstall;
-      expect(yield* fs.exists(path.join(localBin, "t3"))).toBe(false);
+      expect(yield* fs.exists(path.join(localBin, "moorage-next"))).toBe(false);
       expect(yield* fs.readLink(link)).toBe(installed.launcherPath);
       expect(yield* second.state).toMatchObject({ installedPath: link, onPath: true });
 
       // Explicit Install can still take over the remaining link in place.
       expect((yield* first.install).installedPath).toBe(link);
-      expect(yield* fs.readLink(link)).toBe(path.join(firstHome, "bin", "t3"));
+      expect(yield* fs.readLink(link)).toBe(path.join(firstHome, "bin", "moorage-next"));
     }),
   );
 
