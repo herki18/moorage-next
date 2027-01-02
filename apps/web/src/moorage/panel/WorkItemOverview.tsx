@@ -1,6 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import {
   newestNote,
+  shortNote,
   type Proof,
   type SamplePicture,
   type WorkTask,
@@ -349,13 +350,6 @@ function StoriesAndBugs({ row, onOpen }: ItemProps) {
 
 const hasTasks = ({ record }: WorkRowView) => (record.tasks?.length ?? 0) > 0;
 
-/** Longer than this, a note would push the rest of the overview away. */
-const LONG_NOTE = 320;
-
-/** Cut between words, so that the button always has more to show, however wide the panel is. */
-const shortened = (words: string) =>
-  words.length <= LONG_NOTE ? words : `${words.slice(0, LONG_NOTE - 60).replace(/\s+\S*$/, "")}…`;
-
 function NewestNote({ row }: { readonly row: WorkRowView }) {
   const note = newestNote(row);
   /** The note opened whole, so that a newer one starts short again. */
@@ -363,7 +357,7 @@ function NewestNote({ row }: { readonly row: WorkRowView }) {
   const textId = useId();
   if (!note?.words) return null;
   const whole = opened === note.words;
-  const short = shortened(note.words);
+  const short = shortNote(note.words);
   return (
     <Section title="Newest note" count={`${note.by} · ${timeAgo(note.hoursAgo)}`}>
       <p id={textId} className="[overflow-wrap:anywhere]">
@@ -495,9 +489,12 @@ export function WorkItemSpec({
   // The strip shows what is still to agree to, beside Accept.
   const agreed = linesToAgree(row).length > 0 ? [] : spec.filter((line) => line.agreed);
   const builders = spec.filter((line) => !line.agreed);
-  const later = (row.detail?.requirements ?? []).filter(
-    (_, index) => record.requirementLinks?.[index + 1]?.later,
-  );
+  const requirements = row.detail?.requirements ?? [];
+  const isLater = (_: string, index: number) => record.requirementLinks?.[index + 1]?.later;
+  const later = requirements.filter(isLater);
+  const now = requirements.filter((line, index) => !isLater(line, index));
+  // A Bug says who notices it beside what happens.
+  const matters = row.kind === "bug" ? undefined : record.affects;
   const notIncluded = [
     ...(record.notIncluded ?? []),
     ...later.map((line) => `Left for later: ${line}`),
@@ -508,11 +505,24 @@ export function WorkItemSpec({
   const empty =
     !saysWhatFor(row) &&
     !record.approach &&
-    [spec, notIncluded, related, findings, builtTasks].every((lines) => lines.length === 0);
+    !matters &&
+    [spec, now, notIncluded, related, findings, builtTasks].every((lines) => lines.length === 0);
   if (empty) return loading ? null : <NothingWritten row={row} />;
   return (
     <>
       <WhatFor row={row} />
+      {matters ? (
+        <Section title="Who it matters to">
+          <p>
+            <WorkText>{matters}</WorkText>
+          </p>
+        </Section>
+      ) : null}
+      {now.length > 0 ? (
+        <Section title="What it must do" count={now.length}>
+          <Bullets lines={now} />
+        </Section>
+      ) : null}
       {agreed.length > 0 ? (
         <Section title="Rules you agreed to" count={agreed.length}>
           <ul>

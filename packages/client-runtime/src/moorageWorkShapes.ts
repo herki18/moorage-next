@@ -284,6 +284,50 @@ export const newestNote = ({ record }: Pick<WorkRow, "record">): WorkEvent | und
     ({ kind, words }) => kind === "note" && !!words?.trim() && !AUTOMATIC_NOTE.test(words),
   );
 
+const NOTE_LINES = 6;
+const NOTE_LENGTH = 280;
+
+/** The start of a long note, ended at a word. One that is only a little longer stays whole. */
+export function shortNote(text: string) {
+  const lines = text.trim().split("\n");
+  const cut = lines.length > NOTE_LINES + 2;
+  const start = (cut ? lines.slice(0, NOTE_LINES) : lines).join("\n");
+  if (start.length > NOTE_LENGTH * 1.3)
+    return `${start.slice(0, NOTE_LENGTH).replace(/\s+\S*$/, "")}…`;
+  return cut ? `${start.trimEnd()}…` : text;
+}
+
+const EVENT_TITLE: Readonly<Record<WorkEvent["kind"], string>> = {
+  filed: "Filed",
+  accepted: "Accepted",
+  started: "Started",
+  stopped: "Back to Ready",
+  "sent-back": "Back to In progress",
+  "pull-request": "Opened pull request",
+  note: "Note",
+  spec: "Changed a rule",
+  merged: "Merged",
+  "on-dev": "Put on dev",
+  released: "Released",
+  done: "Confirmed and marked done",
+  rejected: "Rejected",
+};
+
+/** What happened, as the history of an item names it. */
+export function workEventTitle(event: WorkEvent) {
+  const title = EVENT_TITLE[event.kind];
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- prototype copy, English only
+  if (event.byWorkOnIt) return `${title} by Work on it`;
+  if (event.kind === "pull-request") return `${title} ${event.pullRequest}`;
+  if (event.kind !== "merged") return title;
+  if (event.pullRequest) return `${title} pull request ${event.pullRequest}`;
+  return event.commit ? `${title} as commit ${event.commit}` : title;
+}
+
+/** What was said with it. A decision keeps the words it was made with, so those are quoted. */
+export const workEventWords = ({ kind, words }: WorkEvent) =>
+  words && (kind === "accepted" || kind === "rejected" || kind === "done") ? `“${words}”` : words;
+
 /** A row with the Project its number is looked up in, as every Work list keeps it. */
 type ListedRow = WorkRow & { readonly project: ProjectEntry };
 

@@ -45,18 +45,6 @@ export const STATE_COLOR: Record<WorkRow["state"], string> = {
   rejected: "#9ca3af",
 };
 
-const NOTE_LINES = 6;
-const NOTE_LENGTH = 280;
-
-/** The start of a long note, ended at a word. One that is only a little longer stays whole. */
-export function shortened(text: string) {
-  const lines = text.trim().split("\n");
-  const start = lines.slice(0, lines.length > NOTE_LINES + 2 ? NOTE_LINES : undefined).join("\n");
-  if (start.length <= NOTE_LENGTH * 1.3)
-    return lines.length > NOTE_LINES + 2 ? `${start.trimEnd()}…` : text;
-  return `${start.slice(0, NOTE_LENGTH).replace(/\s+\S*$/, "")}…`;
-}
-
 export type WorkView = "items" | "milestones";
 export type WorkSection = "work" | "skills";
 

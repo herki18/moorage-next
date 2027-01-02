@@ -1,4 +1,8 @@
-import type { WorkEvent } from "@t3tools/client-runtime/moorage-work-shapes";
+import {
+  workEventTitle,
+  workEventWords,
+  type WorkEvent,
+} from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   CheckIcon,
   CircleCheckIcon,
@@ -18,39 +22,21 @@ import type { WorkRowView } from "../products/model";
 import { Happening, Timeline } from "./Timeline";
 import { timeAgo } from "./workItem";
 
-const EVENTS: Record<WorkEvent["kind"], { icon: LucideIcon; title: (event: WorkEvent) => string }> =
-  {
-    filed: { icon: PlusIcon, title: () => "Filed" },
-    accepted: {
-      icon: CheckIcon,
-      title: (event) => (event.byWorkOnIt ? "Accepted by Work on it" : "Accepted"),
-    },
-    started: { icon: PlayIcon, title: () => "Started" },
-    stopped: { icon: RotateCcwIcon, title: () => "Back to Ready" },
-    "sent-back": { icon: RotateCcwIcon, title: () => "Back to In progress" },
-    "pull-request": {
-      icon: PullRequestGlyph.pullRequest,
-      title: (event) => `Opened pull request ${event.pullRequest}`,
-    },
-    note: { icon: MessageSquareIcon, title: () => "Note" },
-    spec: { icon: ListChecksIcon, title: () => "Changed a rule" },
-    merged: {
-      icon: PullRequestGlyph.merged,
-      title: (event) =>
-        event.pullRequest
-          ? `Merged pull request ${event.pullRequest}`
-          : event.commit
-            ? `Merged as commit ${event.commit}`
-            : "Merged",
-    },
-    "on-dev": { icon: ServerIcon, title: () => "Put on dev" },
-    released: { icon: RocketIcon, title: () => "Released" },
-    done: { icon: CircleCheckIcon, title: () => "Confirmed and marked done" },
-    rejected: { icon: XIcon, title: () => "Rejected" },
-  };
-
-/** A decision keeps the words it was made with. */
-const QUOTED: ReadonlySet<WorkEvent["kind"]> = new Set(["accepted", "rejected", "done"]);
+const ICON: Record<WorkEvent["kind"], LucideIcon> = {
+  filed: PlusIcon,
+  accepted: CheckIcon,
+  started: PlayIcon,
+  stopped: RotateCcwIcon,
+  "sent-back": RotateCcwIcon,
+  "pull-request": PullRequestGlyph.pullRequest,
+  note: MessageSquareIcon,
+  spec: ListChecksIcon,
+  merged: PullRequestGlyph.merged,
+  "on-dev": ServerIcon,
+  released: RocketIcon,
+  done: CircleCheckIcon,
+  rejected: XIcon,
+};
 
 /** Everything that happened to an item, newest first. */
 export function WorkItemHistory({ row }: { readonly row: WorkRowView }) {
@@ -63,8 +49,8 @@ export function WorkItemHistory({ row }: { readonly row: WorkRowView }) {
         <Happening
           // Two notes, or two pull requests, can be of one hour.
           key={[event.kind, event.hoursAgo, event.pullRequest, event.words].join(":")}
-          icon={EVENTS[event.kind].icon}
-          title={EVENTS[event.kind].title(event)}
+          icon={ICON[event.kind]}
+          title={workEventTitle(event)}
           facts={[
             event.by,
             timeAgo(event.hoursAgo),
@@ -73,7 +59,7 @@ export function WorkItemHistory({ row }: { readonly row: WorkRowView }) {
               : []),
           ]}
           change={event.specLine && { ...event.specLine, why: event.words }}
-          words={event.words && QUOTED.has(event.kind) ? `“${event.words}”` : event.words}
+          words={workEventWords(event)}
         />
       ))}
     </Timeline>

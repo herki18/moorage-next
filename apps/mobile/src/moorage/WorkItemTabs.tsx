@@ -4,6 +4,9 @@ import {
   countUnder,
   newestNote,
   rowsUnder,
+  shortNote,
+  workEventTitle,
+  workEventWords,
   type ProjectEntry,
   type Proof,
   type WorkEvent,
@@ -19,7 +22,7 @@ import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { tryOpenWebLink } from "../lib/openExternalUrl";
 import { ago, WorkRowView } from "./WorkRows";
 import { WorkText } from "./WorkText";
-import { shortened, STATE_COLOR } from "./work";
+import { STATE_COLOR } from "./work";
 import { addItemNote, useMayChangeWork } from "./workServer";
 
 /** Shows what a change said when it was not kept. */
@@ -190,7 +193,7 @@ function Acceptance({ row, repository }: { readonly row: WorkRow; readonly repos
 function NewestNote({ note, own }: { readonly note: WorkEvent; readonly own: number }) {
   const [whole, setWhole] = useState(false);
   const words = note.words ?? "";
-  const short = shortened(words);
+  const short = shortNote(words);
   return (
     <Section label="Newest note">
       <Text className="text-xs text-foreground-muted">
@@ -256,34 +259,6 @@ function Why({ row }: { readonly row: WorkRow }) {
   );
 }
 
-const EVENT_TITLE: Record<WorkEvent["kind"], string> = {
-  filed: "Filed",
-  accepted: "Accepted",
-  started: "Started",
-  stopped: "Back to Ready",
-  "sent-back": "Back to In progress",
-  "pull-request": "Opened pull request",
-  note: "Note",
-  spec: "Changed a rule",
-  merged: "Merged",
-  "on-dev": "Put on dev",
-  released: "Released",
-  done: "Confirmed and marked done",
-  rejected: "Rejected",
-};
-
-function eventTitle(event: WorkEvent) {
-  const title = EVENT_TITLE[event.kind];
-  if (event.byWorkOnIt) return `${title} by Work on it`;
-  if (event.kind === "pull-request") return `${title} ${event.pullRequest}`;
-  if (event.kind !== "merged") return title;
-  if (event.pullRequest) return `${title} pull request ${event.pullRequest}`;
-  return event.commit ? `${title} as commit ${event.commit}` : title;
-}
-
-/** A decision keeps the words it was made with. */
-const QUOTED: ReadonlyArray<WorkEvent["kind"]> = ["accepted", "rejected", "done"];
-
 /** Everything that happened to it, newest first, in the web's words. */
 function History({ row }: { readonly row: WorkRow }) {
   const events = row.record.events ?? [];
@@ -294,18 +269,47 @@ function History({ row }: { readonly row: WorkRow }) {
         // oxlint-disable-next-line react/no-array-index-key -- two events can read alike; counted from the oldest, so a new one on top leaves the others as they are
         <View key={events.length - index} className="gap-0.5 pb-3">
           <Text className="text-xs text-foreground-muted">
-            <Text className="text-xs font-t3-medium text-foreground">{eventTitle(event)}</Text> ·{" "}
-            {event.by} · {ago(event.hoursAgo)}
+            <Text className="text-xs font-t3-medium text-foreground">{workEventTitle(event)}</Text>{" "}
+            · {event.by} · {ago(event.hoursAgo)}
           </Text>
-          {event.words ? (
-            <WorkText
-              text={QUOTED.includes(event.kind) ? `“${event.words}”` : event.words}
-              own={row.number}
-            />
-          ) : null}
+          {event.words ? <WorkText text={workEventWords(event) ?? ""} own={row.number} /> : null}
         </View>
       ))}
     </Section>
+  );
+}
+
+/** Everything the item says about itself. */
+function Spec({ row, reading }: { readonly row: WorkRow; readonly reading: boolean }) {
+  const { detail, record } = row;
+  const requirements = detail?.requirements ?? [];
+  const isLater = (_: string, index: number) => record.requirementLinks?.[index + 1]?.later;
+  const now = requirements.filter((line, index) => !isLater(line, index));
+  const included = record.included ?? [];
+  const notIncluded = [
+    ...(record.notIncluded ?? []),
+    ...requirements.filter(isLater).map((line) => `Left for later: ${line}`),
+  ];
+  const says = [detail?.purpose, detail?.problem, record.affects, record.approach].some(Boolean);
+  if (!says && [requirements, included, notIncluded].every((lines) => lines.length === 0))
+    return reading ? null : <Empty>Nothing is written about it yet.</Empty>;
+  return (
+    <>
+      <Why row={row} />
+      {record.affects ? (
+        <Section label="Who it matters to">
+          <WorkText text={record.affects} own={row.number} />
+        </Section>
+      ) : null}
+      <Lines label="Requirements" lines={now} own={row.number} />
+      {record.approach ? (
+        <Section label={row.kind === "bug" ? "How it is fixed" : "How it is built"}>
+          <WorkText text={record.approach} own={row.number} />
+        </Section>
+      ) : null}
+      <Lines label="Included" lines={included} own={row.number} />
+      <Lines label="Not included" lines={notIncluded} own={row.number} />
+    </>
   );
 }
 
@@ -329,7 +333,6 @@ export function WorkItemTabs({
   const [tab, setTab] = useState<(typeof TABS)[number]["value"]>("overview");
   const [draft, setDraft] = useState<NoteDraft>({ text: "", sending: false });
   const { detail } = row;
-  const requirements = detail?.requirements ?? [];
   const under = rowsUnder(row, project.items);
   const note = newestNote(row);
   const saysWhy = Boolean(detail?.purpose || detail?.problem);
@@ -356,13 +359,7 @@ export function WorkItemTabs({
           ) : null}
         </>
       ) : tab === "spec" ? (
-        <>
-          <Why row={row} />
-          <Lines label="Requirements" lines={requirements} own={row.number} />
-          {saysWhy || requirements.length > 0 || reading ? null : (
-            <Empty>Nothing is written about it yet.</Empty>
-          )}
-        </>
+        <Spec row={row} reading={reading} />
       ) : (
         <>
           {mayChange && row.item ? (
