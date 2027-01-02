@@ -16,7 +16,10 @@ import {
   moorageInstructionsBytes,
   moorageInstructionsText,
 } from "@t3tools/contracts/moorageInstructions";
-import { MoorageProductsUnavailableError } from "@t3tools/contracts/moorageProducts";
+import {
+  MOORAGE_CHECKS_MAX_LENGTH,
+  MoorageProductsUnavailableError,
+} from "@t3tools/contracts/moorageProducts";
 import { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import type { ProductInstructions } from "@t3tools/provider-core/server/moorageInstructions";
 import * as Clock from "effect/Clock";
@@ -119,6 +122,7 @@ interface ProjectRow {
   readonly repository: string;
   readonly repository_key: string;
   readonly branch: string;
+  readonly checks: string;
   readonly product_slug: string;
   readonly product_name: string;
 }
@@ -149,9 +153,17 @@ const suggestionOf = (row: SuggestionRow): MoorageInstructionsSuggestion => ({
   replaces: row.replaces === 1,
 });
 
+const checksText = (checks: string) =>
+  checks.length > MOORAGE_CHECKS_MAX_LENGTH
+    ? // Saved before there was a limit. Codex would cut it, and what to do with it too.
+      'This project\'s checks are too long to give to agents. Put this line in the pull request: "Checks: not run, they are too long and need a script (Settings > Products)".'
+    : `Before you open one, commit your work and run this project's checks at the top of your folder, in bash: \`${checks}\`. Fix what your changes broke. Put one line in the pull request: "Checks: passed", "Checks: failed" and what failed, or, if the command could not start, "Checks: not run" and why. Open it in each case. After later changes, run them again before you push, and update the line.`;
+
 /** How a Project's work is delivered, as its agents are told. */
-const deliveryText = ({ branch }: Pick<ProjectRow, "branch">) =>
-  `Pull requests go into \`${branch}\`.`;
+const deliveryText = ({ branch, checks }: Pick<ProjectRow, "branch" | "checks">) =>
+  [`Pull requests go into \`${branch}\`.`, ...(checks === "" ? [] : [checksText(checks)])].join(
+    "\n\n",
+  );
 
 const unavailable = (operation: "read" | "write") => (cause: SqlError.SqlError) =>
   new MoorageProductsUnavailableError({ operation, cause });
@@ -211,7 +223,7 @@ const make = Effect.gen(function* () {
       );
 
   const projects = sql`
-    SELECT p.slug, p.name, p.repository, p.repository_key, p.branch,
+    SELECT p.slug, p.name, p.repository, p.repository_key, p.branch, p.checks,
       d.slug AS product_slug, d.name AS product_name
     FROM projects p JOIN products d ON d.slug = p.product_slug
   `;

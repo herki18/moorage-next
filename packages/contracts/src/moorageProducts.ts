@@ -37,6 +37,9 @@ const Areas = Schema.Array(Area).check(Schema.isMaxLength(100));
 const Repository = TrimmedString.check(Schema.isMaxLength(512));
 const Branch = TrimmedString.check(Schema.isMaxLength(255));
 const Command = TrimmedString.check(Schema.isMaxLength(4000));
+/** Agents get them in a text of which Codex takes at most 4,000 bytes. */
+export const MOORAGE_CHECKS_MAX_LENGTH = 800;
+const Checks = TrimmedString.check(Schema.isMaxLength(MOORAGE_CHECKS_MAX_LENGTH));
 
 /** The checkout of a Project that new threads on one computer start in. */
 export const MoorageDefaultCheckout = Schema.Struct({
@@ -174,7 +177,7 @@ export const MoorageAddProjectInput = Schema.Struct({
   /** Defaults to `main`. */
   branch: Schema.optionalKey(Branch),
   setup: Schema.optionalKey(Command),
-  checks: Schema.optionalKey(Command),
+  checks: Schema.optionalKey(Checks),
 });
 export type MoorageAddProjectInput = typeof MoorageAddProjectInput.Type;
 
@@ -187,7 +190,7 @@ export const MoorageChangeProjectInput = Schema.Struct({
   repository: Schema.optionalKey(Repository),
   branch: Schema.optionalKey(Branch),
   setup: Schema.optionalKey(Command),
-  checks: Schema.optionalKey(Command),
+  checks: Schema.optionalKey(Checks),
 });
 export type MoorageChangeProjectInput = typeof MoorageChangeProjectInput.Type;
 

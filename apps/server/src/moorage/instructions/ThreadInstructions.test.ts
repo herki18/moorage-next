@@ -3,10 +3,12 @@ import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { MOORAGE_INSTRUCTIONS_MAX_BYTES } from "@t3tools/contracts/moorageInstructions";
+import { MOORAGE_CHECKS_MAX_LENGTH } from "@t3tools/contracts/moorageProducts";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
 import {
   buildProductInstructions,
   type ProductInstructions,
+  productInstructionSections,
   subagentInstructions,
 } from "@t3tools/provider-core/server/moorageInstructions";
 import * as Effect from "effect/Effect";
@@ -16,6 +18,7 @@ import * as SessionStore from "../../auth/SessionStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { layerEnvironmentAuth } from "../../peer/PeerLinks.testkit.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
+import { CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES } from "../../provider/CodexDeveloperInstructions.ts";
 import { copyDigest } from "../copies/copyDigest.ts";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
@@ -205,6 +208,42 @@ it.effect("tells a thread its Project's delivery branch, as it is now", () =>
     );
   }).pipe(Effect.provide(layer)),
 );
+
+describe("a Project's checks", () => {
+  it.effect("reach its threads and no others, follow a change, and fit what Codex takes", () =>
+    Effect.gen(function* () {
+      const { products } = yield* setup;
+      const threads = yield* ThreadInstructions.ThreadInstructions;
+      const threadId = ThreadId.make("thread:checks");
+      const told = (folder: string) =>
+        Effect.map(threads.forTurn({ threadId, folders: [folder] }), buildProductInstructions);
+      const setChecks = Effect.fnUntraced(function* (checks: string) {
+        const { products: list } = yield* products.list;
+        const app = list[0]!.projects.find(({ slug }) => slug === "app")!;
+        yield* products.changeProject({ slug: "app", expectedRevision: app.revision, checks });
+      });
+      assert.notInclude(yield* told("/app"), "checks");
+
+      yield* setChecks("CARGO_BUILD_JOBS=8 cargo check --locked");
+      assert.include(yield* told("/app"), "`CARGO_BUILD_JOBS=8 cargo check --locked`");
+      assert.include(yield* told("/app"), '"Checks: not run" and why.');
+      assert.notInclude(yield* told("/api"), "cargo");
+
+      // The longest allowed, and one saved before there was a limit.
+      for (const length of [MOORAGE_CHECKS_MAX_LENGTH, 4_000]) {
+        yield* setChecks("字".repeat(length));
+        assert.include(yield* told("/app"), '"Checks: not run');
+        for (const section of productInstructionSections(
+          yield* threads.forTurn({ threadId, folders: ["/app"] }),
+        ))
+          assert.isBelow(Buffer.byteLength(section), CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
+      }
+
+      yield* setChecks("");
+      assert.notInclude(yield* told("/app"), "checks");
+    }).pipe(Effect.provide(layer)),
+  );
+});
 
 describe("ThreadInstructions on a server that keeps no Products", () => {
   it.effect("gives the copy, keeps it when it can't be read, and ends it with its link", () =>

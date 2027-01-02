@@ -581,7 +581,8 @@ fork's file.
 - A Project's delivery branch travels with its instructions, as an entry of the kind `delivery` that
   `InstructionStore.ts` makes from the Project's settings. Nobody wrote it, so `instructions_read` and
   a thread's details leave it out. A linked computer from before this kind refuses the copy and keeps
-  its last one until it is updated.
+  its last one until it is updated. The Project's Checks are in the same entry: the agent runs them,
+  since it has to fix what they find, and the app takes its word for the result.
 - Our own rules for agents: Work Items, `/delegate`, folders of new threads, visuals, `turn` and the skill tools
   (`apps/server/src/moorage/rules/`). `moorage/agentSession.ts` puts them on every turn, as sections
   of `productInstructions`, so they reach each provider the way described above and T3 Code's prompt
