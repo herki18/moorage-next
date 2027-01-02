@@ -8826,25 +8826,34 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       assert.equal(resumed?.resume, NATIVE_SESSION);
       yield* h.finishTurn();
 
-      yield* h.startTurn("Check the build.", agent);
+      const automatic = yield* h.startTurn("Check the build.", agent);
       assert.strictEqual(h.claude.latestOptions(), resumed);
       assert.equal(h.claude.processCount(), 2);
       yield* h.finishTurn();
-      yield* h.claude.emitAndWait(F.promptSuggestion("Check the logs"));
-      assert.isEmpty(h.harness.eventsOf("prompt_suggestion.updated"));
+      yield* h.claude.emit(F.promptSuggestion("Check the logs"));
+      yield* h.harness.awaitEventOf(
+        "prompt_suggestion.updated",
+        (e) => e.runId === automatic.runId,
+      );
 
       const followUp = yield* h.startTurn("Ship it.");
       assert.strictEqual(h.claude.latestOptions(), resumed);
       assert.equal(h.claude.processCount(), 2);
       yield* h.finishTurn();
       yield* h.claude.emit(F.promptSuggestion("Tag the release"));
-      assert.deepEqual(yield* h.harness.awaitEventOf("prompt_suggestion.updated"), {
-        type: "prompt_suggestion.updated",
-        driver: ClaudeAdapter.CLAUDE_PROVIDER,
-        threadId: h.threadId,
-        runId: followUp.runId,
-        text: "Tag the release",
-      });
+      yield* h.harness.awaitEventOf("prompt_suggestion.updated", (e) => e.runId === followUp.runId);
+
+      yield* h.startTurn("/compact");
+      yield* h.finishTurn();
+      yield* h.claude.emitAndWait(F.promptSuggestion("Go on"));
+      const offered = [
+        [automatic.runId, "Check the logs"],
+        [followUp.runId, "Tag the release"],
+      ];
+      assert.deepEqual(
+        h.harness.eventsOf("prompt_suggestion.updated").map((e) => [e.runId, e.text]),
+        offered,
+      );
 
       yield* Ref.set(promptSuggestions, false);
       yield* h.startTurn("Pause suggestions.");
@@ -8872,7 +8881,7 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       assert.equal(h.claude.processCount(), 5);
       yield* h.finishTurn();
       yield* h.claude.emitAndWait(F.promptSuggestion("Check the logs"));
-      assert.lengthOf(h.harness.eventsOf("prompt_suggestion.updated"), 1);
+      assert.lengthOf(h.harness.eventsOf("prompt_suggestion.updated"), offered.length);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -13119,7 +13128,9 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
           h.harness.eventsOf("message.updated").some((e) => e.message.text === WAKE_ASSISTANT_TEXT),
         );
 
-        yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 3 });
+        const wakeTurn = yield* h.startWakeTurn("Background task completed.", {
+          providerTurnOrdinal: 3,
+        });
         assert.equal((yield* h.awaitTerminal(3)).status, "completed");
         assert.lengthOf(h.claude.offers(), 2);
         assert.isTrue(
@@ -13135,15 +13146,21 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         );
         assert.isFalse(yield* h.hasPendingBackgroundWork);
 
-        // Late suggestion after wake settles without its own result is ignored; next user turn gets its suggestion.
+        // A late suggestion goes to whichever turn settled last, here the wake without its own result.
         yield* h.claude.emitAndWait(F.promptSuggestion("Check the build logs"));
         const userTurn = yield* h.startTurn("Ship it.", { providerTurnOrdinal: 4 });
         yield* h.finishTurn("Shipped.");
         yield* h.claude.emit(F.promptSuggestion("Open the release notes"));
-        yield* h.harness.awaitEventOf("prompt_suggestion.updated");
+        yield* h.harness.awaitEventOf(
+          "prompt_suggestion.updated",
+          (e) => e.runId === userTurn.runId,
+        );
         assert.deepEqual(
           h.harness.eventsOf("prompt_suggestion.updated").map((e) => [e.runId, e.text]),
-          [[userTurn.runId, "Open the release notes"]],
+          [
+            [wakeTurn.runId, "Check the build logs"],
+            [userTurn.runId, "Open the release notes"],
+          ],
         );
       }).pipe(Effect.provide(layerAdapterTest)),
   );
