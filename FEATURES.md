@@ -221,6 +221,9 @@ and desktop app.
 - An artifact keeps its earlier versions, takes comments pinned to a spot, and can be shared by a
   link that ends on a date you set or when you switch it off. (moorage#7038,
   [#18](https://github.com/herki18/moorage-next/pull/18))
+- Text selected in an artifact beside a thread can be cited in the message, and its open comments
+  go into the message with one click. (Stories 11762, 11763 and 11764,
+  [#133](https://github.com/herki18/moorage-next/pull/133))
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.

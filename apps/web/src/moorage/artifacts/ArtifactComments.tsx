@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
+import { openComments } from "@t3tools/client-runtime/moorage-artifact-message";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -7,10 +8,18 @@ import {
   type MoorageArtifactComment,
   type MoorageArtifactSpot,
 } from "@t3tools/contracts/moorageArtifacts";
-import { CheckIcon, MapPinIcon, Undo2Icon, XIcon } from "lucide-react";
-import { createContext, useContext, useState, type MouseEvent } from "react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  MessageSquarePlusIcon,
+  MessageSquareShareIcon,
+  Undo2Icon,
+} from "lucide-react";
+import { createContext, useContext, useRef, useState, type MouseEvent, type Ref } from "react";
 
 import { Button } from "~/components/ui/button";
+import { Popover, PopoverPopup } from "~/components/ui/popover";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { observeResize } from "~/lib/observeResize";
@@ -21,41 +30,44 @@ import { artifactsEnvironment, useMayChangeArtifacts } from "./data";
 import { isDrawnPage } from "./kinds";
 import { useMakerName } from "./useMakerName";
 
-/** What is being written, and where it is pinned. It starts again for another artifact. */
-export interface CommentDraft {
+interface DraftState {
+  /** The comment being written. */
+  readonly text: string;
+  /** Whether the comments under the artifact are unfolded. */
+  readonly unfolded: boolean;
   readonly placing: boolean;
   readonly spot: MoorageArtifactSpot | null;
   /** How wide a page was where the spot was placed; null on a picture. */
   readonly spotWidth: number | null;
   /** How wide the page is shown now; null on a picture. */
   readonly frameWidth: number | null;
-  readonly setPlacing: (placing: boolean) => void;
-  readonly setSpot: (spot: MoorageArtifactSpot | null, spotWidth?: number | null) => void;
-  readonly setFrameWidth: (width: number) => void;
 }
 
-export function useCommentDraft(number: number): CommentDraft {
-  const [state, setState] = useState({
-    number,
-    placing: false,
-    spot: null as MoorageArtifactSpot | null,
-    spotWidth: null as number | null,
-    frameWidth: null as number | null,
-  });
-  const current =
-    state.number === number
-      ? state
-      : { number, placing: false, spot: null, spotWidth: null, frameWidth: null };
+/** What is being written, and where it is pinned. */
+export interface CommentDraft extends DraftState {
+  readonly change: (next: Partial<DraftState>) => void;
+}
+
+const NO_DRAFT: DraftState = {
+  text: "",
+  unfolded: false,
+  placing: false,
+  spot: null,
+  spotWidth: null,
+  frameWidth: null,
+};
+
+/** One artifact's draft; its view is keyed by number, so another artifact starts its own. */
+export function useCommentDraft(): CommentDraft {
+  const [state, setState] = useState(NO_DRAFT);
   return {
-    ...current,
-    setPlacing: (placing) => setState({ ...current, placing }),
-    setSpot: (spot, spotWidth = null) => setState({ ...current, spot, spotWidth, placing: false }),
-    // Called from a resize observer, which may hold an older render's draft.
-    setFrameWidth: (frameWidth) =>
+    ...state,
+    // Called from a resize observer too, which may hold an older render's draft.
+    change: (next) =>
       setState((before) =>
-        before.number === number && before.frameWidth === frameWidth
+        Object.entries(next).every(([key, value]) => before[key as keyof DraftState] === value)
           ? before
-          : { ...(before.number === number ? before : current), frameWidth },
+          : { ...before, ...next },
       ),
   };
 }
@@ -75,10 +87,6 @@ const otherWidthOf = (comment: MoorageArtifactComment, width: number | null) =>
     ? comment.spotWidth
     : null;
 
-/** Open comments with a spot, numbered in the order they were made. */
-const pinnedOf = (comments: ReadonlyArray<MoorageArtifactComment>) =>
-  comments.filter((comment) => comment.spot !== null && comment.resolvedAt === null);
-
 const clamp = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 10_000) / 10_000;
 
 function Pin({
@@ -87,7 +95,9 @@ function Pin({
   title,
   draft = false,
   elsewhere = false,
+  ref,
 }: {
+  readonly ref?: Ref<HTMLSpanElement>;
   readonly label: string;
   readonly spot: MoorageArtifactSpot;
   readonly title: string;
@@ -97,6 +107,7 @@ function Pin({
 }) {
   return (
     <span
+      ref={ref}
       role="img"
       aria-label={title}
       style={{ left: `${spot.x * 100}%`, top: `${spot.y * 100}%` }}
@@ -117,15 +128,98 @@ function Pin({
 /** The width a page is always laid out at, whatever the room, so its pins never move. */
 export const OwnPageWidth = createContext<number | undefined>(undefined);
 
+/** Writes a comment: where the person clicked, or under the artifact for all of it. */
+function CommentForm({
+  environmentId,
+  artifact,
+  draft,
+  onCancel,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly artifact: MoorageArtifact;
+  readonly draft: CommentDraft;
+  readonly onCancel?: () => void;
+}) {
+  const [sending, setSending] = useState(false);
+  const { text, spot, spotWidth, placing } = draft;
+  const empty = text.trim() === "";
+  const send = async () => {
+    setSending(true);
+    const result = await run(artifactsEnvironment.addComment, {
+      environmentId,
+      input: {
+        number: artifact.number,
+        text: text.trim(),
+        ...(spot === null ? {} : { spot }),
+        ...(spot === null || spotWidth === null ? {} : { spotWidth }),
+      },
+    });
+    setSending(false);
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: "The comment was not added",
+        description: reasonOf(squashAtomCommandFailure(result)),
+      });
+      return;
+    }
+    draft.change({ text: "", spot: null, spotWidth: null, placing: false });
+  };
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!empty && !sending) void send();
+      }}
+    >
+      <Textarea
+        autoFocus={spot !== null}
+        aria-label={spot === null ? "Comment on all of it" : "Comment on this spot"}
+        placeholder={
+          spot !== null
+            ? "Comment on this spot"
+            : placing
+              ? "Click a spot above, or comment on all of it"
+              : "Comment on all of it"
+        }
+        maxLength={MOORAGE_ARTIFACT_COMMENT_MAX_LENGTH}
+        value={text}
+        onChange={(event) => draft.change({ text: event.target.value })}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }}
+      />
+      {onCancel === undefined && empty ? null : (
+        <div className="flex justify-end gap-2">
+          {onCancel ? (
+            <Button type="button" size="sm" variant="ghost-muted" onClick={onCancel}>
+              Cancel
+            </Button>
+          ) : null}
+          <Button type="submit" size="sm" variant="outline" disabled={empty || sending}>
+            Comment
+          </Button>
+        </div>
+      )}
+    </form>
+  );
+}
+
 /** The pins over a picture or a page; while a spot is chosen, a click there chooses it. */
 export function CommentSpots({
+  environmentId,
   artifact,
   draft,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly artifact: MoorageArtifact;
   readonly draft: CommentDraft;
 }) {
-  const pinned = pinnedOf(artifact.comments ?? []);
+  const draftPin = useRef<HTMLSpanElement>(null);
   const page = isDrawnPage(artifact);
   const ownWidth = useContext(OwnPageWidth);
   const choose = (event: MouseEvent<HTMLDivElement>) => {
@@ -134,20 +228,25 @@ export function CommentSpots({
     event.stopPropagation();
     const box = event.currentTarget.getBoundingClientRect();
     if (box.width === 0 || box.height === 0) return;
-    draft.setSpot(
-      {
+    draft.change({
+      placing: false,
+      // The comment is written at the spot, so the page gets its room back.
+      unfolded: false,
+      spot: {
         x: clamp((event.clientX - box.left) / box.width),
         y: clamp((event.clientY - box.top) / box.height),
       },
-      page ? (ownWidth ?? Math.round(box.width)) : null,
-    );
+      spotWidth: page ? (ownWidth ?? Math.round(box.width)) : null,
+    });
   };
+  const cancel = () => draft.change({ spot: null, spotWidth: null });
   return (
     <div
       ref={(node) => {
         // A page reflows with its width; a picture keeps its spots where they are.
         if (node === null || !page) return;
-        const measure = () => draft.setFrameWidth(ownWidth ?? Math.round(node.clientWidth));
+        const measure = () =>
+          draft.change({ frameWidth: ownWidth ?? Math.round(node.clientWidth) });
         measure();
         return observeResize(node, measure);
       }}
@@ -160,19 +259,49 @@ export function CommentSpots({
           : "pointer-events-none",
       )}
     >
-      {pinned.map((comment, index) => {
+      {openComments(artifact).map((comment, index) => {
+        if (comment.spot === null) return null;
         const placedAt = otherWidthOf(comment, draft.frameWidth);
         return (
           <Pin
             key={comment.id}
             label={String(index + 1)}
-            spot={comment.spot!}
+            spot={comment.spot}
             title={placedAt === null ? comment.text : `${comment.text}, placed at another width`}
             elsewhere={placedAt !== null}
           />
         );
       })}
-      {draft.spot ? <Pin label="+" spot={draft.spot} title="Your comment" draft /> : null}
+      {draft.spot ? (
+        <>
+          <Pin ref={draftPin} label="+" spot={draft.spot} title="Your comment" draft />
+          <Popover
+            open
+            onOpenChange={(open, { reason }) => {
+              // A click beside it must not take away what is already written.
+              if (!open && (reason !== "outside-press" || draft.text.trim() === "")) cancel();
+            }}
+          >
+            <PopoverPopup
+              anchor={draftPin}
+              align="start"
+              sideOffset={8}
+              width="md"
+              padding="compact"
+              aria-label="Comment on this spot"
+              // React passes a click in here on to the picture, which would open large.
+              onClick={(event) => event.stopPropagation()}
+            >
+              <CommentForm
+                environmentId={environmentId}
+                artifact={artifact}
+                draft={draft}
+                onCancel={cancel}
+              />
+            </PopoverPopup>
+          </Popover>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -180,13 +309,14 @@ export function CommentSpots({
 function CommentRow({
   environmentId,
   comment,
-  pin,
+  place,
   placedAt,
   mayChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly comment: MoorageArtifactComment;
-  readonly pin: number | null;
+  /** Its number among the open ones, which its pin shows too; null once it is resolved. */
+  readonly place: number | null;
   /** The width its pin was placed at, when the page is shown at another one. */
   readonly placedAt: number | null;
   readonly mayChange: boolean;
@@ -210,16 +340,18 @@ function CommentRow({
       <span
         className={cn(
           "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-3xs font-semibold",
-          pin === null ? "bg-muted" : "bg-primary text-primary-foreground",
+          place === null || comment.spot === null
+            ? "bg-muted"
+            : "bg-primary text-primary-foreground",
         )}
       >
-        {pin ?? ""}
+        {place ?? ""}
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-xs text-muted-foreground">
           {by} · <ArtifactAge at={comment.madeAt} full />
-          {comment.spot !== null && pin === null ? " · on a spot" : null}
-          {pin !== null && placedAt !== null
+          {comment.spot !== null && place === null ? " · on a spot" : null}
+          {place !== null && placedAt !== null
             ? ` · pinned when the page was ${placedAt} px wide, so it may point elsewhere now`
             : null}
         </p>
@@ -235,145 +367,120 @@ function CommentRow({
   );
 }
 
-/** What people and agents wrote on this version, and a box to write more. */
+/** Starts a comment, on a spot where the artifact has any. */
+export function CommentButton({
+  artifact,
+  draft,
+}: {
+  readonly artifact: MoorageArtifact;
+  readonly draft: CommentDraft;
+}) {
+  const on = draft.placing || (draft.unfolded && !takesSpots(artifact));
+  return (
+    <Button
+      size="sm"
+      variant={on ? "outline" : "ghost"}
+      aria-pressed={on}
+      aria-label="Comment"
+      onClick={() => draft.change({ unfolded: !on, placing: !on && takesSpots(artifact) })}
+    >
+      <MessageSquarePlusIcon />
+      <span className="@max-md/item:hidden">Comment</span>
+    </Button>
+  );
+}
+
+/**
+ * What people and agents wrote on this version, always in reach under the artifact. It takes no
+ * room while there is nothing to show.
+ */
 export function ArtifactComments({
   environmentId,
   artifact,
   draft,
+  send,
 }: {
   readonly environmentId: EnvironmentId;
   readonly artifact: MoorageArtifact;
   readonly draft: CommentDraft;
+  /** Puts the open comments into a message. */
+  readonly send: { readonly label: string; readonly onSend: () => void };
 }) {
   const mayChange = useMayChangeArtifacts(environmentId);
-  const [text, setText] = useState({ number: artifact.number, value: "" });
   const [showResolved, setShowResolved] = useState(false);
-  const [sending, setSending] = useState(false);
   const { comments } = artifact;
-  if (comments === undefined) return null;
-  const value = text.number === artifact.number ? text.value : "";
-  const open = comments.filter((comment) => comment.resolvedAt === null);
+  const open = openComments(artifact);
+  const { unfolded } = draft;
+  if (comments === undefined || (open.length === 0 && !unfolded)) return null;
   const resolved = comments.filter((comment) => comment.resolvedAt !== null);
-  const pinned = pinnedOf(comments);
   const writable = mayChange && artifact.removedAt === null;
-
-  const send = async () => {
-    setSending(true);
-    const result = await run(artifactsEnvironment.addComment, {
-      environmentId,
-      input: {
-        number: artifact.number,
-        text: value.trim(),
-        ...(draft.spot === null ? {} : { spot: draft.spot }),
-        ...(draft.spot === null || draft.spotWidth === null ? {} : { spotWidth: draft.spotWidth }),
-      },
-    });
-    setSending(false);
-    if (result._tag === "Failure") {
-      toastManager.add({
-        type: "error",
-        title: "The comment was not added",
-        description: reasonOf(squashAtomCommandFailure(result)),
-      });
-      return;
-    }
-    setText({ number: artifact.number, value: "" });
-    draft.setSpot(null);
-  };
 
   const rows = (shown: ReadonlyArray<MoorageArtifactComment>) =>
     shown.map((comment) => {
-      const at = pinned.indexOf(comment);
+      const at = open.indexOf(comment);
       return (
         <CommentRow
           key={comment.id}
           environmentId={environmentId}
           comment={comment}
-          pin={at < 0 ? null : at + 1}
+          place={at < 0 ? null : at + 1}
           placedAt={otherWidthOf(comment, draft.frameWidth)}
           mayChange={writable}
         />
       );
     });
+  const Fold = unfolded ? ChevronDownIcon : ChevronUpIcon;
 
   return (
-    <section aria-label="Comments" className="border-t px-4 py-4 @lg/item:px-5">
-      <h3 className="text-sm font-semibold">
-        Comments
-        {open.length > 0 ? <span className="text-muted-foreground"> {open.length}</span> : null}
-      </h3>
-      {open.length > 0 ? <ul className="divide-y">{rows(open)}</ul> : null}
-      {resolved.length > 0 ? (
-        <>
-          <Button
-            size="sm"
-            variant="ghost-muted"
-            className="-ml-2"
-            onClick={() => setShowResolved(!showResolved)}
-          >
-            {showResolved ? "Hide resolved" : `Show ${resolved.length} resolved`}
-          </Button>
-          {showResolved ? <ul className="divide-y">{rows(resolved)}</ul> : null}
-        </>
-      ) : null}
-      {writable ? (
-        <form
-          className="mt-3 flex flex-col gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            // A click that missed the artifact leaves it placing; the comment waits for its spot.
-            if (value.trim() !== "" && !sending && !draft.placing) void send();
-          }}
+    <section aria-label="Comments" className="shrink-0 border-t">
+      <div className="flex min-h-11 items-center justify-between gap-2 px-2">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={unfolded}
+          onClick={() => draft.change({ unfolded: !unfolded, placing: false })}
         >
-          <Textarea
-            aria-label="Comment"
-            placeholder={draft.spot ? "Comment on this spot" : "Comment on it"}
-            maxLength={MOORAGE_ARTIFACT_COMMENT_MAX_LENGTH}
-            value={value}
-            onChange={(event) => setText({ number: artifact.number, value: event.target.value })}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            {takesSpots(artifact) ? (
-              draft.spot ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost-muted"
-                  onClick={() => draft.setSpot(null)}
-                >
-                  <XIcon />
-                  Remove the pin
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={draft.placing ? "outline" : "ghost-muted"}
-                  aria-pressed={draft.placing}
-                  onClick={() => draft.setPlacing(!draft.placing)}
-                >
-                  <MapPinIcon />
-                  {draft.placing ? "Click a spot above" : "Pin to a spot"}
-                </Button>
-              )
-            ) : null}
-            <Button
-              type="submit"
-              size="sm"
-              variant="outline"
-              className="ml-auto"
-              disabled={value.trim() === "" || sending || draft.placing}
-            >
-              Comment
-            </Button>
-          </div>
-        </form>
+          <Fold />
+          {open.length === 0 ? (
+            "Comments"
+          ) : (
+            <span>
+              {open.length} open
+              <span className="@max-md/item:sr-only">
+                {open.length === 1 ? " comment" : " comments"}
+              </span>
+            </span>
+          )}
+        </Button>
+        {open.length > 0 ? (
+          <Button size="sm" variant="outline" onClick={send.onSend}>
+            <MessageSquareShareIcon />
+            {send.label}
+          </Button>
+        ) : null}
+      </div>
+      {unfolded ? (
+        <div className="max-h-[min(40dvh,22rem)] overflow-y-auto overscroll-contain px-4 pb-3">
+          {open.length > 0 ? <ul className="divide-y">{rows(open)}</ul> : null}
+          {resolved.length > 0 ? (
+            <>
+              <Button
+                size="sm"
+                variant="ghost-muted"
+                className="-ml-2"
+                onClick={() => setShowResolved(!showResolved)}
+              >
+                {showResolved ? "Hide resolved" : `Show ${resolved.length} resolved`}
+              </Button>
+              {showResolved ? <ul className="divide-y">{rows(resolved)}</ul> : null}
+            </>
+          ) : null}
+          {writable && draft.spot === null ? (
+            <div className="pt-1">
+              <CommentForm environmentId={environmentId} artifact={artifact} draft={draft} />
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );

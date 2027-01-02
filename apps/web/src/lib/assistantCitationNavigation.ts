@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { citedArtifact } from "@t3tools/client-runtime/moorage-artifact-message";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import * as Function from "effect/Function";
 import * as Atom from "effect/reactivity/Atom";
@@ -22,6 +23,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
 import { useEffect } from "react";
 
+import { openNumberedArtifact } from "../moorage/artifacts/thread/openArtifact";
 import { useRightPanelStore } from "../rightPanelStore";
 import {
   isThreadPoppedOut,
@@ -155,6 +157,17 @@ export function openAssistantCitation(
   parentThreadId: ThreadId | null,
 ) {
   const threadRef = scopeThreadRef(citation.environmentId, citation.threadId);
+  const artifact = citedArtifact(citation);
+  if (artifact !== null) {
+    void openNumberedArtifact(threadRef, artifact);
+    if (!revealThreadPopout(threadRef)) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: citation.environmentId, threadId: citation.threadId },
+      });
+    }
+    return;
+  }
   if (revealThreadPopout(threadRef)) {
     showThreadPopoutCitation(threadRef, { citation, activation: randomUUID() });
     return;

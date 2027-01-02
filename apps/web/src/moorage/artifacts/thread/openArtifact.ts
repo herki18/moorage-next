@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { DragEvent } from "react";
@@ -7,9 +8,11 @@ import type { DragEvent } from "react";
 import { COMPOSER_MENTION_DRAG_TYPE } from "~/components/chat/composerMentionDrag";
 import { openExpandedImagePreview } from "~/components/chat/ExpandedImageDialog";
 import { toastManager } from "~/components/ui/toast";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { moorageSurface } from "../../panel/surface";
 import { lastScopeSlug } from "../../products/store";
+import { artifactsEnvironment } from "../data";
 import { isSendable, type Artifact } from "../kinds";
 import { picturesAround } from "../picturesAround";
 import { serverInAddress } from "../server";
@@ -25,6 +28,19 @@ export function openThreadArtifact(
     (surface) => surface.kind === "moorage" && surface.view === "artifact",
   );
   store.openMoorage(threadRef, moorageSurface("artifact", String(number), title), open?.id);
+}
+
+/** Opens an artifact known only by its number, such as a citation's, under its own name. */
+export async function openNumberedArtifact(threadRef: ScopedThreadRef, number: number) {
+  const read = await executeAtomQuery(
+    appAtomRegistry,
+    artifactsEnvironment.artifact({
+      environmentId: threadRef.environmentId,
+      input: { number },
+    }),
+    { reportFailure: false, reportDefect: false },
+  );
+  openThreadArtifact(threadRef, read._tag === "Success" ? read.value : { number });
 }
 
 /** Opens the list of what a thread holds, beside it. */
