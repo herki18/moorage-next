@@ -14,6 +14,7 @@ import {
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import { hasReset, usageLevel } from "@t3tools/shared/moorageAccountUsage";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
@@ -273,7 +274,7 @@ function WindowRow(props: {
     <View layout={{ gap: 4 }}>
       <View layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
         <Text fontSize={14} color={theme.foreground} layout={{ flexShrink: 1 }}>
-          {window.label}
+          {limitName(window, m)}
         </Text>
         <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
           {reset
