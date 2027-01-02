@@ -83,6 +83,22 @@ describe("resolveThreadReferenceCopyTarget", () => {
       text: `See ${chip}.`,
       records,
     });
+    // A code sample and another address of the same thread keep what was written there.
+    const hosted = "https://app.t3.codes/threads/env-1/thread-1";
+    const other = "http://192.168.1.5:3790/threads/env-1/thread-1";
+    const pasted = (link: string) =>
+      `${link} and \`${hosted}\`\n\n[Login](${other})\n\n\`\`\`\n${own}\n${hosted}\n\`\`\`\n`;
+    expect(threadLinkContextReferences(pasted(own), records, () => undefined).text).toBe(
+      pasted(chip).replace(`[Login](${other})`, chip),
+    );
+    expect(
+      threadLinkContextReferences(
+        pasted(own),
+        records,
+        () => undefined,
+        () => undefined,
+      ).text,
+    ).toBe(pasted(own));
     // Pasted without the copied record, an unknown thread or a refused chip stays the link it was.
     const asWritten = { text: own, records: [] };
     expect(threadLinkContextReferences(own, [], () => undefined)).toEqual(asWritten);
