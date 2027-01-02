@@ -2,7 +2,7 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { countUnder, rowsUnder, type WorkRow } from "@t3tools/client-runtime/moorage-work-shapes";
 import { useState, type ReactNode } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../components/ui/AppBar";
@@ -13,11 +13,10 @@ import { useAdaptiveWorkspaceLayout } from "../features/layout/adaptive-workspac
 import { useAndroidWorkspaceBack } from "../features/layout/workspace/useAndroidWorkspaceNavigation";
 import { NativeScrollView } from "../native/NativeScrollViewMarker";
 import { useProducts } from "./products";
-import { ago, StateDot, WorkRowView } from "./WorkRows";
-import { WorkText } from "./WorkText";
+import { told, WorkItemTabs } from "./WorkItemTabs";
+import { KIND, StateDot, WorkRowView } from "./WorkRows";
 import { findProject } from "./work";
 import {
-  addItemNote,
   decideItem,
   markItemDone,
   sendItemBack,
@@ -25,7 +24,6 @@ import {
   useWholeRow,
 } from "./workServer";
 
-const KIND = { story: "Story", bug: "Bug", feature: "Feature", epic: "Epic" };
 const DONE_FROM: ReadonlyArray<WorkRow["state"]> = ["landed", "on_dev", "released"];
 
 /** An Epic or Feature is accepted, and everything under it is finished, as on the web. */
@@ -34,12 +32,6 @@ function allUnderDone(row: WorkRow, items: ReadonlyArray<WorkRow>) {
   const { done, total } = countUnder(rowsUnder(row, items));
   return total > 0 && done === total;
 }
-
-/** Shows what a change said when it was not kept. */
-const told = (problem: string | null) => {
-  if (problem !== null) Alert.alert("Not saved", problem);
-  return problem === null;
-};
 
 /** Accept or Reject; the words are optional. */
 function Decide({ row }: { readonly row: WorkRow }) {
@@ -142,45 +134,19 @@ function Check({ row }: { readonly row: WorkRow }) {
   );
 }
 
-function NoteSection({ row }: { readonly row: WorkRow }) {
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  return (
-    <Section label="Add a note">
-      <TextInput
-        accessibilityLabel="A note"
-        placeholder="A note on its history"
-        multiline
-        value={text}
-        onChangeText={setText}
-        className="min-h-16 rounded-lg border border-border px-3 py-2 text-base text-foreground"
-      />
-      {text.trim() === "" ? null : (
-        <Button
-          label="Add note"
-          disabled={sending}
-          onPress={() => {
-            setSending(true);
-            void addItemNote(row, text).then((problem) => {
-              if (told(problem)) setText("");
-              setSending(false);
-            });
-          }}
-        />
-      )}
-    </Section>
-  );
-}
 const PRIORITY = { p0: "Urgent", p1: "High", p2: "Medium", p3: "Low" };
 
 function Page({
   title,
   subtitle,
+  shown,
   action,
   children,
 }: {
   readonly title: string;
   readonly subtitle: string;
+  /** What it shows, where one page is given another item: that one starts at its own top. */
+  readonly shown?: string;
   readonly action: ReactNode;
   readonly children: ReactNode;
 }) {
@@ -194,7 +160,7 @@ function Page({
         subtitle={subtitle}
         onBack={layout.usesSplitView ? undefined : goBack}
       />
-      <ScreenContent>
+      <ScreenContent key={shown}>
         <NativeScrollView
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ paddingBottom: 24 }}
@@ -211,59 +177,6 @@ function Page({
         ) : null}
       </ScreenContent>
     </View>
-  );
-}
-
-function Section({ label, children }: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <View className="gap-1.5 px-5 pt-5">
-      <Text className="text-xs font-t3-medium text-foreground-muted">{label}</Text>
-      {children}
-    </View>
-  );
-}
-
-function Lines({
-  label,
-  lines,
-  own,
-}: {
-  readonly label: string;
-  readonly lines: ReadonlyArray<string>;
-  readonly own: number;
-}) {
-  if (lines.length === 0) return null;
-  return (
-    <Section label={label}>
-      {lines.map((line, index) => (
-        <View key={line} className="flex-row gap-2.5 pb-1">
-          <Text className="w-5 text-right text-sm tabular-nums text-foreground-muted">
-            {index + 1}
-          </Text>
-          <View className="min-w-0 flex-1">
-            <WorkText text={line} own={own} />
-          </View>
-        </View>
-      ))}
-    </Section>
-  );
-}
-
-/** What people and agents noted on it, newest first. */
-function Notes({ row }: { readonly row: WorkRow }) {
-  const notes = row.record.events?.filter(({ kind }) => kind === "note") ?? [];
-  if (notes.length === 0) return null;
-  return (
-    <Section label="Notes">
-      {notes.map((note) => (
-        <View key={`${note.hoursAgo}:${note.words}`} className="gap-0.5 pb-2">
-          <Text className="text-xs text-foreground-muted">
-            {note.by} · {ago(note.hoursAgo)}
-          </Text>
-          <WorkText text={note.words ?? ""} own={row.number} />
-        </View>
-      ))}
-    </Section>
   );
 }
 
@@ -296,7 +209,6 @@ export function WorkItemScreen({
         {loading ? null : <Text className="p-5 text-foreground-muted">This item was removed.</Text>}
       </Page>
     );
-  const detail = row.detail;
   const facts = [
     ["Area", row.area || "None"],
     ["Priority", PRIORITY[row.priority]],
@@ -306,6 +218,7 @@ export function WorkItemScreen({
     <Page
       title={`${KIND[row.kind]} ${row.number}`}
       subtitle={`${project.product} / ${project.name}`}
+      shown={`${project.slug}:${row.number}`}
       action={
         !mayChange ? null : row.state === "proposed" ? (
           <Decide row={row} />
@@ -339,25 +252,7 @@ export function WorkItemScreen({
           ))}
         </View>
       </View>
-      {detail?.purpose ? (
-        <Section label="Purpose">
-          <WorkText text={detail.purpose} own={row.number} />
-        </Section>
-      ) : null}
-      {detail?.problem ? (
-        <Section label="Problem">
-          <WorkText text={detail.problem} own={row.number} />
-        </Section>
-      ) : null}
-      <Lines label="Acceptance" lines={detail?.acceptance ?? []} own={row.number} />
-      <Lines label="Requirements" lines={detail?.requirements ?? []} own={row.number} />
-      {detail || reading ? null : (
-        <Text className="px-5 pt-5 text-sm text-foreground-muted">
-          Nothing is written about it yet.
-        </Text>
-      )}
-      <Notes row={row} />
-      {mayChange && row.item ? <NoteSection row={row} /> : null}
+      <WorkItemTabs row={row} project={project} reading={reading} />
     </Page>
   );
 }
