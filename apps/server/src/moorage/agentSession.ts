@@ -9,7 +9,9 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import type { McpCapability } from "../mcp/McpInvocationContext.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ReceivedCopies from "./copies/ReceivedCopies.ts";
 import { agentRules } from "./rules/agentRules.ts";
 import * as SessionSkills from "./skills/sessionSkills.ts";
 import { hasPerson, openedByAgent } from "./startedByAgent.ts";
@@ -26,6 +28,13 @@ export const make = Effect.fnUntraced(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const threads = yield* ProjectionStore.ProjectionStoreV2;
   const keepsWork = Option.isSome(yield* Effect.serviceOption(WorkStore.WorkStore));
+  const received = yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies);
+
+  /** What this server itself gives, for as long as it runs. */
+  const capabilities: ReadonlyArray<McpCapability> = [
+    ...(keepsWork ? (["work", "project-code"] as const) : []),
+    ...skills.capabilities,
+  ];
 
   const withRules = Effect.fnUntraced(function* (
     runtime: Runtime,
@@ -44,6 +53,7 @@ export const make = Effect.fnUntraced(function* (
       driver: runtime.driver,
       capabilities: session?.capabilities,
       helper,
+      linked: !keepsWork,
     });
     if (rules.length === 0) return runtimePolicy;
     // First, as an agent whose entries are numbered then keeps the same number for each of these.
@@ -55,7 +65,19 @@ export const make = Effect.fnUntraced(function* (
 
   return {
     ...skills,
-    capabilities: [...(keepsWork ? (["work"] as const) : []), ...skills.capabilities],
+    /**
+     * What a session must have, or it gets new credentials. It leaves out what a main server adds:
+     * hearing of one, or losing it, must never restart an agent.
+     */
+    capabilities,
+
+    /** What a new session gets. */
+    offered: Effect.gen(function* () {
+      const main = Option.isNone(received) ? null : yield* received.value.mainServer;
+      return main === null
+        ? capabilities
+        : [...capabilities, "work" as const, "skills-propose" as const];
+    }),
 
     /**
      * A thread that loads, also to be forked. Copilot's instructions belong to the loaded session, so

@@ -12,6 +12,7 @@ import {
   type EnvironmentStatusLine,
   environmentSwipeActions,
 } from "@t3tools/client-runtime/environment-page";
+import { mainServerLine } from "@t3tools/client-runtime/moorage-products";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { useGT, useMessages } from "gt-react-native";
@@ -33,6 +34,7 @@ import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-typ
 import { serverEnvironment } from "../../state/server";
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import type { RelayEnvironmentView } from "../connection/useConnectionController";
+import { workHomeAtom } from "../../moorage/products";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { useEnvironmentAccess, useEnvironmentActions } from "./environmentActions";
 
@@ -97,6 +99,7 @@ export function EnvironmentListRow(props: {
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const access = useEnvironmentAccess(environmentId, presentation);
+  const isMainServer = useAtomValue(workHomeAtom) === environmentId;
   const off = !environment.isEnabled && phase !== "unsupported";
   // The last freeze stays known after a machine drops; the drop is what matters then.
   const freeze = access.connected
@@ -174,7 +177,7 @@ export function EnvironmentListRow(props: {
               />
             }
             label={label}
-            description={line.text}
+            description={mainServerLine(line.text, isMainServer, m)}
             descriptionTone={line.tone}
             oneLine
             dimmed={off}

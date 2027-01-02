@@ -30,6 +30,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import * as Option from "effect/Option";
 import { mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { MainServerMark } from "~/moorage/products/MainServerMark";
 import type { MessageResolver } from "../../i18n/messages";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -361,6 +362,7 @@ export function SavedBackendListRow({
       }
       below={
         <>
+          <MainServerMark environmentId={environmentId} className="text-xs" />
           {diagnosis ? (
             <ConnectionDiagnosisSummary
               diagnosis={diagnosis}

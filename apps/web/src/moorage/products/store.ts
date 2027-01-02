@@ -302,6 +302,10 @@ appAtomRegistry.subscribe(
   { immediate: true },
 );
 
+/** The server that keeps Products, Work Items and skills for every app and agent. */
+const mainServerIdAtom = Atom.make((get) => get(homeAtom).server?.id ?? null);
+export const useMainServerId = () => useAtomValue(mainServerIdAtom);
+
 const readProductsState = () => appAtomRegistry.get(productsStateAtom);
 export const readProducts = () => readProductsState().products;
 

@@ -15188,6 +15188,7 @@
   "4f85f7af46f1ade0": ["Kod jest na ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "Klonowanie zostało anulowane.",
   "2ff9600d12402ef2": "Klonowanie",
+  "5865712bf8f65965": "Zaktualizuj tam Moorage Next, aby agenci mogli korzystać z elementów pracy.",
   "09eceda83cf2e2d6": [["titles"], " i ", ["more"], " więcej"],
   "bf7c1266e9cde3a9": ["Usunąć ", ["folder"], " z ", ["project"], "?"],
   "0a6b2a9ce6833221": ["Folder i jego pliki zostają na ", ["computer"], ". „Użyj go” w „Pobierz kod” na tym samym folderze przywraca go."],
@@ -15236,6 +15237,7 @@
   "53eccee766fc07f8": ["Gałąź ", ["branch"], " jest używana w innym folderze: ", ["folder"], "."],
   "4f7615309fb51ffa": [["name"], ": nie przywrócono gałęzi ", ["branch"]],
   "5b0ed3c4deb03dd0": [["name"], ": znów na gałęzi ", ["branch"]],
+  "a0e673172f0a85a2": "Serwer główny",
   "fcf16699f1c5c4a4": [
     [
       "count",

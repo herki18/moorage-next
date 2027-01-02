@@ -42,8 +42,10 @@ export const agentRules = (agent: {
   readonly capabilities: ReadonlySet<string> | undefined;
   /** Another agent started it. */
   readonly helper: boolean;
+  /** Another computer keeps the Work Items, and this one asks it. */
+  readonly linked?: boolean;
 }): ReadonlyArray<ProductInstructions> => {
-  const { driver, helper } = agent;
+  const { driver, helper, linked = false } = agent;
   const has = (capability: string) => agent.capabilities?.has(capability) === true;
   const heavyCommands = heavyCommandsRule();
   return [
@@ -52,8 +54,8 @@ export const agentRules = (agent: {
           serverText(
             "work_items",
             helper
-              ? helperWorkRules(findTools(driver, HELPER_WORK_TOOLS))
-              : workRules(findTools(driver, WORK_TOOLS)),
+              ? helperWorkRules(findTools(driver, HELPER_WORK_TOOLS), linked)
+              : workRules(findTools(driver, WORK_TOOLS), linked),
           ),
         ]
       : []),

@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
+import { usesWorkOf } from "@t3tools/client-runtime/moorage-products";
 import { workStateLabel } from "@t3tools/client-runtime/moorage-work";
 import {
   workMentionsIn,
@@ -14,6 +15,7 @@ import { useMemo } from "react";
 
 import { useScreenReaderEnabled } from "../lib/appState";
 import type { SelectableMarkdownWorkItem } from "../native/SelectableMarkdownText.types";
+import { serverEnvironment } from "../state/server";
 import { workEnvironment, workHomeAtom } from "./products";
 import { STATE_COLOR } from "./work";
 
@@ -53,9 +55,12 @@ const namedAtom = Atom.family((key: string) => {
     ReadonlyArray<WrittenWorkMention>,
   ];
   return Atom.make((get): ReadonlyArray<Named> => {
-    // Work's numbers are its own server's: a thread on another server names other things.
     const home = get(workHomeAtom);
-    if (home === null || home !== environmentId) return NONE;
+    if (
+      home === null ||
+      !usesWorkOf(home, environmentId, get(serverEnvironment.configValueAtom(environmentId)))
+    )
+      return NONE;
     const list = Option.getOrNull(
       AsyncResult.value(get(workEnvironment.list({ environmentId: home, input: {} }))),
     );
@@ -100,7 +105,7 @@ const namedAtom = Atom.family((key: string) => {
 });
 
 /**
- * The Work Items a message names that exist on its thread's server, as pills. While a reply streams
+ * The Work Items a message names, of the server its thread's agents use, as pills. While a reply streams
  * in, a name that ends the text is left as text: "Bug 2" may still become "Bug 23".
  */
 export function useWorkMentions(

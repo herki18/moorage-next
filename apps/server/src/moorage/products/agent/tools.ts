@@ -22,7 +22,7 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../../../vcs/VcsStatusBroadcaster.ts";
-import { offeredToLinksToo, offeredWhereWorkIsKept } from "../../offeredTools.ts";
+import { offeredToLinksToo, offeredWhereProjectsAreKept } from "../../offeredTools.ts";
 import * as CheckoutSetup from "../CheckoutSetup.ts";
 
 const dependencies = [
@@ -87,7 +87,7 @@ const CheckoutsTool = Tool.make("project_checkouts", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWhereProjectsAreKept);
 
 /** What a linked environment is given to clone, since only the server that keeps Projects knows. */
 export const ProjectCode = Schema.Struct({

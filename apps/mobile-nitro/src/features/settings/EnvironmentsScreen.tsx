@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/environment-page";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
+import { mainServerLine } from "@t3tools/client-runtime/moorage-products";
 import { pullRequestRoutingSummary } from "@t3tools/client-runtime/pull-request-routing-options";
 import type { Discovery } from "@t3tools/client-runtime/relay";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -25,6 +26,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { useRef, useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { homeAtom as mainServerAtom } from "../../moorage/products.ts";
 import { copyText } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import {
@@ -211,6 +213,7 @@ function EnvironmentRow(props: {
   const { entry, connection, serverConfig } = presentation;
   const { environmentId, label } = entry.target;
   const access = useEnvironmentAccess(presentation);
+  const isMainServer = useAtomValue(mainServerAtom) === environmentId;
   const off = !entry.enabled && connection.phase !== "unsupported";
   // The last freeze stays known after a machine drops; the drop is what matters then.
   const freeze = access.connected
@@ -276,7 +279,7 @@ function EnvironmentRow(props: {
           }
           title={label}
           {...(off ? { tint: theme.tertiary } : {})}
-          subtitle={line.text}
+          subtitle={mainServerLine(line.text, isMainServer, m)}
           subtitleLines={1}
           subtitleColor={off ? theme.tertiary : toneColor(theme, line.tone)}
           chevron

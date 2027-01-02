@@ -3,6 +3,7 @@ import * as Layer from "effect/Layer";
 
 import { instructionCopySource } from "../instructions/instructionCopy.ts";
 import { mcpServerCopySource } from "../mcpServers/GivenServers.ts";
+import * as AnsweredRequests from "../mainServer/AnsweredRequests.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import { keepsProducts } from "../products/home.ts";
 import { skillCopySource } from "../skills/skillCopy.ts";
@@ -22,7 +23,10 @@ export const layerReceived = Layer.unwrap(
   ),
 ).pipe(withoutIt);
 
-/** `CopySender`, on the server that keeps Products. A feature adds its source here. */
+/**
+ * What the server that keeps Products has for the servers it is linked with: `CopySender`, where a
+ * feature adds its source, and the requests it answered them.
+ */
 export const layerSender = Layer.unwrap(
   Effect.map(keepsProducts, (keeps) =>
     keeps
@@ -36,7 +40,7 @@ export const layerSender = Layer.unwrap(
             ]);
             return sender;
           }),
-        ).pipe(Layer.provide(MoorageDatabase.layer))
+        ).pipe(Layer.merge(AnsweredRequests.layer), Layer.provide(MoorageDatabase.layer))
       : Layer.empty,
   ),
 ).pipe(withoutIt);

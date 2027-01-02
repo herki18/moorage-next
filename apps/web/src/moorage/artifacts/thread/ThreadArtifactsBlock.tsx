@@ -21,13 +21,8 @@ import { ArtifactAge } from "../ArtifactAge";
 import { ArtifactPicture } from "../ArtifactPicture";
 import { useThreadSummary } from "../data";
 import { lookOf } from "../kinds";
-import {
-  dragArtifact,
-  openThreadArtifact,
-  openThreadArtifacts,
-  openPicture,
-  threadArtifactsPage,
-} from "./openArtifact";
+import { dragArtifact, openThreadArtifact, openThreadArtifacts, openPicture } from "./openArtifact";
+import { threadArtifactsPage } from "./threadArtifactsPage";
 
 /** What the thread made or holds, as a block of T3 Code's details card. */
 export function ThreadArtifactsBlock({ threadRef }: { readonly threadRef: ScopedThreadRef }) {

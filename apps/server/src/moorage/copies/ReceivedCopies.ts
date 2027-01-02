@@ -1,4 +1,4 @@
-import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import type { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   type MoorageCopyAnswer,
   MoorageCopyDigest,
@@ -90,6 +90,14 @@ export interface ReceivedCopy {
   ) => Effect.Effect<Uint8Array, CopiesUnavailableError | CopyReplacedError>;
 }
 
+/** The server that keeps Work Items, skills and instructions for this one's agents. */
+export interface MainServer {
+  /** Of the job, for good; null while that server is too old to send it. */
+  readonly id: string | null;
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}
+
 /**
  * The copies this server holds of what the server that keeps Products gives its threads. Only
  * `copyHttp.ts` writes here. A copy lasts exactly as long as the link that brought it. The service
@@ -103,6 +111,11 @@ export class ReceivedCopies extends Context.Service<
      * longer lets a link send one. Read it once for everything that must fit together.
      */
     readonly read: (kind: string) => Effect.Effect<ReceivedCopy | null, CopiesUnavailableError>;
+    /**
+     * Who sends the copies, as last heard. It stays when the link expires or that server is off;
+     * null once a person ended the link. Held in memory, so reading it waits for nothing.
+     */
+    readonly mainServer: Effect.Effect<MainServer | null>;
     /** One event after each copy that changed or ended here. A confirmation is none. */
     readonly changes: Stream.Stream<void>;
     readonly offer: (
@@ -132,6 +145,13 @@ interface CopyRow {
   readonly confirmed_at: number;
 }
 
+interface MainServerRow {
+  readonly id: string | null;
+  readonly environment_id: EnvironmentId;
+  readonly label: string;
+  readonly session_id: AuthSessionId;
+}
+
 const DigestsJson = Schema.fromJsonString(Schema.Array(MoorageCopyDigest));
 const encodeDigests = Schema.encodeSync(DigestsJson);
 const decodeDigests = Schema.decodeEffect(DigestsJson);
@@ -148,12 +168,43 @@ const make = Effect.gen(function* () {
   const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
   let asked: { readonly sessionId: AuthSessionId; readonly blobs: ReadonlySet<string> } | undefined;
 
-  const isLive = (sessionId: AuthSessionId) =>
+  let main: MainServerRow | undefined = (yield* sql<MainServerRow>`SELECT * FROM main_server`)[0];
+
+  const stateOf = (sessionId: AuthSessionId) =>
     sessions.verifyActive(sessionId).pipe(
-      Effect.as(true),
-      Effect.catchIf(SessionStore.isSessionCredentialInvalidError, () => Effect.succeed(false)),
+      Effect.as("live" as const),
+      Effect.catchIf(SessionStore.isSessionCredentialInvalidError, (error) =>
+        Effect.succeed(
+          error._tag === "SessionTokenExpiredError" ? ("expired" as const) : ("ended" as const),
+        ),
+      ),
       Effect.mapError(unavailable("read")),
     );
+  const isLive = (sessionId: AuthSessionId) =>
+    Effect.map(stateOf(sessionId), (state) => state === "live");
+
+  const learnMain = Effect.fnUntraced(function* (
+    { environmentId, label, mainServer }: MoorageCopyRequest["from"],
+    sessionId: AuthSessionId,
+  ) {
+    const now: MainServerRow = {
+      id: mainServer ?? null,
+      environment_id: environmentId,
+      label,
+      session_id: sessionId,
+    };
+    if (
+      main?.id === now.id &&
+      main.environment_id === environmentId &&
+      main.label === label &&
+      main.session_id === sessionId
+    )
+      return;
+    yield* sql`INSERT OR REPLACE INTO main_server ${sql.insert({ one: 1, ...now })}`.pipe(
+      Effect.mapError(unavailable("write")),
+    );
+    main = now;
+  });
 
   /** Except those an offer still waits for. */
   const dropUnnamedBlobs = (offered: ReadonlyArray<string> = []) => sql`
@@ -228,6 +279,7 @@ const make = Effect.gen(function* () {
         return yield* new CopyFromOtherHomeError({ by: other.from_label });
       yield* end(other.session_id);
     }
+    yield* learnMain(from, sessionId);
 
     const at = yield* Clock.currentTimeMillis;
     const result = yield* sql
@@ -307,8 +359,13 @@ const make = Effect.gen(function* () {
     Stream.runForEach((change) =>
       change.type === "clientRemoved"
         ? Effect.gen(function* () {
-            if (yield* isLive(change.sessionId)) return;
+            const state = yield* stateOf(change.sessionId);
+            if (state === "live") return;
             yield* end(change.sessionId).pipe(writing.withPermit);
+            // Linking again ends the old session after the new one may have brought its copies.
+            if (state === "expired" || main?.session_id !== change.sessionId) return;
+            yield* sql`DELETE FROM main_server`;
+            main = undefined;
           }).pipe(
             Effect.catch((cause) =>
               Effect.logWarning("Could not end the copies of a removed link", { cause }),
@@ -321,6 +378,11 @@ const make = Effect.gen(function* () {
 
   return ReceivedCopies.of({
     read,
+    mainServer: Effect.sync(() =>
+      main === undefined
+        ? null
+        : { id: main.id, environmentId: main.environment_id, label: main.label },
+    ),
     changes: Stream.fromPubSub(changed),
     offer,
     keepBlob: Effect.fn("ReceivedCopies.keepBlob")(function* (digest, bytes, sessionId) {

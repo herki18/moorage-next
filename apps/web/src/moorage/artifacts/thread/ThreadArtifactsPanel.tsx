@@ -11,7 +11,8 @@ import { ArtifactRow } from "../ArtifactRow";
 import { total, useArtifactList } from "../data";
 import { OpenArtifact } from "../OpenArtifact";
 import { ReadMore } from "../ReadMore";
-import { dragArtifact, openThreadArtifact, threadArtifactsPage } from "./openArtifact";
+import { dragArtifact, openThreadArtifact } from "./openArtifact";
+import { threadArtifactsPage } from "./threadArtifactsPage";
 
 function ArtifactList({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const navigate = useNavigate();

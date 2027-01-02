@@ -22,7 +22,8 @@ import { environmentProjects } from "../state/threads.ts";
 /** The Projects of the one server that keeps them, chosen as in apps/mobile (see MOORAGE.md). */
 const productsEnvironment = createMoorageProductsEnvironmentAtoms(connectionAtomRuntime);
 
-const homeAtom = Atom.map(
+/** The server that keeps them, once it is known. */
+export const homeAtom = Atom.map(
   createPhoneProductsHomeAtom({
     presentationsAtom: environmentPresentations.presentationsAtom,
     configValueAtom: serverEnvironment.configValueAtom,

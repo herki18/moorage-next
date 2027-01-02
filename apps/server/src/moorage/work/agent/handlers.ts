@@ -1,14 +1,13 @@
-import { type MoorageWorkItem, MoorageWorkUnavailableError } from "@t3tools/contracts/moorageWork";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { makeCallingAgent } from "../../callingAgent.ts";
-import * as ProductStore from "../../products/ProductStore.ts";
-import * as WorkStore from "../WorkStore.ts";
+import { makeAskMainServer } from "../../mainServer/askMainServer.ts";
+import type { Served } from "../../mainServer/Served.ts";
 import { makePassedWords } from "./passedWords.ts";
-import { type WorkItemRef, WorkToolkit } from "./tools.ts";
+import { workServed } from "./served.ts";
+import { WorkToolkit } from "./tools.ts";
 
 /** A Proposed item keeps no landings, so work on it would not show. */
 const PROPOSED_NEXT =
@@ -16,264 +15,55 @@ const PROPOSED_NEXT =
 const HELPER_PROPOSED_NEXT =
   "Nobody accepted this item yet, and it takes landings only once it is accepted. If your task quotes the person's own words for it, accept it with work_decide and that sentence. If not, do your task and say in your result that the item waits for the person's yes.";
 
-const refOf = (item: MoorageWorkItem): WorkItemRef => ({
-  number: item.number,
-  kind: item.kind,
-  title: item.title,
-  state: item.state,
-  revision: item.revision,
-});
-
-const CHANGED_PARTS = [
-  ["parent", "the parent"],
-  ["title", "the title"],
-  ["area", "the area"],
-  ["priority", "the priority"],
-  ["size", "the size"],
-  ["impact", "the impact"],
-  ["origin", "the origin"],
-  ["problem", "the problem"],
-  ["scope", "the scope"],
-  ["approach", "the approach"],
-  ["requirements", "the requirements"],
-  ["acceptance", "the acceptance lines"],
-] as const;
-
-/** An agent's change leaves a note, so the history says which agent changed what. */
-const changeNote = (input: Partial<Record<(typeof CHANGED_PARTS)[number][0], unknown>>) => {
-  const parts = CHANGED_PARTS.flatMap(([key, words]) => (input[key] === undefined ? [] : [words]));
-  if (parts.length === 0) return undefined;
-  const listed =
-    parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-  return `Changed ${listed}.`;
-};
-
-const requirementLines = (
-  requirements:
-    | ReadonlyArray<{
-        readonly id?: number | undefined;
-        readonly text: string;
-        readonly deferred?: boolean | undefined;
-      }>
-    | undefined,
-) =>
-  requirements?.map(({ id, text, deferred }) => ({
-    ...(id === undefined ? {} : { id }),
-    text,
-    deferred: deferred ?? false,
-  }));
-
-const acceptanceLines = (
-  acceptance:
-    | ReadonlyArray<{
-        readonly id?: number | undefined;
-        readonly text: string;
-        readonly covers?: ReadonlyArray<number> | undefined;
-      }>
-    | undefined,
-) =>
-  acceptance?.map(({ id, text, covers }) => ({
-    ...(id === undefined ? {} : { id }),
-    text,
-    covers: covers ?? [],
-  }));
-
 const make = Effect.gen(function* () {
-  const store = yield* Effect.serviceOption(WorkStore.WorkStore);
-  const products = yield* Effect.serviceOption(ProductStore.ProductStore);
+  const ask = yield* makeAskMainServer;
+  const main = yield* workServed;
   const caller = yield* makeCallingAgent("Work");
   const passedWords = yield* makePassedWords;
 
-  const work = Effect.fn("WorkTools.work")(function* () {
+  const agent = Effect.fn("WorkTools.agent")(function* () {
     yield* McpInvocationContext.requireMcpCapability("work");
-    if (Option.isNone(store))
-      return yield* new MoorageWorkUnavailableError({ operation: "elsewhere" });
-    return store.value;
+    return yield* caller();
   });
 
+  /** For a tool whose every parameter goes to the main server as it is. */
+  const asks =
+    <I, A, E>(tool: Served<I, A, E>) =>
+    (input: I) =>
+      Effect.flatMap(agent(), ({ actor }) => ask(tool, input, actor));
+
+  /** For a decision: the words are checked here, where the person typed them. */
+  const decides =
+    <I extends { readonly words?: string | undefined }, A, E>(
+      tool: Served<I & { readonly note?: string | undefined }, A, E>,
+    ) =>
+    (input: I) =>
+      Effect.gen(function* () {
+        const calling = yield* agent();
+        const note = yield* passedWords(calling, input.words);
+        return yield* ask(tool, { ...input, note }, calling.actor);
+      });
+
   return {
-    work_list: McpToolAccess.reads((input) =>
-      Effect.gen(function* () {
-        const service = yield* work();
-        const listed = yield* service.list;
-        const final = new Set(
-          listed.kinds.flatMap((kind) =>
-            kind.states.filter((state) => state.final).map((state) => `${kind.key}:${state.key}`),
-          ),
-        );
-        const query = input.query?.toLowerCase().replace(/^#/, "");
-        const matched = listed.items
-          .filter(
-            (item) =>
-              (input.project === undefined || item.project === input.project) &&
-              (input.kind === undefined || item.kind === input.kind) &&
-              (input.state === undefined || item.state === input.state) &&
-              (input.finished === true ||
-                (!item.archived && !final.has(`${item.kind}:${item.state}`))) &&
-              (query === undefined ||
-                String(item.number) === query ||
-                item.title.toLowerCase().includes(query)),
-          )
-          .reverse();
-        const limit = input.limit ?? 50;
-        const projectList = Option.isNone(products)
-          ? []
-          : (yield* products.value.list.pipe(
-              Effect.orElseSucceed(() => ({ products: [], revision: 0 })),
-            )).products.flatMap((product) =>
-              product.projects.map((project) => ({
-                slug: project.slug,
-                name: project.name,
-                product: product.slug,
-                repository: project.repository,
-                areas: product.areas,
-              })),
-            );
-        return {
-          items: matched.slice(0, limit).map((item) => ({
-            number: item.number,
-            kind: item.kind,
-            title: item.title,
-            state: item.state,
-            project: item.project,
-            parent: item.parent,
-            area: item.area,
-          })),
-          more: matched.length > limit,
-          milestones: listed.milestones
-            .filter(
-              (milestone) =>
-                (input.project === undefined || milestone.project === input.project) &&
-                (input.finished === true || milestone.status !== "closed"),
-            )
-            .map((milestone) => ({
-              number: milestone.number,
-              project: milestone.project,
-              title: milestone.title,
-              status: milestone.status,
-              members: milestone.members,
-            })),
-          projects: projectList.filter(
-            (project) => input.project === undefined || project.slug === input.project,
-          ),
-        };
-      }),
-    ),
-    work_read: McpToolAccess.reads((input) =>
-      Effect.gen(function* () {
-        const service = yield* work();
-        const listed = yield* service.list;
-        const milestone = listed.milestones.find(({ number }) => number === input.number);
-        if (milestone !== undefined) return { milestone, threads: [] };
-        const read = yield* service.get(input.number);
-        return {
-          item: read.item,
-          tasks: read.tasks,
-          threads: (listed.threads ?? [])
-            .filter((tie) => tie.number === input.number)
-            .map(({ environmentId, threadId, how }) => ({ environmentId, threadId, how })),
-        };
-      }),
-    ),
-    work_file: McpToolAccess.writesWithCapability((input) =>
-      Effect.gen(function* () {
-        const service = yield* work();
-        const { actor, environmentId, threadId } = yield* caller();
-        const { requirements, acceptance, ...rest } = input;
-        const requirementList = requirementLines(requirements);
-        const acceptanceList = acceptanceLines(acceptance);
-        const item = yield* service.create(
-          {
-            ...rest,
-            ...(requirementList === undefined ? {} : { requirements: requirementList }),
-            ...(acceptanceList === undefined ? {} : { acceptance: acceptanceList }),
-          },
-          actor,
-        );
-        yield* service.tie({ number: item.number, environmentId, threadId, how: "filed" }, actor);
-        return refOf(item);
-      }),
-    ),
-    work_update: McpToolAccess.writesWithCapability((input) =>
-      Effect.gen(function* () {
-        const service = yield* work();
-        const { actor } = yield* caller();
-        const { requirements, acceptance, ...rest } = input;
-        const requirementList = requirementLines(requirements);
-        const acceptanceList = acceptanceLines(acceptance);
-        const item = yield* service.update(
-          {
-            ...rest,
-            ...(requirementList === undefined ? {} : { requirements: requirementList }),
-            ...(acceptanceList === undefined ? {} : { acceptance: acceptanceList }),
-          },
-          actor,
-        );
-        const note = changeNote(input);
-        if (note !== undefined) yield* service.addNote({ number: item.number, text: note }, actor);
-        return refOf(item);
-      }),
-    ),
-    work_decide: McpToolAccess.writesWithCapability((input) =>
-      Effect.gen(function* () {
-        const service = yield* work();
-        const agent = yield* caller();
-        const note = yield* passedWords(agent, input.words);
-        return refOf(yield* service.decide({ ...input, note }, agent.actor));
-      }),
-    ),
-    work_mark_done: McpToolAccess.writesWithCapability((input) =>
-      Effect.gen(function* () {
-        const service = yield* work();
-        const agent = yield* caller();
-        const note = yield* passedWords(agent, input.words);
-        return refOf(yield* service.markDone({ ...input, note }, agent.actor));
-      }),
-    ),
-    work_send_back: McpToolAccess.writesWithCapability((input) =>
-      Effect.gen(function* () {
-        const service = yield* work();
-        const agent = yield* caller();
-        const note = yield* passedWords(agent, input.words);
-        return refOf(yield* service.sendBack({ ...input, note }, agent.actor));
-      }),
-    ),
-    work_note: McpToolAccess.writesWithCapability((input) =>
-      Effect.gen(function* () {
-        const service = yield* work();
-        const { actor } = yield* caller();
-        const note = yield* service.addNote(input, actor);
-        return { number: input.number, sequence: note.sequence };
-      }),
-    ),
-    work_record_landing: McpToolAccess.writesWithCapability((input) =>
-      Effect.gen(function* () {
-        const service = yield* work();
-        const { actor } = yield* caller();
-        return refOf(yield* service.recordLanding(input, actor));
-      }),
-    ),
-    work_link_pull_request: McpToolAccess.writesWithCapability((input) =>
-      Effect.gen(function* () {
-        const service = yield* work();
-        const { actor } = yield* caller();
-        return refOf(yield* service.linkPullRequest(input, actor));
-      }),
-    ),
+    work_list: McpToolAccess.reads(asks(main.list)),
+    work_read: McpToolAccess.reads(asks(main.read)),
+    work_file: McpToolAccess.writesWithCapability(asks(main.file)),
+    work_update: McpToolAccess.writesWithCapability(asks(main.update)),
+    work_decide: McpToolAccess.writesWithCapability(decides(main.decide)),
+    work_mark_done: McpToolAccess.writesWithCapability(decides(main.markDone)),
+    work_send_back: McpToolAccess.writesWithCapability(decides(main.sendBack)),
+    work_note: McpToolAccess.writesWithCapability(asks(main.note)),
+    work_record_landing: McpToolAccess.writesWithCapability(asks(main.recordLanding)),
+    work_link_pull_request: McpToolAccess.writesWithCapability(asks(main.linkPullRequest)),
     work_attach: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const service = yield* work();
-        const { actor, environmentId, helper, threadId } = yield* caller();
-        const tie = yield* service.tie(
-          { number: input.number, environmentId, threadId, how: "worked_on" },
-          actor,
-        );
-        const { state } = (yield* service.get(tie.number)).item;
+        const { actor, helper } = yield* agent();
+        const attached = yield* ask(main.attach, input, actor);
         return {
-          number: tie.number,
-          how: tie.how,
-          state,
-          ...(state === "proposed" ? { next: helper ? HELPER_PROPOSED_NEXT : PROPOSED_NEXT } : {}),
+          ...attached,
+          ...(attached.state === "proposed"
+            ? { next: helper ? HELPER_PROPOSED_NEXT : PROPOSED_NEXT }
+            : {}),
         };
       }),
     ),
