@@ -18,6 +18,7 @@ import { LimitWindows } from "../../components/usage/UsageLimits";
 import { cn } from "../../lib/utils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { environmentPresentations } from "../../state/presentation";
+import { useCardLimits, useModelButtonAccountLabel, usePickerNow } from "./PickerAccountUsage";
 
 interface ModelButtonCardProps {
   readonly environmentId: EnvironmentId | null;
@@ -46,6 +47,7 @@ function ModelButtonCardTrigger({
   readonly suppressed: boolean;
   readonly render: ReactElement;
 }) {
+  const account = useModelButtonAccountLabel(card.environmentId, card.entry, card.model);
   const [open, setOpen] = useState(false);
   const shown = open && !suppressed;
   return (
@@ -54,6 +56,8 @@ function ModelButtonCardTrigger({
         // Typed for its default <a>; the props and ref land on the rendered button.
         {...(buttonProps as ComponentPropsWithRef<"a">)}
         render={render}
+        // Not in the name, which stays the model that voice control and tests ask for.
+        aria-description={account ?? undefined}
         // A tooltip's timing, though the card is too rich for the shared tooltip.
         delay={OPEN_DELAY_MS}
         closeDelay={CLOSE_GRACE_MS}
@@ -79,11 +83,11 @@ function ModelButtonCardBody(props: ModelButtonCardProps) {
   const machine = environmentId
     ? presentations.get(environmentId)?.serverConfig?.environment.label
     : undefined;
-  // The card mounts on open, so its numbers are as of opening.
-  const [now] = useState(() => Date.now());
+  const now = usePickerNow();
   const usage = environmentId
     ? accountUsageReader({ presentations, environmentId, now })(props.instanceId, props.model)
     : null;
+  const limits = useCardLimits(usage, now);
   const title = props.detail ? `${props.modelLabel} · ${props.detail}` : props.modelLabel;
   const firstOut = usage?.tightest && usage.windows.length > 1 ? usage.tightest.label : null;
 
@@ -121,7 +125,8 @@ function ModelButtonCardBody(props: ModelButtonCardProps) {
             compact
             driver={usage.account.driver}
             accentColor={usage.account.accentColor}
-            windows={usage.windows}
+            windows={limits.windows}
+            marks={limits.marks}
             now={now}
           />
           {firstOut ? (

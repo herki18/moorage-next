@@ -158,6 +158,8 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
           side={PICKER_TOOLTIP_SIDE}
           sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
           align="center"
+          // The button's aria-label is the same text.
+          describesTrigger={false}
         >
           {tooltip}
         </TooltipPopup>

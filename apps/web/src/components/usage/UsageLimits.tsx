@@ -25,6 +25,7 @@ import { Fragment, useLayoutEffect, useState } from "react";
 
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { observeResize } from "../../lib/observeResize";
+import { cn } from "../../lib/utils";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
@@ -121,14 +122,24 @@ export function usePaceMark(timeLeft: number | null) {
   return [setBar, roomy ? paceMarkStyles(timeLeft) : null] as const;
 }
 
+/** How the model button's card draws a limit; `status` stands in for a number that no longer holds. */
+export interface LimitMark {
+  readonly color: string;
+  readonly fill: number;
+  readonly className?: string;
+  readonly status?: string;
+}
+
 function WindowBar({
   color,
   window,
   now,
+  mark,
 }: {
   readonly color: string;
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
+  readonly mark?: LimitMark | undefined;
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
@@ -136,6 +147,7 @@ function WindowBar({
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
+  const fill = mark?.fill ?? displayed;
   const timeLeft = paceRemainingPercent(window, now);
   const [barRef, paceMark] = usePaceMark(
     timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
@@ -167,7 +179,7 @@ function WindowBar({
         <div
           ref={barRef}
           role="img"
-          aria-label={summary}
+          aria-label={mark?.status ? `${label}: ${mark.status}` : summary}
           tabIndex={0}
           className="relative h-6 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         />
@@ -176,13 +188,14 @@ function WindowBar({
         <>
           <div className="flex flex-col gap-0.5">
             <span className="text-foreground">
-              {showUsed
-                ? timeLeft !== null
-                  ? gt`${{ used: displayed }}% used · ${{ timeLeft }}% of the window left`
-                  : gt`${{ used: displayed }}% used`
-                : timeLeft !== null
-                  ? gt`${{ remaining }}% left · ${{ timeLeft }}% of the window left`
-                  : gt`${{ remaining }}% left`}
+              {mark?.status ??
+                (showUsed
+                  ? timeLeft !== null
+                    ? gt`${{ used: displayed }}% used · ${{ timeLeft }}% of the window left`
+                    : gt`${{ used: displayed }}% used`
+                  : timeLeft !== null
+                    ? gt`${{ remaining }}% left · ${{ timeLeft }}% of the window left`
+                    : gt`${{ remaining }}% left`)}
             </span>
             {timeLeft !== null ? (
               <span className="text-muted-foreground">
@@ -203,10 +216,10 @@ function WindowBar({
       {/* Clip both layers so the gap exposes even a translucent composer surface. */}
       <div className="absolute inset-0" style={paceMark?.gap}>
         <div className="absolute inset-x-0 inset-y-1.5 rounded-full bg-muted" />
-        {displayed > 0 ? (
+        {fill > 0 ? (
           <div
             className="absolute inset-y-1.5 left-0 rounded-full"
-            style={{ width: `${displayed}%`, backgroundColor: color }}
+            style={{ width: `${fill}%`, backgroundColor: mark?.color ?? color }}
           />
         ) : null}
       </div>
@@ -227,12 +240,15 @@ export function LimitWindows({
   windows,
   now,
   compact = false,
+  marks,
 }: {
   readonly driver: ServerProvider["driver"];
   readonly accentColor?: string | undefined;
   readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
   readonly now: number;
   readonly compact?: boolean;
+  /** By window id, for the limits drawn other than on the Usage page. */
+  readonly marks?: ReadonlyMap<string, LimitMark> | undefined;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
@@ -249,17 +265,24 @@ export function LimitWindows({
       {windows.map((window) => {
         const pace = paceOf(window, now);
         const resetsIn = formatResetsIn(window, now, m);
+        const mark = marks?.get(window.id);
         return (
           <Fragment key={window.id}>
             <span className="flex min-w-0 items-center gap-2 text-xs">
               <span className="truncate text-muted-foreground">{window.label}</span>
-              <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
-                {showUsed
-                  ? gt`${{ used: usageLimitDisplayPercent(remainingPercent(window), true) }}% used`
-                  : gt`${{ remaining: remainingPercent(window) }}% left`}
+              <span
+                className={cn(
+                  "ms-auto shrink-0 font-medium text-foreground tabular-nums",
+                  mark?.className,
+                )}
+              >
+                {mark?.status ??
+                  (showUsed
+                    ? gt`${{ used: usageLimitDisplayPercent(remainingPercent(window), true) }}% used`
+                    : gt`${{ remaining: remainingPercent(window) }}% left`)}
               </span>
             </span>
-            <WindowBar color={color} window={window} now={now} />
+            <WindowBar color={color} window={window} now={now} mark={mark} />
             <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
               {pace ? <PaceIcon pace={pace} /> : null}
               <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>
