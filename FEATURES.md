@@ -223,7 +223,7 @@ and desktop app.
 - A `/delegate` order or a model copied from a thread on one computer names the same account when
   it is pasted in a thread on another, where that account can have another id. One that isn't there
   becomes any account of its provider, with a notice, and never another account. On web and desktop.
-  ([#PR](https://github.com/herki18/moorage-next/pull/PR))
+  ([#161](https://github.com/herki18/moorage-next/pull/161))
 - A line under such a message says how many subagents started, still work and finished, opens the
   list of them, and warns when fewer started or one ran on another model or effort. (Story 10652,
   [#105](https://github.com/herki18/moorage-next/pull/105))
