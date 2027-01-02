@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { cn } from "~/lib/utils";
-import { visibleText } from "./visibleText";
+import { visibleText } from "@t3tools/shared/moorageVisibleText";
 
 /** Instructions word for word, to read. */
 export function InstructionsText({
