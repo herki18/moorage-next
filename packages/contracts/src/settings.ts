@@ -1366,6 +1366,10 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
+/** Moorage Next: the provider's own with ours where it sends none, or ours for every thread. */
+export const PromptSuggestionSource = Schema.Literals(["auto", "moorage"]);
+export type PromptSuggestionSource = typeof PromptSuggestionSource.Type;
+
 /** Moorage Next: with the code they came from, or wherever the computer's `CARGO_TARGET_DIR` says. */
 export const RustBuilds = Schema.Literals(["worktree", "computer"]);
 export type RustBuilds = typeof RustBuilds.Type;
@@ -1631,6 +1635,17 @@ export const ServerSettings = Schema.Struct({
   turnLimits: Schema.NullOr(TurnLimits).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   /** Moorage Next: apps/server/src/moorage/agentMemory. */
   agentMemory: AgentMemorySetting.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Moorage Next: apps/server/src/moorage/suggestions. */
+  promptSuggestionSource: PromptSuggestionSource.pipe(
+    Schema.withDecodingDefault(Effect.succeed("auto" as const)),
+  ),
+  /**
+   * Moorage Next: accounts and models that write a suggestion when the thread's own account can't,
+   * the first choice first. They get the thread's latest messages, so the list starts out empty.
+   */
+  promptSuggestionFallbacks: Schema.Array(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   /**
    * Moorage Next: the one folder for clones, worktrees and temporary files of agents
    * (apps/server/src/moorage/storage). Empty for the server's own data folder.
@@ -2490,6 +2505,8 @@ export const ServerSettingsPatch = Schema.Struct({
   agentWorkers: Schema.optionalKey(Schema.NullOr(AgentWorkers)),
   turnLimits: Schema.optionalKey(Schema.NullOr(TurnLimits)),
   agentMemory: Schema.optionalKey(AgentMemorySettingPatch),
+  promptSuggestionSource: Schema.optionalKey(PromptSuggestionSource),
+  promptSuggestionFallbacks: Schema.optionalKey(Schema.Array(ModelSelection)),
   agentFolder: Schema.optionalKey(TrimmedString),
   temporaryFilesAfterDays: Schema.optionalKey(Schema.NullOr(TemporaryFilesAfterDays)),
   rustBuilds: Schema.optionalKey(RustBuilds),

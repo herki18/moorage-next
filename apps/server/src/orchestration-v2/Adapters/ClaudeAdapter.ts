@@ -10,6 +10,7 @@ import {
   SEND_TO_USER_TOOL_NAME,
 } from "@t3tools/shared/toolOutput";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
+import { mayOfferSentSuggestion } from "@t3tools/provider-core/server/moorageSuggestions";
 import {
   canSuggestPrompt,
   offerablePromptSuggestion,
@@ -14370,7 +14371,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (
               settled === undefined ||
               !liveQuery.options.promptSuggestions ||
-              !canSuggestPrompt(settled.input) ||
+              !mayOfferSentSuggestion(settled.input) ||
               !(yield* promptSuggestionsEnabled) ||
               (yield* Ref.get(activeTurn)) !== null
             ) {

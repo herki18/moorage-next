@@ -804,6 +804,22 @@ fork's file.
     `ComposerCommandMenu.tsx`, `ModelMentionChip.tsx`, `QueuedRunsControl.tsx`,
     `SkillInlineText.tsx`, `TimelineUserMessageRow.tsx`, `composerSlashCommandSearch.ts`,
     `composerSubmission.ts` and `useComposerMenuItems.ts`.
+- Suggested prompts of our own (`apps/server/src/moorage/suggestions/`, its settings in
+  `apps/web/src/moorage/suggestions/`). T3 Code's files hold a line or a few each: `ws.ts` (an app
+  that shows a thread asks ours), `ProviderSessionManager.ts` (providers are off when the person
+  wants only ours), `server.ts`, `ServerEnvironment.ts`, the two settings in `settings.ts`, the
+  managed-policy baseline, and a row in `SettingsPanels.tsx` and both phone apps' settings.
+  - That an app subscribes to a thread's suggestion is what makes us look, so a thread nobody has open
+    costs nothing, and one that finished before a restart still gets its suggestion when it is opened.
+  - The call is `generateTranscriptionPostProcessing`, the one every provider has that turns a prompt
+    into a text. An operation of our own would need a line in each provider's package. It is called on
+    the account itself, never through T3 Code's `TextGeneration`, whose fallback sends the text to
+    whichever account has room.
+  - The prompt was tried on 30 real moments with Haiku 5.5 and compared with what the person typed
+    next; it has no evals. Small models hold back too often when told when to be silent.
+  - What an agent sent is also shown after turns nobody typed (`moorageSuggestions.ts` in
+    provider-core, one line each in the Claude and ACP adapters). Codex and Pi are left out there, as
+    each suggestion is a request of its own.
 - The new phone app's message box, model picker and `/` menu keep our parts in
   `apps/mobile-nitro/src/moorage/`, with single lines in T3 Code's `Composer.tsx`, `ModelPicker.tsx`
   and `ComposerCommandMenu.tsx`: `modelChipUsage.tsx` (the bar in the model button),

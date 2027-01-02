@@ -56,7 +56,9 @@ With Codex, Claude, Grok Build, and OpenCode 2.2.5+, send `/goal <criteria>` (fo
 
 Choose a default in **Settings → Threads** on web or desktop. A project's available default takes priority over the environment's. Without either, T3 Code tries your last selection. Add unlisted models in the provider’s **Models** section under **Settings → Providers** except for Antigravity.
 
-Use Tab or Right Arrow to accept a suggested prompt (space on mobile) or Escape to dismiss. Suggestions use your plan. Disable **Settings → Threads → Suggest next prompt** to stop requests. Claude stops suggesting when the account gets close to its plan limit. To keep suggestions until the limit is reached, turn on **Settings → Threads → Keep suggesting near the plan limit**.
+Use Tab or Right Arrow to accept a suggested prompt (space on mobile) or Escape to dismiss. Suggestions use your plan. You also see one after an answer that something else started, such as a helper's result or a pull request update, if the agent sent one. Disable **Settings → Threads → Suggest next prompt** to stop requests. Claude stops suggesting when the account gets close to its plan limit. To keep suggestions until the limit is reached, turn on **Settings → Threads → Keep suggesting near the plan limit**.
+
+Where the provider sends no suggestion, a small model writes one from the thread's latest messages while you have the thread open. It uses the thread's own account. When that account has less than 20% of a limit left, or fails, the accounts you add under **Settings → Threads → Accounts that step in** are tried in their order. They receive the thread's latest messages, so the list starts out empty. To leave out the provider's suggestions, which reread the whole conversation, set **Who writes suggestions** to **Always a small model**.
 
 ## Switch providers
 

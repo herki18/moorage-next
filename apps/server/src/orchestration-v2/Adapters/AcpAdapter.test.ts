@@ -2587,7 +2587,7 @@ describe("AcpAdapter", () => {
       yield* acp.thread.turn("Run the tests.");
       assert.deepEqual(
         acp.eventsOf("prompt_suggestion.updated").map((event) => event.text),
-        ["add tests for subtract", ""],
+        ["add tests for subtract", "", "show the logs"],
       );
     }).pipe(Effect.provide(layerTest)),
   );

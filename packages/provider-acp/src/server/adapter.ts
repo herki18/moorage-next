@@ -103,10 +103,8 @@ import {
 } from "@t3tools/shared/toolActivity";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import {
-  canSuggestPrompt,
-  offerablePromptSuggestion,
-} from "@t3tools/provider-core/server/promptSuggestion";
+import { mayOfferSentSuggestion } from "@t3tools/provider-core/server/moorageSuggestions";
+import { offerablePromptSuggestion } from "@t3tools/provider-core/server/promptSuggestion";
 import {
   makeAcpMcpOverAcpBridge,
   toAcpRequestError,
@@ -9712,7 +9710,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             turn === null ||
             turn.nativeThreadId !== sessionId ||
             !advertisePromptSuggestions ||
-            !canSuggestPrompt(turn.input) ||
+            !mayOfferSentSuggestion(turn.input) ||
             !(yield* promptSuggestionsEnabled)
           ) {
             return;

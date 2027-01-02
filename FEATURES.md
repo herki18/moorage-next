@@ -285,6 +285,18 @@ and desktop app.
   or for everything a search finds. A command that is off still runs, and typing its full name
   brings it back. Commands that repeat another one or do little here start off. On web, desktop and
   both phone apps. ([#101](https://github.com/herki18/moorage-next/pull/101))
+- The next prompt an agent suggests also shows after an answer that something else started: a
+  helper's result, a pull request update, a finished background task. T3 Code drops those.
+  ([#148](https://github.com/herki18/moorage-next/pull/148))
+- Where the provider sends no suggestion, a small model writes one from the thread's latest messages,
+  also for Cursor, Antigravity and others that never send any. It works only for a thread somebody has
+  open, with the thread's own account. Accounts you add in Settings → Threads step in, in your order,
+  when that one has less than 20% left or fails; no other account gets the text. "Always a small
+  model" leaves the provider's suggestions out. The phone apps have this choice too; the accounts are
+  chosen on the web. ([#159](https://github.com/herki18/moorage-next/pull/159))
+- "Keep suggesting near the plan limit" in Settings → Threads keeps Claude's suggestions coming until
+  the account is used up. Claude otherwise stops when the limit gets close.
+  ([#96](https://github.com/herki18/moorage-next/pull/96))
 
 ## Installation and updates
 

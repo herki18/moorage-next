@@ -688,7 +688,10 @@ export const layerWithOptions = (
       const promptSuggestionsEnabled = Option.isNone(serverSettings)
         ? Effect.succeed(false)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.promptSuggestionsEnabled),
+            Effect.map(
+              (settings) =>
+                settings.promptSuggestionsEnabled && settings.promptSuggestionSource === "auto",
+            ),
             Effect.orElseSucceed(() => false),
           );
       const promptSuggestionsNearLimit = Option.isNone(serverSettings)
