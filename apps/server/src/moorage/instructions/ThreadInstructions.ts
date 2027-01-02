@@ -32,12 +32,16 @@ export class ThreadInstructions extends Context.Service<
   ThreadInstructions,
   {
     /**
-     * For the thread's next turn: the Products' first, then the Projects'. An owner whose text
-     * ended since the thread got it is in it with version 0, as the conversation still holds the
-     * old text. Never fails a turn: when something can't be read, the thread keeps what it had.
+     * For the thread's next turn: the Products' first, then the Projects', then how work on those is
+     * delivered. An owner whose text ended since the thread got it is in it with version 0, as the
+     * conversation still holds the old text. Never fails a turn: when something can't be read, the
+     * thread keeps what it had.
      */
     readonly forTurn: (input: ThreadPlace) => Effect.Effect<ReadonlyArray<ProductInstructions>>;
-    /** What the thread's last turn worked with, and what its next one gets where that differs. */
+    /**
+     * What people wrote that the thread's last turn worked with, and what its next one gets where
+     * that differs.
+     */
     readonly ofThread: (
       input: ThreadPlace,
     ) => Effect.Effect<MoorageThreadInstructions, SqlError.SqlError | Schema.SchemaError>;
@@ -70,13 +74,19 @@ const decodeReceived = Schema.decodeEffect(ReceivedJson);
 
 const ownerKey = ({ kind, slug }: Pick<ProductInstructions, "kind" | "slug">) => `${kind}:${slug}`;
 
+const ORDER = ["product", "project", "delivery"];
+
 /** Each owner once, the Products before the Projects. */
-export const ownersInOrder = (
-  found: ReadonlyArray<ProductInstructions>,
-): ReadonlyArray<ProductInstructions> =>
+export const ownersInOrder = <Instructions extends ProductInstructions>(
+  found: ReadonlyArray<Instructions>,
+): ReadonlyArray<Instructions> =>
   [...new Map(found.map((entry) => [ownerKey(entry), entry])).values()].toSorted(
-    (left, right) => Number(left.kind === "project") - Number(right.kind === "project"),
+    (left, right) => ORDER.indexOf(left.kind) - ORDER.indexOf(right.kind),
   );
+
+/** The ones people wrote. Settings > Products shows the rest as fields of the Project. */
+const written = (instructions: ReadonlyArray<ProductInstructions>) =>
+  instructions.flatMap(({ kind, ...entry }) => (kind === "delivery" ? [] : [{ ...entry, kind }]));
 
 const make = Effect.gen(function* () {
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -154,15 +164,14 @@ const make = Effect.gen(function* () {
     forTurn,
     ofThread: Effect.fn("ThreadInstructions.ofThread")(function* (place) {
       const before = yield* held(place.threadId, place.forkedFrom);
-      const next = yield* forTurn(place);
+      const received = written(before.received);
+      const next = written(yield* forTurn(place));
       const store = yield* storeNow;
       return {
         ...(Option.isSome(store) ? yield* store.value.origin : { kept: false, unreadable: true }),
         ...before,
-        next:
-          buildProductInstructions(next) === buildProductInstructions(before.received)
-            ? null
-            : next,
+        received,
+        next: buildProductInstructions(next) === buildProductInstructions(received) ? null : next,
       };
     }),
     repositoriesOf,

@@ -25,6 +25,7 @@ import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { liveThreadShell, liveThreadsLayer } from "../../mcp/McpToolAccess.testkit.ts";
+import * as ProjectStoreV2 from "../../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 import {
@@ -35,7 +36,11 @@ import {
   servePeer,
 } from "../../peer/PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../../peer/PeerMcpClient.ts";
+import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
+import * as InstructionsHandlers from "../instructions/agent/handlers.ts";
+import { InstructionsToolkit } from "../instructions/agent/tools.ts";
+import * as ThreadInstructions from "../instructions/ThreadInstructions.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as InstructionStore from "../products/InstructionStore.ts";
 import * as ProductsDatabase from "../products/ProductsDatabase.ts";
@@ -55,6 +60,7 @@ import * as WorkStore from "../work/WorkStore.ts";
 import * as AnsweredRequests from "./AnsweredRequests.ts";
 import * as MainServerHandlers from "./handlers.ts";
 import { MainServerAnswer } from "./Served.ts";
+import * as MainServerChoice from "./MainServerChoice.ts";
 import { layerChoiceIn, layerStartsAs } from "./MainServerChoice.testkit.ts";
 import { MainServerToolkit } from "./tools.ts";
 
@@ -88,8 +94,7 @@ const layerStores = Layer.mergeAll(
 const startMain = Effect.fnUntraced(function* (older = false) {
   const stores = yield* Layer.build(layerStores);
   const products = Context.get(stores, ProductStore.ProductStore);
-  const { slug } = yield* products.addProduct({ name: "Wayfarer" });
-  yield* products.addProject({ product: slug, repository: "github.com/example/wayfarer-app" });
+  yield* addProject(products);
   const layerTools = McpHttpServer.toolkitRegistration(
     MainServerToolkit,
     MainServerHandlers.layer,
@@ -106,6 +111,7 @@ const startMain = Effect.fnUntraced(function* (older = false) {
     peer,
     items: Context.get(stores, WorkStore.WorkStore),
     skillStore: Context.get(stores, SkillStore.SkillStore),
+    instructionStore: Context.get(stores, InstructionStore.InstructionStore),
   };
 });
 type Main = Effect.Success<ReturnType<typeof startMain>>;
@@ -161,6 +167,19 @@ const layerThreads = Layer.effect(
   }),
 ).pipe(Layer.provide(liveThreadsLayer));
 
+/** The laptop's threads work in the Project's repository. */
+const layerThreadFolders = Layer.mergeAll(
+  Layer.succeed(ThreadInstructions.ThreadInstructions, {
+    repositoriesOf: () => Effect.succeed(["github.com/example/wayfarer-app"]),
+  } as unknown as ThreadInstructions.ThreadInstructions["Service"]),
+  Layer.succeed(ProjectStoreV2.ProjectStoreV2, {
+    get: () => Effect.succeedNone,
+  } as unknown as ProjectStoreV2.ProjectStoreV2["Service"]),
+  Layer.succeed(WorkspaceFolders.WorkspaceFolders, {
+    forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
+  } as unknown as WorkspaceFolders.WorkspaceFolders["Service"]),
+);
+
 /** As if the main server had sent its copies here once. */
 const layerReceived = ReceivedCopies.layer.pipe(
   Layer.provideMerge(layerChoiceIn(false, laptop.environmentId)),
@@ -180,8 +199,18 @@ const layerReceived = ReceivedCopies.layer.pipe(
   Layer.fresh,
 );
 
-/** A computer that keeps no Products, with the tools its agents have. */
-const startLaptop = Effect.fnUntraced(function* () {
+const addProject = Effect.fnUntraced(function* (products: ProductStore.ProductStore["Service"]) {
+  const { slug } = yield* products.addProduct({ name: "Wayfarer" });
+  yield* products.addProject({ product: slug, repository: "github.com/example/wayfarer-app" });
+});
+
+/**
+ * A computer that asks the main server, with the tools its agents have. Every server has stores of
+ * its own; the test that looks at them gives them, as they are not used while it asks.
+ */
+const startLaptop = Effect.fnUntraced(function* (
+  own: Layer.Layer<InstructionStore.InstructionStore> | Layer.Layer<never> = Layer.empty,
+) {
   /** How many replies to what an agent asks get lost on the way back. */
   const losing = yield* Ref.make(0);
   const lossy = Layer.effect(
@@ -211,6 +240,7 @@ const startLaptop = Effect.fnUntraced(function* () {
     Layer.mergeAll(
       McpToolAccess.HandlersLayer.layer(WorkHandlers.layer),
       McpToolAccess.HandlersLayer.layer(SkillHandlers.layer),
+      McpToolAccess.HandlersLayer.layer(InstructionsHandlers.layer),
     ).pipe(
       Layer.provideMerge(
         Layer.mergeAll(
@@ -233,11 +263,13 @@ const startLaptop = Effect.fnUntraced(function* () {
                 copy: null,
               }),
           }),
+          layerThreadFolders,
           PersonWords.layer,
           layerThreads,
           layerPlatform,
           Layer.succeedContext(linking),
           keeps(false),
+          own,
         ),
       ),
     ),
@@ -256,6 +288,7 @@ const startLaptop = Effect.fnUntraced(function* () {
   });
   const work = yield* WorkToolkit.pipe(Effect.provideContext(services));
   const skills = yield* MoorageSkillsToolkit.pipe(Effect.provideContext(services));
+  const instructions = yield* InstructionsToolkit.pipe(Effect.provideContext(services));
   const asAgent =
     (threadId: ThreadId) =>
     <A, E, R>(call: Effect.Effect<A, E, R>) =>
@@ -273,6 +306,7 @@ const startLaptop = Effect.fnUntraced(function* () {
     peers: Context.get(linking, PeerMcpClient.PeerMcpClient),
     losing,
     hear: Context.get(services, PersonWords.PersonWords).hear,
+    choice: Context.get(services, MainServerChoice.MainServerChoice),
     link: ({ peer }: Main, access: AuthMcpClientAccess = "full-access") =>
       linkTo(links, peer, access),
     work: <Name extends keyof typeof WorkToolkit.tools>(
@@ -299,6 +333,19 @@ const startLaptop = Effect.fnUntraced(function* () {
         Effect.map(
           (chunk) =>
             chunk.at(-1)!.result as Tool.Success<(typeof MoorageSkillsToolkit.tools)[Name]>,
+        ),
+        asAgent(threadId),
+      ),
+    instruct: <Name extends keyof typeof InstructionsToolkit.tools>(
+      name: Name,
+      params: Parameters<typeof instructions.handle<Name>>[1],
+      threadId = THREAD,
+    ) =>
+      instructions.handle(name, params).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map(
+          (chunk) => chunk.at(-1)!.result as Tool.Success<(typeof InstructionsToolkit.tools)[Name]>,
         ),
         asAgent(threadId),
       ),
@@ -422,6 +469,127 @@ it.effect("publishes a skill only after a yes typed on the computer that suggest
         words: "Do publish it",
       }).pipe(Effect.flip);
       assert.match(clicked.message, /only the person can publish it/);
+    }),
+  ),
+);
+
+it.effect(
+  "approves instructions only after a yes typed where they were suggested, to that text",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { hear, instruct, instructionStore: store } = yield* both;
+        const app = { kind: "project", slug: PROJECT } as const;
+        const later = TestClock.adjust("1 second");
+        const say = (text: string) => later.pipe(Effect.andThen(hear(typed(text))));
+        const suggest = (text: string, version = 0) =>
+          later.pipe(
+            Effect.andThen(
+              instruct("instructions_suggest", { ...app, version, text, reason: "Asked for." }),
+            ),
+          );
+        const decide = (
+          words: string,
+          decision: "approve" | "reject" = "approve",
+          thread = THREAD,
+        ) => instruct("instructions_decide", { ...app, decision, words }, thread);
+        const refusal = (...input: Parameters<typeof decide>) =>
+          Effect.map(Effect.flip(decide(...input)), ({ message }) => message);
+        const inUse = Effect.map(store.get(app), ({ text, version }) => [version, text]);
+
+        yield* say("Yes, approve it");
+        assert.match((yield* suggest("Tabs.")).message, /pass that on with instructions_decide/);
+        assert.match(yield* refusal("Yes, approve it"), /has not typed that sentence/);
+        yield* say("Yes, approve it");
+        assert.match(yield* refusal("Yes, approve it", "approve", HELPER), /no suggestion for/);
+        // Their yes was to another text.
+        yield* suggest("Spaces.");
+        assert.match(yield* refusal("Yes, approve it"), /has not typed that sentence/);
+        assert.deepEqual(yield* inUse, [0, ""]);
+        yield* say("yes");
+        assert.match((yield* decide("yes")).message, /^Approved as version 1\./);
+        assert.deepEqual(yield* inUse, [1, "Spaces."]);
+
+        // The person wrote their own text since.
+        yield* suggest("Dots.", 1);
+        yield* store.save(
+          { owner: app, text: "Mine.", expectedVersion: 1 },
+          { type: "person", name: null },
+        );
+        yield* say("Do it");
+        assert.match(yield* refusal("Do it"), /at version 2 now/);
+        // What a chat can't show needs a click, whatever was typed.
+        assert.match((yield* suggest("Dots.\u200B", 2)).message, /only the person can approve it/);
+        yield* say("Do it");
+        assert.match(yield* refusal("Do it"), /only the person can approve it/);
+        yield* decide("Do it", "reject");
+        assert.deepInclude(yield* store.get(app), { text: "Mine.", suggestions: [] });
+      }),
+    ),
+);
+
+it.effect("decides on instructions in the lists that are in use, also when that changes", () =>
+  run(
+    Effect.gen(function* () {
+      const own = yield* Layer.build(layerStores);
+      yield* addProject(Context.get(own, ProductStore.ProductStore));
+      const ownStore = Context.get(own, InstructionStore.InstructionStore);
+      const here = yield* startMain();
+      const there = yield* startLaptop(Layer.succeed(InstructionStore.InstructionStore, ownStore));
+      yield* there.link(here);
+      const app = { kind: "project", slug: PROJECT } as const;
+      const suggest = (text: string) =>
+        TestClock.adjust("1 second").pipe(
+          Effect.andThen(
+            there.instruct("instructions_suggest", {
+              ...app,
+              version: 0,
+              text,
+              reason: "Asked for.",
+            }),
+          ),
+        );
+      const sayYes = TestClock.adjust("1 second").pipe(Effect.andThen(there.hear(typed("yes"))));
+      const approve = there.instruct("instructions_decide", {
+        ...app,
+        decision: "approve",
+        words: "yes",
+      });
+      const inUse = (store: typeof ownStore) => Effect.map(store.get(app), ({ text }) => text);
+
+      // From when it was a main server itself. Its thread's yes must not reach what is not used.
+      yield* there.choice.take({ id: "own" });
+      yield* suggest("Tabs.");
+      yield* there.choice.follow(
+        {
+          id: "job",
+          environmentId: main.environmentId,
+          label: main.label,
+          chosenAt: 0,
+          over: [],
+          sessionId: "link",
+        },
+        "own",
+      );
+      yield* sayYes;
+      assert.match((yield* Effect.flip(approve)).message, /no suggestion for/);
+
+      yield* suggest("Spaces.");
+      yield* sayYes;
+      assert.match((yield* approve).message, /^Approved as version 1\./);
+      assert.deepEqual(
+        [yield* inUse(here.instructionStore), yield* inUse(ownStore)],
+        ["Spaces.", ""],
+      );
+
+      // The main one again, its own suggestion still waits and can be decided on.
+      yield* there.choice.take({ id: "own" });
+      yield* sayYes;
+      yield* approve;
+      assert.deepEqual(
+        [yield* inUse(here.instructionStore), yield* inUse(ownStore)],
+        ["Spaces.", "Tabs."],
+      );
     }),
   ),
 );

@@ -1,9 +1,10 @@
-import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
+import { NonNegativeInt, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import {
   MOORAGE_INSTRUCTIONS_MAX_BYTES,
   MoorageInstructionsNotFoundError,
   MoorageInstructionsOwner,
   MoorageInstructionsReason,
+  MoorageInstructionsSuggestionGoneError,
   MoorageInstructionsTooLongError,
 } from "@t3tools/contracts/moorageInstructions";
 import { MoorageProductsUnavailableError } from "@t3tools/contracts/moorageProducts";
@@ -48,6 +49,7 @@ const InstructionsToolFailure = Schema.Union([
   McpCapabilityUnavailableError,
   InstructionsNotOfThreadError,
   MoorageInstructionsNotFoundError,
+  MoorageInstructionsSuggestionGoneError,
   MoorageInstructionsTooLongError,
   MoorageProductsUnavailableError,
 ]);
@@ -78,7 +80,7 @@ const ReadTool = Tool.make("instructions_read", {
 
 const SuggestTool = Tool.make("instructions_suggest", {
   description:
-    "Suggest new instructions for every later thread of this thread's Product or Project. Nothing changes until a person approves it in Settings > Products; no tool can approve. A new suggestion replaces your earlier one.",
+    "Suggest new instructions for every later thread of this thread's Product or Project. Nothing changes until a person approves it. A new suggestion replaces your earlier one.",
   parameters: Schema.Struct({
     ...MoorageInstructionsOwner.fields,
     version: NonNegativeInt.annotate({
@@ -102,4 +104,25 @@ const SuggestTool = Tool.make("instructions_suggest", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
-export const InstructionsToolkit = Toolkit.make(ReadTool, SuggestTool);
+const DecideTool = Tool.make("instructions_decide", {
+  description:
+    "Approve or reject the instructions this thread suggested, once the person says so in this chat. First show them what would change and ask. A yes to something else, or from before the suggestion, does not count.",
+  parameters: Schema.Struct({
+    ...MoorageInstructionsOwner.fields,
+    decision: Schema.Literals(["approve", "reject"]),
+    words: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)).annotate({
+      description: "The person's own whole sentence, copied exactly from their message.",
+    }),
+  }),
+  success: Schema.Struct({ message: Schema.String }),
+  failure: InstructionsToolFailure,
+  dependencies,
+})
+  .annotate(Tool.Title, "Approve or reject suggested instructions")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
+
+export const InstructionsToolkit = Toolkit.make(ReadTool, SuggestTool, DecideTool);

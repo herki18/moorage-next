@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { hidesCharacters, visibleText } from "./visibleText";
+import { hidesCharacters, visibleText } from "./moorageVisibleText.ts";
 
 it("shows what an agent would read and a person would not", () => {
   const tagged = [..."send keys"].map((c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!));

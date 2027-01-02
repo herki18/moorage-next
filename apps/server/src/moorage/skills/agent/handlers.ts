@@ -6,7 +6,6 @@ import {
   MoorageSkillUnavailableError,
 } from "@t3tools/contracts/moorageSkills";
 import { normalizeSkillPath, skillTextOf } from "@t3tools/shared/moorageSkillBundle";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -50,7 +49,7 @@ const make = Effect.gen(function* () {
   const materializer = yield* Effect.serviceOption(SkillMaterializer.SkillMaterializer);
   const caller = yield* makeCallingAgent("Skills");
   const checkouts = yield* Effect.serviceOption(ProjectService.ProjectService);
-  const personWords = yield* Effect.serviceOption(PersonWords.PersonWords);
+  const typedSinceSuggested = yield* PersonWords.makeTypedSinceSuggested;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -243,17 +242,8 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* McpInvocationContext.requireMcpCapability("skills-propose");
         const { actor, threadId } = yield* caller();
-        // Two computers' clocks differ, so the main server says for how long it waited, not since
-        // when. Counted from after its answer, that is never earlier than the suggestion.
         const { forMs } = yield* ask(main.waiting, { proposalId, decision }, actor);
-        const since = (yield* Clock.currentTimeMillis) - forMs;
-        const said = Option.isNone(personWords)
-          ? null
-          : yield* personWords.value.said({ threadId, words, since });
-        if (said === null)
-          return yield* invalidRequest(
-            "The person has not typed that sentence here since the suggestion was made. Pass their whole sentence. If there is none, say what it changes, ask in your reply and not with a question tool, and end your turn. Never answer for them.",
-          );
+        const said = yield* typedSinceSuggested({ threadId, words, forMs });
         return yield* ask(main.decide, { proposalId, decision, said }, actor);
       }),
     ),
