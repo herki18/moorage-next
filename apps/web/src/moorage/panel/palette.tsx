@@ -3,6 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { PackageIcon, SquareKanbanIcon } from "lucide-react";
 
 import type { CommandPaletteActionItem } from "~/components/CommandPalette.logic";
+import { closeMobileSidebar } from "~/mobileSidebar";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { keepsArtifactsAtom } from "../artifacts/data";
@@ -25,6 +26,7 @@ export function moorageWorkPaletteItem(
     run: async () => {
       // This list shows one Project, so a whole Product opens on its first.
       const slug = findScope(lastScopeSlug())?.projects[0]?.slug ?? ALL_SCOPE;
+      closeMobileSidebar();
       useRightPanelStore
         .getState()
         .openMoorage(threadRef, moorageSurface("work-list", slug, "Work"));
@@ -45,7 +47,10 @@ export function moorageArtifactsPaletteItems(
       searchTerms: ["artifacts", "pages", "pictures", "files", "moorage"],
       title: "Show artifacts",
       icon: <PackageIcon className={iconClass} />,
-      run: async () => openThreadArtifacts(threadRef),
+      run: async () => {
+        closeMobileSidebar();
+        openThreadArtifacts(threadRef);
+      },
     },
   ];
 }

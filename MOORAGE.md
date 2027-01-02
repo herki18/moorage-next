@@ -207,6 +207,8 @@ fork's file.
   that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
   adapter, `AntigravityDriver.ts` and `terminal/Manager.ts`, which keeps them out of the owner's
   terminals.
+- Settings of ours on both phone apps are saved with T3 Code's `saveEnvironmentSettings`, the one queue
+  all its settings pages use. A save past it breaks no type, but can undo one made on another page.
 - Storage on the Builds page (`apps/server/src/moorage/storage/`,
   `packages/contracts/src/moorageStorage.ts`, `packages/client-runtime/src/state/moorageStorage.ts`,
   a `StoragePart.tsx` per app). Worktrees go by upstream's `worktreesDirectory` alone, so that new

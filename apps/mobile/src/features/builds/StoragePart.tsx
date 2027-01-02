@@ -15,6 +15,7 @@ import {
   type StorageFilter,
   TEMPORARY_DAYS,
 } from "@t3tools/client-runtime/state/moorage-storage";
+import type { EnvironmentSettingsChange } from "@t3tools/client-runtime/state/scoped-settings-writer";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   StorageEntry,
@@ -37,10 +38,10 @@ import { cn } from "../../lib/cn";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { storageEnvironment } from "../../state/builds";
 import { environmentPresentations } from "../../state/presentation";
-import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
+import { saveEnvironmentSettings } from "../settings/useSettingsWriter";
 import {
   LineRows,
   LineSearch,
@@ -68,7 +69,6 @@ function SettingsPart(props: {
   const m = useMessages();
   const settings = useAtomValue(environmentPresentations.presentationsAtom).get(environmentId)
     ?.serverConfig?.settings;
-  const updateSettings = useAtomCommand(serverEnvironment.updateSettings);
   const setFolder = useAtomCommand(storageEnvironment.setFolder);
   const [draft, setDraft] = useState<string | null>(null);
   const [isChoosing, setIsChoosing] = useState(false);
@@ -76,8 +76,11 @@ function SettingsPart(props: {
   if (settings === undefined) return null;
   const saved = overview.isFolderChosen ? (overview.folder ?? "") : "";
   const problem = describeTemporaryProblem(overview, m);
-  const change = (patch: Parameters<typeof updateSettings>[0]["input"]["patch"]) =>
-    void updateSettings({ environmentId, input: { patch } });
+  const change = async (patch: EnvironmentSettingsChange) => {
+    const result = await saveEnvironmentSettings(environmentId, patch);
+    const description = storageFailureText(result, m);
+    if (description !== null) props.onError({ message: m(STORAGE_COPY.notSaved), description });
+  };
   const handleSave = async () => {
     const result = await setFolder({ environmentId, input: { folder: draft ?? "" } });
     const description = storageFailureText(result, m);
@@ -120,7 +123,7 @@ function SettingsPart(props: {
                   selected={days === settings.temporaryFilesAfterDays}
                   onPress={() => {
                     setIsChoosing(false);
-                    change({ temporaryFilesAfterDays: days });
+                    void change({ temporaryFilesAfterDays: days });
                   }}
                 />
               ))
@@ -134,7 +137,7 @@ function SettingsPart(props: {
               label={m(STORAGE_COPY.rust)}
               subtitle={m(STORAGE_COPY.rustHint)}
               value={settings.rustBuilds === "worktree"}
-              onValueChange={(isOn) => change({ rustBuilds: isOn ? "worktree" : "computer" })}
+              onValueChange={(isOn) => void change({ rustBuilds: isOn ? "worktree" : "computer" })}
             />
             {overview.rust.projects.length === 0 ? null : (
               <ListActionRow
@@ -148,14 +151,14 @@ function SettingsPart(props: {
                 label={name}
                 value={resolveProjectSettings(settings, id).settings.rustBuilds === "worktree"}
                 onValueChange={(isOn) =>
-                  change({
+                  void change((latest) => ({
                     projectSettingsOverrides: {
                       [id]: {
-                        ...settings.projectSettingsOverrides[id],
+                        ...latest.projectSettingsOverrides[id],
                         rustBuilds: isOn ? "worktree" : "computer",
                       },
                     },
-                  })
+                  }))
                 }
               />
             ))}
@@ -165,7 +168,7 @@ function SettingsPart(props: {
           label={m(STORAGE_COPY.incremental)}
           subtitle={m(STORAGE_COPY.incrementalHint)}
           value={settings.rustIncremental}
-          onValueChange={(isOn) => change({ rustIncremental: isOn })}
+          onValueChange={(isOn) => void change({ rustIncremental: isOn })}
         />
       </SettingsSection>
     </>
