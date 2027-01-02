@@ -723,6 +723,13 @@ describe("Storage", () => {
       expect(yield* t.reasonsFor(clone)).toEqual(["stash"]);
       yield* t.run(clone, "stash", "drop");
 
+      // What a worktree of it was at, on no branch, when T3 Code removed it.
+      const made = yield* t.run(clone, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "saved");
+      const saved = "refs/t3/removed-worktrees/one/detached";
+      yield* t.run(clone, "update-ref", saved, made.stdout.trim());
+      expect(yield* t.reasonsFor(clone)).toEqual(["commits"]);
+      yield* t.run(clone, "update-ref", "-d", saved);
+
       yield* t.run(clone, "commit", "--allow-empty", "-m", "only here");
       expect(yield* t.reasonsFor(clone)).toEqual(["commits"]);
       yield* t.save(clone, "old", "saved");

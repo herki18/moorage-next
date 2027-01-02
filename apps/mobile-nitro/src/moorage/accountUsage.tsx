@@ -106,9 +106,12 @@ export function UsageDot(props: { readonly mark: UsageMark | null }) {
 export const usageLevelColor = (level: AccountUsageLevel, theme: Theme, ok: string) =>
   level === "ok" ? ok : level === "low" ? theme.warningForeground : theme.danger;
 
-/** How visible an account's icon is in the model sheet's rail: a used-up one steps back. */
-export const railIconOpacity = (mark: UsageMark | null, selected: boolean) =>
-  mark?.level === "out" ? 0.4 : selected ? 1 : 0.72;
+/**
+ * How visible an account's icon is in the model sheet's rail: a used-up one steps back. `strong` is
+ * the selected one and those with initials, which must stay readable.
+ */
+export const railIconOpacity = (mark: UsageMark | null, strong: boolean) =>
+  mark?.level === "out" ? (strong ? 0.72 : 0.4) : strong ? 1 : 0.72;
 
 /**
  * What's left on an account as a screen reader says it, with the reset once it is low, or always

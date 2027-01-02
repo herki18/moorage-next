@@ -866,6 +866,17 @@ const unreadableSettings = (
   continueThreadsAfterServerUpdate: false,
   usageHistoryRetentionDays: "unlimited",
   deleteOldToolCalls: false,
+  worktreeCleanup: null,
+  storageCleanup: {
+    worktreeKeepWhen: "any-local-files",
+    worktreeAfterDays: null,
+    worktreeSettledAfterDays: null,
+    worktreeOnMerge: false,
+    worktreeOnDelete: false,
+    worktreeUnchanged: false,
+    browserArtifactsAfterDays: null,
+    logsAfterDays: null,
+  },
   requireConnectDeviceApproval: true,
   enablePreviewTunnel: false,
   enableAgentBrowserAccess: false,
@@ -874,6 +885,9 @@ const unreadableSettings = (
   sidebarAutoSettleOnMerge: false,
   promptSuggestionsEnabled: false,
   telemetryTier: "off",
+  // Moorage Next's own: one deletes files, the other restarts the server.
+  temporaryFilesAfterDays: null,
+  automaticServerUpdates: false,
 });
 
 /**

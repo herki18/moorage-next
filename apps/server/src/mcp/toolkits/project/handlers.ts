@@ -554,11 +554,10 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             );
       }
-      // An outside caller that names no workspace follows the new-threads-in-a-worktree
-      // default, as the composer does.
+      // A caller that names no workspace follows the new-threads-in-a-worktree default, as the
+      // composer does. Moorage Next: also an agent in a thread, which T3 Code puts in the root.
       const requestedStrategy =
         workspaceStrategy === undefined &&
-        caller === undefined &&
         project !== undefined &&
         projectSettings !== undefined &&
         (projectSettings.defaultThreadEnvMode ??

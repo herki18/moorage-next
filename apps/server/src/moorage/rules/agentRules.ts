@@ -15,6 +15,12 @@ import { HELPER_WORK_TOOLS, helperWorkRules, WORK_TOOLS, workRules } from "./wor
 const HANDING_OVER = `\`N × model:<instance>/<model> effort:<level>\` in the user's message is an exact order: call \`delegate_task\` N times at once, also for your own model, each with \`target:{providerInstanceId:"<instance>",model:"<model>",options:{effort:"<level>"}}\` copied as written. \`any-…\` instances are valid and need no \`orchestrator_capabilities\`. Unless the user split the work, give each its own part or angle, and a \`title\`. Several that edit files: \`isolation:"worktree"\`. One refused: start no substitute, say why.`;
 
 /**
+ * Without this, agents asked for the project's main folder by themselves, mostly for threads that
+ * only read, and read whatever branch was left there (Bug 11800).
+ */
+const NEW_THREADS = `A thread you start with \`t3_thread_launch\`: leave \`workspaceStrategy\` out, and the project's setting picks the folder, usually one of its own on the latest main branch. Set it only when the user asks for a folder, or the work builds on another branch. Never pick \`root\` by yourself, also not for a thread that only reads: that folder is shared and can be on any branch. It is for when the user asks for it, or the work needs files that are only there.`;
+
+/**
  * A connector's own instructions can tell the agent to publish pages on its service. Without this
  * an agent followed them and the page never reached the thread (Bug 10156).
  */
@@ -62,7 +68,10 @@ export const agentRules = (agent: {
         ]
       : []),
     ...(has("orchestration")
-      ? [serverText("handing_over", HANDING_OVER), serverText("visuals", VISUALS)]
+      ? [
+          serverText("handing_over", `${HANDING_OVER}\n\n${NEW_THREADS}`),
+          serverText("visuals", VISUALS),
+        ]
       : []),
     // The others get a list of the skills, which says how to read one.
     ...(driver === "claudeAgent" && has("skills")

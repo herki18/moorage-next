@@ -212,9 +212,12 @@ export function UsageRing(props: {
   );
 }
 
-/** How visible an account's icon is in the column: a used-up one steps back. */
-export const railIconOpacity = (usage: AccountUsage | undefined, selected: boolean) =>
-  usage?.level === "out" ? 0.4 : selected ? 1 : 0.72;
+/**
+ * How visible an account's icon is in the column: a used-up one steps back. `strong` is the selected
+ * one and those with initials, which must stay readable.
+ */
+export const railIconOpacity = (usage: AccountUsage | undefined, strong: boolean) =>
+  usage?.level === "out" ? (strong ? 0.72 : 0.4) : strong ? 1 : 0.72;
 
 /** In the model sheet's account column: a bar of what's left and a dot when low or out. */
 export function RailAccountUsage({ usage }: { readonly usage: AccountUsage | undefined }) {
