@@ -361,7 +361,7 @@ export function ArtifactView({
           </SharedTooltipTrigger>
           <ArtifactVersionMenu
             artifact={artifact}
-            onOpen={(version) => onMove({ number: version, title })}
+            onOpen={(version) => onMove({ number: version.number, title: version.title ?? title })}
             onCompare={setCompared}
           />
           {index < 0 || of < 2 ? null : (
