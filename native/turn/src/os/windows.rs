@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, exit};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::time::{Duration, Instant};
-use std::{env, io, panic, ptr, thread};
+use std::{env, io, iter, panic, ptr, thread};
 use windows_sys::Wdk::Storage::FileSystem::{
     FILE_PIPE_CLOSING_STATE, FILE_PIPE_LOCAL_INFORMATION, FilePipeLocalInformation,
     NtQueryInformationFile,
@@ -99,18 +99,11 @@ pub fn arguments() -> Vec<OsString> {
         let arg = arg.to_string_lossy();
         arg.len() > 2 && arg.starts_with('-') && arg.ends_with(':')
     };
-    let caller = || {
-        let parent = parent()?;
-        name_of(parent.as_raw_handle())
-    };
     let mut at = args
         .iter()
         .position(|arg| arg == "--")
         .unwrap_or(args.len());
-    if args[at..].iter().any(is_torn)
-        && caller()
-            .is_some_and(|name| ["powershell", "pwsh"].contains(&&*name.to_ascii_lowercase()))
-    {
+    if args[at..].iter().any(is_torn) && ["powershell", "pwsh"].contains(&&*caller()) {
         while at + 1 < args.len() {
             if is_torn(&args[at]) {
                 let rest = args.remove(at + 1);
@@ -204,6 +197,12 @@ pub fn parent() -> Option<OwnedHandle> {
     (born(parent.as_raw_handle()) <= own).then_some(parent)
 }
 
+/// The name of that program in small letters, which mostly is a shell.
+fn caller() -> String {
+    let name = parent().and_then(|parent| name_of(parent.as_raw_handle()));
+    name.unwrap_or_default().to_ascii_lowercase()
+}
+
 fn born(process: HANDLE) -> u64 {
     // SAFETY: all zero is a valid time, and all four live through the call.
     unsafe {
@@ -249,21 +248,28 @@ pub struct Job {
     job: OwnedHandle,
     /// Where Windows says what happens in it.
     port: OwnedHandle,
+    name: Option<String>,
+    memory: Option<u64>,
 }
 
 /// The job for a command that is about to start, if one could be made.
 pub type Front = Option<Job>;
 
 impl Job {
-    fn new(name: Option<&str>, memory: Option<u64>) -> io::Result<Self> {
-        let name = name.map(wide);
-        let name = name.as_ref().map_or(ptr::null(), |name| name.as_ptr());
+    fn new(name: Option<String>, memory: Option<u64>) -> io::Result<Self> {
+        let text = name.as_deref().map(wide);
+        let text = text.as_ref().map_or(ptr::null(), |text| text.as_ptr());
         // SAFETY: the name lives through the call. Without attributes nobody inherits the handle.
-        let job = owned(unsafe { CreateJobObjectW(ptr::null(), name) })?;
+        let job = owned(unsafe { CreateJobObjectW(ptr::null(), text) })?;
         // SAFETY: makes a new port.
         let port =
             owned(unsafe { CreateIoCompletionPort(INVALID_HANDLE_VALUE, ptr::null_mut(), 0, 1) })?;
-        let job = Self { job, port };
+        let job = Self {
+            job,
+            port,
+            name,
+            memory,
+        };
         job.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, memory)?;
         let link = JOBOBJECT_ASSOCIATE_COMPLETION_PORT {
             CompletionKey: ptr::null_mut(),
@@ -302,6 +308,23 @@ impl Job {
         Ok(())
     }
 
+    fn handle(&self) -> HANDLE {
+        self.job.as_raw_handle()
+    }
+
+    /// Whether that one is in it from now on.
+    fn takes(&self, process: &Process) -> bool {
+        // SAFETY: both handles are held here.
+        unsafe { AssignProcessToJobObject(self.handle(), process.handle.as_raw_handle()) != 0 }
+    }
+
+    fn has(&self, process: &Process) -> bool {
+        let mut is_in = 0;
+        // SAFETY: both handles are held here, and the answer lives through the call.
+        unsafe { IsProcessInJob(process.handle.as_raw_handle(), self.handle(), &mut is_in) };
+        is_in != 0
+    }
+
     /// What happened since the last call, each with the number of a program.
     fn messages(&self) -> Vec<(u32, u32)> {
         let mut messages = Vec::new();
@@ -328,19 +351,21 @@ impl Job {
 /// The name is for the others: whoever finds the command in line can look at its job, and end it.
 pub fn new_group(id: &str, memory: Option<u64>) -> Option<(String, Front)> {
     let name = format!("{GROUP}{id}");
-    let job = Job::new(Some(&name), memory).ok()?;
+    let job = Job::new(Some(name.clone()), memory).ok()?;
     Some((name, Some(job)))
 }
 
 /// A command that runs.
 pub struct Running {
     child: Child,
-    /// None when the job around `turn` allows none in it.
-    job: Option<Job>,
+    /// Its own, and one for each program that somebody else had in a job already. None when the job
+    /// around `turn` allows none in it.
+    jobs: Vec<Job>,
     is_cygwin: bool,
     was_refused_memory: bool,
-    /// Programs from the Microsoft Store in the job and what they started, with when they began.
-    from_store: BTreeMap<u32, u64>,
+    /// Programs from the Microsoft Store in the job, and what they started. Held, so that no other
+    /// program gets the number of one while it counts.
+    from_store: BTreeMap<u32, Process>,
     seen: BTreeSet<u32>,
 }
 
@@ -371,7 +396,7 @@ pub fn start(command: &mut Command, front: Front) -> io::Result<Option<Running>>
     }
     Ok(Some(Running {
         child,
-        job,
+        jobs: job.into_iter().collect(),
         is_cygwin: launch::is_cygwin(Path::new(command.get_program())),
         was_refused_memory: false,
         from_store: BTreeMap::new(),
@@ -401,26 +426,32 @@ impl Running {
 
     /// Peak memory in bytes, processor time in milliseconds, and whether memory was refused.
     pub fn totals(&self) -> Option<(u64, u64, bool)> {
-        let job = self.job.as_ref()?;
-        let (peak, processor, _) = totals(job.job.as_raw_handle())?;
+        let (peak, processor, _) = totals(self.jobs.iter().map(Job::handle))?;
         Some((peak, processor, self.was_refused_memory))
     }
 
     /// Windows starts outside the job what a program from the Microsoft Store starts, such as its
     /// Python, but lets it in afterwards.
     fn take_in(&mut self) {
-        let Some(job) = &self.job else { return };
-        for (message, pid) in job.messages() {
-            self.was_refused_memory |= message == JOB_OBJECT_MSG_JOB_MEMORY_LIMIT;
-            if message == JOB_OBJECT_MSG_NEW_PROCESS
-                && let Some(process) = Process::open(pid).filter(Process::is_from_store)
-            {
-                self.from_store.insert(pid, process.born);
+        for job in &self.jobs {
+            for (message, pid) in job.messages() {
+                self.was_refused_memory |= message == JOB_OBJECT_MSG_JOB_MEMORY_LIMIT;
+                // It may have ended since, and its number be another program's.
+                if message == JOB_OBJECT_MSG_NEW_PROCESS
+                    && let Some(process) = Process::open(pid)
+                    && job.has(&process)
+                    && process.is_from_store()
+                {
+                    self.from_store.insert(pid, process);
+                }
             }
         }
         if self.from_store.is_empty() {
             return;
         }
+        // These start nothing more, so all that is left of them is in the list made next.
+        let ended = self.from_store.values().filter(|one| one.has_ended());
+        let ended: Vec<_> = ended.map(|one| one.pid).collect();
         let all: BTreeSet<_> = all_pids().into_iter().collect();
         let mut new: Vec<_> = all
             .difference(&self.seen)
@@ -430,32 +461,47 @@ impl Running {
         // One may have started the next before it was found itself.
         while let Some(at) = new.iter().position(|one| {
             let parent = self.from_store.get(&one.parent);
-            parent.is_some_and(|born| *born <= one.born)
+            parent.is_some_and(|parent| parent.born <= one.born)
         }) {
             let one = new.swap_remove(at);
-            // SAFETY: both handles are held here. One that is in it already stays there.
-            unsafe {
-                AssignProcessToJobObject(job.job.as_raw_handle(), one.handle.as_raw_handle())
-            };
-            self.from_store.insert(one.pid, one.born);
+            self.hold(&one);
+            self.from_store.insert(one.pid, one);
+        }
+        for pid in ended {
+            self.from_store.remove(&pid);
+        }
+    }
+
+    /// The server looks for such programs too, for their agent, and may have been first. Windows
+    /// then only lets them into a job that is new and empty.
+    fn hold(&mut self, process: &Process) {
+        let Some(own) = self.jobs.first() else { return };
+        if self.jobs.iter().any(|job| job.takes(process)) || process.has_ended() {
+            return;
+        }
+        let name = own.name.as_ref().map(|name| beside(name, self.jobs.len()));
+        if let Ok(job) = Job::new(name, own.memory)
+            && job.takes(process)
+        {
+            self.jobs.push(job);
         }
     }
 
     /// Ends what the command left running, and names it. Most are just about to end by themselves,
     /// and Windows has no way to ask the others.
     pub fn end_leftovers(self, patience: Duration) -> Vec<String> {
-        let Some(Job { job, .. }) = self.job else {
-            return Vec::new();
-        };
-        let job = job.as_raw_handle();
+        let jobs: Vec<_> = self.jobs.iter().map(Job::handle).collect();
         let start = Instant::now();
-        while !is_empty(job) && start.elapsed() < patience {
+        while !jobs.iter().all(|job| is_empty(*job)) && start.elapsed() < patience {
             thread::sleep(Duration::from_millis(5));
         }
-        let names = pids(job).into_iter().filter_map(name_of_pid);
+        let left = jobs.iter().flat_map(|job| pids(*job));
+        let names = left.filter_map(name_of_pid);
         // Windows starts that one beside a program without a console.
         let names: Vec<_> = names.filter(|name| name != "conhost").collect();
-        end(job, SIGKILL);
+        for job in jobs {
+            end(job, SIGKILL);
+        }
         names
     }
 }
@@ -470,7 +516,8 @@ struct Process {
 impl Process {
     /// None for one that is gone, or is the system's or another person's.
     fn open(pid: u32) -> Option<Self> {
-        let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA | PROCESS_TERMINATE;
+        let rights =
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA | PROCESS_TERMINATE | SYNCHRONIZE;
         // SAFETY: the handle is the result's own.
         let handle = owned(unsafe { OpenProcess(rights, 0, pid) }).ok()?;
         Some(Self {
@@ -479,6 +526,10 @@ impl Process {
             born: born(handle.as_raw_handle()),
             handle,
         })
+    }
+
+    fn has_ended(&self) -> bool {
+        has_ended_within(self.handle.as_raw_handle(), Duration::ZERO)
     }
 
     fn is_from_store(&self) -> bool {
@@ -517,7 +568,7 @@ pub fn replace_by(words: &[OsString]) -> io::Error {
     };
     match running.result(Duration::MAX) {
         Ok(code) => {
-            if let Some(job) = &running.job {
+            for job in &running.jobs {
                 let _ = job.limit(0, None);
             }
             exit(code.unwrap_or(1))
@@ -538,13 +589,28 @@ fn is_own_kind(name: &str) -> bool {
         })
 }
 
-/// Only for as long as it takes to ask or end it: an open job doesn't end with its `turn`.
-fn open(name: &str, rights: u32) -> io::Result<OwnedHandle> {
+/// The name of another job of the same command.
+fn beside(name: &str, at: usize) -> String {
+    format!("{name}.{at}")
+}
+
+/// All jobs of a command, its own first. Only for as long as it takes to ask or end them: an open
+/// job doesn't end with its `turn`.
+fn open(name: &str, rights: u32) -> io::Result<Vec<OwnedHandle>> {
     if !is_own_kind(name) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    // SAFETY: the name lives through the call.
-    owned(unsafe { OpenJobObjectW(rights, 0, wide(name).as_ptr()) })
+    let open = |name: &str| {
+        // SAFETY: the name lives through the call.
+        owned(unsafe { OpenJobObjectW(rights, 0, wide(name).as_ptr()) })
+    };
+    let own = open(name)?;
+    let others = (1..).map_while(|at| open(&beside(name, at)).ok());
+    Ok(iter::once(own).chain(others).collect())
+}
+
+fn handles(jobs: &[OwnedHandle]) -> impl Iterator<Item = HANDLE> {
+    jobs.iter().map(OwnedHandle::as_raw_handle)
 }
 
 /// `T` is the type that belongs to the class.
@@ -567,13 +633,20 @@ fn is_empty(job: HANDLE) -> bool {
     accounts(job).is_none_or(|accounts| accounts.BasicInfo.ActiveProcesses == 0)
 }
 
-fn totals(job: HANDLE) -> Option<(u64, u64, u64)> {
-    let basic = accounts(job)?.BasicInfo;
-    // SAFETY: the type belongs to the class.
-    let limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION =
-        unsafe { query(job, JobObjectExtendedLimitInformation) }?;
-    let time = (basic.TotalUserTime + basic.TotalKernelTime) as u64 / 10_000;
-    Some((limits.PeakJobMemoryUsed as u64, time, 0))
+/// Of several jobs the peaks together, as if they had been at the same time.
+fn totals(jobs: impl Iterator<Item = HANDLE>) -> Option<(u64, u64, u64)> {
+    let all = jobs.map(|job| {
+        let basic = accounts(job)?.BasicInfo;
+        // SAFETY: the type belongs to the class.
+        let limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION =
+            unsafe { query(job, JobObjectExtendedLimitInformation) }?;
+        let time = (basic.TotalUserTime + basic.TotalKernelTime) as u64 / 10_000;
+        Some((limits.PeakJobMemoryUsed as u64, time, 0))
+    });
+    all.reduce(|sum, one| {
+        let (sum, one) = (sum?, one?);
+        Some((sum.0 + one.0, sum.1 + one.1, 0))
+    })?
 }
 
 fn pids(job: HANDLE) -> Vec<u32> {
@@ -616,31 +689,35 @@ fn end(job: HANDLE, signal: i32) -> bool {
 /// Peak memory in bytes and processor time in milliseconds. Only the command's own `turn` knows
 /// whether memory was refused.
 pub fn group_totals(name: &str) -> Option<(u64, u64, u64)> {
-    totals(open(name, JOB_OBJECT_QUERY).ok()?.as_raw_handle())
+    totals(handles(&open(name, JOB_OBJECT_QUERY).ok()?))
 }
 
 /// What a job has reserved, in bytes. That is what its limit counts.
 pub fn group_memory(name: &str) -> Option<u64> {
-    let job = open(name, JOB_OBJECT_QUERY).ok()?;
-    // SAFETY: two 64-bit numbers belong to the class, what it holds now and its peak.
-    unsafe { query::<[u64; 2]>(job.as_raw_handle(), JOB_MEMORY_USAGE) }.map(|[now, _]| now)
+    handles(&open(name, JOB_OBJECT_QUERY).ok()?)
+        // SAFETY: two 64-bit numbers belong to the class, what it holds now and its peak.
+        .map(|job| unsafe { query::<[u64; 2]>(job, JOB_MEMORY_USAGE) }.map(|[now, _]| now))
+        .sum()
 }
 
 /// Processor time used so far, in milliseconds, and whether the command moved data since the last
 /// call: it waits for a disk or another computer then. Only asked for a program's own command.
 pub fn group_work(name: &str) -> Option<(u64, bool)> {
     static MOVED: AtomicU64 = AtomicU64::new(0);
-    let accounts = accounts(open(name, JOB_OBJECT_QUERY).ok()?.as_raw_handle())?;
-    let (basic, traffic) = (accounts.BasicInfo, accounts.IoInfo);
-    let moved = traffic.ReadTransferCount + traffic.WriteTransferCount + traffic.OtherTransferCount;
+    let jobs = open(name, JOB_OBJECT_QUERY).ok()?;
+    let moved = handles(&jobs).filter_map(accounts).map(|accounts| {
+        let traffic = accounts.IoInfo;
+        traffic.ReadTransferCount + traffic.WriteTransferCount + traffic.OtherTransferCount
+    });
+    let moved = moved.sum::<u64>();
     let before = MOVED.swap(moved, SeqCst);
-    let time = (basic.TotalUserTime + basic.TotalKernelTime) as u64 / 10_000;
+    let (_, time, _) = totals(handles(&jobs))?;
     Some((time, moved.saturating_sub(before) > TRAFFIC))
 }
 
 /// Windows can't ask a program to end: whatever the signal, everything ends at once.
 pub fn signal_group(name: &str, signal: i32) {
-    if let Ok(job) = open(name, JOB_OBJECT_TERMINATE) {
+    for job in open(name, JOB_OBJECT_TERMINATE).iter().flatten() {
         // SAFETY: a valid handle.
         unsafe { TerminateJobObject(job.as_raw_handle(), (128 + signal) as u32) };
     }
@@ -649,7 +726,7 @@ pub fn signal_group(name: &str, signal: i32) {
 /// Ends what is left in a job. False when something can't be ended.
 pub fn end_group(name: &str) -> bool {
     match open(name, JOB_OBJECT_TERMINATE | JOB_OBJECT_QUERY) {
-        Ok(job) => end(job.as_raw_handle(), SIGKILL),
+        Ok(jobs) => handles(&jobs).fold(true, |ended, job| end(job, SIGKILL) && ended),
         // Mostly Windows has ended it already.
         Err(error) => !is_own_kind(name) || is_code(&error, &[ERROR_FILE_NOT_FOUND]),
     }
@@ -744,7 +821,7 @@ pub fn file_id_at(path: &Path) -> io::Result<(u64, u64)> {
 }
 
 /// A virus scanner, or a reader that doesn't share, can hold a file for a moment.
-fn patiently(act: impl Fn() -> io::Result<()>) -> io::Result<()> {
+fn patiently<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     const HELD: [u32; 3] = [
         ERROR_SHARING_VIOLATION,
         ERROR_LOCK_VIOLATION,
@@ -761,6 +838,10 @@ fn patiently(act: impl Fn() -> io::Result<()>) -> io::Result<()> {
             result => return result,
         }
     }
+}
+
+pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+    patiently(|| fs::read(path))
 }
 
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
@@ -798,6 +879,8 @@ pub fn plain_name(name: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Stdio;
+    use windows_sys::Win32::System::IO::PostQueuedCompletionStatus;
 
     #[test]
     fn only_a_job_made_for_one_command_may_be_ended() {
@@ -830,14 +913,88 @@ mod tests {
             command
         };
         let name = format!("{GROUP}{:020}-{}", 2, std::process::id());
-        let mut job = Job::new(Some(&name), None).unwrap();
+        let mut job = Job::new(Some(name.clone()), None).unwrap();
         // One that may only be looked at takes no program in.
-        job.job = open(&name, JOB_OBJECT_QUERY).unwrap();
+        job.job = open(&name, JOB_OBJECT_QUERY).unwrap().remove(0);
         assert!(start(&mut command(), Some(job)).unwrap().is_none());
         assert!(!mark.exists());
         let mut running = start(&mut command(), None).unwrap().unwrap();
         assert_eq!(running.result(Duration::MAX).unwrap(), Some(3));
         fs::remove_file(&mark).unwrap();
+    }
+
+    /// A command that runs for some seconds, in a job with a name.
+    fn some_command(number: u32) -> (String, Running) {
+        let id = format!("{number:020}-{}", std::process::id());
+        let (name, front) = new_group(&id, None).unwrap();
+        let words = ["ping", "-n", "9", "127.0.0.1"].map(OsString::from);
+        let running = start(find(&words).unwrap().stdout(Stdio::null()), front);
+        (name, running.unwrap().unwrap())
+    }
+
+    /// The server looks for what programs from the Store start as well, and may find it first.
+    #[test]
+    fn what_somebody_else_took_first_still_belongs_to_the_command() {
+        let (name, mut running) = some_command(3);
+        // Has the part of a program from the Store: what it starts isn't in the job.
+        let mut starter = Command::new("cmd");
+        starter.args(["/c", "ping -n 99 127.0.0.1"]);
+        let mut starter = starter.stdout(Stdio::null()).spawn().unwrap();
+        let begun = Instant::now();
+        let started = loop {
+            let all = all_pids().into_iter().filter_map(Process::open);
+            let mut own = all.filter(|one| one.parent == starter.id());
+            if let Some(one) = own
+                .find(|one| name_of(one.handle.as_raw_handle()).is_some_and(|name| name == "PING"))
+            {
+                break one;
+            }
+            assert!(begun.elapsed() < Duration::from_secs(20));
+        };
+        let others = Job::new(None, None).unwrap();
+        assert!(others.takes(&started));
+        let before = group_memory(&name).unwrap();
+        let first = Process::open(starter.id()).unwrap();
+        running.from_store.insert(first.pid, first);
+        running.take_in();
+        assert!(group_memory(&name).unwrap() > before);
+        assert!(!started.has_ended());
+        let named = running.end_leftovers(Duration::ZERO);
+        assert_eq!(named, ["PING", "PING"]);
+        assert!(has_ended_within(
+            started.handle.as_raw_handle(),
+            Duration::from_secs(5)
+        ));
+        starter.wait().unwrap();
+    }
+
+    #[test]
+    fn a_number_counts_only_while_it_belongs_to_a_program_of_the_command() {
+        let (_, mut running) = some_command(4);
+        let mut ended = Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
+        let one = Process::open(ended.id()).unwrap();
+        running.from_store.insert(one.pid, one);
+        ended.wait().unwrap();
+        running.take_in();
+        assert!(running.from_store.is_empty());
+        // A program from the Store that is none of the command's.
+        let python = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap())
+            .join(r"Microsoft\WindowsApps\python.exe");
+        let python = Command::new(python)
+            .args(["-c", "import sys; sys.stdin.read()"])
+            .stdin(Stdio::piped())
+            .spawn();
+        let Ok(mut python) = python else { return };
+        if Process::open(python.id()).is_some_and(|one| one.is_from_store()) {
+            let port = running.jobs[0].port.as_raw_handle();
+            let pid = ptr::without_provenance(python.id() as usize);
+            // SAFETY: the port is open, and takes the number for what it is.
+            unsafe { PostQueuedCompletionStatus(port, JOB_OBJECT_MSG_NEW_PROCESS, 0, pid) };
+            running.take_in();
+            assert!(running.from_store.is_empty());
+        }
+        drop(python.stdin.take());
+        python.wait().unwrap();
     }
 
     #[test]

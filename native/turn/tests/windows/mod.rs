@@ -135,8 +135,7 @@ fn three_shells_in_two_projects_keep_the_order() {
         git(project, &["init", "-q"]);
     }
     let log = for_script(home.0.join("log"));
-    let mut first = home.command(TURN, &["x", "--", "sleep", "99"]);
-    let mut first = first.env("TURN_IDLE_SECONDS", "99").spawn().unwrap();
+    let mut first = home.start("x", "sleep 99");
     home.wait_for("running");
     let say = |word: &str| format!("sh -c 'echo {word} >>{log}'");
     let sh = format!("{} x -- {}", for_script(TURN), say("sh"));
@@ -294,6 +293,46 @@ fn a_program_is_the_one_its_shell_would_run() {
     for (word, code) in [("./nothing.sh", 126), ("./other.ps1", 126), ("none", 127)] {
         assert_eq!(run("sh", word), (Some(code), String::new()), "{word}");
     }
+    // Two files that differ, and a pair as npm makes them.
+    say(&first, "both", "#!/bin/sh\necho script\n");
+    say(&first, "both.cmd", "@echo batch\r\n");
+    say(&first, "pair", "#!/bin/sh\nbasedir=.\necho script\n");
+    say(&first, "pair.cmd", "@echo batch\r\n");
+    for (shell, word, expected) in [
+        ("sh", "./both", "script\n"),
+        ("sh", "both", "script\n"),
+        ("sh", "./pair", "batch\n"),
+        ("cmd", "./both", "batch\n"),
+        ("cmd", "both", "batch\n"),
+    ] {
+        let found = run(shell, word);
+        assert_eq!(found, (Some(0), expected.to_owned()), "{shell}: {word}");
+    }
+}
+
+#[test]
+fn only_under_cmd_a_program_may_be_in_the_current_folder() {
+    let home = Home::new("here", "{}");
+    fs::write(home.0.join("here.bat"), "@echo here\r\n").unwrap();
+    let run = |program: &str, args: &[&str], has_switch: bool| {
+        let mut command = home.command(program, args);
+        command.env_remove("NoDefaultCurrentDirectoryInExePath");
+        if has_switch {
+            command.env("NoDefaultCurrentDirectoryInExePath", "1");
+        }
+        let output = command.current_dir(&home.0).output().unwrap();
+        (output.status.code(), text(&output.stdout))
+    };
+    let is_there = (Some(0), "here\n".to_owned());
+    let is_not = (Some(127), String::new());
+    for word in ["here.bat", "here"] {
+        let words = ["/c", TURN, "x", "--", word];
+        assert_eq!(run("cmd", &words, false), is_there, "{word}");
+        assert_eq!(run("cmd", &words, true), is_not, "{word}");
+        let script = format!("& '{TURN}' x -- {word}; exit $LASTEXITCODE");
+        let words = ["-NoProfile", "-Command", &script];
+        assert_eq!(run("powershell", &words, false), is_not, "{word}");
+    }
 }
 
 #[test]
@@ -317,8 +356,7 @@ fn a_command_gives_way_and_opens_no_window_and_its_result_is_its_own() {
 #[test]
 fn one_that_waits_goes_when_its_caller_and_its_reader_are_gone() {
     let home = Home::new("gone", r#"{"total":1}"#);
-    let mut first = home.command(TURN, &["x", "--", "sleep", "99"]);
-    let mut first = first.env("TURN_IDLE_SECONDS", "99").spawn().unwrap();
+    let mut first = home.start("x", "sleep 99");
     home.wait_for("running");
     let mut caller = home.command("cmd", &["/c", TURN, "x", "--", "true"]);
     let mut caller = caller.spawn().unwrap();

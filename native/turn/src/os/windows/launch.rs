@@ -31,32 +31,45 @@ fn no(reason: impl Into<String>) -> io::Error {
 
 /// The program of a command, ready to start.
 pub fn find(words: &[OsString]) -> io::Result<Command> {
-    let path = look_up(&words[0], |_| true)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "there is no such program"))?;
+    let word = Path::new(&words[0]);
+    let caller = super::caller();
+    // `turn` itself is called by one of Git's shells when none of the others did.
+    let takes_scripts = is_in_git_shell() && !["cmd", "powershell", "pwsh"].contains(&&*caller);
+    let looks_here = caller == "cmd" && env::var_os("NoDefaultCurrentDirectoryInExePath").is_none();
+    let path = if word.to_string_lossy().contains(['/', '\\', ':']) {
+        with_ending(word, takes_scripts, true)
+    } else {
+        let here = looks_here
+            .then(|| with_ending(word, false, false))
+            .flatten();
+        here.or_else(|| on_path(word, takes_scripts, |_| true))
+    };
+    let path =
+        path.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "there is no such program"))?;
     let args: Vec<_> = words[1..].iter().map(OsString::as_os_str).collect();
     launch(&path, &args, DEPTH)
 }
 
+/// Everything started from one of Git's shells knows it by this.
+fn is_in_git_shell() -> bool {
+    env::var_os("MSYSTEM").is_some()
+}
+
 /// The first file with this name that `is_meant`, in the order of `PATH`.
-fn look_up(word: &OsStr, is_meant: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    if word.to_string_lossy().contains(['/', '\\', ':']) {
-        return with_ending(Path::new(word), true);
-    }
-    // Only Git's shells run a script by its bare name. The others go on to the next folder.
-    let takes_scripts = env::var_os("MSYSTEM").is_some();
+fn on_path(word: &Path, takes_scripts: bool, is_meant: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .filter(|folder| folder.is_absolute())
-        .filter_map(|folder| with_ending(&folder.join(word), takes_scripts))
+        .filter_map(|folder| with_ending(&folder.join(word), takes_scripts, false))
         .find(|path| is_meant(path))
 }
 
-/// The file itself, or what one may leave the ending out of. In a folder that has both, as npm makes
-/// them, `tool.cmd` starts the same as the script `tool`, and needs no shell for it.
-fn with_ending(path: &Path, takes_scripts: bool) -> Option<PathBuf> {
+/// The file itself, or what one may leave the ending out of. Git's shells take the file itself
+/// first, also a script. The others go on without a script, unless they were told its folder.
+fn with_ending(path: &Path, takes_scripts: bool, is_told: bool) -> Option<PathBuf> {
     // What the Microsoft Store puts on `PATH` can be started, but not be opened.
     let is_file = |path: &PathBuf| fs::symlink_metadata(path).is_ok_and(|found| !found.is_dir());
     let itself = || iter::once(path.to_owned());
-    let first = itself().filter(|path| is_ending(&ending(path)));
+    let first = itself().filter(|path| is_ending(&ending(path)) || takes_scripts && !is_shim(path));
     let listed = env::var("PATHEXT").unwrap_or_default().to_ascii_lowercase();
     let listed: Vec<_> = listed.split(';').filter(|end| is_ending(end)).collect();
     let endings = if listed.is_empty() {
@@ -69,8 +82,16 @@ fn with_ending(path: &Path, takes_scripts: bool) -> Option<PathBuf> {
         longer.push(end);
         longer.into()
     });
-    let last = itself().filter(|_| takes_scripts);
+    let last = itself().filter(|_| takes_scripts || is_told);
     first.chain(longer).chain(last).find(is_file)
+}
+
+/// Whether npm, pnpm or yarn made this script. The `.cmd` beside it starts the same, and needs no
+/// shell for it.
+fn is_shim(path: &Path) -> bool {
+    let mut start = Vec::new();
+    let read = File::open(path).and_then(|file| file.take(4096).read_to_end(&mut start));
+    read.is_ok() && start.windows(8).any(|text| text == b"basedir=")
 }
 
 fn launch(path: &Path, args: &[&OsStr], depth: usize) -> io::Result<Command> {
@@ -153,9 +174,12 @@ fn interpreter(name: &str) -> Option<PathBuf> {
         let folder = folder.to_ascii_lowercase();
         folder.ends_with(r"\system32") || folder.ends_with(r"\microsoft\windowsapps")
     };
-    look_up(OsStr::new(name), |path| !is_shell || !is_wsl(path)).or_else(|| {
+    on_path(name.as_ref(), is_in_git_shell(), |path| {
+        !is_shell || !is_wsl(path)
+    })
+    .or_else(|| {
         // Git's installer only puts Git itself on `PATH`.
-        let git = look_up(OsStr::new("git"), |_| is_shell)?;
+        let git = on_path("git".as_ref(), false, |_| is_shell)?;
         let shells = git
             .ancestors()
             .map(|folder| folder.join("bin").join(name).with_extension("exe"));

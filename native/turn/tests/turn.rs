@@ -66,7 +66,7 @@ impl Home {
         command
             .args(args)
             .env("TURN_HOME", &self.0)
-            .env("TURN_IDLE_SECONDS", "2")
+            .env("TURN_IDLE_SECONDS", "99")
             .env_remove("T3CODE_PROJECT_ID")
             .env_remove("TURN_HELD");
         command
@@ -194,12 +194,17 @@ fn commands_waiting_for_a_lock_held_further_back_do_not_block_the_line() {
         for_script(&held),
         for_script(TURN)
     );
-    let mut holder = home.command("sh", &["-c", &script]).spawn().unwrap();
+    // Only what does nothing for a while lends its place, and on a busy computer a short one does too.
+    let start = |args: &[&str]| {
+        let mut command = home.command(args[0], &args[1..]);
+        command.env("TURN_IDLE_SECONDS", "2").spawn().unwrap()
+    };
+    let mut holder = start(&["sh", "-c", &script]);
     while !held.exists() {
         sleep(Duration::from_millis(20));
     }
     let waiters: Vec<_> = (0..3)
-        .map(|_| home.start("x", &format!("flock {lock} true")))
+        .map(|_| start(&[TURN, "x", "--", "sh", "-c", &format!("flock {lock} true")]))
         .collect();
     assert!(holder.wait().unwrap().success());
     for mut waiter in waiters {

@@ -589,14 +589,20 @@ impl Line {
         }
     }
 
-    fn read(&self, id: &str) -> Option<Entry> {
-        serde_json::from_slice(&fs::read(self.file(id, "json")).ok()?).ok()
+    /// None for a command that is gone. One whose file can't be read is still there, and has its
+    /// place.
+    fn read(&self, id: &str) -> io::Result<Option<Entry>> {
+        match os::read_file(&self.file(id, "json")) {
+            Ok(text) => Ok(serde_json::from_slice(&text).ok()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// The ID, when a command with it runs here.
     pub fn live(&self, id: String) -> Option<String> {
         let is_id = id.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-');
-        let entry = is_id.then(|| self.read(&id))??;
+        let entry = is_id.then(|| self.read(&id).ok())???;
         (self.lives(&entry) == Some(true)).then_some(id)
     }
 
@@ -717,7 +723,7 @@ impl Line {
                 continue;
             }
             let id = path.file_stem().and_then(OsStr::to_str).unwrap_or("");
-            let Some(mut entry) = self.read(id) else {
+            let Some(mut entry) = self.read(id)? else {
                 continue;
             };
             // One of a `turn` from before an update doesn't know this yet.
@@ -790,7 +796,7 @@ impl Line {
         {
             if path.extension() == Some(OsStr::new("json"))
                 && let Some(id) = path.file_stem().and_then(OsStr::to_str)
-                && let Some(mut entry) = self.read(id)
+                && let Ok(Some(mut entry)) = self.read(id)
                 && entry.waits()
                 && self.lives(&entry) == Some(false)
             {
@@ -938,7 +944,7 @@ impl Line {
             .truncate(false)
             .open(self.file(&one.id, "stop"))?;
         for _ in 0..100 {
-            if self.read(&one.id).is_none() {
+            if matches!(self.read(&one.id), Ok(None)) {
                 println!("Stopped {}: {}", one.name(), one.command);
                 return Ok(());
             }

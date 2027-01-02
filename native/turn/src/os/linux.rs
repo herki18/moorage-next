@@ -566,6 +566,10 @@ pub fn file_id_at(path: &Path) -> io::Result<(u64, u64)> {
     fs::metadata(path).map(|file| (file.ino(), file.dev()))
 }
 
+pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+    fs::read(path)
+}
+
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
