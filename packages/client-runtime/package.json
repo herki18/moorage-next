@@ -33,6 +33,7 @@
     "./moorage-delegation-text": "./src/moorageDelegationText.ts",
     "./moorage-products": "./src/moorageProducts.ts",
     "./moorage-project-start": "./src/moorageProjectStart.ts",
+    "./moorage-message-model": "./src/moorageMessageModel.ts",
     "./moorage-main-folder": "./src/moorageMainFolder.ts",
     "./moorage-work": "./src/moorageWork.ts",
     "./moorage-work-mentions": "./src/moorageWorkMentions.ts",

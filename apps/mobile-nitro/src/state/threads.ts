@@ -4,6 +4,10 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  messageModelSelection,
+  pickedQueuedModels,
+} from "@t3tools/client-runtime/moorage-message-model";
 import { createEnvironmentProjectAtoms } from "@t3tools/client-runtime/state/projects";
 import {
   createAppReturningAtom,
@@ -452,8 +456,11 @@ export function sendMessage(
   if (thread === null) return Promise.resolve(null);
   const settings = appAtomRegistry.get(composerSettingsAtom(input));
   const pick = input.modelSelection ?? settings.modelSelection;
-  const modelSelection =
-    pick && !modelSelectionsEqual(pick, thread.projection.thread.modelSelection) ? pick : undefined;
+  const modelSelection = messageModelSelection({
+    pick,
+    thread: thread.projection.thread.modelSelection,
+    ahead: pickedQueuedModels(thread.projection),
+  });
   const running = thread.projection.runs.some((run) => BUSY_THREAD_STATUSES.has(run.status));
   // Queued, since steering a running turn with a compaction is rejected.
   const dispatchMode = input.compactFirst
