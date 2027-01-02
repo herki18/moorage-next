@@ -5,14 +5,16 @@ import type {
   MoorageInstructions,
   MoorageInstructionsDecideInput,
   MoorageInstructionsOwner,
+  MoorageInstructionsWaiting,
 } from "@t3tools/contracts/moorageInstructions";
+import * as Equal from "effect/Equal";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { useEnvironmentQuery } from "~/state/query";
+import { environmentQueryDataAtom, useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import type { ProductEntry } from "./data";
-import { send, useProductsState } from "./store";
+import { productsAtom, productsStateAtom, send, useProductsState } from "./store";
 
 export const instructionsEnvironment =
   createMoorageInstructionsEnvironmentAtoms(connectionAtomRuntime);
@@ -69,13 +71,53 @@ export const saveInstructions = (
 export const decideSuggestion = (input: MoorageInstructionsDecideInput) =>
   send(instructionsEnvironment.decide, input);
 
+const instructionsServerAtom = Atom.make((get) => {
+  const { server } = get(productsStateAtom).home;
+  return server !== null && get(answersInstructionsAtom(server.id)) === true ? server.id : null;
+});
+
+/** A Product or Project with suggestions that wait, and where a person decides on them. */
+export interface WaitingOwner {
+  readonly kind: MoorageInstructionsOwner["kind"];
+  readonly slug: string;
+  readonly name: string;
+  readonly count: number;
+  readonly suggestions: NonNullable<MoorageInstructionsWaiting["owners"][number]["suggestions"]>;
+  readonly search: { readonly product: string; readonly productProject: string | undefined };
+}
+const NONE_WAIT: ReadonlyArray<WaitingOwner> = [];
+
+const waitingOwnersAtom = Atom.make((get): ReadonlyArray<WaitingOwner> => {
+  const environmentId = get(instructionsServerAtom);
+  if (environmentId === null) return NONE_WAIT;
+  const waiting = get(
+    environmentQueryDataAtom(instructionsEnvironment.waiting({ environmentId, input: {} })),
+  );
+  if (waiting === null || waiting.owners.length === 0) return NONE_WAIT;
+  const products = get(productsAtom);
+  return waiting.owners.flatMap(({ kind, slug, count, suggestions = [] }) => {
+    const product = products.find((entry) =>
+      kind === "product"
+        ? entry.slug === slug
+        : entry.projects.some((project) => project.slug === slug),
+    );
+    if (product === undefined) return [];
+    const project = product.projects.find((entry) => kind === "project" && entry.slug === slug);
+    const { name } = project ?? product;
+    const search = { product: product.slug, productProject: project?.slug };
+    return [{ kind, slug, name, count, suggestions, search }];
+  });
+}).pipe(Atom.withEquality(Equal.equals));
+
+/** The chat reads it too, which redraws only when a suggestion comes or goes. */
+export const useWaitingOwners = () => useAtomValue(waitingOwnersAtom);
+
+/** Leads to one suggestion on the page of its Product or Project. */
+export const suggestionHash = (id: number) => `suggestion-${id}`;
+
 /** How many suggestions wait for a person on a Product, its Projects included, or on a Project. */
 export function useWaitingSuggestions() {
-  const { environmentId } = useInstructionsHome();
-  const { data } = useEnvironmentQuery(
-    environmentId === null ? null : instructionsEnvironment.waiting({ environmentId, input: {} }),
-  );
-  const owners = data?.owners ?? [];
+  const owners = useWaitingOwners();
   const on = (kind: "product" | "project", slug: string) =>
     owners.find((owner) => owner.kind === kind && owner.slug === slug)?.count ?? 0;
   return {

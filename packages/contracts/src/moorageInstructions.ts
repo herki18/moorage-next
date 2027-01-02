@@ -94,9 +94,18 @@ export const MoorageInstructionsSaveInput = Schema.Struct({
 });
 export type MoorageInstructionsSaveInput = typeof MoorageInstructionsSaveInput.Type;
 
-/** The Products and Projects with suggestions that wait, to mark them where they are listed. */
+/** The Products and Projects with suggestions that wait, to point to them where people are. */
 export const MoorageInstructionsWaiting = Schema.Struct({
-  owners: Schema.Array(Schema.Struct({ ...MoorageInstructionsOwner.fields, count: PositiveInt })),
+  owners: Schema.Array(
+    Schema.Struct({
+      ...MoorageInstructionsOwner.fields,
+      count: PositiveInt,
+      /** Oldest first, each with the thread it came from. A server from before this leaves it out. */
+      suggestions: Schema.optionalKey(
+        Schema.Array(Schema.Struct({ id: PositiveInt, thread: MoorageWorkActor.fields.thread })),
+      ),
+    }),
+  ),
 });
 export type MoorageInstructionsWaiting = typeof MoorageInstructionsWaiting.Type;
 
