@@ -5,6 +5,7 @@ import {
   MoorageMainServerError,
   MoorageMainServerId,
 } from "@t3tools/contracts/moorageMainServer";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -277,8 +278,19 @@ const make = Effect.gen(function* () {
       [...others.values()].flatMap(({ claim, at }) => (now - at < SAYS_IT_FOR_MS ? [claim] : [])),
     ),
     met: Effect.fnUntraced(function* (claim) {
-      const before = others.get(claim.environmentId)?.claim;
-      others.set(claim.environmentId, { claim, at: yield* Clock.currentTimeMillis });
+      const known = others.get(claim.environmentId);
+      const before = known?.claim;
+      const now = yield* Clock.currentTimeMillis;
+      // What a third server says does not replace what that one said itself.
+      if (
+        known !== undefined &&
+        known.claim.has !== null &&
+        claim.has === null &&
+        known.claim.chosenAt >= claim.chosenAt &&
+        now - known.at < SAYS_IT_FOR_MS
+      )
+        return;
+      others.set(claim.environmentId, { claim, at: now });
       if (!Equal.equals(before, claim)) yield* PubSub.publish(changed, undefined);
     }),
     settled: Effect.fnUntraced(function* (environmentId) {
@@ -331,7 +343,7 @@ export const layer = layerStored.pipe(
       Effect.logError(
         "It can't be read which server is the main one, so Work Items, skills and Products are off until the next start",
         { cause },
-      ).pipe(Effect.as(unknown(cause))),
+      ).pipe(Effect.as(unknown(Cause.squash(cause)))),
     ),
   ),
 );

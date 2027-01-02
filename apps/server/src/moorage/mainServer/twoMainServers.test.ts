@@ -343,7 +343,7 @@ it.effect("a backup on a new server makes it the main one, and the others follow
       yield* fs.makeDirectory(NodePath.join(on("Yard"), "userdata"), { recursive: true });
       yield* fs.writeFileString(NodePath.join(on("Yard"), "userdata/moorage.sqlite"), "gone wrong");
       const yard = yield* restoreOn("Yard", backup.folder);
-      assert.deepEqual(yard.choice, { outcome: "not-saved" });
+      assert.deepEqual(yard.choice, { outcome: "not-saved", reason: "file is not a database" });
       assert.deepEqual(
         rowsIn(NodePath.join(on("Yard"), "userdata")),
         rowsIn(NodePath.join(on("Box"), "userdata")),

@@ -29,7 +29,7 @@ A server that already uses the lists of another main server keeps doing so, and 
 
 ## When it refuses
 
-- **The backup was put back, but this server could not save that it is the main server.** The lists are in place. The warning before it says what is wrong, such as a damaged `moorage.sqlite`. Once that is solved, run the command again with `--replace`.
+- **The backup was put back, but this server could not save that it is the main server.** The lists are in place. The message says what is wrong, such as a damaged `moorage.sqlite`. Once that is solved, run the command again with `--replace`.
 - **The server already has Work Items, skills or Products.** Nothing was changed. To replace them with the backup, run the command again with `--replace`. What was there is moved to a folder that the command names.
 - **The backup is damaged or incomplete.** Nothing was changed. Use the one from the day before.
 - **The backup is from a version this server does not know.** Update Moorage Next on the server, then run it again.

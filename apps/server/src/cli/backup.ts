@@ -22,10 +22,10 @@ import * as CliService from "./service.ts";
 /** The lists are back, and the person must not take that for all of it. */
 class MainServerNotSavedError extends Schema.TaggedError<MainServerNotSavedError>()(
   "MainServerNotSavedError",
-  {},
+  { reason: Schema.String },
 ) {
   override get message(): string {
-    return "The backup was put back, but this server could not save that it is the main server now. Your other computers may not use these lists. The warning above says why. Once that is solved, run this again with --replace.";
+    return `The backup was put back, but this server could not save that it is the main server now: ${this.reason}. Your other computers may not use these lists. Once that is solved, run this again with --replace.`;
   }
 
   override get [CliError.userMessage]() {
@@ -92,7 +92,7 @@ const restoreCommand = Command.make("restore", {
               `This server uses the lists on ${choice.main}, and that did not change. The ones from the backup are kept here and not used. To use them on all your computers, open Settings > Environments in the app and choose the lists on this server under "Lists not in use".`,
             );
           case "not-saved":
-            return yield* new MainServerNotSavedError();
+            return yield* new MainServerNotSavedError({ reason: choice.reason });
         }
       }).pipe(
         Effect.provide(

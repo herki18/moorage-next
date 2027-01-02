@@ -1,6 +1,8 @@
 import type { MoorageBackupManifest } from "@t3tools/contracts/moorageBackups";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as MainServerChoice from "../mainServer/MainServerChoice.ts";
@@ -11,8 +13,19 @@ import * as BackupSets from "./BackupSets.ts";
  * or `not-saved`.
  */
 export type ChoiceAfterRestore =
-  | { readonly outcome: "here" | "not-saved" }
-  | { readonly outcome: "kept"; readonly main: string };
+  | { readonly outcome: "here" }
+  | { readonly outcome: "kept"; readonly main: string }
+  | { readonly outcome: "not-saved"; readonly reason: string };
+
+/** With what SQLite or the disk said, which lies under the errors that say what failed. */
+const notSaved = (error: unknown) => {
+  let cause = error;
+  while (Predicate.isObject(cause) && Predicate.isObject(cause.cause)) cause = cause.cause;
+  return {
+    outcome: "not-saved",
+    reason: cause instanceof Error ? cause.message : String(cause),
+  } as const;
+};
 
 /** The backup's lists are here now, so this server has their job, unless it asks another one. */
 const chooseAfter = Effect.fn("restoreHere.choose")(function* ({
@@ -29,7 +42,7 @@ const chooseAfter = Effect.fn("restoreHere.choose")(function* ({
   if (main !== null) return { outcome: "kept", main: main.label };
   return yield* choice.take({ id: mainServer, after: takenAt }).pipe(
     Effect.as({ outcome: "here" } as const),
-    Effect.orElseSucceed(() => ({ outcome: "not-saved" }) as const),
+    Effect.catch((error) => Effect.succeed(notSaved(error))),
   );
 });
 
@@ -50,7 +63,7 @@ export const restoreHere = Effect.fn("restoreHere")(function* (
     // Such as an environment id that can't be read. The lists are in place all the same.
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not open which server is the main one", { cause }).pipe(
-        Effect.as({ outcome: "not-saved" } as const),
+        Effect.as(notSaved(Cause.squash(cause))),
       ),
     ),
   );
