@@ -22,6 +22,10 @@ and desktop app.
   once a person approves it there. A removed Project gets its instructions back when its repository
   is added again. (Feature 10589,
   [#98](https://github.com/herki18/moorage-next/pull/98))
+- A thread whose agent suggested new instructions says so above the message box and opens the
+  suggestion with one click, and the Product and Project menus count what waits. The phone apps have
+  no screens for instructions, so they don't say it. (Story 11795,
+  [#145](https://github.com/herki18/moorage-next/pull/145))
 - The top bar says which Product or Project you are in and narrows the pages to it. Each browser
   tab keeps its own. In the thread sidebar it narrows the list the way T3 Code's machine filter
   does, and the two apply together. (moorage#7010, Story 10239,

@@ -1,7 +1,13 @@
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chooseProductsHome, type ProductsServer } from "./moorageProducts.ts";
+import {
+  chooseProductsHome,
+  instructionsSuggestedIn,
+  productEntriesOf,
+  type ProductsServer,
+  waitingInstructionsOf,
+} from "./moorageProducts.ts";
 
 const LINUX = EnvironmentId.make("linux");
 const DEV = EnvironmentId.make("dev");
@@ -56,5 +62,51 @@ describe("chooseProductsHome", () => {
     },
   ])("chooses $name", ({ servers, primary, remembered, home }) => {
     expect(chooseProductsHome(servers, primary, remembered).home).toBe(home);
+  });
+});
+
+describe("suggested instructions that wait", () => {
+  const project = {
+    product: "atlas",
+    repository: "github.com/example/atlas",
+    branch: "main",
+    setup: "",
+    checks: "",
+    revision: 1,
+  };
+  const products = productEntriesOf(
+    [
+      {
+        slug: "atlas",
+        name: "Atlas",
+        areas: [],
+        projects: [{ ...project, slug: "atlas", name: "Atlas app" }],
+        revision: 1,
+      },
+    ],
+    null,
+    0,
+  );
+  const threadId = ThreadId.make("plan");
+  const here = { environmentId: LINUX, threadId };
+  const there = { environmentId: WINDOWS, threadId };
+  const waiting = waitingInstructionsOf(products, [
+    { kind: "project", slug: "atlas", count: 2, suggestions: [{ id: 1, thread: here }, { id: 2 }] },
+    { kind: "product", slug: "atlas", count: 1, suggestions: [{ id: 3, thread: there }] },
+    { kind: "project", slug: "removed", count: 1, suggestions: [{ id: 4, thread: here }] },
+  ]);
+
+  it("tells a Product from its Project of the same slug, and leaves out a removed one", () => {
+    expect(waiting.map(({ kind, name, product }) => [kind, name, product])).toEqual([
+      ["project", "Atlas app", "atlas"],
+      ["product", "Atlas", "atlas"],
+    ]);
+  });
+
+  it("shows in the thread they came from, and not in its namesake on another computer", () => {
+    const ids = (thread: typeof here) =>
+      instructionsSuggestedIn(waiting, thread).map(({ id }) => id);
+    expect(ids(here)).toEqual([1]);
+    expect(ids(there)).toEqual([3]);
   });
 });

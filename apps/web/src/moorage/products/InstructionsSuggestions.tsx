@@ -3,18 +3,24 @@ import type {
   MoorageInstructions,
   MoorageInstructionsSuggestion,
 } from "@t3tools/contracts/moorageInstructions";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { ArtifactAge } from "../artifacts/ArtifactAge";
 import { InstructionsDiff } from "./InstructionsDiff";
-import { decideSuggestion } from "./instructions";
+import { decideSuggestion, suggestionHash } from "./instructions";
 import { useMayChangeProducts } from "./store";
 import { hidesCharacters, visibleText } from "./visibleText";
 
 const STILL_AFTER_MS = 1_000;
+
+/** A notice that leads to a suggestion shows it from its first line, and not the text box below it. */
+const showFromTop = (node: HTMLElement | null) => {
+  node?.focus({ preventScroll: true });
+  node?.scrollIntoView({ block: "start" });
+};
 
 /** Whether the same thing has been on screen for a moment, so a press is meant for it. */
 function useStill(what: string): boolean {
@@ -41,6 +47,8 @@ function Suggestion({
   readonly onRefused: () => void;
 }) {
   const mayChange = useMayChangeProducts();
+  const id = suggestionHash(suggestion.id);
+  const found = useLocation({ select: ({ hash }) => hash === id });
   const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const { by } = suggestion;
@@ -70,8 +78,11 @@ function Suggestion({
   };
   return (
     <section
+      ref={found ? showFromTop : undefined}
+      id={id}
+      tabIndex={-1}
       aria-label="Suggestion from an agent"
-      className="flex flex-col gap-2 rounded-lg border border-decision/32 bg-decision/4 px-3 py-2.5"
+      className="flex scroll-mt-4 flex-col gap-2 rounded-lg border border-decision/32 bg-decision/4 px-3 py-2.5 outline-none"
     >
       <p className="text-sm wrap-anywhere">
         <span className="font-medium">

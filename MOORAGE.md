@@ -497,6 +497,10 @@ fork's file.
     leaves them out and no app keeps them on its device, since people may write there what should not
     lie on every phone. T3 Code's files hold a line or two each: `threadDetailsItems.ts` and
     `ThreadDetailsPanel.tsx` (the row), `settingsSearch.ts`, and the same wiring files as Products.
+  - `moorage.instructions.waiting` names the thread of every suggestion, never its text, so the notice
+    in that thread (`InstructionsSuggestionBanner.tsx`) costs the chat one small read. Its T3 Code
+    lines are beside those of the skills notice, in `useSystemComposerBanners.tsx` and
+    `ChatComposer.tsx`.
   - Agents read and suggest them with `instructions_read` and `instructions_suggest`
     (`moorage/instructions/agent/`), offered with the Work tools and named in their rules text, also
     on a linked computer. A
