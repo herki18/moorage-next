@@ -51,10 +51,7 @@ const AGAIN_AFTER_MS = Duration.toMillis(Duration.hours(1));
  * The computers that may get the backups, in the order they are tried: the one that has them
  * already, then the others by name. All that decides where the backups go is here.
  */
-export const receiversOf = (
-  links: ReadonlyArray<PeerLinkSummary>,
-  chosen: EnvironmentId | undefined,
-) =>
+const receiversOf = (links: ReadonlyArray<PeerLinkSummary>, chosen: EnvironmentId | undefined) =>
   links
     .filter(({ access }) => access === "full-access")
     .toSorted(

@@ -4,6 +4,7 @@ import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
+import * as NodeURL from "node:url";
 import * as NodeZlib from "node:zlib";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -247,7 +248,7 @@ it.effect.each([true, false])(
               const ended = yield* Effect.promise(async () => {
                 const child = NodeChildProcess.spawn(
                   process.execPath,
-                  [NodePath.join(import.meta.dirname, "stoppedRestore.testkit.ts")],
+                  [NodeURL.fileURLToPath(new URL("./stoppedRestore.testkit.ts", import.meta.url))],
                   {
                     env: {
                       ...process.env,
