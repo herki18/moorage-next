@@ -58,7 +58,7 @@ it("shows the line around the first place, and looks for one word when they stan
 it.effect("finds the newest version by what it says, apart from what its title finds", () =>
   Effect.gen(function* () {
     const store = yield* ArtifactStore.ArtifactStore;
-    const { readAll } = yield* ArtifactTexts.make;
+    const { nextUnread, read, readAll } = yield* ArtifactTexts.make;
     const draw = (key: string, title: string, body: string) =>
       keepContent(key, page(body), {
         name: `${title}.html`,
@@ -75,7 +75,11 @@ it.effect("finds the newest version by what it says, apart from what its title f
       );
     // Not read yet, only the title finds it.
     assert.deepStrictEqual(yield* find("expire", "text"), []);
+    const { revision } = yield* store.list({});
     yield* readAll;
+    yield* readAll;
+    // Open searches are told once, and not when there was nothing to read.
+    assert.strictEqual((yield* store.list({})).revision, revision + 1);
     assert.deepStrictEqual(yield* find("expire", "title"), [[named, "expire"]]);
     assert.deepStrictEqual(yield* find("expire", "text"), [[brief, "expire"]]);
     assert.deepStrictEqual(yield* find("30 days", "text"), []);
@@ -103,6 +107,11 @@ it.effect("finds the newest version by what it says, apart from what its title f
     yield* store.update(note, 1, {
       note: noteOf("Red"),
     });
+    // Changed again while it is read: the older words are not kept.
+    const reading = yield* nextUnread;
+    yield* store.update(note, 2, { note: noteOf("Red and green") });
+    yield* read(reading!);
+    assert.deepStrictEqual(yield* find("red", "text"), []);
     yield* readAll;
     assert.deepStrictEqual(yield* find("blue", "text"), []);
     assert.deepStrictEqual(yield* find("red", "text"), [[note, "red"]]);

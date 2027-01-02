@@ -25,6 +25,7 @@ const decodeNote = Schema.decodeSync(Schema.fromJsonString(MoorageNoteNode));
 interface UnreadRow {
   readonly number: number;
   readonly kind: MoorageArtifactKind;
+  readonly revision: number;
   readonly words: string;
   readonly attachment_id: string | null;
   readonly note_json: string | null;
@@ -42,7 +43,7 @@ export const make = Effect.gen(function* () {
 
   // Websites are many files, and a picture, a video or a sound says nothing that can be read here.
   const nextUnread = sql<UnreadRow>`
-    SELECT a.number, a.kind, a.words, a.attachment_id, n.note_json
+    SELECT a.number, a.kind, a.revision, a.words, a.attachment_id, n.note_json
     FROM artifacts a LEFT JOIN artifact_notes n ON n.number = a.number
     WHERE a.kind IN ('page', 'document', 'data', 'note', 'snap')
       AND NOT EXISTS (SELECT 1 FROM artifact_texts x WHERE x.number = a.number)
@@ -89,22 +90,32 @@ export const make = Effect.gen(function* () {
               }),
             );
     const text = tidyText(said);
-    // Gone in the meantime, it has nothing to keep a text for.
+    // Gone in the meantime, it has nothing to keep a text for; changed, it is read once more.
     yield* sql`
       INSERT OR REPLACE INTO artifact_texts (number, text, text_search)
-      SELECT number, ${text}, ${folded(text)} FROM artifacts WHERE number = ${row.number}
+      SELECT number, ${text}, ${folded(text)} FROM artifacts
+      WHERE number = ${row.number} AND revision = ${row.revision}
     `;
   });
 
   /** Reads until nothing is left. Other work gets its turn between two artifacts. */
   const readAll = Effect.gen(function* () {
+    let last: number | null = null;
     for (let row = yield* nextUnread; row !== undefined; row = yield* nextUnread) {
       yield* read(row);
+      last = row.number;
       yield* Effect.yieldNow;
     }
+    // Once for all of them: a search that is open may find more now.
+    yield* store.commitChange(Effect.succeed([last, undefined]), { inLists: true });
   }).pipe(Effect.withSpan("ArtifactTexts.readAll"));
 
-  return { readAll, follow: store.changes.pipe(Stream.runForEach(() => readAll)) };
+  return {
+    nextUnread,
+    read,
+    readAll,
+    follow: store.changes.pipe(Stream.runForEach(() => readAll)),
+  };
 });
 
 export const layer = Layer.effectDiscard(
