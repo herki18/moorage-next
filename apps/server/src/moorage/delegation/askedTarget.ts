@@ -1,4 +1,4 @@
-import { EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   OrchestratorMcpFailure,
@@ -6,19 +6,15 @@ import {
 } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { accountUsageReader } from "@t3tools/shared/moorageAccountUsage";
 import {
   type AccountChoice,
   anyAccountDriver,
   pickAnyAccount,
 } from "@t3tools/shared/moorageAnyAccount";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
-import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
+import { readAccountUsage } from "./accountUsage.ts";
 
-const HERE = EnvironmentId.make("here");
 /** Long enough for a provider to answer, short enough not to hold up the agent's call. */
 const LIMITS_TIMEOUT = "4 seconds";
 const REMEMBERED_REQUESTS = 200;
@@ -133,19 +129,7 @@ export const makeAskedTarget = (deps: {
         `No ${driver} account can run ${model ?? "a child task"} here. Tell the user; start no substitute.`,
       );
     }
-    const sources = yield* Effect.serviceOption(UsageLimitSources);
-    const usageLimitSources = Option.isSome(sources) ? yield* sources.value.current : [];
-    const now = yield* Clock.currentTimeMillis;
-    const read = accountUsageReader({
-      presentations: new Map([
-        [
-          HERE,
-          { entry: { target: { label: "" } }, serverConfig: { providers, usageLimitSources } },
-        ],
-      ]),
-      environmentId: HERE,
-      now,
-    });
+    const read = yield* readAccountUsage(providers);
     const counts = new Map<ProviderInstanceId, number>();
     for (const instanceId of given.values()) {
       counts.set(instanceId, (counts.get(instanceId) ?? 0) + 1);

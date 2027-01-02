@@ -213,6 +213,7 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { agentUsageLeft, readAccountUsage } from "../moorage/delegation/accountUsage.ts";
 import { makeAskedTarget } from "../moorage/delegation/askedTarget.ts";
 import { openQuestionsText } from "../peer/remoteQuestion.ts";
 
@@ -3741,6 +3742,9 @@ const make = Effect.gen(function* () {
         toScan.length > 0 ? yield* loadProviders : machineProviders,
         cwd,
       );
+      // What an account has left stays on this computer: a linked one names an account or asks for any.
+      const readUsage =
+        scope.client?.linked === true ? () => null : yield* readAccountUsage(providers);
       const inherited = parent?.thread.modelSelection;
       const callerSettings = resolveProjectSettings(
         settings,
@@ -3784,10 +3788,12 @@ const make = Effect.gen(function* () {
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
+          const usageLeft = agentUsageLeft(provider, readUsage);
           return {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
             displayName: provider.displayName ?? null,
+            ...usageLeft.ofAccount,
             models: listed.map((model) => {
               const options = model.capabilities?.optionDescriptors ?? [];
               // The tier a child gets when its target names none, as resolveTarget picks it.
@@ -3814,6 +3820,7 @@ const make = Effect.gen(function* () {
                       options: options.map((option) => capabilityModelOption(option, serviceTier)),
                     }),
                 ...(isFavorite(model) ? { favorite: true as const } : {}),
+                ...usageLeft.ofModel(model.slug),
               };
             }),
             ...(omitted === 0 ? {} : { omittedModels: omitted }),

@@ -893,10 +893,20 @@ export const OrchestratorMcpModelOption = Schema.Struct({
 });
 export type OrchestratorMcpModelOption = typeof OrchestratorMcpModelOption.Type;
 
+/** Moorage Next: absent when the account is fine or reports no limits. */
+export const OrchestratorMcpUsageLeft = Schema.Struct({
+  /** "none" still runs when asked for by name, and then waits or fails like any used-up account. */
+  usageLeft: Schema.optional(Schema.Literals(["low", "none"])),
+  /** When an account with none left is back, if its provider says. */
+  backAt: Schema.optional(IsoDateTime),
+});
+export type OrchestratorMcpUsageLeft = typeof OrchestratorMcpUsageLeft.Type;
+
 export const OrchestratorMcpProviderCapability = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   driverKind: ProviderDriverKind,
   displayName: Schema.NullOr(Schema.String),
+  ...OrchestratorMcpUsageLeft.fields,
   models: Schema.Array(
     Schema.Struct({
       id: Schema.String,
@@ -905,6 +915,8 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
       options: Schema.optional(Schema.Array(OrchestratorMcpModelOption)),
       /** Set only on the user's favorite models. */
       favorite: Schema.optional(Schema.Literal(true)),
+      /** Only where a model has less left than its account. */
+      ...OrchestratorMcpUsageLeft.fields,
     }),
   ),
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
