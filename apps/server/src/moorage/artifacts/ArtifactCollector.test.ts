@@ -23,6 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
+import * as EventStore from "../../orchestration-v2/EventStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import {
   makeDynamicToolItem,
@@ -42,6 +43,7 @@ import * as ArtifactStore from "./ArtifactStore.ts";
 import { layerPlatform, writeFile } from "./artifacts.testkit.ts";
 
 const NOW = DateTime.makeUnsafe("2026-11-01T10:00:00.000Z");
+const EARLIER = DateTime.makeUnsafe("2026-11-01T09:00:00.000Z");
 const LATER = DateTime.makeUnsafe("2026-11-01T11:00:00.000Z");
 const threadId = ThreadId.make("thread-artifacts");
 const projectId = ProjectId.make("project-artifacts");
@@ -148,8 +150,8 @@ const reply = (id: string, text: string) =>
     streaming: false,
   }) satisfies OrchestrationV2TurnItem;
 
-const pageItem = (attachmentId: string, input: unknown = {}) =>
-  makeDynamicToolItem(threadId, TurnItemId.make(`item:${attachmentId}`), NOW, {
+const pageItem = (attachmentId: string, input: unknown = {}, at = NOW) =>
+  makeDynamicToolItem(threadId, TurnItemId.make(`item:${attachmentId}`), at, {
     runId,
     toolName: "mcp__t3-code__html_render",
     input,
@@ -454,7 +456,7 @@ describe("ArtifactCollector", () => {
       const { browserArtifactsDir } = yield* ServerConfig.ServerConfig;
       const path = yield* Path.Path;
       yield* writeFile(yield* attachmentPath(`${fileIds.before}.html`), "before");
-      yield* write(itemEvent(pageItem(fileIds.before)));
+      yield* write(itemEvent(pageItem(fileIds.before, {}, EARLIER)));
       yield* serverRun(catchUp);
 
       // Written down, then the server ended before the copy was made.
@@ -483,6 +485,8 @@ describe("ArtifactCollector", () => {
       // An event that nobody read, and files that no event names.
       yield* writeFile(yield* attachmentPath(`${fileIds.event}.html`), "event");
       yield* write(itemEvent(pageItem(fileIds.event)));
+      // T3 Code only stores the event of a turn at work in its memory, which ends with it.
+      (yield* EventStore.EventStoreV2).recent.invalidate(threadId);
       const left = `${threadId}-00000000-0000-4000-8000-000000000001-html.html`;
       yield* writeFile(
         yield* attachmentPath(left),

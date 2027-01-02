@@ -11,6 +11,8 @@ import { PATHS_WITHOUT_OURS } from "../skills/worktreeStaging.ts";
 /** So that Git doesn't write an index an agent may be about to write, nor ask for a password. */
 const READ_ONLY = { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
 const REFLOG_READ = 2_000;
+/** Where T3 Code keeps commits of worktrees it removed, which can be on no branch. */
+const SAVED_HEADS = "--glob=refs/t3/removed-worktrees";
 /** Commits and files up to which it is looked for the same change elsewhere. */
 const COMPARED = 200;
 /** In a folder with more than these nobody keeps clones. */
@@ -107,7 +109,7 @@ export const countLocalWork = Effect.fn("storage.countLocalWork")(function* (inp
           "rev-list",
           "--count",
           "HEAD",
-          ...(isClone ? ["--branches"] : []),
+          ...(isClone ? ["--branches", SAVED_HEADS] : []),
           ...pushed,
         ]).pipe(Effect.option);
   const [status, ahead] = yield* Effect.all([readStatus, countAhead], { concurrency: 2 });
@@ -262,6 +264,7 @@ export const readClonesOwn = Effect.fn("storage.readClonesOwn")(function* (
   });
   const refs = [
     ...(born.exitCode === 0 ? ["HEAD"] : []),
+    SAVED_HEADS,
     // Checkpoints hold what a folder looked like, and stashes are told apart.
     "--exclude=refs/t3/*",
     "--exclude=refs/stash",
