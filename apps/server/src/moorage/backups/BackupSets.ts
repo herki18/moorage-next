@@ -19,21 +19,42 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as CliError from "effect/cli/CliError";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
-import { PRODUCTS_STEPS } from "../products/ProductsDatabase.ts";
-import { SKILLS_STEPS } from "../skills/SkillsDatabase.ts";
-import { WORK_STEPS } from "../work/WorkDatabase.ts";
+import * as ProductsDatabase from "../products/ProductsDatabase.ts";
+import * as SkillsDatabase from "../skills/SkillsDatabase.ts";
+import * as WorkDatabase from "../work/WorkDatabase.ts";
+import { tellListsReplaced } from "./listsReplaced.ts";
+import { replaceOpenLists } from "./replaceOpenLists.ts";
+import {
+  decideRestore,
+  finishRestore,
+  isRestoreDecided,
+  restoringFolder,
+} from "./unfinishedRestore.ts";
 
 type DatabaseName = (typeof MOORAGE_BACKUP_DATABASES)[number];
 
-const STEPS: Record<DatabaseName, { readonly table: string; readonly names: string[] }> = {
-  "moorage-work.sqlite": WORK_STEPS,
-  "moorage-skills.sqlite": SKILLS_STEPS,
-  "moorage-products.sqlite": PRODUCTS_STEPS,
-};
+const PARTS = {
+  "moorage-work.sqlite": {
+    ...WorkDatabase.WORK_STEPS,
+    migrate: WorkDatabase.migrate,
+    state: "work_state",
+  },
+  "moorage-skills.sqlite": {
+    ...SkillsDatabase.SKILLS_STEPS,
+    migrate: SkillsDatabase.migrate,
+    state: "skill_state",
+  },
+  "moorage-products.sqlite": {
+    ...ProductsDatabase.PRODUCTS_STEPS,
+    migrate: ProductsDatabase.migrate,
+    state: "products_state",
+  },
+} satisfies Record<DatabaseName, unknown>;
 /** What a new server writes there by itself. A row in any other table is somebody's. */
 const OWN_ROWS = ["work_state", "work_kinds", "work_kind_states", "skill_state", "products_state"];
 
@@ -42,7 +63,6 @@ export const MANIFEST = "manifest.json";
 const KEPT = 14;
 const UNFINISHED = ".unfinished-";
 const LEFT_BEHIND_MS = Duration.toMillis(Duration.days(1));
-const SIDE_FILES = ["", "-wal", "-shm"] as const;
 /** About 4 MB at a time: each piece is one visit to a thread of the pool. */
 const PAGES_AT_ONCE = 1024;
 
@@ -97,7 +117,7 @@ export class BackupUnusableError extends Schema.TaggedError<BackupUnusableError>
 export class BackupNotRestoredError extends Schema.TaggedError<BackupNotRestoredError>()(
   "BackupNotRestoredError",
   {
-    reason: Schema.Literals(["has-data", "in-use", "failed"]),
+    reason: Schema.Literals(["has-data", "in-use", "unfinished", "failed"]),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
@@ -106,9 +126,11 @@ export class BackupNotRestoredError extends Schema.TaggedError<BackupNotRestored
       case "has-data":
         return "This server already has Work Items, skills or Products of its own, or they can't be read. Nothing was changed. Only a person may choose to replace them.";
       case "in-use":
-        return "A running server uses this data. Stop it first. Nothing was changed.";
+        return "Something else is using these lists. Try again, or stop the server first. Nothing was changed.";
+      case "unfinished":
+        return "The backup is not in place everywhere yet. Restart this server to finish it.";
       case "failed":
-        return "The backup could not be put back. What was here before is in place again.";
+        return "The backup could not be put back. Nothing was changed.";
     }
   }
 
@@ -146,9 +168,10 @@ export class BackupSets extends Context.Service<
     /** `verify`, and every database is sound and one this version can open. */
     readonly check: (folder: string) => Effect.Effect<MoorageBackupManifest, BackupUnusableError>;
     /**
-     * Checks a backup and makes it this server's lists. Nothing may have the databases open. Without
-     * `replace`, which takes a person's explicit choice, only a server that has none of its own gets
-     * them. What was there stays in the folder `replaced`.
+     * Checks a backup and makes it this server's lists, all of it or nothing, also when it is
+     * stopped halfway. A running server goes on with them at once. Without `replace`, which takes a
+     * person's explicit choice, only a server that has none of its own gets them. What was there
+     * stays in the folder `replaced`.
      */
     readonly restore: (
       folder: string,
@@ -164,6 +187,8 @@ export class BackupSets extends Context.Service<
 class StepError extends Schema.TaggedError<StepError>()("StepError", { cause: Schema.Defect() }) {}
 const stepError = (cause: unknown) => new StepError({ cause });
 const isNotSaved = Schema.is(BackupNotSavedError);
+const isUnusable = Schema.is(BackupUnusableError);
+const isNotRestored = Schema.is(BackupNotRestoredError);
 
 const ManifestJson = Schema.fromJsonString(MoorageBackupManifest);
 const encodeManifest = Schema.encodeEffect(ManifestJson);
@@ -200,6 +225,9 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
+  const context = yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+  >();
   const provideFiles = Effect.provideService(FileSystem.FileSystem, fs);
   const packed = (folder: string, name: string) => path.join(folder, `${name}.gz`);
 
@@ -242,7 +270,7 @@ const make = Effect.gen(function* () {
       yield* sql`PRAGMA journal_mode = DELETE`;
       const sound = yield* sql<{ readonly integrity_check: string }>`PRAGMA integrity_check`;
       if (sound[0]?.integrity_check !== "ok") return yield* stepError({ errcode: 11, sound });
-      const { table, names } = STEPS[name];
+      const { table, names } = PARTS[name];
       const steps = yield* sql<{ readonly migration_id: number; readonly name: string }>`
         SELECT migration_id, name FROM ${sql(table)}
       `;
@@ -407,7 +435,6 @@ const make = Effect.gen(function* () {
     return manifest;
   });
 
-  const notRestored = (cause: unknown) => new BackupNotRestoredError({ reason: "failed", cause });
   const ownFolder = path.join(stateDir, "moorage", "backups");
 
   const check = Effect.fn("BackupSets.check")(function* (folder: string) {
@@ -429,7 +456,7 @@ const make = Effect.gen(function* () {
             )
             .all()
             .map((row) => String(row.name))
-            .filter((table) => table !== STEPS[name].table && !OWN_ROWS.includes(table))
+            .filter((table) => table !== PARTS[name].table && !OWN_ROWS.includes(table))
             .some((table) => database.prepare(`SELECT 1 FROM "${table}" LIMIT 1`).get());
         } finally {
           database.close();
@@ -439,7 +466,7 @@ const make = Effect.gen(function* () {
       }
     });
 
-  /** Only the last connection may leave WAL, which also puts all of it into the one file. */
+  /** Only the last connection may leave WAL. */
   const isInUse = (name: DatabaseName) =>
     Effect.sync(() => {
       const file = path.join(stateDir, name);
@@ -457,46 +484,117 @@ const make = Effect.gen(function* () {
       }
     });
 
-  const restore = Effect.fn("BackupSets.restore")(function* (
-    folder: string,
-    { replace }: { readonly replace: boolean },
-  ) {
-    const working = yield* workFolder(ownFolder).pipe(Effect.mapError(notRestored));
-    const manifest = yield* unpack(folder, working);
-    const own = yield* Effect.filter(MOORAGE_BACKUP_DATABASES, hasOwnData);
-    if (own.length > 0 && !replace)
-      return yield* new BackupNotRestoredError({ reason: "has-data" });
-    if ((yield* Effect.filter(MOORAGE_BACKUP_DATABASES, isInUse)).length > 0)
-      return yield* new BackupNotRestoredError({ reason: "in-use" });
+  /** What `restored` becomes here: this version's steps, and the token that names this restore. */
+  const prepare = Effect.fn("BackupSets.prepare")(
+    function* (_file: string, name: DatabaseName, token: number) {
+      const sql = yield* SqlClient.SqlClient;
+      yield* PARTS[name].migrate;
+      yield* sql.unsafe(`PRAGMA user_version = ${token}`);
+    },
+    (effect, file) =>
+      effect.pipe(Effect.provide(NodeSqliteClient.layer({ filename: file, writerWorker: true }))),
+  );
 
-    const prefix = `replaced-${fileTime(yield* Clock.currentTimeMillis)}-`;
-    const moved: Array<readonly [from: string, to: string]> = [];
-    const move = (from: string, to: string) =>
-      fs.rename(from, to).pipe(Effect.tap(() => Effect.sync(() => moved.push([from, to]))));
-    const replaced = yield* Effect.gen(function* () {
-      const replaced = yield* fs.makeTempDirectory({ directory: ownFolder, prefix });
+  const keepReplaced = Effect.fnUntraced(function* (into: string) {
+    for (const name of MOORAGE_BACKUP_DATABASES) {
+      const copy = path.join(into, name);
+      yield* fs.writeFileString(copy, "", { mode: 0o600 });
+      yield* Effect.acquireUseRelease(
+        Effect.try({
+          try: () => new NodeSqlite.DatabaseSync(path.join(stateDir, name), { readOnly: true }),
+          catch: stepError,
+        }),
+        (database) =>
+          Effect.uninterruptible(
+            stream(() => NodeSqlite.backup(database, copy, { rate: PAGES_AT_ONCE })),
+          ),
+        (database) => Effect.sync(() => database.close()),
+      );
+    }
+  });
+
+  const restoring = yield* Semaphore.make(1);
+  const restore = Effect.fn("BackupSets.restore")(
+    function* (folder: string, { replace }: { readonly replace: boolean }) {
+      const working = yield* restoringFolder;
+      let replaced: string | null = null;
+      let done = false;
+      // One that was decided before must not be lost to this one.
+      if (yield* isRestoreDecided)
+        return yield* new BackupNotRestoredError({ reason: "unfinished" });
+      yield* fs.remove(working, { recursive: true, force: true });
+      yield* fs.makeDirectory(working, { recursive: true, mode: 0o700 });
+      // Once it is decided, the folder is what the next start needs to finish it.
+      yield* Effect.addFinalizer(() =>
+        Effect.gen(function* () {
+          if (yield* isRestoreDecided) return;
+          yield* fs.remove(working, { recursive: true, force: true });
+          if (replaced !== null && !done) yield* fs.remove(replaced, { recursive: true });
+        }).pipe(Effect.ignore({ log: true })),
+      );
+      const manifest = yield* unpack(folder, working);
+      const token = NodeCrypto.randomInt(1, 2 ** 31);
       for (const name of MOORAGE_BACKUP_DATABASES)
-        for (const side of SIDE_FILES) {
-          const file = path.join(stateDir, `${name}${side}`);
-          if (yield* fs.exists(file)) yield* move(file, path.join(replaced, `${name}${side}`));
-        }
-      for (const name of MOORAGE_BACKUP_DATABASES)
-        yield* move(path.join(working, name), path.join(stateDir, name));
-      return replaced;
-    }).pipe(
-      Effect.onError(() =>
-        Effect.forEach(moved.toReversed(), ([from, to]) => fs.rename(to, from), {
-          discard: true,
-        }).pipe(Effect.orDie),
+        yield* prepare(path.join(working, name), name, token);
+
+      const hasOwn = Effect.gen(function* () {
+        const own = yield* Effect.filter(MOORAGE_BACKUP_DATABASES, hasOwnData);
+        if (own.length > 0 && !replace)
+          return yield* new BackupNotRestoredError({ reason: "has-data" });
+        return own.length > 0;
+      });
+      yield* hasOwn;
+      /** Looks again: only now can nobody else write. */
+      const keep = Effect.gen(function* () {
+        if (!(yield* hasOwn)) return;
+        const prefix = `replaced-${fileTime(yield* Clock.currentTimeMillis)}-`;
+        replaced = yield* fs.makeTempDirectory({ directory: ownFolder, prefix });
+      });
+
+      const inUse = yield* Effect.filter(MOORAGE_BACKUP_DATABASES, isInUse);
+      if (inUse.length === 0) {
+        yield* keep;
+        yield* decideRestore({ token, replaced }).pipe(Effect.andThen(finishRestore));
+      } else {
+        const lists = MOORAGE_BACKUP_DATABASES.map((name) => ({
+          file: path.join(stateDir, name),
+          fresh: path.join(working, name),
+          state: PARTS[name].state,
+        }));
+        yield* replaceOpenLists(
+          lists,
+          token,
+          Effect.gen(function* () {
+            yield* keep;
+            if (replaced !== null) yield* keepReplaced(replaced);
+            yield* decideRestore({ token, replaced: null });
+          }),
+        );
+        yield* fs.remove(working, { recursive: true });
+      }
+      done = true;
+      yield* tellListsReplaced;
+      return { manifest, replaced };
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.catchIf(
+          (cause) => !isUnusable(cause) && !isNotRestored(cause),
+          Effect.fnUntraced(function* (cause) {
+            const decided = yield* isRestoreDecided.pipe(Effect.orElseSucceed(() => true));
+            return yield* new BackupNotRestoredError({
+              reason: decided ? "unfinished" : hasCode(cause, [5, 6]) ? "in-use" : "failed",
+              cause,
+            });
+          }),
+        ),
+        Effect.scoped,
+        // Stopped between two commits it would leave the rest to the next start.
+        Effect.uninterruptible,
+        restoring.withPermit,
+        Effect.provide(context),
       ),
-      Effect.mapError(notRestored),
-      Effect.uninterruptible,
-    );
-    if (own.length > 0) return { manifest, replaced };
-    // Nobody wrote in them, so nobody misses them.
-    yield* fs.remove(replaced, { recursive: true }).pipe(Effect.ignore({ log: true }));
-    return { manifest, replaced: null };
-  }, Effect.scoped);
+  );
 
   const list = Effect.fn("BackupSets.list")(function* (into: string) {
     const names = yield* fs.readDirectory(into).pipe(Effect.orElseSucceed(() => []));

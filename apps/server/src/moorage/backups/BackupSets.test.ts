@@ -1,4 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- damages files and databases as a disk or a newer version would.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
@@ -8,6 +10,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Stream from "effect/Stream";
 
 import { copyDigest } from "../copies/copyDigest.ts";
 import { fill, modeOf, rowsIn, setsOn, startLists, stateDirOf } from "./backups.testkit.ts";
@@ -97,7 +100,7 @@ it.effect("puts every row back on an empty server, saved while the lists were in
   ),
 );
 
-it.effect("replaces a server's own lists only when told to, never under it, and keeps them", () =>
+it.effect("replaces a stopped server's own lists only when told to, and keeps them", () =>
   run(
     Effect.gen(function* () {
       const { studio, fresh, home } = yield* make();
@@ -105,16 +108,7 @@ it.effect("replaces a server's own lists only when told to, never under it, and 
       const set = yield* (yield* setsOn(studio)).save({ into: home, from: "Studio" });
       const sets = yield* setsOn(fresh);
       yield* Effect.scoped(
-        Effect.gen(function* () {
-          const lists = yield* startLists(fresh);
-          const inUse = yield* sets.restore(set.folder, { replace: false }).pipe(Effect.flip);
-          assert.strictEqual(inUse.reason, "in-use");
-          yield* lists.products.addProduct({ name: "Other" });
-          const own = yield* sets.restore(set.folder, { replace: false }).pipe(Effect.flip);
-          assert.strictEqual(own.reason, "has-data");
-          const both = yield* sets.restore(set.folder, { replace: true }).pipe(Effect.flip);
-          assert.strictEqual(both.reason, "in-use");
-        }),
+        Effect.flatMap(startLists(fresh), ({ products }) => products.addProduct({ name: "Other" })),
       );
       const before = rowsIn(stateDirOf(fresh));
       assert.strictEqual(
@@ -135,6 +129,148 @@ it.effect("replaces a server's own lists only when told to, never under it, and 
       assert.deepEqual(rowsIn(stateDirOf(fresh)), rowsIn(stateDirOf(studio)));
     }),
   ),
+);
+
+/** All but the number apps read a list again by, which goes up when they have to. */
+const content = (folder: string) =>
+  Object.fromEntries(
+    Object.entries(rowsIn(folder)).map(([table, rows]) => [
+      table,
+      rows.map(({ list_revision: _, ...row }) => row),
+    ]),
+  );
+const RESTORING = "moorage/backups/restoring";
+
+it.effect("gives a running server the lists at once, all or none, and never over its own", () =>
+  run(
+    Effect.gen(function* () {
+      const { studio, fresh, home } = yield* make();
+      yield* Effect.scoped(Effect.flatMap(startLists(studio), fill));
+      const set = yield* (yield* setsOn(studio)).save({ into: home, from: "Studio" });
+      const wanted = content(stateDirOf(studio));
+      const lists = yield* startLists(fresh);
+      const sets = yield* setsOn(fresh);
+      const empty = content(stateDirOf(fresh));
+      const heard: Array<string> = [];
+      const listen = <E>(name: string, changes: Stream.Stream<unknown, E>) =>
+        changes.pipe(
+          Stream.runForEach(() => Effect.sync(() => heard.push(name))),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+      yield* listen("work", lists.work.changes);
+      yield* listen("skills", lists.skills.changes);
+      yield* listen("products", lists.products.changes);
+      yield* listen("instructions", lists.instructions.changes);
+
+      // A write on the last of the three that does not end: none of them may change.
+      const writer = new NodeSqlite.DatabaseSync(
+        NodePath.join(stateDirOf(fresh), "moorage-products.sqlite"),
+      );
+      writer.exec("BEGIN IMMEDIATE");
+      const busy = yield* sets.restore(set.folder, { replace: false }).pipe(Effect.flip);
+      assert.strictEqual(busy.reason, "in-use");
+      writer.exec("ROLLBACK");
+      writer.close();
+      assert.deepEqual(content(stateDirOf(fresh)), empty);
+
+      // A reader in the middle of something keeps what it reads.
+      const reader = new NodeSqlite.DatabaseSync(
+        NodePath.join(stateDirOf(fresh), "moorage-work.sqlite"),
+        { readOnly: true },
+      );
+      const items = () => reader.prepare("SELECT count(*) AS count FROM work_items").get()?.count;
+      reader.exec("BEGIN");
+      assert.strictEqual(items(), 0);
+      heard.length = 0;
+      const { list_revision: before } = rowsIn(stateDirOf(fresh))[
+        "moorage-work.sqlite/work_state"
+      ]![0] as { list_revision: number };
+      assert.isNull((yield* sets.restore(set.folder, { replace: false })).replaced);
+      assert.strictEqual(items(), 0);
+      reader.exec("COMMIT");
+      assert.strictEqual(items(), 1);
+      reader.close();
+      assert.deepEqual(content(stateDirOf(fresh)), wanted);
+
+      // The server itself reads them, tells the apps, and goes on from there.
+      yield* Effect.yieldNow;
+      assert.sameMembers([...new Set(heard)], ["work", "skills", "products", "instructions"]);
+      const now = yield* lists.work.list;
+      assert.isAbove(now.revision, before);
+      assert.strictEqual(yield* lists.products.mainServerId, set.manifest.mainServer);
+      const item = now.items[0]!;
+      assert.deepInclude(item, { title: "A link ends", state: "accepted" });
+      const project = (yield* lists.products.list).products[0]!.projects[0]!;
+      const made = yield* lists.work.create(
+        { project: project.slug, kind: "story", title: "Made here" },
+        { type: "person", name: null },
+      );
+      assert.strictEqual(made.number, item.number + 1);
+      // Its triggers are back: a removed Project's slug is kept.
+      yield* lists.products.removeProject({
+        slug: project.slug,
+        expectedRevision: project.revision,
+      });
+      const mine = content(stateDirOf(fresh));
+      assert.lengthOf(mine["moorage-products.sqlite/removed_slugs"]!, 1);
+
+      const own = yield* sets.restore(set.folder, { replace: false }).pipe(Effect.flip);
+      assert.strictEqual(own.reason, "has-data");
+      assert.deepEqual(content(stateDirOf(fresh)), mine);
+      const { replaced } = yield* sets.restore(set.folder, { replace: true });
+      assert.deepEqual(content(stateDirOf(fresh)), wanted);
+      assert.deepEqual(content(replaced!), mine);
+      assert.isFalse(NodeFS.existsSync(NodePath.join(stateDirOf(fresh), RESTORING)));
+    }),
+  ),
+);
+
+it.effect.each([true, false])(
+  "leaves the old lists or the new ones wherever a restore is stopped, with them in use: %s",
+  (open) =>
+    run(
+      Effect.gen(function* () {
+        const { studio, fresh, home } = yield* make();
+        yield* Effect.scoped(Effect.flatMap(startLists(studio), fill));
+        const set = yield* (yield* setsOn(studio)).save({ into: home, from: "Studio" });
+        const wanted = content(stateDirOf(studio));
+        yield* Effect.scoped(
+          Effect.flatMap(startLists(fresh), ({ products }) => products.addProduct({ name: "Own" })),
+        );
+        const old = content(stateDirOf(fresh));
+        yield* Effect.forEach(
+          ["before", "decided", "first", "second", "third"],
+          (stop) =>
+            Effect.gen(function* () {
+              const copy = NodePath.join(home, stop);
+              NodeFS.cpSync(fresh, copy, { recursive: true });
+              const ended = yield* Effect.promise(async () => {
+                const child = NodeChildProcess.spawn(
+                  process.execPath,
+                  [NodePath.join(import.meta.dirname, "stoppedRestore.testkit.ts")],
+                  {
+                    env: {
+                      ...process.env,
+                      STOP: stop,
+                      OPEN: `${open}`,
+                      BASE: copy,
+                      SET: set.folder,
+                    },
+                    stdio: ["ignore", "ignore", "inherit"],
+                  },
+                );
+                return (await NodeEvents.EventEmitter.once(child, "exit"))[1];
+              });
+              assert.strictEqual(ended, "SIGKILL", stop);
+              // The next start, which opens them.
+              yield* Effect.scoped(startLists(copy));
+              const expected = stop === "before" ? old : wanted;
+              assert.deepEqual(content(stateDirOf(copy)), expected, stop);
+            }),
+          { concurrency: 5, discard: true },
+        );
+      }),
+    ),
 );
 
 it.effect(

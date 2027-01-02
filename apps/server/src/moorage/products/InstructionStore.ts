@@ -28,6 +28,7 @@ import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
+import { onListsReplaced } from "../backups/listsReplaced.ts";
 import * as ProductsDatabase from "./ProductsDatabase.ts";
 
 type ReadError = MoorageInstructionsNotFoundError | MoorageProductsUnavailableError;
@@ -147,6 +148,7 @@ const make = Effect.gen(function* () {
   const { sql } = yield* ProductsDatabase.ProductsDatabase;
   // Sliding: an app that reads slowly needs only to know that something changed.
   const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
+  yield* onListsReplaced(Effect.asVoid(PubSub.publish(changed, undefined)));
 
   const requireOwner = Effect.fnUntraced(function* (owner: MoorageInstructionsOwner) {
     const [row] = yield* sql<{ readonly slug: string }>`

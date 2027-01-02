@@ -36,6 +36,6 @@ it("warns when backups fail or stop, and not for a computer that is off for a we
 
 it("says plainly when the only backup is on the same disk", () => {
   const [here, other] = backupPlaces({ ...good, elsewhere: null }, "Studio", NOW);
-  assert.include(here?.text, "14 are kept.");
+  assert.include(here?.text, "14 backups are kept.");
   assert.include(other?.text, "a broken disk in Studio would lose everything");
 });

@@ -78,7 +78,7 @@ export function backupPlaces(
         ? problem === null
           ? "The first backup is made in a few minutes."
           : "There is no backup yet."
-        : `Last backup ${at(newest.takenAt)}. ${kept === 1 ? "1 is" : `${kept} are`} kept.`,
+        : `Last backup ${at(newest.takenAt)}. ${kept === 1 ? "1 backup is" : `${kept} backups are`} kept.`,
       wrong,
     ]
       .filter((line) => line !== null)

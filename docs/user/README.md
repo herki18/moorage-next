@@ -76,6 +76,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [Running T3 Code in the background](./background-service.md)
 - [Updates and V1 recovery](./updating.md)
 - [When Moorage Next refuses an update](./update-refused.md)
+- [Put back Moorage Next's Work Items, skills and Products](./restore-backup.md)
 - [Heavy commands: limits, `turn` and the build queue](./builds.md)
 - [Usage, pricing and limits](./usage.md)
 - [Diagnostics, power and issue triage](./diagnostics.md)
