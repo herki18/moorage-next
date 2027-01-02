@@ -92,6 +92,9 @@ and desktop app.
   or anything in the folder is not saved. The branch it was on stays. The phone apps say it, with the
   same Put back, in a computer's settings under Source control & issues. (Bug 10645,
   [#108](https://github.com/herki18/moorage-next/pull/108))
+- A thread that an agent starts from another thread gets a folder of its own too, by the same Workspace
+  setting, unless the agent asks for the shared one. (Bug 11800,
+  [#147](https://github.com/herki18/moorage-next/pull/147))
 - A folder that becomes a Project's code goes by the Project's name in the app, unless you named it.
   ([#108](https://github.com/herki18/moorage-next/pull/108))
 - A download of a Project's code that a restart cut off can be tried again, from its own banner or
@@ -252,6 +255,8 @@ and desktop app.
 - The list of artifacts stands on the left of the open one, beside a thread and on the Artifacts page,
   with whole titles, versions and open comments. One button hides it. (Story 11801,
   [#143](https://github.com/herki18/moorage-next/pull/143))
+- The search finds artifacts by what they say too, shows the sentence around the words, and opens the
+  artifact at that place. (Story 11823, [#149](https://github.com/herki18/moorage-next/pull/149))
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.

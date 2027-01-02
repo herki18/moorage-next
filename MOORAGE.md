@@ -116,7 +116,13 @@ fork's file.
 - What Windows shows of the server and its resource monitor (Task Manager, firewall questions, file
   properties): `build-release.sh` puts our name, version and icon into both programs with
   `scripts/moorage-next/windows-details.ts`, as the server is Node's `node.exe` and would say Node.js.
-  The file stays `t3.exe`, because an installed version looks for that name in an update.
+  A release keeps the file `t3.exe`, because an installed version looks for that name in an update. The
+  service runs it as `moorage-next.exe`, a second name of the same file that
+  `apps/server/src/moorage/windowsProgram.ts` makes beside it, and its scheduled task names that one.
+  After an update from a version without this, the server has the name once the service has started
+  anew, and its launcher once more after that. The monitor
+  has its name in the release. T3 Code's checks for `t3.exe` also know ours: `servicePreflight.ts`,
+  `pinnedRuntime.ts`, `selfUpdate.ts`, `bootService.ts` and `serviceLauncher.ts`.
 - The help for a refused update is `docs/user/update-refused.md`, as T3 Code's page has people stop
   T3 Code's service. The list above puts its address in, and `splitMoreInfoLink` in
   `packages/client-runtime/src/state/server.ts` lets both addresses become a link.
@@ -441,6 +447,10 @@ fork's file.
 - The branch a new thread starts from is the Project's, never the one its folder happens to be on: an
   agent that works in the folder itself can leave it on any branch. The composer and
   `defaultWorktreeStrategy` in `mcp/toolkits/project/handlers.ts` both take `origin/HEAD` first.
+- An agent in a thread that starts another with `t3_thread_launch` and names no workspace gets what the
+  Workspace setting says, like a person or an outside client; T3 Code gives it the project root. A rule
+  of ours (`rules/agentRules.ts`) keeps agents from asking for that root by themselves. Helpers
+  (`delegate_task`) and `create_threads` stay in their caller's folder, as T3 Code means them to.
 - That folder's own branch (`threadFolders/mainFolder.ts`). The app compares it with the Project's
   delivery branch and offers to put it back. Putting back only switches and moves forward: it asks
   T3 Code's `assertCheckoutIdle`, refuses anything `threadFolderWork.ts` finds unsaved, and never lets
@@ -582,7 +592,7 @@ fork's file.
     section of ours only needs its name in `ServerSection` in `moorageInstructions.ts`.
   - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without
     that line; each edit then costs Codex a needless `thread/resume`.
-- Our own rules for agents: Work Items, `/delegate`, visuals, `turn` and the skill tools
+- Our own rules for agents: Work Items, `/delegate`, folders of new threads, visuals, `turn` and the skill tools
   (`apps/server/src/moorage/rules/`). `moorage/agentSession.ts` puts them on every turn, as sections
   of `productInstructions`, so they reach each provider the way described above and T3 Code's prompt
   texts hold none of ours.
