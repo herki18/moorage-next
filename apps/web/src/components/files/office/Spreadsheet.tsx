@@ -752,7 +752,8 @@ function SpreadsheetGrid(props: {
         return;
       }
       void engine
-        .call("copy", { sheet, range: clipped }, { signal: controller.signal })
+        // A frame that loads its fonts would hold the copy back, for seconds on a slow connection.
+        .call("copy", { sheet, range: clipped }, { atOnce: true, signal: controller.signal })
         .then((text) => {
           if (text === undefined) throw new Error("No cells");
           return writeTextToClipboard(text);
