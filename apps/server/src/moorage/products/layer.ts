@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ChangeGate from "../mainServer/ChangeGate.ts";
 import * as McpServerStore from "../mcpServers/McpServerStore.ts";
 import { keepsProducts } from "./home.ts";
 import * as InstructionStore from "./InstructionStore.ts";
@@ -16,6 +17,7 @@ export const layer = Layer.unwrap(
     keeps
       ? Layer.mergeAll(ProductStore.layer, InstructionStore.layer, McpServerStore.layer).pipe(
           Layer.provide(ProductsDatabase.layer),
+          Layer.merge(ChangeGate.layer),
         )
       : Layer.empty,
   ),

@@ -13578,6 +13578,7 @@
   "dc8f63ffd72f3e45": "Förslaget finns inte längre.",
   "f9522574f09ae664": ["Det finns redan en färdighet som heter ", ["name"], "."],
   "38812dfff6113fd6": "Den här färdigheten är tagen ur bruk. Ta den i bruk igen först.",
+  "e8a294d5bfc0a6c0": ["Huvudservern flyttas till ", ["computer"], ", så inget kan ändras på några minuter. Din ändring sparades inte. Försök igen efteråt."],
   "1182f28116da7324": "Färdigheterna finns på en annan server.",
   "bd7c1791630bbd69": "Servern kan inte läsa sina färdigheter just nu.",
   "404505e3fe483231": "Det gick inte. Försök igen om en stund.",

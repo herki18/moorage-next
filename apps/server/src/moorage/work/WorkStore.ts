@@ -46,6 +46,7 @@ import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
+import * as ChangeGate from "../mainServer/ChangeGate.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import * as WorkDatabase from "./WorkDatabase.ts";
 
@@ -298,6 +299,7 @@ const standingLandings = (item: MoorageWorkItem) => {
 };
 
 const make = Effect.gen(function* () {
+  const gate = yield* ChangeGate.ChangeGate;
   const { sql } = yield* WorkDatabase.WorkDatabase;
   // Work names its Projects and Areas as the Products part has them, so it runs only beside it.
   const products = yield* Effect.serviceOption(ProductStore.ProductStore).pipe(
@@ -320,20 +322,25 @@ const make = Effect.gen(function* () {
 
   /** Commits, then tells the apps that something changed. */
   const committing = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-    sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const value = yield* body;
-          const [row] = yield* sql<{ readonly list_revision: number }>`
+    gate
+      .change(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const value = yield* body;
+            const [row] = yield* sql<{ readonly list_revision: number }>`
             UPDATE work_state SET list_revision = list_revision + 1 RETURNING list_revision
           `;
-          return { value, revision: row!.list_revision };
-        }),
+            return { value, revision: row!.list_revision };
+          }),
+        ),
       )
       .pipe(
         Effect.tap(({ revision }) => PubSub.publish(changed, { revision })),
         Effect.map(({ value }) => value),
         Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(unavailable("write")(cause))),
+        Effect.catchIf(ChangeGate.isChangesPaused, ({ to }) =>
+          Effect.fail(new MoorageWorkUnavailableError({ operation: "write", movingTo: to })),
+        ),
         Effect.uninterruptible,
       );
 
@@ -1905,4 +1912,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(WorkStore, make);
+export const layer = Layer.effect(WorkStore, make).pipe(Layer.provide(ChangeGate.layer));

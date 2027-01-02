@@ -8994,6 +8994,7 @@
   "dc8f63ffd72f3e45": "Diesen Vorschlag gibt es nicht mehr.",
   "f9522574f09ae664": ["Es gibt schon einen Skill namens ", ["name"], "."],
   "38812dfff6113fd6": "Dieser Skill ist stillgelegt. Hole ihn zuerst zurück.",
+  "e8a294d5bfc0a6c0": ["Der Hauptserver wird auf ", ["computer"], " verschoben, deshalb kann einige Minuten lang nichts geändert werden. Deine Änderung wurde nicht gespeichert. Versuche es danach noch einmal."],
   "1182f28116da7324": "Die Skills liegen auf einem anderen Server.",
   "bd7c1791630bbd69": "Der Server kann seine Skills gerade nicht lesen.",
   "404505e3fe483231": "Das hat nicht geklappt. Versuche es gleich noch einmal.",

@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
+import * as ChangeGate from "../mainServer/ChangeGate.ts";
 import * as ProductsDatabase from "./ProductsDatabase.ts";
 import { repositoryKey, repositoryLabel } from "./repository.ts";
 
@@ -190,8 +191,11 @@ const rejected = (
 
 const unavailable = (operation: "read" | "write") => (cause: SqlError.SqlError) =>
   new MoorageProductsUnavailableError({ operation, cause });
+const paused = ({ to }: ChangeGate.ChangesPausedError) =>
+  Effect.fail(new MoorageProductsUnavailableError({ operation: "write", movingTo: to }));
 
 const make = Effect.gen(function* () {
+  const gate = yield* ChangeGate.ChangeGate;
   const { sql } = yield* ProductsDatabase.ProductsDatabase;
   // Sliding: an app that reads slowly needs only the newest state.
   const changed = yield* Effect.acquireRelease(
@@ -207,16 +211,18 @@ const make = Effect.gen(function* () {
   const committingIf = <A, E, R>(
     body: Effect.Effect<{ readonly value: A; readonly changed: boolean }, E, R>,
   ) =>
-    sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const result = yield* body;
-          if (!result.changed) return { value: result.value, revision: null };
-          const [row] = yield* sql<{ readonly list_revision: number }>`
+    gate
+      .change(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const result = yield* body;
+            if (!result.changed) return { value: result.value, revision: null };
+            const [row] = yield* sql<{ readonly list_revision: number }>`
             UPDATE products_state SET list_revision = list_revision + 1 RETURNING list_revision
           `;
-          return { value: result.value, revision: row!.list_revision };
-        }),
+            return { value: result.value, revision: row!.list_revision };
+          }),
+        ),
       )
       .pipe(
         Effect.tap(({ revision }) =>
@@ -224,6 +230,7 @@ const make = Effect.gen(function* () {
         ),
         Effect.map(({ value }) => value),
         Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(unavailable("write")(cause))),
+        Effect.catchIf(ChangeGate.isChangesPaused, paused),
         Effect.uninterruptible,
       );
   const committing = <A, E, R>(body: Effect.Effect<A, E, R>) =>
@@ -674,4 +681,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(ProductStore, make);
+export const layer = Layer.effect(ProductStore, make).pipe(Layer.provide(ChangeGate.layer));

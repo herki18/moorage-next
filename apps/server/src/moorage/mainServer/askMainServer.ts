@@ -11,6 +11,7 @@ import * as PeerLinks from "../../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../../peer/PeerMcpClient.ts";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
 import { keepsProducts } from "../products/home.ts";
+import * as ChangeGate from "./ChangeGate.ts";
 import { type AskingAgent, MainServerAnswer, type Served } from "./Served.ts";
 import { MainServerToolkit } from "./tools.ts";
 
@@ -53,6 +54,7 @@ const mayHaveArrived = ({ loss }: PeerMcpClient.PeerTransportFailure) =>
  */
 export const makeAskMainServer = Effect.gen(function* () {
   const keeps = yield* keepsProducts;
+  const asOneChange = yield* ChangeGate.makeAsOneChange;
   // Each is missing where this server has nothing of the kind, as in a test of one part.
   const received = yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies);
   const links = yield* Effect.serviceOption(PeerLinks.PeerLinks);
@@ -180,5 +182,9 @@ export const makeAskMainServer = Effect.gen(function* () {
     Success,
     Failure | OrchestratorMcpFailure,
     Effect.Services<ReturnType<typeof loadCaller>>
-  > => (keeps ? served.run(input, from) : forward(served, input, from));
+  > => {
+    if (!keeps) return forward(served, input, from);
+    const answer = served.run(input, from);
+    return served.writes ? asOneChange(answer) : answer;
+  };
 });

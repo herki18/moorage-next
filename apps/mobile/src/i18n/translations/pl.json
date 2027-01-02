@@ -9703,6 +9703,7 @@
   "dc8f63ffd72f3e45": "Ta propozycja już nie istnieje.",
   "f9522574f09ae664": ["Umiejętność o nazwie ", ["name"], " już istnieje."],
   "38812dfff6113fd6": "Ta umiejętność jest wycofana. Najpierw ją przywróć.",
+  "e8a294d5bfc0a6c0": ["Serwer główny jest przenoszony na komputer ", ["computer"], ", więc przez kilka minut nie można niczego zmienić. Twoja zmiana nie została zapisana. Spróbuj ponownie później."],
   "1182f28116da7324": "Umiejętności są przechowywane na innym serwerze.",
   "bd7c1791630bbd69": "Serwer nie może teraz odczytać swoich umiejętności.",
   "404505e3fe483231": "Nie udało się. Spróbuj ponownie za chwilę.",

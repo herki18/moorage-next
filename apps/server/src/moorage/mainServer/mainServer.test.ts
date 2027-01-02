@@ -54,6 +54,7 @@ import { WorkToolkit } from "../work/agent/tools.ts";
 import * as WorkDatabase from "../work/WorkDatabase.ts";
 import * as WorkStore from "../work/WorkStore.ts";
 import * as AnsweredRequests from "./AnsweredRequests.ts";
+import * as ChangeGate from "./ChangeGate.ts";
 import * as MainServerHandlers from "./handlers.ts";
 import { MainServerAnswer } from "./Served.ts";
 import { MainServerToolkit } from "./tools.ts";
@@ -81,6 +82,7 @@ const layerStores = Layer.mergeAll(
   SkillStore.layer.pipe(Layer.provide(SkillsDatabase.layerMemory)),
   InstructionStore.layer.pipe(Layer.provide(ProductsDatabase.layerMemory)),
   AnsweredRequests.layer.pipe(Layer.provide(MoorageDatabase.layerMemory)),
+  ChangeGate.layer,
 ).pipe(
   Layer.provideMerge(ProductStore.layer.pipe(Layer.provide(ProductsDatabase.layerMemory))),
   Layer.provideMerge(layerPlatform),
@@ -109,6 +111,7 @@ const startMain = Effect.fnUntraced(function* (older = false) {
     peer,
     items: Context.get(stores, WorkStore.WorkStore),
     skillStore: Context.get(stores, SkillStore.SkillStore),
+    gate: Context.get(stores, ChangeGate.ChangeGate),
   };
 });
 type Main = Effect.Success<ReturnType<typeof startMain>>;
@@ -444,6 +447,43 @@ it.live("saves a change once when its replies are lost, and says so when none ar
         /^Linux, the main server .* may have been saved there\. Look before/,
       );
       assert.strictEqual((yield* items.get(filed.number)).item.notes.length, 1);
+    }),
+  ),
+);
+
+it.live("tells a linked agent that the lists are moving, and answers what it asked before", () =>
+  run(
+    Effect.gen(function* () {
+      const { gate, items, peers, work } = yield* both;
+      const ask = (requestId: string) =>
+        peers.call({
+          environmentId: main.environmentId,
+          tool: "moorage_main_server",
+          arguments: {
+            operation: "work_file",
+            requestId,
+            from: {
+              type: "agent",
+              name: null,
+              thread: { environmentId: laptop.environmentId, threadId: THREAD },
+            },
+            input: story,
+          },
+          limits: { runtimeMode: "full-access", interactionMode: "default" },
+          success: MainServerAnswer,
+        });
+      const before = yield* ask("before the move");
+      yield* gate.whilePaused(
+        "Studio",
+        Effect.gen(function* () {
+          const refused = yield* work("work_file", story).pipe(Effect.flip);
+          assert.match(refused.message, /being moved to Studio.*Nothing was saved.*Carry on/);
+          assert.deepStrictEqual(yield* ask("before the move"), before);
+          assert.strictEqual((yield* work("work_list", {})).items.length, 1);
+        }),
+      );
+      yield* work("work_file", story);
+      assert.strictEqual((yield* items.list).items.length, 2);
     }),
   ),
 );

@@ -474,6 +474,13 @@ fork's file.
     computer for the tools about Projects' code.
   - `skill_decide` asks the main server how long a suggestion has waited, never since when: two
     computers' clocks differ.
+  - Every change to these lists passes `ChangeGate.ts`, which a move to another computer closes while it
+    copies. Each store's layer takes the gate itself, so a new store in these databases must too. The pause is
+    only in memory and ends with the effect that holds it, so a move that fails, hangs or dies with the
+    server needs no clean-up. What a move saves uninterruptibly can be done although it reports a
+    failure: go by what was saved.
+  - Before a move, `moveCheck.ts` asks the other computer (`moorage_main_server_ready`) what it lacks. What the
+    main server lacks itself does not count, so only what the move would make worse is named.
   - A version that doesn't fit is named by the capability `moorageMainServer` and the answer `unknown`.
     An error of a tool reaches another server as its text alone, so it can't carry a code.
 - Instructions of a Product and a Project. People write them, every version stays

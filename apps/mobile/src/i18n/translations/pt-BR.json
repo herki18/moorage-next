@@ -9023,6 +9023,7 @@
   "dc8f63ffd72f3e45": "Esta sugestão não existe mais.",
   "f9522574f09ae664": ["Já existe uma skill chamada ", ["name"], "."],
   "38812dfff6113fd6": "Esta skill está aposentada. Traga-a de volta primeiro.",
+  "e8a294d5bfc0a6c0": ["O servidor principal está sendo movido para ", ["computer"], ", então nada pode ser alterado por alguns minutos. Sua alteração não foi salva. Tente de novo depois."],
   "1182f28116da7324": "As skills ficam em outro servidor.",
   "bd7c1791630bbd69": "O servidor não consegue ler as skills no momento.",
   "404505e3fe483231": "Não funcionou. Tente novamente em instantes.",

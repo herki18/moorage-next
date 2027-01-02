@@ -467,6 +467,10 @@ export function skillErrorMessage(error: unknown, resolve: MessageResolver): str
   if (isNameTaken(error))
     return resolve(msg`There already is a skill named ${{ name: error.skillName }}.`);
   if (isRetired(error)) return resolve(msg("This skill is retired. Bring it back first."));
+  if (isUnavailable(error) && error.movingTo !== undefined)
+    return resolve(
+      msg`The main server is being moved to ${{ computer: error.movingTo }}, so nothing can be changed for a few minutes. Your change was not saved. Try again then.`,
+    );
   if (isUnavailable(error))
     return error.operation === "elsewhere"
       ? resolve(msg("Skills are kept on another server."))

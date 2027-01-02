@@ -10,7 +10,7 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
-import { MoorageProductSlug } from "./moorageProducts.ts";
+import { mainServerMovingMessage, MoorageProductSlug } from "./moorageProducts.ts";
 import { MoorageWorkActor } from "./moorageWork.ts";
 
 export const MOORAGE_SKILLS_WS_METHODS = {
@@ -766,9 +766,14 @@ export class MoorageSkillRetiredError extends Schema.TaggedError<MoorageSkillRet
 
 export class MoorageSkillUnavailableError extends Schema.TaggedError<MoorageSkillUnavailableError>()(
   "MoorageSkillUnavailableError",
-  { operation: Schema.Literals(["open", "elsewhere", "query"]) },
+  {
+    operation: Schema.Literals(["open", "elsewhere", "query"]),
+    /** Set while the lists move: what the computer they go to is called. Older servers omit it. */
+    movingTo: Schema.optionalKey(Schema.String),
+  },
 ) {
   override get message(): string {
+    if (this.movingTo !== undefined) return mainServerMovingMessage(this.movingTo);
     if (this.operation === "elsewhere") {
       return "Skills live on the server that keeps Products.";
     }

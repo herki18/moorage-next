@@ -10,7 +10,7 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
-import { MoorageProductSlug } from "./moorageProducts.ts";
+import { mainServerMovingMessage, MoorageProductSlug } from "./moorageProducts.ts";
 
 export const MOORAGE_WORK_WS_METHODS = {
   moorageWorkList: "moorage.work.list",
@@ -718,10 +718,13 @@ export class MoorageWorkUnavailableError extends Schema.TaggedError<MoorageWorkU
   "MoorageWorkUnavailableError",
   {
     operation: Schema.Literals(["elsewhere", "open", "read", "write"]),
+    /** Set while the lists move: what the computer they go to is called. Older servers omit it. */
+    movingTo: Schema.optionalKey(Schema.String),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
   override get message(): string {
+    if (this.movingTo !== undefined) return mainServerMovingMessage(this.movingTo);
     switch (this.operation) {
       case "elsewhere":
         return "This server does not keep Work.";

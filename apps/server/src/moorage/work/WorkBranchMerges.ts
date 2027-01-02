@@ -188,15 +188,12 @@ export const makeCheck = Effect.fnUntraced(function* (input: {
   return checkAll;
 });
 
-export const start = Effect.gen(function* () {
-  const foundStore = yield* Effect.serviceOption(WorkStore.WorkStore);
-  const foundProducts = yield* Effect.serviceOption(ProductStore.ProductStore);
-  if (Option.isNone(foundStore) || Option.isNone(foundProducts)) return;
-  const store = foundStore.value;
-  const projects = yield* ProjectService.ProjectService;
-  const enrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
-  const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
-  const checkouts = projects.listShells().pipe(
+/** Every folder on this server that could show a merge. */
+export const readCheckouts = (
+  projects: ProjectService.ProjectService["Service"],
+  enrichment: ProjectEnrichmentService.ProjectEnrichmentService["Service"],
+) =>
+  projects.listShells().pipe(
     Effect.flatMap((shells) =>
       Effect.forEach(
         shells.filter((shell) => (shell.archivedAt ?? null) === null),
@@ -212,6 +209,17 @@ export const start = Effect.gen(function* () {
       ),
     ),
   );
+
+export const start = Effect.gen(function* () {
+  const foundStore = yield* Effect.serviceOption(WorkStore.WorkStore);
+  const foundProducts = yield* Effect.serviceOption(ProductStore.ProductStore);
+  if (Option.isNone(foundStore) || Option.isNone(foundProducts)) return;
+  const store = foundStore.value;
+  const checkouts = readCheckouts(
+    yield* ProjectService.ProjectService,
+    yield* ProjectEnrichmentService.ProjectEnrichmentService,
+  );
+  const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
   const checkAll = yield* makeCheck({ store, products: foundProducts.value, checkouts });
 
   // Items an earlier release left In progress with everything merged.

@@ -270,15 +270,22 @@ export class MoorageProductRejectedError extends Schema.TaggedError<MoorageProdu
   }
 }
 
+/** What a change is told while the main server's lists are copied to another computer. */
+export const mainServerMovingMessage = (to: string) =>
+  `The main server is being moved to ${to}, so Products, Work Items, skills and instructions can't be changed for a few minutes. Nothing was saved. Try again then.`;
+
 /** The server runs, but does not keep Products, or their storage did not open or answer. */
 export class MoorageProductsUnavailableError extends Schema.TaggedError<MoorageProductsUnavailableError>()(
   "MoorageProductsUnavailableError",
   {
     operation: Schema.Literals(["elsewhere", "open", "read", "write"]),
+    /** Set while the lists move: what the computer they go to is called. Older servers omit it. */
+    movingTo: Schema.optionalKey(Schema.String),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
   override get message(): string {
+    if (this.movingTo !== undefined) return mainServerMovingMessage(this.movingTo);
     switch (this.operation) {
       case "elsewhere":
         return "This server does not keep Products.";

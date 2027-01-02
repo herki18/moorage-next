@@ -57,6 +57,7 @@ import * as SqlError from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
+import * as ChangeGate from "../mainServer/ChangeGate.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import {
   applyBundleChanges,
@@ -465,6 +466,7 @@ const targetFitsScope = (
 };
 
 const make = Effect.gen(function* () {
+  const gate = yield* ChangeGate.ChangeGate;
   const { sql } = yield* SkillsDatabase.SkillsDatabase;
   const productStoreOption = yield* Effect.serviceOption(ProductStore.ProductStore);
   const random = yield* SecureRandom.SecureRandom;
@@ -529,14 +531,16 @@ const make = Effect.gen(function* () {
   const committing = <A, E>(
     body: Effect.Effect<{ readonly value: A; readonly notify: boolean }, E | SqlError.SqlError>,
   ) =>
-    sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const { value, notify } = yield* body;
-          if (!notify) return { value, change: null };
-          yield* sql`UPDATE skill_state SET list_revision = list_revision + 1 WHERE id = 1`;
-          return { value, change: { revision: yield* listRevision } };
-        }),
+    gate
+      .change(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const { value, notify } = yield* body;
+            if (!notify) return { value, change: null };
+            yield* sql`UPDATE skill_state SET list_revision = list_revision + 1 WHERE id = 1`;
+            return { value, change: { revision: yield* listRevision } };
+          }),
+        ),
       )
       .pipe(
         Effect.tap(({ change }) =>
@@ -544,6 +548,9 @@ const make = Effect.gen(function* () {
         ),
         Effect.map(({ value }) => value),
         mapSqlErrors,
+        Effect.catchIf(ChangeGate.isChangesPaused, ({ to }) =>
+          Effect.fail(new MoorageSkillUnavailableError({ operation: "query", movingTo: to })),
+        ),
         Effect.uninterruptible,
       );
 
@@ -1732,4 +1739,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(SkillStore, make);
+export const layer = Layer.effect(SkillStore, make).pipe(Layer.provide(ChangeGate.layer));

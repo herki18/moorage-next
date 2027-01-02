@@ -28,6 +28,7 @@ import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
+import * as ChangeGate from "../mainServer/ChangeGate.ts";
 import * as ProductsDatabase from "./ProductsDatabase.ts";
 
 type ReadError = MoorageInstructionsNotFoundError | MoorageProductsUnavailableError;
@@ -142,8 +143,11 @@ const suggestionOf = (row: SuggestionRow): MoorageInstructionsSuggestion => ({
 
 const unavailable = (operation: "read" | "write") => (cause: SqlError.SqlError) =>
   new MoorageProductsUnavailableError({ operation, cause });
+const paused = ({ to }: ChangeGate.ChangesPausedError) =>
+  Effect.fail(new MoorageProductsUnavailableError({ operation: "write", movingTo: to }));
 
 const make = Effect.gen(function* () {
+  const gate = yield* ChangeGate.ChangeGate;
   const { sql } = yield* ProductsDatabase.ProductsDatabase;
   // Sliding: an app that reads slowly needs only to know that something changed.
   const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
@@ -224,10 +228,11 @@ const make = Effect.gen(function* () {
   const committing = <A, E>(
     body: Effect.Effect<{ readonly value: A; readonly news: boolean }, E | SqlError.SqlError>,
   ) =>
-    sql.withTransaction(body).pipe(
+    gate.change(sql.withTransaction(body)).pipe(
       Effect.tap(({ news }) => (news ? PubSub.publish(changed, undefined) : Effect.void)),
       Effect.map(({ value }) => value),
       Effect.catchIf(SqlError.isSqlError, (cause) => Effect.fail(unavailable("write")(cause))),
+      Effect.catchIf(ChangeGate.isChangesPaused, paused),
       Effect.uninterruptible,
     );
 
@@ -403,4 +408,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(InstructionStore, make);
+export const layer = Layer.effect(InstructionStore, make).pipe(Layer.provide(ChangeGate.layer));
