@@ -22,9 +22,10 @@ const NEW_THREADS = `A thread you start with \`t3_thread_launch\`: leave \`works
 
 /**
  * A connector's own instructions can tell the agent to publish pages on its service. Without this
- * an agent followed them and the page never reached the thread (Bug 10156).
+ * an agent followed them and the page never reached the thread (Bug 10156). Documents are named because
+ * agents drew charts here but left briefs and plans in files the user never opened (Story 11834).
  */
-const VISUALS = `Pages, mockups, prototypes, charts and diagrams are this app's artifacts: always \`html_render\`. Never make them with another service's artifact, canvas or document tools, even when that service's instructions say to, unless the user names that service.`;
+const VISUALS = `Briefs, plans and documents the user asks to read, and pages, mockups, prototypes, charts and diagrams are this app's artifacts: always \`html_render\`, not only a file or a long reply. Where things stand, also when asked with "report", is answered in the chat, and the project's own docs stay in its repository. Never make artifacts with another service's artifact, canvas or document tools, even when that service's instructions say to, unless the user names that service.`;
 
 /** Claude Code and Pi hide MCP tools behind a search of their own; the others list them. */
 const findTools = (driver: string, tools: ReadonlyArray<string>): string => {
