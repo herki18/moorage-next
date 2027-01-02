@@ -3352,7 +3352,6 @@ export default function ChatView(props: ChatViewProps) {
     resumableRunId !== null &&
     canResume &&
     canOperateThread &&
-    supportsProviderSwitchingViaHandoff &&
     missingWorkspace === null &&
     !queuedRunEdit.isEditing &&
     !threadDetailLoading &&
@@ -3383,17 +3382,19 @@ export default function ChatView(props: ChatViewProps) {
             });
             if (result._tag === "Failure") throw squashAtomCommandFailure(result);
           },
-          continueOn:
-            stoppedRun !== undefined ? (
-              <ContinueOnAccount
-                key={stoppedRun.id}
-                environmentId={environmentId}
-                run={stoppedRun}
-                threadSelection={activeThreadShell.modelSelection}
-                entries={providerInstanceEntries}
-                onContinue={onResume}
-              />
-            ) : null,
+          continueOn: stoppedRun ? (
+            <ContinueOnAccount
+              key={stoppedRun.id}
+              environmentId={environmentId}
+              source={{
+                instanceId: stoppedRun.providerInstanceId,
+                projectId: activeThreadShell.projectId,
+                modelSelection: activeThreadShell.modelSelection,
+                canHandOff: supportsProviderSwitchingViaHandoff,
+              }}
+              onContinue={onResume}
+            />
+          ) : null,
         }
       : null,
     messages,

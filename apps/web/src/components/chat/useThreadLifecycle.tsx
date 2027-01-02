@@ -78,6 +78,7 @@ import {
   ThreadStatusLine,
 } from "./ThreadStatusLine";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { threadMessageModel } from "../../moorage/messageModel";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -650,7 +651,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
             input: {
               threadId,
               message: { messageId, role: "user", text, attachments: [] },
-              modelSelection: context.selectedModelSelection,
+              ...threadMessageModel({ environmentId, threadId }, context.selectedModelSelection),
               runtimeMode,
               interactionMode: DEFAULT_INTERACTION_MODE,
               createdAt,
