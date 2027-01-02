@@ -13,12 +13,18 @@ export const turnBinDir = (baseDir: string): string =>
 
 const read = (file: string) => NodeFSP.readFile(file).catch(() => undefined);
 
+const REPLACED = "old-";
+
 /**
- * Windows puts no file in the place of a program that runs, but lets that one be renamed. It can
- * only be removed once nothing runs from it, so each start clears away what it can.
+ * Windows puts no file in the place of a program that runs, but lets that one be moved. It can only
+ * be removed once nothing runs from it, so each start clears away what it can. It keeps its name in
+ * a folder of its own: Windows calls a program by what its file is called now, and a command whose
+ * `turn` has another name counts as gone.
  */
 async function replaceRunning(staged: string, target: string): Promise<void> {
-  const old = `${target}.${NodeCrypto.randomUUID()}.old`;
+  const folder = NodePath.join(NodePath.dirname(target), `${REPLACED}${NodeCrypto.randomUUID()}`);
+  const old = NodePath.join(folder, NodePath.basename(target));
+  await NodeFSP.mkdir(folder);
   const wasThere = await NodeFSP.rename(target, old).then(
     () => true,
     (error: NodeJS.ErrnoException) => {
@@ -38,8 +44,10 @@ async function clearReplaced(binDir: string): Promise<void> {
   const names = await NodeFSP.readdir(binDir).catch(() => []);
   await Promise.all(
     names
-      .filter((name) => name.endsWith(".old"))
-      .map((name) => NodeFSP.rm(NodePath.join(binDir, name)).catch(() => undefined)),
+      .filter((name) => name.startsWith(REPLACED))
+      .map((name) =>
+        NodeFSP.rm(NodePath.join(binDir, name), { recursive: true }).catch(() => undefined),
+      ),
   );
 }
 

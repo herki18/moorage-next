@@ -8,12 +8,12 @@ mod program;
 
 use line::{Answer, Line, Reason, Ticket, Used};
 use serde::{Deserialize, Serialize};
+use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::{Command, exit};
 use std::sync::Once;
 use std::time::{Duration, Instant};
-use std::{env, thread};
 #[cfg(unix)]
 use std::{
     io::{BufRead, BufReader},
@@ -185,7 +185,7 @@ fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
             }
             Ok(Answer::Wait(why)) => Some(why),
             Ok(Answer::Again) => {
-                thread::sleep(line.pause());
+                line.pause(&ticket);
                 continue;
             }
             // Everyone who waits would start at once otherwise.
@@ -225,7 +225,7 @@ fn wait_and_run(line: &Line, mut ticket: Ticket, command: &[OsString]) -> i32 {
             }
             _ => {}
         }
-        thread::sleep(line.pause());
+        line.pause(&ticket);
         // Whoever wanted the result was killed. The place is kept, should they ask again.
         if os::is_abandoned(&parent) {
             return 143;

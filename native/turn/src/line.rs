@@ -849,9 +849,14 @@ impl Line {
         }
     }
 
-    /// Until the next look for a turn.
-    pub fn pause(&self) -> Duration {
-        self.pause.get()
+    /// Until the next look for a turn, or until somebody takes it out of the line.
+    pub fn pause(&self, ticket: &Ticket) {
+        let start = Instant::now();
+        while !self.is_stopped(ticket)
+            && let Some(rest) = self.pause.get().checked_sub(start.elapsed())
+        {
+            thread::sleep(rest.min(POLL));
+        }
     }
 
     pub fn finish(&self, ticket: Ticket, code: i32, how: &str, used: &Used) {

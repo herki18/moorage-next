@@ -18,7 +18,8 @@ it("puts turn.exe beside the one that runs, and clears that away later", async (
     expect(await placeTurn(env, root, root, "win32")).toBe(true);
     expect(env).toEqual({ PATH: `${binDir}${NodePath.delimiter}C:\\Windows` });
     // As left by a start while commands ran.
-    await NodeFSP.writeFile(NodePath.join(binDir, "turn.exe.1.old"), "zero");
+    await NodeFSP.mkdir(NodePath.join(binDir, "old-1"));
+    await NodeFSP.writeFile(NodePath.join(binDir, "old-1", "turn.exe"), "zero");
     await NodeFSP.writeFile(NodePath.join(root, "turn.exe"), "two");
     expect(await placeTurn(env, root, root, "win32")).toBe(true);
     expect(await names()).toEqual(["turn.exe"]);
