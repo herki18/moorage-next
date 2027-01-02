@@ -114,10 +114,12 @@ import type { AccountUsage } from "@t3tools/shared/moorageAccountUsage";
 import {
   ModelRowUsage,
   RailAccountUsage,
+  railIconOpacity,
   SheetAccountLimits,
   useAccountUsageLabel,
   useAccountUsages,
   useModelUsageLabel,
+  useRefreshUsageOnOpen,
 } from "../../moorage/modelPicker/AccountUsage";
 import {
   compatibleRuntimeModeForChoices,
@@ -641,6 +643,7 @@ function ThreadSettingsSessionProvider(
     providerGroups.map((group) => group.providerKey),
     usageNow,
   );
+  useRefreshUsageOnOpen(environmentId);
 
   const value = {
     environmentId,
@@ -1103,7 +1106,7 @@ function ModelRail() {
               accessibilityLabel={[
                 label,
                 usage?.account.plan,
-                usageLabel(usage, session.usageNow),
+                usageLabel(usage, session.usageNow, true),
                 usage && key === session.providerInstanceId
                   ? gt({ context: "the account the selected model runs on" })`In use`
                   : null,
@@ -1118,7 +1121,7 @@ function ModelRail() {
               onPress={() => session.selectRail(key)}
             >
               {model ? (
-                <View style={{ opacity: selected ? 1 : 0.72 }}>
+                <View style={{ opacity: railIconOpacity(usage, selected) }}>
                   {model.providerBadge?.showBadge ? (
                     <ProviderInstanceIcon
                       provider={model.providerDriver}

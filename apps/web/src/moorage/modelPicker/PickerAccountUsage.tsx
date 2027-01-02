@@ -1,8 +1,14 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
+import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
+import {
+  refreshOldUsageLimits,
+  usageReadingAge,
+  usageReadingsSettledAtom,
+} from "@t3tools/client-runtime/state/moorage-usage-refresh";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   type AccountUsage,
@@ -11,11 +17,15 @@ import {
   hasReset,
   usageLevel,
 } from "@t3tools/shared/moorageAccountUsage";
-import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import {
+  remainingPercent,
+  resetCountdown,
+  usageLimitDisplayPercent,
+} from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, useContext, useEffect, useEffectEvent } from "react";
 
 import { AccountSummary } from "../../components/chat/ComposerUsageLimits";
 import { providerClients } from "../../components/settings/providerDriverMeta";
@@ -30,6 +40,7 @@ import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { environmentPresentations } from "../../state/presentation";
+import { serverEnvironment } from "../../state/server";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 
 export interface PickerAccountUsage {
@@ -55,6 +66,36 @@ export function usePickerAccountUsage(
   }
   return { byInstance, now };
 }
+
+/** Checks old limits when a person opens the picker. The numbers change in place. */
+export function useRefreshUsageOnOpen(environmentId: EnvironmentId | null, open: boolean): void {
+  const registry = useContext(RegistryContext);
+  const refresh = useEffectEvent(() => {
+    if (environmentId === null) return;
+    void refreshOldUsageLimits({
+      registry,
+      presentationsAtom: environmentPresentations.presentationsWithProvidersAtom,
+      refreshProviders: serverEnvironment.refreshProviders,
+      environmentId,
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for new limits on every open; a parent, a keybinding or the palette can open the picker, so no one handler sees them all
+  useEffect(() => {
+    if (open) refresh();
+  }, [open]);
+}
+
+/** How old an account's numbers are, once the picker could not get newer ones. */
+function useReadingAge() {
+  const m = useMessages();
+  const settled = useAtomValue(usageReadingsSettledAtom);
+  return (usage: AccountUsage | undefined, now: number, style: "full" | "short") =>
+    settled && usage ? usageReadingAge(usage, now, m, style) : null;
+}
+
+/** The limit whose reset says how long the rest has to last: the weekly one, or the only one. */
+const lastingLimit = (windows: ReadonlyArray<ServerProviderUsageWindow>) =>
+  windows.find(({ kind }) => kind === "weekly") ?? (windows.length === 1 ? windows[0] : undefined);
 
 const LEVEL_TEXT = {
   ok: "text-muted-foreground",
@@ -146,20 +187,28 @@ export function useAccountTabLabel(
   now: number,
 ): string {
   const gt = useGT();
+  const m = useMessages();
   const share = useShare();
   const outTill = useOutTill();
+  const readingAge = useReadingAge();
   const provider = providerLabel(entry.driverKind);
   const deciding = usage?.deciding ?? [];
   const live = deciding.filter((window) => !hasReset(window, now));
+  const back = outTill(usage, now);
+  const lasting = back ? undefined : lastingLimit(live);
   return [
     entry.displayName,
     provider === entry.displayName ? null : provider,
     usage?.account.plan,
-    ...live.map((window) => `${window.label} ${share(window, true)}`),
+    ...live.flatMap((window) => [
+      `${window.label} ${share(window, true)}`,
+      window === lasting ? formatResetsIn(window, now, m) : null,
+    ]),
     deciding.length > 0 && live.length === 0
       ? gt({ context: "a usage limit whose reset time has passed" })`Has reset`
       : null,
-    outTill(usage, now),
+    back,
+    readingAge(usage, now, "full"),
     inUse ? gt({ context: "the account the selected model runs on" })`In use` : null,
   ]
     .filter(Boolean)
@@ -199,14 +248,28 @@ export function AccountRailDetails(props: {
       {usage ? <MiniBar usage={usage} className="absolute bottom-1 left-2 w-6" /> : null}
       <span className="flex min-w-0 flex-1 flex-col text-left">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate text-sm leading-5">{props.entry.displayName}</span>
+          <span
+            className={cn(
+              "min-w-0 truncate text-sm leading-5",
+              usage?.level === "out" && "text-muted-foreground",
+            )}
+          >
+            {props.entry.displayName}
+          </span>
           {usage ? <LowLimit usage={usage} /> : null}
           {props.inUse ? (
             <CheckIcon className="ms-auto size-3.5 shrink-0 text-primary" aria-hidden />
           ) : null}
         </span>
-        <span className="truncate text-xs leading-4 text-muted-foreground">
-          {usage ? <AccountShares usage={usage} now={props.now} /> : <T>Usage not reported</T>}
+        {/* One line high: what doesn't fit beside the numbers wraps out of sight. */}
+        <span className="flex h-4 flex-wrap gap-x-1 overflow-hidden text-xs leading-4 text-muted-foreground">
+          {usage ? (
+            <AccountShares usage={usage} now={props.now} />
+          ) : (
+            <span className="max-w-full truncate">
+              <T>Usage not reported</T>
+            </span>
+          )}
         </span>
       </span>
     </>
@@ -226,12 +289,17 @@ function LowLimit({ usage }: { readonly usage: AccountUsage }) {
   );
 }
 
-/** An account's plan with what's left of its shared limits, or when it is back once used up. */
+/**
+ * An account's plan with what's left of its shared limits and how long that has to last, or when
+ * it is back once used up.
+ */
 function AccountShares({ usage, now }: { readonly usage: AccountUsage; readonly now: number }) {
   const gt = useGT();
+  const m = useMessages();
   const share = useShare();
   const outTill = useOutTill();
   const shortName = useShortLimitName();
+  const readingAge = useReadingAge();
   const live = usage.deciding.filter((window) => !hasReset(window, now));
   const named = live.map((window) => ({ window, name: shortName(usage, window) }));
   // Limits only their full names tell apart don't fit a row, so it names the deciding one.
@@ -265,12 +333,29 @@ function AccountShares({ usage, now }: { readonly usage: AccountUsage; readonly 
         ]
       : []),
   ];
-  return parts.map(({ key, node }, index) => (
-    <Fragment key={key}>
-      {index > 0 ? " · " : null}
-      {node}
-    </Fragment>
-  ));
+  const lasting = back ? undefined : lastingLimit(shown.map(({ window }) => window));
+  // After the numbers, it reads as the reset of the last one.
+  const countdown =
+    lasting && lasting === shown.at(-1)?.window ? resetCountdown(lasting, now) : null;
+  const age = readingAge(usage, now, "short");
+  return (
+    <>
+      <span className="max-w-full truncate">
+        {parts.map(({ key, node }, index) => (
+          <Fragment key={key}>
+            {index > 0 ? " · " : null}
+            {node}
+          </Fragment>
+        ))}
+      </span>
+      {countdown?.kind === "in" ? (
+        <span className="shrink-0 tabular-nums">
+          ↻{formatCompactRelativeElapsed(countdown.ms, m)}
+        </span>
+      ) : null}
+      {age ? <span className="shrink-0">· {age}</span> : null}
+    </>
+  );
 }
 
 /** Whether the wide list sets providers apart: only when some provider has more than one. */
@@ -290,6 +375,7 @@ export function PickerUsageBlock(props: {
   readonly onRequestClose: (() => void) | undefined;
 }) {
   const navigate = useNavigate();
+  const age = useReadingAge()(props.usage, props.now, "short");
   if (!props.usage) return null;
   const { account, limits } = props.usage;
   const color = normalizeProviderAccentColor(account.accentColor) ?? barColor(account.driver);
@@ -299,6 +385,7 @@ export function PickerUsageBlock(props: {
         <span className="min-w-0 truncate font-medium">
           <AccountSummary account={account} />
         </span>
+        {age ? <span className="ms-auto shrink-0 text-muted-foreground">{age}</span> : null}
         <InlineButton
           className="shrink-0"
           onClick={() => {

@@ -51,6 +51,7 @@
     "./state/moorage-skills": "./src/state/moorageSkills.ts",
     "./state/moorage-storage": "./src/state/moorageStorage.ts",
     "./state/moorage-turns": "./src/state/moorageTurns.ts",
+    "./state/moorage-usage-refresh": "./src/state/moorageUsageRefresh.ts",
     "./state/moorage-work": "./src/state/moorageWork.ts",
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",
     "./browser-address-edit": "./src/browserAddressEdit.ts",
