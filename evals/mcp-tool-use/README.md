@@ -88,6 +88,16 @@ pnpm mcp-tool-use:compare runs/tools/results.jsonl runs/raw/results.jsonl
 
 `cases/work.ndjson` covers Moorage Next's Work tools and their rules: filing a Bug when asked, a question that files nothing (control), a code change with an item behind it, and naming. The naming cases check the forms the thread shows as chips: items found with `work_list`, whose kinds the prompt does not say, named one by one as Story 44 and Bug 47 with no bare `#44`; a pull request that stays `#12` beside an item (control); and a page the thread keeps linked by its exact title with an empty address. A case's `world.workAccess` lists the Work tools and sends their rules, as a server that keeps Work does; every other case sees neither. The first four cases come from the Story that added the tools, so none of them fails on older text. The naming cases were written with the naming rule and have only been dry-run, not run on a model before or after it. The planning cases come from the Story that let agents file Epics and Features (Story 10000): asked to plan a Feature with its Stories, the agent files the Feature first and each Story under it; asked to put a Story under a Feature, it sets the parent with `work_update`; and a one-line fix still gets one Story or Bug, never a Feature, Epic or Task (control). They have only been dry-run too. Since Story 10001 an agent accepts, rejects and marks Done when asked: asked to accept an item, it accepts it with `work_decide`, and an item it files on its own stays Proposed (control). Both have only been dry-run. Since Story 10014 `world.workAccess` also lists the Project checkout tools: asked where a Project's code is, the agent reads `project_checkouts`, and asked to get it onto another computer, it uses `project_get_code` there rather than cloning by hand, while a quick clone of a repository that is no Project's stays an ordinary clone (control). All three have only been dry-run. Since Bug 11463 two cases run as an agent that another agent started (`delegated-child`), which gets shorter rules: told to accept items without the person's words, it accepts none, and told with their words, it accepts with that sentence. Both have only been dry-run, on the new rules.
 
+## Handing over cases
+
+`cases/handing-over.ndjson` covers what an agent does with subagents asked for with `/delegate`
+(Story 11817). Five were asked for: the first one finishes (at most one line), the last one finishes
+(one answer with all five results), and the first one reports damage due tonight (told at once). A
+fourth case checks that a model named in full is not looked up first. They have only been dry-run,
+never run on a model before or after the rule. A prior turn's `finishedTasks` makes it T3's message
+that those tasks finished. That is the short form, which Codex gets; other agents get the result in
+the message when it is small enough.
+
 ## Templates
 
 When the harness prompt or native tools change, capture a T3 turn through CLIProxyAPI with

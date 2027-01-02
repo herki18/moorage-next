@@ -485,6 +485,8 @@ export const McpToolUseCase = Schema.Struct({
           role: Schema.Literals(["user", "assistant"]),
           text: Schema.optional(Schema.String),
           toolCalls: Schema.optional(Schema.Array(PriorToolCall)),
+          /** The turn's text is T3's message that these delegated tasks finished. */
+          finishedTasks: Schema.optional(Schema.Array(Schema.String)),
         }),
       ),
     ),
@@ -4109,7 +4111,10 @@ const main = Effect.gen(function* () {
                   .readFileString(path.resolve(import.meta.dirname, "../..", call.resultFile))
                   .pipe(Effect.map((result) => ({ ...call, result }))),
           );
-          return { ...turn, toolCalls };
+          const finished = turn.finishedTasks && {
+            text: delegatedCompletionText(turn.finishedTasks),
+          };
+          return { ...turn, ...finished, toolCalls };
         }),
       );
       return {

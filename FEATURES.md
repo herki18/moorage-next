@@ -220,6 +220,8 @@ and desktop app.
 - Subagents can run on any account of a provider: the server spreads them over the accounts with
   room, keeps the thread's own for last, and starts none when all are used up. (Story 10651,
   [#105](https://github.com/herki18/moorage-next/pull/105))
+- While subagents from one message still work, the agent writes at most a line for each that
+  finishes, and one joined answer when all have ended. What cannot wait it says at once. (Story 11817)
 - A line under such a message says how many subagents started, still work and finished, opens the
   list of them, and warns when fewer started or one ran on another model or effort. (Story 10652,
   [#105](https://github.com/herki18/moorage-next/pull/105))
