@@ -255,6 +255,7 @@ export const make = Effect.gen(function* () {
       moorageTurns: true,
       moorageMemory: true,
       moorageThreadSkills: true,
+      moorageTaskAccounts: true,
       ...((yield* keepsProducts)
         ? {
             moorageProducts: true,

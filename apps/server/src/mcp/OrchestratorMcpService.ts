@@ -401,6 +401,8 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
         ? "running"
         : task.lastRunStatus,
     ...(task.lastRunQueued ? { lastRunQueued: true } : {}),
+    ...(task.useAnotherAccount ? { useAnotherAccount: true } : {}),
+    ...(task.lastRunAccount === undefined ? {} : { lastRunAccount: task.lastRunAccount }),
     ...(task.webhook?.url == null || !mayRun || task.blockedByPolicy !== undefined
       ? {}
       : { webhookUrl: task.webhook.url }),
@@ -410,6 +412,20 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     ...(task.blockedByPolicy === undefined ? {} : { blockedByPolicy: task.blockedByPolicy }),
   };
 }
+
+/** A run in an existing thread keeps that thread's account, so the choice would do nothing there. */
+const requireNewThreadForOtherAccount = (
+  input: { readonly useAnotherAccount?: boolean | undefined },
+  threadMode: ScheduledTaskUpsertInput["threadMode"],
+) =>
+  input.useAnotherAccount === true && threadMode !== "new_thread"
+    ? Effect.fail(
+        failure(
+          "invalid_request",
+          "useAnotherAccount needs a new thread for each run: also set bindToCurrentThread: false, without freshSession. Nothing was saved.",
+        ),
+      )
+    : Effect.void;
 
 /**
  * Large catalogs (OpenCode, Cursor, Pi) can list hundreds of models, so agents
@@ -3308,11 +3324,15 @@ const make = Effect.gen(function* () {
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
+        ...(input.useAnotherAccount === undefined
+          ? {}
+          : { useAnotherAccount: input.useAnotherAccount }),
         createdBy: "agent",
         creationSource: "mcp",
         ...(createdFrom === undefined ? {} : { createdFrom }),
         ...(commandId === undefined ? {} : { commandId }),
       };
+      yield* requireNewThreadForOtherAccount(input, upsertInput.threadMode);
       // A replayed key rewrites the task it created, which its user may since have raised or
       // rebound: that is an edit of the task as it now stands.
       if (commandId !== undefined) {
@@ -3426,12 +3446,16 @@ const make = Effect.gen(function* () {
           workspaceStrategy,
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
+          ...(input.useAnotherAccount === undefined
+            ? {}
+            : { useAnotherAccount: input.useAnotherAccount }),
           modelSelection: existing.modelSelection,
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
         };
+        yield* requireNewThreadForOtherAccount(input, upsertInput.threadMode);
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)
           .pipe(

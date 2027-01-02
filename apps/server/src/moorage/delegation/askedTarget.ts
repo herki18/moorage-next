@@ -14,10 +14,8 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
-import { readAccountUsage } from "./accountUsage.ts";
+import { LIMITS_TIMEOUT, readAccountUsage } from "./accountUsage.ts";
 
-/** Long enough for a provider to answer, short enough not to hold up the agent's call. */
-const LIMITS_TIMEOUT = "4 seconds";
 const REMEMBERED_REQUESTS = 200;
 
 const refuse = (code: OrchestratorMcpFailure["code"], message: string) =>

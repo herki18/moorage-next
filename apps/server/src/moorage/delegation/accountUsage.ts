@@ -8,6 +8,9 @@ import * as Option from "effect/Option";
 
 import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
 
+/** Long enough for a provider to answer, short enough not to hold up what waits for it. */
+export const LIMITS_TIMEOUT = "4 seconds";
+
 const HERE = EnvironmentId.make("here");
 
 /** Reads what each account has left, as the app's Usage page shows it. */

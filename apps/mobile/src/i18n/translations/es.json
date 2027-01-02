@@ -9394,5 +9394,9 @@
   "448e9359e079b341": "No es texto",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " proyecto la recibe con su próximo mensaje."], "other": [["count"], " proyectos la reciben con su próximo mensaje."] }]],
   "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " proyecto la recibe con su próximo mensaje: ", ["names"]], "other": [["count"], " proyectos la reciben con su próximo mensaje: ", ["names"]] }]],
+  "552db1f570f585a1": "Usar otra cuenta cuando esta se agote",
+  "684669027e583afc": "Elige la cuenta del mismo proveedor a la que más le queda.",
+  "4a5e8f63a3d257cb": ["Cuenta agotada hasta ", ["time"]],
+  "ae0887e4f7a8ef86": ["La última ejecución usó ", ["account"]],
   "677724edb44b1255": [["path"], " ha cambiado o ya no está desde que se leyó la lista. Vuelve a leer la lista."]
 }
