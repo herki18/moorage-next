@@ -78,21 +78,25 @@ export class InstructionStore extends Context.Service<
     /** One event on subscribing, then one after each change. */
     readonly changes: Stream.Stream<void>;
     /**
-     * What a thread in this repository gets: its Product's first, then its Project's. Empty when no
-     * Project has the repository or nothing is written. `key` is spelled as `repositoryKey` does.
+     * What a thread in this repository gets: its Product's first, then its Project's, then how the
+     * Project's work is delivered. Empty when no Project has the repository. `key` is spelled as
+     * `repositoryKey` does.
      */
     readonly forRepository: (
       key: string,
     ) => Effect.Effect<ReadonlyArray<ProductInstructions>, MoorageProductsUnavailableError>;
     /**
-     * `forRepository` of every Project that gives its threads something, by the repository's key.
+     * `forRepository` of every Project, by the repository's key.
      * A suggestion is in it only once a person approved it.
      */
     readonly allByRepository: Effect.Effect<
       ReadonlyArray<readonly [key: string, instructions: ReadonlyArray<ProductInstructions>]>,
       MoorageProductsUnavailableError
     >;
-    /** The same with those that have no text, which is version 0 or a later, empty one. */
+    /**
+     * What people wrote or can write for it: also those that have no text, which is version 0 or a
+     * later, empty one.
+     */
     readonly ownersOf: (
       key: string,
     ) => Effect.Effect<ReadonlyArray<ProductInstructions>, MoorageProductsUnavailableError>;
@@ -111,6 +115,7 @@ interface ProjectRow {
   readonly name: string;
   readonly repository: string;
   readonly repository_key: string;
+  readonly branch: string;
   readonly product_slug: string;
   readonly product_name: string;
 }
@@ -140,6 +145,10 @@ const suggestionOf = (row: SuggestionRow): MoorageInstructionsSuggestion => ({
   at: row.at,
   replaces: row.replaces === 1,
 });
+
+/** How a Project's work is delivered, as its agents are told. */
+const deliveryText = ({ branch }: Pick<ProjectRow, "branch">) =>
+  `Pull requests go into \`${branch}\`.`;
 
 const unavailable = (operation: "read" | "write") => (cause: SqlError.SqlError) =>
   new MoorageProductsUnavailableError({ operation, cause });
@@ -199,7 +208,7 @@ const make = Effect.gen(function* () {
       );
 
   const projects = sql`
-    SELECT p.slug, p.name, p.repository, p.repository_key,
+    SELECT p.slug, p.name, p.repository, p.repository_key, p.branch,
       d.slug AS product_slug, d.name AS product_name
     FROM projects p JOIN products d ON d.slug = p.product_slug
   `;
@@ -219,8 +228,19 @@ const make = Effect.gen(function* () {
       Effect.map(newest(owner), (row) => ({ ...owner, ...(row ?? { version: 0, text: "" }) })),
     );
   });
-  const withText = (owners: ReadonlyArray<ProductInstructions>) =>
-    owners.filter(({ text }) => text !== "");
+  /** What the Project's threads get: what people wrote, and how its work is delivered. */
+  const givenIn = (project: ProjectRow) =>
+    Effect.map(ownersIn(project), (owners): ReadonlyArray<ProductInstructions> => [
+      ...owners.filter(({ text }) => text !== ""),
+      {
+        kind: "delivery",
+        slug: project.slug,
+        name: project.name,
+        repository: project.repository,
+        version: 1,
+        text: deliveryText(project),
+      },
+    ]);
 
   /** Commits, then tells the apps unless the body changed nothing. */
   const committing = <A, E>(
@@ -363,7 +383,7 @@ const make = Effect.gen(function* () {
       reading(
         Effect.gen(function* () {
           const [project] = yield* sql<ProjectRow>`${projects} WHERE p.repository_key = ${key}`;
-          return project === undefined ? [] : withText(yield* ownersIn(project));
+          return project === undefined ? [] : yield* givenIn(project);
         }),
       ),
     ),
@@ -378,13 +398,9 @@ const make = Effect.gen(function* () {
     allByRepository: reading(
       Effect.gen(function* () {
         const rows = yield* sql<ProjectRow>`${projects} ORDER BY p.repository_key`;
-        const all = yield* Effect.forEach(rows, (project) =>
-          Effect.map(
-            ownersIn(project),
-            (owners) => [project.repository_key, withText(owners)] as const,
-          ),
+        return yield* Effect.forEach(rows, (project) =>
+          Effect.map(givenIn(project), (given) => [project.repository_key, given] as const),
         );
-        return all.filter(([, given]) => given.length > 0);
       }),
     ).pipe(Effect.withSpan("InstructionStore.allByRepository")),
     suggest,

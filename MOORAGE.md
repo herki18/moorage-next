@@ -565,6 +565,10 @@ fork's file.
     section of ours only needs its name in `ServerSection` in `moorageInstructions.ts`.
   - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without
     that line; each edit then costs Codex a needless `thread/resume`.
+- A Project's delivery branch travels with its instructions, as an entry of the kind `delivery` that
+  `InstructionStore.ts` makes from the Project's settings. Nobody wrote it, so `instructions_read` and
+  a thread's details leave it out. A linked computer from before this kind refuses the copy and keeps
+  its last one until it is updated.
 - Our own rules for agents: Work Items, `/delegate`, folders of new threads, visuals, `turn` and the skill tools
   (`apps/server/src/moorage/rules/`). `moorage/agentSession.ts` puts them on every turn, as sections
   of `productInstructions`, so they reach each provider the way described above and T3 Code's prompt
