@@ -60,12 +60,13 @@ export function ContextChipPopover(props: {
   onPreload?: (() => void) | undefined;
   /** Puts the focus elsewhere than back on the chip when the popover closes. */
   onReturnFocus?: (() => void) | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
   children: ReactNode;
 }) {
   const gt = useGT();
   const { onReturnFocus } = props;
   return (
-    <Popover>
+    <Popover onOpenChange={props.onOpenChange}>
       <PopoverTrigger
         render={
           <ContextChip

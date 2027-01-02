@@ -1,3 +1,5 @@
+import { startsWithDelegateCommand } from "@t3tools/client-runtime/moorage-delegation";
+import { DELEGATE_UNFINISHED } from "@t3tools/client-runtime/moorage-delegation-text";
 import { useAtomValue } from "@effect/atom-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import {
@@ -710,6 +712,10 @@ function ScheduledTaskEditor(props: {
         m(msg("Incomplete task")),
         m(msg("Add a name, prompt, project, model, valid schedule, and checkout path if needed.")),
       );
+      return;
+    }
+    if (startsWithDelegateCommand(currentDraft.prompt)) {
+      void showAlert(m(msg("Incomplete task")), m(DELEGATE_UNFINISHED));
       return;
     }
     if (!projects.some((project) => project.id === currentDraft.projectId)) {

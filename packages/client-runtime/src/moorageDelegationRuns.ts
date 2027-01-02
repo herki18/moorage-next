@@ -22,6 +22,7 @@ type Subagent = Pick<
   | "model"
   | "modelSelection"
   | "status"
+  | "completionDelivery"
   | "title"
   | "startedAt"
   | "updatedAt"
@@ -45,7 +46,7 @@ export interface DelegationResult {
   /** Where the message has it. */
   readonly at: number;
   readonly helpers: ReadonlyArray<DelegationHelper>;
-  /** How many were asked for and never started. Known only once the agent has ended its turn. */
+  /** How many were asked for and never started. Known only once the agent won't go on by itself. */
   readonly missing: number;
 }
 
@@ -55,6 +56,15 @@ const effortOf = ({ modelSelection }: Subagent) => {
   );
   return typeof option?.value === "string" ? option.value : null;
 };
+
+/**
+ * Whether the agent still hears from a subagent, and may then start more. Between its end and the
+ * agent's next turn the server still owes the result, as in its `subagentHoldsCompletion`.
+ */
+const isAwaited = ({ status, completionDelivery }: Subagent) =>
+  isOrchestrationV2WorkActive(status) ||
+  (status !== "idle" &&
+    (completionDelivery?.state === "pending" || completionDelivery?.state === "claimed"));
 
 /** The runs a message set off: its own, and those the agent went on with before the next message. */
 function runsOf(
@@ -133,7 +143,8 @@ export function delegationResults(input: {
       delegation.count,
     );
   });
-  const settled = runs.every(({ status }) => SETTLED_RUNS.has(status));
+  const settled =
+    runs.every(({ status }) => SETTLED_RUNS.has(status)) && ![...started.values()].some(isAwaited);
   return delegations.map((delegation, index) => {
     // Those that went elsewhere than asked stand in for the missing ones. Any more are the agent's
     // own, for other work.

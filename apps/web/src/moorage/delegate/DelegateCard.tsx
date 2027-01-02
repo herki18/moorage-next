@@ -31,7 +31,7 @@ import {
 import { serverEnvironment } from "../../state/server";
 import { DelegateRoom } from "./DelegateRoom";
 import { delegateUsageAtom, type WebDelegateTarget, webDelegateTargets } from "./delegateTargets";
-import { rememberDelegation, useRecentDelegations } from "./recentDelegations";
+import { useRecentDelegations } from "./recentDelegations";
 
 const keyOf = ({ instanceId, model }: Pick<Delegation, "instanceId" | "model">) =>
   `${instanceId}\u0000${model}`;
@@ -66,10 +66,6 @@ export function DelegateCard(props: {
     (left, right) => Number(right.driverKind === provider) - Number(left.driverKind === provider),
   );
   const current = targets.find((target) => keyOf(target) === keyOf(delegation));
-  const change = (next: Delegation) => {
-    rememberDelegation(environmentId, next);
-    props.onChange(next);
-  };
   const efforts = current?.efforts ?? [];
   return (
     <div className="flex flex-col gap-3 p-1 text-sm">
@@ -82,7 +78,7 @@ export function DelegateCard(props: {
               max={MAX_DELEGATES}
               value={delegation.count}
               onValueChange={(count) => {
-                if (count !== null) change({ ...delegation, count });
+                if (count !== null) props.onChange({ ...delegation, count });
               }}
             >
               <NumberFieldGroup>
@@ -105,7 +101,7 @@ export function DelegateCard(props: {
               value={delegation.effort === null ? [] : [delegation.effort]}
               onValueChange={([effort]) => {
                 // Pressing the chosen effort again would leave none.
-                if (effort !== undefined) change({ ...delegation, effort: String(effort) });
+                if (effort !== undefined) props.onChange({ ...delegation, effort: String(effort) });
               }}
             >
               {efforts.map(({ id, label }) => (
@@ -125,7 +121,7 @@ export function DelegateCard(props: {
               const target = targets.find((candidate) => keyOf(candidate) === key);
               if (!target) return;
               const keepsEffort = target.efforts.some(({ id }) => id === delegation.effort);
-              change({
+              props.onChange({
                 count: delegation.count,
                 instanceId: target.instanceId,
                 model: target.model,

@@ -1,3 +1,5 @@
+import { startsWithDelegateCommand } from "@t3tools/client-runtime/moorage-delegation";
+import { DELEGATE_UNFINISHED } from "@t3tools/client-runtime/moorage-delegation-text";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
@@ -1857,6 +1859,10 @@ function ScheduledTaskEditorForm({
       selection === null
     ) {
       reportFailure(gt`Scheduled task is incomplete`, gt`Add a title, prompt, project, and model.`);
+      return;
+    }
+    if (startsWithDelegateCommand(draft.prompt)) {
+      reportFailure(gt`Scheduled task is incomplete`, messages(DELEGATE_UNFINISHED));
       return;
     }
     const sendWebhookSettings = cannotInheritWebhookSettings(

@@ -33,6 +33,7 @@ function helper(
     readonly status?: Input["subagents"][number]["status"];
     readonly child?: string;
     readonly at?: string;
+    readonly delivery?: NonNullable<Input["subagents"][number]["completionDelivery"]>["state"];
   } = {},
 ): Input["subagents"][number] {
   const at = DateTime.makeUnsafe(extra.at ?? "2026-12-24T10:00:10.000Z");
@@ -51,6 +52,9 @@ function helper(
       options: [{ id: "effort", value: extra.effort ?? "high" }],
     },
     status: extra.status ?? "completed",
+    ...(extra.delivery && {
+      completionDelivery: { state: extra.delivery, observedByRunId: null },
+    }),
     title: name,
     startedAt: at,
     updatedAt: at,
@@ -99,6 +103,30 @@ describe("delegationResults", () => {
     expect(results(`Use ${opus(5)}`, { subagents })?.[0]?.missing).toBe(2);
     const running = { subagents, runs: [run(1, "running")] };
     expect(results(`Use ${opus(5)}`, running)?.[0]?.missing).toBe(0);
+  });
+
+  it("waits with the missing ones while the agent may still start them itself", () => {
+    const missing = (last: Parameters<typeof helper>[1], input: Partial<Input> = {}) =>
+      results(`Use ${opus(5)}`, {
+        subagents: [helper("a", { delivery: "delivered" }), helper("b"), helper("c", last)],
+        ...input,
+      })?.[0]?.missing;
+    expect(missing({ status: "running" })).toBe(0);
+    // Waits for an answer.
+    expect(missing({ status: "waiting" })).toBe(0);
+    // Finished, and the agent is about to be woken with the result.
+    expect(missing({ delivery: "pending" })).toBe(0);
+    expect(missing({ delivery: "claimed" })).toBe(0);
+    const woken = { messages: [message(1), message(2, "agent")] };
+    const delivered = { delivery: "delivered" } as const;
+    expect(missing(delivered, { ...woken, runs: [run(1), run(2, "running")] })).toBe(0);
+    expect(missing(delivered, { ...woken, runs: [run(1), run(2)] })).toBe(2);
+    // Stopped by the user, so nobody is woken.
+    expect(missing({ status: "cancelled", delivery: "disposed" })).toBe(2);
+    // At a usage limit its work is over once the agent knows.
+    const isOutOfLimit: Input["isOutOfLimit"] = (id) => id === "thread-c";
+    expect(missing({ status: "failed", delivery: "claimed" }, { isOutOfLimit })).toBe(0);
+    expect(missing({ status: "failed", delivery: "delivered" }, { isOutOfLimit })).toBe(2);
   });
 
   it("keeps two delegations of one message apart, by model and account", () => {
