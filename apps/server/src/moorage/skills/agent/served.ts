@@ -110,6 +110,34 @@ export const skillsServed = Effect.gen(function* () {
     };
   });
 
+  const seenVersion = Effect.fn("SkillTools.seenVersion")(function* ({
+    projects,
+    name,
+    rev,
+  }: {
+    readonly projects: ReadonlyArray<string>;
+    readonly name: string;
+    readonly rev?: number | undefined;
+  }) {
+    const service = yield* kept;
+    const sees = yield* sight(projects);
+    const { skill } = yield* service.get(name);
+    if (!sees(skill.scope)) return yield* new MoorageSkillNotFoundError({ skillName: name });
+    if (rev === undefined && skill.retiredAt !== null)
+      return yield* new MoorageSkillRetiredError({ skillName: name });
+    // Off here, but what is tried in one Project is not for the others.
+    const usual =
+      skill.trial && !projects.includes(skill.trial.project) ? skill.trial.rev : skill.headRev;
+    const revision = yield* service.getRevision({ name, rev: rev ?? usual });
+    return {
+      rev: revision.rev,
+      headRev: skill.headRev,
+      digest: revision.digest,
+      description: revision.description,
+      files: revision.files,
+    };
+  });
+
   /** A suggestion that waits, for the agent of the thread that made it. */
   const waitingFor = Effect.fn("SkillTools.waitingFor")(function* (
     { proposalId, decision }: { readonly proposalId: string; readonly decision: string },
@@ -159,24 +187,25 @@ export const skillsServed = Effect.gen(function* () {
       success: SkillVersion,
       failure,
       writes: false,
-      run: Effect.fnUntraced(function* ({ projects, name, rev }) {
-        const service = yield* kept;
-        const sees = yield* sight(projects);
-        const { skill } = yield* service.get(name);
-        if (!sees(skill.scope)) return yield* new MoorageSkillNotFoundError({ skillName: name });
-        if (rev === undefined && skill.retiredAt !== null)
-          return yield* new MoorageSkillRetiredError({ skillName: name });
-        // Off here, but what is tried in one Project is not for the others.
-        const usual =
-          skill.trial && !projects.includes(skill.trial.project) ? skill.trial.rev : skill.headRev;
-        const revision = yield* service.getRevision({ name, rev: rev ?? usual });
-        return {
-          rev: revision.rev,
-          headRev: skill.headRev,
-          digest: revision.digest,
-          description: revision.description,
-          files: revision.files,
-        };
+      run: seenVersion,
+    }),
+    /** A file of such a version that is not text. */
+    file: served({
+      name: "skill_file",
+      input: Schema.Struct({
+        ...OfThread,
+        name: Schema.String,
+        rev: PositiveInt,
+        digest: Schema.String,
+      }),
+      success: Schema.Struct({ data: Schema.Uint8ArrayFromBase64 }),
+      failure,
+      writes: false,
+      run: Effect.fnUntraced(function* ({ digest, ...version }) {
+        const { files } = yield* seenVersion(version);
+        if (!files.some(({ binary }) => binary?.digest === digest))
+          return yield* invalidRequest("That version has no such file.");
+        return { data: yield* (yield* kept).fileContent(digest) };
       }),
     }),
     withdraw: served({

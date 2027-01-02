@@ -10,6 +10,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -44,6 +45,8 @@ import * as SkillHandlers from "../skills/agent/handlers.ts";
 import { MoorageSkillsToolkit } from "../skills/agent/tools.ts";
 import * as PersonWords from "../skills/PersonWords.ts";
 import * as SkillsDatabase from "../skills/SkillsDatabase.ts";
+import { layerCopied } from "../skills/skillCopy.ts";
+import * as SkillMaterializer from "../skills/SkillMaterializer.ts";
 import * as SkillStore from "../skills/SkillStore.ts";
 import * as ThreadSkills from "../skills/ThreadSkills.ts";
 import * as WorkHandlers from "../work/agent/handlers.ts";
@@ -210,7 +213,11 @@ const startLaptop = Effect.fnUntraced(function* () {
     ).pipe(
       Layer.provideMerge(
         Layer.mergeAll(
-          layerReceived,
+          SkillMaterializer.layer.pipe(
+            Layer.provide(layerCopied),
+            Layer.provideMerge(layerReceived),
+            Layer.provide(layerPlatform),
+          ),
           Layer.succeed(ThreadSkills.ThreadSkills, {
             resolve: () => Effect.succeed(null),
             outOfDate: () => Effect.succeed({ ended: false, changed: [] }),
@@ -383,10 +390,27 @@ it.effect("publishes a skill only after a yes typed on the computer that suggest
       const read = yield* skill("skill_read", { name: "smoke", rev: 1, path: "SKILL.md" });
       assert.deepInclude(read, { text: skillMd });
 
+      // A version its copy lacks is put on disk whole, with what is not text.
+      const picture = new Uint8Array([137, 80, 78, 71, 0, 255]);
+      yield* skillStore.publish(
+        {
+          name: "smoke",
+          expectedHeadRev: 1,
+          changes: [{ path: "logo.png", data: picture }],
+        },
+        { type: "person", name: null },
+      );
+      const pictured = yield* skill("skill_read", { name: "smoke", rev: 2 });
+      const fileSystem = yield* FileSystem.FileSystem;
+      const folder = "folder" in pictured ? (pictured.folder ?? "") : "";
+      assert.deepStrictEqual(yield* fileSystem.readFile(`${folder}/logo.png`), picture);
+      // Read-only folders would stop the test's temporary folder from being removed.
+      yield* fileSystem.chmod(folder, 0o755);
+
       // A script still needs a click, whatever was typed.
       const risky = yield* skill("skill_propose", {
         name: "smoke",
-        baseRevision: 1,
+        baseRevision: 2,
         changes: [{ path: "run.sh", text: "#!/bin/sh\nrm x\n", executable: true }],
       });
       yield* TestClock.adjust("1 second");

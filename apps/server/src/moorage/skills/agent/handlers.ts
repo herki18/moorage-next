@@ -71,7 +71,22 @@ const make = Effect.gen(function* () {
     const active = skills.find((skill) => skill.name === name);
     if (active === undefined || (rev !== undefined && rev !== active.effectiveRev)) {
       const { actor } = yield* caller();
-      return yield* ask(main.version, { projects, name, rev }, actor);
+      const asked = yield* ask(main.version, { projects, name, rev }, actor);
+      const context = yield* Effect.context<
+        McpInvocationContext.McpInvocationContext | ThreadManagementService.ThreadManagementService
+      >();
+      return {
+        ...asked,
+        content: (digest: string) =>
+          ask(main.file, { projects, name, rev: asked.rev, digest }, actor).pipe(
+            Effect.map(({ data }) => data),
+            Effect.tapError((cause) =>
+              Effect.logWarning("Could not get a file of a skill.", { name, cause }),
+            ),
+            Effect.mapError(() => new MoorageSkillUnavailableError({ operation: "query" })),
+            Effect.provideContext(context),
+          ),
+      };
     }
     if (Option.isNone(source)) return yield* elsewhere();
     return {
@@ -80,6 +95,7 @@ const make = Effect.gen(function* () {
       digest: active.digest,
       description: active.description,
       files: yield* source.value.files(active),
+      content: undefined,
     };
   });
 
@@ -119,10 +135,13 @@ const make = Effect.gen(function* () {
   const folderOf = (skill: {
     readonly digest: string;
     readonly files: ReadonlyArray<MoorageSkillFile>;
+    readonly content: SkillSource.SkillSource["Service"]["fileContent"] | undefined;
   }) =>
     Option.isNone(materializer)
       ? Effect.succeed(null)
-      : materializer.value.bundleFolder(skill).pipe(Effect.orElseSucceed(() => null));
+      : materializer.value
+          .bundleFolder(skill, skill.content)
+          .pipe(Effect.orElseSucceed(() => null));
 
   return {
     skill_list: McpToolAccess.reads((input) =>

@@ -65,10 +65,14 @@ export class SkillMaterializer extends Context.Service<
         | { readonly kind: "none" };
     }) => Effect.Effect<PreparedSkills, MoorageSkillUnavailableError>;
     /** The folder of one skill version, written or repaired when it is not as it should be. */
-    readonly bundleFolder: (skill: {
-      readonly digest: string;
-      readonly files: ReadonlyArray<MoorageSkillFile>;
-    }) => Effect.Effect<string, MoorageSkillUnavailableError>;
+    readonly bundleFolder: (
+      skill: {
+        readonly digest: string;
+        readonly files: ReadonlyArray<MoorageSkillFile>;
+      },
+      /** Where files that are not text come from, for a version this server's source lacks. */
+      content?: SkillSource.SkillSource["Service"]["fileContent"],
+    ) => Effect.Effect<string, MoorageSkillUnavailableError>;
   }
 >()("t3/moorage/skills/SkillMaterializer") {}
 
@@ -195,6 +199,7 @@ const make = Effect.gen(function* () {
   const writeFiles = Effect.fnUntraced(function* (
     folder: string,
     files: ReadonlyArray<MoorageSkillFile>,
+    fileContent: SkillSource.SkillSource["Service"]["fileContent"],
   ) {
     const folders = new Set<string>();
     for (const file of files) {
@@ -206,7 +211,7 @@ const make = Effect.gen(function* () {
       }
       yield* file.binary === undefined
         ? fileSystem.writeFileString(target, file.text)
-        : Effect.flatMap(source.fileContent(file.binary.digest), (content) =>
+        : Effect.flatMap(fileContent(file.binary.digest), (content) =>
             fileSystem.writeFile(target, content),
           );
       yield* makeReadOnly(target, file.executable ? 0o555 : 0o444);
@@ -218,6 +223,7 @@ const make = Effect.gen(function* () {
   const bundle = Effect.fnUntraced(function* (input: {
     readonly folder: string;
     readonly check: boolean;
+    readonly content?: SkillSource.SkillSource["Service"]["fileContent"] | undefined;
     readonly files: Effect.Effect<
       ReadonlyArray<MoorageSkillFile>,
       Effect.Error<ReturnType<typeof source.files>> | SkillMaterializationError
@@ -233,7 +239,9 @@ const make = Effect.gen(function* () {
         }
         const files = yield* input.files;
         if ((yield* digestOnDisk(target, files)) !== computeBundleDigest(files)) {
-          yield* put(target, (folder) => writeFiles(folder, files));
+          yield* put(target, (folder) =>
+            writeFiles(folder, files, input.content ?? source.fileContent),
+          );
         }
         const now = yield* Clock.currentTimeMillis;
         yield* fileSystem.utimes(target, now / 1000, now / 1000).pipe(Effect.ignore);
@@ -413,10 +421,11 @@ const make = Effect.gen(function* () {
 
   return SkillMaterializer.of({
     prepare,
-    bundleFolder: Effect.fn("SkillMaterializer.bundleFolder")(({ digest, files }) =>
+    bundleFolder: Effect.fn("SkillMaterializer.bundleFolder")(({ digest, files }, content) =>
       bundle({
         folder: shortName(digest),
         check: true,
+        content,
         files: filesOnDisk(digest, digest, files),
       }).pipe(
         Effect.catch((cause) =>
