@@ -94,6 +94,7 @@ function ArtifactTab({
     <OpenArtifact
       key={number}
       environmentId={environmentId}
+      threadRef={threadRef}
       number={number}
       list={artifacts}
       of={total(counts ?? [])}

@@ -1,8 +1,10 @@
+/* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
+import { toastManager } from "~/components/ui/toast";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { assetEnvironment } from "~/state/assets";
 import { readPreparedConnection } from "~/state/session";
@@ -56,6 +58,24 @@ export const readFile = ({ environmentId, artifact }: ArtifactAt): Promise<File 
         { ...resourceOf(artifact), disposition: "attachment" },
         artifact.file,
       ).catch(() => null);
+
+/** Saves the bytes as they are now, whichever address was used to show them. */
+export async function saveFile({ environmentId, artifact }: ArtifactAt) {
+  const bytes = await readFile({ environmentId, artifact });
+  if (bytes === null) {
+    toastManager.add({
+      type: "error",
+      title: `${artifact.file?.name ?? artifact.title} could not be saved`,
+    });
+    return;
+  }
+  const url = URL.createObjectURL(bytes);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = bytes.name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
 
 /** One picture out of a note. */
 export const readNotePicture = (

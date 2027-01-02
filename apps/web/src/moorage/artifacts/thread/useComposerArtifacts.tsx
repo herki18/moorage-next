@@ -162,7 +162,17 @@ export function useComposerArtifacts({
       });
   };
 
-  const takeWaiting = useEffectEvent(() => takeArtifacts(targetKey).forEach(attach));
+  const write = (words: string) => {
+    const before = promptRef.current.trimEnd() === "" ? "" : "\n\n";
+    addText(attachmentTargetKey, `${before}${words}`, target, null);
+  };
+
+  const takeWaiting = useEffectEvent(() => {
+    for (const sent of takeArtifacts(targetKey)) {
+      if ("words" in sent) write(sent.words);
+      else attach(sent);
+    }
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts what another page sent here into the box once the box can take it
   useEffect(() => {
     if (ready && waiting.length > 0) takeWaiting();
