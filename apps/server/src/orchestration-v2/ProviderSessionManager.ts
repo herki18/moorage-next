@@ -1411,8 +1411,11 @@ export const layerWithOptions = (
           status: releaseStatusFor(input.reason),
           ...(providerSession.extensionStatuses === undefined ? {} : { extensionStatuses: [] }),
           updatedAt: now,
+          // Idle threads share this record, and each turn that failed has its own error.
           lastError:
-            input.reason === "runtime_error" ? (input.detail ?? "Provider runtime failed.") : null,
+            input.reason === "runtime_error" && !input.entry.supportsMultipleProviderThreads
+              ? (input.detail ?? "Provider runtime failed.")
+              : null,
         };
         // The scope close runs outside the open lock, so the id may have reopened meanwhile. The
         // projection keeps one status per session id: only the latest open records its release,
@@ -1659,7 +1662,10 @@ export const layerWithOptions = (
         providerSessionId,
         providerThreadId,
         taskIds,
-      }: ReleasedProviderThread) {
+      }: Pick<
+        ReleasedProviderThread,
+        "threadId" | "providerSessionId" | "providerThreadId" | "taskIds"
+      >) {
         if (taskIds.size === 0) return;
         for (let attempt = 0; attempt < 3; attempt++) {
           const projection = yield* projectionStore.getThreadRecords(
@@ -1963,6 +1969,8 @@ export const layerWithOptions = (
             "threadId" | "providerSessionId" | "providerThreadId" | "lostTasks" | "lostItems"
           >,
           runOrdinalOfTask?: (taskId: string) => number | undefined,
+          /** From a caller that holds the database, as asking can take seconds. */
+          knownOutOfMemory?: boolean,
         ) {
           const { threadId, providerSessionId, lostItems } = released;
           if (released.lostTasks.length === 0 && lostItems.length === 0) return;
@@ -2007,7 +2015,8 @@ export const layerWithOptions = (
             workByRun.set(run.id, entry);
           }
           if (workByRun.size === 0) return;
-          const outOfMemory = yield* agentScope.oomKilled(threadId, providerSessionId);
+          const outOfMemory =
+            knownOutOfMemory ?? (yield* agentScope.oomKilled(threadId, providerSessionId));
           const now = yield* DateTime.now;
           const events: Array<OrchestrationV2DomainEvent> = [];
           const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
@@ -4022,17 +4031,29 @@ export const layerWithOptions = (
             }
             // A query process can exit under a live session, after the run's last event.
             if (nativeEvent.type === "background_work.lost") {
-              return writeReleasedWorkNote(
-                {
-                  threadId: nativeEvent.threadId,
-                  providerSessionId: entry.runtime.providerSessionId,
-                  providerThreadId: nativeEvent.providerThreadId,
-                  lostTasks: nativeEvent.tasks,
-                  lostItems: [],
-                },
-                (taskId) =>
-                  entry.backgroundTaskRuns.ordinalOf(nativeEvent.providerThreadId, taskId),
-              ).pipe(
+              // The old run may still be processing the empty roster. Clear the lost
+              // tasks before a continuation takes ownership and inherits stale work.
+              const released = {
+                threadId: nativeEvent.threadId,
+                providerSessionId: entry.runtime.providerSessionId,
+                providerThreadId: nativeEvent.providerThreadId,
+                taskIds: new Set(nativeEvent.tasks.map((task) => task.taskId)),
+                lostTasks: nativeEvent.tasks,
+                lostItems: [],
+              };
+              // Publish the cancellation and the roster together. Otherwise clearing
+              // the last awaited task can deliver its interim result to the parent.
+              return agentScope.oomKilled(released.threadId, released.providerSessionId).pipe(
+                Effect.flatMap((outOfMemory) =>
+                  eventSink.withProviderBatch(
+                    writeReleasedWorkNote(
+                      released,
+                      (taskId) =>
+                        entry.backgroundTaskRuns.ordinalOf(nativeEvent.providerThreadId, taskId),
+                      outOfMemory,
+                    ).pipe(Effect.andThen(writeReleasedRosterEvents(released))),
+                  ),
+                ),
                 Effect.mapError(
                   (cause) =>
                     new ProviderAdapter.ProviderAdapterEventStreamError({

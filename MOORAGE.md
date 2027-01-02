@@ -320,6 +320,8 @@ fork's file.
     (`claimPreviewRecording`) and `orchestration-v2/EffectWorker.ts` (`attachment.cleanup`, before
     files are deleted). A merge that drops one of these lines breaks no type. It fails in
     `ArtifactHooks.test.ts` or `McpHttpServer.test.ts`.
+  - T3 Code keeps what a running turn does as live progress and never stores it as events, so what
+    must outlast a crash reads the thread's saved items too (`artifacts/savedItems.ts`).
   - Wiring: `server.ts` (the layer, and the share links' route beside the guest routes),
     `mcp/McpHttpServer.ts` (the artifact comment and Snap tools, a line each in `layerTools`),
     `ws.ts` (the handlers, and the new tag among the assets that need no workspace),
