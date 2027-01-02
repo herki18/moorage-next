@@ -72,7 +72,6 @@ import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useDelayedStatus } from "../../lib/useDelayedStatus";
 import { useStableCallback } from "../../lib/useStableCallback";
-import { connectionRetryLabel } from "./floating-working-status";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useQuietThreadShell } from "../../state/entities";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
@@ -142,10 +141,11 @@ import { useStartAnyway } from "../../moorage/startAnyway";
 import { useProjects, useSideChats } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import {
+  connectionRetryLabel,
   projectThreadContentPresentation,
   THREAD_CONTENT_READY,
   threadSyncStatusLabel,
-} from "./threadContentPresentation";
+} from "@t3tools/client-runtime/thread-connection-status";
 import {
   Inspector,
   useAdaptiveWorkspaceLayout,
@@ -1524,7 +1524,6 @@ function ThreadRouteContent(
             detailError: props.detailError === null ? null : threadErrorText(props.detailError, m),
             detailDeleted: props.detailStatus === "deleted",
             connectionState: routeConnectionState,
-            resolve: m,
           },
           m,
         );

@@ -144,6 +144,7 @@ import {
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
+import { saveEnvironmentSettings } from "../settings/useSettingsWriter";
 
 /** Keep measured size changes stable; let catalog mutations return underflowing filtered lists to the top. */
 const THREAD_SETTINGS_MAINTAIN_VISIBLE_CONTENT_POSITION = {
@@ -442,7 +443,6 @@ function ThreadSettingsSessionProvider(
     settings ?? DEFAULT_SERVER_SETTINGS,
     { favorites: legacyFavorites },
   );
-  const saveSettings = useAtomCommand(serverEnvironment.updateSettings, "model favorites update");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the one-time legacy model favorites migration to server settings once per connection
   useEffect(() => {
     if (
@@ -456,15 +456,8 @@ function ThreadSettingsSessionProvider(
     const patch = modelPreferencesMigrationPatch(settings, { favorites: legacyFavorites });
     if (!patch) return;
     attemptedMigrationGenerations.set(props.environmentId, connectionGeneration);
-    void saveSettings({ environmentId: props.environmentId, input: { patch } });
-  }, [
-    connectionGeneration,
-    legacyFavorites,
-    preferences,
-    props.environmentId,
-    saveSettings,
-    settings,
-  ]);
+    void saveEnvironmentSettings(props.environmentId, patch);
+  }, [connectionGeneration, legacyFavorites, preferences, props.environmentId, settings]);
   // A favorite saved under an alias sits on its catalog row, in the catalog the rows come from.
   const catalogProviders = serverConfigForCwd(config, props.cwd)?.providers ?? [];
   const favoriteKeys = new Set(
@@ -517,7 +510,7 @@ function ThreadSettingsSessionProvider(
       patch,
       settings: serverEnvironment.settingsValueAtom(environmentId),
       sessions: environmentCatalog.sessionGenerationAtom(environmentId),
-      send: (patch) => saveSettings({ environmentId, input: { patch } }),
+      send: (patch) => saveEnvironmentSettings(environmentId, patch),
     });
   };
   const [searchQuery, setSearchQuery] = useState("");
