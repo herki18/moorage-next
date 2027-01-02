@@ -36,7 +36,8 @@ import * as Stream from "effect/Stream";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ArtifactBytes from "./ArtifactBytes.ts";
 import { noteWordCount } from "./artifactKind.ts";
-import { type ArtifactSource, ArtifactSourceJson } from "./ArtifactSource.ts";
+import { folded, foundIn } from "./artifactText.ts";
+import { type ArtifactSource, ArtifactSourceJson, attachmentKey } from "./ArtifactSource.ts";
 
 const DEFAULT_PAGE_SIZE = 60;
 
@@ -67,6 +68,8 @@ export interface ArtifactDraft {
    * where that is known. Its file name when left out; null joins it to nothing.
    */
   readonly series?: string | null;
+  /** The attachment id of the page of its thread that its maker says it changes. */
+  readonly replaces?: string;
 }
 
 export interface KeptFile {
@@ -213,12 +216,13 @@ export class ArtifactStore extends Context.Service<
       number: number,
     ) => Effect.Effect<ReadonlyArray<MoorageArtifactVersion>, SqlError.SqlError>;
     /**
-     * Runs a change of one artifact in one transaction, then tells the pages that show it, and not
-     * the lists. `changed` is that artifact, or null when nothing they show changed. For the parts
-     * kept beside the records, such as comments.
+     * Runs a change of one artifact in one transaction, then tells the pages that show it, and the
+     * lists too when `inLists`. `changed` is that artifact, or null when nothing they show changed.
+     * For the parts kept beside the records, such as comments.
      */
     readonly commitChange: <A, E, R>(
       body: Effect.Effect<readonly [changed: number | null, value: A], E, R>,
+      options?: { readonly inLists?: boolean },
     ) => Effect.Effect<A, E | SqlError.SqlError, R>;
 
     readonly threadsThatExist: Effect.Effect<ReadonlyArray<ThreadId>, SqlError.SqlError>;
@@ -250,6 +254,8 @@ interface SummaryRow {
   readonly removed_at: number | null;
   readonly fixed_at: number | null;
   readonly fixed_what: string | null;
+  readonly version: number | null;
+  readonly open_comments: number;
 }
 
 const FactsJson = Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, Schema.String])));
@@ -261,8 +267,6 @@ const decodeNote = Schema.decodeSync(NoteJson);
 const encodeSource = Schema.encodeSync(ArtifactSourceJson);
 const decodeSource = Schema.decodeSync(ArtifactSourceJson);
 
-// SQLite lower-cases ASCII only, so a title is folded here and searched as it is stored.
-const folded = (text: string) => text.normalize("NFC").toLowerCase();
 const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
 const nullable = <A>(value: string | null, make: (value: string) => A) =>
   value === null ? null : make(value);
@@ -300,6 +304,8 @@ const summaryOf = (row: SummaryRow): MoorageArtifactSummary => ({
   revision: row.revision,
   removedAt: row.removed_at === null ? null : isoOf(row.removed_at),
   fixed: row.fixed_at === null ? null : { at: isoOf(row.fixed_at), what: row.fixed_what ?? "" },
+  ...(row.version === null ? {} : { version: row.version }),
+  openComments: row.open_comments,
 });
 
 const unavailable = (operation: "read" | "write") => (cause: StoreError) =>
@@ -343,12 +349,14 @@ const make: Effect.Effect<
   /** Commits a change of one artifact, then tells the pages that show any version of it. */
   const committingOne = <A, E, R>(
     body: Effect.Effect<readonly [changed: number | null, value: A], E, R>,
+    { inLists = false }: { readonly inLists?: boolean } = {},
   ) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
           const [number, value] = yield* body;
           if (number === null) return { value, change: null };
+          if (inLists) yield* sql`UPDATE artifact_state SET list_revision = list_revision + 1`;
           const rows = yield* sql<{ readonly value: number }>`
             SELECT value FROM ${wholeOf([number])} AS whole
           `;
@@ -505,22 +513,35 @@ const make: Effect.Effect<
 
   /**
    * An agent's file made again in its thread under the same series is its next version, also of
-   * one whose versions are all in the bin. Versions go by when each file was made, as a file can
+   * one whose versions are all in the bin. A page follows the one its maker says it changes, else
+   * one drawn from the same file, else one of the same title. Versions go by when each file was made, as a file can
    * be kept after a later one.
    */
   const joinVersions = Effect.fnUntraced(function* (number: number, draft: ArtifactDraft) {
-    const [made] = yield* sql<{ readonly series: string | null }>`
-      SELECT series FROM artifacts WHERE number = ${number}
-    `;
+    const [made] = yield* sql<{
+      readonly series: string | null;
+      readonly file_name: string | null;
+    }>`SELECT series, file_name FROM artifacts WHERE number = ${number}`;
     if (draft.thread === null || made === undefined || made.series === null) return;
+    // By its source, as a page shown twice unchanged is one artifact with two attachments.
+    const replaced =
+      draft.replaces === undefined ? null : yield* numberOfSource(attachmentKey(draft.replaces));
+    const isBefore =
+      draft.kind === "page"
+        ? sql`(
+            a.number = ${replaced}
+            OR a.series = ${made.series}
+            OR (a.series IS NOT NULL AND a.file_name = ${made.file_name})
+          )`
+        : sql`a.series = ${made.series}`;
     const [before] = yield* sql<{ readonly number: number; readonly first: number | null }>`
       SELECT a.number, v.first
       FROM artifacts a LEFT JOIN artifact_versions v ON v.number = a.number
       WHERE a.thread_id = ${draft.thread.id}
         AND a.kind = ${draft.kind}
-        AND a.series = ${made.series}
         AND a.number <> ${number}
-      ORDER BY a.number DESC
+        AND ${isBefore}
+      ORDER BY a.number = ${replaced} DESC, a.series = ${made.series} DESC, a.number DESC
       LIMIT 1
     `;
     if (before === undefined) return;
@@ -748,6 +769,8 @@ const make: Effect.Effect<
           if (changesSnap && row.kind !== "snap") {
             return yield* new MoorageArtifactRejectedError({ reason: "not-a-snap" });
           }
+          // Its words are read again.
+          yield* sql`DELETE FROM artifact_texts WHERE number = ${number}`;
           if (noteJson !== undefined) {
             yield* sql`UPDATE artifact_notes SET note_json = ${noteJson} WHERE number = ${number}`;
           }
@@ -865,7 +888,11 @@ const make: Effect.Effect<
     a.number, a.kind, a.title, a.file_name, a.mime_type, a.size_bytes, a.note_word_count,
     a.made_by, a.provider_instance_id, a.made_at, a.thread_id, t.title AS thread_title,
     t.is_deleted AS thread_deleted, a.run_id, a.message_id, a.attachment_id, a.project_id,
-    a.repository_key, a.revision, a.removed_at, a.fixed_at, a.fixed_what
+    a.repository_key, a.revision, a.removed_at, a.fixed_at, a.fixed_what,
+    (SELECT v.version FROM artifact_versions v WHERE v.number = a.number) AS version,
+    (
+      SELECT COUNT(*) FROM artifact_comments c WHERE c.number = a.number AND c.resolved_at IS NULL
+    ) AS open_comments
   `);
 
   const narrowing = (input: MoorageArtifactsListInput) => {
@@ -901,19 +928,39 @@ const make: Effect.Effect<
       // Asked for no place at all, as for a Product that has none yet: nothing belongs there.
       conditions.push(places.length === 0 ? sql`FALSE` : sql.or(places));
     }
-    for (const word of folded(input.words ?? "")
+    const words = folded(input.words ?? "")
       .split(/\s+/)
-      .filter(Boolean)) {
+      .filter(Boolean);
+    const named = words.map((word) => {
       const digits = /^#?(\d+)$/.exec(word)?.[1];
-      conditions.push(
-        sql.or([
-          sql`instr(a.title_search, ${word}) > 0`,
-          sql`instr(t.title_search, ${word}) > 0`,
-          ...(digits === undefined ? [] : [sql`CAST(a.number AS TEXT) LIKE ${`${digits}%`}`]),
-        ]),
-      );
-    }
-    return conditions;
+      return sql.or([
+        sql`instr(a.title_search, ${word}) > 0`,
+        // Listed once, as its newest version, it is still found by what it was called before.
+        ...(input.newest === true
+          ? [
+              sql`EXISTS (
+                  SELECT 1 FROM artifact_versions v
+                  JOIN artifact_versions w ON w.first = v.first
+                  JOIN artifacts n ON n.number = w.number
+                  WHERE v.number = a.number AND instr(n.title_search, ${word}) > 0
+                )`,
+            ]
+          : []),
+        // Null without a thread, which would leave the whole condition unknown.
+        sql`COALESCE(instr(t.title_search, ${word}), 0) > 0`,
+        ...(digits === undefined ? [] : [sql`CAST(a.number AS TEXT) LIKE ${`${digits}%`}`]),
+      ]);
+    });
+    if (input.in !== "text") return [...conditions, ...named];
+    if (words.length === 0) return [...conditions, sql`FALSE`];
+    // Every word is in its text or its name, and not all of them in the name alone.
+    const said = words.map((word, index) =>
+      sql.or([
+        sql`a.number IN (SELECT x.number FROM artifact_texts x WHERE instr(x.text_search, ${word}) > 0)`,
+        named[index]!,
+      ]),
+    );
+    return [...conditions, ...said, sql`NOT (${sql.and(named)})`];
   };
 
   const list: ArtifactStore["Service"]["list"] = Effect.fn("ArtifactStore.list")(
@@ -940,8 +987,20 @@ const make: Effect.Effect<
         LIMIT ${limit + 1}
       `;
       const page = rows.slice(0, limit);
+      const query = input.in === undefined ? "" : (input.words ?? "").trim();
+      const texts =
+        query === ""
+          ? []
+          : yield* sql<{ readonly number: number; readonly text: string }>`
+              SELECT number, text FROM artifact_texts
+              WHERE number IN ${sql.in(page.map((row) => row.number))}
+            `;
+      const found = new Map(texts.map(({ number, text }) => [number, foundIn(text, query)]));
       return {
-        artifacts: page.map(summaryOf),
+        artifacts: page.map((row) => {
+          const place = found.get(row.number);
+          return place ? { ...summaryOf(row), found: place } : summaryOf(row);
+        }),
         next: rows.length > limit ? page.at(-1)!.number : null,
         counts: counts.map(({ kind, count }) => ({ kind, count })),
         revision,
@@ -1105,12 +1164,13 @@ const make: Effect.Effect<
       const rows = yield* sql<{
         readonly number: number;
         readonly version: number;
+        readonly title: string;
         readonly made_at: number;
         readonly removed_at: number | null;
         readonly open_comments: number;
       }>`
         SELECT
-          a.number, w.version, a.made_at, a.removed_at,
+          a.number, w.version, a.title, a.made_at, a.removed_at,
           (
             SELECT COUNT(*) FROM artifact_comments c
             WHERE c.number = a.number AND c.resolved_at IS NULL
@@ -1124,6 +1184,7 @@ const make: Effect.Effect<
       return rows.map((row) => ({
         number: row.number,
         version: row.version,
+        title: row.title,
         madeAt: isoOf(row.made_at),
         removedAt: row.removed_at === null ? null : isoOf(row.removed_at),
         openComments: row.open_comments,

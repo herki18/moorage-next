@@ -17,6 +17,7 @@ import { unified } from "unified";
 
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
+import { readOwnThreadLinks } from "./moorageThreadLinks.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
 const CONTEXT_PROTOCOL = "t3-context:";
@@ -136,7 +137,19 @@ export function threadLinkContextReferences(
   const copiedById = copied.length
     ? new Map(copied.map((record) => [record.contextId, record]))
     : null;
-  const rewritten = replaceThreadLinks(text, (link, label) => {
+  const links = readOwnThreadLinks(
+    text,
+    (ref) =>
+      title(ref) !== undefined ||
+      copied.some(
+        (record) =>
+          record.kind === "thread" &&
+          "threadId" in record &&
+          record.environmentId === ref.environmentId &&
+          record.threadId === ref.threadId,
+      ),
+  );
+  const rewritten = replaceThreadLinks(links, (link, label) => {
     if (link.environmentId === null) return undefined;
     const candidates = threadLinkCandidates(link, link.environmentId);
     const found =
@@ -301,12 +314,13 @@ export function collectComposerContextReferences(
     }
     const parsed = parseComposerContextHref(match[3]!);
     if (!parsed) continue;
+    const source = match[1] === "!" && parsed.kind !== "image" ? match[0].slice(1) : match[0];
     occurrences.push({
       ...parsed,
       label: sanitizeComposerContextLabel(match[2]!, parsed.kind),
-      image: match[1] === "!",
-      source: match[0],
-      start,
+      image: source.startsWith("!"),
+      source,
+      start: end - source.length,
       end,
     });
   }

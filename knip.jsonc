@@ -47,6 +47,8 @@
         "moorage-next/icons.ts",
         // moorage-next/iphone-pictures.sh runs it.
         "moorage-next/iphone-server.ts",
+        // moorage-next/build-release.sh runs it.
+        "moorage-next/windows-details.ts",
         "mobile-native-client.ts",
         // e2e loads its config and the scenarios by path, and starts the app script.
         "e2e.config.ts",
@@ -205,7 +207,7 @@
       "includeEntryExports": true,
       // The HTML render generator bundles these entries by path.
       "entry": [
-        "src/htmlRender/{bootstrap,escape,filePreviewScroll,nativeOpenImage,selection}.js!",
+        "src/htmlRender/{bootstrap,escape,filePreviewScroll,find,nativeOpenImage,selection}.js!",
       ],
     },
     "packages/effect-acp": {

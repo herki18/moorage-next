@@ -150,6 +150,7 @@ const make = Effect.gen(function* () {
           `;
           return [draft.number, commentOf(row!)] as const;
         }),
+        { inLists: true },
       );
     },
     Effect.catchTags({ SqlError: (cause) => Effect.fail(failed(cause)) }),
@@ -182,6 +183,7 @@ const make = Effect.gen(function* () {
           yield* sql`UPDATE artifact_comments SET resolved_at = ${resolvedAt} WHERE id = ${id}`;
           return [row.number, commentOf({ ...row, resolved_at: resolvedAt })] as const;
         }),
+        { inLists: true },
       );
     },
     Effect.catchTags({ SqlError: (cause) => Effect.fail(failed(cause)) }),

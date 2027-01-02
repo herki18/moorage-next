@@ -37,30 +37,25 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as AgentMemoryEnds from "../agentMemory/agentMemoryEnds.ts";
 import { agentMemoryLimits, DEFAULT_AGENT_MEMORY } from "../agentMemory/agentMemoryLimits.ts";
 import { agentWorkers } from "../agentWorkers.ts";
-import {
-  CGROUPS,
-  groupMemory,
-  type LooseProcess,
-  type SeenCommands,
-  readLoose,
-  readText,
-  userGroup,
-} from "./looseCommands.ts";
+import { type LooseProcess, userGroup } from "./looseCommands.ts";
 import {
   automaticTotal,
+  HISTORY_NEWEST,
   type HistoryEntry,
   type LimitsFile,
   type LimitsRead,
   type LineEntry,
   mainFolder,
-  readHistory,
+  makeHistoryReader,
   readLine,
 } from "./turnFiles.ts";
 import * as TurnLimits from "./turnLimits.ts";
+import { linuxTurns } from "./turnSystem.ts";
+import { windowsTurns } from "./windowsTurns.ts";
 
 const GB = 1024 ** 3;
 /** The memory of commands, while somebody has the page open. */
-const FIGURES_INTERVAL = Duration.seconds(2);
+const FIGURES_INTERVAL = Duration.seconds(5);
 /** What is not in line takes looking through the programs of large groups. */
 const LOOSE_INTERVAL_MS = 10_000;
 /** For the count on the button: a command killed together with its `turn` changes no file. */
@@ -87,7 +82,7 @@ const countsOf = ({ status, off, commands }: TurnsPage): TurnsCounts => {
 function namesOfFolders(folders: ReadonlyArray<string>, taken: ReadonlyArray<string>) {
   const endOf = (folder: string, parts: number) =>
     folder
-      .split("/")
+      .split(/[\\/]/)
       .filter((part) => part !== "")
       .slice(-parts)
       .join("/");
@@ -120,22 +115,69 @@ function withoutCommands(page: TurnsPage): TurnsPage {
   };
 }
 
-const changedParts = (previous: TurnsPage | null, next: TurnsPage): TurnsPageUpdate =>
-  previous === null
-    ? next
-    : (Object.fromEntries(
-        Object.entries(next).filter(([name, value]) => {
-          const old = previous[name as keyof TurnsPage];
-          return old !== value && JSON.stringify(old) !== JSON.stringify(value);
+const isSame = (left: unknown, right: unknown) =>
+  left === right || JSON.stringify(left) === JSON.stringify(right);
+
+function changedParts(
+  previous: TurnsPage | null,
+  next: TurnsPage,
+  takesChanges: boolean,
+): TurnsPageUpdate {
+  if (previous === null) return next;
+  const { commands, ended, ...others } = Object.fromEntries(
+    Object.entries(next).filter(
+      ([name, value]) => !isSame(previous[name as keyof TurnsPage], value),
+    ),
+  ) as Partial<TurnsPage>;
+  const whole = {
+    ...others,
+    ...(commands === undefined ? {} : { commands }),
+    ...(ended === undefined ? {} : { ended }),
+  };
+  if (!takesChanges) return whole;
+  const oldCommands = new Map(previous.commands.map((command) => [command.id, command]));
+  const oldEnded = new Map(previous.ended.map((command) => [command.id, command]));
+  const newEnded = new Set(next.ended.map(({ id }) => id));
+  // What has ended stays as it is, unless a project got another name.
+  const isEndedAnew = ended?.some((command) => {
+    const old = oldEnded.get(command.id);
+    return old !== undefined && !isSame(old, command);
+  });
+  return {
+    ...others,
+    ...(commands === undefined
+      ? {}
+      : {
+          commandChanges: {
+            changed: commands.filter((command) => !isSame(oldCommands.get(command.id), command)),
+            order: commands.map(({ id }) => id),
+          },
         }),
-      ) as TurnsPageUpdate);
+    ...(ended === undefined
+      ? {}
+      : isEndedAnew
+        ? { ended }
+        : {
+            endedChanges: {
+              added: ended.filter(({ id }) => !oldEnded.has(id)),
+              gone: [...oldEnded.keys()].filter((id) => !newEnded.has(id)),
+            },
+          }),
+  };
+}
+
+interface Viewer {
+  readonly showsCommands: boolean;
+  /** An older app gets whole lists, so what it gets of those that ended stays short. */
+  readonly takesChanges: boolean;
+}
 
 /** What takes turns on this computer, as the files of the `turn` program tell, and its limits. */
 export class Turns extends Context.Service<
   Turns,
   {
     readonly counts: Stream.Stream<TurnsCounts>;
-    readonly page: (options: { readonly showsCommands: boolean }) => Stream.Stream<TurnsPageUpdate>;
+    readonly page: (viewer: Viewer) => Stream.Stream<TurnsPageUpdate>;
     readonly stop: (input: TurnsStopInput) => Effect.Effect<void, TurnsControlError>;
     readonly setOff: (input: TurnsSetOffInput) => Effect.Effect<void, TurnsControlError>;
     readonly setLimit: (input: TurnsSetLimitInput) => Effect.Effect<void, TurnsControlError>;
@@ -145,12 +187,15 @@ export class Turns extends Context.Service<
 >()("t3/moorage/turns/Turns") {}
 
 /** The page for one viewer: whole at first, then what changed. */
-const updatesFor = (showsCommands: boolean) => (pages: Stream.Stream<TurnsPage>) =>
+const updatesFor = (viewer: Viewer) => (pages: Stream.Stream<TurnsPage>) =>
   pages.pipe(
-    Stream.map((page) => (showsCommands ? page : withoutCommands(page))),
+    Stream.map((page) =>
+      viewer.takesChanges ? page : { ...page, ended: page.ended.slice(0, HISTORY_NEWEST) },
+    ),
+    Stream.map((page) => (viewer.showsCommands ? page : withoutCommands(page))),
     Stream.mapAccum(
       () => null as TurnsPage | null,
-      (previous, next) => [next, [changedParts(previous, next)]] as const,
+      (previous, next) => [next, [changedParts(previous, next, viewer.takesChanges)]] as const,
     ),
     Stream.filter((update) => Object.keys(update).length > 0),
   );
@@ -181,12 +226,12 @@ const unavailable = (
       Stream.make({ status: page.status, off: page.off, running: 0, waiting: 0 }),
       Stream.never,
     ),
-    page: ({ showsCommands }) =>
+    page: (viewer) =>
       memoryEnds.pipe(
         Stream.mapEffect((ends) =>
           agents.pipe(Effect.map((limits) => ({ ...page, memoryEnds: ends, agents: limits }))),
         ),
-        updatesFor(showsCommands),
+        updatesFor(viewer),
       ),
     stop: refuse,
     setOff: refuse,
@@ -209,8 +254,10 @@ export const make = Effect.gen(function* () {
   const processors = NodeOS.availableParallelism();
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const platform = yield* HostProcess.Platform;
+  const isWindows = platform === "win32";
   const isInstalled =
-    platform === "linux" && (yield* isCommandAvailable("turn", { env: environment }));
+    (isWindows || platform === "linux") &&
+    (yield* isCommandAvailable("turn", { env: environment }));
 
   const ownHome = environment.TURN_HOME || undefined;
   const stateFolder = ownHome ?? path.join(homeDirectory, ".local", "state", "turn");
@@ -219,13 +266,16 @@ export const make = Effect.gen(function* () {
   const historyFile = path.join(stateFolder, "history.jsonl");
   const offFile = path.join(configFolder, "off");
   const systemGroup = Option.getOrUndefined(yield* userGroup(yield* HostProcess.UserId));
+  const system = isWindows
+    ? windowsTurns(agentScope.windowsPrograms)
+    : linuxTurns({ systemGroup, controlGroups: agentScope.controlGroups });
   const agents = settings.getSettings.pipe(
     Effect.map(({ agentMemory }) => agentMemory),
     Effect.orElseSucceed(() => DEFAULT_AGENT_MEMORY),
     Effect.map((setting) => agentMemoryLimits(readTotalMemory(), setting, platform)),
     Effect.map(({ one, all }): TurnsPage["agents"] => ({
       automaticWorkers: agentWorkers(null, processors) ?? processors,
-      memory: systemGroup === undefined ? null : { one: one.max, all: all.max },
+      memory: isWindows || systemGroup !== undefined ? { one: one.max, all: all.max } : null,
     })),
   );
 
@@ -244,26 +294,25 @@ export const make = Effect.gen(function* () {
 
   const liveEntries = Effect.fnUntraced(function* (
     line: ReadonlyArray<LineEntry>,
-    hasPage: boolean,
+    /** What they used when it was last read. Null when nobody has the page open. */
+    figures: Map<string, number> | null,
   ) {
     const found = yield* Effect.forEach(
       line,
       (entry) =>
         Effect.gen(function* () {
-          const state = /^\d+ \(turn\) (\S)/.exec(yield* readText(`/proc/${entry.pid}/stat`))?.[1];
-          if (state === undefined) {
-            // Its place is free only once nothing of it runs any more.
-            const events =
-              entry.started === null || entry.group === null
-                ? ""
-                : yield* readText(`${CGROUPS}${entry.group}/cgroup.events`);
-            if (!/^populated 1$/m.test(events)) return [];
+          const state = yield* system.stateOf(entry);
+          if (state === null) return [];
+          let used = figures?.get(entry.id) ?? null;
+          if (figures !== null && used === null && entry.group !== null) {
+            used = yield* system.memoryOf(entry.group);
+            figures.set(entry.id, used);
           }
           return [
             {
               ...entry,
-              paused: state === "T" || state === "t",
-              used: hasPage && entry.group !== null ? yield* groupMemory(entry.group) : null,
+              paused: state === "paused",
+              used,
             } satisfies LiveEntry,
           ];
         }),
@@ -341,7 +390,7 @@ export const make = Effect.gen(function* () {
     return {
       status: "ok",
       off: input.off,
-      total: file.total ?? automaticTotal(processors, totalMemory),
+      total: file.total ?? automaticTotal(processors),
       isTotalAutomatic: file.total === null,
       kinds: file.kinds,
       memoryLimit: file.memory ?? null,
@@ -370,7 +419,7 @@ export const make = Effect.gen(function* () {
         ...originOf(entry.project),
         id: entry.id,
         kind: entry.kind,
-        program: entry.command.split(" ")[0] ?? "",
+        program: entry.program || (entry.command.split(" ")[0] ?? ""),
         command: entry.command,
         thread: threadOf(entry.thread),
         asked: entry.asked,
@@ -380,6 +429,7 @@ export const make = Effect.gen(function* () {
         inside: entry.inside !== null,
         asks: entry.asks,
         used: entry.used === null ? null : roundUsed(entry.used),
+        amongAgents: system.isAmongAgents(entry),
         needs: entry.needs,
         isSmall: entry.isSmall,
         why: entry.why && {
@@ -445,8 +495,7 @@ export const make = Effect.gen(function* () {
     });
 
     let line: ReadonlyArray<LineEntry> = [];
-    let history: ReadonlyArray<HistoryEntry> = [];
-    let historyStamp = "";
+    const readHistory = makeHistoryReader(historyFile);
     let off = false;
     let read = yield* limits.readAgreed;
     let limitsKeptBy = yield* keeperOf(read);
@@ -460,59 +509,52 @@ export const make = Effect.gen(function* () {
       off = yield* fileSystem.exists(offFile).pipe(Effect.orElseSucceed(() => false));
       read = yield* limits.readAgreed;
       limitsKeptBy = yield* keeperOf(read);
-      const stamp = yield* fileSystem.stat(historyFile).pipe(
-        Effect.map(({ size, mtime }) => ({
-          size: Number(size),
-          at: Option.getOrNull(mtime)?.getTime(),
-        })),
-        Effect.orElseSucceed(() => ({ size: 0, at: undefined })),
-      );
-      if (historyStamp !== `${stamp.size} ${stamp.at}`) {
-        historyStamp = `${stamp.size} ${stamp.at}`;
-        history = stamp.size === 0 ? [] : yield* readHistory(historyFile, stamp.size);
-      }
     });
 
     const looseFolders = new Map<string, string>();
-    const seen: SeenCommands = new Map();
+    const readLoose = system.looseReader();
     let loose: ReadonlyArray<LooseProcess> = [];
     let looseAt = 0;
+    /** Much may start and end in a second, and none of that is a reason to read them again. */
+    const figures = new Map<string, number>();
+    let figuresAt = 0;
+    let available = 0;
     const readPage = Effect.gen(function* () {
       const hasPage = (yield* Ref.get(pageViewers)) > 0;
-      const live = yield* liveEntries(line, hasPage);
       const now = yield* Clock.currentTimeMillis;
+      if (!hasPage || Math.abs(now - figuresAt) >= Duration.toMillis(FIGURES_INTERVAL)) {
+        figures.clear();
+        figuresAt = hasPage ? now : 0;
+        available = hasPage ? yield* system.freeMemory : 0;
+      }
+      const live = yield* liveEntries(line, hasPage ? figures : null);
       if (!hasPage) {
         loose = [];
         looseAt = 0;
-      } else if (systemGroup !== undefined && Math.abs(now - looseAt) >= LOOSE_INTERVAL_MS) {
+      } else if (Math.abs(now - looseAt) >= LOOSE_INTERVAL_MS) {
         looseAt = now;
-        const withoutGroup = live.filter(
-          ({ started, group }) => started !== null && group === null,
-        );
-        loose = yield* readLoose({
-          root: `${systemGroup}/app.slice/app-t3code.slice`,
-          inLine: new Set(withoutGroup.map(({ pid }) => pid)),
-          owned: agentScope.controlGroups,
-          seen,
-        });
+        loose = yield* readLoose(live.filter(({ started }) => started !== null));
       }
       for (const { folder } of loose) {
-        if (!looseFolders.has(folder)) looseFolders.set(folder, (yield* mainFolder(folder)).folder);
+        if (folder !== null && !looseFolders.has(folder))
+          looseFolders.set(folder, (yield* mainFolder(folder)).folder);
       }
-      const available = hasPage
-        ? Number(/^MemAvailable:\s+(\d+)/m.exec(yield* readText("/proc/meminfo"))?.[1] ?? 0) * 1024
-        : 0;
+      const groups = hasPage ? yield* knownGroups : [];
+      /** As `turn` does it: a copy in a folder that is no project belongs to its agent's one. */
+      const projectOf = ({ folder, projectId }: LooseProcess) => {
+        const own = folder === null ? undefined : (looseFolders.get(folder) ?? folder);
+        if (own !== undefined && groups.some(({ folders }) => folders.includes(own))) return own;
+        const ofAgent = groups.find(({ ids }) => ids.some((id) => id === projectId))?.folders[0];
+        return ofAgent ?? own ?? "?";
+      };
       const next = buildPage({
         off,
         file: read.limits,
         limitsKeptBy,
         line: live,
-        history,
-        loose: loose.map((one) => ({
-          ...one,
-          project: looseFolders.get(one.folder) ?? one.folder,
-        })),
-        groups: hasPage ? yield* knownGroups : [],
+        history: hasPage ? yield* readHistory : [],
+        loose: loose.map((one) => ({ ...one, project: projectOf(one) })),
+        groups,
         available,
         memoryEnds: yield* SubscriptionRef.get(memoryEnds),
         agents: yield* agents,
@@ -545,7 +587,7 @@ export const make = Effect.gen(function* () {
     Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
   );
 
-  const page: Turns["Service"]["page"] = ({ showsCommands }) =>
+  const page: Turns["Service"]["page"] = (viewer) =>
     Stream.unwrap(
       Effect.acquireRelease(
         Ref.update(pageViewers, (viewers) => viewers + 1).pipe(Effect.andThen(wakeUp)),
@@ -555,7 +597,7 @@ export const make = Effect.gen(function* () {
           pages.pipe(
             Stream.filter((read) => read.isWhole),
             Stream.map((read) => read.page),
-            updatesFor(showsCommands),
+            updatesFor(viewer),
           ),
         ),
       ),

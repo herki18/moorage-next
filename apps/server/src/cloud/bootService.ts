@@ -19,6 +19,11 @@ import * as Schema from "effect/Schema";
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 
 import * as ServerConfig from "../config.ts";
+import {
+  ownWindowsProgram,
+  releasedWindowsProgram,
+  withReleasedProgram,
+} from "../moorage/windowsProgram.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
@@ -294,7 +299,7 @@ export function renderBootServiceTask(
   options: { readonly userId: string; readonly homeDir: string; readonly conhostPath: string },
 ): string {
   const launcherArguments = [
-    ...plan.program,
+    ...plan.program.map(ownWindowsProgram),
     "--base-dir",
     plan.baseDir,
     "--log-file",
@@ -971,7 +976,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   readonly cliVersion: string;
   readonly host?: BootServiceHost;
 }) {
-  const hostExecPath = yield* HostProcess.ExecutablePath;
+  const hostExecPath = releasedWindowsProgram(yield* HostProcess.ExecutablePath);
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
   const uid = yield* HostProcess.UserId;
@@ -2049,15 +2054,36 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       : undefined;
     const installedBaseDir = bootServiceBaseDirOf(unit);
     const otherBaseDir = yield* otherBaseDirOf(unit);
-    // Another spelling of this home is current; repairing it would flip the unit between spellings.
-    const thisHomeUnit =
-      installedBaseDir !== undefined && otherBaseDir === undefined
-        ? unit.replaceAll(installedBaseDir, () => input.baseDir)
-        : unit;
+    // Render with the installed spelling: a symlink can change quoting and escaping in the unit.
+    let expectedPlan = planForUnit(unit);
+    if (
+      installedBaseDir !== undefined &&
+      installedBaseDir !== input.baseDir &&
+      otherBaseDir === undefined
+    ) {
+      const atInstalledHome = (file: string) =>
+        isInside(input.baseDir, file)
+          ? path.join(installedBaseDir, path.relative(input.baseDir, file))
+          : file;
+      const installedBinDir = serviceUnitEnvironmentValueOf(unit, "T3CODE_INSTALL_BIN_DIR");
+      expectedPlan = {
+        ...expectedPlan,
+        baseDir: installedBaseDir,
+        program: [atInstalledHome(launcherPaths.entryPath), ...expectedPlan.program.slice(1)],
+        logPath: manager.kind === "launchd" ? logPath : atInstalledHome(logPath),
+        // Raw shell text, maybe relative or ending in a slash: swap the leading home, nothing else.
+        ...(installedBinDir !== undefined &&
+        `${installedBinDir}${path.sep}`.startsWith(`${installedBaseDir}${path.sep}`) &&
+        input.baseDir + installedBinDir.slice(installedBaseDir.length) ===
+          expectedPlan.installBinDir
+          ? { installBinDir: installedBinDir }
+          : {}),
+      };
+    }
     const normalizeUnit = (contents: string) =>
       manager.kind === "launchd"
         ? contents.replace(/(<key>PATH<\/key>\n\s*<string>)[^<]*(<\/string>)/, "$1$2")
-        : contents;
+        : withReleasedProgram(contents);
     const problems: BootServiceProblem[] =
       manager.kind === "systemd"
         ? [...(yield* readSystemdProblems(true))]
@@ -2074,15 +2100,14 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       problems,
       current:
         problems.length === 0 &&
-        !(manager.kind === "systemd" && systemdUnsafeValue(planForUnit(unit))) &&
-        normalizeUnit(thisHomeUnit) === normalizeUnit(manager.render(planForUnit(unit))) &&
+        !(manager.kind === "systemd" && systemdUnsafeValue(expectedPlan)) &&
+        normalizeUnit(unit) === normalizeUnit(manager.render(expectedPlan)) &&
         runtimeIsCurrent &&
         launcherIsCurrent &&
         state?.activeVersion === input.cliVersion &&
         state?.update?.status !== "pending",
       unitPath,
-      logPath:
-        (yield* legacyBootServiceLogPathOf(fs, path, input.logsDir, thisHomeUnit)) ?? logPath,
+      logPath: (yield* legacyBootServiceLogPathOf(fs, path, input.logsDir, unit)) ?? logPath,
     };
   }).pipe(
     Effect.mapError((cause) => new BootServiceInstallError({ cause })),

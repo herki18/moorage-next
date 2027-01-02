@@ -212,6 +212,8 @@ export function MemoryLimits(props: {
       <div className="space-y-1 py-2.5 text-xs text-muted-foreground">
         {notes.refused === null ? null : <p className="text-warning-foreground">{notes.refused}</p>}
         <p>{notes.limits}</p>
+        {notes.room === null ? null : <p>{notes.room}</p>}
+        {notes.notHeld === null ? null : <p>{notes.notHeld}</p>}
         {notes.swap === null ? null : <p className="tabular-nums">{notes.swap}</p>}
       </div>
     </MemorySection>

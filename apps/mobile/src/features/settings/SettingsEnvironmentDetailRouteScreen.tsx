@@ -38,6 +38,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { BackupsSection } from "../../moorage/BackupsSection";
 import { ServerUpdateSection } from "../../moorage/ServerUpdateSection";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { peerLinkEnvironment } from "../../state/peerLinks";
@@ -347,6 +348,9 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
               <VersionRow version={update.version} note={update.note} onCheck={check} />
             )}
           </SettingsSection>
+        ) : null}
+        {connected ? (
+          <BackupsSection environmentId={environmentId} label={entry.target.label} />
         ) : null}
       </ScreenScrollView>
       <EnvironmentIconPicker

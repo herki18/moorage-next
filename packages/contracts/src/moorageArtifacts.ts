@@ -109,6 +109,18 @@ export const MoorageArtifactThread = Schema.Struct({
 });
 export type MoorageArtifactThread = typeof MoorageArtifactThread.Type;
 
+/** Where the words of a search stand in what an artifact says. */
+export const MoorageArtifactFound = Schema.Struct({
+  /** What to look for in it: all the words where they stand together, else one of them. */
+  words: Schema.String,
+  /** The line around the first place. */
+  before: Schema.String,
+  match: Schema.String,
+  after: Schema.String,
+  places: PositiveInt,
+});
+export type MoorageArtifactFound = typeof MoorageArtifactFound.Type;
+
 const MoorageArtifactSummaryFields = {
   number: MoorageArtifactNumber,
   kind: MoorageArtifactKind,
@@ -132,6 +144,12 @@ const MoorageArtifactSummaryFields = {
   removedAt: Schema.NullOr(IsoDateTime),
   /** Snaps only; null while it is open. Left out by a server from before Snaps could be fixed. */
   fixed: Schema.optionalKey(Schema.NullOr(MoorageSnapFixed)),
+  /** Left out for one that was never made again, and by older servers. */
+  version: Schema.optionalKey(PositiveInt),
+  /** Comments on it that are not resolved. Older servers omit it. */
+  openComments: Schema.optionalKey(NonNegativeInt),
+  /** Only in a list asked for `in`, and only where the text has the words. */
+  found: Schema.optionalKey(MoorageArtifactFound),
 };
 
 export const MoorageArtifactSummary = Schema.Struct(MoorageArtifactSummaryFields);
@@ -173,11 +191,16 @@ export const MoorageArtifactFacts = Schema.Array(
   ]),
 ).check(Schema.isMaxLength(30));
 
-/** An earlier or later making of the same artifact: one made again under its name in its thread. */
+/**
+ * An earlier or later making of the same artifact: one made again in its thread under its name, or
+ * from the same file.
+ */
 export const MoorageArtifactVersion = Schema.Struct({
   number: MoorageArtifactNumber,
   /** 1 for the first. */
   version: PositiveInt,
+  /** What it was called then. Older servers omit it. */
+  title: Schema.optionalKey(Schema.String),
   madeAt: IsoDateTime,
   removedAt: Schema.NullOr(IsoDateTime),
   /** Comments on it that are not resolved. Older servers omit it. */
@@ -247,6 +270,11 @@ export const MoorageArtifactsListInput = Schema.Struct({
   repositoryKeys: Schema.optionalKey(Schema.Array(RepositoryKey).check(Schema.isMaxLength(500))),
   /** Every word has to be in the title or the thread's name, or start the number (`#12`). */
   words: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
+  /**
+   * `title` looks where `words` does without it. `text` looks in what an artifact says too, and
+   * leaves out what `title` finds. Older servers ignore it: see `moorageArtifactText`.
+   */
+  in: Schema.optionalKey(Schema.Literals(["title", "text"])),
   /** Lists what is in the bin instead of what is not. */
   inBin: Schema.optionalKey(Schema.Boolean),
   /** Only Snaps that are fixed (true) or still open (false). */
@@ -281,7 +309,7 @@ export const MoorageArtifactsSubscribeInput = Schema.Struct({});
 /** Sent once on subscribing and after each change; the page then asks again for what it shows. */
 export const MoorageArtifactsChange = Schema.Struct({
   revision: NonNegativeInt,
-  /** Only these artifacts changed, and no list: `revision` is the list's, as before. */
+  /** Only these artifacts changed. A list changed with them only when `revision` is a new one. */
   artifacts: Schema.optionalKey(Schema.Array(MoorageArtifactNumber)),
 });
 export type MoorageArtifactsChange = typeof MoorageArtifactsChange.Type;

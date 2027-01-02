@@ -47,6 +47,7 @@ import { McpServersSection } from "./McpServersSection";
 import { CrumbIcon } from "./Crumbs";
 import { renameCheckouts } from "./firstStart";
 import { ProjectCheckouts } from "./ProjectCheckouts";
+import { BackupsSection } from "./BackupsSection";
 import { LinkedCopies } from "./LinkedCopies";
 import type { ProductEntry, ProjectEntry } from "./data";
 import { repositoryLabel, shortRepository } from "./repository";
@@ -222,6 +223,7 @@ function ChoiceRow({
         <SharedTooltipTrigger
           render={<span className="min-w-0 truncate text-sm font-medium" dir="auto" />}
           label={label}
+          clickThrough
         >
           {label}
         </SharedTooltipTrigger>
@@ -230,6 +232,7 @@ function ChoiceRow({
             <span className="min-w-0 truncate text-xs text-muted-foreground @min-[32rem]/choice:min-w-40 @min-[32rem]/choice:flex-1" />
           }
           label={fullDetail}
+          clickThrough
           disabled={!fullDetail}
         >
           {detail}
@@ -842,6 +845,7 @@ export function ProductsSettings() {
       )}
       <KeptOn home={home} />
       <LinkedCopies home={home} />
+      <BackupsSection home={home} />
       <AddProductDialog open={adding} onOpenChange={setAdding} onAdded={(slug) => pick(slug)} />
     </SettingsPageContainer>
   );

@@ -58,9 +58,12 @@ it.effect("lets an agent comment only on what its own thread made", () =>
       threadId: ThreadId.make("thread-1"),
     });
     assert.deepStrictEqual(pinned.spot, { x: 0.25, y: 0.75 });
-    // Told to the pages of every version of it, under the lists' unchanged revision.
+    // Told to the pages of every version of it, and to the lists, which count open comments.
     const [, change] = yield* Fiber.join(published);
-    assert.deepStrictEqual(change, { revision: listed.revision, artifacts: [drawing, redrawn] });
+    assert.deepStrictEqual(change, {
+      revision: listed.revision + 1,
+      artifacts: [drawing, redrawn],
+    });
     const notTheirs = yield* comments
       .resolve({ id: pinned.id, resolved: true, threadId: other })
       .pipe(Effect.flip);
@@ -71,8 +74,15 @@ it.effect("lets an agent comment only on what its own thread made", () =>
     assert.isNotNull(resolved.resolvedAt);
     const reopened = yield* comments.resolve({ id: pinned.id, resolved: false, threadId: null });
     assert.isNull(reopened.resolvedAt);
-    // Comments change no list, so connected lists do not all read theirs again.
-    assert.strictEqual((yield* store.list({})).revision, listed.revision);
+    const { artifacts, revision } = yield* store.list({});
+    assert.strictEqual(revision, listed.revision + 3);
+    assert.deepStrictEqual(
+      artifacts.map(({ number, version, openComments }) => [number, version, openComments]),
+      [
+        [redrawn, 2, 0],
+        [drawing, 1, 1],
+      ],
+    );
 
     yield* store.remove([drawing]);
     const binned = yield* comments

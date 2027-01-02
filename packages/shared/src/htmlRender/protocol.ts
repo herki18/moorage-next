@@ -20,3 +20,6 @@ export const FILE_PREVIEW_SCROLL_METHOD = "t3/notifications/file-preview-scroll"
 export const FILE_PREVIEW_RESTORE_SCROLL_METHOD = "t3/file-preview/restore-scroll";
 export const FILE_PREVIEW_SCROLL_RESTORED_METHOD = "t3/notifications/file-preview-scroll-restored";
 export const SELECTION_METHOD = "t3/notifications/selection";
+/** The host asks a page to mark words and go to one of their places; the page says where that is. */
+export const FIND_METHOD = "t3/find";
+export const FOUND_METHOD = "t3/notifications/found";

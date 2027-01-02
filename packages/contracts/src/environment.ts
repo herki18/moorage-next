@@ -245,6 +245,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Accepts `t3_thread_delegation_claims`, which releases threads a linked environment never
       delegated, and `T3-Keep-Link-Expiry`, so that call does not renew the link. */
   delegationClaims: Schema.optionalKey(Schema.Boolean),
+  /** Accepts `t3_thread_captain_claim`: a captain in a linked environment can take over threads
+      here, and this one's captains can take over threads there. */
+  captainClaims: Schema.optionalKey(Schema.Boolean),
   /** Accepts `t3_thread_import`, for threads handed off here from a linked environment. */
   threadImport: Schema.optionalKey(Schema.Boolean),
   /** Accepts a gzip-compressed tar for a No project thread move. */
@@ -304,6 +307,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   cloudMintKeyManifests: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps artifacts and answers `moorage.artifacts.*`. */
   moorageArtifacts: Schema.optionalKey(Schema.Boolean),
+  /** Moorage Next: a list of artifacts honors `in`, so what they say can be searched. */
+  moorageArtifactText: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: says what deleting a worktree loses, and answers `moorage.threadFolders.*`. */
   moorageThreadFolders: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the Products and Projects every app shows, at `moorage.products.*`. */
@@ -313,6 +318,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * that keeps Products; that one takes none and answers `moorage.copies.sent`.
    */
   moorageCopies: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Moorage Next: takes backups of a linked main server's lists. One that keeps Products also makes
+   * them and answers `moorage.backups.status`.
+   */
+  moorageBackups: Schema.optionalKey(Schema.Boolean),
   /**
    * Moorage Next: its agents ask a linked main server for Work Items, skills and instructions, and
    * one that keeps Products answers them.

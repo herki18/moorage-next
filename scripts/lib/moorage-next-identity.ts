@@ -1,5 +1,6 @@
 import {
   DESKTOP_APP_ID,
+  DESKTOP_COMMAND_NAME,
   DESKTOP_HOME_DIRECTORY,
   PRODUCT_NAME,
   RELEASE_REPOSITORY,
@@ -106,6 +107,10 @@ const REPLACEMENTS: Readonly<Record<string, ReadonlyArray<Replacement>>> = {
       `join(yield* HostProcess.HomeDirectory, ".t3")`,
       `join(yield* HostProcess.HomeDirectory, "${DESKTOP_HOME_DIRECTORY}")`,
     ],
+  ],
+  // build-release.sh gives the file this name.
+  "apps/server/src/resourceTelemetry/ResourceMonitorBinary.ts": [
+    [`"t3-resource-monitor.exe"`, `"${DESKTOP_COMMAND_NAME}-resource-monitor.exe"`],
   ],
   "apps/server/src/cli/browser.ts": [
     [`path.join(home, ".t3")`, `path.join(home, "${DESKTOP_HOME_DIRECTORY}")`],

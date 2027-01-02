@@ -43,7 +43,7 @@ import {
   RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
 import type { ServerProviderAuth } from "@t3tools/contracts/server";
-import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
+import type { AgentFeedbackMode, ResponseStreamingMode } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -109,6 +109,8 @@ export function runtimePolicyEnvironment(
  * to end one that runs, nor the work it has in the background.
  */
 export const NEXT_START_LABEL = "next-start";
+/** The agent's project, for `turn`: a copy of it in another folder still counts as this one. */
+export const AGENT_PROJECT_ENV = "T3CODE_PROJECT_ID";
 const identifying = (
   policy: Pick<ProviderAdapterRuntimePolicy, "environment"> | null | undefined,
 ) =>
@@ -694,6 +696,7 @@ export interface ProviderAdapterEnsureThreadInput {
 
 export interface ProviderAdapterTurnInput {
   readonly agentFeedback?: AgentFeedbackMode;
+  readonly responseStreamingMode?: ResponseStreamingMode;
   readonly appThread: OrchestrationV2AppThread;
   readonly threadId: ThreadId;
   readonly runId: RunId;
@@ -821,6 +824,10 @@ export interface ProviderAdapterRollbackThreadInput {
 }
 
 export interface ProviderAdapterForkThreadInput {
+  /** A later run is active, possibly in a different provider session. */
+  readonly sourceBusy?: boolean;
+  /** Recheck after copying an unbounded history outside the source's startup lease. */
+  readonly sourceAdvanced?: Effect.Effect<boolean>;
   readonly sourceProviderThread: OrchestrationV2ProviderThread;
   readonly sourceProviderTurns?: ReadonlyArray<OrchestrationV2ProviderTurn>;
   readonly providerTurnId?: ProviderTurnId;
@@ -1038,6 +1045,8 @@ export interface ProviderAdapterSessionRuntime {
     readonly runtimePolicy?: ProviderAdapterRuntimePolicy;
     /** The native session is the only copy of the thread's imported history: fail when it is gone. */
     readonly importedNativeSession?: boolean;
+    /** A kept turn reached this provider thread, so an empty native session lost the conversation. */
+    readonly hasDeliveredHistory?: boolean;
     /** The run this load is for, when it continues a run a server restart cut off. */
     readonly restartContinuationRunId?: RunId;
   }) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterError>;
@@ -1104,7 +1113,8 @@ export interface ProviderAdapterSessionRuntime {
   /**
    * Called only while no turn runs on the provider thread. Adds what the source session gained
    * after the cut to the copy and returns the same provider thread on the copy, or null when the
-   * source moved on (its cut is gone, or work would be lost) and the caller compacts as before.
+   * source moved on (its cut is gone) and the caller compacts as before. A thread still on the
+   * source means it owns work a switch would end; the caller keeps the unchanged copy.
    */
   readonly applyPreparedCompaction?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;

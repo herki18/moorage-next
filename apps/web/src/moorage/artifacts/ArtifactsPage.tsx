@@ -39,7 +39,7 @@ import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";
 import { useThreadShells } from "../shared/threadShells";
 import { useDebouncedValue } from "~/state/queries";
-import { setOpenMode } from "../panel/openMode";
+import { readOpenMode, setOpenMode, type OpenMode } from "../panel/openMode";
 import { PagePanel, useItemPlace, type ItemPlace } from "../panel/PagePanel";
 import type { ProjectSearch } from "../products/projectSearch";
 import { defaultCheckout, scopeOf } from "../products/scope";
@@ -50,15 +50,18 @@ import { PageSidebar, PageSidebarChoices, PageSidebarSection } from "../sidebar/
 import { ArtifactAge } from "./ArtifactAge";
 import { ArtifactPicture } from "./ArtifactPicture";
 import { ArtifactHead, ArtifactRow } from "./ArtifactRow";
+import { ArtifactSideList } from "./ArtifactSideList";
 import { addFiles, addNote, bringBack, emptyBin, type MadeFor } from "./change";
 import {
   total,
   useArtifactCounts,
-  useArtifactList,
+  useArtifactSearch,
   useMayChangeArtifacts,
   type ArtifactFilter,
 } from "./data";
 import { labelOf, lookOf, madeIn, SHOW_GROUPS, showLook, type Artifact, type Show } from "./kinds";
+import { setListShown, useListShown } from "./listShown";
+import { ListToggle } from "./ListToggle";
 import { OpenArtifact } from "./OpenArtifact";
 import { ReadMore } from "./ReadMore";
 import { usePageServers } from "./server";
@@ -93,8 +96,8 @@ function ArtifactsSidebar({ show, countOf, query, onShow, onQuery }: ListChoices
     <>
       <PageSidebarSection>
         <Input
-          aria-label="Find an artifact by number, name or thread"
-          placeholder="Find by name or thread"
+          aria-label="Find an artifact by number, name, thread or what it says"
+          placeholder="Find in titles and text"
           value={query}
           maxLength={200}
           onChange={(event) => onQuery(event.target.value)}
@@ -329,8 +332,10 @@ function ArtifactsMain({
   connected,
   list,
   listTotal,
+  words,
   madeFor,
   selected,
+  compact,
   onOpen,
   onOpenNew,
   thread,
@@ -340,14 +345,18 @@ function ArtifactsMain({
   readonly environmentId: EnvironmentId;
   readonly serverName: string;
   readonly connected: boolean;
-  readonly list: ReturnType<typeof useArtifactList>;
+  readonly list: ReturnType<typeof useArtifactSearch>;
   readonly listTotal: number;
+  /** What the list was last asked for, a little behind what is typed. */
+  readonly words: string;
   /** The name of the one thread the list shows. */
   readonly thread: string | undefined;
   readonly onAllThreads: () => void;
   /** Where something new is put. */
   readonly madeFor: MadeFor;
   readonly selected: number | undefined;
+  /** An artifact stands beside the list, which then shows whole titles instead of columns. */
+  readonly compact: boolean;
   readonly onOpen: (artifact: Artifact) => void;
   /** Opens something just made, also when the list hides its kind. */
   readonly onOpenNew: (number: number) => void;
@@ -360,7 +369,7 @@ function ArtifactsMain({
   const [snapping, setSnapping] = useState(false);
   const [dropping, setDropping] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-  const shown = list.artifacts;
+  const shown = list.all;
   const everything = countOf("all");
 
   const upload = async (files: ReadonlyArray<File>) => {
@@ -540,11 +549,39 @@ function ArtifactsMain({
                     : `No ${showLook(show).many.toLowerCase()} yet.`}
               </p>
             )
+          ) : layout === "list" && compact && !bin ? (
+            <ArtifactSideList
+              environmentId={environmentId}
+              artifacts={list.artifacts}
+              texts={list.texts}
+              words={words}
+              open={selected}
+              arrowsOpen
+              onOpen={onOpen}
+            />
           ) : layout === "list" ? (
             <div>
               <ArtifactHead bin={bin} />
-              {shown.map((artifact) => (
-                <ArtifactRow key={artifact.number} {...entry(artifact)} showsSnapState />
+              {list.artifacts.map((artifact) => (
+                <ArtifactRow
+                  key={artifact.number}
+                  {...entry(artifact)}
+                  words={words}
+                  showsSnapState
+                />
+              ))}
+              {list.texts.length > 0 ? (
+                <h3 className="border-b px-4 pt-5 pb-2 text-xs font-medium text-muted-foreground">
+                  In the text
+                </h3>
+              ) : null}
+              {list.texts.map((artifact) => (
+                <ArtifactRow
+                  key={artifact.number}
+                  {...entry(artifact)}
+                  words={words}
+                  showsSnapState
+                />
               ))}
             </div>
           ) : (
@@ -584,11 +621,39 @@ function ArtifactsMain({
   );
 }
 
+/** The list needs no more than this beside an artifact, so the artifact gets the rest. */
+const LIST_WIDTH = 360;
+const SIDEBAR_WIDTH = 256;
+const BESIDE_LIST = {
+  storageKey: "moorage:artifact-panel-width",
+  usual: (window: number) => window - SIDEBAR_WIDTH - LIST_WIDTH,
+};
+
+/** Where the open artifact stands. Its full size is the same as having the list hidden. */
+function useArtifactPlace(isOpen: boolean): ItemPlace | null {
+  const place = useItemPlace(isOpen ? "artifact" : null);
+  const listShown = useListShown();
+  if (place === null || (place.mode === "modal" && !place.narrow)) return place;
+  return {
+    ...place,
+    mode: listShown ? "panel" : "full",
+    covers: place.narrow || !listShown,
+  };
+}
+
+function setArtifactMode(mode: OpenMode) {
+  if (mode !== "modal") setListShown(mode === "panel");
+  // Work Items keep the full size they were given; only a window is left for a panel.
+  if (mode === "modal" || readOpenMode() === "modal")
+    setOpenMode(mode === "modal" ? "modal" : "panel");
+}
+
 /** The artifact the page's address names, in the place a Work Item would have. */
 function PageArtifactPanel({
   environmentId,
   number,
   list,
+  find,
   of,
   place,
   onMove,
@@ -597,6 +662,7 @@ function PageArtifactPanel({
   readonly environmentId: EnvironmentId;
   readonly number: number;
   readonly list: ReadonlyArray<Artifact>;
+  readonly find: string | undefined;
   readonly of: number;
   readonly place: ItemPlace;
   readonly onMove: (artifact: Pick<Artifact, "number">) => void;
@@ -611,16 +677,25 @@ function PageArtifactPanel({
       areaLabel="Open artifact"
       row={`[data-artifact="${number}"]`}
       onClose={onClose}
+      width={BESIDE_LIST}
     >
       <OpenArtifact
         key={number}
         environmentId={environmentId}
         number={number}
         list={list}
+        find={find}
         of={of}
         mode={place.narrow ? null : place.mode}
         covers={place.narrow}
-        onMode={setOpenMode}
+        onMode={setArtifactMode}
+        {...(!place.narrow && place.mode !== "modal"
+          ? {
+              listToggle: (
+                <ListToggle shown={!place.covers} onToggle={() => setListShown(place.covers)} />
+              ),
+            }
+          : {})}
         onMove={onMove}
         onClose={onClose}
         onGone={() => setGone(number)}
@@ -673,7 +748,7 @@ function ArtifactsOf({
 }) {
   const navigate = useNavigate();
   const open = useOpenItem(slug, address, "artifact");
-  const place = useItemPlace(address.artifact === undefined ? null : "artifact");
+  const place = useArtifactPlace(address.artifact !== undefined);
   const [query, setQuery] = useState("");
   const words = useDebouncedValue(query.trim(), 200);
   const foldersKnown = useAllEnvironmentShellsBootstrapped();
@@ -690,13 +765,18 @@ function ArtifactsOf({
   const counts = useArtifactCounts(asked, where);
   // Emptying the bin empties all of it, so it shows all of it, whatever the page is narrowed to.
   const binned = useArtifactCounts(environmentId, { inBin: true });
-  const list = useArtifactList(show === "bin" ? environmentId : asked, {
-    ...(show === "bin" ? { inBin: true } : where),
-    ...(show === "bin" || show === "all" ? {} : { kind: show }),
-    ...(words === "" ? {} : { words }),
-  });
+  const list = useArtifactSearch(
+    show === "bin" ? environmentId : asked,
+    {
+      ...(show === "bin" ? { inBin: true } : where),
+      ...(show === "bin" || show === "all" ? {} : { kind: show }),
+    },
+    words,
+  );
   const listTotal = total(
-    (list.counts ?? []).filter(({ kind }) => show === "all" || show === "bin" || kind === show),
+    [...(list.counts ?? []), ...(list.textCounts ?? [])].filter(
+      ({ kind }) => show === "all" || show === "bin" || kind === show,
+    ),
   );
   const threadName = useThreadName(thread, list.artifacts);
 
@@ -715,10 +795,7 @@ function ArtifactsOf({
     });
   const choose = (artifact: Pick<Artifact, "number">) => {
     // Near the end of what was read, so the arrows can go on.
-    if (
-      list.artifacts.findIndex(({ number }) => number === artifact.number) >
-      list.artifacts.length - 5
-    )
+    if (list.all.findIndex(({ number }) => number === artifact.number) > list.all.length - 5)
       list.readMore();
     open.choose(artifact);
   };
@@ -759,8 +836,10 @@ function ArtifactsOf({
             connected={connected}
             list={list}
             listTotal={listTotal}
+            words={words}
             madeFor={madeFor}
             selected={address.artifact}
+            compact={place !== null && place.mode !== "modal" && !place.covers}
             onOpen={choose}
             onOpenNew={(number) => {
               setQuery("");
@@ -775,7 +854,8 @@ function ArtifactsOf({
           <PageArtifactPanel
             environmentId={environmentId}
             number={address.artifact}
-            list={list.artifacts}
+            list={list.all}
+            find={list.all.find(({ number }) => number === address.artifact)?.found?.words}
             of={listTotal}
             place={place}
             onMove={choose}

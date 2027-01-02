@@ -7,6 +7,7 @@ import { cn } from "~/lib/utils";
 import { ArtifactAge } from "./ArtifactAge";
 import { ArtifactPicture } from "./ArtifactPicture";
 import { lookOf, madeIn, sizeOf, type Artifact } from "./kinds";
+import { Marked, Snippet } from "./Marked";
 import { SnapState } from "./SnapState";
 import { useMakerName } from "./useMakerName";
 
@@ -39,7 +40,7 @@ export function ArtifactHead({ bin = false }: { readonly bin?: boolean }) {
   );
 }
 
-/** An artifact in any list, the same on its page and beside a thread. */
+/** An artifact in the table on the Artifacts page; beside an open one, `ArtifactSideList` lists them. */
 export function ArtifactRow({
   environmentId,
   artifact,
@@ -47,7 +48,7 @@ export function ArtifactRow({
   onOpen,
   onBringBack,
   showsSnapState = false,
-  ...drag
+  words = "",
 }: {
   readonly environmentId: EnvironmentId;
   readonly artifact: Artifact;
@@ -57,19 +58,22 @@ export function ArtifactRow({
   readonly onBringBack?: ((artifact: Artifact) => void) | undefined;
   /** Whether a Snap says that it is open or fixed. */
   readonly showsSnapState?: boolean;
-} & Pick<React.ComponentProps<"button">, "draggable" | "onDragStart">) {
+  /** What a search asks for: marked in the title, with the line of the text that has it. */
+  readonly words?: string;
+}) {
   const { icon: Icon, label } = lookOf(artifact);
   const by = useMakerName(environmentId, artifact);
+  const snippet = words === "" ? undefined : artifact.found;
   const row = (
     <button
       type="button"
-      {...drag}
       data-artifact={artifact.number}
       aria-current={selected ? "true" : undefined}
       onClick={() => onOpen(artifact)}
       className={cn(
         LINE,
         "h-10 border-b text-sm text-muted-foreground outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @max-lg/row:h-auto @max-lg/row:flex-wrap @max-lg/row:gap-y-1 @max-lg/row:py-2.5",
+        snippet && "h-auto flex-wrap gap-y-1 py-2",
         selected && "bg-accent text-accent-foreground hover:bg-accent",
       )}
     >
@@ -84,7 +88,7 @@ export function ArtifactRow({
           className="h-6 w-9.5 shrink-0 rounded-sm border"
         />
         <SharedTooltipTrigger render={<span className="min-w-0 truncate" />} label={artifact.title}>
-          {artifact.title}
+          <Marked text={artifact.title} words={words} />
         </SharedTooltipTrigger>
         {showsSnapState ? <SnapState artifact={artifact} /> : null}
       </span>
@@ -99,6 +103,17 @@ export function ArtifactRow({
         <ArtifactAge at={artifact.removedAt ?? artifact.madeAt} />
       </span>
       {onBringBack ? <span className={cn(COLUMN.action, "@max-lg/row:hidden")} /> : null}
+      {snippet ? (
+        <span
+          dir="auto"
+          className="order-last basis-full truncate pb-0.5 text-xs text-foreground @lg/row:pl-24"
+        >
+          <Snippet found={snippet} />
+          {snippet.places > 1 ? (
+            <span className="text-muted-foreground"> · {snippet.places} places</span>
+          ) : null}
+        </span>
+      ) : null}
     </button>
   );
   return (

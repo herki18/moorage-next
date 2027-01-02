@@ -9,6 +9,7 @@ import * as ArtifactOrigin from "./artifacts/ArtifactOrigin.ts";
 import * as Artifacts from "./artifacts/Artifacts.ts";
 import * as ArtifactShares from "./artifacts/ArtifactShares.ts";
 import * as ArtifactStore from "./artifacts/ArtifactStore.ts";
+import * as ArtifactTexts from "./artifacts/ArtifactTexts.ts";
 import * as Snaps from "./artifacts/Snaps.ts";
 import * as MoorageDatabase from "./MoorageDatabase.ts";
 
@@ -35,6 +36,7 @@ export const layer = Layer.mergeAll(
   Snaps.layer,
   layerHooks,
   layerCollecting,
+  ArtifactTexts.layer,
 ).pipe(
   Layer.provideMerge(ArtifactKeeper.layer),
   Layer.provideMerge(ArtifactStore.layer),
