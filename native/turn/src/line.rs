@@ -4,12 +4,12 @@
 
 use crate::os;
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
-use std::fs::{DirBuilder, File, OpenOptions};
+use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,6 +20,10 @@ const VERSION: u32 = 1;
 const KEEP_PLACE: u64 = 600;
 /// Whoever holds the gate needs milliseconds. After this long it is stuck, and gets a new gate.
 const STUCK: Duration = Duration::from_secs(5);
+/// How often a waiting command looks for its turn. Everyone who waits reads the files of the whole
+/// line each time, alone with them, so in a long line on a slow disk it is less often.
+const POLL: Duration = Duration::from_secs(1);
+const LONGEST_POLL: Duration = Duration::from_secs(10);
 /// Seconds after which a command's use says more than its number.
 const SETTLED: u64 = 30;
 /// Runs of the same program in the same project that show what it usually needs.
@@ -200,6 +204,7 @@ struct Ended<'a> {
 pub struct Line {
     state: PathBuf,
     config: PathBuf,
+    pause: Cell<Duration>,
 }
 
 impl Ticket {
@@ -305,18 +310,25 @@ impl Entry {
     }
 }
 
+impl Project {
+    fn has(&self, folder: &str) -> bool {
+        self.folders
+            .iter()
+            .any(|own| os::is_same_folder(own, folder))
+    }
+}
+
 impl Settings {
     fn project(&self, folder: &str) -> Option<&Project> {
-        self.projects
-            .iter()
-            .find(|project| project.folders.iter().any(|own| own == folder))
+        self.projects.iter().find(|project| project.has(folder))
     }
 
     /// The main folder of the project an agent works for, when it starts something in a folder that
     /// is no project, as in a copy it made. A person's terminal names none.
     fn of_agent(&self, folder: &str) -> Option<&String> {
         let own = self.known.get(&env::var("T3CODE_PROJECT_ID").ok()?)?;
-        let is_known = self.known.values().any(|known| known == folder);
+        let mut known = self.known.values();
+        let is_known = known.any(|known| os::is_same_folder(known, folder));
         (!is_known && self.project(folder).is_none()).then_some(own)
     }
 
@@ -358,7 +370,7 @@ impl Settings {
             });
         }
         let own = self.project(&next.project)?;
-        let mine = |one: &&&Entry| own.folders.contains(&one.project);
+        let mine = |one: &&&Entry| own.has(&one.project);
         for (found, allowed) in [
             (&same, own.kinds.get(&next.kind).copied()),
             (&all, own.total),
@@ -483,27 +495,25 @@ fn still_to_come(one: &Entry, used: u64) -> u64 {
 
 impl Line {
     pub fn open() -> io::Result<Self> {
-        let home = |name: &str| {
-            env::var_os(name)
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-        };
-        let line = match home("TURN_HOME") {
+        let own = env::var_os("TURN_HOME").filter(|own| !own.is_empty());
+        let line = match own.map(PathBuf::from) {
             Some(own) => Self {
                 state: own.clone(),
                 config: own,
+                pause: POLL.into(),
             },
             None => {
-                let home = home("HOME").ok_or_else(|| io::Error::other("HOME is not set"))?;
+                let home = os::home()?;
                 Self {
-                    state: home.join(".local/state/turn"),
-                    config: home.join(".config/turn"),
+                    state: home.join(".local").join("state").join("turn"),
+                    config: home.join(".config").join("turn"),
+                    pause: POLL.into(),
                 }
             }
         };
         line.make_folder()?;
         // A folder this program may not write to is found out here.
-        private()
+        os::private()
             .write(true)
             .create(true)
             .open(line.state.join("gate"))?;
@@ -520,14 +530,14 @@ impl Line {
         let start = Instant::now();
         let mut since = (0, start);
         loop {
-            let gate = private()
+            let gate = os::private()
                 .write(true)
                 .create(true)
                 .open(&path)
                 .or_else(|_| {
                     // Somebody may have cleared the folder away.
                     self.make_folder()?;
-                    private().write(true).create(true).open(&path)
+                    os::private().write(true).create(true).open(&path)
                 })?;
             if gate.try_lock().is_ok() {
                 if is_same_file(&gate, &path) {
@@ -535,7 +545,7 @@ impl Line {
                 }
                 continue;
             }
-            let own = gate.metadata()?.ino();
+            let (own, _) = os::file_id(&gate)?;
             if since.0 != own {
                 since = (own, Instant::now());
             }
@@ -549,7 +559,7 @@ impl Line {
                 // A frozen program holds it. The files are each replaced as a whole, so the worst
                 // it can do on waking is to start one command too many. Only one may replace it, or
                 // the second would remove the first one's new gate.
-                let turnstile = private()
+                let turnstile = os::private()
                     .write(true)
                     .create(true)
                     .open(path.with_extension("new"))?;
@@ -557,7 +567,7 @@ impl Line {
                     && gate.try_lock().is_err()
                     && is_same_file(&gate, &path)
                 {
-                    let _ = fs::remove_file(&path);
+                    let _ = os::remove(&path);
                 }
             }
             thread::sleep(Duration::from_millis(5));
@@ -565,18 +575,14 @@ impl Line {
     }
 
     fn make_folder(&self) -> io::Result<()> {
-        // Commands may name secrets.
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(self.state.join("commands"))
+        os::make_private_folder(&self.state.join("commands"))
     }
 
     /// Whether the `turn` of a command still lives. None for a copy of its files, whose command is
     /// none of this folder's business.
     fn lives(&self, entry: &Entry) -> Option<bool> {
         match File::open(self.file(&entry.id, "lock")) {
-            Ok(file) if file.metadata().is_ok_and(|now| now.ino() != entry.lock) => None,
+            Ok(file) if os::file_id(&file).is_ok_and(|(now, _)| now != entry.lock) => None,
             Ok(file) => Some(file.try_lock().is_err()),
             // Its files may just be cleared away; it will put them back.
             Err(_) => os::is_turn(entry.pid).then_some(true),
@@ -589,7 +595,8 @@ impl Line {
 
     /// The ID, when a command with it runs here.
     pub fn live(&self, id: String) -> Option<String> {
-        let entry = (!id.contains('/')).then(|| self.read(&id))??;
+        let is_id = id.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-');
+        let entry = is_id.then(|| self.read(&id))??;
         (self.lives(&entry) == Some(true)).then_some(id)
     }
 
@@ -677,9 +684,9 @@ impl Line {
         self.make_folder()?;
         let path = self.file(&ticket.entry.id, "lock");
         let _ = fs::remove_file(&path);
-        let lock = private().write(true).create_new(true).open(path)?;
+        let lock = os::private().write(true).create_new(true).open(path)?;
         lock.try_lock()?;
-        ticket.entry.lock = lock.metadata()?.ino();
+        (ticket.entry.lock, _) = os::file_id(&lock)?;
         ticket.lock_file = Some(lock);
         self.write(&ticket.entry)
     }
@@ -698,7 +705,7 @@ impl Line {
     pub fn write(&self, entry: &Entry) -> io::Result<()> {
         let new = self.file(&entry.id, "new");
         fs::write(&new, serde_json::to_vec(entry)?)?;
-        fs::rename(new, self.file(&entry.id, "json"))
+        os::rename(&new, &self.file(&entry.id, "json"))
     }
 
     /// Everything in line, in order. What nobody holds any more is cleared away.
@@ -764,7 +771,7 @@ impl Line {
     /// signals to pass on, so it never waits for the gate.
     pub fn note_cut_off(&self) {
         let path = self.state.join("gate");
-        let gate = private().write(true).open(&path);
+        let gate = os::private().write(true).open(&path);
         if let Ok(gate) = gate
             && gate.try_lock().is_ok()
             && is_same_file(&gate, &path)
@@ -794,7 +801,7 @@ impl Line {
 
     fn forget(&self, id: &str) {
         for end in ["json", "lock", "stop", "new"] {
-            let _ = fs::remove_file(self.file(id, end));
+            let _ = os::remove(&self.file(id, end));
         }
     }
 
@@ -818,7 +825,13 @@ impl Line {
         if self.is_stopped(ticket) {
             return Ok(Answer::Stopped);
         }
-        match self.settings().plan(&self.look()?).remove(&ticket.entry.id) {
+        let start = Instant::now();
+        let all = self.look()?;
+        let waiting = all.iter().filter(|one| one.waits()).count() as u32;
+        // All of them together keep the gate for a quarter of the time at most.
+        let pause = start.elapsed() * waiting * 4;
+        self.pause.set(pause.clamp(POLL, LONGEST_POLL));
+        match self.settings().plan(&all).remove(&ticket.entry.id) {
             Some(Some(why)) => Ok(Answer::Wait(why)),
             Some(None) => {
                 ticket.entry.started = Some(now());
@@ -828,6 +841,11 @@ impl Line {
             }
             None => Err(io::Error::other("this command's file is gone")),
         }
+    }
+
+    /// Until the next look for a turn.
+    pub fn pause(&self) -> Duration {
+        self.pause.get()
     }
 
     pub fn finish(&self, ticket: Ticket, code: i32, how: &str, used: &Used) {
@@ -884,12 +902,16 @@ impl Line {
             let end = old[third..].iter().position(|byte| *byte == b'\n');
             let new = path.with_extension("new");
             let _ = fs::remove_file(&new);
-            let mut file = private().write(true).create_new(true).open(&new)?;
+            let mut file = os::private().write(true).create_new(true).open(&new)?;
             file.write_all(&old[third + end.map_or(0, |at| at + 1)..])?;
             // As a whole, so that nobody reads half of it, and a full disk loses nothing.
-            fs::rename(new, &path)?;
+            os::rename(&new, &path)?;
         }
-        let mut file = private().read(true).append(true).create(true).open(path)?;
+        let mut file = os::private()
+            .read(true)
+            .append(true)
+            .create(true)
+            .open(path)?;
         // A line that a full disk or a crash cut off must not take this one with it.
         let mut last = *b"\n";
         if file.seek(SeekFrom::End(-1)).is_ok() {
@@ -910,7 +932,7 @@ impl Line {
                 "nothing in line has the ID {id}; see `turn list`"
             )));
         };
-        private()
+        os::private()
             .write(true)
             .create(true)
             .truncate(false)
@@ -1105,10 +1127,7 @@ fn project() -> (String, String) {
         break;
     }
     let folder = folder.unwrap_or(here);
-    (
-        folder.to_string_lossy().into_owned(),
-        main.to_string_lossy().into_owned(),
-    )
+    (os::spelled(&folder), os::spelled(&main))
 }
 
 fn ask_git(folder: &Path) -> Option<[PathBuf; 3]> {
@@ -1141,8 +1160,8 @@ fn ask_git(folder: &Path) -> Option<[PathBuf; 3]> {
 }
 
 fn is_same_file(open: &File, path: &Path) -> bool {
-    match (open.metadata(), fs::metadata(path)) {
-        (Ok(open), Ok(path)) => (open.ino(), open.dev()) == (path.ino(), path.dev()),
+    match (os::file_id(open), os::file_id_at(path)) {
+        (Ok(open), Ok(path)) => open == path,
         _ => false,
     }
 }
@@ -1152,12 +1171,6 @@ pub fn shown(word: &OsStr) -> String {
     let path = Path::new(word);
     let name = path.file_name().filter(|_| path.is_absolute());
     name.unwrap_or(word).to_string_lossy().into_owned()
-}
-
-fn private() -> OpenOptions {
-    let mut options = OpenOptions::new();
-    options.mode(0o600);
-    options
 }
 
 /// The process number at the end of an ID is enough to tell commands apart by hand.
