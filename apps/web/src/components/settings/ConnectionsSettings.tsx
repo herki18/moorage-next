@@ -54,11 +54,7 @@ import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
-import {
-  CodeFolderRow,
-  codeFolderSearchInMap,
-  PrimaryEnvironmentCodeFolderRow,
-} from "~/moorage/codeFolder/CodeFolderRow";
+import { CodeFolderRow, codeFolderSearchInMap } from "~/moorage/codeFolder/CodeFolderRow";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentsMap } from "./EnvironmentsMap";
@@ -1711,9 +1707,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           />
         ) : (
           <>
-            {primaryEnvironment ? (
-              <PrimaryEnvironmentCodeFolderRow environment={primaryEnvironment} searchTarget />
-            ) : null}
             {savedEnvironments
               .filter(
                 (environment) =>
@@ -1721,11 +1714,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   environment.entry.enabled,
               )
               .map((environment) => (
-                <PrimaryEnvironmentCodeFolderRow
-                  key={environment.environmentId}
-                  environment={environment}
-                  searchTarget={false}
-                />
+                <Fragment key={environment.environmentId}>
+                  <LocalEnvironmentRow environment={environment} />
+                  <CodeFolderRow environment={environment} />
+                </Fragment>
               ))}
             {listedEnvironments.map((environment, index) => {
               const showPinnedHeading = hasPinnedListedEnvironments && index === 0;
@@ -1749,7 +1741,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   )}
                   <CodeFolderRow
                     environment={environment}
-                    searchTarget={!primaryEnvironment && index === 0}
+                    searchTarget={
+                      primaryEnvironment
+                        ? environment.environmentId === primaryEnvironment.environmentId
+                        : index === 0
+                    }
                   />
                 </Fragment>
               );

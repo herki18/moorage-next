@@ -1,4 +1,3 @@
-import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   codeFolderOf,
@@ -12,12 +11,10 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
-import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { T, useGT, useMessages } from "gt-react";
 import { FolderIcon } from "lucide-react";
 import { useState } from "react";
 
-import { EnvironmentRow, EnvironmentTransportLabel } from "~/components/settings/EnvironmentRow";
 import { SettingResetButton, useSettingsSearchTarget } from "~/components/settings/settingsLayout";
 import { useSearchableSetting } from "~/components/settings/settingsSearch";
 import { Badge } from "~/components/ui/badge";
@@ -185,35 +182,6 @@ export function CodeFolderRow({
           onOpenChange={setPickerOpen}
         />
       ) : null}
-    </div>
-  );
-}
-
-export function PrimaryEnvironmentCodeFolderRow({
-  environment,
-  searchTarget,
-}: {
-  readonly environment: EnvironmentPresentation;
-  readonly searchTarget: boolean;
-}) {
-  const m = useMessages();
-  return (
-    <div>
-      <EnvironmentRow
-        kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-        label={environment.label}
-        subtitle={
-          <>
-            <EnvironmentTransportLabel environment={environment} />
-            {" · "}
-            {connectionStatusTitle(environment.connection, m)}
-            {environment.serverConfig
-              ? ` · ${environment.serverConfig.environment.serverVersion}`
-              : ""}
-          </>
-        }
-      />
-      <CodeFolderRow environment={environment} searchTarget={searchTarget} />
     </div>
   );
 }
