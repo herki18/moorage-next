@@ -214,7 +214,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import { agentUsageLeft, readAccountUsage } from "../moorage/delegation/accountUsage.ts";
-import { makeAskedTarget } from "../moorage/delegation/askedTarget.ts";
+import { AskedTarget, makeAskedTarget } from "../moorage/delegation/askedTarget.ts";
 import { openQuestionsText } from "../peer/remoteQuestion.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -1926,6 +1926,36 @@ function threadListRowsWithinBudget(
   return count;
 }
 
+/** The choice of account for a target that asks for any, for the tools here and `t3_thread_launch`. */
+export const layerAskedTarget = Layer.effect(
+  AskedTarget,
+  Effect.gen(function* () {
+    const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+    const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    return {
+      resolve: makeAskedTarget({
+        loadProviders: providerRegistry.getProviders,
+        refreshLimits: providerRegistry.refreshUsageLimits(),
+        inFolder: withWorkspaceModels,
+        canRun: (provider, projectId) =>
+          providerAdapters.list().pipe(
+            Effect.flatMap((capable) =>
+              providerConstraints(provider, capable.includes(provider.instanceId)).length > 0
+                ? Effect.succeed(false)
+                : threadManagement.isProviderInstanceEnabledForProject({
+                    projectId,
+                    instanceId: provider.instanceId,
+                  }),
+            ),
+          ),
+        hasModel: (provider, model) =>
+          provider.models.length === 0 || advertisedModel(provider, model) !== undefined,
+      }),
+    };
+  }),
+);
+
 const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const observe = yield* HistoryReads.HistoryReads;
@@ -2231,24 +2261,7 @@ const make = Effect.gen(function* () {
   });
 
   const loadProviders = providerRegistry.getProviders;
-  const askedTarget = makeAskedTarget({
-    loadProviders,
-    refreshLimits: providerRegistry.refreshUsageLimits(),
-    inFolder: withWorkspaceModels,
-    canRun: (provider, projectId) =>
-      loadOrchestrationCapableInstanceIds().pipe(
-        Effect.flatMap((capable) =>
-          providerConstraints(provider, capable.has(provider.instanceId)).length > 0
-            ? Effect.succeed(false)
-            : threadManagement.isProviderInstanceEnabledForProject({
-                projectId,
-                instanceId: provider.instanceId,
-              }),
-        ),
-      ),
-    hasModel: (provider, model) =>
-      provider.models.length === 0 || advertisedModel(provider, model) !== undefined,
-  });
+  const { resolve: askedTarget } = yield* AskedTarget;
 
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
@@ -5357,4 +5370,4 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
   | SqlClient.SqlClient
-> = Layer.effect(OrchestratorMcpService, make);
+> = Layer.effect(OrchestratorMcpService, make).pipe(Layer.provide(layerAskedTarget));

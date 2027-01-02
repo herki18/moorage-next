@@ -14,14 +14,21 @@ const ANY_ACCOUNT_PREFIX = "any-";
 export const anyAccountId = (driver: ProviderDriverKind): ProviderInstanceId =>
   ProviderInstanceId.make(`${ANY_ACCOUNT_PREFIX}${driver}`);
 
+/**
+ * What follows "any-", for a computer that cannot check it against the accounts: a real instance
+ * may be called that too.
+ */
+export const anyAccountOf = (instanceId: string): string | null =>
+  instanceId.startsWith(ANY_ACCOUNT_PREFIX) ? instanceId.slice(ANY_ACCOUNT_PREFIX.length) : null;
+
 /** The provider an "any account" id names. Null for a real instance, whatever its id starts with. */
 export function anyAccountDriver(
   instanceId: string,
   providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver">>,
 ): ProviderDriverKind | null {
-  if (!instanceId.startsWith(ANY_ACCOUNT_PREFIX)) return null;
+  const driver = anyAccountOf(instanceId);
+  if (driver === null) return null;
   if (providers.some((provider) => provider.instanceId === instanceId)) return null;
-  const driver = instanceId.slice(ANY_ACCOUNT_PREFIX.length);
   return providers.find((provider) => provider.driver === driver)?.driver ?? null;
 }
 

@@ -8,9 +8,10 @@ import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   type AccountChoice,
-  anyAccountDriver,
+  anyAccountOf,
   pickAnyAccount,
 } from "@t3tools/shared/moorageAnyAccount";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
 import { readAccountUsage } from "./accountUsage.ts";
@@ -23,10 +24,10 @@ const refuse = (code: OrchestratorMcpFailure["code"], message: string) =>
   new OrchestratorMcpFailure({ code, message });
 
 function usedUp(driver: string, model: string | undefined, backFirst: AccountChoice | null) {
+  // By its own name: the answer can go to a linked computer, and a usage hub's label can be an email.
+  const name = backFirst?.usage?.provider.displayName?.trim() || backFirst?.instanceId;
   const back =
-    backFirst === null
-      ? ""
-      : ` ${backFirst.usage?.account.label ?? backFirst.instanceId} is back first, at ${backFirst.usage?.tightest?.resetsAt}.`;
+    backFirst === null ? "" : ` ${name} is back first, at ${backFirst.usage?.tightest?.resetsAt}.`;
   return refuse(
     "provider_unavailable",
     `Every ${driver} account is used up${model === undefined ? "" : ` for ${model}`}, so nothing was started.${back} Tell the user; start no substitute.`,
@@ -104,7 +105,11 @@ export const makeAskedTarget = (deps: {
   }) {
     const { target, parent } = input;
     const named = target.providerInstanceId;
-    if (named === undefined || anyAccountDriver(named, yield* deps.loadProviders) === null) {
+    const driver = named === undefined ? null : anyAccountOf(named);
+    if (
+      driver === null ||
+      (yield* deps.loadProviders).some(({ instanceId }) => instanceId === named)
+    ) {
       return target;
     }
     const given = givenFor(input.request);
@@ -114,7 +119,6 @@ export const makeAskedTarget = (deps: {
       yield* deps.refreshLimits.pipe(Effect.timeoutOption(LIMITS_TIMEOUT));
     }
     const providers = deps.inFolder(yield* deps.loadProviders, input.cwd);
-    const driver = anyAccountDriver(named, providers);
     const { model } = target;
     const candidates = yield* Effect.filter(
       providers.filter(
@@ -144,7 +148,7 @@ export const makeAskedTarget = (deps: {
     });
     const picked = pick.instanceId ?? (input.isReplay ? candidates[0]!.instanceId : null);
     if (picked === null)
-      return yield* usedUp(driver!, model, "backFirst" in pick ? pick.backFirst : null);
+      return yield* usedUp(driver, model, "backFirst" in pick ? pick.backFirst : null);
     given.set(input.helper, picked);
     return { ...target, providerInstanceId: picked };
   });
@@ -163,3 +167,9 @@ export const makeAskedTarget = (deps: {
     );
   });
 };
+
+/** Shared by every tool that starts work, so that one request's helpers are spread together. */
+export class AskedTarget extends Context.Service<
+  AskedTarget,
+  { readonly resolve: ReturnType<typeof makeAskedTarget> }
+>()("t3/moorage/delegation/askedTarget") {}

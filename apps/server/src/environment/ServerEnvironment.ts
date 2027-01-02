@@ -246,6 +246,7 @@ export const make = Effect.gen(function* () {
       gitLabIssueSummaries: true,
       reviewFileGroups: true,
       issueTrackerAccounts: true,
+      moorageAnyAccount: true,
       moorageArtifacts: true,
       moorageThreadFolders: true,
       moorageStorage: true,
