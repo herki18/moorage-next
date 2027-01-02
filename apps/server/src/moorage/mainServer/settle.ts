@@ -7,7 +7,7 @@ import type {
 /** `join`: the other one is the main server. `ask`: only a person can say which one is. */
 export type Settled = "stay" | "join" | "ask";
 
-export const isEmpty = (has: MoorageListSizes) =>
+const isEmpty = (has: MoorageListSizes) =>
   has.products + has.workItems + has.skills + has.more === 0;
 
 /** The same for both servers, whatever their clocks say. */
