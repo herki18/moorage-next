@@ -435,6 +435,11 @@ fork's file.
   `moorageProjectStart.ts`), which every app's `watchFoundCheckouts` calls for the folders that were
   there before the Project was; a choice in their `t3.json` stays. Turning
   it off is choosing Current checkout there. Don't add a switch of ours beside it.
+- A Project's setup command is saved on each of its folders as a T3 Code script, and the same watch
+  keeps it as the Project has it (`refreshSetups`). The script's id is made from what it runs, so one a
+  person changed is told apart without keeping what was given (`withMoorageWorktreeSetup` in
+  contracts). An app does it, not the server: a setup is a command that runs on that computer, so it
+  takes a session that may save scripts there, while changing a Project does not.
 - What a thread's worktree needs that T3 Code does not do. Ours alone:
   `apps/server/src/moorage/threadFolders/`, `packages/contracts/src/moorageThreadFolders.ts`,
   `packages/client-runtime/src/state/moorageThreadFolders.ts` and `apps/web/src/moorage/threadFolders/`.
@@ -571,6 +576,10 @@ fork's file.
     section of ours only needs its name in `ServerSection` in `moorageInstructions.ts`.
   - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without
     that line; each edit then costs Codex a needless `thread/resume`.
+- A Project's delivery branch travels with its instructions, as an entry of the kind `delivery` that
+  `InstructionStore.ts` makes from the Project's settings. Nobody wrote it, so `instructions_read` and
+  a thread's details leave it out. A linked computer from before this kind refuses the copy and keeps
+  its last one until it is updated.
 - Our own rules for agents: Work Items, `/delegate`, folders of new threads, visuals, `turn` and the skill tools
   (`apps/server/src/moorage/rules/`). `moorage/agentSession.ts` puts them on every turn, as sections
   of `productInstructions`, so they reach each provider the way described above and T3 Code's prompt

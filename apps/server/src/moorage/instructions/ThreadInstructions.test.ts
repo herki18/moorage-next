@@ -4,7 +4,11 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { MOORAGE_INSTRUCTIONS_MAX_BYTES } from "@t3tools/contracts/moorageInstructions";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
-import type { ProductInstructions } from "@t3tools/provider-core/server/moorageInstructions";
+import {
+  buildProductInstructions,
+  type ProductInstructions,
+  subagentInstructions,
+} from "@t3tools/provider-core/server/moorageInstructions";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -79,6 +83,10 @@ const PRODUCT = { kind: "product", slug: "wayfarer" } as const;
 const APP = { kind: "project", slug: "app" } as const;
 const API = { kind: "project", slug: "api" } as const;
 
+/** What people wrote of it. */
+const written = (found: ReadonlyArray<ProductInstructions>) =>
+  found.filter(({ kind }) => kind !== "delivery");
+
 const setup = Effect.gen(function* () {
   const products = yield* ProductStore.ProductStore;
   const store = yield* InstructionStore.InstructionStore;
@@ -90,7 +98,7 @@ const setup = Effect.gen(function* () {
     store.save({ owner, text, expectedVersion: from }, PERSON);
   const id = ThreadId.make("thread:one");
   const shown = Effect.map((found: ReadonlyArray<ProductInstructions>) =>
-    found.map(({ slug, version, text }) => [slug, version, text]),
+    written(found).map(({ slug, version, text }) => [slug, version, text]),
   );
   const forTurn = (...folders: ReadonlyArray<string>) =>
     shown(threads.forTurn({ threadId: id, folders }));
@@ -173,6 +181,31 @@ describe("ThreadInstructions", () => {
   );
 });
 
+it.effect("tells a thread its Project's delivery branch, as it is now", () =>
+  Effect.gen(function* () {
+    const { products, ofThread } = yield* setup;
+    const threads = yield* ThreadInstructions.ThreadInstructions;
+    const threadId = ThreadId.make("thread:one");
+    const told = Effect.gen(function* () {
+      const given = yield* threads.forTurn({ threadId, folders: ["/app-worktree"] });
+      yield* threads.received(threadId, given);
+      return buildProductInstructions(given);
+    });
+    const before = yield* told;
+    assert.include(before, "<project_delivery>");
+    assert.include(before, "`main`");
+
+    yield* products.changeProject({ slug: "app", expectedRevision: 1, branch: "develop" });
+    assert.include(yield* told, "`develop`");
+    // It is no text of a person's, and a provider's own subagents open no pull request.
+    assert.deepInclude(yield* ofThread("/app"), { received: [], next: null });
+    assert.deepEqual(
+      subagentInstructions(yield* threads.forTurn({ threadId, folders: ["/app"] })),
+      [],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 describe("ThreadInstructions on a server that keeps no Products", () => {
   it.effect("gives the copy, keeps it when it can't be read, and ends it with its link", () =>
     Effect.gen(function* () {
@@ -201,7 +234,11 @@ describe("ThreadInstructions on a server that keeps no Products", () => {
       const given = (folder: string) =>
         threads
           .forTurn({ threadId, folders: [folder] })
-          .pipe(Effect.map((found) => found.map(({ slug, text }) => [slug, text])));
+          .pipe(Effect.map((found) => written(found).map(({ slug, text }) => [slug, text])));
+      const delivery = (folder: string) =>
+        threads
+          .forTurn({ threadId, folders: [folder] })
+          .pipe(Effect.map((found) => found.find(({ kind }) => kind === "delivery")?.text));
       const both = [
         ["wayfarer", "Plain words."],
         ["app", "Tabs."],
@@ -209,6 +246,7 @@ describe("ThreadInstructions on a server that keeps no Products", () => {
       assert.deepEqual(yield* given("/app"), both);
       // A Project without a text of its own still gets its Product's.
       assert.deepEqual(yield* given("/api"), [["wayfarer", "Plain words."]]);
+      assert.include(yield* delivery("/api"), "`main`");
       assert.deepEqual(yield* given("/other-fork"), []);
       yield* threads.received(threadId, yield* threads.forTurn({ threadId, folders: ["/app"] }));
 
