@@ -277,7 +277,7 @@ and desktop app.
   open, with the thread's own account. Accounts you add in Settings → Threads step in, in your order,
   when that one has less than 20% left or fails; no other account gets the text. "Always a small
   model" leaves the provider's suggestions out. The phone apps have this choice too; the accounts are
-  chosen on the web. ([#PR](https://github.com/herki18/moorage-next/pull/PR))
+  chosen on the web. ([#159](https://github.com/herki18/moorage-next/pull/159))
 - "Keep suggesting near the plan limit" in Settings → Threads keeps Claude's suggestions coming until
   the account is used up. Claude otherwise stops when the limit gets close.
   ([#96](https://github.com/herki18/moorage-next/pull/96))
