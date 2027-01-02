@@ -13049,6 +13049,7 @@
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Kind",
   "d912dcb32fa08ba6": [["count", "plural", { "one": [["count"], " kind"], "other": [["count"], " kinds"] }]],
+  "cbb618d82a1a7776": "Group by Feature",
   "be2cf7354c77a8dd": "sorted descending",
   "5263a898435f5cc2": "sorted ascending",
   "5545cfa52f712b54": "ID, lowest first",
