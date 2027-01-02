@@ -18,7 +18,16 @@ export const openComments = ({
 }: Pick<MoorageArtifact, "comments">): ReadonlyArray<MoorageArtifactComment> =>
   comments.filter((comment) => comment.resolvedAt === null);
 
-/** The open comments on an artifact as words for a message; `null` when there are none. */
+const QUOTED = 300;
+const quoted = (quote: string) => {
+  const words = quote.replace(/\s+/g, " ");
+  return words.length > QUOTED ? `${words.slice(0, QUOTED).trimEnd()}…` : words;
+};
+
+/**
+ * The open comments on an artifact as words for a message; `null` when there are none. The message
+ * is the person's, and a yes in it counts as theirs, so an agent's comment goes in as a quote.
+ */
 export function artifactCommentsMessage(
   artifact: Pick<MoorageArtifact, "number" | "title" | "versions" | "comments">,
   /** Only the thread that made an artifact can read and resolve its comments. */
@@ -31,7 +40,11 @@ export function artifactCommentsMessage(
     versions.length < 2 ? undefined : versions.find((entry) => entry.number === number)?.version;
   const lines = [
     `My comments on artifact ${number}, “${title}”${version === undefined ? "" : ` (version ${version})`}:`,
-    ...open.map(({ text }, index) => `${index + 1}. ${text.replace(/\n/g, "\n   ")}`),
+    ...open.map(({ text, quote, madeBy }, index) =>
+      madeBy.type === "agent"
+        ? `${index + 1}. An agent wrote${quote === undefined ? "" : ` on “${quoted(quote)}”`}:\n${text.replace(/^/gm, "   > ")}`
+        : `${index + 1}. ${quote === undefined ? "" : `On “${quoted(quote)}”: `}${text.replace(/\n/g, "\n   ")}`,
+    ),
   ];
   if (toItsMaker)
     lines.push(

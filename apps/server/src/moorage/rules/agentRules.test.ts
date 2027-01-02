@@ -652,6 +652,15 @@ describe("agentRules", () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
+  it("leave a captain only what its own tools can do", () => {
+    const capabilities = new Set(["orchestration", "captain"]);
+    const rules = agentRules({ driver: "claudeAgent", capabilities, helper: false });
+    assert.deepEqual(
+      rules.map(({ section }) => section),
+      ["handing_over"],
+    );
+  });
+
   it.effect("reach a Muse Code agent again after a compaction, which drops them", () =>
     Effect.gen(function* () {
       const agent = yield* muse;

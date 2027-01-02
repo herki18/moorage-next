@@ -400,11 +400,12 @@ fork's file.
   `code` from anyone but a peer link. Whether a folder is a Project's checkout is decided once,
   `isMoorageCheckoutOf` in contracts, for the apps and the server alike; the code folder's setting
   is read by `codeFolderSetting` there too, and the folders a clone goes in below it by
-  `codeFolderBelow`. T3 Code's Base folder is that same setting. Both phone apps use its row and form
-  for it, named Code folder and next to the switch for host folders. Its apps save only the folder, so
-  the server keeps the host folders that our default has (`keepHostFolders` in contracts). The switch
-  is T3 Code's `SettingSwitch` with our reading of the setting and `writeHostFolders`, since computers
-  on the default need another patch than the rest.
+  `codeFolderBelow`. T3 Code's Projects folder is that same setting, and once it is set T3 Code puts
+  new projects there too; until then they go by our one folder for agents (`resolveProjectsRoot`).
+  Both phone apps use its row and form for it, named Code folder and next to the switch for host
+  folders. Its apps save only the folder, so the server keeps the host folders that our default has
+  (`keepHostFolders` in contracts). The switch is T3 Code's `SettingSwitch` with our reading of the
+  setting and `writeHostFolders`, since computers on the default need another patch than the rest.
 - A folder of its own for each thread in a Project is T3 Code's own worktree, and what turns it on is
   T3 Code's own Workspace setting (`defaultThreadEnvMode`), so every app, agent and schedule reads the
   same thing and nothing of ours decides it. A folder that becomes a Project's code gets New worktree
@@ -465,7 +466,35 @@ fork's file.
   `T3CODE_MOORAGE_PRODUCTS=true` or `false` overrides that. So the web app the Linux server serves,
   the phone connected to it and a Windows desktop app that also connects to it show the same list.
   While the home is away, the last list read stays on screen and changes are refused; an app never
-  takes another server's list instead. Settings > Products names the home.
+  takes another server's list instead. Settings > Products names the home, and the environments map and
+  list, like the phones' Environments page, mark it as the main server.
+- The main server, for the agents of every linked computer (`apps/server/src/moorage/mainServer/`).
+  The server that keeps Products has the job; only it saves, and nothing is synced between databases.
+  An agent elsewhere has the same Work, instruction and skill tools. Each tool is in two halves: its
+  `agent/handlers.ts` finds out what only the agent's own server knows (who calls, its thread's
+  repositories and files, whether a person typed the words), and its `agent/served.ts` does the rest
+  with that alone, wherever it is asked from. `askMainServer.ts` is the one way between them, so no
+  tool knows where the store is. Never read a thread in a `served.ts`: it is on another computer.
+  - Another server comes in through one tool, `moorage_main_server`, which only a link with full
+    access may use. So no tool an agent sees has a hidden parameter that could be forged. A link is
+    believed about its agents, as it could run anything here anyway.
+  - The computers learn who the main server is from the copies it sends (`main_server` in
+    `moorage.sqlite`), and call it over their own link to it: each side needs one, both with full
+    access. Its name stays when the link expires, so an agent is told whom to link again.
+  - Its id is in `products_state` of the Products database, so that it goes where the job goes, and not
+    in the descriptor, which belongs to the computer. Nothing uses it yet but the computers keep it.
+  - A change is noted under its request's id before it runs (`AnsweredRequests.ts`), so a retry after a
+    lost reply gets the same answer, also after a restart. One that was cut off in between is never run
+    again: the agent is told that it may have been saved. The notes are in `moorage.sqlite` and not in
+    the store's own transaction, which would need them in three databases.
+  - Hearing of a main server, or losing it, must not restart an agent: `agentSession.capabilities`, which
+    a live session is checked against, leaves out what it adds (`offered`). A running thread gets the
+    tools with its next session. `project-code` is a capability of its own because "here" means another
+    computer for the tools about Projects' code.
+  - `skill_decide` asks the main server how long a suggestion has waited, never since when: two
+    computers' clocks differ.
+  - A version that doesn't fit is named by the capability `moorageMainServer` and the answer `unknown`.
+    An error of a tool reaches another server as its text alone, so it can't carry a code.
 - Instructions of a Product and a Project. People write them, every version stays
   (`apps/server/src/moorage/products/InstructionStore.ts`, in the Products database), and every
   provider's threads get them. They have nothing to do with `AGENTS.md` or `CLAUDE.md`, which each
@@ -483,7 +512,8 @@ fork's file.
     lie on every phone. T3 Code's files hold a line or two each: `threadDetailsItems.ts` and
     `ThreadDetailsPanel.tsx` (the row), `settingsSearch.ts`, and the same wiring files as Products.
   - Agents read and suggest them with `instructions_read` and `instructions_suggest`
-    (`moorage/instructions/agent/`), offered with the Work tools and named in their rules text. A
+    (`moorage/instructions/agent/`), offered with the Work tools and named in their rules text, also
+    on a linked computer. A
     suggestion waits in the store; `moorage.instructions.decide` is the only way to approve one, and
     agents have no tool for it. An approved text becomes a version in the agent's name. An agent with a
     terminal, or with the preview browser while a person is signed in there, can still act as that
@@ -518,6 +548,10 @@ fork's file.
   - A provider's own subagents get only the `turn` rule and the skills
     (`subagentInstructions`): a rule such as "asking you to build it is their yes" is for the agent
     a person talks to. Such a subagent calls tools as its thread, so the server can't tell them apart.
+  - A captain, T3 Code's thread that only runs other threads, can call nothing but
+    `mcp/captainTools.ts`. So it gets the rule for `/delegate` alone, no skills and neither the
+    `work` nor the skill capabilities, while what people wrote for its Product still reaches it. The
+    threads it runs get everything.
   - `agentRules.test.ts` tries every provider with the fakes of its own tests and fails when a rule
     is missing or comes twice, also when a new provider is not in it. `agentContext.json` beside it
     holds the size of our texts and tools; T3 Code's `provider/agentContextBudget.json` stays as it
@@ -560,7 +594,7 @@ fork's file.
   (`MoorageWorkActor.thread`); the name the history shows carries the thread's title, and an
   agent's update leaves a note that says what it changed. The tools and their rules reach only a
   thread whose session holds the MCP capability `work`, which a server gives where its Work storage
-  opened (`moorage/agentSession.ts`). T3 Code's files hold a line or a few each:
+  opened or where it knows a main server (`moorage/agentSession.ts`). T3 Code's files hold a line or a few each:
   `mcp/McpHttpServer.ts` (the tools in `layerTools`, registered with `toolkitRegistration`, so they
   need no work-log copy in `T3_MCP_TOOLS` and show as plain tool calls) and
   `mcp/McpInvocationContext.ts` (the capability).
@@ -654,7 +688,8 @@ fork's file.
     knows its own skills by their folder, so one whose folder has another name than its SKILL.md stays.
   - `LocalSkills` reads only folders it finds itself: a path from an app must be one of them. It follows
     links to a skill's folder, as people link one into each agent's, and none inside it.
-  - A linked computer reads its skills from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`):
+  - A linked computer reads its skills from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`),
+    and asks the main server only for a version the copy lacks:
     each skill is in it once and repositories point to it, and one blob holds one version's files. It
     takes a copy only whole and with exactly the files the home published. It does not check the rules
     for a skill again: with other rules than the home's, one refused skill would hold back every later
@@ -667,8 +702,9 @@ fork's file.
   pull requests, and in its count) in `apps/web/src/components`.
 - Items and artifacts a conversation's message names ("Bug 233", `[Lisbon plan]()`, the app's own
   `/products/...` address) show as chips that open them beside the thread, drawn by
-  `apps/web/src/moorage/mentions/`. Work chips show only in threads of the server that keeps Work,
-  and only once the message is written. T3 Code's files hold a line or two each, in `apps/web/src`:
+  `apps/web/src/moorage/mentions/`. Work chips show in threads of the server that keeps Work
+  and of those whose agents ask it (`moorageAsks` in the config an app gets as it connects, so a
+  computer linked just now shows them after the next connect), and only once the message is written. T3 Code's files hold a line or two each, in `apps/web/src`:
   `markdown/wordsHast.ts` (the pass that marks the words, after sanitizing; `wordsHast.test.ts`
   tests the words and the addresses),
   `components/ChatMarkdown.tsx` (the link renderer asks for a chip first; its browser test shows a
@@ -791,6 +827,8 @@ the steps reads the events it missed and keeps what T3 Code still holds. A file 
 between is gone. Going back by hand to a release from before the copies on linked computers (step 8)
 does this on every server, linked or not: artifacts, their comments, snaps and what threads were told
 are off until the server is updated again. An update that is undone by itself puts the old file back.
+The same holds for a release from before the main server's tools (step 11 there, step 9 of
+`moorage-products.sqlite`), where the server that keeps Products also has no Products until then.
 
 ## GitHub Actions
 

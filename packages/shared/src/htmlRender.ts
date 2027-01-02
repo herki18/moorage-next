@@ -6,6 +6,7 @@ import {
 } from "./themePalettes.ts";
 import { GENERIC_MIME_TYPES } from "./image.ts";
 import {
+  ADD_MESSAGE_METHOD,
   HOST_CONTEXT_CHANGED_METHOD,
   OPEN_LINK_METHOD,
   SIZE_CHANGED_METHOD,
@@ -334,6 +335,9 @@ export const HTML_RENDER_LAYOUT_GUIDE = [
   "Let content set height; vh or height:100% on html/body is rejected or loops.",
 ].join(" ");
 
+export const HTML_RENDER_ANSWERS_GUIDE =
+  "When the page asks the reader to decide or answer, give each question its choices or field and end with one button whose click handler calls putInMessage(text), which T3 defines: it puts their answers into the message box for them to send. In text, write each question with its answer on a line of its own; T3 puts the page title above them.";
+
 export const HTML_RENDER_FULLSCREEN_PARAM = "t3-fullscreen";
 
 // Served with the fullscreen document so previously published pages get the bridge too.
@@ -453,6 +457,21 @@ export function readHtmlRenderLinkRequest(data: unknown):
     : undefined;
 }
 
+const HTML_RENDER_MAX_ANSWERS_LENGTH = 8_000;
+
+/** The reader's answers that a page asks to put into the message box, and the request's id. */
+export function readHtmlRenderAnswers(
+  data: unknown,
+): { readonly id: string | number; readonly text: string } | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, id, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== ADD_MESSAGE_METHOD) return undefined;
+  if (typeof id !== "string" && typeof id !== "number") return undefined;
+  const content = (params as { content?: { text?: unknown } } | null | undefined)?.content;
+  const text = typeof content?.text === "string" ? content.text.trim() : "";
+  return { id, text: text.length > HTML_RENDER_MAX_ANSWERS_LENGTH ? "" : text };
+}
+
 interface HtmlRenderImage {
   readonly src: string;
   readonly name: string;
@@ -564,6 +583,16 @@ export function htmlRenderShortcutsMessage(
 export function htmlRenderResult(id: string | number) {
   return { jsonrpc: "2.0", id, result: {} } as const;
 }
+
+/** Tells a page whether its answers stand in the message box. */
+export const htmlRenderAnswersReply = (id: string | number, taken: boolean) =>
+  taken
+    ? htmlRenderResult(id)
+    : ({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32000, message: "Message box not available" },
+      } as const);
 
 export function htmlRenderThemeFragment(theme: HtmlRenderTheme): string {
   return `#${THEME_FRAGMENT_KEY}=${encodeURIComponent(JSON.stringify(theme))}`;

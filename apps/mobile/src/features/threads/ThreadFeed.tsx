@@ -344,6 +344,7 @@ import {
   type RenderReasoning,
   type ViewedImageRenderer,
   WORK_GROUP_TOGGLE_HEIGHT,
+  workRowWraps,
 } from "./thread-work-log";
 import { SubagentStatusDot } from "./SubagentStatusDot";
 import { ThreadSubagentGroup } from "./thread-subagent-group";
@@ -358,7 +359,7 @@ import {
 } from "./pending-thread-feed";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
-import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
+import { htmlRenderFrameHeight, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
 import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
@@ -547,6 +548,8 @@ export interface ThreadFeedProps {
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly canCiteInThread?: boolean;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => boolean;
+  /** Puts what the reader answered in an agent's page into the draft. */
+  readonly onPageAnswers?: ((page: HtmlRenderReference, text: string) => boolean) | undefined;
   readonly onAttachPreviewFile?: AttachPreviewFile | undefined;
 }
 
@@ -1376,6 +1379,7 @@ function ThreadMediaVisibility(props: {
 type MarkdownLinkReply = Pick<OrchestrationV2ProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
 
 interface MarkdownLinkHandlers {
+  readonly threadRef: ScopedThreadRef | null;
   readonly appLinkContext?: AppLinkContext;
   readonly onLinkPress: (href: string, reply?: MarkdownLinkReply) => void;
   /**
@@ -2346,6 +2350,7 @@ function renderFeedEntry(
     | "onUseArtifactTemplate"
     | "canCiteInThread"
     | "onCiteAssistantText"
+    | "onPageAnswers"
     | "skills"
     | "dispatchingMessageId"
     | "onEditPendingMessage"
@@ -2520,6 +2525,9 @@ function renderFeedEntry(
           props.onCiteAssistantText &&
           ((text) =>
             props.onCiteAssistantText?.(htmlRenderCitation(props, entry.itemId, text)) ?? false)
+        }
+        onAnswers={
+          props.onPageAnswers && ((text) => props.onPageAnswers?.(entry.render, text) ?? false)
         }
         environmentId={props.environmentId}
         threadId={props.threadId}
@@ -4245,6 +4253,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   });
   const { detailRef } = props;
   const markdownLinkHandlers: MarkdownLinkHandlers = {
+    threadRef: detailRef,
     appLinkContext: { environmentId: props.environmentId, cwd: props.workspaceRoot ?? null },
     fileEmbedLabel: (href, standalone) =>
       markdownFileEmbedLabel(
@@ -4541,6 +4550,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         ? {
             citationSource: { threadId: props.threadId, messageId: options.sourceId },
             onCiteAssistantText: props.onCiteAssistantText,
+            onPageAnswers: props.onPageAnswers,
           }
         : {})}
       markdownStyles={markdownStyles.assistant}
@@ -4571,6 +4581,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     disclosureLayout,
     canCiteInThread: props.canCiteInThread,
     onCiteAssistantText: props.onCiteAssistantText,
+    onPageAnswers: props.onPageAnswers,
     formatMessageTime,
     worktreeSetup: props.worktreeSetup,
     preparingWorktree: props.preparingWorktree,
@@ -5352,7 +5363,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               );
         }
         return entry.activities.some(
-          (activity) => activity.prominent || expandedWorkRows[activity.id],
+          (activity) =>
+            activity.prominent || expandedWorkRows[activity.id] || workRowWraps(activity),
         )
           ? undefined
           : collapsedWorkLogHeight(entry.activities, entry.continuesWorkLog);
@@ -5482,6 +5494,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onUseArtifactTemplate: props.onUseArtifactTemplate,
             canCiteInThread: props.canCiteInThread === true,
             onCiteAssistantText: props.onCiteAssistantText,
+            onPageAnswers: props.onPageAnswers,
             threadId: props.threadId,
             copiedRowId,
             expandedWorkRows,

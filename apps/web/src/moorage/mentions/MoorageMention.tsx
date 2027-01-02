@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { usesWorkOf } from "@t3tools/client-runtime/moorage-products";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { MoorageWorkSummary } from "@t3tools/contracts/moorageWork";
@@ -8,6 +9,7 @@ import type { ReactElement, ReactNode } from "react";
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 import { ContextChip, ContextChipLabel } from "~/components/ContextChip";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { serverEnvironment } from "~/state/server";
 import { useNamedArtifact } from "../artifacts/data";
 import { lookOf, type Artifact } from "../artifacts/kinds";
 import { serverInAddress } from "../artifacts/server";
@@ -86,7 +88,17 @@ const artifactHere = (
 
 const NO_PRODUCTS = Atom.make((): ReadonlyArray<ProductEntry> => []);
 const NO_ITEMS = Atom.make((): ReadonlyArray<MoorageWorkSummary> => []);
-const NO_SERVER = Atom.make((): EnvironmentId | null => null);
+const NO_WORK = Atom.make(false);
+/** Whether a number in a thread of this server is one of the items the app shows. */
+const namesWorkAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    usesWorkOf(
+      get(workServerAtom),
+      environmentId,
+      get(serverEnvironment.configValueAtom(environmentId)),
+    ),
+  ),
+);
 
 /**
  * A Work Item or artifact a conversation's message names, as its chip, which opens it beside the
@@ -110,16 +122,15 @@ export function useMoorageMention(
   // A written link may name an item and then its title: `[Bug 233, "Its title"]()`.
   const named = read?.type === "titled" ? workMentionWithTitle(read.title) : null;
   const ofWork = read?.type === "work" || read?.type === "address";
-  const workServer = useAtomValue(ofWork || named !== null ? workServerAtom : NO_SERVER);
+  const namesWork = useAtomValue(
+    threadRef !== undefined && (ofWork || named !== null)
+      ? namesWorkAtom(threadRef.environmentId)
+      : NO_WORK,
+  );
   const mention =
     // A number still streaming in ("Bug 2" before "Bug 23") would show another item.
-    (markdown.isStreaming && read?.type !== "titled") ||
-    // Work's numbers are its own server's: a thread on another server names other things.
-    (ofWork && workServer !== threadRef?.environmentId)
-      ? null
-      : read;
-  const titledWork =
-    !markdown.isStreaming && workServer === threadRef?.environmentId ? named : null;
+    (markdown.isStreaming && read?.type !== "titled") || (ofWork && !namesWork) ? null : read;
+  const titledWork = !markdown.isStreaming && namesWork ? named : null;
   const products = useAtomValue(
     mention === null || (mention.type === "titled" && titledWork === null)
       ? NO_PRODUCTS

@@ -33,6 +33,7 @@ import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 import { forkParked } from "../../serverActivation.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
+import * as ProductStore from "../products/ProductStore.ts";
 import { copyDigest } from "./copyDigest.ts";
 
 export interface CopyContent {
@@ -160,6 +161,7 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
   const { sql } = yield* MoorageDatabase.MoorageDatabase;
   const links = yield* PeerLinks.PeerLinks;
   const environment = yield* ServerEnvironment.ServerEnvironment;
+  const products = yield* Effect.serviceOption(ProductStore.ProductStore);
   // A copy goes to the address that answered as the linked computer and is not passed on from there.
   const httpClient = HttpClient.transform(yield* HttpClient.HttpClient, (response) =>
     response.pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" })),
@@ -176,6 +178,8 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
     string,
     { linkedAt: string; digest: string; at: number; failures: number }
   >();
+  /** Whether each computer's agents can ask this server, as its version said when last asked. */
+  const agentsAsk = new Map<EnvironmentId, boolean>();
   const askedKey = (environmentId: EnvironmentId, kind: string) => `${environmentId} ${kind}`;
 
   const readNewest = Effect.fnUntraced(function* ({ kind, body }: CopySource) {
@@ -274,12 +278,22 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
     const { capabilities } = peer;
     if (capabilities.moorageProducts === true) return yield* notTaken("keeps-its-own");
     if (capabilities.moorageCopies?.includes(kind) !== true) return yield* notTaken("older");
+    agentsAsk.set(peer.link.environmentId, capabilities.moorageMainServer === true);
     const { environmentId, label } = yield* environment.getDescriptor;
+    const mainServer = Option.isNone(products)
+      ? undefined
+      : yield* products.value.mainServerId.pipe(
+          Effect.mapError((cause) => notTaken("failed", { cause })),
+        );
     const offer = Effect.fnUntraced(function* (withBody: boolean) {
       const request = yield* encodeRequest({
         kind,
         digest: copy.digest,
-        from: { environmentId, label: label.slice(0, 256) },
+        from: {
+          environmentId,
+          label: label.slice(0, 256),
+          ...(mainServer === undefined ? {} : { mainServer }),
+        },
         ...(withBody ? { body: copy.body, blobs: copy.blobs } : {}),
       }).pipe(Effect.mapError((cause) => notTaken("failed", { cause })));
       const bytes = new TextEncoder().encode(request);
@@ -517,7 +531,8 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
             };
           }),
         );
-        return { environmentId, label, copies };
+        const asks = agentsAsk.get(environmentId);
+        return { environmentId, label, copies, ...(asks === undefined ? {} : { agentsAsk: asks }) };
       }),
     );
     const ended = (yield* expired(live)).flatMap(({ environmentId, link }) =>

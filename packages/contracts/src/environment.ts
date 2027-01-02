@@ -245,6 +245,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Accepts `t3_thread_delegation_claims`, which releases threads a linked environment never
       delegated, and `T3-Keep-Link-Expiry`, so that call does not renew the link. */
   delegationClaims: Schema.optionalKey(Schema.Boolean),
+  /** Accepts `t3_thread_captain_claim`: a captain in a linked environment can take over threads
+      here, and this one's captains can take over threads there. */
+  captainClaims: Schema.optionalKey(Schema.Boolean),
   /** Accepts `t3_thread_import`, for threads handed off here from a linked environment. */
   threadImport: Schema.optionalKey(Schema.Boolean),
   /** Accepts a gzip-compressed tar for a No project thread move. */
@@ -313,6 +316,16 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * that keeps Products; that one takes none and answers `moorage.copies.sent`.
    */
   moorageCopies: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Moorage Next: its agents ask a linked main server for Work Items, skills and instructions, and
+   * one that keeps Products answers them.
+   */
+  moorageMainServer: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Moorage Next: the main server whose Work Items its agents use, once it knows one. Only signed-in
+   * apps are told, as they connect; a linked server's descriptor leaves it out.
+   */
+  moorageAsks: Schema.optionalKey(EnvironmentId),
   /** Moorage Next: says at `moorage.instructions.ofThread` what a thread was told of its Product. */
   moorageInstructions: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the MCP servers of Products and Projects, at `moorage.mcp.*`. */

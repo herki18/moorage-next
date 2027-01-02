@@ -63,6 +63,7 @@ import * as ArtifactCapture from "../moorage/artifacts/ArtifactCapture.ts";
 import * as SnapTools from "../moorage/artifacts/SnapTools.ts";
 import * as ArtifactCommentTools from "../moorage/artifacts/artifactCommentTools.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
+import * as AgentPullRequestEnds from "../orchestration-v2/AgentPullRequestEnds.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -79,6 +80,7 @@ import {
 } from "../telemetry/ProviderDimensions.ts";
 import { advertisedJsonSchema, linkOnlyParameters } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
+import { CAPTAIN_TOOL_REFUSAL, CAPTAIN_TOOLS } from "./captainTools.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
@@ -148,6 +150,8 @@ import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
+import * as MoorageMainServerHandlers from "../moorage/mainServer/handlers.ts";
+import { MainServerToolkit as MoorageMainServerToolkit } from "../moorage/mainServer/tools.ts";
 import * as MoorageCheckoutHandlers from "../moorage/products/agent/handlers.ts";
 import { ProjectCheckoutToolkit as MoorageCheckoutToolkit } from "../moorage/products/agent/tools.ts";
 import * as MoorageSkillsHandlers from "../moorage/skills/agent/handlers.ts";
@@ -586,6 +590,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       questionCursor:
         limited.client?.linked === true
           ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]
+          : undefined,
+      captainClaimId:
+        limited.client?.linked === true
+          ? request.headers[McpInvocationContext.CAPTAIN_CLAIM_HEADER]
           : undefined,
       linkedEnvironments: linksDisabled === undefined,
       agentFeedback,
@@ -1901,7 +1909,10 @@ export const layerAttachmentToolkit = servedToolkitRegistration(
 export const layerPullRequestsToolkit = servedToolkitRegistration(
   PullRequestsToolkit,
   PullRequestsHandlers.layer,
-).pipe(Layer.provide(PullRequestWatchService.layer));
+).pipe(
+  // The same instance the watch reads, by layer memoization.
+  Layer.provide(Layer.merge(PullRequestWatchService.layer, AgentPullRequestEnds.layer)),
+);
 
 const layerIssuesToolkit = servedToolkitRegistration(IssuesToolkit, IssuesHandlers.layer);
 
@@ -1995,6 +2006,7 @@ export const layerTools = Layer.mergeAll(
   layerMessageToolkit,
   // Moorage Next's tools; no T3_MCP_TOOLS copy, so their rows show as plain tool calls.
   toolkitRegistration(MoorageWorkToolkit, MoorageWorkHandlers.layer),
+  toolkitRegistration(MoorageMainServerToolkit, MoorageMainServerHandlers.layer),
   toolkitRegistration(MoorageCheckoutToolkit, MoorageCheckoutHandlers.layer),
   toolkitRegistration(MoorageSkillsToolkit, MoorageSkillsHandlers.layer),
   toolkitRegistration(MoorageInstructionsToolkit, MoorageInstructionsHandlers.layer),
@@ -2204,9 +2216,28 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
   });
 });
 
+const isCaptain = Effect.map(
+  Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+  Option.exists((scope) => scope.capabilities.has("captain")),
+);
+
+/** A thread that became a captain can still name a tool from its earlier turns. */
+const layerCaptainCalls = McpServer.middleware()(
+  (effect, { method, target }) =>
+    method !== "tools/call" || CAPTAIN_TOOLS.has(target)
+      ? effect
+      : Effect.flatMap(isCaptain, (captain) =>
+          captain
+            ? Effect.fail(new McpSchema.InvalidParams({ message: CAPTAIN_TOOL_REFUSAL }))
+            : effect,
+        ),
+  { global: true },
+);
+
 /**
  * A provider session sending `MCP_TOOL_EXPOSURE_HEADER` (`deferred` or `deferred-proxy`)
- * lists only its core set (plus any tools dynamically loaded in `deferred` mode).
+ * lists only its core set (plus any tools dynamically loaded in `deferred` mode). A captain lists
+ * its own short set, however its client loads tools.
  * Calls are never gated, and every other client lists everything except `tool_search`/`tool_call`.
  */
 const layerDeferredListing = McpServer.visibility(
@@ -2224,6 +2255,9 @@ const layerDeferredListing = McpServer.visibility(
       ) {
         return false;
       }
+      if (Option.exists(scope, ({ capabilities }) => capabilities.has("captain"))) {
+        return CAPTAIN_TOOLS.has(target);
+      }
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
       if (mode === undefined || providerSessionId === undefined) {
         return target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL;
@@ -2239,6 +2273,7 @@ export const layerToolSearch = Layer.mergeAll(
   servedToolkitRegistration(ToolSearchToolkit, ToolSearchHandlers.layer),
   Layer.effectDiscard(registerToolCall()),
   layerDeferredListing,
+  layerCaptainCalls,
 ).pipe(Layer.provide(layerToolExposure));
 
 /**

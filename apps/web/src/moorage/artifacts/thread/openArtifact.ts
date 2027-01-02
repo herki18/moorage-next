@@ -11,12 +11,12 @@ import { toastManager } from "~/components/ui/toast";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { moorageSurface } from "../../panel/surface";
-import { lastScopeSlug } from "../../products/store";
 import { artifactsEnvironment } from "../data";
 import { isSendable, type Artifact } from "../kinds";
 import { picturesAround } from "../picturesAround";
-import { serverInAddress } from "../server";
 import { dragText } from "./artifactFiles";
+
+// Keep the Products store out of this file: it starts reading as it loads, and every message loads this.
 
 /** Opens an artifact beside its thread, in the place of the one that is open. */
 export function openThreadArtifact(
@@ -49,14 +49,6 @@ export function openThreadArtifacts(threadRef: ScopedThreadRef) {
     .getState()
     .openMoorage(threadRef, moorageSurface("artifacts", "thread", "Artifacts"));
 }
-
-/** The Artifacts page with only what one thread holds. */
-export const threadArtifactsPage = ({ environmentId, threadId }: ScopedThreadRef) =>
-  ({
-    to: "/products/$projectSlug",
-    params: { projectSlug: lastScopeSlug() },
-    search: { view: "artifacts", thread: threadId, env: serverInAddress(environmentId) },
-  }) as const;
 
 /** Opens one picture in T3 Code's viewer, whose arrows walk through those beside it. */
 export async function openPicture(

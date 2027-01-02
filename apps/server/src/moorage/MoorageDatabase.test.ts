@@ -42,10 +42,13 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
       Effect.gen(function* () {
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_at`;
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_what`;
+        yield* sql`ALTER TABLE artifact_comments DROP COLUMN quote`;
         yield* sql`DROP TABLE thread_instructions`;
         yield* sql`DROP TABLE thread_skills`;
         yield* sql`DROP TABLE placed_mcp_servers`;
         yield* sql`DROP TABLE mcp_server_keys`;
+        yield* sql`DROP TABLE main_server`;
+        yield* sql`DROP TABLE answered_requests`;
         yield* sql`DROP TABLE copies_received`;
         yield* sql`DROP TABLE copy_blobs`;
         yield* sql`DROP TABLE copies_sent`;
@@ -72,8 +75,30 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         "8_Copies",
         "9_ThreadSkills",
         "10_PlacedMcpServers",
+        "11_MainServer",
+        "12_CommentQuote",
       ],
     );
     yield* opened((sql) => sql`SELECT fixed_at, fixed_what FROM artifacts`);
+  }).pipe(Effect.provide(layerPlatform)),
+);
+
+it.effect("knows the main server of a computer that had its copies before", () =>
+  Effect.gen(function* () {
+    yield* opened((sql) =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE artifact_comments DROP COLUMN quote`;
+        yield* sql`DROP TABLE main_server`;
+        yield* sql`DROP TABLE answered_requests`;
+        yield* sql`DELETE FROM moorage_migrations WHERE migration_id >= 11`;
+        for (const kind of ["instructions", "skills"])
+          yield* sql`
+            INSERT INTO copies_received VALUES (${kind}, 'linux', 'Linux', 'link', 'd', '{}', '[]', 1)
+          `;
+      }),
+    );
+    assert.deepStrictEqual(yield* opened((sql) => sql`SELECT * FROM main_server`), [
+      { one: 1, id: null, environment_id: "linux", label: "Linux", session_id: "link" },
+    ]);
   }).pipe(Effect.provide(layerPlatform)),
 );

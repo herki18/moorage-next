@@ -149,6 +149,13 @@ export const recentDelegationsAtom = Atom.make((get) => {
     : NO_RECENT_DELEGATIONS;
 }).pipe(Atom.withLabel("mobile:recent-delegations"));
 
+export const usageLimitsShowOtherModelsAtom = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
+  return (
+    AsyncResult.isSuccess(preferences) && preferences.value.usageLimitsShowOtherModels === true
+  );
+});
+
 export function resizeImageAttachmentsFromPreferences(
   preferences: MobilePreferences.Preferences | undefined,
 ): boolean {

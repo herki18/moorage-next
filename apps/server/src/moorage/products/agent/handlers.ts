@@ -255,7 +255,7 @@ const make = Effect.gen(function* () {
   return {
     project_checkouts: McpToolAccess.reads(({ project: slug }) =>
       Effect.gen(function* () {
-        yield* McpInvocationContext.requireMcpCapability("work");
+        yield* McpInvocationContext.requireMcpCapability("project-code");
         const { project } = yield* projectNamed(slug);
         const computers = yield* computersOf(project);
         return {
@@ -281,7 +281,7 @@ const make = Effect.gen(function* () {
         }
         if (Option.isNone(store))
           return yield* new MoorageProductsUnavailableError({ operation: "elsewhere" });
-        yield* McpInvocationContext.requireMcpCapability("work");
+        yield* McpInvocationContext.requireMcpCapability("project-code");
         const { service, project } = yield* projectNamed(input.project);
         const target = input.environmentId ?? scope.environmentId;
         const [computer] = yield* computersOf(project, target);

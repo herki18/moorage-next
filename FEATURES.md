@@ -122,6 +122,10 @@ and desktop app.
   ([#2](https://github.com/herki18/moorage-next/pull/2))
 - A thread holds its Work Items, and each item shows its threads. (moorage#7034,
   [#14](https://github.com/herki18/moorage-next/pull/14))
+- Agents on every linked computer use the same Work Items, skills and instructions, kept on one main
+  server. Each change shows the computer, thread and agent it came from, and a yes counts where you
+  typed it. While the main server is off, agents carry on and say what wasn't recorded. The map of
+  environments marks the main server. (Story 11766)
 - Agents read, file and update Work Items, and accept, reject or mark one Done when you ask.
   Accepting is one click, with no words needed. An agent that takes on an item nobody accepted is
   told to get your yes before it builds. An agent that another agent started decides on an item only
@@ -224,6 +228,11 @@ and desktop app.
 - Text selected in an artifact beside a thread can be cited in the message, and its open comments
   go into the message with one click. (Stories 11762, 11763 and 11764,
   [#133](https://github.com/herki18/moorage-next/pull/133))
+- A page an agent drew can ask: your answers go from its button into the message box, for you to send,
+  also in the phone apps. (Story 11773,
+  [#136](https://github.com/herki18/moorage-next/pull/136))
+- A comment can be about words selected in an artifact, and a side chat can be asked about them.
+  (Stories 11774 and 11775, [#136](https://github.com/herki18/moorage-next/pull/136))
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.

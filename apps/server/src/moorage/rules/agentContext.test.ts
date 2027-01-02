@@ -18,11 +18,12 @@ import { HELPER_WORK_TOOLS, helperWorkRules, WORK_TOOLS, workRules } from "./wor
 const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
 
-const rulesFor = (driver: string, helper = false) =>
+const rulesFor = (driver: string, helper = false, linked = false) =>
   agentRules({
     driver,
     capabilities: new Set(["orchestration", "work", "skills", "skills-propose"]),
     helper,
+    linked,
   });
 
 describe("what Moorage Next adds to an agent's context", () => {
@@ -37,6 +38,7 @@ describe("what Moorage Next adds to an agent's context", () => {
         claudeRulesBytes: rulesBytes("claudeAgent"),
         codexRulesBytes: rulesBytes("codex"),
         helperRulesBytes: rulesBytes("codex", true),
+        linkedRulesBytes: rulesBytes("codex", false, true),
         skillListBytes: bytes(
           skillsIndex({
             skills: [
@@ -81,7 +83,7 @@ describe("what Moorage Next adds to an agent's context", () => {
 
   it("stays below what Codex takes in one entry", () => {
     for (const helper of [false, true]) {
-      for (const section of productInstructionSections(rulesFor("codex", helper))) {
+      for (const section of productInstructionSections(rulesFor("codex", helper, true))) {
         expect(bytes(section)).toBeLessThan(CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
       }
     }
