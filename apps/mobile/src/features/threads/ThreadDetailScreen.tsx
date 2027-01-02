@@ -84,6 +84,7 @@ import type {
   RuntimeRequestId,
   RunId,
 } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   isProviderNativeSubagentThread,
@@ -294,7 +295,7 @@ import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar";
-import type { ThreadContentPresentation } from "./threadContentPresentation";
+import type { ThreadContentPresentation } from "@t3tools/client-runtime/thread-connection-status";
 import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
@@ -390,7 +391,7 @@ export interface ThreadDetailScreenProps {
   readonly onRemoveDraftImage: (imageId: string) => void;
   readonly onStopThread: () => void;
   /** Present while the thread's queue is held. */
-  readonly onResumeQueue: (() => Promise<void>) | null;
+  readonly onResumeQueue: ((continueOn?: ModelSelection) => Promise<void>) | null;
   readonly missingWorkspace?: ReturnType<typeof useMissingWorkspace>;
   readonly offersSideChat: boolean;
   readonly onSendMessage: (
@@ -2266,6 +2267,13 @@ function ThreadDetailBody(
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}
                       environmentId={props.environmentId}
+                      onContinueOn={
+                        props.canOperateThread &&
+                        !isProviderSubagent &&
+                        !threadHandoffClosesComposer(props.selectedThread.handoff)
+                          ? props.onResumeQueue
+                          : null
+                      }
                     />
                     {props.composerDraftKey && props.activePendingUserInput === null ? (
                       <UsedUpNotice
@@ -2356,6 +2364,7 @@ function ThreadDetailBody(
                         <ComposerUsageLimits
                           report={usageLimitsReport}
                           environmentId={props.environmentId}
+                          modelSelection={props.selectedThread.modelSelection}
                           maxHeight={usageLimitsMaxHeight}
                           onClose={dismissUsageLimits}
                         />

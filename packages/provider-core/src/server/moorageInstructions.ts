@@ -3,8 +3,8 @@ import * as Schema from "effect/Schema";
 import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
 
 // Moorage Next: what people wrote for a Product and its Projects, given to the threads that work
-// there, and the server's own texts for agents. The server puts both together once a turn; every
-// provider sends the same text.
+// there, how the work of a Project is delivered, and the server's own texts for agents. The server
+// puts them together once a turn; every provider sends the same text.
 
 /** The server's own texts, each under a tag of this name. */
 const ServerSection = Schema.Literals([
@@ -18,7 +18,8 @@ const ServerSection = Schema.Literals([
 type ServerSection = typeof ServerSection.Type;
 
 export const ProductInstructions = Schema.Struct({
-  kind: Schema.Literals(["product", "project"]),
+  /** `delivery` is made from a Project's settings; a person wrote the others. */
+  kind: Schema.Literals(["product", "project", "delivery"]),
   slug: Schema.String,
   name: Schema.String,
   /** The Project's, to tell the Projects of a thread with several folders apart. */
@@ -33,7 +34,11 @@ export const ProductInstructions = Schema.Struct({
 });
 export type ProductInstructions = typeof ProductInstructions.Type;
 
-const TAGS = { product: "product_instructions", project: "project_instructions" } as const;
+const TAGS = {
+  product: "product_instructions",
+  project: "project_instructions",
+  delivery: "project_delivery",
+} as const;
 const ALL_TAGS: ReadonlyArray<string> = [...Object.values(TAGS), ...ServerSection.literals];
 const LABEL_MAX_BYTES = 200;
 const encoder = new TextEncoder();
@@ -117,13 +122,15 @@ export const makeInstructionsOnce = () => {
 
 /**
  * For the subagents a provider starts by itself: no rules that are meant for the agent a person
- * talks to, and no word of a text that ended, which is news only to a conversation that had it.
+ * talks to, such as how to deliver, and no word of a text that ended, which is news only to a
+ * conversation that had it.
  */
 export const subagentInstructions = (
   instructions: ReadonlyArray<ProductInstructions> | undefined,
 ): ReadonlyArray<ProductInstructions> =>
   (instructions ?? []).flatMap((entry) => {
-    if (entry.section === undefined) return entry.version > 0 ? [entry] : [];
+    if (entry.section === undefined)
+      return entry.version > 0 && entry.kind !== "delivery" ? [entry] : [];
     return entry.forSubagents === undefined ? [] : [{ ...entry, text: entry.forSubagents }];
   });
 
@@ -142,6 +149,15 @@ export const runtimeForSubagents = <
   },
 });
 
+const INTRODUCTIONS = {
+  product: (name: string) =>
+    `Written for every project of the product ${name}. The user's messages come first, then the project's instructions, then these.`,
+  project: (name: string) =>
+    `Written for the project ${name}. The user's messages come first, then these, then the product's.`,
+  delivery: (name: string) =>
+    `From the settings of the project ${name}. The user's messages come first.`,
+} as const;
+
 const section = (instructions: ProductInstructions): string => {
   if (instructions.section !== undefined) {
     return `<${instructions.section}>\n${withoutOurTags(instructions.text)}\n</${instructions.section}>`;
@@ -154,12 +170,8 @@ const section = (instructions: ProductInstructions): string => {
   );
   const body =
     instructions.version === 0
-      ? `The instructions for the ${instructions.kind} ${name} have ended. Stop following any earlier ones in this conversation.`
-      : `${
-          instructions.kind === "product"
-            ? `Written for every project of the product ${name}. The user's messages come first, then the project's instructions, then these.`
-            : `Written for the project ${name}. The user's messages come first, then these, then the product's.`
-        } This is the current text and replaces any earlier one.\n\n${withoutOurTags(instructions.text)}`;
+      ? `The instructions for the ${instructions.kind === "product" ? "product" : "project"} ${name} have ended. Stop following any earlier ones in this conversation.`
+      : `${INTRODUCTIONS[instructions.kind](name)} This is the current text and replaces any earlier one.\n\n${withoutOurTags(instructions.text)}`;
   return `<${tag}>\n${body}\n</${tag}>`;
 };
 

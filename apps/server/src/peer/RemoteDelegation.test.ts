@@ -96,7 +96,10 @@ import * as RemoteDelegation from "./RemoteDelegation.ts";
 // would for a local child.
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
-const box = descriptorOf("environment-box", "Box", { runScopedThreadWait: true });
+const box = descriptorOf("environment-box", "Box", {
+  runScopedThreadWait: true,
+  moorageAnyAccount: true,
+});
 /** The box on a version whose thread waits name the thread's latest answer, whoever sent it. */
 const olderBox = descriptorOf("environment-box", "Box");
 const boxProject = ProjectId.make("project:box");
@@ -269,6 +272,8 @@ const boxProjects: ReadonlyArray<Project> = [
 interface BoxOptions {
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly workspaceRoot?: string;
+  /** The box's accounts, when not its one Claude instance. */
+  readonly providers?: ReadonlyArray<ServerProvider>;
   /** Receives the box's own orchestration, which holds the claims it lists. */
   readonly core?: Ref.Ref<Orchestrator.OrchestratorV2["Service"] | null>;
 }
@@ -752,6 +757,7 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
     Effect.map(ThreadManagement.ThreadManagementService, (base) =>
       ThreadManagement.ThreadManagementService.of({
         ...base,
+        isProviderInstanceEnabledForProject: () => Effect.succeed(true),
         getThreadShell: (threadId) =>
           there(mocked.getThreadShell(threadId), (real) => real.getThreadShell(threadId)),
         getProjectThreadRecords: (input, kinds, options) =>
@@ -842,13 +848,14 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
       }),
     ),
   );
-  const boxClaudeAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
-    instanceId: boxClaude.instanceId,
-    driver: boxClaude.driver,
+  const providers = options?.providers ?? [boxClaude];
+  const boxAdapters = providers.map((provider): ProviderAdapter.ProviderAdapter["Service"] => ({
+    instanceId: provider.instanceId,
+    driver: provider.driver,
     getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("No provider process needed"),
-  };
+  }));
   const layerBoxEnv = Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(box.environmentId),
     getDescriptor: Effect.succeed(box),
@@ -884,8 +891,8 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
         ),
       ),
     ),
-    Layer.provide(ProviderRegistryMock.layer([boxClaude])),
-    Layer.provide(ProviderAdapterRegistry.layerFromAdapters([boxClaudeAdapter])),
+    Layer.provide(ProviderRegistryMock.layer(providers)),
+    Layer.provide(ProviderAdapterRegistry.layerFromAdapters(boxAdapters)),
     Layer.provide(
       Layer.effect(
         ProjectService.ProjectService,
@@ -1619,6 +1626,90 @@ it.effect("a task naming another driver there runs on it with the options saved 
       });
       expect(result.isError).toBe(false);
       expect((yield* Ref.get(thread.launchedWith))?.modelSelection).toEqual(saved);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+/** A Claude account on the box, whose sign-in email must not reach the laptop. */
+const boxAccount = (name: string, usedPercent: number, resetsAt: string): ServerProvider => ({
+  ...boxClaude,
+  instanceId: ProviderInstanceId.make(name),
+  displayName: `Box ${name}`,
+  auth: { status: "authenticated", email: `${name}@example.com` },
+  usageLimits: {
+    checkedAt: boxClaude.checkedAt,
+    windows: [{ id: "seven_day", kind: "weekly", label: "Weekly", usedPercent, resetsAt }],
+  },
+});
+
+const delegateToAny = (
+  laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
+  clientRequestId: string,
+) =>
+  laptopEnv.call("delegate_task", {
+    task: "Run the suite on the box.",
+    target: {
+      environmentId: box.environmentId,
+      providerInstanceId: "any-claudeAgent",
+      model: "claude-sonnet-4-6",
+    },
+    clientRequestId,
+  });
+
+it.effect("tasks for any account spread over the box's accounts with room", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const back = "2099-01-01T00:00:00.000Z";
+      const { thread, a } = yield* setupDelegation({
+        box: {
+          providers: [
+            boxAccount("spent", 100, back),
+            boxAccount("half", 50, back),
+            boxAccount("fresh", 10, back),
+          ],
+        },
+      });
+      const accounts: Array<string | undefined> = [];
+      for (const helper of ["1", "2", "3"]) {
+        const result = yield* delegateToAny(a, helper);
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        accounts.push((yield* Ref.get(thread.launchedWith))?.modelSelection.instanceId);
+      }
+      expect(accounts).toEqual(["fresh", "half", "fresh"]);
+      // The task here shows the account it got, and a repeated call keeps it.
+      const repeated = yield* delegateToAny(a, "3");
+      expect(repeated.structuredContent).toMatchObject({ providerInstanceId: "fresh" });
+      expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(3);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a task for any account starts nothing when the box has none with room or is older", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a, b } = yield* setupDelegation({
+        box: {
+          providers: [
+            boxAccount("later", 100, "2099-01-01T00:00:00.000Z"),
+            boxAccount("sooner", 100, "2098-01-01T00:00:00.000Z"),
+          ],
+        },
+      });
+      const spent = yield* delegateToAny(a, "1");
+      expect(spent.isError).toBe(true);
+      const answer = JSON.stringify(spent.content);
+      expect(answer).toContain(
+        "On Box: Every claudeAgent account is used up for claude-sonnet-4-6, so nothing was started. Box sooner is back first, at 2098-01-01T00:00:00.000Z.",
+      );
+      expect(answer).not.toContain("@example.com");
+
+      yield* Ref.set(b.descriptor, olderBox);
+      const older = yield* delegateToAny(a, "2");
+      expect(older.isError).toBe(true);
+      expect(JSON.stringify(older.content)).toContain(
+        "Box runs a version that cannot pick an account itself",
+      );
+      expect(yield* Ref.get(thread.launched)).toBeNull();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

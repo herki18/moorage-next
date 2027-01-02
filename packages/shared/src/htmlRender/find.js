@@ -10,7 +10,7 @@ if (window.parent !== window) {
     "::highlight(t3-found){background-color:#fde68a;color:#1c1917}" +
     "::highlight(t3-found-now){background-color:#f59e0b;color:#1c1917}";
 
-  function find(words, at) {
+  function find(words, at, copied) {
     if (!style.isConnected) document.head.append(style);
     const folds = (range) => {
       const found = [];
@@ -19,14 +19,16 @@ if (window.parent !== window) {
       return found;
     };
     // A part on another tab of the page has no place to go to. One folded away can be opened.
-    const places = findInElement(document.body, words).filter(
+    const places = findInElement(document.body, words, copied).filter(
       (range) => range.getClientRects().length > 0 || folds(range).length > 0,
     );
     const now = places[places.length === 0 ? 0 : at % places.length];
     if (now) for (const fold of folds(now)) fold.open = true;
     if (window.Highlight && CSS.highlights) {
-      CSS.highlights.set("t3-found", new Highlight(...places.filter((place) => place !== now)));
-      CSS.highlights.set("t3-found-now", now ? new Highlight(now) : new Highlight());
+      // A copied text can be a whole section, which the strong colour would shout.
+      const soft = copied ? [now] : places.filter((place) => place !== now);
+      CSS.highlights.set("t3-found", new Highlight(...soft.filter(Boolean)));
+      CSS.highlights.set("t3-found-now", now && !copied ? new Highlight(now) : new Highlight());
     }
     // Only for a part of the page that scrolls by itself; the host scrolls the page.
     now?.startContainer.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -36,8 +38,9 @@ if (window.parent !== window) {
 
   window.addEventListener("message", ({ data, source }) => {
     if (source !== window.parent || data?.jsonrpc !== "2.0" || data.method !== FIND_METHOD) return;
-    const { words, at } = data.params ?? {};
-    if (typeof words === "string" && Number.isInteger(at) && at >= 0) find(words, at);
+    const { words, at, copied } = data.params ?? {};
+    if (typeof words === "string" && Number.isInteger(at) && at >= 0)
+      find(words, at, copied === true);
   });
   if (document.readyState === "complete") send({ ready: true });
   else window.addEventListener("load", () => send({ ready: true }));

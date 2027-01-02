@@ -99,6 +99,14 @@ and desktop app.
 - A thread that an agent starts from another thread gets a folder of its own too, by the same Workspace
   setting, unless the agent asks for the shared one. (Bug 11800,
   [#147](https://github.com/herki18/moorage-next/pull/147))
+- Every agent that works in a Project, on linked computers too, is told its delivery branch and opens
+  pull requests into it. A change reaches open threads with their next message. (Story 11826,
+  [#154](https://github.com/herki18/moorage-next/pull/154))
+- A Project's setup command that is changed, added or emptied reaches the folders the Project already
+  has, on a computer that was away once it is connected with an app open. A setup somebody changed on
+  one computer stays, and so does one the repository brings in its `t3.json`. One that was only
+  deleted there comes back; turn off that it runs in new worktrees instead. (Story 11826,
+  [#154](https://github.com/herki18/moorage-next/pull/154))
 - A folder that becomes a Project's code goes by the Project's name in the app, unless you named it.
   ([#108](https://github.com/herki18/moorage-next/pull/108))
 - A download of a Project's code that a restart cut off can be tried again, from its own banner or
@@ -265,6 +273,8 @@ and desktop app.
   [#143](https://github.com/herki18/moorage-next/pull/143))
 - The search finds artifacts by what they say too, shows the sentence around the words, and opens the
   artifact at that place. (Story 11823, [#149](https://github.com/herki18/moorage-next/pull/149))
+- A citation from an artifact opens it at the cited words and marks them. (Story 11837,
+  [#160](https://github.com/herki18/moorage-next/pull/160))
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.

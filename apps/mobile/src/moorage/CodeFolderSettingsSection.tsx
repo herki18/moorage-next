@@ -10,12 +10,11 @@ export function CodeFolderSettingsSection(props: {
   readonly page: ScopedSettings;
   /** Opens the folder's form; null where no one computer's folder can be shown. */
   readonly folderRow: ReactNode;
-  readonly footer: string | undefined;
 }) {
   const gt = useGT();
   const { page } = props;
   return (
-    <SettingsSection separated title={gt`Clones`} footer={props.footer}>
+    <SettingsSection separated title={gt`Clones`}>
       {props.folderRow}
       <SettingSwitch
         page={{

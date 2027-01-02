@@ -1,6 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { DragEvent } from "react";
@@ -15,6 +16,7 @@ import { artifactsEnvironment } from "../data";
 import { isSendable, type Artifact } from "../kinds";
 import { picturesAround } from "../picturesAround";
 import { dragText } from "./artifactFiles";
+import { setCitedWords } from "./citedWords";
 
 // Keep the Products store out of this file: it starts reading as it loads, and every message loads this.
 
@@ -32,6 +34,7 @@ export function openThreadArtifact(
   { number, title = "Artifact" }: Named,
   chosenIn?: string,
 ) {
+  setCitedWords(threadRef, null);
   const store = useRightPanelStore.getState();
   const { surfaces, activeSurfaceId } = selectThreadRightPanelState(store.byThreadKey, threadRef);
   const surface = moorageSurface("artifact", String(number), title);
@@ -51,8 +54,12 @@ export const openArtifactInTab = (
     .getState()
     .openMoorage(threadRef, moorageSurface("artifact", String(number), title));
 
-/** Opens an artifact known only by its number, such as a citation's, under its own name. */
-export async function openNumberedArtifact(threadRef: ScopedThreadRef, number: number) {
+/** Opens the artifact a citation comes from, known only by its number, at the cited words. */
+export async function openCitedArtifact(
+  threadRef: ScopedThreadRef,
+  number: number,
+  { text }: Pick<AssistantCitation, "text">,
+) {
   const read = await executeAtomQuery(
     appAtomRegistry,
     artifactsEnvironment.artifact({
@@ -62,6 +69,7 @@ export async function openNumberedArtifact(threadRef: ScopedThreadRef, number: n
     { reportFailure: false, reportDefect: false },
   );
   openThreadArtifact(threadRef, read._tag === "Success" ? read.value : { number });
+  setCitedWords(threadRef, { number, text });
 }
 
 /** Opens the list of what a thread holds, beside it. */

@@ -21,7 +21,6 @@ import { middleEllipsis } from "../ui/middleEllipsis.ts";
 import { Pressable } from "../ui/Pressable.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { queueComposerDraft } from "../features/thread/Composer.tsx";
-import { usageLevelColor } from "./accountUsage.tsx";
 import { ACCOUNT_MAX_CHARS } from "./DelegateRowText.tsx";
 import { useMinuteMs } from "./useServerUpdateActions.ts";
 
@@ -156,7 +155,7 @@ function Helper(props: {
       <Icon
         name={STATE_ICONS[helper.state]}
         size={12}
-        color={helper.state === "out-of-limit" ? usageLevelColor("low", "") : theme.iconSubtle}
+        color={helper.state === "out-of-limit" ? theme.warningForeground : theme.iconSubtle}
       />
       <Text
         fontSize={14}

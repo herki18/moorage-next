@@ -18,6 +18,7 @@ import {
 import { threadFamilyRead, type ThreadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import { currentThreadGroup } from "@t3tools/client-runtime/state/thread-groups";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import { messageModelSelection } from "@t3tools/client-runtime/moorage-message-model";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { CommandId, MessageId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -1027,6 +1028,16 @@ export function createThreadOutboxDelivery(): {
       settings,
       currentConfig.providers,
     );
+    // A message written without its own model takes the thread's as it is now.
+    const modelSelection =
+      queuedMessage.modelSelection === undefined
+        ? messageModelSelection({
+            pick: sendSettings.modelSelection,
+            thread: thread.modelSelection,
+            ahead: [],
+          })
+        : sendSettings.modelSelection;
+    const sendModel = modelSelection === undefined ? {} : { modelSelection };
     if (queuedMessage.compactBeforeSend === true) {
       if (!hasAccess()) return;
       // Queued, since steering a running turn with a compaction is rejected.
@@ -1043,7 +1054,7 @@ export function createThreadOutboxDelivery(): {
             attachments: [],
             idleCompaction: "onReturn",
           },
-          modelSelection: sendSettings.modelSelection,
+          ...sendModel,
           runtimeMode: sendSettings.runtimeMode,
           interactionMode: sendSettings.interactionMode,
           createdAt: queuedMessage.createdAt,
@@ -1088,7 +1099,7 @@ export function createThreadOutboxDelivery(): {
           ),
           attachments: prepared.attachments,
         },
-        modelSelection: sendSettings.modelSelection,
+        ...sendModel,
         titleSeed: deriveThreadTitleSeed(
           { text: queuedMessage.text, attachments: queuedMessage.attachments },
           m,
