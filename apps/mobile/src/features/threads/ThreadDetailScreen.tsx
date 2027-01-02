@@ -84,6 +84,7 @@ import type {
   RuntimeRequestId,
   RunId,
 } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   isProviderNativeSubagentThread,
@@ -389,7 +390,7 @@ export interface ThreadDetailScreenProps {
   readonly onRemoveDraftImage: (imageId: string) => void;
   readonly onStopThread: () => void;
   /** Present while the thread's queue is held. */
-  readonly onResumeQueue: (() => Promise<void>) | null;
+  readonly onResumeQueue: ((continueOn?: ModelSelection) => Promise<void>) | null;
   readonly missingWorkspace?: ReturnType<typeof useMissingWorkspace>;
   readonly offersSideChat: boolean;
   readonly onSendMessage: (
@@ -2265,6 +2266,13 @@ function ThreadDetailBody(
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}
                       environmentId={props.environmentId}
+                      onContinueOn={
+                        props.canOperateThread &&
+                        !isProviderSubagent &&
+                        !threadHandoffClosesComposer(props.selectedThread.handoff)
+                          ? props.onResumeQueue
+                          : null
+                      }
                     />
                     {!isCaptain ? (
                       <ChildThreadApprovals
@@ -2348,6 +2356,7 @@ function ThreadDetailBody(
                         <ComposerUsageLimits
                           report={usageLimitsReport}
                           environmentId={props.environmentId}
+                          modelSelection={props.selectedThread.modelSelection}
                           maxHeight={usageLimitsMaxHeight}
                           onClose={dismissUsageLimits}
                         />

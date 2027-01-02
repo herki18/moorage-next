@@ -19,7 +19,6 @@ import { Icon } from "../ui/Icon.tsx";
 import { Pressable } from "../ui/Pressable.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { queueComposerDraft } from "../features/thread/Composer.tsx";
-import { usageLevelColor } from "./accountUsage.tsx";
 
 interface Props {
   readonly threadRef: ScopedThreadRef;
@@ -148,7 +147,7 @@ function Helper(props: {
       <Icon
         name={STATE_ICONS[helper.state]}
         size={12}
-        color={helper.state === "out-of-limit" ? usageLevelColor("low", "") : theme.iconSubtle}
+        color={helper.state === "out-of-limit" ? theme.warningForeground : theme.iconSubtle}
       />
       <Text
         fontSize={14}

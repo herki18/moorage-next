@@ -14,7 +14,7 @@ import {
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { OpenAI } from "../Icons";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
@@ -38,6 +38,8 @@ type RecoveryProps = {
   resetPassed?: boolean;
   displayPassed?: boolean;
   onChange: (recovery: OrchestrationV2LimitRecoveryUpdate) => Promise<void>;
+  /** Moorage Next: the row that offers another account. */
+  continueOn?: ReactNode;
 };
 
 function parseEpochMs(isoDate: string | null): number | null {
@@ -125,6 +127,7 @@ function usageLimitRecoveryBannerItem(
       title: resolve(msg("Usage limit reached")),
       description: resetDescription,
       actions: recoveryActions,
+      children: props.continueOn,
     };
   }
   // OpenAI's partner guidelines specify this ChatGPT notice and its actions.
@@ -154,6 +157,7 @@ function usageLimitRecoveryBannerItem(
         )}
       </>
     ),
+    children: props.continueOn,
   };
 }
 

@@ -37,6 +37,7 @@ vi.mock("../../components/ui/Button", () => ({
     </button>
   ),
 }));
+vi.mock("../../moorage/useContinueOnAccount", () => ({ useContinueOnAccount: () => null }));
 vi.mock("../../state/threads", () => ({ threadEnvironment: { updateMetadata: {} } }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
 

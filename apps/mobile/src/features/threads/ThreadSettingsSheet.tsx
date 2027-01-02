@@ -85,6 +85,7 @@ import {
 import { ChatGptSharingStatus } from "./ChatGptSharingStatus";
 import { environmentCatalog } from "../../connection/catalog";
 import { useEnvironmentQuery } from "../../state/query";
+import { useNowMinuteMs } from "../../lib/clock";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useThreadReportedModelSelection } from "../../state/entities";
 import {
@@ -117,9 +118,12 @@ import type { AccountUsage } from "@t3tools/shared/moorageAccountUsage";
 import {
   ModelRowUsage,
   RailAccountUsage,
+  railIconOpacity,
   SheetAccountLimits,
   useAccountUsageLabel,
   useAccountUsages,
+  useModelUsageLabel,
+  useRefreshUsageOnOpen,
 } from "../../moorage/modelPicker/AccountUsage";
 import {
   compatibleRuntimeModeForChoices,
@@ -403,7 +407,7 @@ function ThreadSettingsSessionProvider(
     props.environmentId ? environmentCatalog.stateAtom(props.environmentId) : null,
   ).data;
   const connectionGeneration = connection?.phase === "connected" ? connection.generation : null;
-  const [usageNow] = useState(() => Date.now());
+  const usageNow = useNowMinuteMs();
   const shownFavoriteWrites = useSyncExternalStore(favoriteWrites.subscribe, favoriteWrites.read);
   const isApplied = (option: ModelOption) =>
     option.selection.instanceId === props.selectedModel?.instanceId &&
@@ -621,6 +625,7 @@ function ThreadSettingsSessionProvider(
     providerGroups.map((group) => group.providerKey),
     usageNow,
   );
+  useRefreshUsageOnOpen(environmentId);
 
   const value = {
     environmentId,
@@ -731,6 +736,8 @@ function ThreadSettingsModelListRow(props: {
   readonly showProvider?: boolean | undefined;
 }) {
   const session = useThreadSettingsSession();
+  const usageLabel = useModelUsageLabel();
+  const usage = session.accountUsage.get(props.option.providerKey);
   const onPress = () => session.pressModel(props.option);
 
   return (
@@ -742,13 +749,8 @@ function ThreadSettingsModelListRow(props: {
       option={props.option}
       showProvider={props.showProvider === true}
       selected={session.isApplied(props.option)}
-      usage={
-        <ModelRowUsage
-          usage={session.accountUsage.get(props.option.providerKey)}
-          model={props.option.slug}
-          now={session.usageNow}
-        />
-      }
+      usage={<ModelRowUsage usage={usage} model={props.option.slug} now={session.usageNow} />}
+      usageLabel={usageLabel(usage, props.option.slug, session.usageNow)}
     />
   );
 }
@@ -1086,7 +1088,7 @@ function ModelRail() {
               accessibilityLabel={[
                 label,
                 usage?.account.plan,
-                usageLabel(usage, session.usageNow),
+                usageLabel(usage, session.usageNow, true),
                 usage && key === session.providerInstanceId
                   ? gt({ context: "the account the selected model runs on" })`In use`
                   : null,
@@ -1102,7 +1104,14 @@ function ModelRail() {
             >
               {model ? (
                 // Fading an account's tag would make its letters too faint to read.
-                <View style={{ opacity: selected || model.providerBadge?.showBadge ? 1 : 0.72 }}>
+                <View
+                  style={{
+                    opacity: railIconOpacity(
+                      usage,
+                      selected || model.providerBadge?.showBadge === true,
+                    ),
+                  }}
+                >
                   {model.providerBadge?.showBadge ? (
                     <ProviderInstanceIcon
                       provider={model.providerDriver}

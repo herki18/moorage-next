@@ -85,6 +85,7 @@ import {
 import { resolveUserMessageGrouping } from "@t3tools/client-runtime/user-message";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadGuestMessage } from "@t3tools/contracts/guestShare";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
@@ -163,6 +164,7 @@ import {
 import {
   captainRequestThreadsAtom,
   composerSettingsAtom,
+  releaseSavedModelPick,
   environmentProjects,
   environmentThreadDetails,
   environmentThreadShells,
@@ -710,12 +712,16 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     void stopThread(threadRef, runId);
   };
   const missingWorkspace = useMissingWorkspace(shell);
-  const resume = async () => {
-    if (missingWorkspace !== null) return;
-    const result = await resumeThreadRun(
-      threadRef,
-      appAtomRegistry.get(composerSettingsAtom(threadRef)).modelSelection ?? null,
-    );
+  const resuming = useRef(false);
+  const resume = async (continueOn?: ModelSelection) => {
+    // Resume and the limit notice's other account are two buttons for one run.
+    if (missingWorkspace !== null || resuming.current) return;
+    resuming.current = true;
+    const pick = appAtomRegistry.get(composerSettingsAtom(threadRef)).modelSelection;
+    const result = await resumeThreadRun(threadRef, continueOn ?? pick ?? null);
+    resuming.current = false;
+    // The thread is on the other account now, so an earlier pick must not show over it.
+    if (continueOn && pick && result?._tag === "Success") releaseSavedModelPick(threadRef, pick);
     if (result?._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
     if (isBackgroundWorkRefusal(error)) {
@@ -1488,7 +1494,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     runHandlersRef.current = { stop, resume };
   });
   const stableStop = useCallback(() => runHandlersRef.current.stop(), []);
-  const stableResume = useCallback(() => runHandlersRef.current.resume(), []);
+  const stableResume = useCallback(
+    (continueOn?: ModelSelection) => runHandlersRef.current.resume(continueOn),
+    [],
+  );
   const composerApprovals =
     userInput === null ? (requests?.approvals ?? NO_APPROVALS) : NO_APPROVALS;
   const composerRun = useMemo(
@@ -1523,6 +1532,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             key={shell.latestRun?.runId}
             thread={shell}
             environmentId={environmentId}
+            onContinueOn={
+              canOperate &&
+              !isProviderSubagent &&
+              !handoffClosesComposer &&
+              missingWorkspace === null
+                ? stableResume
+                : null
+            }
           />
         ) : null}
         {isCaptain ? (
@@ -1590,7 +1607,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       approval,
       backgroundTasks.length,
       canOperate,
+      handoffClosesComposer,
       isCaptain,
+      isProviderSubagent,
       openThread,
       runningCaptain,
       userInput,
@@ -1602,6 +1621,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       runControls.queuedCount,
       shell,
       sideChatsShown,
+      stableResume,
       threadId,
       threadRef,
       unavailableLabel,

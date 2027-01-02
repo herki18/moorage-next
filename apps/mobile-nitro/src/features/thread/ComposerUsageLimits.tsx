@@ -14,6 +14,7 @@ import {
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import { hasReset, usageLevel } from "@t3tools/shared/moorageAccountUsage";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
@@ -22,6 +23,7 @@ import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 import { useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { useMessages } from "../../i18n/messages.ts";
+import { InUseBadge, useAccountsInUseFirst } from "../../moorage/accountUsage.tsx";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { OpenLink } from "../../ui/OpenLink.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -63,7 +65,11 @@ export function ComposerUsageLimits(props: {
           picks.selection.model,
         )
       : null;
-  const now = report ? Date.parse(report.createdAt) : props.openedAt;
+  const { accounts, now } = useAccountsInUseFirst(
+    report,
+    props.threadRef.environmentId,
+    picks.selection,
+  );
   const close = (
     <Pressable
       onPress={props.onClose}
@@ -73,7 +79,6 @@ export function ComposerUsageLimits(props: {
       <Icon name="xmark" size={14} color={theme.muted} />
     </Pressable>
   );
-  const accounts = report?.accounts ?? [];
   return (
     <View
       layout={{ marginLeft: 12, marginRight: 12, overflow: "hidden" }}
@@ -108,13 +113,21 @@ export function ComposerUsageLimits(props: {
               {m(msg("This provider does not currently report limits."))}
             </Text>
           ) : null}
-          {accounts.map((account, index) => (
+          {accounts.map(({ account, inUse }, index) => (
             <AccountLimits
               key={account.id}
               account={account}
               environmentId={props.threadRef.environmentId}
+              pickerLevels
               now={now}
-              trailing={index === 0 ? close : null}
+              trailing={
+                index === 0 ? (
+                  <>
+                    {inUse ? <InUseBadge /> : null}
+                    {close}
+                  </>
+                ) : null
+              }
             />
           ))}
           {report?.notices.map((notice) => (
@@ -261,7 +274,7 @@ function WindowRow(props: {
     <View layout={{ gap: 4 }}>
       <View layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
         <Text fontSize={14} color={theme.foreground} layout={{ flexShrink: 1 }}>
-          {window.label}
+          {limitName(window, m)}
         </Text>
         <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
           {reset

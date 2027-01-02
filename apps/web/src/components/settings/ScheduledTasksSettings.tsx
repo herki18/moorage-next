@@ -68,6 +68,7 @@ import {
   scheduledRunAtDraft,
   scheduleTimeZoneLabel,
 } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import { offersOtherAccount } from "@t3tools/client-runtime/moorage-task-accounts";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import {
   SCHEDULED_TASK_TEMPLATES,
@@ -202,6 +203,7 @@ import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
 } from "./settingsLayout";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { OtherAccountField, TaskAccountNotes } from "../../moorage/scheduledTasks/TaskAccounts";
 
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 const WEEKDAY_SHORT = [
@@ -254,6 +256,7 @@ const EMPTY_DRAFT: DraftState = {
   runtimeMode: "full-access",
   interactionMode: "default",
   gateScript: "",
+  useAnotherAccount: false,
   signatureEnabled: false,
   ...WEBHOOK_SIGNATURE_DEFAULTS,
   signatureSecret: "",
@@ -1086,6 +1089,7 @@ function ScheduledTaskRow({
               </T>
             </span>
           ) : null}
+          <TaskAccountNotes environmentId={environmentId} task={task} />
           {task.lastRunError ? <span className="text-destructive">{task.lastRunError}</span> : null}
         </div>
       }
@@ -1805,6 +1809,12 @@ function ScheduledTaskEditorForm({
     instanceEntries.some((entry) => entry.instanceId === draftSelection.instanceId && entry.enabled)
       ? draftSelection
       : scheduledTaskDefaultModel({ settings, providers, managedPolicy }, selectedProject ?? null);
+  const showsOtherAccount = offersOtherAccount(
+    { settings, providers, managedPolicy },
+    environment?.serverConfig?.environment.capabilities.moorageTaskAccounts,
+    { ...draft, projectId: selectedProject?.id ?? null, modelSelection: activeSelection },
+    session.task,
+  );
   const activeInstanceId =
     activeSelection?.instanceId ?? firstInstance?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = activeSelection?.model ?? "";
@@ -1939,6 +1949,9 @@ function ScheduledTaskEditorForm({
         draft.runtimeMode,
       interactionMode: draft.interactionMode,
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
+      ...(draft.useAnotherAccount === (liveTask?.useAnotherAccount ?? false)
+        ? {}
+        : { useAnotherAccount: draft.useAnotherAccount }),
       creationSource: "web",
     };
     // Lock before React renders, and keep successful creates locked until the form closes.
@@ -2281,6 +2294,14 @@ function ScheduledTaskEditorForm({
               ) : null}
             </div>
           </Field>
+          {showsOtherAccount ? (
+            <OtherAccountField
+              checked={draft.useAnotherAccount}
+              onCheckedChange={(useAnotherAccount) =>
+                setDraft((current) => ({ ...current, useAnotherAccount }))
+              }
+            />
+          ) : null}
 
           <div className="space-y-3">
             {session.task?.schedule.type === "interval" &&

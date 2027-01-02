@@ -5,6 +5,10 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  messageModelSelection,
+  pickedQueuedModels,
+} from "@t3tools/client-runtime/moorage-message-model";
 import { createEnvironmentProjectAtoms } from "@t3tools/client-runtime/state/projects";
 import {
   createAppReturningAtom,
@@ -433,10 +437,15 @@ export function resolveThreadSend(input: ThreadSend) {
   if (!thread) return null;
   const settings = appAtomRegistry.get(composerSettingsAtom(input));
   const pick = input.modelSelection ?? settings.modelSelection;
+  const modelSelection = messageModelSelection({
+    pick,
+    thread: thread.modelSelection,
+    ahead: pickedQueuedModels(projection),
+  });
   const running = composerThreadRunning(projection?.runs, shell);
   return {
     pick,
-    ...(pick && !modelSelectionsEqual(pick, thread.modelSelection) ? { modelSelection: pick } : {}),
+    ...(modelSelection ? { modelSelection } : {}),
     runtimeMode: settings.runtimeMode ?? thread.runtimeMode,
     interactionMode: thread.interactionMode,
     dispatchMode:

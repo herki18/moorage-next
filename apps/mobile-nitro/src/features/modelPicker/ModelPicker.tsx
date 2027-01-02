@@ -100,6 +100,7 @@ import { ProviderIcon, ProviderInstanceIcon } from "./ProviderIcon.tsx";
 import {
   type AccountCard,
   AccountCardView,
+  modelAccessibilityTitle,
   type ModelUsage,
   ModelUsageText,
   railAccessibilityTitle,
@@ -107,8 +108,10 @@ import {
   RailUsageMarks,
   sameModelUsage,
   sameRailUsage,
+  refreshUsageOnOpen,
   useModelPickerUsage,
 } from "../../moorage/modelPickerUsage.tsx";
+import { railIconOpacity } from "../../moorage/accountUsage.tsx";
 import { saveEnvironmentSettings } from "../settings/settingsWrites.ts";
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
@@ -333,7 +336,12 @@ function RailItemView(props: RailRowMap["rail"]) {
               justifyContent: "center",
               alignItems: "center",
             }}
-            style={{ opacity: props.selected || props.badge?.showBadge ? 1 : 0.72 }}
+            style={{
+              opacity: railIconOpacity(
+                props.usage?.mark ?? null,
+                props.selected || props.badge?.showBadge === true,
+              ),
+            }}
           >
             <ProviderInstanceIcon
               driver={props.driver}
@@ -404,6 +412,7 @@ function ModelRowView(props: MainRowMap["model"]) {
       >
         <Pressable
           onPress={() => actions?.current.selectModel(props.option.key)}
+          accessibilityTitle={modelAccessibilityTitle(props)}
           layout={{
             flex: 1,
             flexDirection: "row",
@@ -1321,6 +1330,7 @@ function presentModelSheet(target: PickerTarget): void {
   appAtomRegistry.set(queryAtom, "");
   appAtomRegistry.set(railAtom, null);
   appAtomRegistry.set(expandedLegacyAtom, new Set<string>());
+  refreshUsageOnOpen(target.environmentId);
   if (sheet === undefined) {
     sheet = new ViewController();
     renderRoot(

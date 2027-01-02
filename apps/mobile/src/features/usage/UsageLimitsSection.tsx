@@ -21,6 +21,7 @@ import {
   resetCountdown,
 } from "@t3tools/shared/usageLimits";
 import { hasReset, usageLevel } from "@t3tools/shared/moorageAccountUsage";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import { formatDuration, limitsNotice, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { type ReactNode, use, useContext, useRef, useState } from "react";
@@ -115,7 +116,7 @@ function WindowRow(props: {
   return (
     <View className="gap-1">
       <View className="flex-row items-baseline justify-between gap-3">
-        <Text className="text-sm text-foreground">{window.label}</Text>
+        <Text className="text-sm text-foreground">{limitName(window, m)}</Text>
         <Text className="text-sm font-t3-medium tabular-nums text-foreground">
           {reset ? (
             gt({ context: "a usage limit whose reset time has passed" })`Has reset`

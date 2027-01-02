@@ -47,6 +47,7 @@ import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   idleThreadProjection,
@@ -322,9 +323,13 @@ const clientLaunchHarness = (input: {
           ),
         ).pipe(Layer.provide(layerSupport));
 
+  const layerProviders = ProviderRegistryMock.layer(input.providers ?? []);
   const layerDependencies = Layer.mergeAll(
     layerSupport,
-    ProviderRegistryMock.layer(input.providers ?? []),
+    layerProviders,
+    OrchestratorMcpService.layerAskedTarget.pipe(
+      Layer.provide(Layer.mergeAll(layerProviders, layerWrappedThreads, layerSupport)),
+    ),
     layerWrappedThreads,
     layerWrappedLaunch,
     layerWrappedProjects,
@@ -1422,6 +1427,7 @@ it.live("notifyOnCompletion wakes the caller after a restart resumes the launche
     // Each build is a server on the same database; the second runs startup recovery.
     const makeServer = (restarted: boolean) =>
       McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+        Layer.provideMerge(OrchestratorMcpService.layerAskedTarget),
         Layer.provideMerge(
           Layer.mergeAll(
             McpToolkitSupport.makeMcpTestBaseLayer({

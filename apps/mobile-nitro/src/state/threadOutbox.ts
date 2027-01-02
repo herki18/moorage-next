@@ -735,7 +735,10 @@ function drain(sending: ReadonlyArray<QueuedNewChat>) {
 }
 
 /** Messages the server took but whose thread, as this device knows it, does not show them yet. */
-type DeliveredReply = DeliveredChat & { readonly sequence: number | undefined };
+type DeliveredReply = DeliveredChat & {
+  readonly sequence: number | undefined;
+  readonly modelSelection?: ModelSelection;
+};
 const deliveredRepliesAtom = Atom.make<ReadonlyArray<DeliveredReply>>([]).pipe(
   Atom.keepAlive,
   Atom.withLabel("nitro:thread-outbox:delivered-replies"),
@@ -747,6 +750,8 @@ export interface PendingReply {
   readonly waiting: boolean;
   /** Certainly not sent yet, so the user can take it back. */
   readonly editable: boolean;
+  /** Names a model of its own, which the thread is then on for the messages behind it. */
+  readonly ownModel: boolean;
 }
 
 /** A thread's own messages that its feed does not list yet, oldest first. */
@@ -758,12 +763,22 @@ export const threadPendingRepliesAtom = Atom.family((key: string) => {
     // A delivered message stays queued until the outbox file is written without it.
     const deliveredIds = new Set(delivered.map((reply) => reply.messageId));
     return [
-      ...delivered.map((reply) => ({ reply, waiting: false, editable: false })),
+      ...delivered.map((reply) => ({
+        reply,
+        waiting: false,
+        editable: false,
+        ownModel: reply.modelSelection !== undefined,
+      })),
       ...get(queuedRepliesAtom)
         .filter((reply) => matches(reply) && !deliveredIds.has(reply.messageId))
         .map((reply) => {
           const waiting = sending[reply.messageId] !== true;
-          return { reply, waiting, editable: waiting && reply.attempted !== true };
+          return {
+            reply,
+            waiting,
+            editable: waiting && reply.attempted !== true,
+            ownModel: reply.modelSelection !== undefined,
+          };
         }),
     ];
   }).pipe(
@@ -1035,6 +1050,7 @@ async function deliverReply(reply: QueuedReply) {
         createdAt: reply.createdAt,
         attachments: uploaded.references,
         sequence: result.value.sequence,
+        ...(reply.modelSelection ? { modelSelection: reply.modelSelection } : {}),
       },
     ]);
     await settleReplies((current) => current.messageId === messageId);

@@ -893,10 +893,20 @@ export const OrchestratorMcpModelOption = Schema.Struct({
 });
 export type OrchestratorMcpModelOption = typeof OrchestratorMcpModelOption.Type;
 
+/** Moorage Next: absent when the account is fine or reports no limits. */
+export const OrchestratorMcpUsageLeft = Schema.Struct({
+  /** "none" still runs when asked for by name, and then waits or fails like any used-up account. */
+  usageLeft: Schema.optional(Schema.Literals(["low", "none"])),
+  /** When an account with none left is back, if its provider says. */
+  backAt: Schema.optional(IsoDateTime),
+});
+export type OrchestratorMcpUsageLeft = typeof OrchestratorMcpUsageLeft.Type;
+
 export const OrchestratorMcpProviderCapability = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   driverKind: ProviderDriverKind,
   displayName: Schema.NullOr(Schema.String),
+  ...OrchestratorMcpUsageLeft.fields,
   models: Schema.Array(
     Schema.Struct({
       id: Schema.String,
@@ -905,6 +915,8 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
       options: Schema.optional(Schema.Array(OrchestratorMcpModelOption)),
       /** Set only on the user's favorite models. */
       favorite: Schema.optional(Schema.Literal(true)),
+      /** Only where a model has less left than its account. */
+      ...OrchestratorMcpUsageLeft.fields,
     }),
   ),
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
@@ -1169,6 +1181,12 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
       description: "Use `auto` when the bound thread's agent waits in one long turn.",
     }),
   ),
+  useAnotherAccount: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "If the task's account is used up, run on another of the same provider. Needs `bindToCurrentThread=false`.",
+    }),
+  ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
@@ -1198,6 +1216,10 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   nextRunAt: Schema.NullOr(IsoDateTime),
   lastRunStatus: ScheduledTaskRunStatus,
   lastRunQueued: ScheduledTask.fields.lastRunQueued,
+  useAnotherAccount: ScheduledTask.fields.useAnotherAccount,
+  lastRunAccount: ScheduledTask.fields.lastRunAccount.annotate({
+    description: "Set when the last run used another account than the task's.",
+  }),
   webhookUrl: Schema.optional(Schema.String).annotate({
     description:
       "Webhook bearer URL, returned only on task creation to callers allowed to run it. Lists and updates omit it; the user can copy it from Settings. Creation may omit it without T3 Connect remote access or run permission.",
@@ -1240,6 +1262,7 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
+  useAnotherAccount: OrchestratorMcpScheduleTaskInput.fields.useAnotherAccount,
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;
