@@ -113,6 +113,10 @@ fork's file.
   copied thread and prompt links open the page's own address (`copiedLinkAppUrl` in
   `apps/web/src/hostedPairing.ts`), on the phones the thread's server (`moorage/copiedLinkApp.ts`).
   `packages/shared/src/moorageThreadLinks.ts` makes them paste as chips. Links copied before still work.
+- What Windows shows of the server and its resource monitor (Task Manager, firewall questions, file
+  properties): `build-release.sh` puts our name, version and icon into both programs with
+  `scripts/moorage-next/windows-details.ts`, as the server is Node's `node.exe` and would say Node.js.
+  The file stays `t3.exe`, because an installed version looks for that name in an update.
 - The help for a refused update is `docs/user/update-refused.md`, as T3 Code's page has people stop
   T3 Code's service. The list above puts its address in, and `splitMoreInfoLink` in
   `packages/client-runtime/src/state/server.ts` lets both addresses become a link.
