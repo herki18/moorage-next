@@ -236,6 +236,8 @@ export class HtmlRender extends Context.Service<
         readonly title: string;
         readonly height: number;
         readonly pageWidth?: number | undefined;
+        /** The attachment id of an earlier page of the thread that this one changes. */
+        readonly replaces?: string | undefined;
         readonly localImages: boolean;
       },
     ) => Effect.Effect<
@@ -729,6 +731,8 @@ const make = Effect.gen(function* () {
       readonly title: string;
       readonly height: number;
       readonly pageWidth?: number | undefined;
+      /** The attachment id of an earlier page of the thread that this one changes. */
+      readonly replaces?: string | undefined;
       readonly localImages: boolean;
     },
   ) {
@@ -793,6 +797,8 @@ const make = Effect.gen(function* () {
                 threadId: input.threadId,
                 attachmentId,
                 title: input.title,
+                path: "path" in input ? input.path : undefined,
+                replaces: input.replaces,
               }),
             ),
             Effect.as(reference),

@@ -9,6 +9,10 @@ export type CapturedArtifact =
       readonly threadId: ThreadId;
       readonly attachmentId: string;
       readonly title: string;
+      /** The file it was drawn from, when its maker wrote one. */
+      readonly path?: string | undefined;
+      /** The attachment id of the page its maker says it changes. */
+      readonly replaces?: string | undefined;
     }
   | {
       readonly type: "recording";

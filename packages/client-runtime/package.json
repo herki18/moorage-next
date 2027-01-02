@@ -5,6 +5,7 @@
   "exports": {
     "./thread-message-jump": "./src/threadMessageJump.ts",
     "./page-answers": "./src/pageAnswers.ts",
+    "./text-changes": "./src/textChanges.ts",
     "./html-render-citation": "./src/htmlRenderCitation.ts",
     "./citation-source": "./src/citationSource.ts",
     "./access-matrix": "./src/accessMatrix.ts",

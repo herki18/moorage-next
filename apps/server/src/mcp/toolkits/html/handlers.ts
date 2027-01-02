@@ -110,6 +110,7 @@ const handlers = {
           title: input.title,
           height: input.height,
           pageWidth: input.pageWidth,
+          replaces: input.replaces,
         })
         .pipe(Effect.mapError(toFailure));
       return {
