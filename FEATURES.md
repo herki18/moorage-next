@@ -268,7 +268,7 @@ and desktop app.
   both phone apps. ([#101](https://github.com/herki18/moorage-next/pull/101))
 - The next prompt an agent suggests also shows after an answer that something else started: a
   helper's result, a pull request update, a finished background task. T3 Code drops those.
-  ([#PR](https://github.com/herki18/moorage-next/pull/PR))
+  ([#148](https://github.com/herki18/moorage-next/pull/148))
 - "Keep suggesting near the plan limit" in Settings → Threads keeps Claude's suggestions coming until
   the account is used up. Claude otherwise stops when the limit gets close.
   ([#96](https://github.com/herki18/moorage-next/pull/96))
