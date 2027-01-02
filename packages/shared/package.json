@@ -159,6 +159,7 @@
     "./moorageSkillList": "./src/moorageSkillList.ts",
     "./moorageSkillRisks": "./src/moorageSkillRisks.ts",
     "./moorageTaskAccount": "./src/moorageTaskAccount.ts",
+    "./moorageVisibleText": "./src/moorageVisibleText.ts",
     "./desktopAppControl": "./src/desktopAppControl.ts",
     "./thirdPartyLicenses": "./src/thirdPartyLicenses.ts",
     "./commandOutput": "./src/commandOutput.ts",
