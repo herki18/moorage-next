@@ -31,7 +31,7 @@ const MODES: Record<OpenMode, { readonly label: string; readonly icon: LucideIco
   full: { label: "Full size", icon: Maximize2Icon },
 };
 
-function OpenAs({
+export function OpenAs({
   mode,
   onMode,
 }: {
@@ -68,7 +68,7 @@ function OpenAs({
 }
 
 /** Takes the focus the covered list had. A page opened by a link had none to take. */
-function BackButton({ onClick }: { readonly onClick: () => void }) {
+export function BackButton({ onClick }: { readonly onClick: () => void }) {
   const router = useRouter();
   const [fromList] = useState(() => router.state.location.state.moorageItemDepth !== undefined);
   return (

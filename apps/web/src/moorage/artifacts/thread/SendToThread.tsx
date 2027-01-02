@@ -16,20 +16,26 @@ import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { resolveThreadActionProjectRef } from "~/lib/chatThreadActions";
 import { type OpenThread, projectToStart, startThreadIn } from "../../products/firstStart";
 import { contextInScope, useProjectScope } from "../../products/scope";
-import type { ArtifactAt } from "../kinds";
+import { isSendable, type ArtifactAt } from "../kinds";
 import { ArtifactDialog } from "./ArtifactDialog";
 import { sendArtifact } from "./pendingArtifacts";
 
 /** Asks for a thread, then opens it with the artifact in its message box. It sends nothing. */
 export function SendToThread({
   sent: { environmentId, artifact },
+  words,
   onClose,
 }: {
   readonly sent: ArtifactAt;
+  /** Written into the message beside it, such as the comments on it. */
+  readonly words?: string | undefined;
   readonly onClose: () => void;
 }) {
   const { number, title } = artifact;
-  const sent = { environmentId, number, title };
+  const send = (target: string) => {
+    if (isSendable(artifact)) sendArtifact(target, { environmentId, number, title });
+    if (words !== undefined) sendArtifact(target, { words });
+  };
   const [query, setQuery] = useState("");
   const { threadItems } = useCommandPaletteThreadItems({
     activeThread: null,
@@ -54,7 +60,7 @@ export function SendToThread({
   const threads = recent.map((item): CommandPaletteActionItem => ({
     ...item,
     run: async () => {
-      if (item.threadRef) sendArtifact(scopedThreadKey(item.threadRef), sent);
+      if (item.threadRef) send(scopedThreadKey(item.threadRef));
       await item.run();
     },
   }));
@@ -67,7 +73,7 @@ export function SendToThread({
     run: async () => {
       const start: OpenThread = async (ref, options) => {
         const draft = await handleNewThread(ref, options);
-        if (draft) sendArtifact(draft.draftId, sent);
+        if (draft) send(draft.draftId);
         else toastManager.add({ type: "error", title: "Could not start a new thread" });
       };
       // A Project whose code is on no computer yet gets it first, as any new thread there does.

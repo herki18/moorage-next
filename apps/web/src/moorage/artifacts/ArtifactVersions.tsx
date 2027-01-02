@@ -1,15 +1,23 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageArtifact, MoorageArtifactVersion } from "@t3tools/contracts/moorageArtifacts";
-import { ColumnsIcon, MessageSquareIcon, XIcon } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { ChevronDownIcon, ColumnsIcon, XIcon } from "lucide-react";
+import { lazy, Suspense } from "react";
 
 import { Button } from "~/components/ui/button";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "~/components/ui/menu";
 import { trackRequiredChunkLoad } from "~/lib/chunkReloadGuard";
 import { useEnvironmentQuery } from "~/state/query";
 import { ArtifactAge } from "./ArtifactAge";
 import { artifactsEnvironment } from "./data";
-import type { Artifact } from "./kinds";
 
 const ArtifactContent = lazy(() =>
   trackRequiredChunkLoad(() =>
@@ -45,127 +53,130 @@ function Side({
         </div>
       ) : (
         <Suspense fallback={<div className="h-40" />}>
-          <ArtifactContent
-            key={artifact.number}
-            environmentId={environmentId}
-            artifact={artifact}
-            list={[]}
-            onEscape={onEscape}
-          />
+          <div className="overflow-hidden rounded-lg border">
+            <ArtifactContent
+              key={artifact.number}
+              environmentId={environmentId}
+              artifact={artifact}
+              list={[]}
+              onEscape={onEscape}
+            />
+          </div>
         </Suspense>
       )}
     </div>
   );
 }
 
-/**
- * Every version of an artifact that was made again under its name: each opens, and any one can be
- * put beside the open one.
- */
-export function ArtifactVersions({
+const openCount = ({ openComments = 0 }: MoorageArtifactVersion) =>
+  openComments === 0 ? "" : `${openComments} open ${openComments === 1 ? "comment" : "comments"}`;
+
+/** Which version is open and how many there are; each opens, and any other can stand beside it. */
+export function ArtifactVersionMenu({
+  artifact,
+  onOpen,
+  onCompare,
+}: {
+  readonly artifact: MoorageArtifact;
+  readonly onOpen: (number: number) => void;
+  readonly onCompare: (number: number) => void;
+}) {
+  const versions = artifact.versions ?? [];
+  const at = versions.findIndex(({ number }) => number === artifact.number);
+  const open = versions[at];
+  if (open === undefined || versions.length < 2) return null;
+  const newest = versions.length - 1;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={<Button size="sm" variant="ghost" className="shrink-0" />}
+        aria-label={`Version ${open.version} of ${versions.length}`}
+      >
+        <span className="tabular-nums">
+          {at === newest ? `Version ${open.version}` : `${open.version} of ${versions.length}`}
+        </span>
+        <ChevronDownIcon className="text-muted-foreground" />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuRadioGroup value={artifact.number} onValueChange={(number: number) => onOpen(number)}>
+          {versions.toReversed().map((version) => (
+            <MenuRadioItem key={version.number} value={version.number} closeOnClick>
+              <span className="flex items-baseline gap-2">
+                Version {version.version}
+                <span className="text-xs text-muted-foreground">
+                  <ArtifactAge at={version.madeAt} />
+                  {version.removedAt === null ? null : " · in the bin"}
+                  {openCount(version) && ` · ${openCount(version)}`}
+                </span>
+              </span>
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+        <MenuSeparator />
+        <MenuItem onClick={() => onCompare(versions[at === 0 ? 1 : at - 1]!.number)}>
+          <ColumnsIcon />
+          Compare with version {versions[at === 0 ? 1 : at - 1]!.version}
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/** Another version beside the open one, in the place of the artifact. */
+export function ArtifactCompare({
   environmentId,
   artifact,
-  onMove,
+  other: otherNumber,
+  onCompare,
   onEscape,
 }: {
   readonly environmentId: EnvironmentId;
   readonly artifact: MoorageArtifact;
-  readonly onMove: (artifact: Pick<Artifact, "number">) => void;
+  readonly other: number;
+  /** Null stops comparing. */
+  readonly onCompare: (number: number | null) => void;
   readonly onEscape: () => void;
 }) {
-  const [compared, setCompared] = useState<{ of: number; with: number } | null>(null);
   const versions = artifact.versions ?? [];
-  if (versions.length < 2) return null;
-  const at = versions.findIndex((version) => version.number === artifact.number);
-  const current = versions[at];
-  const other =
-    compared?.of === artifact.number
-      ? versions.find((version) => version.number === compared.with)
-      : undefined;
-  const compareWith = (number: number) => setCompared({ of: artifact.number, with: number });
-
+  const current = versions.find(({ number }) => number === artifact.number);
+  const other = versions.find(({ number }) => number === otherNumber);
+  if (current === undefined || other === undefined) return null;
   return (
-    <section aria-label="Versions" className="border-t px-4 py-4 @lg/item:px-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="mr-1 text-sm font-semibold">Versions</h3>
-        {versions.map((version) => {
-          const open = version.number === artifact.number;
-          // The open one's comments stand below; another's would be missed after a new version.
-          const comments = open ? 0 : (version.openComments ?? 0);
-          return (
+    <section aria-label="Compare versions" className="shrink-0 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+        Beside it:
+        {versions
+          .filter((version) => version.number !== artifact.number)
+          .map((version) => (
             <Button
               key={version.number}
-              size="sm"
-              variant={open ? "outline" : "ghost-muted"}
-              aria-current={open ? "true" : undefined}
-              aria-label={`Version ${version.version}${version.removedAt === null ? "" : ", in the bin"}${comments === 0 ? "" : `, ${comments} open ${comments === 1 ? "comment" : "comments"}`}`}
-              onClick={() => (open ? undefined : onMove(version))}
+              size="xs"
+              variant={version.number === other.number ? "outline" : "ghost-muted"}
+              aria-label={`Version ${version.version}`}
+              aria-pressed={version.number === other.number}
+              onClick={() => onCompare(version.number)}
             >
               {version.version}
-              {comments === 0 ? null : (
-                <span className="flex items-center gap-0.5 text-muted-foreground">
-                  <MessageSquareIcon />
-                  {comments}
-                </span>
-              )}
             </Button>
-          );
-        })}
-        {other === undefined ? (
-          <Button
-            size="sm"
-            variant="ghost-muted"
-            className="ml-auto"
-            onClick={() => compareWith(versions[at === 0 ? 1 : Math.max(0, at - 1)]!.number)}
-          >
-            <ColumnsIcon />
-            Compare
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="ghost-muted"
-            className="ml-auto"
-            onClick={() => setCompared(null)}
-          >
-            <XIcon />
-            Stop comparing
-          </Button>
-        )}
+          ))}
+        <Button size="sm" variant="ghost-muted" className="ml-auto" onClick={() => onCompare(null)}>
+          <XIcon />
+          Stop comparing
+        </Button>
       </div>
-      {other !== undefined && current !== undefined ? (
-        <>
-          <div className="mt-3 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-            Beside it:
-            {versions
-              .filter((version) => version.number !== artifact.number)
-              .map((version) => (
-                <Button
-                  key={version.number}
-                  size="xs"
-                  variant={version.number === other.number ? "outline" : "ghost-muted"}
-                  aria-pressed={version.number === other.number}
-                  onClick={() => compareWith(version.number)}
-                >
-                  {version.version}
-                </Button>
-              ))}
-          </div>
-          <div className="mt-3 grid grid-cols-1 gap-4 @3xl/item:grid-cols-2">
-            {[other, current]
-              .toSorted((a, b) => a.version - b.version)
-              .map((version) => (
-                <Side
-                  key={version.number}
-                  environmentId={environmentId}
-                  version={version}
-                  shown={version.number === artifact.number ? artifact : null}
-                  onEscape={onEscape}
-                />
-              ))}
-          </div>
-        </>
-      ) : null}
+      <div className="mt-3 grid grid-cols-1 gap-4 @3xl/item:grid-cols-2">
+        {[other, current]
+          .toSorted((a, b) => a.version - b.version)
+          .map((version) => (
+            <Side
+              key={version.number}
+              environmentId={environmentId}
+              version={version}
+              shown={version.number === artifact.number ? artifact : null}
+              onEscape={onEscape}
+            />
+          ))}
+      </div>
     </section>
   );
 }
