@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./thread-message-jump": "./src/threadMessageJump.ts",
+    "./page-answers": "./src/pageAnswers.ts",
     "./html-render-citation": "./src/htmlRenderCitation.ts",
     "./access-matrix": "./src/accessMatrix.ts",
     "./shared-threads": "./src/sharedThreads.ts",

@@ -42,6 +42,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
       Effect.gen(function* () {
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_at`;
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_what`;
+        yield* sql`ALTER TABLE artifact_comments DROP COLUMN quote`;
         yield* sql`DROP TABLE thread_instructions`;
         yield* sql`DROP TABLE thread_skills`;
         yield* sql`DROP TABLE placed_mcp_servers`;
@@ -75,7 +76,8 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         "9_ThreadSkills",
         "10_PlacedMcpServers",
         "11_MainServer",
-        "12_MainServerChoice",
+        "12_CommentQuote",
+        "13_MainServerChoice",
       ],
     );
     yield* opened((sql) => sql`SELECT fixed_at, fixed_what FROM artifacts`);
@@ -86,6 +88,7 @@ it.effect("knows the main server of a computer that had its copies before", () =
   Effect.gen(function* () {
     yield* opened((sql) =>
       Effect.gen(function* () {
+        yield* sql`ALTER TABLE artifact_comments DROP COLUMN quote`;
         yield* sql`DROP TABLE main_server`;
         yield* sql`DROP TABLE answered_requests`;
         yield* sql`DELETE FROM moorage_migrations WHERE migration_id >= 11`;

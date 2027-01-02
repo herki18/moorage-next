@@ -1,6 +1,6 @@
 import { useKeepsArtifacts } from "~/moorage/artifacts/data";
-import { CiteInThreadContext } from "~/moorage/artifacts/thread/citeContext";
 import { openThreadArtifacts } from "~/moorage/artifacts/thread/openArtifact";
+import { ThreadSelectionContext } from "~/moorage/artifacts/thread/selectionContext";
 import { useThreadWorkCount } from "~/moorage/panel/threadWorkCount";
 import {
   composerRequiresModifier,
@@ -4200,9 +4200,15 @@ export default function ChatView(props: ChatViewProps) {
     />
   ) : null;
   const rightPanelContent = rightPanelSurfaceContent && (
-    <CiteInThreadContext value={citeAssistantTextStable}>
+    <ThreadSelectionContext
+      value={{
+        cite: citeAssistantTextStable,
+        askInSideChat:
+          sideChat.available && sideChatDisabledReason === null ? askInSideChatStable : undefined,
+      }}
+    >
       {rightPanelSurfaceContent}
-    </CiteInThreadContext>
+    </ThreadSelectionContext>
   );
   const panelToggleControlProps = {
     terminalAvailable: activeProject !== null,
