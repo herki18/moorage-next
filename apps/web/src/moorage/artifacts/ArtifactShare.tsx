@@ -10,7 +10,7 @@ import {
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import * as Option from "effect/Option";
 import { CalendarIcon, CopyIcon, Link2Icon, Link2OffIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Calendar } from "~/components/ui/calendar";
@@ -53,19 +53,36 @@ async function copy(link: string) {
   }
 }
 
+/** Whether a link can be made for it here. */
+export function useMayShareArtifact(environmentId: EnvironmentId, artifact: MoorageArtifact) {
+  const allowed = useAtomValue(artifactsEnvironment.share.permissionAtom(environmentId));
+  return (
+    allowed &&
+    artifact.share !== undefined &&
+    artifact.file !== null &&
+    artifact.kind !== "website" &&
+    artifact.removedAt === null
+  );
+}
+
+export const shareLabel = ({ share }: MoorageArtifact) =>
+  share ? `Shared until ${dayLabel(new Date(share.until))}` : "Share by a link";
+
 /**
  * A link that opens this version for anyone who has it, without signing in, until the day it ends
- * or until it is switched off.
+ * or until it is switched off. The menu opens it, where `useMayShareArtifact` allows it.
  */
 export function ArtifactShare({
   environmentId,
   artifact,
+  anchor,
+  onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly artifact: MoorageArtifact;
+  readonly anchor: RefObject<HTMLElement | null>;
+  readonly onClose: () => void;
 }) {
-  const allowed = useAtomValue(artifactsEnvironment.share.permissionAtom(environmentId));
-  const [open, setOpen] = useState(false);
   const [calendar, setCalendar] = useState(false);
   const [made, setMade] = useState<{ readonly number: number; readonly link: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,16 +90,7 @@ export function ArtifactShare({
   const now = useNowMinute();
   const connection = Option.getOrNull(usePreparedConnection(environmentId));
   const onlyHere = connection !== null && isOnlyHere(connection.httpBaseUrl);
-  const { share } = artifact;
-  if (
-    share === undefined ||
-    artifact.file === null ||
-    artifact.kind === "website" ||
-    artifact.removedAt !== null ||
-    !allowed
-  )
-    return null;
-
+  const share = artifact.share ?? null;
   const until = share === null ? null : new Date(share.until);
   const link = share !== null && made?.number === artifact.number ? made.link : null;
   // The minute tick is UTC without its zone mark.
@@ -130,12 +138,8 @@ export function ArtifactShare({
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button size="sm" variant="outline" />}>
-        <Link2Icon />
-        {until === null ? "Share by a link" : `Shared until ${dayLabel(until)}`}
-      </PopoverTrigger>
-      <PopoverPopup align="end" aria-label="Share by a link" className="w-80">
+    <Popover open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <PopoverPopup anchor={anchor} align="end" aria-label="Share by a link" className="w-80">
         <div className="flex flex-col gap-3">
           <PopoverTitle>Share by a link</PopoverTitle>
           {onlyHere ? (

@@ -1,8 +1,10 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { HTML_RENDER_FULLSCREEN_PARAM, htmlRenderPageScale } from "@t3tools/shared/htmlRender";
-import { Code2Icon, DownloadIcon, ExternalLinkIcon, EyeIcon, Maximize2Icon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { HTML_RENDER_MAX_FIT_HEIGHT, htmlRenderPageScale } from "@t3tools/shared/htmlRender";
+import { ExternalLinkIcon, Maximize2Icon } from "lucide-react";
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { ExpandedHtmlRender, previewSrc } from "~/components/chat/HtmlRenderFrame";
@@ -21,71 +23,39 @@ import { toastManager } from "~/components/ui/toast";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { OwnPageWidth } from "./ArtifactComments";
-import { freshUrl, readFile, resourceOf } from "./files";
+import { freshUrl, resourceOf } from "./files";
 import { isDrawnPage, type Artifact } from "./kinds";
 import { picturesAround } from "./picturesAround";
 import { SiteFrame } from "./SiteFrame";
 import { usePictureUrl } from "./usePictureUrl";
 
-const TALL = "h-[min(70dvh,52rem)]";
-
 const Unreadable = () => (
   <FileSurfaceFailure message="This file could not be opened. Reload the page to try again." />
 );
-
-/** The file under its own name, with what can be done to the file beside it. */
-function FileBox({
-  name,
-  actions,
-  className,
-  children,
-}: {
-  readonly name: string;
-  readonly actions: ReactNode;
-  readonly className?: string | undefined;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div className="overflow-hidden rounded-lg border">
-      <div className="flex h-9 items-center gap-1 border-b bg-muted pr-1 pl-3">
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{name}</span>
-        {actions}
-      </div>
-      <div className={cn("flex flex-col", className)}>{children}</div>
-    </div>
-  );
-}
 
 interface ContentProps {
   readonly environmentId: EnvironmentId;
   readonly artifact: Artifact;
   readonly file: NonNullable<Artifact["file"]>;
+  /** The open artifact's line, which takes its buttons; undefined where it stands beside another. */
+  readonly bar: HTMLElement | null | undefined;
 }
 
 /** Drawn over a picture or a page, the size of it: the comments' pins. */
 type Spots = { readonly spots?: ReactNode };
 
-/** Saves the bytes as they are now, whichever address was used to show them. */
-function SaveButton({ environmentId, artifact, file }: ContentProps) {
-  const save = async () => {
-    const bytes = await readFile({ environmentId, artifact });
-    if (bytes === null) {
-      toastManager.add({ type: "error", title: `${file.name} could not be saved` });
-      return;
-    }
-    const url = URL.createObjectURL(bytes);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = file.name;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  };
-  return (
-    <FileSurfaceAction label="Save file" onPress={() => void save()}>
-      <DownloadIcon className="size-3.5" />
-    </FileSurfaceAction>
-  );
-}
+/** A viewer that scrolls by itself fills the panel, or stands at a height of its own beside another. */
+const heightIn = (bar: ContentProps["bar"]) =>
+  bar === undefined ? "h-[min(70dvh,52rem)]" : "h-full";
+
+/** What can be done to this kind of artifact, in the line above it. */
+const InBar = ({
+  bar,
+  children,
+}: {
+  readonly bar: ContentProps["bar"];
+  readonly children: ReactNode;
+}) => (bar ? createPortal(children, bar) : null);
 
 /** T3 Code's viewer for the file. It asks for its addresses itself, for showing and for saving. */
 function Viewer({
@@ -93,7 +63,7 @@ function Viewer({
   artifact: { number, revision },
   file,
   ...how
-}: ContentProps &
+}: Omit<ContentProps, "bar"> &
   Pick<React.ComponentProps<typeof AttachmentFilePreview>, "sourceOnly" | "actionsTarget">) {
   return (
     <AttachmentFilePreview
@@ -123,16 +93,13 @@ function PictureContent({
     else toastManager.add({ type: "error", title: "Could not open this picture" });
   };
   return (
-    <FileBox
-      name={file.name}
-      actions={<SaveButton environmentId={environmentId} artifact={artifact} file={file} />}
-    >
+    <>
       {state._tag === "Success" ? (
         <button
           type="button"
           aria-label={`Open ${artifact.title} large`}
           onClick={() => void open()}
-          className="flex cursor-zoom-in justify-center bg-muted/40 p-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="flex w-full cursor-zoom-in justify-center bg-muted/40 p-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <span className="relative inline-flex max-w-full">
             <AttachmentImage
@@ -152,8 +119,17 @@ function PictureContent({
         </div>
       )}
       {preview ? <ExpandedImageDialog preview={preview} onClose={() => setPreview(null)} /> : null}
-    </FileBox>
+    </>
   );
+}
+
+interface PageProps {
+  /** Shows how the page is written in its place. */
+  readonly source: boolean;
+  /** The thread the page stands beside, whose message takes the words selected in it. */
+  readonly threadRef: ScopedThreadRef | undefined;
+  readonly onCite: ComponentProps<typeof HtmlRenderDocument>["onCite"];
+  readonly onEscape: () => void;
 }
 
 /**
@@ -164,15 +140,19 @@ function DrawnPage({
   environmentId,
   artifact,
   file,
+  bar,
+  source,
+  threadRef,
+  onCite,
   onEscape,
   spots,
-}: ContentProps & Spots & { readonly onEscape: () => void }) {
+}: ContentProps & Spots & PageProps) {
   // The frame keeps the first address it loads, so later ones do not start the page again.
   const [src, setSrc] = useState<string | null>(null);
   const state = useLongLivedAssetUrl(src === null ? environmentId : null, resourceOf(artifact));
   if (src === null && state._tag === "Success")
-    // The page sends Escape on only when its address asks for it.
-    setSrc(`${state.url}?${HTML_RENDER_FULLSCREEN_PARAM}`);
+    // The page sends Escape and what is selected only when its address asks for it.
+    setSrc(previewSrc(state.url, true));
   const [height, setHeight] = useState(480);
   // An artifact is only its file, so the page tells its own width.
   const [pageWidth, setPageWidth] = useState<number>();
@@ -184,7 +164,6 @@ function DrawnPage({
       if (entry) setWidth(entry.contentRect.width);
     });
   };
-  const [source, setSource] = useState(false);
   const [largeSrc, setLargeSrc] = useState<string | null>(null);
   const openLarge = async () => {
     const url = await freshUrl(environmentId, resourceOf(artifact));
@@ -192,33 +171,23 @@ function DrawnPage({
     else toastManager.add({ type: "error", title: "Could not open this page" });
   };
   return (
-    <FileBox
-      name={file.name}
-      className={source ? TALL : undefined}
-      actions={
-        <>
-          <FileSurfaceAction label="Expand page" onPress={() => void openLarge()}>
-            <Maximize2Icon className="size-3.5" />
-          </FileSurfaceAction>
-          <FileSurfaceAction
-            label={source ? "Show the page" : "Show how it is written"}
-            onPress={() => setSource(!source)}
-          >
-            {source ? <EyeIcon className="size-3.5" /> : <Code2Icon className="size-3.5" />}
-          </FileSurfaceAction>
-          <SaveButton environmentId={environmentId} artifact={artifact} file={file} />
-        </>
-      }
-    >
+    <>
+      <InBar bar={bar}>
+        <FileSurfaceAction label="Expand page" onPress={() => void openLarge()}>
+          <Maximize2Icon className="size-3.5" />
+        </FileSurfaceAction>
+      </InBar>
       {source ? (
-        // This box has its own buttons, so the viewer draws none.
-        <Viewer
-          environmentId={environmentId}
-          artifact={artifact}
-          file={file}
-          sourceOnly
-          actionsTarget={null}
-        />
+        // The line above has the buttons, so the viewer draws none.
+        <div className={cn("flex flex-col", heightIn(bar))}>
+          <Viewer
+            environmentId={environmentId}
+            artifact={artifact}
+            file={file}
+            sourceOnly
+            actionsTarget={null}
+          />
+        </div>
       ) : (
         <div
           ref={measureBox}
@@ -234,9 +203,11 @@ function DrawnPage({
                 <HtmlRenderDocument
                   src={src}
                   title={artifact.title}
+                  threadRef={threadRef}
+                  onCite={onCite}
                   className="block size-full"
                   onContentHeight={(next, measured) => {
-                    setHeight(Math.min(4000, Math.max(160, next)));
+                    setHeight(Math.min(HTML_RENDER_MAX_FIT_HEIGHT, Math.max(160, next)));
                     setPageWidth(measured.pageWidth);
                   }}
                   onUnhandledEscape={onEscape}
@@ -256,6 +227,8 @@ function DrawnPage({
           environmentId={environmentId}
           resource={resourceOf(artifact)}
           src={largeSrc}
+          threadRef={threadRef}
+          onCite={onCite}
           htmlRender={{
             attachmentId: String(artifact.number),
             title: artifact.title,
@@ -265,32 +238,29 @@ function DrawnPage({
           onClose={() => setLargeSrc(null)}
         />
       ) : null}
-    </FileBox>
+    </>
   );
 }
 
 /** A website runs from its own files under one signed address, which a new tab can open too. */
-function SiteContent({ environmentId, artifact, file }: ContentProps) {
+function SiteContent({ environmentId, artifact, bar }: ContentProps) {
   // The frame keeps the first address, so a fresh one does not take the site back to its start.
   const [src, setSrc] = useState<string | null>(null);
   const state = useLongLivedAssetUrl(environmentId, resourceOf(artifact));
   const url = state._tag === "Success" ? state.url : null;
   if (src === null && url !== null) setSrc(url);
   return (
-    <FileBox
-      name={file.name}
-      className={TALL}
-      actions={
-        url === null ? null : (
+    <div className={cn("flex flex-col", heightIn(bar))}>
+      {url === null ? null : (
+        <InBar bar={bar}>
           <FileSurfaceAction
             label="Open in a new tab"
             onPress={() => window.open(url, "_blank", "noopener,noreferrer")}
           >
             <ExternalLinkIcon className="size-3.5" />
           </FileSurfaceAction>
-        )
-      }
-    >
+        </InBar>
+      )}
       {src !== null ? (
         <SiteFrame src={src} title={artifact.title} />
       ) : state._tag === "Failure" ? (
@@ -298,24 +268,26 @@ function SiteContent({ environmentId, artifact, file }: ContentProps) {
       ) : (
         <FileSurfaceLoading />
       )}
-    </FileBox>
+    </div>
   );
 }
 
 /** Everything else opens in the viewer T3 Code has for that kind of file. */
-function ViewerContent(props: ContentProps) {
-  const [buttons, setButtons] = useState<HTMLElement | null>(null);
-  const { name, mimeType } = props.file;
-  const sound = mimeType.startsWith("audio/");
-  const film = mimeType.startsWith("video/");
+function ViewerContent({ bar, ...props }: ContentProps) {
+  const { mimeType } = props.file;
   return (
-    <FileBox
-      name={name}
-      className={sound ? "h-32" : film ? "aspect-[16/10] max-h-[70dvh]" : TALL}
-      actions={<div ref={setButtons} className="flex items-center gap-1" />}
+    <div
+      className={cn(
+        "flex flex-col",
+        mimeType.startsWith("audio/")
+          ? "h-32"
+          : mimeType.startsWith("video/")
+            ? "aspect-[16/10] max-h-[70dvh]"
+            : heightIn(bar),
+      )}
     >
-      <Viewer {...props} actionsTarget={buttons} />
-    </FileBox>
+      <Viewer {...props} actionsTarget={bar ?? null} />
+    </div>
   );
 }
 
@@ -324,26 +296,44 @@ export function ArtifactContent({
   environmentId,
   artifact,
   list,
+  bar,
+  source = false,
+  threadRef,
+  onCite,
   onEscape,
   spots,
 }: Spots & {
   readonly environmentId: EnvironmentId;
   readonly artifact: Artifact;
   readonly list: ReadonlyArray<Artifact>;
+  readonly bar?: ContentProps["bar"];
+  readonly source?: boolean;
+  readonly threadRef?: PageProps["threadRef"];
+  readonly onCite?: PageProps["onCite"];
   /** Escape pressed inside a page that runs in a frame, which keeps its own keys. */
   readonly onEscape: () => void;
 }) {
   const { kind, file } = artifact;
   if (!file)
     return (
-      <div className="flex h-40 rounded-lg border">
+      <div className="flex h-40">
         <Unreadable />
       </div>
     );
-  const props = { environmentId, artifact, file };
+  const props = { environmentId, artifact, file, bar };
   if (kind === "picture" || kind === "snap")
     return <PictureContent {...props} list={list} spots={spots} />;
   if (kind === "website") return <SiteContent {...props} />;
-  if (isDrawnPage(artifact)) return <DrawnPage {...props} onEscape={onEscape} spots={spots} />;
+  if (isDrawnPage(artifact))
+    return (
+      <DrawnPage
+        {...props}
+        source={source}
+        threadRef={threadRef}
+        onCite={onCite}
+        onEscape={onEscape}
+        spots={spots}
+      />
+    );
   return <ViewerContent {...props} />;
 }

@@ -8,17 +8,24 @@ export interface SentArtifact extends ArtifactAddress {
   readonly at?: number;
 }
 
-// Artifacts for a thread's message, until its message box takes them.
-const waiting = new Map<string, ReadonlyArray<SentArtifact>>();
+/** Words for the message, such as the comments on an artifact. */
+export interface SentWords {
+  readonly words: string;
+}
+
+type Sent = SentArtifact | SentWords;
+
+// Artifacts and words for a thread's message, until its message box takes them.
+const waiting = new Map<string, ReadonlyArray<Sent>>();
 const listeners = new Set<() => void>();
-const NONE: ReadonlyArray<SentArtifact> = [];
+const NONE: ReadonlyArray<Sent> = [];
 
 const tell = () => {
   for (const listener of listeners) listener();
 };
 
-export function sendArtifact(target: string, artifact: SentArtifact) {
-  waiting.set(target, [...(waiting.get(target) ?? NONE), artifact]);
+export function sendArtifact(target: string, sent: Sent) {
+  waiting.set(target, [...(waiting.get(target) ?? NONE), sent]);
   tell();
 }
 

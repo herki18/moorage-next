@@ -18,6 +18,7 @@
     "./cloud-link": "./src/cloudLink.ts",
     "./t3-connect-state": "./src/t3ConnectState.ts",
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
+    "./moorage-artifact-message": "./src/moorageArtifactMessage.ts",
     "./moorage-code-folder": "./src/moorageCodeFolder.ts",
     "./moorage-repositories": "./src/moorageRepositories.ts",
     "./moorage-releases": "./src/moorageReleases.ts",

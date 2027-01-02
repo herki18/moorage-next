@@ -1,4 +1,5 @@
 import { useKeepsArtifacts } from "~/moorage/artifacts/data";
+import { CiteInThreadContext } from "~/moorage/artifacts/thread/citeContext";
 import { openThreadArtifacts } from "~/moorage/artifacts/thread/openArtifact";
 import { useThreadWorkCount } from "~/moorage/panel/threadWorkCount";
 import {
@@ -4256,7 +4257,7 @@ export default function ChatView(props: ChatViewProps) {
     return embedded ? null : <NoActiveThreadState />;
   }
 
-  const rightPanelContent = activeThreadRef ? (
+  const rightPanelSurfaceContent = activeThreadRef ? (
     <ThreadRightPanelSurfaceContent
       surface={renderedRightPanelSurface}
       surfaces={renderedRightPanelSurfaces}
@@ -4322,6 +4323,11 @@ export default function ChatView(props: ChatViewProps) {
       }}
     />
   ) : null;
+  const rightPanelContent = rightPanelSurfaceContent && (
+    <CiteInThreadContext value={citeAssistantTextStable}>
+      {rightPanelSurfaceContent}
+    </CiteInThreadContext>
+  );
   const panelToggleControlProps = {
     terminalAvailable: activeProject !== null,
     terminalOpen: terminalUiState.terminalOpen,
