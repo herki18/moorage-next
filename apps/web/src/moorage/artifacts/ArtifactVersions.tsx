@@ -17,6 +17,7 @@ import {
 import { trackRequiredChunkLoad } from "~/lib/chunkReloadGuard";
 import { useEnvironmentQuery } from "~/state/query";
 import { ArtifactAge } from "./ArtifactAge";
+import { ArtifactChanges } from "./ArtifactChanges";
 import { artifactsEnvironment } from "./data";
 
 const ArtifactContent = lazy(() =>
@@ -25,23 +26,21 @@ const ArtifactContent = lazy(() =>
   ),
 );
 
-/** One version beside the other, read by its number. */
+/** One version beside the other. */
 function Side({
   environmentId,
   version,
-  shown,
+  artifact,
+  error,
   onEscape,
 }: {
   readonly environmentId: EnvironmentId;
   readonly version: MoorageArtifactVersion;
-  /** Already read: the one that is open. */
-  readonly shown: MoorageArtifact | null;
+  /** Null until it is read. */
+  readonly artifact: MoorageArtifact | null;
+  readonly error: string | null;
   readonly onEscape: () => void;
 }) {
-  const { data, error } = useEnvironmentQuery(
-    artifactsEnvironment.artifact({ environmentId, input: { number: version.number } }),
-  );
-  const artifact = shown ?? data;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <p className="text-xs text-muted-foreground">
@@ -71,6 +70,10 @@ function Side({
 const openCount = ({ openComments = 0 }: MoorageArtifactVersion) =>
   openComments === 0 ? "" : `${openComments} open ${openComments === 1 ? "comment" : "comments"}`;
 
+/** What a version was called, when that is not what the open one is called. */
+const otherTitle = ({ title }: MoorageArtifactVersion, artifact: MoorageArtifact) =>
+  title === artifact.title ? undefined : title;
+
 /** Which version is open and how many there are; each opens, and any other can stand beside it. */
 export function ArtifactVersionMenu({
   artifact,
@@ -78,7 +81,7 @@ export function ArtifactVersionMenu({
   onCompare,
 }: {
   readonly artifact: MoorageArtifact;
-  readonly onOpen: (number: number) => void;
+  readonly onOpen: (version: MoorageArtifactVersion) => void;
   readonly onCompare: (number: number) => void;
 }) {
   const versions = artifact.versions ?? [];
@@ -86,6 +89,7 @@ export function ArtifactVersionMenu({
   const open = versions[at];
   if (open === undefined || versions.length < 2) return null;
   const newest = versions.length - 1;
+  const beside = versions[at === 0 ? 1 : at - 1]!;
   return (
     <Menu>
       <MenuTrigger
@@ -98,31 +102,43 @@ export function ArtifactVersionMenu({
         <ChevronDownIcon className="text-muted-foreground" />
       </MenuTrigger>
       <MenuPopup align="end">
-        <MenuRadioGroup value={artifact.number} onValueChange={(number: number) => onOpen(number)}>
+        <MenuRadioGroup
+          value={artifact.number}
+          onValueChange={(number: number) =>
+            onOpen(versions.find((version) => version.number === number)!)
+          }
+        >
           {versions.toReversed().map((version) => (
             <MenuRadioItem key={version.number} value={version.number} closeOnClick>
-              <span className="flex items-baseline gap-2">
-                Version {version.version}
-                <span className="text-xs text-muted-foreground">
-                  <ArtifactAge at={version.madeAt} />
-                  {version.removedAt === null ? null : " · in the bin"}
-                  {openCount(version) && ` · ${openCount(version)}`}
+              <span className="flex max-w-72 flex-col">
+                <span className="flex items-baseline gap-2">
+                  Version {version.version}
+                  <span className="text-xs text-muted-foreground">
+                    <ArtifactAge at={version.madeAt} />
+                    {version.removedAt === null ? null : " · in the bin"}
+                    {openCount(version) && ` · ${openCount(version)}`}
+                  </span>
                 </span>
+                {otherTitle(version, artifact) ? (
+                  <span dir="auto" className="truncate text-xs text-muted-foreground">
+                    {version.title}
+                  </span>
+                ) : null}
               </span>
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
         <MenuSeparator />
-        <MenuItem onClick={() => onCompare(versions[at === 0 ? 1 : at - 1]!.number)}>
+        <MenuItem onClick={() => onCompare(beside.number)}>
           <ColumnsIcon />
-          Compare with version {versions[at === 0 ? 1 : at - 1]!.version}
+          {at === 0 ? "See what changed in" : "See what changed since"} version {beside.version}
         </MenuItem>
       </MenuPopup>
     </Menu>
   );
 }
 
-/** Another version beside the open one, in the place of the artifact. */
+/** What changed between the open version and another, and the two side by side, in its place. */
 export function ArtifactCompare({
   environmentId,
   artifact,
@@ -140,11 +156,19 @@ export function ArtifactCompare({
   const versions = artifact.versions ?? [];
   const current = versions.find(({ number }) => number === artifact.number);
   const other = versions.find(({ number }) => number === otherNumber);
+  const { data, error } = useEnvironmentQuery(
+    artifactsEnvironment.artifact({ environmentId, input: { number: otherNumber } }),
+  );
   if (current === undefined || other === undefined) return null;
+  const sides = [
+    { version: other, artifact: data },
+    { version: current, artifact },
+  ].toSorted((a, b) => a.version.version - b.version.version);
+  const [before, after] = sides.map((side) => side.artifact);
   return (
     <section aria-label="Compare versions" className="shrink-0 px-4 py-3">
       <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-        Beside it:
+        Compare version {current.version} with:
         {versions
           .filter((version) => version.number !== artifact.number)
           .map((version) => (
@@ -164,18 +188,24 @@ export function ArtifactCompare({
           Stop comparing
         </Button>
       </div>
+      {before && after ? (
+        <ArtifactChanges
+          key={`${before.number}:${after.number}`}
+          environmentId={environmentId}
+          before={before}
+          after={after}
+        />
+      ) : null}
       <div className="mt-3 grid grid-cols-1 gap-4 @3xl/item:grid-cols-2">
-        {[other, current]
-          .toSorted((a, b) => a.version - b.version)
-          .map((version) => (
-            <Side
-              key={version.number}
-              environmentId={environmentId}
-              version={version}
-              shown={version.number === artifact.number ? artifact : null}
-              onEscape={onEscape}
-            />
-          ))}
+        {sides.map((side) => (
+          <Side
+            key={side.version.number}
+            environmentId={environmentId}
+            {...side}
+            error={error}
+            onEscape={onEscape}
+          />
+        ))}
       </div>
     </section>
   );

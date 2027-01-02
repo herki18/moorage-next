@@ -25,7 +25,16 @@ import { type ArtifactSource, attachmentKey, screenshotKey } from "./ArtifactSou
 
 type MadeFile = Pick<
   ArtifactSource,
-  "key" | "file" | "kind" | "title" | "fileName" | "mimeType" | "madeBy" | "facts"
+  | "key"
+  | "file"
+  | "kind"
+  | "title"
+  | "fileName"
+  | "mimeType"
+  | "madeBy"
+  | "facts"
+  | "drawnFrom"
+  | "replaces"
 >;
 
 /** T3 Code's own folders: a reply that shows a file in one of them shows something known. */
@@ -164,6 +173,14 @@ export function picturesInText(
   });
 }
 
+/** A text an agent called a tool with; some providers put the arguments one level down. */
+function givenToTool(input: unknown, name: string): string | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  const given = (input as Record<string, unknown>)[name];
+  if (typeof given === "string") return given;
+  return "arguments" in input ? givenToTool(input.arguments, name) : undefined;
+}
+
 /** The files T3 Code stored for this item: what people and agents attached, pages, recordings. */
 export function filesOfTurnItem(item: OrchestrationV2TurnItem): Array<MadeFile> {
   switch (item.type) {
@@ -181,6 +198,8 @@ export function filesOfTurnItem(item: OrchestrationV2TurnItem): Array<MadeFile> 
       if (item.status !== "completed") return [];
       const page = htmlRenderFromToolItem(item);
       if (page !== undefined) {
+        const drawnFrom = givenToTool(item.input, "path");
+        const replaces = givenToTool(item.input, "replaces");
         return [
           {
             key: attachmentKey(page.attachmentId),
@@ -190,6 +209,8 @@ export function filesOfTurnItem(item: OrchestrationV2TurnItem): Array<MadeFile> 
             fileName: htmlRenderFileName(page.title),
             mimeType: "text/html",
             madeBy: "agent",
+            ...(drawnFrom !== undefined && { drawnFrom }),
+            ...(replaces !== undefined && { replaces }),
           },
         ];
       }

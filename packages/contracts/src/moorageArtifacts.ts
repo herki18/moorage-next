@@ -173,11 +173,16 @@ export const MoorageArtifactFacts = Schema.Array(
   ]),
 ).check(Schema.isMaxLength(30));
 
-/** An earlier or later making of the same artifact: one made again under its name in its thread. */
+/**
+ * An earlier or later making of the same artifact: one made again in its thread under its name, or
+ * from the same file.
+ */
 export const MoorageArtifactVersion = Schema.Struct({
   number: MoorageArtifactNumber,
   /** 1 for the first. */
   version: PositiveInt,
+  /** What it was called then. Older servers omit it. */
+  title: Schema.optionalKey(Schema.String),
   madeAt: IsoDateTime,
   removedAt: Schema.NullOr(IsoDateTime),
   /** Comments on it that are not resolved. Older servers omit it. */
