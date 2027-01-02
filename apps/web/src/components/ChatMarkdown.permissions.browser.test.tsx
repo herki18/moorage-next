@@ -141,7 +141,7 @@ vi.mock(import("@t3tools/client-runtime/change-request-links"), async (original)
 // as soon as it loads.
 vi.mock(import("../moorage/mentions/MoorageMention"), () => ({ useMoorageMention: () => null }));
 vi.mock(import("../moorage/artifacts/thread/openArtifact"), () => ({
-  openNumberedArtifact: async () => {},
+  openCitedArtifact: async () => {},
 }));
 
 import ChatMarkdown from "./ChatMarkdown";

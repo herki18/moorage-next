@@ -24,7 +24,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
 import { useEffect } from "react";
 
-import { openNumberedArtifact } from "../moorage/artifacts/thread/openArtifact";
+import { openCitedArtifact } from "../moorage/artifacts/thread/openArtifact";
 import { useRightPanelStore } from "../rightPanelStore";
 import {
   isThreadPoppedOut,
@@ -166,7 +166,7 @@ export function openAssistantCitation(
   const threadRef = scopeThreadRef(citation.environmentId, citation.threadId);
   const artifact = citedArtifact(citation);
   if (artifact !== null) {
-    void openNumberedArtifact(threadRef, artifact);
+    void openCitedArtifact(threadRef, artifact, citation);
     if (!revealThreadPopout(threadRef)) {
       void navigate({
         to: "/$environmentId/$threadId",

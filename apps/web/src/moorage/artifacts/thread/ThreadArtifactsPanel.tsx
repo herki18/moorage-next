@@ -18,6 +18,7 @@ import { setListShown, useListShown } from "../listShown";
 import { ListToggle } from "../ListToggle";
 import { OpenArtifact } from "../OpenArtifact";
 import { ReadMore } from "../ReadMore";
+import { setCitedWords, useCitedWords } from "./citedWords";
 import { dragArtifact, openArtifactInTab, openThreadArtifact } from "./openArtifact";
 import { threadArtifactsPage } from "./threadArtifactsPage";
 
@@ -117,6 +118,13 @@ function ArtifactTab({
     });
   };
   const number = Number(surface.key);
+  const cited = useCitedWords(threadRef, number);
+  const [seen, setSeen] = useState({ number, click: cited?.click });
+  // What the chat opens stands under a list that lies over it, so the list makes way.
+  if (seen.number !== number || (cited !== null && seen.click !== cited.click)) {
+    setSeen({ number, click: cited?.click ?? seen.click });
+    setOver(false);
+  }
   if (!Number.isSafeInteger(number) || number < 1)
     return <p className="p-4 text-sm text-muted-foreground">This artifact is gone.</p>;
   const isOver = !wide && over;
@@ -162,7 +170,11 @@ function ArtifactTab({
               placeholder="Find in titles and text"
               value={query}
               maxLength={200}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                // A search that starts now goes to its own words.
+                setCitedWords(threadRef, null);
+              }}
             />
           </div>
           <ScrollArea className="min-h-0 flex-1">
@@ -198,6 +210,8 @@ function ArtifactTab({
           threadRef={threadRef}
           number={number}
           list={everything.artifacts}
+          cited={cited}
+          onCitedClose={() => setCitedWords(threadRef, null)}
           find={found.all.find((entry) => entry.number === number)?.found?.words}
           of={total(everything.counts ?? [])}
           listToggle={<ListToggle ref={toggle} shown={shown} onToggle={() => show(!shown)} />}

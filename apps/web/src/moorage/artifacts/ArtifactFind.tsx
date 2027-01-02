@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { findInElement } from "@t3tools/shared/findText";
 import { htmlRenderFindMessage, readHtmlRenderFound } from "@t3tools/shared/htmlRender";
-import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -9,6 +9,7 @@ import { observeResize } from "~/lib/observeResize";
 
 /** How long a page that grows while it loads is kept at the place, unless the person scrolls. */
 const SETTLES_MS = 2_000;
+const NOT_FOUND_MS = 4_000;
 const HIGHLIGHTS = `
 ::highlight(t3-artifact-found){background-color:var(--find-match-background);color:var(--find-match-foreground)}
 ::highlight(t3-artifact-found-now){background-color:oklch(0.774202 0.151946 74.331);color:oklch(0.216164 0.028283 77.423)}
@@ -22,11 +23,17 @@ const framesIn = (area: HTMLElement) => [...area.querySelectorAll("iframe")];
  */
 export function ArtifactFind({
   words,
+  cited = false,
   scroller,
+  onClose,
 }: {
   readonly words: string;
+  /** The words are a citation's, copied from here, and not what somebody looks for. */
+  readonly cited?: boolean;
   /** What scrolls the artifact. */
   readonly scroller: HTMLElement | null;
+  /** Takes the marks away; a search ends where it was typed. */
+  readonly onClose?: (() => void) | undefined;
 }) {
   const [at, setAt] = useState(0);
   const [total, setTotal] = useState<number | null>(null);
@@ -49,7 +56,7 @@ export function ArtifactFind({
     };
 
     const ask = (frame: HTMLIFrameElement) =>
-      frame.contentWindow?.postMessage(htmlRenderFindMessage(words, at), "*");
+      frame.contentWindow?.postMessage(htmlRenderFindMessage(words, at, cited), "*");
     const onMessage = (event: MessageEvent) => {
       const found = readHtmlRenderFound(event.data);
       if (found === undefined) return;
@@ -69,18 +76,21 @@ export function ArtifactFind({
     let last: Range | undefined;
     const look = () => {
       if (framesIn(area).length > 0) return;
-      const places = findInElement(area, words).filter(
+      const places = findInElement(area, words, cited).filter(
         (range) => range.getClientRects().length > 0,
       );
       const now = places[places.length === 0 ? 0 : at % places.length];
       if (view.Highlight && highlights) {
+        const asked = now ? [now] : [];
+        // A citation can be a whole section, which the strong colour would shout.
         highlights.set(
           "t3-artifact-found",
-          new view.Highlight(...places.filter((place) => place !== now)),
+          new view.Highlight(...(cited ? asked : places.filter((place) => place !== now))),
         );
-        highlights.set("t3-artifact-found-now", new view.Highlight(...(now ? [now] : [])));
+        highlights.set("t3-artifact-found-now", new view.Highlight(...(cited ? [] : asked)));
       }
-      setTotal(places.length === 0 ? null : places.length);
+      if (places.length > 0) setTotal(places.length);
+      else if (!cited) setTotal(null);
       // What is drawn again keeps the place the person went to, or scrolled away from.
       if (now && last === undefined) {
         now.startContainer.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -104,7 +114,12 @@ export function ArtifactFind({
     scroller.addEventListener("pointerdown", letGo);
     for (const frame of framesIn(area)) ask(frame);
     look();
+    // Somebody came for these words, so they hear it when nothing shows them.
+    const gaveUp = cited
+      ? setTimeout(() => setTotal((found) => found ?? 0), NOT_FOUND_MS)
+      : undefined;
     return () => {
+      clearTimeout(gaveUp);
       drawn.disconnect();
       stopWatching();
       view.cancelAnimationFrame(frameRequest);
@@ -116,7 +131,7 @@ export function ArtifactFind({
       for (const frame of framesIn(area))
         frame.contentWindow?.postMessage(htmlRenderFindMessage("", 0), "*");
     };
-  }, [scroller, words, at]);
+  }, [scroller, words, cited, at]);
 
   // Nothing to say until something looked, and a viewer that shows only a part may not have it.
   if (total === null) return null;
@@ -129,9 +144,15 @@ export function ArtifactFind({
     >
       <style>{HIGHLIGHTS}</style>
       <p role="status" className="min-w-0 flex-1 truncate">
-        {total === 0
-          ? `“${words}” is in a part that is not shown`
-          : `“${words}” · ${(at % total) + 1} of ${total}`}
+        {cited
+          ? total === 0
+            ? "The cited words are not in what it shows now"
+            : total === 1
+              ? "Cited words"
+              : `Cited words · ${(at % total) + 1} of ${total}`
+          : total === 0
+            ? `“${words}” is in a part that is not shown`
+            : `“${words}” · ${(at % total) + 1} of ${total}`}
       </p>
       {total < 2 ? null : (
         <>
@@ -148,6 +169,11 @@ export function ArtifactFind({
           </Button>
         </>
       )}
+      {onClose ? (
+        <Button size="icon-xs" variant="ghost" aria-label="Take the marks away" onClick={onClose}>
+          <XIcon />
+        </Button>
+      ) : null}
     </div>
   );
 }
