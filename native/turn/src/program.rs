@@ -150,7 +150,7 @@ const WRAPPERS: [Wrapper; 15] = [
 pub fn name(command: &[OsString]) -> String {
     let words: Vec<_> = command
         .iter()
-        .map(|word| crate::line::shown(word))
+        .map(|word| crate::os::plain_name(crate::line::shown(word)))
         .collect();
     let mut rest = &words[..];
     while let Some(next) = behind(rest) {
@@ -278,10 +278,40 @@ mod tests {
             ("npx git+https://me:hunter2@example.com/x", "npx"),
             ("timeout 60 npx -c hunter2", "npx"),
         ] {
+            // Git's shells write a program's folder this way for a program of Windows.
+            let command = match cfg!(windows) {
+                true => command
+                    .replace("/usr/", "C:/Git/usr/")
+                    .replace("/opt/", "C:/opt/"),
+                false => command.to_owned(),
+            };
             let words: Vec<_> = command.split(' ').map(Into::into).collect();
             assert_eq!(name(&words), expected, "{command}");
         }
         assert_eq!(name(&["npm test -- --token hunter2".into()]), "npm");
         assert_eq!(name(&["API_KEY=hunter2".into(), "npm".into()]), "API_KEY");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_has_one_name_in_every_shell() {
+        for (command, expected) in [
+            (r"C:\nvm4w\nodejs\NODE.EXE hunter2.js", "NODE"),
+            (r"C:\nvm4w\nodejs\npx.cmd --yes vitest@4 run", "vitest"),
+            (r".\node_modules\.bin\vp.cmd test", "./node_modules/.bin/vp"),
+            ("./node_modules/.bin/vp test", "./node_modules/.bin/vp"),
+            (
+                r"timeout.exe 60 .\scripts\build.bat hunter2",
+                "./scripts/build",
+            ),
+            // Windows' own one is no wrapper.
+            ("timeout /t 5 hunter2", "timeout"),
+            (r"npx C:\hunter2\x.js", "x.js"),
+            ("cmd /c hunter2", "cmd"),
+            (".cmd hunter2", ".cmd"),
+        ] {
+            let words: Vec<_> = command.split(' ').map(Into::into).collect();
+            assert_eq!(name(&words), expected, "{command}");
+        }
     }
 }
