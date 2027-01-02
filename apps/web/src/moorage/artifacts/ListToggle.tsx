@@ -1,4 +1,3 @@
-/* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { PanelLeftIcon } from "lucide-react";
 import type { Ref } from "react";
 
