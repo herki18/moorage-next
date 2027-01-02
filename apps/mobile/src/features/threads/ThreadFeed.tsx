@@ -3496,7 +3496,7 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
   if (!hasReviewComment) {
     return (
       <SelectableMarkdownText
-        markdown={withLiteralBareMarkers(text)}
+        markdown={withLiteralBareMarkers(text, true)}
         userMessage
         contextClipboardFragment={contextClipboardFragment}
         skills={props.skills}
@@ -3531,7 +3531,7 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
         return (
           <SelectableMarkdownText
             key={segment.id}
-            markdown={withLiteralBareMarkers(text)}
+            markdown={withLiteralBareMarkers(text, true)}
             userMessage
             contextClipboardFragment={contextClipboardFragment}
             skills={props.skills}

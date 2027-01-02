@@ -89,6 +89,26 @@ import type { OfficeWorkerRequest, OfficeWorkerResult } from "./officePreviewPro
 import { ToastProvider } from "~/components/ui/toast";
 import { shouldTypeToFocusComposer } from "~/components/chat/composerFocusRedirect";
 
+/**
+ * Returns what `find` finds, looking again whenever the page changes until it stops throwing.
+ * Only the test's own timeout limits it: a worker on a busy machine can outlast waitFor's second.
+ */
+function shown<T>(find: () => T): Promise<T> {
+  return new Promise((resolve) => {
+    const look = () => {
+      try {
+        resolve(find());
+        observer.disconnect();
+      } catch {
+        // Not on the page yet.
+      }
+    };
+    const observer = new MutationObserver(look);
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+    look();
+  });
+}
+
 // Real worker imports and WASM initialization can exceed waitFor's default second
 // when the full browser project runs concurrently on CI.
 describe("bounded binary previews", () => {
@@ -606,7 +626,7 @@ describe("large text preview recovery", () => {
       const alert = () => screen.container.querySelector('[role="alert"]');
       state("blob:gone", "three");
       await screen.rerender(preview("cut", 1));
-      await vi.waitFor(() => expect(alert()).not.toBeNull());
+      await shown(() => expect(alert()).not.toBeNull());
       assetUrlState.mockReturnValue({ _tag: "Loading" });
       await screen.rerender(preview("cut", 1));
       expect(alert()).not.toBeNull();
@@ -725,7 +745,7 @@ for (const event of queued) self.dispatchEvent(new MessageEvent("message", { dat
         viewport.scrollTop = 32 * 29;
         viewport.dispatchEvent(new Event("scroll", { bubbles: true }));
       });
-      await vi.waitFor(() => {
+      await shown(() => {
         const row = screen.container.querySelector('[data-preview-row="32"]')?.textContent ?? "";
         expect(row).toContain("row-032 ");
         expect(row).toContain("中文");
@@ -1154,7 +1174,7 @@ it("copies selected CSV cells as rows and columns", async () => {
     if (!node) throw new Error(`Cell ${row}:${column} is not on the page`);
     return node;
   };
-  await vi.waitFor(() => cell(3, 3));
+  await shown(() => cell(3, 3));
   /** What Copy writes for the selection, or null when the browser copies itself. */
   const copySelection = (start: Element) => {
     const clipboardData = new DataTransfer();
@@ -1182,10 +1202,12 @@ it("copies selected CSV cells as rows and columns", async () => {
   expect(copy([cell(2, 1), 0], [cell(2, 2), 0])).toBeNull();
 
   const scroller = screen.container.querySelector<HTMLElement>("[aria-keyshortcuts]")!;
-  await vi.waitFor(() => {
-    scroller.scrollTop = 100 * 29;
-    expect(cell(101, 1).textContent).toBe("n101");
-  });
+  // Until the worker has indexed the file, the table ends after its first screen of rows.
+  const status = screen.container.querySelector('[role="status"]')!;
+  await shown(() => expect(status.textContent).toContain("304 rows"));
+  scroller.scrollTop = 100 * 29;
+  // The row arrives empty; the worker sends its values after that.
+  await shown(() => expect(cell(101, 1).textContent).toBe("n101"));
   // The rows between the header and the first one on the page are gone, so the header goes too.
   const mounted = [...screen.container.querySelectorAll<HTMLElement>("[data-preview-row]")];
   const first = Number(mounted[0]!.dataset.previewRow);
@@ -1205,7 +1227,7 @@ it("copies selected CSV cells as rows and columns", async () => {
       />
     </div>,
   );
-  const start = await vi.waitFor(() => cell(1, 2, wide.container));
+  const start = await shown(() => cell(1, 2, wide.container));
   // Values before the first selected cell were not selected, so they paste as blanks.
   expect(copy([cell(1, 3, wide.container), 0], [cell(2, 4, wide.container), 4])).toBe(
     [["", "", ...row(1, 3)], row(2, 1, 4)].map((cells) => cells.join("\t")).join("\r\n"),
@@ -1213,17 +1235,17 @@ it("copies selected CSV cells as rows and columns", async () => {
   document.getSelection()!.collapse(start.firstChild, 0);
   const sideways = start.closest('[role="table"]')!.parentElement!;
   sideways.scrollLeft = 10_000;
-  const end = await vi.waitFor(() => cell(3, 9, wide.container));
+  const end = await shown(() => cell(3, 9, wide.container));
   document.getSelection()!.extend(end.firstChild!, 4);
   // The browser moved the start when its cell scrolled out of view, so it copies what it highlights.
   expect(copySelection(end)).toBeNull();
   sideways.scrollLeft = 0;
-  expect(copySelection(await vi.waitFor(() => cell(2, 1, wide.container)))).toBeNull();
+  expect(copySelection(await shown(() => cell(2, 1, wide.container)))).toBeNull();
 
   // A row whose values are still loading must not paste as an empty one, so the browser copies.
   using _unanswered = vi.spyOn(Worker.prototype, "postMessage").mockReturnValue();
   scroller.scrollTop = 120 * 29;
-  await vi.waitFor(() => cell(128, 2));
+  await shown(() => cell(128, 2));
   expect([cell(127, 1).textContent, cell(128, 1).textContent]).toEqual(["n127", ""]);
   expect(copy([cell(126, 1), 0], [cell(128, 2), 0])).toBeNull();
 });
@@ -1420,7 +1442,7 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
   using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
   const original = URL.createObjectURL(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
   const edited = URL.createObjectURL(new Blob(["%PDF-1.4 edited"], { type: "application/pdf" }));
-  const preview = (mutation: string) => (
+  const preview = (mutation: string, refreshRevision = 0) => (
     <WorkspaceBrowserPreview
       environmentId={EnvironmentId.make("test")}
       threadRef={{ environmentId: EnvironmentId.make("test"), threadId: ThreadId.make("test") }}
@@ -1429,6 +1451,7 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
       absolutePath="/repo/planning.pdf"
       title="Planning PDF"
       workspaceMutationId={mutation}
+      refreshRevision={refreshRevision}
     />
   );
   assetUrlState.mockReturnValue({
@@ -1453,16 +1476,29 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
     expect(assetUrlState).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "second");
     expect(screen.container.querySelector("iframe")).toBe(opened);
 
-    assetUrlState.mockReturnValue({
-      _tag: "Success",
-      url: edited,
-      expiresAt: 0,
-      fileRevision: "two",
-    });
+    const current = { _tag: "Success" as const, url: edited, expiresAt: 0, fileRevision: "two" };
+    assetUrlState.mockReturnValue(current);
     await screen.rerender(preview("third"));
     const reloaded = screen.container.querySelector("iframe");
     expect(reloaded).not.toBe(opened);
     expect(reloaded?.src.startsWith(edited)).toBe(true);
+
+    assetUrlState.mockReturnValue({ _tag: "Loading" });
+    await screen.rerender(preview("third"));
+    assetUrlState.mockReturnValue(current);
+    await screen.rerender(preview("third"));
+    expect(screen.container.querySelector("iframe")).toBe(reloaded);
+
+    // A refresh requested offline must wait for its URL, even if the file revision stays the same.
+    assetUrlState.mockReturnValue({ _tag: "Loading" });
+    await screen.rerender(preview("third", 1));
+    expect(screen.container.querySelector("iframe")).toBe(reloaded);
+    assetUrlState.mockReturnValue({ ...current, waiting: true });
+    await screen.rerender(preview("third", 1));
+    expect(screen.container.querySelector("iframe")).toBe(reloaded);
+    assetUrlState.mockReturnValue({ ...current, url: original });
+    await screen.rerender(preview("third", 1));
+    expect(screen.container.querySelector("iframe")?.src.startsWith(original)).toBe(true);
 
     // Servers without revisions hold the preview back until a fresh grant arrives.
     assetUrlState.mockReturnValue({
