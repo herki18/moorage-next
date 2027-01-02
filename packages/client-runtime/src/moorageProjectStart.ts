@@ -400,8 +400,11 @@ export function createProjectStart(app: ProjectStartApp) {
     return scripts === null || app.updateProject(scopeProjectRef(environmentId, id), { scripts });
   }
 
-  /** Folders compared with their Project's setup, each once for every text of it. */
-  const compared = new Set<string>();
+  /**
+   * The Project's setup each folder was last compared with, until the folder has it. So a folder
+   * whose own `t3.json` decides is read once, not at every change of anything.
+   */
+  const compared = new Map<string, string>();
 
   /**
    * A Project's setup that changed reaches the folders that have it or start its threads, on each
@@ -420,12 +423,16 @@ export function createProjectStart(app: ProjectStartApp) {
           (kept) => kept.environmentId === environmentId && kept.projectId === id,
         );
         if (!startsThreads && !hasMoorageSetup(scripts)) continue;
-        const key = JSON.stringify([environmentId, id, project.setup]);
-        if (compared.has(key) || withMoorageWorktreeSetup(scripts, setup) === null) continue;
-        compared.add(key);
+        const folder = JSON.stringify([environmentId, id]);
+        if (withMoorageWorktreeSetup(scripts, setup) === null) {
+          compared.delete(folder);
+          continue;
+        }
+        if (compared.get(folder) === project.setup) continue;
+        compared.set(folder, project.setup);
         void refreshSetup(project, checkout).then((saved) => {
           // Its computer may have gone away meanwhile.
-          if (!saved) compared.delete(key);
+          if (!saved && compared.get(folder) === project.setup) compared.delete(folder);
         });
       }
     }

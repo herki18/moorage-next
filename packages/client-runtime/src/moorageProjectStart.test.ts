@@ -175,6 +175,10 @@ it("a changed setup command reaches the folder a Project has, unless somebody ch
     ...project([checkout(ProjectId.make("mine"))]),
     setup: command,
   });
+  /** Every step of it is a promise that is settled already. */
+  const settled = async () => {
+    for (let step = 0; step < 20; step += 1) await Promise.resolve();
+  };
   const give = async (
     command: string,
     scripts: ReadonlyArray<ProjectScript>,
@@ -183,8 +187,7 @@ it("a changed setup command reaches the folder a Project has, unless somebody ch
     const { adoptFoundCheckouts, updated } = setup({ ...input, folders: [folder(scripts)] });
     adoptFoundCheckouts([app(command)]);
     adoptFoundCheckouts([app(command)]);
-    // Every step of it is a promise that is settled already.
-    for (let step = 0; step < 20; step += 1) await Promise.resolve();
+    await settled();
     return updated as Array<{ scripts: ReadonlyArray<ProjectScript> }>;
   };
 
@@ -204,4 +207,26 @@ it("a changed setup command reaches the folder a Project has, unless somebody ch
     { scripts: [{ command: "own setup" }] },
   ]);
   expect(await give("make all", first!.scripts, { scopes: false })).toEqual([]);
+
+  // In an app that stays open: back to an earlier command, and a setup somebody only deleted.
+  const folders = [folder([])];
+  const open = setup({ folders });
+  const given = open.updated as Array<{ scripts: ReadonlyArray<ProjectScript> }>;
+  const see = async (command: string) => {
+    open.adoptFoundCheckouts([app(command)]);
+    await settled();
+    folders[0] = folder(given.at(-1)!.scripts);
+    open.adoptFoundCheckouts([app(command)]);
+    await settled();
+  };
+  for (const command of ["make one", "make two", "make one", "make two"]) await see(command);
+  folders[0] = folder([]);
+  await see("make two");
+  expect(given.map(({ scripts }) => scripts[0]?.command)).toEqual([
+    "make one",
+    "make two",
+    "make one",
+    "make two",
+    "make two",
+  ]);
 });
