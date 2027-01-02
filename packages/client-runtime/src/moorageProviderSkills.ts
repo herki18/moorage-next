@@ -1,13 +1,17 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageResolvedSkill } from "@t3tools/contracts/moorageSkills";
 import type {
   ServerProvider,
   ServerProviderSkill,
   ServerProviderSlashCommand,
 } from "@t3tools/contracts/server";
-import { canHideSkills } from "@t3tools/shared/moorageSkillList";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+import { canHideSkills, obeysDisabledSkills } from "@t3tools/shared/moorageSkillList";
+import { mergeProjectDisabledSkills } from "@t3tools/shared/projectSettings";
 
 import { getProviderClient } from "./providerClients.ts";
 import * as ProviderSkills from "./providerSkills.ts";
+import type { OwnSlashCommand } from "./slashCommandSettings.ts";
 
 /**
  * Moorage Next's own part of the `$` and `/` menus, over T3 Code's `providerSkills.ts`. The package
@@ -116,7 +120,7 @@ export function setSlashMenuCommandsShown(
 /** Hidden commands still run, so typing one's whole name brings it back. */
 export function filterSlashMenuItems<
   T extends {
-    readonly command?: string | ServerProviderSlashCommand;
+    readonly command?: OwnSlashCommand | ServerProviderSlashCommand;
     readonly skill?: ServerProviderSkill;
   },
 >(items: ReadonlyArray<T>, overrides: SlashMenuOverrides, query: string): T[] {
@@ -130,6 +134,47 @@ export function filterSlashMenuItems<
       typed.includes(slashMenuCommandKey(name))
     );
   });
+}
+
+/** The skills turned off for the agents of a project, or of the whole environment. */
+export function disabledSkillsIn(
+  settings: Pick<ServerSettings, "disabledSkills" | "projectSettingsOverrides"> | null | undefined,
+  projectId: ProjectId | null | undefined,
+): ReadonlyArray<string> {
+  if (!settings) return NO_SKILLS;
+  return mergeProjectDisabledSkills(
+    settings.disabledSkills,
+    projectId ? settings.projectSettingsOverrides[projectId]?.disabledSkills : undefined,
+  );
+}
+const NO_SKILLS: ReadonlyArray<string> = [];
+
+/**
+ * What the menus offer of an agent's skills and commands: nothing it would refuse because the skill
+ * is turned off. Most agents list a skill as a command too, so that goes with it.
+ */
+export function withoutDisabledSkills<
+  Listed extends {
+    readonly skills: ReadonlyArray<{ readonly name: string }>;
+    readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
+  },
+>(
+  listed: Listed,
+  driver: ServerProvider["driver"] | undefined,
+  disabledSkills: ReadonlyArray<string>,
+): Listed {
+  if (driver === undefined || disabledSkills.length === 0 || !obeysDisabledSkills(driver)) {
+    return listed;
+  }
+  const off = new Set(disabledSkills.map(slashMenuCommandKey));
+  const isOn = ({ name }: { readonly name: string }) => !off.has(slashMenuCommandKey(name));
+  return {
+    ...listed,
+    skills: listed.skills.filter(isOn),
+    ...(getProviderClient(driver)?.nativeCommandsShadowSkills
+      ? {}
+      : { slashCommands: listed.slashCommands.filter(isOn) }),
+  };
 }
 
 /** Where a server keeps managed skills. An agent that follows the link lists them by this path. */

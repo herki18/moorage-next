@@ -9411,5 +9411,10 @@
   "448e9359e079b341": "Pas du texte",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " projet la reçoit avec son prochain message."], "other": [["count"], " projets la reçoivent avec leur prochain message."] }]],
   "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " projet la reçoit avec son prochain message : ", ["names"]], "other": [["count"], " projets la reçoivent avec leur prochain message : ", ["names"]] }]],
-  "677724edb44b1255": [["path"], " a changé ou a disparu depuis la lecture de la liste. Relisez la liste."]
+  "677724edb44b1255": [["path"], " a changé ou a disparu depuis la lecture de la liste. Relisez la liste."],
+  "37a16405f83d273c": ["Les agents peuvent utiliser ", ["skill"]],
+  "6e9995f09e2affe6": "Les agents peuvent l'utiliser",
+  "3d93c15929a26191": "Les agents peuvent lancer un skill d'eux-mêmes. Un skill désactivé pour les agents disparaît aussi des menus / et $, dans chaque environnement connecté qui le possède. Les skills de Moorage s'activent et se désactivent sur la page Skills.",
+  "ecf9b47548aa2ad0": ["Toujours disponible pour : ", ["agents"]],
+  "77eb8f7a065c72a9": "agents utiliser skill bloquer désactiver"
 }

@@ -14288,5 +14288,11 @@
   "1257e4530901783c": ["Hittades på ", { "i": 1, "v": "v" }, ", i dina egna mappar och i dina projekts repon. När du lägger till en kopieras den hit. Filerna där förblir som de är."],
   "efc65defaf7c1e65": "Letar efter färdigheter…",
   "161556d00a646f37": "Det finns inga. Moorage letar i mappar som .claude/skills och .agents/skills, i din hemmapp och i varje projekt.",
-  "c9e829d49bdce6ce": "Dess SKILL.md är en länk till en annan fil, och Moorage följer inte länkar."
+  "c9e829d49bdce6ce": "Dess SKILL.md är en länk till en annan fil, och Moorage följer inte länkar.",
+  "8849d8b3d704e076": "I menyn",
+  "37a16405f83d273c": ["Agenter kan använda ", ["skill"]],
+  "77eb8f7a065c72a9": "agenter använda färdighet blockera inaktivera",
+  "6e9995f09e2affe6": "Agenter kan använda den",
+  "3d93c15929a26191": "Agenter kan starta en färdighet på egen hand. En som du stänger av för agenter försvinner också från menyerna / och $, i varje ansluten miljö som har den. Färdigheter från Moorage slås på och av på sidan Färdigheter.",
+  "ecf9b47548aa2ad0": ["Fortfarande tillgänglig för: ", ["agents"]]
 }

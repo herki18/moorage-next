@@ -14526,5 +14526,11 @@
   "1257e4530901783c": ["Encontradas em ", { "i": 1, "v": "v" }, ", nas suas próprias pastas e nos repositórios dos seus projetos. Ao adicionar uma, ela é copiada para cá. Os arquivos de lá ficam como estão."],
   "efc65defaf7c1e65": "Procurando skills…",
   "161556d00a646f37": "Não há nenhuma. O Moorage procura em pastas como .claude/skills e .agents/skills, na sua pasta pessoal e em cada projeto.",
-  "c9e829d49bdce6ce": "O SKILL.md dela é um link para outro arquivo, e o Moorage não segue links."
+  "c9e829d49bdce6ce": "O SKILL.md dela é um link para outro arquivo, e o Moorage não segue links.",
+  "8849d8b3d704e076": "No menu",
+  "37a16405f83d273c": ["Os agentes podem usar ", ["skill"]],
+  "77eb8f7a065c72a9": "agentes usar skill bloquear desativar",
+  "6e9995f09e2affe6": "Os agentes podem usar",
+  "3d93c15929a26191": "Os agentes podem iniciar um skill por conta própria. Um skill desativado para os agentes também sai dos menus / e $, em todos os ambientes conectados que o têm. Os skills do Moorage são ativados e desativados na página Skills.",
+  "ecf9b47548aa2ad0": ["Ainda disponível para: ", ["agents"]]
 }

@@ -1009,7 +1009,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
             },
           },
         ],
-        disabledSkills: ["grill-me"],
+        disabledSkills: ["grill-me", "pets:create"],
         disabledAgentMcpServers: ["figma"],
         fingerprint: "a",
       },
@@ -1039,7 +1039,9 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         ...T3_MCP_SERVERS,
       },
       sdkSettings: {
-        skillOverrides: { "grill-me": "off" },
+        // Claude ignores the override for a plugin's skill, and obeys the rule.
+        permissions: { deny: ["Skill(pets:create)"] },
+        skillOverrides: { "grill-me": "off", "pets:create": "off" },
         deniedMcpServers: [{ serverName: "figma" }],
       },
     });

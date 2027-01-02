@@ -7,7 +7,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ThreadPendingApproval } from "@t3tools/client-runtime/state/thread-requests";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { skillReloadRefresh } from "@t3tools/client-runtime/providerSkills";
+import { disabledSkillsIn, skillReloadRefresh } from "@t3tools/client-runtime/providerSkills";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useDelegateMenu } from "../../moorage/delegate/useDelegateMenu";
@@ -558,6 +558,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       (async (consume) => props.onForkLatest?.(() => !nativePasteSubmit.isPending() && consume())),
     offersSideChat: props.offersSideChat === true,
     slashMenuCommands: useAtomValue(slashMenuCommandsAtom),
+    disabledSkills: disabledSkillsIn(props.serverConfig?.settings, props.selectedThread.projectId),
     delegateMenu,
     ...(canAddSecret ? { onAddSecret: openAddSecret } : {}),
   });

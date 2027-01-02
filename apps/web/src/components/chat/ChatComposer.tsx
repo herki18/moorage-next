@@ -371,11 +371,13 @@ import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachmen
 import { hasNewApproval } from "@t3tools/client-runtime/state/thread-requests";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
+  disabledSkillsIn,
   mergeMoorageSkillsIntoProviderSkills,
   providerSkillHasFile,
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
+  withoutDisabledSkills,
 } from "@t3tools/client-runtime/providerSkills";
 import { rememberDelegation } from "../../moorage/delegate/recentDelegations";
 import { managedSkillOfPath, skillsPageOf } from "../../moorage/skills/agentSkills";
@@ -1456,9 +1458,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         (multipleModelSelections === null ? providerSendBlockReason : null)));
   const isSendDisabled = sendDisabledReason !== null;
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
-  const selectedProviderSkills = selectedProviderStatus
-    ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
-    : NO_PROVIDER_SKILLS;
+  const { skills: selectedProviderSkills, slashCommands: selectedProviderSlashCommands } =
+    withoutDisabledSkills(
+      {
+        skills: selectedProviderStatus
+          ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
+          : NO_PROVIDER_SKILLS,
+        slashCommands: selectedProviderStatus
+          ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
+          : NO_PROVIDER_SLASH_COMMANDS,
+      },
+      selectedProviderStatus?.driver,
+      disabledSkillsIn(settings, activeProjectId),
+    );
   const threadSkills = useThreadSkills(
     environmentId,
     routeKind === "server" && activeThreadId !== null
@@ -1472,9 +1484,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     threadSkills.data,
     selectedProviderStatus?.driver,
   );
-  const selectedProviderSlashCommands = selectedProviderStatus
-    ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
-    : NO_PROVIDER_SLASH_COMMANDS;
   const { refresh: refreshWorkspaceSnapshotOnTyping, scanning: workspaceSkillsScanning } =
     useProviderWorkspaceSnapshotRefresh({
       environmentId,

@@ -3627,8 +3627,14 @@ function claudeToolSwitchSettings(
 ) {
   const serversOff = tools.disabledAgentMcpServers ?? [];
   if (skillsOff.length === 0 && serversOff.length === 0) return {};
+  // Claude ignores `skillOverrides` for a plugin's skills (`plugin:skill`). A rule stops it from
+  // running one by itself, and leaves the person's own `/plugin:skill` alone.
+  const pluginSkillsOff = tools.disabledSkills.filter((name) => name.includes(":"));
   return {
     sdkSettings: {
+      ...(pluginSkillsOff.length === 0
+        ? {}
+        : { permissions: { deny: pluginSkillsOff.map((name) => `Skill(${name})`) } }),
       // The flag-settings layer outranks the user's and project's
       // settings files, so an "off" here hides the skill from both the
       // model and the slash menu whatever those files say.
@@ -4827,6 +4833,14 @@ function withThreadSkillSettings(
     ...launch,
     ...thread,
     skillOverrides: { ...launch.skillOverrides, ...thread.skillOverrides },
+    ...(launch.permissions === undefined || thread.permissions === undefined
+      ? {}
+      : {
+          permissions: {
+            ...launch.permissions,
+            deny: [...(launch.permissions.deny ?? []), ...(thread.permissions.deny ?? [])],
+          },
+        }),
     ...(launch.deniedMcpServers === undefined && thread.deniedMcpServers === undefined
       ? {}
       : {

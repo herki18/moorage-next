@@ -1,17 +1,26 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageThreadSkills } from "@t3tools/contracts/moorageSkills";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { EnvironmentServerConfig } from "./connection/presentation.ts";
 import {
   filterSlashMenuItems,
   getProviderSlashCommandsForSlashMenu,
   mergeMoorageSkillsIntoProviderSkills,
   resolveProviderSkillSourceKind,
   setSlashMenuCommandsShown,
+  withoutDisabledSkills,
 } from "./moorageProviderSkills.ts";
-import { buildSlashCommandRows } from "./slashCommandSettings.ts";
+import {
+  agentSkillSwitch,
+  buildSlashCommandRows,
+  type SlashCommandEnvironment,
+  writeAgentSkill,
+} from "./slashCommandSettings.ts";
 
 const provider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -56,7 +65,7 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
 });
 
 describe("slash menu visibility", () => {
-  const items = [
+  const items: Parameters<typeof filterSlashMenuItems>[0] = [
     { command: "side" },
     { command: "btw" },
     { command: { name: "PDF" } },
@@ -99,16 +108,31 @@ describe("buildSlashCommandRows", () => {
     skills: skills.map((name) => ({ name, path: `/${name}/SKILL.md`, enabled: true })),
     workspaceSnapshots: [],
   });
+  const environment = (
+    label: string,
+    providers: ReadonlyArray<ServerProvider>,
+    disabledSkills: ReadonlyArray<string> = [],
+  ): SlashCommandEnvironment => ({
+    environmentId: EnvironmentId.make(label),
+    label,
+    providers,
+    serverConfig: {
+      settings: { ...DEFAULT_SERVER_SETTINGS, disabledSkills },
+    } as EnvironmentServerConfig,
+    canWrite: true,
+  });
   const keys = (rows: ReadonlyArray<{ readonly key: string }>) => rows.map((row) => row.key);
 
   it("gives every name one row, also changed names no provider reports", () => {
     const rows = buildSlashCommandRows(
       {
-        providers: [
-          // Listed as a command until its folder is scanned, then as a synced skill.
-          listing("claudeAgent", ["docx"], []),
-          listing("claudeAgent", ["review"], ["anthropic-skills:docx"]),
-          listing("codex", ["btw"], ["review", "imagegen"]),
+        environments: [
+          environment("laptop", [
+            // Listed as a command until its folder is scanned, then as a synced skill.
+            listing("claudeAgent", ["docx"], []),
+            listing("claudeAgent", ["review"], ["anthropic-skills:docx"]),
+            listing("codex", ["btw"], ["review", "imagegen"]),
+          ]),
         ],
         managedSkills: [],
       },
@@ -117,6 +141,73 @@ describe("buildSlashCommandRows", () => {
     );
     expect(keys(rows.commands)).toEqual(["deploy", "review"]);
     expect(keys(rows.skills)).toEqual(["docx", "imagegen"]);
+  });
+
+  it("switches a skill off for agents under every name they have for it", async () => {
+    const environments = [
+      environment(
+        "laptop",
+        [
+          listing("claudeAgent", [], ["anthropic-skills:docx"]),
+          listing("codex", [], ["docx"]),
+          listing("pi", [], ["docx", "notes"]),
+          // Claude's built-in skills are in no folder: it only marks the command.
+          {
+            ...listing("claudeAgent", [], []),
+            slashCommands: [{ name: "compact" }, { name: "dataviz", agentSkill: true }],
+          },
+        ],
+        ["Old"],
+      ),
+      environment("server", [listing("codex", [], ["docx"])], ["docx"]),
+    ];
+    const { commands, skills } = buildSlashCommandRows(
+      { environments, managedSkills: [] },
+      {},
+      mSource,
+    );
+    expect(commands.map((row) => [row.key, agentSkillSwitch(row, mSource)?.value])).toEqual([
+      ["compact", undefined],
+      ["dataviz", true],
+    ]);
+    const [docx, notes, old] = skills.map((row) => agentSkillSwitch(row, mSource));
+    // Nothing turns a skill off for Pi, and one that no agent reports can still be turned on again.
+    expect(keys(skills)).toEqual(["docx", "notes", "old"]);
+    expect(docx).toMatchObject({ mixed: true, offEverywhere: false });
+    expect(notes).toBeNull();
+    expect(old).toMatchObject({ value: false, offEverywhere: true });
+
+    const saved: Array<ReadonlyArray<string>> = [];
+    const save = async (disabledSkills: ReadonlyArray<string>) => void saved.push(disabledSkills);
+    // The second starts before the settings show the first, and must not undo it.
+    await Promise.all([
+      ...docx!.writes(false).map((target) => writeAgentSkill(target, false, save)),
+      ...old!.writes(true).map((target) => writeAgentSkill(target, true, save)),
+    ]);
+    expect(saved).toEqual([
+      ["Old", "anthropic-skills:docx", "docx"],
+      ["anthropic-skills:docx", "docx"],
+    ]);
+  });
+});
+
+describe("withoutDisabledSkills", () => {
+  const listed = {
+    skills: ["anthropic-skills:docx", "notes"].map((name) => ({ name })),
+    slashCommands: [{ name: "docx" }, { name: "compact" }],
+  };
+  const names = (driver: string) => {
+    const { skills, slashCommands } = withoutDisabledSkills(
+      listed,
+      ProviderDriverKind.make(driver),
+      ["anthropic-skills:docx"],
+    );
+    return [...skills, ...slashCommands].map(({ name }) => name);
+  };
+
+  it("leaves a skill and its command out for an agent that refuses it", () => {
+    expect(names("claudeAgent")).toEqual(["notes", "compact"]);
+    expect(names("pi")).toEqual(["anthropic-skills:docx", "notes", "docx", "compact"]);
   });
 });
 

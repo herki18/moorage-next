@@ -9545,5 +9545,10 @@
   "57dc123a383c3d0f": [["count"], " in Arbeit"],
   "2489aef3d8315cca": "Zeigt die Anfrage im Chat des Captains",
   "883a983b7d95bde8": "Führt diesen Thread",
-  "62231e7cc643ba4d": "Normalen Thread starten"
+  "62231e7cc643ba4d": "Normalen Thread starten",
+  "37a16405f83d273c": ["Agenten können ", ["skill"], " verwenden"],
+  "6e9995f09e2affe6": "Agenten können das verwenden",
+  "3d93c15929a26191": "Agenten können einen Skill selbst starten. Einer, den du für Agenten ausschaltest, verschwindet auch aus den Menüs / und $, in jeder verbundenen Umgebung, die ihn hat. Skills von Moorage schaltest du auf der Seite „Skills“ ein und aus.",
+  "ecf9b47548aa2ad0": ["Weiterhin verfügbar für: ", ["agents"]],
+  "77eb8f7a065c72a9": "Agenten verwenden Skill blockieren deaktivieren"
 }

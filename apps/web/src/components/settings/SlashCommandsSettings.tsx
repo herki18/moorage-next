@@ -1,22 +1,32 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  environmentWriteFailure,
+  writeToEnvironments,
+} from "@t3tools/client-runtime/environment-matrix";
+import {
   isSlashMenuCommandShown,
   setSlashMenuCommandsShown,
 } from "@t3tools/client-runtime/providerSkills";
 import {
+  AGENT_SKILLS_DESCRIPTION,
+  agentSkillSwitch,
   buildSlashCommandRows,
   filterSlashCommandRows,
   slashCommandRowSource,
   type SlashCommandRow,
+  writeAgentSkill,
 } from "@t3tools/client-runtime/slashCommandSettings";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { T, useGT, useMessages } from "gt-react";
-import { useDeferredValue, useState } from "react";
+import { type ReactNode, useDeferredValue, useState } from "react";
 
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
+import { serverEnvironment } from "../../state/server";
 import { slashCommandCatalogAtom } from "../../state/slashCommandCatalog";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { toastManager } from "../ui/toast";
 import { SettingsGroup } from "./SettingsGroup";
 import {
   SettingResetButton,
@@ -60,40 +70,170 @@ function ShowSkillsRow() {
   );
 }
 
+interface RowProps {
+  readonly row: SlashCommandRow;
+  readonly shown: boolean;
+  readonly onShownChange: (shown: boolean) => void;
+}
+
+function CommandRow({
+  row,
+  note,
+  control,
+}: {
+  readonly row: SlashCommandRow;
+  readonly note?: string | null | undefined;
+  readonly control: ReactNode;
+}) {
+  const source = slashCommandRowSource(row);
+  return (
+    <SettingsRow
+      title={<span className="font-mono wrap-anywhere">{row.label}</span>}
+      description={
+        row.description ? (
+          <span className="line-clamp-2 wrap-anywhere">{row.description}</span>
+        ) : null
+      }
+      status={
+        source || note ? (
+          <>
+            {source}
+            {note ? <span className="block">{note}</span> : null}
+          </>
+        ) : null
+      }
+      control={control}
+    />
+  );
+}
+
+function PlainCommandRow({ row, shown, onShownChange }: RowProps) {
+  const gt = useGT();
+  return (
+    <CommandRow
+      row={row}
+      control={
+        <Switch
+          checked={shown}
+          onCheckedChange={(checked) => onShownChange(Boolean(checked))}
+          aria-label={gt`Show ${{ command: row.label }} in slash menu`}
+        />
+      }
+    />
+  );
+}
+
+function LabelledSwitch({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <span className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
+      <span aria-hidden>{label}</span>
+      {children}
+    </span>
+  );
+}
+
+/** What the menu can list and agents can start. Turned off for agents, nobody can use it. */
+function SkillRow({ row, shown, onShownChange, inMenu }: RowProps & { readonly inMenu: boolean }) {
+  const gt = useGT();
+  const m = useMessages();
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const [pending, setPending] = useState<{ readonly on: boolean; readonly busy: boolean } | null>(
+    null,
+  );
+  const agents = agentSkillSwitch(row, m);
+  // Keeps showing what was picked until every environment reports it back.
+  if (pending !== null && !pending.busy && !agents?.writes(pending.on).length) setPending(null);
+
+  const save = async (on: boolean) => {
+    if (agents === null) return;
+    setPending({ on, busy: true });
+    const outcome = await writeToEnvironments(agents.writes(on), (environment) =>
+      writeAgentSkill(environment, on, (disabledSkills) =>
+        updateSettings({
+          environmentId: environment.environmentId,
+          input: { patch: { disabledSkills } },
+        }),
+      ),
+    );
+    const failure = environmentWriteFailure(outcome, m);
+    setPending(failure === null ? { on, busy: false } : null);
+    if (failure !== null) {
+      toastManager.add({ type: "error", title: failure.title, description: failure.message });
+    }
+  };
+
+  const unusable =
+    agents !== null && (pending === null ? agents.offEverywhere : agents.turnsOff && !pending.on);
+  return (
+    <CommandRow
+      row={row}
+      note={pending === null ? agents?.note : null}
+      control={
+        <span className="grid grid-cols-2 items-center gap-5">
+          <LabelledSwitch label={gt`In menu`}>
+            <Switch
+              checked={shown && inMenu && !unusable}
+              disabled={!inMenu || unusable}
+              onCheckedChange={(checked) => onShownChange(Boolean(checked))}
+              aria-label={gt`Show ${{ command: row.label }} in slash menu`}
+            />
+          </LabelledSwitch>
+          {agents === null ? null : (
+            <LabelledSwitch label={gt`Agents`}>
+              <Switch
+                checked={pending?.on ?? agents.value}
+                mixed={pending === null && agents.mixed}
+                disabled={agents.disabled}
+                aria-busy={pending?.busy === true}
+                onCheckedChange={(checked) => {
+                  if (pending?.busy !== true) void save(Boolean(checked));
+                }}
+                aria-label={gt`Agents can use ${{ skill: row.label }}`}
+              />
+            </LabelledSwitch>
+          )}
+        </span>
+      }
+    />
+  );
+}
+
 function SlashCommandSection({
   title,
   rows,
   overrides,
+  menuHasRows = true,
   onShownChange,
 }: {
   readonly title: string;
   readonly rows: ReadonlyArray<SlashCommandRow>;
   readonly overrides: Readonly<Record<string, boolean>>;
+  readonly menuHasRows?: boolean;
   readonly onShownChange: (rows: ReadonlyArray<SlashCommandRow>, shown: boolean) => void;
 }) {
-  const gt = useGT();
   if (rows.length === 0) return null;
+  // With a second switch in some rows, the first one needs its label and its place in all of them.
+  const hasAgents = rows.some((row) => row.agents.length > 0);
   return (
     <SettingsSection title={title}>
-      {rows.map((row) => (
-        <SettingsRow
-          key={row.key}
-          title={<span className="font-mono wrap-anywhere">{row.label}</span>}
-          description={
-            row.description ? (
-              <span className="line-clamp-2 wrap-anywhere">{row.description}</span>
-            ) : null
-          }
-          status={slashCommandRowSource(row) || null}
-          control={
-            <Switch
-              checked={isSlashMenuCommandShown(overrides, row.name)}
-              onCheckedChange={(checked) => onShownChange([row], Boolean(checked))}
-              aria-label={gt`Show ${{ command: row.label }} in slash menu`}
-            />
-          }
-        />
-      ))}
+      {rows.map((row) => {
+        const props = {
+          row,
+          shown: isSlashMenuCommandShown(overrides, row.name),
+          onShownChange: (shown: boolean) => onShownChange([row], shown),
+        };
+        return hasAgents || !menuHasRows ? (
+          <SkillRow key={row.key} {...props} inMenu={menuHasRows} />
+        ) : (
+          <PlainCommandRow key={row.key} {...props} />
+        );
+      })}
     </SettingsSection>
   );
 }
@@ -112,11 +252,9 @@ export function SlashCommandsSettingsPanel() {
 
   const ownRows = filterSlashCommandRows(rows.own, shownQuery);
   const commandRows = filterSlashCommandRows(rows.commands, shownQuery);
-  const skillRows = showSkills ? filterSlashCommandRows(rows.skills, shownQuery) : [];
-  const matchingRows = [...ownRows, ...commandRows, ...skillRows];
-  const shownCount = matchingRows.filter((row) =>
-    isSlashMenuCommandShown(overrides, row.name),
-  ).length;
+  const skillRows = filterSlashCommandRows(rows.skills, shownQuery);
+  const menuRows = [...ownRows, ...commandRows, ...(showSkills ? skillRows : [])];
+  const shownCount = menuRows.filter((row) => isSlashMenuCommandShown(overrides, row.name)).length;
   const filtering = shownQuery.trim().length > 0;
 
   const setShown = (changed: ReadonlyArray<SlashCommandRow>, shown: boolean) =>
@@ -127,12 +265,18 @@ export function SlashCommandsSettingsPanel() {
         shown,
       ),
     });
+  const section = { overrides, onShownChange: setShown };
 
   return (
     <SettingsPageContainer>
       <SettingsSection
         {...searchableSetting("slash-commands")}
-        description={gt`Choose what the / menu lists. A command you turn off still works when you type its full name.`}
+        description={
+          <>
+            {gt`Choose what the / menu lists. A command you turn off still works when you type its full name.`}
+            <span className="mt-1 block">{m(AGENT_SKILLS_DESCRIPTION)}</span>
+          </>
+        }
         headerAction={
           Object.keys(overrides).length > 0 ? (
             <Button
@@ -153,15 +297,15 @@ export function SlashCommandsSettingsPanel() {
           />
           <Button
             variant="outline"
-            disabled={isPending || shownCount === matchingRows.length}
-            onClick={() => setShown(matchingRows, true)}
+            disabled={isPending || shownCount === menuRows.length}
+            onClick={() => setShown(menuRows, true)}
           >
             {filtering ? gt`Turn on matches` : gt`Turn on all`}
           </Button>
           <Button
             variant="outline"
             disabled={isPending || shownCount === 0}
-            onClick={() => setShown(matchingRows, false)}
+            onClick={() => setShown(menuRows, false)}
           >
             {filtering ? gt`Turn off matches` : gt`Turn off all`}
           </Button>
@@ -169,26 +313,16 @@ export function SlashCommandsSettingsPanel() {
         <ShowSkillsRow />
       </SettingsSection>
 
+      <SlashCommandSection {...section} title="T3 Code" rows={ownRows} />
+      <SlashCommandSection {...section} title={gt`Provider commands`} rows={commandRows} />
       <SlashCommandSection
-        title="T3 Code"
-        rows={ownRows}
-        overrides={overrides}
-        onShownChange={setShown}
-      />
-      <SlashCommandSection
-        title={gt`Provider commands`}
-        rows={commandRows}
-        overrides={overrides}
-        onShownChange={setShown}
-      />
-      <SlashCommandSection
+        {...section}
         title={gt`Skills`}
         rows={skillRows}
-        overrides={overrides}
-        onShownChange={setShown}
+        menuHasRows={showSkills}
       />
 
-      {filtering && matchingRows.length === 0 ? (
+      {filtering && ownRows.length + commandRows.length + skillRows.length === 0 ? (
         <SettingsGroup>
           <div className="px-4 py-12 text-center text-sm text-muted-foreground">
             <T>No slash commands match your search.</T>

@@ -269,6 +269,9 @@ and desktop app.
   or for everything a search finds. A command that is off still runs, and typing its full name
   brings it back. Commands that repeat another one or do little here start off. On web, desktop and
   both phone apps. ([#101](https://github.com/herki18/moorage-next/pull/101))
+- On the same page each installed skill has a second switch: whether agents can use it. It holds on
+  every connected computer that has the skill, also for a Claude plugin's skills, and says which
+  agents can't be kept from it. On web, desktop and both phone apps.
 
 ## Installation and updates
 

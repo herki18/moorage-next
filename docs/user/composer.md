@@ -37,7 +37,7 @@ Choose **Edit from here** on web or desktop. **Revert and keep changes** rewinds
 
 Type `/` for commands or `$` for [skills](./tools.md). Use `:skill-name` to insert editable local instructions. Start provider commands at the beginning of a message.
 
-Choose what the `/` menu lists in **Settings → Slash commands**. Each device keeps its own choices. A command you turn off still works when you type its full name. A few start turned off because T3 Code has its own control for them (such as `/effort` and `/rename`) or they do little outside the provider's own app (such as `/color`). On web and desktop, **Show skills in slash menu** on the same page hides all skills there.
+Choose what the `/` menu lists in **Settings → Slash commands**. Each device keeps its own choices. A command you turn off still works when you type its full name. A few start turned off because T3 Code has its own control for them (such as `/effort` and `/rename`) or they do little outside the provider's own app (such as `/color`). On web and desktop, **Show skills in slash menu** on the same page hides all skills there. Agents can still use a skill your menu hides, unless you [turn it off for them](./tools.md#skills) too.
 
 - `/compact` reduces context where supported. `/clear` starts a new session with earlier messages still visible.
 - `/fork` starts another thread through the last completed reply. Use [side chats](./thread-sidebar.md#side-chats) for a quick question.

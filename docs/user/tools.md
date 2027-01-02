@@ -35,9 +35,16 @@ supported yet.
 
 ## Skills
 
-`"disabledSkills": ["grill-me"]` hides those skills from agents on the environment. Use each skill's
-exact name. Only Claude, Codex, Grok Build, OpenCode and GitHub Copilot apply it; other agents
-have no way to hide one skill, so they can still use it.
+Agents start a skill by themselves when it fits. To stop that, turn off its **Agents** switch in
+**Settings → Slash commands** (**Agents can use this** on a phone). It applies to every connected
+environment that has the skill, from each thread's next message, and takes the skill out of the `/`
+and `$` menus there. **In menu** on the same page only changes what your own `/` menu lists.
+
+Only Claude, Codex, Grok Build, OpenCode and GitHub Copilot can go without one skill. Other agents
+can still use it, and the page says which. To stop Claude from knowing about a plugin's skills at all,
+turn off the plugin in Claude: the switch only keeps it from starting them.
+
+In `settings.json` the same list is `"disabledSkills": ["grill-me"]`, with each skill's exact name.
 
 ## Per project
 

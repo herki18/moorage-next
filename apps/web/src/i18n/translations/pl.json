@@ -15494,5 +15494,11 @@
   "1257e4530901783c": ["Znalezione na ", { "i": 1, "v": "v" }, ": w Twoich własnych folderach i w repozytoriach Twoich projektów. Dodanie kopiuje umiejętność tutaj. Pliki tam pozostają bez zmian."],
   "efc65defaf7c1e65": "Szukanie umiejętności…",
   "161556d00a646f37": "Nie ma żadnych. Moorage szuka w folderach takich jak .claude/skills i .agents/skills, w Twoim folderze domowym i w każdym projekcie.",
-  "c9e829d49bdce6ce": "Jej SKILL.md to dowiązanie do innego pliku, a Moorage nie podąża za dowiązaniami."
+  "c9e829d49bdce6ce": "Jej SKILL.md to dowiązanie do innego pliku, a Moorage nie podąża za dowiązaniami.",
+  "8849d8b3d704e076": "W menu",
+  "37a16405f83d273c": ["Agenci mogą używać ", ["skill"]],
+  "77eb8f7a065c72a9": "agenci używać umiejętność zablokuj wyłącz",
+  "6e9995f09e2affe6": "Agenci mogą tego używać",
+  "3d93c15929a26191": "Agenci mogą sami uruchamiać umiejętności. Umiejętność wyłączona dla agentów znika też z menu / i $ w każdym połączonym środowisku, które ją ma. Umiejętności z Moorage włącza się i wyłącza na stronie Umiejętności.",
+  "ecf9b47548aa2ad0": ["Nadal dostępne dla: ", ["agents"]]
 }

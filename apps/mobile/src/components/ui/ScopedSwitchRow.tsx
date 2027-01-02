@@ -13,6 +13,8 @@ import { ThemedSwitch } from "./ThemedSwitch";
 export function ScopedSwitchRow(props: {
   readonly icon?: AppSymbolName;
   readonly label: string;
+  /** What a screen reader calls the switch, when the label alone does not say what it does. */
+  readonly accessibilityLabel?: string;
   /**
    * What the setting is for, in one line; the state's own note replaces it. Longer text belongs in
    * the section's footer.
@@ -59,7 +61,7 @@ export function ScopedSwitchRow(props: {
           )}
           <View pointerEvents={saving ? "none" : "auto"}>
             <ThemedSwitch
-              accessibilityLabel={label}
+              accessibilityLabel={props.accessibilityLabel ?? label}
               accessibilityHint={description}
               disabled={state.disabled}
               style={{ alignSelf: "center" }}

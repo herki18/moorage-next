@@ -15,6 +15,7 @@ import { showReason } from "./ProblemRow.tsx";
 export function ScopedSettingSwitch<Environment extends WrittenEnvironment>(props: {
   readonly icon?: string;
   readonly title: string;
+  readonly accessibilityTitle?: string;
   readonly description?: string;
   readonly targets: ReadonlyArray<SwitchTarget<Environment>>;
   readonly write: (
@@ -51,6 +52,9 @@ export function ScopedSettingSwitch<Environment extends WrittenEnvironment>(prop
     <ScopedToggleRow
       {...(props.icon === undefined ? {} : { icon: props.icon })}
       title={props.title}
+      {...(props.accessibilityTitle === undefined
+        ? {}
+        : { accessibilityTitle: props.accessibilityTitle })}
       {...(props.description === undefined ? {} : { description: props.description })}
       state={pending === null ? state : { ...state, value: pending.on, mixed: false, note: null }}
       saving={pending?.busy === true}
