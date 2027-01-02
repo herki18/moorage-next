@@ -13616,6 +13616,7 @@
   "55e03b0bb0635bec": "Errores",
   "87887ca0721a55ff": "Tipo",
   "d912dcb32fa08ba6": [["count", "plural", { "one": [["count"], " tipo"], "other": [["count"], " tipos"] }]],
+  "cbb618d82a1a7776": "Agrupar por funcionalidad",
   "be2cf7354c77a8dd": "orden descendente",
   "5263a898435f5cc2": "orden ascendente",
   "5545cfa52f712b54": "ID, menor primero",

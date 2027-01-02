@@ -13864,6 +13864,7 @@
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Art",
   "d912dcb32fa08ba6": [["count", "plural", { "one": [["count"], " Art"], "other": [["count"], " Arten"] }]],
+  "cbb618d82a1a7776": "Nach Feature gruppieren",
   "be2cf7354c77a8dd": "absteigend sortiert",
   "5263a898435f5cc2": "aufsteigend sortiert",
   "5545cfa52f712b54": "ID, niedrigste zuerst",

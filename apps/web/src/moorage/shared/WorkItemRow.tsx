@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
+import { featureOf } from "@t3tools/client-runtime/moorage-work-shapes";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -6,7 +7,7 @@ import type { ReactNode } from "react";
 import { Badge } from "~/components/ui/badge";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
-import { itemKey, KIND_LABEL } from "../panel/workItem";
+import { itemKey, itemsUnder, KIND_LABEL, progressUnder } from "../panel/workItem";
 import type { WorkRowView } from "../products/model";
 import { KIND_ICON, STATUS_LOOK, itemStatus } from "./look";
 import { workSortDescending, type WorkSort, type WorkSortKey } from "./workSort";
@@ -25,12 +26,22 @@ export function StatusBadge({ row }: { readonly row: WorkRowView }) {
 const COLUMN = {
   number: "w-12 shrink-0",
   state: "w-26 shrink-0",
+  feature: "hidden w-40 shrink-0 truncate @3xl/row:block @7xl/row:w-60",
   project: "hidden w-28 shrink-0 truncate @4xl/row:block",
   area: "hidden w-22 shrink-0 truncate @5xl/row:block",
   priority: "hidden w-16 shrink-0 @5xl/row:block",
   size: "hidden w-8 shrink-0 uppercase @5xl/row:block",
   updated: "hidden w-14 shrink-0 @2xl/row:block",
 } as const;
+
+/** Beside the Feature, which tells more, these three wait for a wider list. */
+const WIDER = "@5xl/row:hidden @6xl/row:block";
+const COLUMN_BESIDE_FEATURE = {
+  ...COLUMN,
+  area: cn(COLUMN.area, WIDER),
+  priority: cn(COLUMN.priority, WIDER),
+  size: cn(COLUMN.size, WIDER),
+};
 
 const LINE = "flex w-full min-w-0 items-center gap-3 px-4 text-left";
 
@@ -81,15 +92,18 @@ function ColumnName({
 /** The names of the columns, above a list of items. */
 export function WorkItemHead({
   showProject = false,
+  showFeature = false,
   sort,
   onSort,
 }: {
   readonly showProject?: boolean;
+  readonly showFeature?: boolean;
   /** The list's order, shown on its column. */
   readonly sort?: WorkSort;
   readonly onSort?: (key: WorkSortKey) => void;
 }) {
   const name = { sort, onSort };
+  const column = showFeature ? COLUMN_BESIDE_FEATURE : COLUMN;
   return (
     <div className="@container/row sticky top-0 z-[1] bg-background">
       <div className={cn(LINE, "h-9 border-b text-xs text-muted-foreground @max-lg/row:hidden")}>
@@ -99,6 +113,7 @@ export function WorkItemHead({
         <ColumnName column="title" className="min-w-0 flex-1" {...name}>
           Title
         </ColumnName>
+        {showFeature ? <span className={COLUMN.feature}>Feature</span> : null}
         {showProject ? (
           <ColumnName column="project" className={COLUMN.project} {...name}>
             Project
@@ -107,13 +122,13 @@ export function WorkItemHead({
         <ColumnName column="state" className={COLUMN.state} {...name}>
           State
         </ColumnName>
-        <ColumnName column="area" className={COLUMN.area} {...name}>
+        <ColumnName column="area" className={column.area} {...name}>
           Area
         </ColumnName>
-        <ColumnName column="priority" className={COLUMN.priority} {...name}>
+        <ColumnName column="priority" className={column.priority} {...name}>
           Priority
         </ColumnName>
-        <ColumnName column="size" className={cn(COLUMN.size, "normal-case")} {...name}>
+        <ColumnName column="size" className={cn(column.size, "normal-case")} {...name}>
           Size
         </ColumnName>
         <ColumnName column="updated" className={COLUMN.updated} {...name}>
@@ -130,22 +145,32 @@ export function WorkItemHead({
  */
 export function WorkItemRow({
   row,
+  place,
   selected = false,
   showProject = false,
+  showFeature = false,
   aside,
   onOpen,
 }: {
   readonly row: WorkRowView;
+  /** In a grouped list: the heading of its group, which also says how far it is, or an item under one. */
+  readonly place?: "heading" | "under" | undefined;
   readonly selected?: boolean;
   /** Where one list holds items of several Projects. */
   readonly showProject?: boolean;
+  /** The Feature it is under. */
+  readonly showFeature?: boolean;
   /** In place of the age, such as who is building it. */
   readonly aside?: ReactNode;
   readonly onOpen: (row: WorkRowView) => void;
 }) {
   const Icon = KIND_ICON[row.kind];
+  const column = showFeature ? COLUMN_BESIDE_FEATURE : COLUMN;
+  const feature = showFeature ? featureOf(row)?.title : undefined;
+  const heading = place === "heading";
+  const progress = heading ? progressUnder(itemsUnder(row)) : null;
   return (
-    <div className="@container/row">
+    <div className="@container/row" {...(heading ? { role: "heading", "aria-level": 3 } : {})}>
       <button
         type="button"
         data-work-item={itemKey(row)}
@@ -154,6 +179,7 @@ export function WorkItemRow({
         className={cn(
           LINE,
           "h-10 border-b text-sm text-muted-foreground outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @max-lg/row:h-auto @max-lg/row:flex-wrap @max-lg/row:gap-y-1 @max-lg/row:py-2.5",
+          place === "under" && "pl-10",
           selected && "bg-accent text-accent-foreground hover:bg-accent",
         )}
       >
@@ -161,7 +187,12 @@ export function WorkItemRow({
           {row.number}
           <span className="@lg/row:hidden"> · {KIND_LABEL[row.kind]}</span>
         </span>
-        <span className="flex min-w-0 flex-1 items-center gap-2 text-foreground @max-lg/row:order-last @max-lg/row:basis-full">
+        <span
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2 text-foreground @max-lg/row:order-last @max-lg/row:basis-full",
+            heading && "font-semibold",
+          )}
+        >
           <Icon
             aria-label={KIND_LABEL[row.kind]}
             className={cn("size-4 shrink-0", STATUS_LOOK[itemStatus(row).key].text)}
@@ -173,6 +204,21 @@ export function WorkItemRow({
             {row.title}
           </SharedTooltipTrigger>
         </span>
+        {progress === null ? null : (
+          <span className="shrink-0 text-xs tabular-nums">{progress}</span>
+        )}
+        {showFeature ? (
+          <span className={COLUMN.feature}>
+            {feature === undefined ? null : (
+              <SharedTooltipTrigger
+                render={<span dir="auto" className="block truncate" />}
+                label={feature}
+              >
+                {feature}
+              </SharedTooltipTrigger>
+            )}
+          </span>
+        ) : null}
         {showProject ? <span className={COLUMN.project}>{row.project.name}</span> : null}
         <span className={cn(COLUMN.state, "@max-lg/row:ml-auto @max-lg/row:w-auto")}>
           {/* On the selected row's colour a tint of its own would be too faint. */}
@@ -180,9 +226,9 @@ export function WorkItemRow({
             <StatusBadge row={row} />
           </span>
         </span>
-        <span className={COLUMN.area}>{row.area}</span>
-        <span className={COLUMN.priority}>{PRIORITY_LABEL[row.priority]}</span>
-        <span className={COLUMN.size}>{row.size}</span>
+        <span className={column.area}>{row.area}</span>
+        <span className={column.priority}>{PRIORITY_LABEL[row.priority]}</span>
+        <span className={column.size}>{row.size}</span>
         {aside ? (
           <span className="shrink-0 text-xs @max-lg/row:order-last @max-lg/row:basis-full">
             {aside}
