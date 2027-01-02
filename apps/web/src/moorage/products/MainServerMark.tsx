@@ -1,8 +1,7 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { backupWarning } from "@t3tools/client-runtime/moorage-backups";
-import { mainServerLine } from "@t3tools/client-runtime/moorage-products";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
@@ -21,7 +20,6 @@ export function MainServerMark(props: MarkProps) {
 
 function Mark({ environmentId, className }: MarkProps) {
   const gt = useGT();
-  const m = useMessages();
   const now = toServerClock(environmentId, Date.parse(`${useNowMinute()}:00Z`));
   const warning = backupWarning(useBackups(environmentId), now);
   return (
@@ -32,7 +30,8 @@ function Mark({ environmentId, className }: MarkProps) {
         className,
       )}
     >
-      {warning === null ? gt`Main server` : mainServerLine(warning, true, m)}
+      {/* On the map there is no room for both, and only the main server has backups. */}
+      {warning ?? gt`Main server`}
     </span>
   );
 }
