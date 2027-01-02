@@ -36,7 +36,7 @@ import * as Stream from "effect/Stream";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ArtifactBytes from "./ArtifactBytes.ts";
 import { noteWordCount } from "./artifactKind.ts";
-import { type ArtifactSource, ArtifactSourceJson } from "./ArtifactSource.ts";
+import { type ArtifactSource, ArtifactSourceJson, attachmentKey } from "./ArtifactSource.ts";
 
 const DEFAULT_PAGE_SIZE = 60;
 
@@ -67,6 +67,8 @@ export interface ArtifactDraft {
    * where that is known. Its file name when left out; null joins it to nothing.
    */
   readonly series?: string | null;
+  /** The attachment id of the page of its thread that its maker says it changes. */
+  readonly replaces?: string;
 }
 
 export interface KeptFile {
@@ -505,22 +507,35 @@ const make: Effect.Effect<
 
   /**
    * An agent's file made again in its thread under the same series is its next version, also of
-   * one whose versions are all in the bin. Versions go by when each file was made, as a file can
+   * one whose versions are all in the bin. A page follows the one its maker says it changes, else
+   * one drawn from the same file, else one of the same title. Versions go by when each file was made, as a file can
    * be kept after a later one.
    */
   const joinVersions = Effect.fnUntraced(function* (number: number, draft: ArtifactDraft) {
-    const [made] = yield* sql<{ readonly series: string | null }>`
-      SELECT series FROM artifacts WHERE number = ${number}
-    `;
+    const [made] = yield* sql<{
+      readonly series: string | null;
+      readonly file_name: string | null;
+    }>`SELECT series, file_name FROM artifacts WHERE number = ${number}`;
     if (draft.thread === null || made === undefined || made.series === null) return;
+    // By its source, as a page shown twice unchanged is one artifact with two attachments.
+    const replaced =
+      draft.replaces === undefined ? null : yield* numberOfSource(attachmentKey(draft.replaces));
+    const isBefore =
+      draft.kind === "page"
+        ? sql`(
+            a.number = ${replaced}
+            OR a.series = ${made.series}
+            OR (a.series IS NOT NULL AND a.file_name = ${made.file_name})
+          )`
+        : sql`a.series = ${made.series}`;
     const [before] = yield* sql<{ readonly number: number; readonly first: number | null }>`
       SELECT a.number, v.first
       FROM artifacts a LEFT JOIN artifact_versions v ON v.number = a.number
       WHERE a.thread_id = ${draft.thread.id}
         AND a.kind = ${draft.kind}
-        AND a.series = ${made.series}
         AND a.number <> ${number}
-      ORDER BY a.number DESC
+        AND ${isBefore}
+      ORDER BY a.number = ${replaced} DESC, a.series = ${made.series} DESC, a.number DESC
       LIMIT 1
     `;
     if (before === undefined) return;
@@ -908,6 +923,17 @@ const make: Effect.Effect<
       conditions.push(
         sql.or([
           sql`instr(a.title_search, ${word}) > 0`,
+          // Listed once, as its newest version, it is still found by what it was called before.
+          ...(input.newest === true
+            ? [
+                sql`EXISTS (
+                  SELECT 1 FROM artifact_versions v
+                  JOIN artifact_versions w ON w.first = v.first
+                  JOIN artifacts n ON n.number = w.number
+                  WHERE v.number = a.number AND instr(n.title_search, ${word}) > 0
+                )`,
+              ]
+            : []),
           sql`instr(t.title_search, ${word}) > 0`,
           ...(digits === undefined ? [] : [sql`CAST(a.number AS TEXT) LIKE ${`${digits}%`}`]),
         ]),
@@ -1105,12 +1131,13 @@ const make: Effect.Effect<
       const rows = yield* sql<{
         readonly number: number;
         readonly version: number;
+        readonly title: string;
         readonly made_at: number;
         readonly removed_at: number | null;
         readonly open_comments: number;
       }>`
         SELECT
-          a.number, w.version, a.made_at, a.removed_at,
+          a.number, w.version, a.title, a.made_at, a.removed_at,
           (
             SELECT COUNT(*) FROM artifact_comments c
             WHERE c.number = a.number AND c.resolved_at IS NULL
@@ -1124,6 +1151,7 @@ const make: Effect.Effect<
       return rows.map((row) => ({
         number: row.number,
         version: row.version,
+        title: row.title,
         madeAt: isoOf(row.made_at),
         removedAt: row.removed_at === null ? null : isoOf(row.removed_at),
         openComments: row.open_comments,
