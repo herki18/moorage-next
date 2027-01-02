@@ -36,8 +36,9 @@ use windows_sys::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMAN
 use windows_sys::Win32::System::SystemServices::JOB_OBJECT_MSG_JOB_MEMORY_LIMIT;
 use windows_sys::Win32::System::Threading::{
     BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, CREATE_SUSPENDED, GetCurrentProcess,
-    GetProcessTimes, OpenProcess, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+    GetProcessTimes, INFINITE, OpenProcess, PROCESS_BASIC_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
+    TerminateProcess, WaitForSingleObject,
 };
 
 pub use launch::find;
@@ -173,8 +174,9 @@ fn born(process: HANDLE) -> u64 {
 }
 
 fn has_ended_within(process: HANDLE, time: Duration) -> bool {
+    let time = time.as_millis().try_into().unwrap_or(INFINITE);
     // SAFETY: the callers hold the handle.
-    unsafe { WaitForSingleObject(process, time.as_millis() as u32) == WAIT_OBJECT_0 }
+    unsafe { WaitForSingleObject(process, time) == WAIT_OBJECT_0 }
 }
 
 /// Whether the program that started this one is gone, and nobody reads what this one says. What goes
@@ -294,6 +296,7 @@ pub struct Running {
     child: Child,
     /// None for what Windows lets into no job, such as Python from the Microsoft Store.
     job: Option<Job>,
+    is_cygwin: bool,
 }
 
 /// Starts a command in its job, or in one without limits when it has none. None when it can't be in
@@ -321,7 +324,11 @@ pub fn start(command: &mut Command, front: Front) -> io::Result<Option<Running>>
             false => Err(io::Error::other("Windows didn't let it run")),
         };
     }
-    Ok(Some(Running { child, job }))
+    Ok(Some(Running {
+        child,
+        job,
+        is_cygwin: launch::is_cygwin(Path::new(command.get_program())),
+    }))
 }
 
 impl Running {
@@ -334,7 +341,12 @@ impl Running {
         if !has_ended_within(self.child.as_raw_handle(), time) {
             return Ok(None);
         }
-        Ok(self.child.wait()?.code())
+        let code = self.child.wait()?.code().unwrap_or(1);
+        // A program of Git's shells that a signal ended has the signal's number in the second byte.
+        // Those shells only read the first one here, and would take it for success.
+        let signal = code >> 8 & 0x7f;
+        let is_signal = self.is_cygwin && code == signal << 8 && signal > 0;
+        Ok(Some(if is_signal { 128 + signal } else { code }))
     }
 
     /// Peak memory in bytes, processor time in milliseconds, and whether memory was refused.
@@ -375,12 +387,12 @@ pub fn replace_by(words: &[OsString]) -> io::Error {
         Ok(None) => return io::Error::other(NO_GROUP),
         Err(error) => return error,
     };
-    match running.child.wait() {
-        Ok(status) => {
+    match running.result(Duration::MAX) {
+        Ok(code) => {
             if let Some(job) = &running.job {
                 let _ = job.limit(0, None);
             }
-            exit(status.code().unwrap_or(1))
+            exit(code.unwrap_or(1))
         }
         Err(error) => error,
     }

@@ -181,7 +181,7 @@ fn hand_over(command: &mut Command, path: &Path, args: &[&OsStr]) {
 }
 
 /// Programs that came with Git's shells read their arguments by rules of their own.
-fn is_cygwin(path: &Path) -> bool {
+pub fn is_cygwin(path: &Path) -> bool {
     let Some(folder) = path.parent() else {
         return false;
     };
