@@ -237,7 +237,8 @@ and desktop app.
   versions of a page or a text file show which words changed. (Stories 11788 and
   11789, [#137](https://github.com/herki18/moorage-next/pull/137))
 - The list of artifacts stands on the left of the open one, beside a thread and on the Artifacts page,
-  with whole titles, versions and open comments. One button hides it. (Story 11801)
+  with whole titles, versions and open comments. One button hides it. (Story 11801,
+  [#143](https://github.com/herki18/moorage-next/pull/143))
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.
