@@ -80,15 +80,19 @@ function SlashCommandSwitch(props: {
           ],
         }}
       >
-        <ToggleRow
-          title={row.label}
-          {...(row.description ? { description: row.description, descriptionLines: 2 } : {})}
-          {...(source ? { source } : {})}
-          accessibilityTitle={label}
-          value={shown && !unusable}
-          disabled={unusable}
-          onChange={(next) => setShown([row], next)}
-        />
+        {row.inMenu ? (
+          <ToggleRow
+            title={row.label}
+            {...(row.description ? { description: row.description, descriptionLines: 2 } : {})}
+            {...(source ? { source } : {})}
+            accessibilityTitle={label}
+            value={shown && !unusable}
+            disabled={unusable}
+            onChange={(next) => setShown([row], next)}
+          />
+        ) : (
+          <GroupedRow title={row.label} subtitle={row.description ?? source} />
+        )}
         {agents === null ? null : (
           <ScopedSettingSwitch
             title={m(AGENT_SKILLS_TITLE)}
@@ -122,7 +126,7 @@ export function SlashCommandsScreen() {
     },
     { key: "skills", title: m(msg("Skills")), rows: filterSlashCommandRows(rows.skills, query) },
   ].filter((section) => section.rows.length > 0);
-  const matchingRows = sections.flatMap((section) => section.rows);
+  const matchingRows = sections.flatMap((section) => section.rows).filter((row) => row.inMenu);
   const shownCount = matchingRows.filter((row) =>
     isSlashMenuCommandShown(overrides, row.name),
   ).length;
@@ -196,7 +200,7 @@ export function SlashCommandsScreen() {
             ))}
           </Fragment>
         ))}
-        {filtering && matchingRows.length === 0 ? (
+        {filtering && sections.length === 0 ? (
           <View key="empty" layout={{ paddingBottom: SETTINGS_SECTION_GAP }}>
             <Note>{m(msg("No slash commands match your search."))}</Note>
           </View>

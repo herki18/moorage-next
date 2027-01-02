@@ -30,6 +30,7 @@ import {
 import { type ScopedSwitch, scopedSwitch, type SwitchTarget } from "./scopedSwitch.ts";
 import { settingSwitchTargets } from "./settingSwitch.ts";
 import { resolveProviderInstanceDisplayName } from "./state/providerInstanceDisplay.ts";
+import type { AtomCommandResult } from "./state/runtime.ts";
 
 /** An environment whose agents have a skill, and every name they list it by there. */
 export interface AgentSkillEnvironment {
@@ -48,6 +49,8 @@ export interface SlashCommandRow {
   readonly label: string;
   readonly description: string | undefined;
   readonly providers: ReadonlyArray<string>;
+  /** False for a skill only agents can start, which no menu lists. */
+  readonly inMenu: boolean;
   /**
    * Whether agents can use it, on each connected environment with agents that obey the switch. Empty
    * for a command no agent starts, and for a managed skill, which the Skills page turns on and off.
@@ -84,6 +87,7 @@ interface MergedRow extends Omit<SlashCommandRow, "agents" | "unaffected"> {
   readonly skillProviders: Set<string>;
   label: string;
   description: string | undefined;
+  inMenu: boolean;
 }
 
 /** Who has a skill of their own by one name. */
@@ -110,7 +114,7 @@ const OWN_COMMAND_KEYS: ReadonlySet<string> = new Set(
   OWN_COMMANDS.map((command) => slashMenuCommandKey(command.name)),
 );
 
-function emptyRow(key: string, name: string): MergedRow {
+function emptyRow(key: string, name: string, inMenu = true): MergedRow {
   return {
     key,
     name,
@@ -118,6 +122,7 @@ function emptyRow(key: string, name: string): MergedRow {
     description: undefined,
     providers: [],
     skillProviders: new Set(),
+    inMenu,
   };
 }
 
@@ -196,11 +201,17 @@ export function buildSlashCommandRows(
   )) {
     if (!provider.enabled) continue;
     const label = providerLabel(provider);
-    const add = (name: string, description: string | undefined, skill?: ServerProviderSkill) => {
+    const add = (
+      name: string,
+      description: string | undefined,
+      skill?: ServerProviderSkill,
+      inMenu = true,
+    ) => {
       const key = slashMenuCommandKey(name);
       if (OWN_COMMAND_KEYS.has(key)) return;
-      const row = rows.get(key) ?? emptyRow(key, name);
+      const row = rows.get(key) ?? emptyRow(key, name, inMenu);
       rows.set(key, row);
+      row.inMenu ||= inMenu;
       row.description ??= description;
       if (skill) {
         row.skillProviders.add(label);
@@ -227,10 +238,15 @@ export function buildSlashCommandRows(
         add(skill.name, skill.shortDescription ?? skill.description, skill);
       }
       for (const skill of skills) {
-        if (!isProviderSkillUserInvocable(skill)) continue;
-        if (resolveProviderSkillSourceKind(skill) === "moorage") continue;
-        if (obeysDisabledSkills(provider.driver)) addOwner(environmentId, skill.name);
-        else ownersOf(slashMenuCommandKey(skill.name)).unaffected.add(label);
+        if (!skill.enabled || resolveProviderSkillSourceKind(skill) === "moorage") continue;
+        if (!obeysDisabledSkills(provider.driver)) {
+          ownersOf(slashMenuCommandKey(skill.name)).unaffected.add(label);
+          continue;
+        }
+        addOwner(environmentId, skill.name);
+        if (!isProviderSkillUserInvocable(skill)) {
+          add(skill.name, skill.shortDescription ?? skill.description, skill, false);
+        }
       }
     }
   }
@@ -269,6 +285,7 @@ export function buildSlashCommandRows(
       label: `/${name}`,
       description: resolve(description),
       providers: [],
+      inMenu: true,
       agents: [],
       unaffected: [],
     })),
@@ -330,26 +347,44 @@ export function agentSkillSwitch(row: SlashCommandRow, resolve: M): AgentSkillSw
   };
 }
 
-const disabledSkillsWriting = new Map<EnvironmentId, ReadonlyArray<string>>();
+interface DisabledSkillsWrite {
+  /** What the settings showed when it was made. */
+  readonly seen: ReadonlyArray<string>;
+  readonly next: ReadonlyArray<string>;
+  settled: boolean;
+}
+const lastDisabledSkillsWrites = new Map<EnvironmentId, DisabledSkillsWrite>();
 
 /**
- * Saves one skill's switch on an environment. Settings arrays are replaced whole and the settings
- * stream lags a write, so each change builds on this client's previous one until that settles.
+ * Saves one skill's switch on an environment. Settings arrays are replaced whole, and the settings
+ * stream can lag even a finished write. So a change builds on this client's previous one until the
+ * settings show another list, which settings patches keep as the same array while it is unchanged.
  */
-export async function writeAgentSkill<A>(
+export async function writeAgentSkill<E>(
   { environmentId, key, names, disabledSkills }: AgentSkillEnvironment,
   on: boolean,
-  write: (disabledSkills: ReadonlyArray<string>) => Promise<A>,
-): Promise<A> {
-  const base = disabledSkillsWriting.get(environmentId) ?? disabledSkills;
+  write: (disabledSkills: ReadonlyArray<string>) => Promise<AtomCommandResult<unknown, E>>,
+): Promise<AtomCommandResult<unknown, E>> {
+  const last = lastDisabledSkillsWrites.get(environmentId);
+  const base = last && (!last.settled || last.seen === disabledSkills) ? last.next : disabledSkills;
   const others = base.filter((name) => slashMenuCommandKey(name) !== key);
-  const next = on ? others : [...others, ...names];
-  disabledSkillsWriting.set(environmentId, next);
+  const made: DisabledSkillsWrite = {
+    seen: disabledSkills,
+    next: on ? others : [...others, ...names],
+    settled: false,
+  };
+  lastDisabledSkillsWrites.set(environmentId, made);
+  let saved = false;
   try {
-    return await write(next);
+    const result = await write(made.next);
+    saved = result._tag === "Success";
+    return result;
   } finally {
-    if (disabledSkillsWriting.get(environmentId) === next) {
-      disabledSkillsWriting.delete(environmentId);
+    made.settled = true;
+    // What was not saved must not come along with a later change.
+    if (!saved && lastDisabledSkillsWrites.get(environmentId) === made) {
+      if (last) lastDisabledSkillsWrites.set(environmentId, last);
+      else lastDisabledSkillsWrites.delete(environmentId);
     }
   }
 }

@@ -93,7 +93,7 @@ function SlashCommandSwitchRow(props: {
         label={row.label}
         description={row.description}
         descriptionLines={2}
-        disabled={disabled}
+        disabled={row.inMenu && disabled}
         meta={
           source ? (
             <Text textRole="footnote" className="text-foreground-muted">
@@ -102,14 +102,16 @@ function SlashCommandSwitchRow(props: {
           ) : null
         }
         accessory={
-          <ThemedSwitch
-            accessibilityLabel={gt`Show ${{ command: row.label }} in slash menu`}
-            accessibilityHint={row.description}
-            disabled={disabled}
-            style={{ alignSelf: "center" }}
-            value={props.shown && !unusable}
-            onValueChange={props.onShownChange}
-          />
+          row.inMenu ? (
+            <ThemedSwitch
+              accessibilityLabel={gt`Show ${{ command: row.label }} in slash menu`}
+              accessibilityHint={row.description}
+              disabled={disabled}
+              style={{ alignSelf: "center" }}
+              value={props.shown && !unusable}
+              onValueChange={props.onShownChange}
+            />
+          ) : null
         }
       />
       {agents === null ? null : (
@@ -155,7 +157,7 @@ export function SettingsSlashCommandsRouteScreen() {
   const ownRows = filterSlashCommandRows(rows.own, shownQuery);
   const commandRows = filterSlashCommandRows(rows.commands, shownQuery);
   const skillRows = filterSlashCommandRows(rows.skills, shownQuery);
-  const matchingRows = [...ownRows, ...commandRows, ...skillRows];
+  const matchingRows = [...ownRows, ...commandRows, ...skillRows].filter((row) => row.inMenu);
   const shownCount = matchingRows.filter((row) =>
     isSlashMenuCommandShown(overrides, row.name),
   ).length;

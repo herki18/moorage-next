@@ -3,6 +3,8 @@ import type { MoorageThreadSkills } from "@t3tools/contracts/moorageSkills";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import * as Cause from "effect/Cause";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -143,7 +145,7 @@ describe("buildSlashCommandRows", () => {
     expect(keys(rows.skills)).toEqual(["docx", "imagegen"]);
   });
 
-  it("switches a skill off for agents under every name they have for it", async () => {
+  it("switches a skill off for agents wherever they have it", () => {
     const environments = [
       environment(
         "laptop",
@@ -155,6 +157,9 @@ describe("buildSlashCommandRows", () => {
           {
             ...listing("claudeAgent", [], []),
             slashCommands: [{ name: "compact" }, { name: "dataviz", agentSkill: true }],
+            skills: [
+              { name: "house-style", path: "/h/SKILL.md", enabled: true, userInvocable: false },
+            ],
           },
         ],
         ["Old"],
@@ -170,23 +175,48 @@ describe("buildSlashCommandRows", () => {
       ["compact", undefined],
       ["dataviz", true],
     ]);
-    const [docx, notes, old] = skills.map((row) => agentSkillSwitch(row, mSource));
+    const [docx, houseStyle, notes, old] = skills.map((row) => agentSkillSwitch(row, mSource));
     // Nothing turns a skill off for Pi, and one that no agent reports can still be turned on again.
-    expect(keys(skills)).toEqual(["docx", "notes", "old"]);
+    expect(keys(skills)).toEqual(["docx", "house-style", "notes", "old"]);
+    // Only agents start it, so it is in no menu and has only this switch.
+    expect(skills.map((row) => row.inMenu)).toEqual([true, false, true, true]);
+    expect(houseStyle).toMatchObject({ value: true });
     expect(docx).toMatchObject({ mixed: true, offEverywhere: false });
+    expect(docx!.writes(false).map(({ label, names }) => [label, names])).toEqual([
+      ["laptop", ["anthropic-skills:docx", "docx"]],
+    ]);
     expect(notes).toBeNull();
     expect(old).toMatchObject({ value: false, offEverywhere: true });
+  });
 
-    const saved: Array<ReadonlyArray<string>> = [];
-    const save = async (disabledSkills: ReadonlyArray<string>) => void saved.push(disabledSkills);
-    // The second starts before the settings show the first, and must not undo it.
+  it("builds a change on the last saved one until the settings show it", async () => {
+    const sent: Array<ReadonlyArray<string>> = [];
+    const save = (saves: boolean) => async (disabledSkills: ReadonlyArray<string>) => {
+      sent.push(disabledSkills);
+      return saves ? AsyncResult.success(null) : AsyncResult.failure(Cause.fail("offline"));
+    };
+    const skill = (key: string, disabledSkills: ReadonlyArray<string>) => ({
+      environmentId: EnvironmentId.make("lagging"),
+      label: "lagging",
+      key,
+      names: [key],
+      disabledSkills,
+    });
+    const shown: ReadonlyArray<string> = [];
     await Promise.all([
-      ...docx!.writes(false).map((target) => writeAgentSkill(target, false, save)),
-      ...old!.writes(true).map((target) => writeAgentSkill(target, true, save)),
+      writeAgentSkill(skill("pdf", shown), false, save(true)),
+      writeAgentSkill(skill("docx", shown), false, save(true)),
     ]);
-    expect(saved).toEqual([
-      ["Old", "anthropic-skills:docx", "docx"],
-      ["anthropic-skills:docx", "docx"],
+    await writeAgentSkill(skill("xlsx", shown), false, save(false));
+    await writeAgentSkill(skill("pptx", shown), false, save(true));
+    // Another device turned everything on again.
+    await writeAgentSkill(skill("pdf", []), false, save(true));
+    expect(sent).toEqual([
+      ["pdf"],
+      ["pdf", "docx"],
+      ["pdf", "docx", "xlsx"],
+      ["pdf", "docx", "pptx"],
+      ["pdf"],
     ]);
   });
 });

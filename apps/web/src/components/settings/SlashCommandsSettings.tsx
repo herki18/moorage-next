@@ -176,14 +176,18 @@ function SkillRow({ row, shown, onShownChange, inMenu }: RowProps & { readonly i
       note={pending === null ? agents?.note : null}
       control={
         <span className="grid grid-cols-2 items-center gap-5">
-          <LabelledSwitch label={gt`In menu`}>
-            <Switch
-              checked={shown && inMenu && !unusable}
-              disabled={!inMenu || unusable}
-              onCheckedChange={(checked) => onShownChange(Boolean(checked))}
-              aria-label={gt`Show ${{ command: row.label }} in slash menu`}
-            />
-          </LabelledSwitch>
+          {row.inMenu ? (
+            <LabelledSwitch label={gt`In menu`}>
+              <Switch
+                checked={shown && inMenu && !unusable}
+                disabled={!inMenu || unusable}
+                onCheckedChange={(checked) => onShownChange(Boolean(checked))}
+                aria-label={gt`Show ${{ command: row.label }} in slash menu`}
+              />
+            </LabelledSwitch>
+          ) : (
+            <span />
+          )}
           {agents === null ? null : (
             <LabelledSwitch label={gt`Agents`}>
               <Switch
@@ -253,7 +257,9 @@ export function SlashCommandsSettingsPanel() {
   const ownRows = filterSlashCommandRows(rows.own, shownQuery);
   const commandRows = filterSlashCommandRows(rows.commands, shownQuery);
   const skillRows = filterSlashCommandRows(rows.skills, shownQuery);
-  const menuRows = [...ownRows, ...commandRows, ...(showSkills ? skillRows : [])];
+  const menuRows = [...ownRows, ...commandRows, ...(showSkills ? skillRows : [])].filter(
+    (row) => row.inMenu,
+  );
   const shownCount = menuRows.filter((row) => isSlashMenuCommandShown(overrides, row.name)).length;
   const filtering = shownQuery.trim().length > 0;
 
