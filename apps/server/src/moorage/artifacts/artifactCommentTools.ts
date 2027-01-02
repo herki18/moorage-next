@@ -3,6 +3,7 @@ import {
   MOORAGE_ARTIFACT_COMMENT_MAX_LENGTH,
   MoorageArtifactComment,
   MoorageArtifactKind,
+  MoorageArtifactQuote,
   MoorageArtifactSpot,
 } from "@t3tools/contracts/moorageArtifacts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
@@ -74,13 +75,14 @@ const ArtifactCommentTool = Tool.make("artifact_comment", {
     ThreadManagementService.ThreadManagementService,
   ],
   description:
-    "Comment on an artifact this thread made; the user sees it beside it. `spot` pins it to a place (0-1 from the top left). To resolve or reopen a comment, give only `resolve`.",
+    "Comment on an artifact this thread made; the user sees it beside it. `spot` pins it to a place (0-1 from the top left). `quote` is the words of the artifact it is about. To resolve or reopen a comment, give only `resolve`.",
   parameters: Schema.Struct({
     number: Schema.optional(ArtifactNumber),
     text: Schema.optional(
       TrimmedNonEmptyString.check(Schema.isMaxLength(MOORAGE_ARTIFACT_COMMENT_MAX_LENGTH)),
     ),
     spot: Schema.optional(MoorageArtifactSpot),
+    quote: Schema.optional(MoorageArtifactQuote),
     resolve: Schema.optional(Schema.Struct({ id: Schema.Number, resolved: Schema.Boolean })),
   }),
   success: MoorageArtifactComment,
@@ -178,15 +180,15 @@ const handlers = Effect.gen(function* () {
         }),
       ),
     ),
-    artifact_comment: McpToolAccess.actsAsCaller(({ number, text, spot, resolve }) =>
+    artifact_comment: McpToolAccess.actsAsCaller(({ number, text, spot, quote, resolve }) =>
       Effect.gen(function* () {
         const { comments } = yield* opened;
         const { threadId, providerInstanceId } = yield* callerThread;
         if (resolve !== undefined) {
-          if (text !== undefined || spot !== undefined) {
+          if (text !== undefined || spot !== undefined || quote !== undefined) {
             return yield* failure(
               "invalid_request",
-              "Give `resolve` alone, without text or a spot.",
+              "Give `resolve` alone, without text, a spot or a quote.",
             );
           }
           return yield* comments.resolve({ ...resolve, threadId });
@@ -199,6 +201,7 @@ const handlers = Effect.gen(function* () {
           text,
           spot: spot ?? null,
           spotWidth: null,
+          quote: quote ?? null,
           madeBy: { type: "agent", providerInstanceId },
           threadId,
         });

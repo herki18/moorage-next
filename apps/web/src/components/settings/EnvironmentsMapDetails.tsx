@@ -1,10 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import type { PeerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
 import { peerLinkStatusText } from "@t3tools/client-runtime/link-form";
 import { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useMessages, plural, part, n } from "gt-react";
 import { ArrowRightIcon, ClockAlertIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
@@ -26,7 +24,6 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
-import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
 import {
   type FleetEnvironmentNode,
   type FleetFocus,
@@ -44,8 +41,7 @@ import {
 } from "@t3tools/client-runtime/environments-map";
 import { useForgetPeerLink } from "./LinkedEnvironmentsSettings";
 import { BrowseLinkedThreadsButton, useCanBrowseLinkedThreads } from "../LinkedThreadsDialog";
-import { savedBackendStatus } from "./SavedEnvironmentRows";
-import { MainServerMark } from "~/moorage/products/MainServerMark";
+import { LocalEnvironmentRow, savedBackendStatus } from "./SavedEnvironmentRows";
 import { CodeFolderRow } from "~/moorage/codeFolder/CodeFolderRow";
 
 type GT = ReturnType<typeof useGT>;
@@ -736,7 +732,6 @@ function NodeDetails({
   readonly onSelect: (focus: FleetFocus) => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const labelOf = (id: string) => graph.nodes.find((entry) => entry.id === id)?.label ?? "";
   if (node.kind === "client") {
     const hosts = graph.nodes.filter((entry) => entry.kind === "environment");
@@ -841,28 +836,7 @@ function NodeDetails({
   const loaded = node.outgoing === "loaded";
   return (
     <>
-      {saved ??
-        (environment ? (
-          <EnvironmentRow
-            kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-            label={environment.label}
-            below={<MainServerMark environmentId={environment.environmentId} className="text-xs" />}
-            subtitle={
-              <>
-                <EnvironmentTransportLabel environment={environment} />
-                {" · "}
-                {connectionStatusTitle(environment.connection, m)}
-                {environment.serverConfig
-                  ? ` · ${
-                      environment.connection.phase === "connected"
-                        ? environment.serverConfig.environment.serverVersion
-                        : gt`Last known host version ${{ version: environment.serverConfig.environment.serverVersion }}`
-                    }`
-                  : ""}
-              </>
-            }
-          />
-        ) : null)}
+      {saved ?? (environment ? <LocalEnvironmentRow environment={environment} /> : null)}
       {environment ? <CodeFolderRow environment={environment} /> : null}
       <div className={cn(SECTION, "space-y-3 border-t border-border/60")}>
         {environment && saved !== null ? <Reconnect environment={environment} /> : null}

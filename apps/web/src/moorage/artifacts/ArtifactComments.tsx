@@ -39,6 +39,8 @@ interface DraftState {
   readonly spot: MoorageArtifactSpot | null;
   /** How wide a page was where the spot was placed; null on a picture. */
   readonly spotWidth: number | null;
+  /** The words it is about. */
+  readonly quote: string | null;
   /** How wide the page is shown now; null on a picture. */
   readonly frameWidth: number | null;
 }
@@ -54,8 +56,12 @@ const NO_DRAFT: DraftState = {
   placing: false,
   spot: null,
   spotWidth: null,
+  quote: null,
   frameWidth: null,
 };
+
+/** What a comment is about, all of it again. */
+const ALL_OF_IT = { spot: null, spotWidth: null, quote: null } as const;
 
 /** One artifact's draft; its view is keyed by number, so another artifact starts its own. */
 export function useCommentDraft(): CommentDraft {
@@ -128,6 +134,16 @@ function Pin({
 /** The width a page is always laid out at, whatever the room, so its pins never move. */
 export const OwnPageWidth = createContext<number | undefined>(undefined);
 
+/** The words of the artifact that a comment is about. */
+const Quote = ({ children }: { readonly children: string }) => (
+  <blockquote
+    dir="auto"
+    className="my-0.5 line-clamp-3 border-l-2 pl-2 text-sm text-muted-foreground [overflow-wrap:anywhere]"
+  >
+    {children}
+  </blockquote>
+);
+
 /** Writes a comment: where the person clicked, or under the artifact for all of it. */
 function CommentForm({
   environmentId,
@@ -141,7 +157,8 @@ function CommentForm({
   readonly onCancel?: () => void;
 }) {
   const [sending, setSending] = useState(false);
-  const { text, spot, spotWidth, placing } = draft;
+  const { text, spot, spotWidth, quote, placing } = draft;
+  const about = spot !== null || quote !== null;
   const empty = text.trim() === "";
   const send = async () => {
     setSending(true);
@@ -152,6 +169,7 @@ function CommentForm({
         text: text.trim(),
         ...(spot === null ? {} : { spot }),
         ...(spot === null || spotWidth === null ? {} : { spotWidth }),
+        ...(quote === null ? {} : { quote }),
       },
     });
     setSending(false);
@@ -163,7 +181,7 @@ function CommentForm({
       });
       return;
     }
-    draft.change({ text: "", spot: null, spotWidth: null, placing: false });
+    draft.change({ ...ALL_OF_IT, text: "", placing: false });
   };
   return (
     <form
@@ -173,15 +191,26 @@ function CommentForm({
         if (!empty && !sending) void send();
       }}
     >
+      {quote === null ? null : <Quote>{quote}</Quote>}
       <Textarea
-        autoFocus={spot !== null}
-        aria-label={spot === null ? "Comment on all of it" : "Comment on this spot"}
-        placeholder={
-          spot !== null
-            ? "Comment on this spot"
-            : placing
-              ? "Click a spot above, or comment on all of it"
+        // Another selection is another comment to write, so it takes the focus again.
+        key={quote}
+        autoFocus={about}
+        aria-label={
+          quote !== null
+            ? "Comment on these words"
+            : spot !== null
+              ? "Comment on this spot"
               : "Comment on all of it"
+        }
+        placeholder={
+          quote !== null
+            ? "Comment on these words"
+            : spot !== null
+              ? "Comment on this spot"
+              : placing
+                ? "Click a spot above, or comment on all of it"
+                : "Comment on all of it"
         }
         maxLength={MOORAGE_ARTIFACT_COMMENT_MAX_LENGTH}
         value={text}
@@ -237,9 +266,10 @@ export function CommentSpots({
         y: clamp((event.clientY - box.top) / box.height),
       },
       spotWidth: page ? (ownWidth ?? Math.round(box.width)) : null,
+      quote: null,
     });
   };
-  const cancel = () => draft.change({ spot: null, spotWidth: null });
+  const cancel = () => draft.change(ALL_OF_IT);
   return (
     <div
       ref={(node) => {
@@ -355,6 +385,7 @@ function CommentRow({
             ? ` · pinned when the page was ${placedAt} px wide, so it may point elsewhere now`
             : null}
         </p>
+        {comment.quote === undefined ? null : <Quote>{comment.quote}</Quote>}
         <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{comment.text}</p>
       </div>
       {mayChange ? (
@@ -382,7 +413,9 @@ export function CommentButton({
       variant={on ? "outline" : "ghost"}
       aria-pressed={on}
       aria-label="Comment"
-      onClick={() => draft.change({ unfolded: !on, placing: !on && takesSpots(artifact) })}
+      onClick={() =>
+        draft.change({ ...ALL_OF_IT, unfolded: !on, placing: !on && takesSpots(artifact) })
+      }
     >
       <MessageSquarePlusIcon />
       <span className="@max-md/item:hidden">Comment</span>
@@ -411,7 +444,7 @@ export function ArtifactComments({
   const { comments } = artifact;
   const open = openComments(artifact);
   const { unfolded } = draft;
-  if (comments === undefined || (open.length === 0 && !unfolded)) return null;
+  if (comments === undefined || (comments.length === 0 && !unfolded)) return null;
   const resolved = comments.filter((comment) => comment.resolvedAt !== null);
   const writable = mayChange && artifact.removedAt === null;
 
@@ -477,7 +510,12 @@ export function ArtifactComments({
           ) : null}
           {writable && draft.spot === null ? (
             <div className="pt-1">
-              <CommentForm environmentId={environmentId} artifact={artifact} draft={draft} />
+              <CommentForm
+                environmentId={environmentId}
+                artifact={artifact}
+                draft={draft}
+                {...(draft.quote === null ? {} : { onCancel: () => draft.change(ALL_OF_IT) })}
+              />
             </div>
           ) : null}
         </div>

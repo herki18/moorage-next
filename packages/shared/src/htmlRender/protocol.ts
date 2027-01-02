@@ -1,5 +1,7 @@
 export const HOST_CONTEXT_CHANGED_METHOD = "ui/notifications/host-context-changed";
 export const OPEN_LINK_METHOD = "ui/open-link";
+/** MCP Apps' own name for a page that adds a message. Here it only fills the message box. */
+export const ADD_MESSAGE_METHOD = "ui/message";
 export const SIZE_CHANGED_METHOD = "ui/notifications/size-changed";
 // Custom bridge forwards app shortcuts because focused frames otherwise capture them.
 export const SHORTCUTS_METHOD = "t3/notifications/shortcuts";

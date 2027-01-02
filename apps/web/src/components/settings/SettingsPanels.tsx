@@ -659,7 +659,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`New worktrees start from remote`]
       : []),
     ...(settings.addProjectBaseDirectory !== DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory
-      ? [gt`Add project base directory`]
+      ? [gt`Projects folder`]
       : []),
     ...(settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout
       ? [gt`Clone into host folders`]

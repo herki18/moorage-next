@@ -408,6 +408,20 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  // uresourced --user <= 0.5.4 recursively watches app.slice for IN_ATTRIB and loops at 100% CPU
+  // on units with ManagedOOMPreference=avoid; skip the preference when user uresourced is loaded.
+  const canAvoidOomd = Effect.fn("agentScope.canAvoidOomd")(function* (systemctl: string) {
+    const shown = yield* run(systemctl, [
+      "--user",
+      "show",
+      "uresourced.service",
+      "--property=LoadState",
+    ]);
+    if (shown._tag === "None" || shown.value.code !== 0) return false;
+    const loadState = parseKeyValues(shown.value.stdout).get("LoadState");
+    return loadState === "not-found" || loadState === "masked";
+  });
+
   const findSystemd = Effect.fn("agentScope.findSystemd")(function* () {
     const runtimeDir = hostEnvironment.XDG_RUNTIME_DIR;
     if (runtimeDir === undefined || runtimeDir.length === 0) {
@@ -449,6 +463,22 @@ export const make = Effect.gen(function* () {
       yield* Effect.logInfo("Agent scopes are off: no systemd user manager");
       return undefined;
     }
+    // Checked on shared launches, so setup stays short. Only a passed probe is kept, so masking
+    // uresourced or recovering from a systemd timeout enables the preference without a restart.
+    let managedOomPreferenceWorks = false;
+    const canSetManagedOomPreference = Effect.fn("agentScope.canSetManagedOomPreference")(
+      function* () {
+        if (!(yield* canAvoidOomd(systemctl))) return false;
+        // Launches can overlap: a probe that fails late must not undo one that passed.
+        if (
+          !managedOomPreferenceWorks &&
+          (yield* probe([...SCOPE_OPTIONS, "--property=ManagedOOMPreference=avoid"]))
+        ) {
+          managedOomPreferenceWorks = true;
+        }
+        return managedOomPreferenceWorks;
+      },
+    );
     // Memory limits wait for the owner's setting: a lower one could end what still runs.
     yield* setProperties(AGENTS_PARENT_SLICE, AGENTS_PARENT_PROPERTIES);
     yield* Effect.logInfo("Agent scopes are on", {
@@ -460,6 +490,7 @@ export const make = Effect.gen(function* () {
       systemctl,
       runtimeDir,
       supportsOomPolicy,
+      canSetManagedOomPreference,
     };
   });
 
@@ -956,6 +987,7 @@ export const make = Effect.gen(function* () {
           survivesRestart === true ? "outer" : "own",
           serves,
         );
+      const avoidOomd = shared === true && (yield* scope.canSetManagedOomPreference());
       const systemdScope: AgentSystemdScope = {
         systemdRun: scope.systemdRun,
         runtimeDir: scope.runtimeDir,
@@ -967,6 +999,7 @@ export const make = Effect.gen(function* () {
           ...SCOPE_OPTIONS,
           // The kernel ends the largest process; the agent and the rest of its work carry on.
           ...(scope.supportsOomPolicy ? ["--property=OOMPolicy=continue"] : []),
+          ...(avoidOomd ? ["--property=ManagedOOMPreference=avoid"] : []),
           // A terminal is the user's own, held only by the limit for all agents.
           ...(isTerminal
             ? []

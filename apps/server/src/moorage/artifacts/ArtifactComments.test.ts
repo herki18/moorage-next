@@ -41,6 +41,7 @@ it.effect("lets an agent comment only on what its own thread made", () =>
         text: "Too dark",
         spot: null,
         spotWidth: null,
+        quote: null,
         madeBy: agent,
         threadId: other,
       })
@@ -52,6 +53,7 @@ it.effect("lets an agent comment only on what its own thread made", () =>
       text: "Too dark",
       spot: { x: 0.25, y: 0.75 },
       spotWidth: null,
+      quote: "three lines",
       madeBy: agent,
       threadId: ThreadId.make("thread-1"),
     });
@@ -78,8 +80,8 @@ it.effect("lets an agent comment only on what its own thread made", () =>
       .pipe(Effect.flip);
     assert.deepInclude(binned, { _tag: "MoorageArtifactRejectedError", reason: "in-bin" });
     assert.deepStrictEqual(
-      (yield* comments.of(drawing)).map(({ id }) => id),
-      [pinned.id],
+      (yield* comments.of(drawing)).map(({ id, quote }) => [id, quote]),
+      [[pinned.id, "three lines"]],
     );
   }).pipe(Effect.provide(layer)),
 );
