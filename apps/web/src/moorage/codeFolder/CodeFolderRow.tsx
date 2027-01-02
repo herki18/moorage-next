@@ -28,6 +28,7 @@ import { serverEnvironment } from "~/state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
+import { MainServerMark } from "../products/MainServerMark";
 import { CodeFolderPickerDialog } from "./CodeFolderPickerDialog";
 
 /** The map shows a computer's code folder only once it is opened, so search lands on the map. */
@@ -202,6 +203,7 @@ export function PrimaryEnvironmentCodeFolderRow({
       <EnvironmentRow
         kind={resolveEnvironmentMachineKind(environment.serverConfig)}
         label={environment.label}
+        below={<MainServerMark environmentId={environment.environmentId} className="text-xs" />}
         subtitle={
           <>
             <EnvironmentTransportLabel environment={environment} />

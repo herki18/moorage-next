@@ -50,6 +50,7 @@ import {
 } from "react";
 
 import { mainServerLine } from "@t3tools/client-runtime/moorage-products";
+import { MainServerMark } from "~/moorage/products/MainServerMark";
 import { useMainServerId } from "~/moorage/products/store";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "~/env";
@@ -2194,8 +2195,6 @@ const FleetScene = memo(function FleetScene({
           node.phase === "connected"
             ? status
             : gt`${{ status: environment ? savedBackendStatus(environment, m).text : status }}. Links unknown`;
-        const marked = (line: string) =>
-          mainServerLine(line, node.environmentId === mainServerId, m);
         const dimmed = !node.enabled || node.phase === "unsupported";
         const handle = layout.handles.get(node.id);
         const over = linkDrag?.overId === node.id;
@@ -2207,7 +2206,7 @@ const FleetScene = memo(function FleetScene({
                 rect,
                 [
                   node.label,
-                  marked(spoken),
+                  mainServerLine(spoken, node.environmentId === mainServerId, m),
                   ...routes.map(
                     (edge) =>
                       `${edge.routeLabel ?? routeKindLabel(edge.routeKind, gt)}: ${routeStateLabel(edge.state, gt)}`,
@@ -2245,6 +2244,7 @@ const FleetScene = memo(function FleetScene({
                 >
                   {node.label}
                 </span>
+                <MainServerMark environmentId={node.environmentId} className="text-2xs leading-4" />
                 <span
                   className={cn(
                     "block truncate text-2xs leading-4",
@@ -2253,7 +2253,7 @@ const FleetScene = memo(function FleetScene({
                       : "text-muted-foreground",
                   )}
                 >
-                  {marked(status)}
+                  {status}
                 </span>
               </span>
             </button>

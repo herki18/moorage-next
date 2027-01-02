@@ -318,6 +318,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * one that keeps Products answers them.
    */
   moorageMainServer: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Moorage Next: the main server whose Work Items its agents use, once it knows one. Only signed-in
+   * apps are told, as they connect; a linked server's descriptor leaves it out.
+   */
+  moorageAsks: Schema.optionalKey(EnvironmentId),
   /** Moorage Next: says at `moorage.instructions.ofThread` what a thread was told of its Product. */
   moorageInstructions: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the MCP servers of Products and Projects, at `moorage.mcp.*`. */

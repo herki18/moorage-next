@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import type { MoorageProduct } from "@t3tools/contracts/moorageProducts";
 import type { MoorageWorkList } from "@t3tools/contracts/moorageWork";
 import { msg, type M as MessageResolver } from "gt-i18n";
@@ -96,3 +97,15 @@ export const mainServerLine = (
   isMainServer: boolean,
   resolve: MessageResolver,
 ): string => (isMainServer ? `${resolve(msg("Main server"))} · ${line}` : line);
+
+/**
+ * Whether "Story 12" in a thread there means this main server's item: on that server itself, and on
+ * one whose agents ask it. Any other server's threads name other things.
+ */
+export const usesWorkOf = (
+  mainServer: EnvironmentId | null,
+  environmentId: EnvironmentId,
+  config: { readonly environment: ExecutionEnvironmentDescriptor } | null | undefined,
+): boolean =>
+  mainServer !== null &&
+  (mainServer === environmentId || config?.environment.capabilities.moorageAsks === mainServer);

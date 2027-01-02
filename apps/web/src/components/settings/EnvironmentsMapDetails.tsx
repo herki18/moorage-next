@@ -45,6 +45,7 @@ import {
 import { useForgetPeerLink } from "./LinkedEnvironmentsSettings";
 import { BrowseLinkedThreadsButton, useCanBrowseLinkedThreads } from "../LinkedThreadsDialog";
 import { savedBackendStatus } from "./SavedEnvironmentRows";
+import { MainServerMark } from "~/moorage/products/MainServerMark";
 import { CodeFolderRow } from "~/moorage/codeFolder/CodeFolderRow";
 
 type GT = ReturnType<typeof useGT>;
@@ -845,6 +846,7 @@ function NodeDetails({
           <EnvironmentRow
             kind={resolveEnvironmentMachineKind(environment.serverConfig)}
             label={environment.label}
+            below={<MainServerMark environmentId={environment.environmentId} className="text-xs" />}
             subtitle={
               <>
                 <EnvironmentTransportLabel environment={environment} />

@@ -13,10 +13,11 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
+import { useEnvironmentLabel } from "~/state/environments";
 import { useEnvironmentThread } from "~/state/threads";
 import { goalOfItem, type GoalView } from "../goals/goal";
 import { workOf, type MilestoneView, type WorkRowView } from "../products/model";
-import { useProducts } from "../products/store";
+import { useMainServerId, useProducts } from "../products/store";
 import { KIND_ICON, STATUS_LOOK } from "../shared/look";
 import { useOpenTiedThread } from "./threadTies";
 import { untieThread, useMayChangeWork } from "./workActions";
@@ -74,6 +75,8 @@ function PlaceRow({
 function ThreadPlace({ tie, onTakeOff }: NonNullable<Place["thread"]>) {
   const openThread = useOpenTiedThread();
   const shell = useQuietThreadShell(scopeThreadRef(tie.environmentId, tie.threadId));
+  const computer = useEnvironmentLabel(tie.environmentId);
+  const elsewhere = useMainServerId() !== tie.environmentId;
   const unlisted = shell === null;
   const detail = useEnvironmentThread(
     unlisted ? tie.environmentId : null,
@@ -90,21 +93,30 @@ function ThreadPlace({ tie, onTakeOff }: NonNullable<Place["thread"]>) {
         label: "Thread",
         title,
         onOpen: deleted ? undefined : () => openThread(tie),
-        aside: onTakeOff ? (
-          <SharedTooltipTrigger
-            label="Take off this thread"
-            render={
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Take off this thread"
-                onClick={onTakeOff}
-              />
-            }
-          >
-            <Link2OffIcon aria-hidden className="size-3.5" />
-          </SharedTooltipTrigger>
-        ) : undefined,
+        aside: (
+          <>
+            {elsewhere && computer !== null ? (
+              <span className="max-w-32 self-center truncate pr-1 text-muted-foreground">
+                {computer}
+              </span>
+            ) : null}
+            {onTakeOff ? (
+              <SharedTooltipTrigger
+                label="Take off this thread"
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Take off this thread"
+                    onClick={onTakeOff}
+                  />
+                }
+              >
+                <Link2OffIcon aria-hidden className="size-3.5" />
+              </SharedTooltipTrigger>
+            ) : null}
+          </>
+        ),
       }}
     />
   );

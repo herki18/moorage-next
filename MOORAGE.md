@@ -447,8 +447,8 @@ fork's file.
   `T3CODE_MOORAGE_PRODUCTS=true` or `false` overrides that. So the web app the Linux server serves,
   the phone connected to it and a Windows desktop app that also connects to it show the same list.
   While the home is away, the last list read stays on screen and changes are refused; an app never
-  takes another server's list instead. Settings > Products names the home, and the environments map,
-  like the phones' Environments page, marks it as the main server.
+  takes another server's list instead. Settings > Products names the home, and the environments map and
+  list, like the phones' Environments page, mark it as the main server.
 - The main server, for the agents of every linked computer (`apps/server/src/moorage/mainServer/`).
   The server that keeps Products has the job; only it saves, and nothing is synced between databases.
   An agent elsewhere has the same Work, instruction and skill tools. Each tool is in two halves: its
@@ -679,8 +679,9 @@ fork's file.
   pull requests, and in its count) in `apps/web/src/components`.
 - Items and artifacts a conversation's message names ("Bug 233", `[Lisbon plan]()`, the app's own
   `/products/...` address) show as chips that open them beside the thread, drawn by
-  `apps/web/src/moorage/mentions/`. Work chips show only in threads of the server that keeps Work,
-  and only once the message is written. T3 Code's files hold a line or two each, in `apps/web/src`:
+  `apps/web/src/moorage/mentions/`. Work chips show in threads of the server that keeps Work
+  and of those whose agents ask it (`moorageAsks` in the config an app gets as it connects, so a
+  computer linked just now shows them after the next connect), and only once the message is written. T3 Code's files hold a line or two each, in `apps/web/src`:
   `markdown/wordsHast.ts` (the pass that marks the words, after sanitizing; `wordsHast.test.ts`
   tests the words and the addresses),
   `components/ChatMarkdown.tsx` (the link renderer asks for a chip first; its browser test shows a
