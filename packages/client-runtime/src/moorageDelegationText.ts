@@ -7,6 +7,7 @@ import {
   accountUsageForModel,
   type accountUsageReader,
 } from "@t3tools/shared/moorageAccountUsage";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import { anyAccountDriver, anyAccountId } from "@t3tools/shared/moorageAnyAccount";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
@@ -95,7 +96,7 @@ function delegateRoomText(
     const resets = usage.level === "out" ? formatResetsIn(window, now, resolve) : null;
     if (resets) return { text: resets, level: "out" };
     const left = remainingPercent(window);
-    const limit = window.label;
+    const limit = limitName(window, resolve);
     return {
       text: showUsed
         ? resolve(msg`${{ limit }} ${{ used: usageLimitDisplayPercent(left, true) }}% used`)

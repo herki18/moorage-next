@@ -4,6 +4,7 @@ import {
   type AccountUsageLevel,
   accountUsageForModel,
 } from "@t3tools/shared/moorageAccountUsage";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
@@ -108,7 +109,7 @@ export function spokenUsage(
   if (!usage || !window) return null;
   const remaining = remainingPercent(window);
   return [
-    window.label,
+    limitName(window, m),
     showUsed
       ? m(msg`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`)
       : m(msg`${{ remaining }}% left`),
@@ -131,7 +132,7 @@ export function modelUsageLabel(
   const window = narrowed.tightest;
   if (!window) return null;
   const remaining = remainingPercent(window);
-  const limit = window.label;
+  const limit = limitName(window, m);
   return {
     text: showUsed
       ? m(msg`${{ limit }} ${{ used: usageLimitDisplayPercent(remaining, true) }}% used`)

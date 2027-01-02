@@ -11,6 +11,7 @@ import { UsageProviderKind } from "@t3tools/contracts/usage";
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import {
   type LimitPace,
   paceOf,
@@ -144,7 +145,7 @@ function WindowBar({
   const resetsAt = window.resetsAt
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
     : null;
-  const label = window.label;
+  const label = limitName(window, m);
   const summary = showUsed
     ? timeLeft === null
       ? resetsIn
@@ -252,7 +253,7 @@ export function LimitWindows({
         return (
           <Fragment key={window.id}>
             <span className="flex min-w-0 items-center gap-2 text-xs">
-              <span className="truncate text-muted-foreground">{window.label}</span>
+              <span className="truncate text-muted-foreground">{limitName(window, m)}</span>
               <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
                 {showUsed
                   ? gt`${{ used: usageLimitDisplayPercent(remainingPercent(window), true) }}% used`

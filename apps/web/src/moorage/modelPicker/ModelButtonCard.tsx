@@ -2,7 +2,8 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useAtomValue } from "@effect/atom-react";
 import { accountUsageReader } from "@t3tools/shared/moorageAccountUsage";
-import { T, useGT } from "gt-react";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
+import { T, useGT, useMessages } from "gt-react";
 import { type ComponentPropsWithRef, type ReactElement, useState } from "react";
 
 import { AccountSummary } from "../../components/chat/ComposerUsageLimits";
@@ -74,6 +75,7 @@ function ModelButtonCardTrigger({
 
 function ModelButtonCardBody(props: ModelButtonCardProps) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId } = props;
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const machine = environmentId
@@ -85,7 +87,8 @@ function ModelButtonCardBody(props: ModelButtonCardProps) {
     ? accountUsageReader({ presentations, environmentId, now })(props.instanceId, props.model)
     : null;
   const title = props.detail ? `${props.modelLabel} · ${props.detail}` : props.modelLabel;
-  const firstOut = usage?.tightest && usage.windows.length > 1 ? usage.tightest.label : null;
+  const firstOut =
+    usage?.tightest && usage.windows.length > 1 ? limitName(usage.tightest, m) : null;
 
   return (
     <div className="flex flex-col gap-3 p-3">

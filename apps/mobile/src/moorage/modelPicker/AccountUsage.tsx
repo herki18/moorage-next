@@ -8,6 +8,7 @@ import {
   accountUsageForModel,
   accountUsageReader,
 } from "@t3tools/shared/moorageAccountUsage";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { useAtomValue } from "@effect/atom-react";
@@ -64,7 +65,7 @@ export function useAccountUsageLabel() {
     if (!usage || !window) return null;
     const remaining = remainingPercent(window);
     return [
-      window.label,
+      limitName(window, m),
       showUsed
         ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
         : gt`${{ remaining }}% left`,
@@ -189,13 +190,14 @@ export function ModelRowUsage(props: {
   readonly now: number;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   if (!props.usage) return null;
   const usage = accountUsageForModel(props.usage, props.model, props.now);
   const window = usage.tightest;
   if (!window) return null;
   const remaining = remainingPercent(window);
-  const limit = window.label;
+  const limit = limitName(window, m);
   return (
     <Text className={cn("shrink-0 text-xs tabular-nums", LEVEL_TEXT[usage.level])}>
       {showUsed
