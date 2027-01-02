@@ -30,7 +30,7 @@ import { Fragment, useContext, useEffect, useEffectEvent } from "react";
 
 import { AccountSummary } from "../../components/chat/ComposerUsageLimits";
 import { providerClients } from "../../components/settings/providerDriverMeta";
-import { barColor } from "../../components/usage/UsageLimits";
+import { barColor, type LimitMark } from "../../components/usage/UsageLimits";
 import { InlineButton } from "../../components/ui/button";
 import {
   readUsagePagePreferences,
@@ -50,13 +50,17 @@ export interface PickerAccountUsage {
   readonly now: number;
 }
 
+/** One clock for the picker, the model button and its card, so they see a limit reset together. */
+export const usePickerNow = () => Date.parse(`${useNowMinute()}:00Z`);
+
 /** Follows the clock: the picker can be prepared long before it opens. */
 export function usePickerAccountUsage(
   environmentId: EnvironmentId | null,
   entries: ReadonlyArray<ProviderInstanceEntry>,
 ): PickerAccountUsage {
+  // The clock first: a hook between `presentations` and its reads stops the compiler caching this.
+  const now = usePickerNow();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
-  const now = Date.parse(`${useNowMinute()}:00Z`);
   const byInstance = new Map<ProviderInstanceId, AccountUsage>();
   if (environmentId) {
     const read = accountUsageReader({ presentations, environmentId, now });
@@ -104,17 +108,58 @@ const LEVEL_TEXT = {
   out: "text-destructive-foreground",
 } as const;
 
-function limitColor(usage: AccountUsage): string {
-  if (usage.level === "out") return "var(--destructive)";
-  if (usage.level === "low") return "var(--warning)";
-  return normalizeProviderAccentColor(usage.account.accentColor) ?? barColor(usage.account.driver);
+/**
+ * How a limit's bar is drawn: a used-up one is full in the danger color, whichever way the bars
+ * fill, so it never looks like missing data. Null is a limit that has reset: all of it is there.
+ */
+function useLimitMark() {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  return (window: ServerProviderUsageWindow | null, account: AccountUsage["account"]) => {
+    const level = usageLevel(window);
+    return {
+      level,
+      fill:
+        level === "out"
+          ? 100
+          : usageLimitDisplayPercent(window ? remainingPercent(window) : 100, showUsed),
+      color:
+        level === "out"
+          ? "var(--destructive)"
+          : level === "low"
+            ? "var(--warning)"
+            : (normalizeProviderAccentColor(account.accentColor) ?? barColor(account.driver)),
+    };
+  };
+}
+
+/** The limits on the model button's card, which the Usage page's own rows draw, as the picker's. */
+export function useCardLimits(usage: AccountUsage | null, now: number) {
+  const gt = useGT();
+  const limitMark = useLimitMark();
+  const marks = new Map<string, LimitMark>();
+  if (!usage) return { windows: [], marks };
+  const windows = usage.windows.map((window) => {
+    const reset = hasReset(window, now);
+    const { level, ...bar } = limitMark(reset ? null : window, usage.account);
+    marks.set(window.id, {
+      ...bar,
+      ...(level === "ok" ? {} : { className: LEVEL_TEXT[level] }),
+      ...(reset
+        ? { status: gt({ context: "a usage limit whose reset time has passed" })`Has reset` }
+        : {}),
+    });
+    if (!reset) return window;
+    // Without its reset time a row draws no countdown or pace.
+    const { resetsAt: _resetsAt, ...rest } = window;
+    return rest;
+  });
+  return { windows, marks };
 }
 
 function MiniBar({ usage, className }: { usage: AccountUsage; className?: string }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  if (!usage.tightest) return null;
-  const color = limitColor(usage);
-  const shown = usageLimitDisplayPercent(remainingPercent(usage.tightest), showUsed);
+  const limitMark = useLimitMark();
+  if (usage.deciding.length === 0) return null;
+  const { fill, color } = limitMark(usage.tightest, usage.account);
   return (
     <span
       aria-hidden
@@ -122,7 +167,7 @@ function MiniBar({ usage, className }: { usage: AccountUsage; className?: string
     >
       <span
         className="block h-full rounded-full"
-        style={{ width: `${shown}%`, background: color }}
+        style={{ width: `${fill}%`, background: color }}
       />
     </span>
   );
@@ -207,6 +252,7 @@ export function useAccountTabLabel(
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const outTill = useOutTill();
   const readingAge = useReadingAge();
+  const lowLimit = useLowLimit();
   const provider = providerLabel(entry.driverKind);
   const deciding = usage?.deciding ?? [];
   const live = deciding.filter((window) => !hasReset(window, now));
@@ -229,16 +275,77 @@ export function useAccountTabLabel(
     deciding.length > 0 && live.length === 0
       ? gt({ context: "a usage limit whose reset time has passed" })`Has reset`
       : null,
+    usage?.tightest && lowLimit(usage, limitName(usage.tightest, m)),
     back,
     readingAge(usage, now, "full"),
+    usage ? null : gt`Usage not reported`,
     inUse ? gt({ context: "the account the selected model runs on" })`In use` : null,
   ]
     .filter(Boolean)
     .join(", ");
 }
 
+/** The account the model button spends and what's left of it for its model, for a screen reader. */
+export function useModelButtonAccountLabel(
+  environmentId: EnvironmentId | null,
+  entry: ProviderInstanceEntry | null,
+  model: string,
+): string | null {
+  const gt = useGT();
+  const m = useMessages();
+  const share = useShare();
+  const outTill = useOutTill();
+  const now = usePickerNow();
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  if (!entry) return null;
+  const usage = environmentId
+    ? (accountUsageReader({ presentations, environmentId, now })(entry.instanceId, model) ??
+      undefined)
+    : undefined;
+  const window = usage?.tightest;
+  return [
+    entry.displayName,
+    window ? `${limitName(window, m)} ${share(window, true)}` : null,
+    usage && !window && usage.deciding.length > 0
+      ? gt({ context: "a usage limit whose reset time has passed" })`Has reset`
+      : null,
+    outTill(usage, now),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 /**
- * What a provider tab says about its account: a bar on the icon, with a warning dot in the narrow
+ * The narrow rail's sign for an account that is low or used up: a triangle or a disc with a bar
+ * across, so it reads without color. In the corner across from the account's initials.
+ */
+function LevelSign({ level }: { readonly level: "low" | "out" }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 8 8"
+      className={cn(
+        "absolute top-1 right-1 z-40 size-2 overflow-visible stroke-popover [paint-order:stroke]",
+        level === "low" ? "fill-warning" : "fill-destructive",
+      )}
+      strokeWidth={3}
+      strokeLinejoin="round"
+      data-level={level}
+    >
+      {level === "low" ? (
+        <path d="M4 0.25 8 7.5H0Z" />
+      ) : (
+        <>
+          <circle cx={4} cy={4} r={4} />
+          <path d="M2 3h4v2H2z" stroke="none" className="fill-popover" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * What a provider tab says about its account: a bar on the icon, with a sign in the narrow
  * rail, and in the wide list the name, plan and shared limits.
  */
 export function AccountRailDetails(props: {
@@ -253,15 +360,7 @@ export function AccountRailDetails(props: {
     return usage ? (
       <>
         <MiniBar usage={usage} className="absolute inset-x-2 bottom-0 z-40" />
-        {usage.level === "ok" ? null : (
-          <span
-            aria-hidden
-            className={cn(
-              "absolute top-1 right-1 z-40 size-1.5 rounded-full ring-2 ring-popover",
-              usage.level === "low" ? "bg-warning" : "bg-destructive",
-            )}
-          />
-        )}
+        {usage.level === "ok" ? null : <LevelSign level={usage.level} />}
       </>
     ) : null;
   }
@@ -298,16 +397,24 @@ export function AccountRailDetails(props: {
   );
 }
 
+function useLowLimit() {
+  const gt = useGT();
+  return (usage: AccountUsage, limit: string): string | null =>
+    usage.level === "low"
+      ? gt({ context: "a usage limit with little left" })`${{ limit }} low`
+      : null;
+}
+
 /** Which limit is low. Gives way before the account's name. */
 function LowLimit({ usage }: { readonly usage: AccountUsage }) {
-  const gt = useGT();
   const m = useMessages();
+  const lowLimit = useLowLimit();
   const shortName = useShortLimitName();
   if (usage.level !== "low" || !usage.tightest) return null;
   const limit = shortName(usage, usage.tightest) ?? limitName(usage.tightest, m);
   return (
     <span className="min-w-0 shrink-999 truncate rounded-sm bg-warning/10 px-1 text-2xs leading-4 text-warning-foreground">
-      {gt({ context: "a usage limit with little left" })`${{ limit }} low`}
+      {lowLimit(usage, limit)}
     </span>
   );
 }
@@ -403,7 +510,6 @@ export function PickerUsageBlock(props: {
   const age = useReadingAge()(props.usage, props.now, "short");
   if (!props.usage) return null;
   const { account, limits } = props.usage;
-  const color = normalizeProviderAccentColor(account.accentColor) ?? barColor(account.driver);
   return (
     <div className="mx-2 my-1.5 flex shrink-0 flex-col gap-1.5 text-xs" data-model-picker-usage>
       <div className="flex min-w-0 items-baseline justify-between gap-2 px-2.5">
@@ -424,7 +530,7 @@ export function PickerUsageBlock(props: {
       </div>
       <div className="grid grid-cols-[minmax(0,auto)_minmax(3rem,1fr)_auto_auto] items-center gap-x-2.5 gap-y-1 rounded-md border border-border/70 px-2.5 py-1.5">
         {limits.windows.map((window) => (
-          <PickerUsageRow key={window.id} window={window} color={color} now={props.now} />
+          <PickerUsageRow key={window.id} window={window} account={account} now={props.now} />
         ))}
       </div>
     </div>
@@ -433,40 +539,29 @@ export function PickerUsageBlock(props: {
 
 function PickerUsageRow(props: {
   readonly window: ServerProviderUsageWindow;
-  readonly color: string;
+  readonly account: AccountUsage["account"];
   readonly now: number;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const remaining = remainingPercent(props.window);
-  const shown = usageLimitDisplayPercent(remaining, showUsed);
+  const share = useShare();
+  const limitMark = useLimitMark();
   const reset = hasReset(props.window, props.now);
-  const level = reset ? "ok" : usageLevel(props.window);
-  const resetsIn = formatResetsIn(props.window, props.now, m, "in");
+  const { level, fill, color } = limitMark(reset ? null : props.window, props.account);
+  const resetsIn = reset ? null : formatResetsIn(props.window, props.now, m, "in");
   return (
     <>
       <span className="truncate text-muted-foreground">{limitName(props.window, m)}</span>
       <span aria-hidden className="block h-1.5 overflow-hidden rounded-full bg-foreground/10">
         <span
           className="block h-full rounded-full"
-          style={{
-            width: reset ? 0 : `${shown}%`,
-            background:
-              level === "out"
-                ? "var(--destructive)"
-                : level === "low"
-                  ? "var(--warning)"
-                  : props.color,
-          }}
+          style={{ width: `${fill}%`, background: color }}
         />
       </span>
       <span className={cn("text-right tabular-nums", LEVEL_TEXT[level])}>
         {reset
           ? gt({ context: "a usage limit whose reset time has passed" })`Has reset`
-          : showUsed
-            ? gt`${{ used: shown }}% used`
-            : gt`${{ remaining }}% left`}
+          : share(props.window, true)}
       </span>
       <span className="text-right text-muted-foreground tabular-nums">{resetsIn ?? ""}</span>
     </>
@@ -491,7 +586,10 @@ export function ModelRowUsage(props: {
   return (
     <span className="shrink-0 text-xs text-muted-foreground">
       {(shared ? shortName(props.usage, window) : null) ?? limitName(window, m)}{" "}
-      <span className={cn("tabular-nums", LEVEL_TEXT[usage.level])}>{share(window, false)}</span>
+      <span aria-hidden className={cn("tabular-nums", LEVEL_TEXT[usage.level])}>
+        {share(window, false)}
+      </span>
+      <span className="sr-only">{share(window, true)}</span>
     </span>
   );
 }
