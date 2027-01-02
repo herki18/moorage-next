@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
+import { MessageSquarePlusIcon, MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { use, type ComponentPropsWithRef, type MouseEventHandler, type Ref } from "react";
 import { HiddenThreadContext } from "./backgroundThread";
@@ -12,6 +12,7 @@ export function AssistantSelectionMenu({
   citeButtonRef,
   tooLong,
   onCite,
+  onComment,
   onAskInSideChat,
   onRead,
   dismiss,
@@ -19,6 +20,8 @@ export function AssistantSelectionMenu({
   citeButtonRef?: Ref<HTMLButtonElement>;
   tooLong: boolean;
   onCite: MouseEventHandler<HTMLButtonElement> | undefined;
+  /** Only an artifact keeps comments on its words. */
+  onComment?: (() => void) | undefined;
   onAskInSideChat: (() => void) | undefined;
   onRead?: (() => void) | undefined;
   dismiss: () => void;
@@ -59,6 +62,12 @@ export function AssistantSelectionMenu({
           {tooLong
             ? gt`Shorten selection`
             : gt({ context: "verb, button that quotes the selected text" })`Cite`}
+        </Button>
+      ) : null}
+      {onComment ? (
+        <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={onComment}>
+          <MessageSquarePlusIcon aria-hidden="true" />
+          {gt({ context: "verb, button that writes a comment on the selected text" })`Comment`}
         </Button>
       ) : null}
       {onAskInSideChat ? (

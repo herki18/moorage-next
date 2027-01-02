@@ -3,12 +3,14 @@ import {
   htmlRenderCitation,
   htmlRenderCiteTop,
 } from "@t3tools/client-runtime/html-render-citation";
-import { insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
+import { insertComposerCitation, putPageAnswers, useComposerQuoteLocked } from "./Composer.tsx";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   HTML_RENDER_NATIVE_SELECTION_SCRIPT,
+  htmlRenderAnswersReply,
+  readHtmlRenderAnswers,
   readHtmlRenderSelection,
   htmlRenderFileName,
   htmlRenderFrameHeight,
@@ -91,6 +93,8 @@ function htmlRenderResource(attachmentId: string, title: string) {
 function HtmlRenderFrame(props: {
   readonly uri: string;
   readonly onCite?: ((text: string) => boolean) | undefined;
+  /** Takes what the reader answered in the page; false where it has no draft to go to. */
+  readonly onAnswers?: ((text: string) => boolean) | undefined;
   readonly nested: boolean;
   readonly onLoad: () => void;
   readonly onLoadError?: () => void;
@@ -167,6 +171,12 @@ function HtmlRenderFrame(props: {
         onTerminate={restart}
         onMessage={(data) => {
           const message = parseMessage(data);
+          const answers = readHtmlRenderAnswers(message);
+          if (answers !== undefined) {
+            const taken = answers.text !== "" && props.onAnswers?.(answers.text) === true;
+            post.current?.(htmlRenderAnswersReply(answers.id, taken));
+            return;
+          }
           const selection = readHtmlRenderSelection(message);
           if (selection !== undefined) setSelected(selection?.text ?? "");
           if (selection && props.nested && container.current) {
@@ -374,6 +384,11 @@ export function TimelineHtmlRender(props: {
                     )
                 : undefined
             }
+            onAnswers={
+              props.citeItemId && props.canQuote
+                ? (text) => putPageAnswers(props, title, text)
+                : undefined
+            }
             nested
             onLoad={page.handleLoad}
             onLoadError={page.handleLoadError}
@@ -422,6 +437,11 @@ export function HtmlRenderScreen() {
                   if (inserted) navigation.goBack();
                   return inserted;
                 }
+              : undefined
+          }
+          onAnswers={
+            params.citeItemId && !locked
+              ? (text) => putPageAnswers(params, params.title, text)
               : undefined
           }
           nested={false}

@@ -21,6 +21,7 @@ import { isFileBackedComposerAttachment } from "../../lib/composerImages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import {
   insertComposerCitation,
+  putPageAnswers,
   removeComposerDraftAttachment,
   useComposerDraft,
 } from "../../state/use-composer-drafts";
@@ -306,6 +307,11 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
                   );
                 return inserted;
               }
+            : undefined
+        }
+        onAnswers={
+          params.citeItemId && citeDraft && !saving && pendingSendOwnerKey !== citeDraft
+            ? (text) => putPageAnswers(citeDraft, params.name.replace(/\.html$/, ""), text)
             : undefined
         }
         nativeViewer={nativeViewer}

@@ -28,10 +28,14 @@ it("sends only open comments, and asks only the maker to resolve them", () => {
   const artifact = {
     number: 1605,
     title: "The brief",
-    comments: [comment(1, "Done", true), comment(2, "Yes,\nthree."), comment(3, "No.")],
+    comments: [
+      comment(1, "Done", true),
+      comment(2, "Yes,\nthree."),
+      { ...comment(3, "No."), quote: "the game\n decides" },
+    ],
   };
   expect(artifactCommentsMessage(artifact, false)).toBe(
-    "My comments on artifact 1605, “The brief”:\n1. Yes,\n   three.\n2. No.",
+    "My comments on artifact 1605, “The brief”:\n1. Yes,\n   three.\n2. On “the game decides”: No.",
   );
   expect(artifactCommentsMessage(artifact, true)).toContain("artifact_comments for 1605");
   expect(artifactCommentsMessage({ ...artifact, comments: [] }, true)).toBe(null);

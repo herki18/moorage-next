@@ -38,6 +38,7 @@ export function AttachmentDocumentBody(props: {
   readonly name: string;
   readonly environmentId: EnvironmentId | null;
   readonly onCite?: ((text: string) => boolean) | undefined;
+  readonly onAnswers?: ((text: string) => boolean) | undefined;
   readonly htmlRender: boolean;
   readonly nativeViewer: "pending" | "open" | "unavailable" | null;
   readonly nativeError: string | null;
@@ -115,6 +116,7 @@ export function AttachmentDocumentBody(props: {
     return props.htmlRender ? (
       <HtmlRenderWebView
         onCite={props.onCite}
+        onAnswers={props.onAnswers}
         key={document.uri}
         uri={document.uri}
         title={props.name}

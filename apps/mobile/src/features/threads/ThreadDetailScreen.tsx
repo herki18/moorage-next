@@ -170,6 +170,7 @@ import {
   getComposerDraftSnapshot,
   setFreshSessionPending,
   insertComposerCitation,
+  putPageAnswers,
 } from "../../state/use-composer-drafts";
 import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
 import type { ComposerMediaSource } from "../../lib/composerImages";
@@ -1780,6 +1781,13 @@ function ThreadDetailBody(
     return true;
   });
 
+  const handlePageAnswers = useStableCallback(
+    (title: string, text: string) =>
+      canCiteAssistantText &&
+      props.composerDraftKey !== null &&
+      putPageAnswers(props.composerDraftKey, title, text),
+  );
+
   const handleUseArtifactTemplate = useStableCallback((template: CodexArtifactTemplate) => {
     const draftMessage =
       props.composerDraftKey === null ? "" : getComposerDraftSnapshot(props.composerDraftKey).text;
@@ -1940,6 +1948,7 @@ function ThreadDetailBody(
     skills: selectedProviderSkills,
     canCiteInThread,
     onCiteAssistantText: canCiteAssistantText ? handleCiteAssistantText : undefined,
+    onPageAnswers: canCiteAssistantText ? handlePageAnswers : undefined,
     onAttachPreviewFile:
       props.canOperateThread &&
       !isProviderSubagent &&

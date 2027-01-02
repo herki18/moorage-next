@@ -547,6 +547,8 @@ export interface ThreadFeedProps {
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly canCiteInThread?: boolean;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => boolean;
+  /** Puts what the reader answered in an agent's page into the draft. */
+  readonly onPageAnswers?: ((title: string, text: string) => boolean) | undefined;
   readonly onAttachPreviewFile?: AttachPreviewFile | undefined;
 }
 
@@ -2346,6 +2348,7 @@ function renderFeedEntry(
     | "onUseArtifactTemplate"
     | "canCiteInThread"
     | "onCiteAssistantText"
+    | "onPageAnswers"
     | "skills"
     | "dispatchingMessageId"
     | "onEditPendingMessage"
@@ -2520,6 +2523,10 @@ function renderFeedEntry(
           props.onCiteAssistantText &&
           ((text) =>
             props.onCiteAssistantText?.(htmlRenderCitation(props, entry.itemId, text)) ?? false)
+        }
+        onAnswers={
+          props.onPageAnswers &&
+          ((text) => props.onPageAnswers?.(entry.render.title, text) ?? false)
         }
         environmentId={props.environmentId}
         threadId={props.threadId}
@@ -4541,6 +4548,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         ? {
             citationSource: { threadId: props.threadId, messageId: options.sourceId },
             onCiteAssistantText: props.onCiteAssistantText,
+            onPageAnswers: props.onPageAnswers,
           }
         : {})}
       markdownStyles={markdownStyles.assistant}
@@ -4571,6 +4579,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     disclosureLayout,
     canCiteInThread: props.canCiteInThread,
     onCiteAssistantText: props.onCiteAssistantText,
+    onPageAnswers: props.onPageAnswers,
     formatMessageTime,
     worktreeSetup: props.worktreeSetup,
     preparingWorktree: props.preparingWorktree,
@@ -5482,6 +5491,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onUseArtifactTemplate: props.onUseArtifactTemplate,
             canCiteInThread: props.canCiteInThread === true,
             onCiteAssistantText: props.onCiteAssistantText,
+            onPageAnswers: props.onPageAnswers,
             threadId: props.threadId,
             copiedRowId,
             expandedWorkRows,

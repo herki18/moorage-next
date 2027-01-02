@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
+import { placePageAnswers } from "@t3tools/client-runtime/page-answers";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 
@@ -16,6 +17,7 @@ import { ArtifactDialog } from "./ArtifactDialog";
 import { draggedArtifact, readForMessage } from "./artifactFiles";
 import {
   sendArtifact,
+  takeAnswers,
   takeArtifacts,
   useWaitingArtifacts,
   type SentArtifact,
@@ -167,9 +169,20 @@ export function useComposerArtifacts({
     addText(attachmentTargetKey, `${before}${words}`, target, null);
   };
 
+  const answer = ({ title, answers }: { readonly title: string; readonly answers: string }) => {
+    const { start, end, value } = placePageAnswers({
+      draftKey: attachmentTargetKey,
+      draft: promptRef.current,
+      title,
+      text: answers,
+    });
+    replaceText(start, end, value, { expandedCursorAfterReplace: start + value.length });
+  };
+
   const takeWaiting = useEffectEvent(() => {
     for (const sent of takeArtifacts(targetKey)) {
       if ("words" in sent) write(sent.words);
+      else if ("answers" in sent) answer(sent);
       else attach(sent);
     }
   });
@@ -177,6 +190,8 @@ export function useComposerArtifacts({
   useEffect(() => {
     if (ready && waiting.length > 0) takeWaiting();
   }, [ready, waiting]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells pages outside this tree whether their answers have a message box to go to
+  useEffect(() => (ready ? takeAnswers(targetKey) : undefined), [ready, targetKey]);
 
   return {
     /** Takes a dropped artifact; any other drop stays the box's own. */

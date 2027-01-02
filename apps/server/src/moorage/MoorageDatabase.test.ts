@@ -42,6 +42,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
       Effect.gen(function* () {
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_at`;
         yield* sql`ALTER TABLE artifacts DROP COLUMN fixed_what`;
+        yield* sql`ALTER TABLE artifact_comments DROP COLUMN quote`;
         yield* sql`DROP TABLE thread_instructions`;
         yield* sql`DROP TABLE thread_skills`;
         yield* sql`DROP TABLE placed_mcp_servers`;
@@ -72,6 +73,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         "8_Copies",
         "9_ThreadSkills",
         "10_PlacedMcpServers",
+        "11_CommentQuote",
       ],
     );
     yield* opened((sql) => sql`SELECT fixed_at, fixed_what FROM artifacts`);

@@ -19,6 +19,7 @@ import Migration0007 from "./migrations/007_ThreadInstructions.ts";
 import Migration0008 from "./migrations/008_Copies.ts";
 import Migration0009 from "./migrations/009_ThreadSkills.ts";
 import Migration0010 from "./migrations/010_PlacedMcpServers.ts";
+import Migration0011 from "./migrations/011_CommentQuote.ts";
 
 const MIGRATIONS = {
   "1_Artifacts": Migration0001,
@@ -31,6 +32,7 @@ const MIGRATIONS = {
   "8_Copies": Migration0008,
   "9_ThreadSkills": Migration0009,
   "10_PlacedMcpServers": Migration0010,
+  "11_CommentQuote": Migration0011,
 };
 const LATEST_MIGRATION = Object.keys(MIGRATIONS).length;
 

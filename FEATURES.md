@@ -224,6 +224,10 @@ and desktop app.
 - Text selected in an artifact beside a thread can be cited in the message, and its open comments
   go into the message with one click. (Stories 11762, 11763 and 11764,
   [#133](https://github.com/herki18/moorage-next/pull/133))
+- A page an agent drew can ask: your answers go from its button into the message box, for you to send,
+  also in the phone apps. (Story 11773)
+- A comment can be about words selected in an artifact, and a side chat can be asked about them.
+  (Stories 11774 and 11775)
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.

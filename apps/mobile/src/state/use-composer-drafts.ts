@@ -1,3 +1,4 @@
+import { placePageAnswers } from "@t3tools/client-runtime/page-answers";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
@@ -1659,6 +1660,15 @@ export function insertComposerCitation(draftKey: string, citation: AssistantCita
   const text = target.text.slice(0, target.start) + value + target.text.slice(target.end);
   if (!assistantCitationDraftWithinLimit(text)) return false;
   insertComposerDraftText(draftKey, value, target);
+  return true;
+}
+
+/** Puts what the reader answered in an agent's page into the draft; false when it gets too long. */
+export function putPageAnswers(draftKey: string, title: string, text: string): boolean {
+  const draft = getComposerDraftSnapshot(draftKey).text;
+  const { next } = placePageAnswers({ draftKey, draft, title, text });
+  if (!assistantCitationDraftWithinLimit(next)) return false;
+  setComposerDraftText(draftKey, next);
   return true;
 }
 

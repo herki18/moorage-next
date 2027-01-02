@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from "react";
 
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+
 import type { ArtifactAddress } from "./artifactFiles";
 
 export interface SentArtifact extends ArtifactAddress {
@@ -13,7 +16,13 @@ export interface SentWords {
   readonly words: string;
 }
 
-type Sent = SentArtifact | SentWords;
+/** What the reader answered in a page, which takes the place of what they answered in it before. */
+interface SentAnswers {
+  readonly answers: string;
+  readonly title: string;
+}
+
+type Sent = SentArtifact | SentWords | SentAnswers;
 
 // Artifacts and words for a thread's message, until its message box takes them.
 const waiting = new Map<string, ReadonlyArray<Sent>>();
@@ -43,4 +52,21 @@ export function useWaitingArtifacts(target: string) {
     },
     () => waiting.get(target) ?? NONE,
   );
+}
+
+// The message boxes on screen that take text now.
+const taking = new Set<string>();
+
+/** Says that a message box takes text, until the returned function is called. */
+export function takeAnswers(target: string) {
+  taking.add(target);
+  return () => void taking.delete(target);
+}
+
+/** Puts what the reader answered in a page into the thread's message box; false when none takes it. */
+export function putPageAnswers(threadRef: ScopedThreadRef, title: string, answers: string) {
+  const target = scopedThreadKey(threadRef);
+  if (!taking.has(target)) return false;
+  sendArtifact(target, { title, answers });
+  return true;
 }

@@ -123,12 +123,13 @@ function PictureContent({
   );
 }
 
-interface PageProps {
+type PageDocument = ComponentProps<typeof HtmlRenderDocument>;
+
+interface PageProps extends Pick<PageDocument, "onCite" | "onAskInSideChat" | "onComment"> {
   /** Shows how the page is written in its place. */
   readonly source: boolean;
   /** The thread the page stands beside, whose message takes the words selected in it. */
   readonly threadRef: ScopedThreadRef | undefined;
-  readonly onCite: ComponentProps<typeof HtmlRenderDocument>["onCite"];
   readonly onEscape: () => void;
 }
 
@@ -144,6 +145,8 @@ function DrawnPage({
   source,
   threadRef,
   onCite,
+  onAskInSideChat,
+  onComment,
   onEscape,
   spots,
 }: ContentProps & Spots & PageProps) {
@@ -205,6 +208,8 @@ function DrawnPage({
                   title={artifact.title}
                   threadRef={threadRef}
                   onCite={onCite}
+                  onAskInSideChat={onAskInSideChat}
+                  onComment={onComment}
                   className="block size-full"
                   onContentHeight={(next, measured) => {
                     setHeight(Math.min(HTML_RENDER_MAX_FIT_HEIGHT, Math.max(160, next)));
@@ -229,6 +234,7 @@ function DrawnPage({
           src={largeSrc}
           threadRef={threadRef}
           onCite={onCite}
+          onAskInSideChat={onAskInSideChat}
           htmlRender={{
             attachmentId: String(artifact.number),
             title: artifact.title,
@@ -300,6 +306,8 @@ export function ArtifactContent({
   source = false,
   threadRef,
   onCite,
+  onAskInSideChat,
+  onComment,
   onEscape,
   spots,
 }: Spots & {
@@ -310,6 +318,8 @@ export function ArtifactContent({
   readonly source?: boolean;
   readonly threadRef?: PageProps["threadRef"];
   readonly onCite?: PageProps["onCite"];
+  readonly onAskInSideChat?: PageProps["onAskInSideChat"];
+  readonly onComment?: PageProps["onComment"];
   /** Escape pressed inside a page that runs in a frame, which keeps its own keys. */
   readonly onEscape: () => void;
 }) {
@@ -331,6 +341,8 @@ export function ArtifactContent({
         source={source}
         threadRef={threadRef}
         onCite={onCite}
+        onAskInSideChat={onAskInSideChat}
+        onComment={onComment}
         onEscape={onEscape}
         spots={spots}
       />

@@ -25,6 +25,8 @@ export interface CommentDraft {
   readonly spot: MoorageArtifactSpot | null;
   /** How wide the page was where the spot was placed. */
   readonly spotWidth: number | null;
+  /** The words it is about. */
+  readonly quote: string | null;
   readonly madeBy: MoorageArtifactMaker;
   /** An agent's thread. It may comment only on what was made there. */
   readonly threadId: ThreadId | null;
@@ -71,6 +73,7 @@ interface CommentRow {
   readonly spot_x: number | null;
   readonly spot_y: number | null;
   readonly spot_width: number | null;
+  readonly quote: string | null;
   readonly made_by: "person" | "agent";
   readonly provider_instance_id: string | null;
   readonly made_at: number;
@@ -84,6 +87,7 @@ const commentOf = (row: CommentRow): MoorageArtifactComment => ({
   text: row.text,
   spot: row.spot_x === null || row.spot_y === null ? null : { x: row.spot_x, y: row.spot_y },
   ...(row.spot_width === null || row.spot_x === null ? {} : { spotWidth: row.spot_width }),
+  ...(row.quote === null ? {} : { quote: row.quote }),
   madeBy:
     row.made_by === "person"
       ? { type: "person" }
@@ -105,7 +109,7 @@ const make = Effect.gen(function* () {
   const { sql } = yield* MoorageDatabase.MoorageDatabase;
   const store = yield* ArtifactStore.ArtifactStore;
   const columns = sql.literal(
-    "c.id, c.text, c.spot_x, c.spot_y, c.spot_width, c.made_by, c.provider_instance_id, c.made_at, c.resolved_at",
+    "c.id, c.text, c.spot_x, c.spot_y, c.spot_width, c.quote, c.made_by, c.provider_instance_id, c.made_at, c.resolved_at",
   );
 
   const add: ArtifactComments["Service"]["add"] = Effect.fn("ArtifactComments.add")(
@@ -133,6 +137,7 @@ const make = Effect.gen(function* () {
               spot_x: draft.spot?.x ?? null,
               spot_y: draft.spot?.y ?? null,
               spot_width: draft.spot === null ? null : draft.spotWidth,
+              quote: draft.quote,
               made_by: draft.madeBy.type,
               provider_instance_id:
                 draft.madeBy.type === "agent" ? draft.madeBy.providerInstanceId : null,
@@ -140,7 +145,7 @@ const make = Effect.gen(function* () {
               made_at: madeAt,
             })}
             RETURNING
-              id, text, spot_x, spot_y, spot_width, made_by, provider_instance_id, made_at,
+              id, text, spot_x, spot_y, spot_width, quote, made_by, provider_instance_id, made_at,
               resolved_at
           `;
           return [draft.number, commentOf(row!)] as const;
