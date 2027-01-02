@@ -73,6 +73,8 @@ Your other programs may leave less free than these limits allow. So when the who
 
 Test and build programs usually start one worker for every processor thread, so a few agents testing at once can overload the computer. Moorage Next has the .NET builds and tests and the Rust tests of agents use a quarter of the threads. Change the number for a computer, or switch the limit off, under **Settings > Maintenance > Workers for agents' tests and builds** or on the [Builds page](./builds.md#limits). It applies to agents started after the change; for Cursor and OpenCode, which run one program for all their threads, when that program next starts. Terminals you open are not limited.
 
+On Windows, agents' .NET runs also no longer add the folders they work in to your `PATH`. Entries from before stay until you remove them. If you set `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH` yourself, your value counts.
+
 A command that asks for its own number gets it. The one exception is a `RUST_TEST_THREADS` entry in a project's Cargo configuration: put `force = true` on it if its tests must run one by one.
 
 Other test programs have no setting that leaves a project's own choice alone. Let the project follow the number instead, for example in a Vitest configuration:

@@ -21,8 +21,21 @@ const everApplied = new Set<string>();
 /** The variables of the server itself, once a number was applied to them. */
 let serverEnvironment: NodeJS.ProcessEnv = {};
 
+const DOTNET_TOOLS_TO_PATH = "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH";
+let keepsDotnetOffPath = false;
+
 /** Terminals the owner opens inherit the server's variables, but not these. */
-export const isAgentWorkerVariable = (name: string): boolean => applied.has(name);
+export const isAgentOnlyVariable = (name: string): boolean =>
+  applied.has(name) || (keepsDotnetOffPath && name === DOTNET_TOOLS_TO_PATH);
+
+/**
+ * On Windows, the first `dotnet` in a new DOTNET_CLI_HOME adds that folder to the owner's PATH for
+ * good. Agents make one per worktree, and cmd finds no programs once PATH is too long.
+ */
+export function keepDotnetOffPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void {
+  keepsDotnetOffPath = platform === "win32" && env[DOTNET_TOOLS_TO_PATH] === undefined;
+  if (keepsDotnetOffPath) env[DOTNET_TOOLS_TO_PATH] = "false";
+}
 
 /** Undefined for no limit. */
 export function agentWorkers(setting: number | null, threads: number): number | undefined {
@@ -103,6 +116,7 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const settings = yield* Settings.ServerSettingsService;
     const env = yield* HostProcess.Environment;
+    keepDotnetOffPath(env, yield* HostProcess.Platform);
     const apply = (setting: number | null) =>
       Effect.sync(() =>
         applyAgentWorkers(env, agentWorkers(setting, NodeOS.availableParallelism())),
