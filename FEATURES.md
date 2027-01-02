@@ -248,6 +248,8 @@ and desktop app.
 - The list of artifacts stands on the left of the open one, beside a thread and on the Artifacts page,
   with whole titles, versions and open comments. One button hides it. (Story 11801,
   [#143](https://github.com/herki18/moorage-next/pull/143))
+- The search finds artifacts by what they say too, shows the sentence around the words, and opens the
+  artifact at that place. (Story 11823)
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.
