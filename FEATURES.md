@@ -217,6 +217,10 @@ and desktop app.
   with the room it has left, and the choice becomes a chip with how many, which model, effort and
   account. Pressing the chip changes them, and agents start exactly that. (Story 10650,
   [#105](https://github.com/herki18/moorage-next/pull/105))
+- `/d ` is short for it. A choice used before keeps its number until another is typed, and the number
+  an account's name ends in picks that account, so `/d opus 78` is Opus on `work78`. (Story 11808)
+- While a message hands work over and the thread's own account is used up, the message box says so and
+  when it is back. (Story 11809)
 - Subagents can run on any account of a provider: the server spreads them over the accounts with
   room, keeps the thread's own for last, and starts none when all are used up. (Story 10651,
   [#105](https://github.com/herki18/moorage-next/pull/105))
@@ -224,7 +228,9 @@ and desktop app.
   finishes, and one joined answer when all have ended. What cannot wait it says at once. (Story 11817)
 - A line under such a message says how many subagents started, still work and finished, opens the
   list of them, and warns when fewer started or one ran on another model or effort. (Story 10652,
-  [#105](https://github.com/herki18/moorage-next/pull/105))
+  [#105](https://github.com/herki18/moorage-next/pull/105)) Subagents the agent starts for other work
+  are left out (Bug 11799), and the warning waits until nothing from that message works any more (Bug
+  11810).
 - The phone apps have the same list, chip and line. Changing a chip there means typing it again. Seen
   on an iPhone simulator, not yet on Android. (Story 10653,
   [#105](https://github.com/herki18/moorage-next/pull/105))
