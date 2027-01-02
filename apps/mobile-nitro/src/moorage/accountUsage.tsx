@@ -97,12 +97,20 @@ export function UsageDot(props: { readonly mark: UsageMark | null }) {
 export const usageLevelColor = (level: AccountUsageLevel, muted: string) =>
   level === "ok" ? muted : LEVEL_COLOR[level];
 
-/** What's left on an account as a screen reader says it, with the reset once it is low. */
+/** How visible an account's icon is in the model sheet's rail: a used-up one steps back. */
+export const railIconOpacity = (mark: UsageMark | null, selected: boolean) =>
+  mark?.level === "out" ? 0.4 : selected ? 1 : 0.72;
+
+/**
+ * What's left on an account as a screen reader says it, with the reset once it is low, or always
+ * in the model sheet's rail.
+ */
 export function spokenUsage(
   usage: AccountUsage | null | undefined,
   now: number,
   showUsed: boolean,
   m: MessageResolver,
+  alwaysReset = false,
 ): string | null {
   const window = usage?.tightest;
   if (!usage || !window) return null;
@@ -112,7 +120,7 @@ export function spokenUsage(
     showUsed
       ? m(msg`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`)
       : m(msg`${{ remaining }}% left`),
-    usage.level === "ok" ? null : formatResetsIn(window, now, m),
+    usage.level === "ok" && !alwaysReset ? null : formatResetsIn(window, now, m),
   ]
     .filter(Boolean)
     .join(", ");

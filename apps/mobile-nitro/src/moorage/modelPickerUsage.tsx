@@ -1,4 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  refreshOldUsageLimits,
+  usageReadingAge,
+  usageReadingsSettledAtom,
+} from "@t3tools/client-runtime/state/moorage-usage-refresh";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -12,6 +17,8 @@ import { AccountLimits } from "../features/thread/ComposerUsageLimits.tsx";
 import { useMessages } from "../i18n/messages.ts";
 import { environmentPresentations } from "../state/environments.ts";
 import { preferencesAtom } from "../state/preferences.ts";
+import { appAtomRegistry } from "../state/registry.ts";
+import { serverEnvironment } from "../state/server.ts";
 import { useTheme } from "../ui/theme.ts";
 import {
   modelUsageLabel,
@@ -37,6 +44,8 @@ export interface AccountCard {
   readonly usage: AccountUsage;
   readonly environmentId: EnvironmentId;
   readonly now: number;
+  /** How old the numbers are, once the sheet could not get newer ones. */
+  readonly age: string | null;
   /** What the card shows, so an unchanged account keeps its row. */
   readonly signature: string;
 }
@@ -52,6 +61,16 @@ export const railAccessibilityTitle = (row: {
   readonly usage: RailUsage | null;
 }) => [row.title, row.usage?.spoken].filter(Boolean).join(", ");
 
+/** Checks old limits when the model sheet opens. The numbers change in place. */
+export function refreshUsageOnOpen(environmentId: EnvironmentId): void {
+  void refreshOldUsageLimits({
+    registry: appAtomRegistry,
+    presentationsAtom: environmentPresentations.presentationsWithProvidersAtom,
+    refreshProviders: serverEnvironment.refreshProviders,
+    environmentId,
+  });
+}
+
 /** What's left on each account the model sheet lists, as of when the sheet was first opened. */
 export function useModelPickerUsage(
   environmentId: EnvironmentId | null,
@@ -62,6 +81,7 @@ export function useModelPickerUsage(
   const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
   const [now] = useState(() => Date.now());
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const settled = useAtomValue(usageReadingsSettledAtom);
   const accounts = new Map<string, AccountUsage>();
   if (environmentId !== null) {
     const read = accountUsageReader({ presentations, environmentId, now });
@@ -78,7 +98,7 @@ export function useModelPickerUsage(
         mark: usageMark(usage, showUsed),
         spoken: [
           usage.account.plan,
-          spokenUsage(usage, now, showUsed, m),
+          spokenUsage(usage, now, showUsed, m, true),
           providerKey === selection?.instanceId
             ? m(msg({ context: "the account the selected model runs on" })`In use`)
             : null,
@@ -91,11 +111,13 @@ export function useModelPickerUsage(
     card: (providerKey: string | undefined) => {
       const usage = providerKey === undefined ? undefined : accounts.get(providerKey);
       if (!usage || environmentId === null) return null;
+      const age = settled ? usageReadingAge(usage, now, m) : null;
       const data: AccountCard = {
         usage,
         environmentId,
         now,
-        signature: JSON.stringify([usage.account, usage.limits, showUsed]),
+        age,
+        signature: JSON.stringify([usage.account, usage.limits, showUsed, age]),
       };
       return { type: "account" as const, key: `account:${providerKey}`, data };
     },
@@ -145,6 +167,15 @@ export function AccountCardView(props: AccountCard) {
           trailing={null}
           pickerLevels
         />
+        {props.age === null ? null : (
+          <Text
+            fontSize={12}
+            color={theme.tertiary}
+            layout={{ marginTop: -4, paddingLeft: 16, paddingRight: 16, paddingBottom: 16 }}
+          >
+            {props.age}
+          </Text>
+        )}
       </View>
     </View>
   );

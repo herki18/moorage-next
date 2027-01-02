@@ -129,7 +129,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         // The wide list writes the name out.
         showBadge={showInstanceBadge && !props.wide}
         badgeText={props.badgeText}
-        className="size-6 z-30"
+        className={cn("size-6 z-30", accountUsage?.level === "out" && "opacity-50")}
         iconClassName="size-5"
         indicatorBackground={
           props.hovered && !isDisabled

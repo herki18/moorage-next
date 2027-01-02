@@ -105,8 +105,10 @@ import {
   RailUsageMarks,
   sameModelUsage,
   sameRailUsage,
+  refreshUsageOnOpen,
   useModelPickerUsage,
 } from "../../moorage/modelPickerUsage.tsx";
+import { railIconOpacity } from "../../moorage/accountUsage.tsx";
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 export type DraftModelPickerTarget = {
@@ -329,7 +331,7 @@ function RailItemView(props: RailRowMap["rail"]) {
               justifyContent: "center",
               alignItems: "center",
             }}
-            style={{ opacity: props.selected ? 1 : 0.72 }}
+            style={{ opacity: railIconOpacity(props.usage?.mark ?? null, props.selected) }}
           >
             <ProviderInstanceIcon
               driver={props.driver}
@@ -1302,6 +1304,7 @@ function presentModelSheet(target: PickerTarget): void {
   appAtomRegistry.set(queryAtom, "");
   appAtomRegistry.set(railAtom, null);
   appAtomRegistry.set(expandedLegacyAtom, new Set<string>());
+  refreshUsageOnOpen(target.environmentId);
   if (sheet === undefined) {
     sheet = new ViewController();
     renderRoot(
