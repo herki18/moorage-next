@@ -77,7 +77,14 @@ describe("the places in T3 Code that report artifacts", () => {
         ),
       );
       assert.deepStrictEqual(hooks.calls, [
-        { type: "page", threadId, attachmentId, title: "Prices" },
+        {
+          type: "page",
+          threadId,
+          attachmentId,
+          title: "Prices",
+          path: undefined,
+          replaces: undefined,
+        },
       ]);
     }).pipe(Effect.provide(layerPlatform)),
   );

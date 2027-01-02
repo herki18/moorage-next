@@ -233,6 +233,8 @@ and desktop app.
   [#136](https://github.com/herki18/moorage-next/pull/136))
 - A comment can be about words selected in an artifact, and a side chat can be asked about them.
   (Stories 11774 and 11775, [#136](https://github.com/herki18/moorage-next/pull/136))
+- A page drawn again becomes the next version of the same artifact, also under a new title, and two
+  versions of a page or a text file show which words changed. (Stories 11788 and 11789)
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.

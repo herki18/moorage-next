@@ -91,6 +91,12 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
       Schema.isMinLength(1),
       Schema.isMaxLength(HTML_RENDER_MAX_TITLE_LENGTH),
     ),
+    replaces: Schema.optional(
+      Schema.String.annotate({
+        description:
+          "attachmentId of the page shown earlier that this one changes, so readers get it as the next version, also under a new title.",
+      }),
+    ),
     height: Schema.Int.annotate({
       description: `Frame height in CSS pixels, ${HTML_RENDER_MIN_HEIGHT} to ${HTML_RENDER_MAX_HEIGHT}. Use the contentHeight from html_preview.`,
     }),

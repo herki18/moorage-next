@@ -148,10 +148,11 @@ const reply = (id: string, text: string) =>
     streaming: false,
   }) satisfies OrchestrationV2TurnItem;
 
-const pageItem = (attachmentId: string) =>
+const pageItem = (attachmentId: string, input: unknown = {}) =>
   makeDynamicToolItem(threadId, TurnItemId.make(`item:${attachmentId}`), NOW, {
     runId,
     toolName: "mcp__t3-code__html_render",
+    input,
     output: [
       {
         type: "text",
@@ -505,6 +506,48 @@ describe("ArtifactCollector", () => {
             ],
           );
           assert.strictEqual(yield* contentOf(artifacts[0]!.number), "noted");
+        }),
+      );
+    }).pipe(Effect.provide(layerT3)),
+  );
+
+  it.effect("joins a page to the one it changes, reported by the tool or read from its event", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(NOW));
+      yield* seedThread;
+      yield* serverRun(
+        Effect.gen(function* () {
+          const keeper = yield* ArtifactKeeper.ArtifactKeeper;
+          const store = yield* ArtifactStore.ArtifactStore;
+          yield* catchUp;
+          const path = "/tmp/prices.html";
+          yield* writeFile(yield* attachmentPath(`${fileIds.live}.html`), "live");
+          yield* keeper.capture({
+            type: "page",
+            threadId,
+            attachmentId: fileIds.live,
+            title: "Prices, first look",
+            path,
+          });
+          yield* keeper.drain;
+          yield* writeFile(yield* attachmentPath(`${fileIds.event}.html`), "event");
+          // Some providers put the arguments one level down.
+          yield* write(itemEvent(pageItem(fileIds.event, { arguments: { path } })));
+          yield* catchUp;
+          yield* writeFile(yield* attachmentPath(`${fileIds.late}.html`), "late");
+          yield* keeper.capture({
+            type: "page",
+            threadId,
+            attachmentId: fileIds.late,
+            title: "What it costs",
+            replaces: fileIds.event,
+          });
+          yield* keeper.drain;
+          const [newest] = yield* listed;
+          assert.deepStrictEqual(
+            (yield* store.versionsOf(newest!.number)).map(({ title }) => title),
+            ["Prices, first look", "Prices", "What it costs"],
+          );
         }),
       );
     }).pipe(Effect.provide(layerT3)),
