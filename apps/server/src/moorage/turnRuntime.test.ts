@@ -11,7 +11,7 @@ import { placeTurn, turnBinDir } from "./turnRuntime.ts";
 it("puts turn.exe beside the one that runs, and clears that away later", async () => {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "turn-runtime-"));
   try {
-    const env: NodeJS.ProcessEnv = { Path: "C:\\Windows" };
+    const env: NodeJS.ProcessEnv = { Path: "C:\\Windows", ORIGINAL_PATH: "/c/Windows" };
     const binDir = turnBinDir(root);
     const names = () => NodeFSP.readdir(binDir).then((found) => found.toSorted());
     await NodeFSP.writeFile(NodePath.join(root, "turn.exe"), "one");

@@ -3,7 +3,7 @@ import * as NodeOS from "node:os";
 import type { AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as Effect from "effect/Effect";
 
-import { describeProcess, readNamedJob } from "../agentMemory/windowsJobs.ts";
+import { describeProcess, readCommandJobs } from "../agentMemory/windowsJobs.ts";
 import { LARGE_BYTES } from "./looseCommands.ts";
 import type { TurnSystem } from "./turnSystem.ts";
 
@@ -15,10 +15,10 @@ export const windowsTurns = (programs: AgentScopeShape["windowsPrograms"]): Turn
     stateOf: ({ pid, started, group }) =>
       ask(() => {
         if (describeProcess(pid)?.name.toLowerCase() === "turn") return "there";
-        const job = started === null || group === null ? undefined : readNamedJob(group);
+        const job = started === null || group === null ? undefined : readCommandJobs(group);
         return (job?.pids.length ?? 0) > 0 ? "there" : null;
       }, null),
-    memoryOf: (group) => ask(() => readNamedJob(group)?.usedBytes ?? 0, 0),
+    memoryOf: (group) => ask(() => readCommandJobs(group)?.usedBytes ?? 0, 0),
     freeMemory: Effect.sync(() => NodeOS.freemem()),
     // A job within that of its agent, whatever it asked for.
     isAmongAgents: ({ thread }) => thread !== null,
@@ -27,7 +27,7 @@ export const windowsTurns = (programs: AgentScopeShape["windowsPrograms"]): Turn
         const inLine = new Set(
           running.flatMap(({ pid, group }) => [
             pid,
-            ...((group === null ? undefined : readNamedJob(group))?.pids ?? []),
+            ...((group === null ? undefined : readCommandJobs(group))?.pids ?? []),
           ]),
         );
         return (programs?.() ?? []).flatMap(({ pid, agent, threadId, projectId, usedBytes }) => {

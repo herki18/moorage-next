@@ -102,7 +102,13 @@ export async function placeTurn(
     .split(NodePath.delimiter)
     .filter((dir) => dir !== binDir);
   const path = [binDir, ...others].join(NodePath.delimiter);
-  if (isWindows) setWindowsPath(env, path);
-  else env.PATH = path;
+  if (isWindows) {
+    setWindowsPath(env, path);
+    // Set by Git Bash, when the server was started from it. A login shell of an agent would take
+    // this one for the PATH, and not find `turn`.
+    delete env.ORIGINAL_PATH;
+  } else {
+    env.PATH = path;
+  }
   return true;
 }

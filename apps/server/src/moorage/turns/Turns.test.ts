@@ -63,7 +63,9 @@ const setup = Effect.fnUntraced(function* (
   const folderOf = (project: string) => NodePath.join(root, project);
   yield* Effect.promise(async () => {
     await NodeFSP.mkdir(NodePath.join(home, "commands"), { recursive: true });
-    for (const { id } of [...clones, lonely]) await NodeFSP.mkdir(folderOf(id));
+    // Each a repository: the folder for temporary files may be within somebody's own.
+    for (const { id } of [...clones, lonely])
+      await NodeFSP.mkdir(NodePath.join(folderOf(id), ".git"), { recursive: true });
     if (isWindows) await NodeFSP.copyFile(process.execPath, turn);
     // The system names a script's process after the script.
     else await NodeFSP.writeFile(turn, "#!/bin/sh\nread -r _\n", { mode: 0o755 });

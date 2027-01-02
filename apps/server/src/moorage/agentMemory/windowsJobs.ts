@@ -316,22 +316,35 @@ const readMemory = (job: bigint) => {
   };
 };
 
-/**
- * A job that another program made and gave this name. Closed at once: one that ends with its last
- * handle must not live on for this one. Undefined when there is none.
- */
-export const readNamedJob = (name: string) => {
-  const job = call(
-    "OpenJobObjectW",
-    [JOB_OBJECT_QUERY, 0, Buffer.from(`${name}\0`, "utf16le")],
-    true,
-  );
+const readNamedJob = (name: string) => {
+  const text = Buffer.from(`${name}\0`, "utf16le");
+  const job = call("OpenJobObjectW", [JOB_OBJECT_QUERY, 0, text], true);
   if (typeof job !== "bigint" || job === 0n) return undefined;
   try {
     return { pids: jobPids(job), usedBytes: readMemory(job).usedBytes };
   } finally {
     close(job);
   }
+};
+
+/**
+ * The jobs of a command of `turn`: the one with this name and, for programs that were in a job of
+ * somebody else already, `<name>.1` and on. Each is closed at once: one that ends with its last
+ * handle must not live on for this one. Undefined when there is none.
+ */
+export const readCommandJobs = (name: string) => {
+  const own = readNamedJob(name);
+  if (own === undefined) return undefined;
+  const all = [own];
+  for (let at = 1; ; at++) {
+    const next = readNamedJob(`${name}.${at}`);
+    if (next === undefined) break;
+    all.push(next);
+  }
+  return {
+    pids: all.flatMap(({ pids }) => pids),
+    usedBytes: all.reduce((sum, { usedBytes }) => sum + usedBytes, 0),
+  };
 };
 
 /** Name, and the Unix time in seconds at which it started. Undefined for one that is gone. */
