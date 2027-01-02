@@ -240,6 +240,8 @@ export function ToggleRow(props: {
 export function ScopedToggleRow(props: {
   readonly icon?: string;
   readonly title: string;
+  /** What VoiceOver and TalkBack call the switch, when the title alone does not say what it does. */
+  readonly accessibilityTitle?: string;
   /**
    * What the setting is for, in one line; the state's own note replaces it. Longer text belongs in
    * the section's footer.
@@ -290,7 +292,7 @@ export function ScopedToggleRow(props: {
             value={state.value}
             disabled={state.disabled}
             saving={saving}
-            accessibilityTitle={title}
+            accessibilityTitle={props.accessibilityTitle ?? title}
             onChange={props.onChange}
           />
         </View>

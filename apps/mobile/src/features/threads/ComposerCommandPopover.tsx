@@ -1,4 +1,5 @@
 import type { DelegateChoice } from "@t3tools/client-runtime/moorage-delegation-text";
+import type { OwnSlashCommand } from "@t3tools/client-runtime/slashCommandSettings";
 import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
@@ -66,7 +67,7 @@ export type ComposerCommandItem =
   | {
       readonly id: string;
       readonly type: "slash-command";
-      readonly command: string;
+      readonly command: OwnSlashCommand;
       readonly label: string;
       readonly description: string;
     }

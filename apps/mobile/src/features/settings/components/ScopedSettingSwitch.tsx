@@ -1,6 +1,6 @@
 import {
   environmentWriteFailure,
-  type MatrixEnvironment,
+  type WrittenEnvironment,
   writeToEnvironments,
 } from "@t3tools/client-runtime/environment-matrix";
 import { scopedSwitch, type SwitchTarget } from "@t3tools/client-runtime/scoped-switch";
@@ -13,9 +13,10 @@ import { ScopedSwitchRow } from "../../../components/ui/ScopedSwitchRow";
 import { useReasonAlert } from "./ProblemRow";
 
 /** One switch that saves to every environment in scope, and offers a retry where it failed. */
-export function ScopedSettingSwitch<Environment extends MatrixEnvironment>(props: {
+export function ScopedSettingSwitch<Environment extends WrittenEnvironment>(props: {
   readonly icon?: AppSymbolName;
   readonly label: string;
+  readonly accessibilityLabel?: string;
   readonly description?: string;
   readonly targets: ReadonlyArray<SwitchTarget<Environment>>;
   readonly write: (
@@ -53,6 +54,9 @@ export function ScopedSettingSwitch<Environment extends MatrixEnvironment>(props
     <ScopedSwitchRow
       {...(props.icon === undefined ? {} : { icon: props.icon })}
       label={props.label}
+      {...(props.accessibilityLabel === undefined
+        ? {}
+        : { accessibilityLabel: props.accessibilityLabel })}
       {...(props.description === undefined ? {} : { description: props.description })}
       state={pending === null ? state : { ...state, value: pending.on, mixed: false, note: null }}
       saving={pending?.busy === true}

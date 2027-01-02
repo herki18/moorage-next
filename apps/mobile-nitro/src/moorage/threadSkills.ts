@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { mergeMoorageSkillsIntoProviderSkills } from "@t3tools/client-runtime/providerSkills";
+import {
+  disabledSkillsIn,
+  mergeMoorageSkillsIntoProviderSkills,
+  withoutDisabledSkills,
+} from "@t3tools/client-runtime/providerSkills";
 import { createMoorageSkillsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-skills";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -45,26 +49,34 @@ const threadSkills = Atom.family((key: string) => {
 export const threadSkillsAtom = (environmentId: EnvironmentId, { threadId, projectId }: Target) =>
   threadSkills(JSON.stringify([environmentId, { threadId, projectId }]));
 
-/** An agent whose own skills, in every folder it scanned, are joined by the managed ones. */
-function withManagedSkills(provider: ServerProvider, managed: MoorageThreadSkills): ServerProvider {
-  const merge = (skills: ServerProvider["skills"]) =>
-    mergeMoorageSkillsIntoProviderSkills(skills, managed, provider.driver);
+/**
+ * An agent with the skills it can use, in every folder it scanned: its own, without those turned off
+ * for agents, and the managed ones.
+ */
+function withThreadSkills(
+  provider: ServerProvider,
+  managed: MoorageThreadSkills | null,
+  disabledSkills: ReadonlyArray<string>,
+): ServerProvider {
+  const usable = <Listed extends Pick<ServerProvider, "skills" | "slashCommands">>(
+    listed: Listed,
+  ): Listed => {
+    const kept = withoutDisabledSkills(listed, provider.driver, disabledSkills);
+    return {
+      ...kept,
+      skills: mergeMoorageSkillsIntoProviderSkills(kept.skills, managed, provider.driver),
+    };
+  };
   return {
-    ...provider,
-    skills: merge(provider.skills),
+    ...usable(provider),
     ...(provider.workspaceSnapshots
-      ? {
-          workspaceSnapshots: provider.workspaceSnapshots.map((snapshot) => ({
-            ...snapshot,
-            skills: merge(snapshot.skills),
-          })),
-        }
+      ? { workspaceSnapshots: provider.workspaceSnapshots.map(usable) }
       : {}),
   };
 }
 
 /**
- * The composer's picks, whose agent has the managed skills the next message can use. Its chips and
+ * The composer's picks, whose agent has the skills the next message can use. Its chips and
  * its `/` and `$` menus then find them where T3 Code looks for the agent's own.
  */
 export function usePicksWithThreadSkills(
@@ -79,14 +91,18 @@ export function usePicksWithThreadSkills(
     ),
   );
   // The composer's menu and chips compare it, so a keystroke must not make a new one.
-  const { config } = picks;
+  const { config, projectId } = picks;
   const instanceId = picks.selection?.instanceId;
   const merged = useMemo(() => {
-    if (managed === null || !config) return config;
+    if (!config) return config;
+    const disabledSkills = disabledSkillsIn(config.settings, projectId);
+    if (managed === null && disabledSkills.length === 0) return config;
     const providers = config.providers.map((provider) =>
-      provider.instanceId === instanceId ? withManagedSkills(provider, managed) : provider,
+      provider.instanceId === instanceId
+        ? withThreadSkills(provider, managed, disabledSkills)
+        : provider,
     );
     return { ...config, providers };
-  }, [config, instanceId, managed]);
+  }, [config, projectId, instanceId, managed]);
   return merged === config ? picks : { ...picks, config: merged };
 }

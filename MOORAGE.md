@@ -824,6 +824,12 @@ fork's file.
   and takes out hidden commands. `client-runtime`'s `package.json` hands it out as `providerSkills`: it
   passes on all of T3 Code's `providerSkills.ts` and puts ours in place of those with the same name, so
   every app gets it without a line of its own. Inside `client-runtime` import it by its own name.
+  - "Agents can use this" in Settings → Slash commands writes T3 Code's `disabledSkills`, and the menus
+    leave those skills out (`withoutDisabledSkills`), as an agent refuses them from a person too. Claude
+    ignores that setting for a plugin's skills, so `ClaudeAdapter.ts` adds a permission rule for them.
+    Managed skills stay out of the list: they come as a plugin, and have their own modes. Claude's
+    built-in skills are in no folder, so `ClaudeProvider.ts` asks Claude which of its commands are
+    skills and marks them (`agentSkill`).
 - On the phone the same names are pills through `apps/mobile/src/moorage/workMentions.ts`. T3 Code's
   files that hold them, in `apps/mobile/src`: `lib/enrichedLinkPresentation.ts`, the
   `native/EnrichedMarkdownText.tsx` family (the pill and what holding it shows),

@@ -10,7 +10,12 @@ import {
   resolveProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ServerProvider, ServerProviderSkill } from "@t3tools/contracts/server";
+import type { OwnSlashCommand } from "@t3tools/client-runtime/slashCommandSettings";
+import type {
+  ServerProvider,
+  ServerProviderSkill,
+  ServerProviderSlashCommand,
+} from "@t3tools/contracts/server";
 import type { ComposerTrigger } from "@t3tools/shared/composerTrigger";
 import { foldSearchText } from "@t3tools/shared/path";
 import { Text, View } from "nitro-ui-renderer";
@@ -39,6 +44,7 @@ const OWN_COMMANDS = [{ name: "delegate", description: DELEGATE_DESCRIPTION }] a
 interface MenuItem {
   readonly type: string;
   readonly label: string;
+  readonly command?: OwnSlashCommand | ServerProviderSlashCommand;
   readonly skill?: ServerProviderSkill;
 }
 
@@ -93,7 +99,9 @@ export function useMoorageMenu<Item extends MenuItem>(
   const first = found[0]?.type === "model-picker" ? 1 : 0;
   const rows = [...found.slice(0, first), ...own, ...found.slice(first)].map((item) => ({
     item,
-    ...("skill" in item && item.skill ? { skill: item.skill } : { command: item.label.slice(1) }),
+    ...("skill" in item && item.skill
+      ? { skill: item.skill }
+      : { command: { name: item.label.slice(1) } }),
   }));
   return {
     results: filterSlashMenuItems(rows, shown, trigger.query).map(({ item }) => item),

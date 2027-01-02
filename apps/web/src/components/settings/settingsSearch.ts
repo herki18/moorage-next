@@ -1390,7 +1390,10 @@ const SETTINGS_ROWS = [
     id: "slash-commands",
     title: msg("Slash commands"),
     to: "/settings/slash-commands",
-    searchTerms: [msg("/ menu hide show turn off commands skills composer")],
+    searchTerms: [
+      msg("/ menu hide show turn off commands skills composer"),
+      msg("agents can use skill block disable"),
+    ],
   },
   {
     id: "snap-shot-enabled",

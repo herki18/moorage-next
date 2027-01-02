@@ -4,11 +4,17 @@ import {
   setSlashMenuCommandsShown,
 } from "@t3tools/client-runtime/providerSkills";
 import {
+  AGENT_SKILLS_DESCRIPTION,
+  AGENT_SKILLS_TITLE,
+  type AgentSkillEnvironment,
+  agentSkillSwitch,
   buildSlashCommandRows,
   filterSlashCommandRows,
   slashCommandRowSource,
   type SlashCommandRow,
+  writeAgentSkill,
 } from "@t3tools/client-runtime/slashCommandSettings";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
@@ -16,12 +22,15 @@ import { Fragment, useState } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { serverEnvironment } from "../../state/server.ts";
 import { slashCommandCatalogAtom } from "../../state/slashCommandCatalog.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { rem, useTextRoles } from "../../ui/typography.ts";
 import { Note, SETTINGS_SECTION_GAP, SettingsPage, ToggleRow } from "./controls.tsx";
+import { ScopedSettingSwitch } from "./ScopedSettingSwitch.tsx";
 
 function setShown(rows: ReadonlyArray<SlashCommandRow>, shown: boolean) {
   void savePreferences({
@@ -32,6 +41,16 @@ function setShown(rows: ReadonlyArray<SlashCommandRow>, shown: boolean) {
     ),
   });
 }
+
+const setAgentSkill = (environment: AgentSkillEnvironment, on: boolean) =>
+  writeAgentSkill(environment, on, (disabledSkills) =>
+    runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.updateSettings,
+      { environmentId: environment.environmentId, input: { patch: { disabledSkills } } },
+      { reportFailure: false },
+    ),
+  );
 
 /** A row of a section's card, cut at the card's rounded ends. */
 function SlashCommandSwitch(props: {
@@ -45,6 +64,9 @@ function SlashCommandSwitch(props: {
   const { row, shown, first, last } = props;
   const source = slashCommandRowSource(row);
   const label = m(msg`Show ${{ command: row.label }} in slash menu`);
+  const agents = agentSkillSwitch(row, m);
+  // Without an agent that can use it, no menu has it to list.
+  const unusable = agents?.offEverywhere === true;
   return (
     <View layout={{ paddingBottom: last ? SETTINGS_SECTION_GAP : 0 }}>
       <View
@@ -58,14 +80,28 @@ function SlashCommandSwitch(props: {
           ],
         }}
       >
-        <ToggleRow
-          title={row.label}
-          {...(row.description ? { description: row.description, descriptionLines: 2 } : {})}
-          {...(source ? { source } : {})}
-          accessibilityTitle={label}
-          value={shown}
-          onChange={(next) => setShown([row], next)}
-        />
+        {row.inMenu ? (
+          <ToggleRow
+            title={row.label}
+            {...(row.description ? { description: row.description, descriptionLines: 2 } : {})}
+            {...(source ? { source } : {})}
+            accessibilityTitle={label}
+            value={shown && !unusable}
+            disabled={unusable}
+            onChange={(next) => setShown([row], next)}
+          />
+        ) : (
+          <GroupedRow title={row.label} subtitle={row.description ?? source} />
+        )}
+        {agents === null ? null : (
+          <ScopedSettingSwitch
+            title={m(AGENT_SKILLS_TITLE)}
+            accessibilityTitle={m(msg`Agents can use ${{ skill: row.label }}`)}
+            {...(agents.note === null ? {} : { description: agents.note })}
+            targets={row.agents}
+            write={setAgentSkill}
+          />
+        )}
       </View>
     </View>
   );
@@ -90,7 +126,7 @@ export function SlashCommandsScreen() {
     },
     { key: "skills", title: m(msg("Skills")), rows: filterSlashCommandRows(rows.skills, query) },
   ].filter((section) => section.rows.length > 0);
-  const matchingRows = sections.flatMap((section) => section.rows);
+  const matchingRows = sections.flatMap((section) => section.rows).filter((row) => row.inMenu);
   const shownCount = matchingRows.filter((row) =>
     isSlashMenuCommandShown(overrides, row.name),
   ).length;
@@ -109,11 +145,14 @@ export function SlashCommandsScreen() {
       <SettingsPage lazy gap={0}>
         <View key="actions" layout={{ paddingBottom: SETTINGS_SECTION_GAP }}>
           <GroupedSection
-            footer={m(
-              msg(
-                "Choose what the / menu lists. A command you turn off still works when you type its full name.",
+            footer={[
+              m(
+                msg(
+                  "Choose what the / menu lists. A command you turn off still works when you type its full name.",
+                ),
               ),
-            )}
+              m(AGENT_SKILLS_DESCRIPTION),
+            ].join("\n\n")}
           >
             <GroupedRow
               title={filtering ? m(msg("Turn on matches")) : m(msg("Turn on all"))}
@@ -161,7 +200,7 @@ export function SlashCommandsScreen() {
             ))}
           </Fragment>
         ))}
-        {filtering && matchingRows.length === 0 ? (
+        {filtering && sections.length === 0 ? (
           <View key="empty" layout={{ paddingBottom: SETTINGS_SECTION_GAP }}>
             <Note>{m(msg("No slash commands match your search."))}</Note>
           </View>

@@ -74,6 +74,7 @@ import {
   providerSkillSearchText,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
+  withoutDisabledSkills,
 } from "@t3tools/client-runtime/providerSkills";
 import {
   formatComposerModelMention,
@@ -397,6 +398,7 @@ export function useComposerCommandMenu({
   onAddSecret,
   slashMenuCommands,
   delegateMenu,
+  disabledSkills = [],
 }: {
   readonly draftMessage: string;
   readonly ownerKey: string | null;
@@ -437,6 +439,8 @@ export function useComposerCommandMenu({
   readonly slashMenuCommands: Readonly<Record<string, boolean>>;
   /** What `/delegate` offers; absent where it is unavailable. */
   readonly delegateMenu?: DelegateMenu;
+  /** The skills turned off for agents where the thread runs. */
+  readonly disabledSkills?: ReadonlyArray<string>;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -456,11 +460,20 @@ export function useComposerCommandMenu({
   const setSelection = (next: ComposerEditorSelection) =>
     setLocalSelection({ ownerKey, start: next.start, end: next.end });
 
-  const providerSkills = selectedProviderStatus
-    ? resolveProviderSkillsForCwd(selectedProviderStatus, projectCwd)
-    : [];
+  const listed = withoutDisabledSkills(
+    {
+      skills: selectedProviderStatus
+        ? resolveProviderSkillsForCwd(selectedProviderStatus, projectCwd)
+        : [],
+      slashCommands: selectedProviderStatus
+        ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, projectCwd)
+        : [],
+    },
+    selectedProviderStatus?.driver,
+    disabledSkills,
+  );
   const skills = mergeMoorageSkillsIntoProviderSkills(
-    providerSkills,
+    listed.skills,
     moorageSkills,
     selectedProviderStatus?.driver,
   );
@@ -598,7 +611,7 @@ export function useComposerCommandMenu({
             ? {
                 ...selectedProviderStatus,
                 slashCommands: getProviderSlashCommandsForSlashMenu(
-                  resolveProviderSlashCommandsForCwd(selectedProviderStatus, projectCwd),
+                  listed.slashCommands,
                   visibleSkills,
                   selectedProviderStatus.driver,
                 ),

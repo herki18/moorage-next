@@ -317,7 +317,10 @@ function settingsSections(input: {
           id: "slash-commands",
           icon: "terminal",
           title: m(msg("Slash commands")),
-          terms: [msg("/ menu hide show turn off commands skills composer")],
+          terms: [
+            msg("/ menu hide show turn off commands skills composer"),
+            msg("agents can use skill block disable"),
+          ],
           open: openPage("SlashCommands"),
         },
         {

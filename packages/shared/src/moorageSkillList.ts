@@ -13,6 +13,14 @@ const HIDES_SKILLS: ReadonlySet<string> = new Set(["claudeAgent", "codex", "open
 /** Whether T3 Code can keep one skill from this agent. The others go on seeing all they have. */
 export const canHideSkills = (driver: string): boolean => HIDES_SKILLS.has(driver);
 
+const OBEYS_DISABLED_SKILLS: ReadonlySet<string> = new Set([
+  ...HIDES_SKILLS,
+  "cursor",
+  "githubCopilot",
+]);
+/** Whether an agent goes without the skills in the `disabledSkills` setting. */
+export const obeysDisabledSkills = (driver: string): boolean => OBEYS_DISABLED_SKILLS.has(driver);
+
 const encoder = new TextEncoder();
 const byteLength = (text: string) => encoder.encode(text).byteLength;
 const cut = (text: string, length: number) =>

@@ -57,6 +57,7 @@ function makeFakeClaudeCliSource(options: {
   readonly initializeError?: string;
   readonly getSettings?: unknown;
   readonly getSettingsError?: string;
+  readonly skills?: unknown;
   readonly capturePath?: string;
 }): string {
   return [
@@ -94,6 +95,9 @@ function makeFakeClaudeCliSource(options: {
     "    }",
     '    process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: config.getSettings ?? { effective: {}, sources: [] } } }) + "\\n");',
     "    return;",
+    "  }",
+    '  if (subtype === "reload_skills") {',
+    '    process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { skills: config.skills ?? [] } } }) + "\\n");',
     "  }",
     "});",
     "const keepAlive = setInterval(() => {}, 1_000);",
@@ -172,6 +176,32 @@ it.effect("keeps slash commands whose argument hint Claude Code sends as an arra
       ["compact", "review", "mem:backup-setup"],
     );
     assert.strictEqual(snapshot.slashCommandsPending, false);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("marks the commands Claude can start by itself", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const skill = { name: "dataviz", description: "Draw a chart", argumentHint: "" };
+    const binaryPath = yield* writeFakeClaudeCli(
+      workspace,
+      "claude-skills",
+      makeFakeClaudeCliSource({
+        initialize: {
+          commands: [{ name: "context", description: "Show context", argumentHint: "" }, skill],
+        },
+        skills: [skill],
+      }),
+    );
+    const { slashCommands } = yield* probeClaudeCapabilities(
+      yield* decodeClaudeSettings({ binaryPath }),
+      { PATH: hostPath, HOME: workspace },
+    );
+    assert.deepEqual(slashCommands, [
+      { name: "context", description: "Show context" },
+      { name: "dataviz", description: "Draw a chart", agentSkill: true },
+    ]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

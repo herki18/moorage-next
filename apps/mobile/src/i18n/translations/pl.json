@@ -10079,5 +10079,10 @@
       }
     ]
   ],
-  "677724edb44b1255": [["path"], ": zmiana lub usunięcie po odczytaniu listy. Odczytaj listę ponownie."]
+  "677724edb44b1255": [["path"], ": zmiana lub usunięcie po odczytaniu listy. Odczytaj listę ponownie."],
+  "37a16405f83d273c": ["Agenci mogą używać ", ["skill"]],
+  "6e9995f09e2affe6": "Agenci mogą tego używać",
+  "3d93c15929a26191": "Agenci mogą sami uruchamiać umiejętności. Umiejętność wyłączona dla agentów znika też z menu / i $ w każdym połączonym środowisku, które ją ma. Umiejętności z Moorage włącza się i wyłącza na stronie Umiejętności.",
+  "ecf9b47548aa2ad0": ["Nadal dostępne dla: ", ["agents"]],
+  "77eb8f7a065c72a9": "agenci używać umiejętność zablokuj wyłącz"
 }

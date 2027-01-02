@@ -432,7 +432,9 @@ function parseClaudeEffortCapSources(
 
 function parseClaudeInitializationCommands(
   commands: ReadonlyArray<ClaudeSlashCommand> | undefined,
+  skills: ReadonlyArray<ClaudeSlashCommand> = [],
 ): ReadonlyArray<ServerProviderSlashCommand> {
+  const skillNames = new Set(skills.map((skill) => nonEmptyProbeString(skill.name)));
   return dedupeSlashCommands(
     (commands ?? []).flatMap((command) => {
       const name = nonEmptyProbeString(command.name);
@@ -448,6 +450,7 @@ function parseClaudeInitializationCommands(
           name,
           ...(description ? { description } : {}),
           ...(argumentHint ? { input: { hint: argumentHint } } : {}),
+          ...(skillNames.has(name) ? { agentSkill: true } : {}),
         } satisfies ServerProviderSlashCommand,
       ];
     }),
@@ -518,7 +521,10 @@ function claudeGatewayDiscoveryGraceMs(environment: Readonly<Record<string, unkn
 
 class ClaudeCapabilitiesProbeSdkError extends Schema.TaggedError<ClaudeCapabilitiesProbeSdkError>()(
   "ClaudeCapabilitiesProbeSdkError",
-  { operation: Schema.Literals(["initialize", "usage", "settings"]), cause: Schema.Defect() },
+  {
+    operation: Schema.Literals(["initialize", "usage", "settings", "skills"]),
+    cause: Schema.Defect(),
+  },
 ) {
   override get message(): string {
     return `Claude capability probe ${this.operation} failed.`;
@@ -693,7 +699,7 @@ const probeClaudeCapabilities = (
         // The effort caps are read in parallel under the same deadline; workspace probes skip both.
         const usageCheckedAt = DateTime.formatIso(yield* DateTime.now);
         const { getSettings } = q as ClaudeSettingsQuery;
-        const [usageResult, settingsResult] = yield* Effect.all(
+        const [usageResult, settingsResult, skillsResult] = yield* Effect.all(
           [
             includeUsage
               ? Effect.tryPromise({
@@ -710,6 +716,14 @@ const probeClaudeCapabilities = (
                   try: () => getSettings.call(q),
                   catch: (cause) =>
                     new ClaudeCapabilitiesProbeSdkError({ operation: "settings", cause }),
+                }).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.result)
+              : Effect.undefined,
+            // The command list does not say which ones Claude can also start by itself.
+            includeSettings
+              ? Effect.tryPromise({
+                  try: () => q.reloadSkills(),
+                  catch: (cause) =>
+                    new ClaudeCapabilitiesProbeSdkError({ operation: "skills", cause }),
                 }).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.result)
               : Effect.undefined,
           ],
@@ -742,7 +756,10 @@ const probeClaudeCapabilities = (
           tokenSource: account?.tokenSource,
           apiKeySource: account?.apiKeySource,
           apiProvider: account?.apiProvider,
-          slashCommands: parseClaudeInitializationCommands(init.commands),
+          slashCommands: parseClaudeInitializationCommands(
+            init.commands,
+            skillsResult && Result.isSuccess(skillsResult) ? skillsResult.success.skills : [],
+          ),
           ...(init.models?.length ? { models: init.models } : {}),
           ...(usage ? { usage, usageCheckedAt } : {}),
           ...(effortCapSources ? { effortCapSources } : {}),
