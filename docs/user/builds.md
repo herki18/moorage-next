@@ -50,6 +50,8 @@ turn typecheck --memory 4 -- npx tsc --noEmit
 
 `turn list` shows the line in a terminal, `turn stop` with the number from that list ends a command, and `TURN_OFF=1` in front of a command skips the wait once. Agents learn the rest from `turn help`. Notes for agents about one computer go in `~/.config/turn/notes.md`, which `turn help` prints too; don't put secrets there.
 
+Git Bash on Windows rewrites words that start with a slash for every program of Windows, and `turn` is one: `/api` becomes `C:/Program Files/Git/api`. Put `MSYS_NO_PATHCONV=1` in front of the command if a script needs such a word as it is.
+
 On Windows, these files are in your user folder, such as `C:\Users\you\.config\turn`. Agents find `turn` there by its name. Your own terminal doesn't: the program is in `runtime\turn\bin` in the data folder of Moorage Next, usually `%LOCALAPPDATA%\MoorageNext\home`.
 
 ## Storage

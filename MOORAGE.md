@@ -173,7 +173,8 @@ fork's file.
   server places it in `<data>/runtime/turn/bin` at its own start
   (`apps/server/src/moorage/turnRuntime.ts`, called in `serverStartup.ts`), because the launcher that
   installs an update may be too old to know it. Windows replaces no program that runs, so there the
-  old one is renamed and removed at a later start. Its files are the interface: `ID.json`,
+  old one is moved to a folder beside it and removed at a later start. It must still be called
+  `turn.exe`: that name is how the page and other commands know that a command lives. Its files are the interface: `ID.json`,
   `history.jsonl`, `settings.json` and `off` are read by servers of other versions, so fields are
   only added. A command whose caller was killed while it waited can't write its own line in the
   history, so the next one that looks, or one that runs, does. `history.jsonl` must hold no arguments, which may be
