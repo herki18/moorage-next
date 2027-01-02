@@ -104,6 +104,10 @@ fork's file.
   built, so upstream's files and the tests that name T3 Code's merge unchanged. A build stops when
   upstream has changed one of those lines, also the desktop app's; fix the list there, never the check. A server run from
   source (`vp run dev`, `node src/bin.ts`) still has T3 Code's names.
+- What Windows shows of the server and its resource monitor (Task Manager, firewall questions, file
+  properties): `build-release.sh` puts our name, version and icon into both programs with
+  `scripts/moorage-next/windows-details.ts`, as the server is Node's `node.exe` and would say Node.js.
+  The file stays `t3.exe`, because an installed version looks for that name in an update.
 - The help for a refused update is `docs/user/update-refused.md`, as T3 Code's page has people stop
   T3 Code's service. The list above puts its address in, and `splitMoreInfoLink` in
   `packages/client-runtime/src/state/server.ts` lets both addresses become a link.
