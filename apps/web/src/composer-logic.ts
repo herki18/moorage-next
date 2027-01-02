@@ -35,6 +35,7 @@ export type ComposerSlashCommand =
   | "clear"
   | "fork"
   | "delegate"
+  | "captain"
   | "wrapped";
 
 export const detectComposerTrigger = (text: string, cursor: number): ComposerTrigger | null =>

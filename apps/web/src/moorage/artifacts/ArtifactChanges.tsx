@@ -12,21 +12,25 @@ import { passageReader } from "./passages";
 
 const SHOWN_AT_FIRST = 12;
 
-type Read = { readonly changes: ReadonlyArray<TextChange> | null; readonly isSameFile: boolean };
+type Read =
+  | { readonly changes: ReadonlyArray<TextChange> | null; readonly isSameFile: boolean }
+  | "unreadable";
 
-async function readChanges(
-  environmentId: EnvironmentId,
-  before: MoorageArtifact,
-  after: MoorageArtifact,
-): Promise<Read | "unreadable"> {
-  const [readBefore, readAfter] = [passageReader(before.file), passageReader(after.file)];
-  const [old, now] = await Promise.all(
-    [before, after].map((artifact) => readFile({ environmentId, artifact })),
-  );
-  if (!old || !now || readBefore === null || readAfter === null) return "unreadable";
+type Reader = NonNullable<ReturnType<typeof passageReader>>;
+interface Side {
+  readonly artifact: MoorageArtifact;
+  readonly reader: Reader;
+}
+
+async function readChanges(environmentId: EnvironmentId, before: Side, after: Side): Promise<Read> {
+  const [old, now] = await Promise.all([
+    readFile({ environmentId, artifact: before.artifact }),
+    readFile({ environmentId, artifact: after.artifact }),
+  ]);
+  if (old === null || now === null) return "unreadable";
   const [was, is] = await Promise.all([old.text(), now.text()]);
   return {
-    changes: textChanges(await readBefore(old), await readAfter(now)),
+    changes: textChanges(await before.reader(old), await after.reader(now)),
     isSameFile: was === is,
   };
 }
@@ -64,7 +68,7 @@ function Change({ parts, isHeading }: Pick<TextChange, "parts" | "isHeading">) {
   );
 }
 
-function Changes({ read }: { readonly read: Promise<Read | "unreadable"> }) {
+function Changes({ read }: { readonly read: Promise<Read> }) {
   const result = use(read);
   const [all, setAll] = useState(false);
   if (result === "unreadable")
@@ -118,20 +122,19 @@ function Changes({ read }: { readonly read: Promise<Read | "unreadable"> }) {
   );
 }
 
-/** The words that differ between two versions. Nothing for files that have no words to compare. */
-export function ArtifactChanges({
+/** The words that differ between two versions. */
+function ReadChanges({
   environmentId,
   before,
   after,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly before: MoorageArtifact;
-  readonly after: MoorageArtifact;
+  readonly before: Side;
+  readonly after: Side;
 }) {
   const [read] = useState(() =>
     readChanges(environmentId, before, after).catch(() => "unreadable" as const),
   );
-  if (passageReader(before.file) === null || passageReader(after.file) === null) return null;
   return (
     <section aria-label="What changed" className="mt-3 border-b pb-4">
       <h3 className="text-sm font-semibold">What changed</h3>
@@ -145,5 +148,25 @@ export function ArtifactChanges({
         <Changes read={read} />
       </Suspense>
     </section>
+  );
+}
+
+/** What changed between two versions; nothing is read for files that have no words to compare. */
+export function ArtifactChanges({
+  environmentId,
+  before,
+  after,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly before: MoorageArtifact;
+  readonly after: MoorageArtifact;
+}) {
+  const [readBefore, readAfter] = [passageReader(before.file), passageReader(after.file)];
+  return readBefore === null || readAfter === null ? null : (
+    <ReadChanges
+      environmentId={environmentId}
+      before={{ artifact: before, reader: readBefore }}
+      after={{ artifact: after, reader: readAfter }}
+    />
   );
 }

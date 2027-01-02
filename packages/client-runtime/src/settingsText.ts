@@ -49,7 +49,7 @@ export function textSettingForm(targets: ReadonlyArray<TextSettingTarget>, key: 
   return {
     ...form,
     placeholder: folder,
-    footer: msg`Where Project repositories are cloned on this computer. Leave empty to use the default (${{ folder }}).`,
+    footer: msg`Where Project repositories are cloned on this computer. New projects go there too, once you choose a folder. Leave empty to use the default (${{ folder }}).`,
   };
 }
 

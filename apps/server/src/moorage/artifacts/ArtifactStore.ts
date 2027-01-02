@@ -36,7 +36,7 @@ import * as Stream from "effect/Stream";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ArtifactBytes from "./ArtifactBytes.ts";
 import { noteWordCount } from "./artifactKind.ts";
-import { type ArtifactSource, ArtifactSourceJson } from "./ArtifactSource.ts";
+import { type ArtifactSource, ArtifactSourceJson, attachmentKey } from "./ArtifactSource.ts";
 
 const DEFAULT_PAGE_SIZE = 60;
 
@@ -517,10 +517,13 @@ const make: Effect.Effect<
       readonly file_name: string | null;
     }>`SELECT series, file_name FROM artifacts WHERE number = ${number}`;
     if (draft.thread === null || made === undefined || made.series === null) return;
+    // By its source, as a page shown twice unchanged is one artifact with two attachments.
+    const replaced =
+      draft.replaces === undefined ? null : yield* numberOfSource(attachmentKey(draft.replaces));
     const isBefore =
       draft.kind === "page"
         ? sql`(
-            a.attachment_id = ${draft.replaces ?? null}
+            a.number = ${replaced}
             OR a.series = ${made.series}
             OR (a.series IS NOT NULL AND a.file_name = ${made.file_name})
           )`
@@ -532,10 +535,7 @@ const make: Effect.Effect<
         AND a.kind = ${draft.kind}
         AND a.number <> ${number}
         AND ${isBefore}
-      ORDER BY
-        a.attachment_id = ${draft.replaces ?? null} DESC,
-        a.series = ${made.series} DESC,
-        a.number DESC
+      ORDER BY a.number = ${replaced} DESC, a.series = ${made.series} DESC, a.number DESC
       LIMIT 1
     `;
     if (before === undefined) return;

@@ -226,8 +226,8 @@ export function CodeFolderPickerDialog({
             </DialogTitle>
             <DialogDescription>
               <T>
-                Choose a disk or folder where Project repositories are cloned on this computer, or
-                type a path.
+                Choose a disk or folder where Project repositories are cloned and new projects go on
+                this computer, or type a path.
               </T>
             </DialogDescription>
             <div className="flex flex-col gap-2 pt-1">

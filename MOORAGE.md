@@ -382,11 +382,12 @@ fork's file.
   `code` from anyone but a peer link. Whether a folder is a Project's checkout is decided once,
   `isMoorageCheckoutOf` in contracts, for the apps and the server alike; the code folder's setting
   is read by `codeFolderSetting` there too, and the folders a clone goes in below it by
-  `codeFolderBelow`. T3 Code's Base folder is that same setting. Both phone apps use its row and form
-  for it, named Code folder and next to the switch for host folders. Its apps save only the folder, so
-  the server keeps the host folders that our default has (`keepHostFolders` in contracts). The switch
-  is T3 Code's `SettingSwitch` with our reading of the setting and `writeHostFolders`, since computers
-  on the default need another patch than the rest.
+  `codeFolderBelow`. T3 Code's Projects folder is that same setting, and once it is set T3 Code puts
+  new projects there too; until then they go by our one folder for agents (`resolveProjectsRoot`).
+  Both phone apps use its row and form for it, named Code folder and next to the switch for host
+  folders. Its apps save only the folder, so the server keeps the host folders that our default has
+  (`keepHostFolders` in contracts). The switch is T3 Code's `SettingSwitch` with our reading of the
+  setting and `writeHostFolders`, since computers on the default need another patch than the rest.
 - A folder of its own for each thread in a Project is T3 Code's own worktree, and what turns it on is
   T3 Code's own Workspace setting (`defaultThreadEnvMode`), so every app, agent and schedule reads the
   same thing and nothing of ours decides it. A folder that becomes a Project's code gets New worktree
@@ -529,6 +530,10 @@ fork's file.
   - A provider's own subagents get only the `turn` rule and the skills
     (`subagentInstructions`): a rule such as "asking you to build it is their yes" is for the agent
     a person talks to. Such a subagent calls tools as its thread, so the server can't tell them apart.
+  - A captain, T3 Code's thread that only runs other threads, can call nothing but
+    `mcp/captainTools.ts`. So it gets the rule for `/delegate` alone, no skills and neither the
+    `work` nor the skill capabilities, while what people wrote for its Product still reaches it. The
+    threads it runs get everything.
   - `agentRules.test.ts` tries every provider with the fakes of its own tests and fails when a rule
     is missing or comes twice, also when a new provider is not in it. `agentContext.json` beside it
     holds the size of our texts and tools; T3 Code's `provider/agentContextBudget.json` stays as it

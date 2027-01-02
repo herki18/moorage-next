@@ -6,10 +6,10 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   /** Scrolls between the question and the buttons. */
   readonly details?: ReactNode;
-  /** The confirm button's text, for a question with two ways to go ahead. */
+  /** Replaces "Confirm". */
   readonly confirmLabel?: string;
-  /** The other way to go ahead: a button of its own that answers true too, after `onChoose`. */
-  readonly alternative?: { readonly label: string; readonly onChoose: () => void };
+  /** A second answer beside Confirm. Choosing it runs `onSelect`, then resolves to false. */
+  readonly alternative?: { readonly label: string; readonly onSelect: () => void };
 };
 
 type Confirmation = {
@@ -78,11 +78,6 @@ function createConfirmDialogQueue() {
       if (state !== shown || state.status !== "confirming") return;
       pending.shift()?.resolve(confirmed);
       publish({ ...state, status: "closing" });
-    },
-    chooseAlternative(shown: ConfirmDialogState) {
-      if (state !== shown || state.status !== "confirming") return;
-      state.alternative?.onChoose();
-      this.respond(shown, true);
     },
     completeClose(shown: ConfirmDialogState) {
       if (state === shown && state.status === "closing") showNext();

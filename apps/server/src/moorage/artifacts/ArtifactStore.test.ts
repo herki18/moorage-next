@@ -202,7 +202,7 @@ describe("ArtifactStore", () => {
     Effect.gen(function* () {
       const store = yield* ArtifactStore.ArtifactStore;
       const draw = (key: string, title: string, series?: string, replaces?: string) =>
-        keepContent(key, key, {
+        keepContent(`attachment:${key}`, key, {
           name: `${title}.html`,
           mimeType: "text/html",
           draft: {
@@ -239,6 +239,17 @@ describe("ArtifactStore", () => {
       // What its maker says counts before its file and its title, in the same thread only.
       const said = yield* draw("said", "Costs", "/tmp/costs.html", "first");
       assert.deepStrictEqual(yield* versionsOf(first), [...together, [said, "Costs"]]);
+      // Shown twice unchanged it is one artifact, which either attachment names.
+      assert.strictEqual(
+        yield* keepContent("attachment:again", "said", { name: "Costs.html" }),
+        said,
+      );
+      const renamed = yield* draw("renamed", "What it costs", "/tmp/new.html", "again");
+      assert.deepStrictEqual(yield* versionsOf(first), [
+        ...together,
+        [said, "Costs"],
+        [renamed, "What it costs"],
+      ]);
       const elsewhere = yield* keepContent("elsewhere", "elsewhere", {
         name: "Plan.html",
         mimeType: "text/html",
@@ -252,8 +263,8 @@ describe("ArtifactStore", () => {
 
       // The list shows the newest, and finds it by what it was called before.
       const found = (words: string) => Effect.map(store.list({ newest: true, words }), numbersOf);
-      assert.deepStrictEqual(yield* found("brief"), [said, costs]);
-      assert.deepStrictEqual(yield* found("updated"), [said]);
+      assert.deepStrictEqual(yield* found("brief"), [renamed, costs]);
+      assert.deepStrictEqual(yield* found("updated"), [renamed]);
     }).pipe(Effect.provide(layerStoreMemory)),
   );
 
