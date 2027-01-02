@@ -182,6 +182,7 @@ import {
   insertComposerCitation,
   updateComposerDraftSettings,
   useComposerDraftSettings,
+  putPageAnswers,
 } from "../../state/use-composer-drafts";
 import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
 import type { ComposerMediaSource } from "../../lib/composerImages";
@@ -233,6 +234,7 @@ import {
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
 } from "@t3tools/client-runtime/work-log/thread-feed";
+import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { acknowledgedThreadMessagesAtom } from "../../state/acknowledged-thread-messages";
 import { pendingThreadCreationMessage } from "../../state/pending-thread-creation";
 import {
@@ -1869,6 +1871,13 @@ function ThreadDetailBody(
     return true;
   });
 
+  const handlePageAnswers = useStableCallback(
+    ({ attachmentId, title }: HtmlRenderReference, text: string) =>
+      canCiteAssistantText &&
+      props.composerDraftKey !== null &&
+      putPageAnswers(props.composerDraftKey, attachmentId, title, text),
+  );
+
   const handleUseArtifactTemplate = useStableCallback((template: CodexArtifactTemplate) => {
     const draftMessage =
       props.composerDraftKey === null ? "" : getComposerDraftSnapshot(props.composerDraftKey).text;
@@ -2029,6 +2038,7 @@ function ThreadDetailBody(
     skills: selectedProviderSkills,
     canCiteInThread,
     onCiteAssistantText: canCiteAssistantText ? handleCiteAssistantText : undefined,
+    onPageAnswers: canCiteAssistantText ? handlePageAnswers : undefined,
     onAttachPreviewFile:
       props.canOperateThread &&
       !isProviderSubagent &&

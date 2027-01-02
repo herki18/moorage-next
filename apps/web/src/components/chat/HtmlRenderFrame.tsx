@@ -118,6 +118,7 @@ export function HtmlRenderFrame(props: {
             page={{ pageWidth: props.htmlRender.pageWidth, height, scale }}
             src={previewSrc(src, false)}
             title={title}
+            pageId={attachmentId}
             threadRef={props.threadRef}
             onAskInSideChat={props.onAskInSideChat}
             onCite={props.onCite}

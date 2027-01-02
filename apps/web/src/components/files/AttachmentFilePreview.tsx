@@ -514,6 +514,7 @@ export function AttachmentFilePreview(props: {
       pdf={kind === "pdf"}
       isLocalFile={isLocalFile}
       htmlRender={props.htmlRender === true}
+      pageId={props.asset && "attachmentId" in props.asset ? props.asset.attachmentId : undefined}
       threadRef={props.threadRef}
       // The page that loads after a reconnect replaces the open one once it is ready.
       documentId={kind === "html" ? props.name : undefined}
