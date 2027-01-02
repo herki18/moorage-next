@@ -109,6 +109,8 @@ export function runtimePolicyEnvironment(
  * to end one that runs, nor the work it has in the background.
  */
 export const NEXT_START_LABEL = "next-start";
+/** The agent's project, for `turn`: a copy of it in another folder still counts as this one. */
+export const AGENT_PROJECT_ENV = "T3CODE_PROJECT_ID";
 const identifying = (
   policy: Pick<ProviderAdapterRuntimePolicy, "environment"> | null | undefined,
 ) =>

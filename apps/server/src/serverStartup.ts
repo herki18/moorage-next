@@ -58,12 +58,13 @@ const layerServer = Layer.unwrap(
     );
     yield* Effect.promise(() => linkStandIns(config.baseDir));
     setBuildQueueInstalled(yield* Effect.promise(() => isBuildQueueInstalled(config.baseDir)));
-    if (hostPlatform === "linux") {
+    if (hostPlatform === "linux" || hostPlatform === "win32") {
       const releaseDir = (yield* Path.Path).dirname(yield* HostProcess.ExecutablePath);
       setTurnInstalled(
         yield* Effect.promise(() =>
-          placeTurn(hostEnvironment, config.baseDir, releaseDir).catch(() => false),
+          placeTurn(hostEnvironment, config.baseDir, releaseDir, hostPlatform).catch(() => false),
         ),
+        hostPlatform,
       );
     }
 

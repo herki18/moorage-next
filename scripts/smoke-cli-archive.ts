@@ -280,6 +280,18 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
 
+  // Built on Linux, and only here started on Windows for the first time.
+  const turn = path.join(contentDir, "turn.exe");
+  if (platform === "win32" && (yield* fs.exists(turn))) {
+    const inLine = yield* runExecutable(turn, ["check", "--", executable, "--version"], contentDir);
+    if (inLine.exitCode !== 0 || !inLine.stdout.includes(input.expectVersion)) {
+      return yield* new CliArchiveSmokeError({
+        step: "running a command with turn",
+        detail: `exit ${String(inLine.exitCode)}\n${inLine.stdout}${inLine.stderr}`,
+      });
+    }
+  }
+
   const net = yield* NetService.NetService;
   const port = yield* net.findAvailablePort(47700);
   const home = path.join(scratch, "home");

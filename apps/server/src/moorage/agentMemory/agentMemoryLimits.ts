@@ -31,6 +31,13 @@ function defaults(totalBytes: number, platform: NodeJS.Platform) {
   return { one: wholeMiB(one), all: wholeMiB(all) };
 }
 
+/**
+ * Windows only, where nothing else ends a program when memory runs out. Limits can't do that alone:
+ * what other programs leave free changes by more than what a type check needs.
+ */
+export const memoryToKeepFree = (totalBytes: number) =>
+  wholeMiB(Math.min(4 * GiB, totalBytes / 16));
+
 /** What the owner can choose from: an agent must be able to start, and the computer to go on. */
 export function agentMemoryRange(totalBytes: number, platform: NodeJS.Platform = "linux") {
   const usual = defaults(totalBytes, platform);

@@ -7,7 +7,7 @@ export const RUST_FOLDER_VARIABLES = ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DI
 export const RUST_BUILDS_VARIABLE = "MOORAGE_RUST_BUILDS";
 
 export const temporaryVariables = (platform: NodeJS.Platform): ReadonlyArray<string> =>
-  platform === "win32" ? ["TEMP", "TMP"] : ["TMPDIR"];
+  platform === "win32" ? ["TEMP", "TMP", "TMPDIR"] : ["TMPDIR"];
 
 /** What a thread's commands get for themselves when one process, never on Windows, serves several. */
 export const isThreadFolderVariable = (name: string): boolean =>

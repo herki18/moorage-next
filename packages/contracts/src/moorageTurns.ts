@@ -90,6 +90,11 @@ export const TurnCommand = Schema.Struct({
   /** Uses so little that it doesn't count in the total. */
   isSmall: Schema.Boolean,
   used: Schema.NullOr(NonNegativeInt),
+  /**
+   * What it uses is part of what all agents use. Absent from an older server, where that is so for
+   * those that asked for no memory.
+   */
+  amongAgents: Schema.optionalKey(Schema.Boolean),
   why: Schema.NullOr(TurnWhy),
 });
 export type TurnCommand = typeof TurnCommand.Type;
@@ -119,6 +124,8 @@ export const EndedTurn = Schema.Struct({
   code: Schema.Int,
   /** A word clients translate, or show as it is when they don't know it. */
   how: Schema.String,
+  /** What it waited for last. Absent from an older server, null without a wait. */
+  why: Schema.optionalKey(Schema.NullOr(TurnWhy)),
 });
 export type EndedTurn = typeof EndedTurn.Type;
 
@@ -195,8 +202,27 @@ export const TurnsPage = Schema.Struct({
 });
 export type TurnsPage = typeof TurnsPage.Type;
 
+export const TurnsPageInput = Schema.Struct({
+  /**
+   * This app knows the changes of a list below. An older one gets the whole list each time
+   * something in it changes, and only the newest that ended.
+   */
+  takesChanges: Schema.optionalKey(Schema.Boolean),
+});
+export type TurnsPageInput = typeof TurnsPageInput.Type;
+
 /** The first one is complete; later ones hold only the parts that changed. */
-export const TurnsPageUpdate = TurnsPage.mapFields(Struct.map(Schema.optionalKey));
+export const TurnsPageUpdate = TurnsPage.mapFields(Struct.map(Schema.optionalKey)).mapFields(
+  Struct.assign({
+    /** New ones, and others whole in place of the ones with the same ID. `order` has all IDs. */
+    commandChanges: Schema.optionalKey(
+      Schema.Struct({ changed: Schema.Array(TurnCommand), order: Schema.Array(Schema.String) }),
+    ),
+    endedChanges: Schema.optionalKey(
+      Schema.Struct({ added: Schema.Array(EndedTurn), gone: Schema.Array(Schema.String) }),
+    ),
+  }),
+);
 export type TurnsPageUpdate = typeof TurnsPageUpdate.Type;
 
 export const TurnsCounts = Schema.Struct({
@@ -273,7 +299,7 @@ export const MoorageTurnsRpcs = [
     stream: true,
   }),
   Rpc.make(MOORAGE_TURNS_WS_METHODS.moorageTurnsPage, {
-    payload: Schema.Struct({}),
+    payload: TurnsPageInput,
     success: TurnsPageUpdate,
     error: EnvironmentAuthorizationError,
     stream: true,

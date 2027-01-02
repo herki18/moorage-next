@@ -4,7 +4,8 @@ import {
   agentWorkers,
   agentWorkersForSharedProcess,
   applyAgentWorkers,
-  isAgentWorkerVariable,
+  isAgentOnlyVariable,
+  keepDotnetOffPath,
   withCurrentAgentWorkers,
 } from "./agentWorkers.ts";
 
@@ -12,8 +13,8 @@ it("limits what agents inherit, without touching a number the owner set", () => 
   const env: NodeJS.ProcessEnv = { RUST_TEST_THREADS: "3" };
   applyAgentWorkers(env, agentWorkers(null, 24));
   expect(env).toMatchObject({ DOTNET_PROCESSOR_COUNT: "6", RUST_TEST_THREADS: "3" });
-  expect(isAgentWorkerVariable("DOTNET_PROCESSOR_COUNT")).toBe(true);
-  expect(isAgentWorkerVariable("RUST_TEST_THREADS")).toBe(false);
+  expect(isAgentOnlyVariable("DOTNET_PROCESSOR_COUNT")).toBe(true);
+  expect(isAgentOnlyVariable("RUST_TEST_THREADS")).toBe(false);
 
   applyAgentWorkers(env, agentWorkers(4, 24));
   expect(env.DOTNET_PROCESSOR_COUNT).toBe("4");
@@ -47,4 +48,15 @@ it("starts an agent with the present number, whatever its provider copied earlie
   expect(agentWorkersForSharedProcess().DOTNET_PROCESSOR_COUNT).toBe("3");
   applyAgentWorkers(server, undefined);
   expect(Number(agentWorkersForSharedProcess().DOTNET_PROCESSOR_COUNT)).toBeGreaterThan(0);
+});
+
+it("keeps agents' .NET folders out of the owner's PATH on Windows, unless the owner chose", () => {
+  const name = "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH";
+  const after = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => {
+    keepDotnetOffPath(env, platform);
+    return [env[name], isAgentOnlyVariable(name)];
+  };
+  expect(after({}, "win32")).toEqual(["false", true]);
+  expect(after({ [name]: "true" }, "win32")).toEqual(["true", false]);
+  expect(after({}, "linux")).toEqual([undefined, false]);
 });

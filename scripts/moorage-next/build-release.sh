@@ -42,7 +42,10 @@ monitor win32-x64 x86_64-pc-windows-msvc/release/t3-resource-monitor.exe
 
 cargo build --locked --release --manifest-path native/build-shim/Cargo.toml \
   --target-dir "$work/cargo"
-cargo build --locked --release --manifest-path native/turn/Cargo.toml --target-dir "$work/cargo"
+manifest=native/turn/Cargo.toml
+cargo build --locked --release --manifest-path "$manifest" --target-dir "$work/cargo"
+XWIN_ACCEPT_LICENSE=1 cargo xwin build --locked --release --manifest-path "$manifest" \
+  --target x86_64-pc-windows-msvc --target-dir "$work/cargo"
 
 # The packer embeds Windows' own node.exe and would download it unverified, so a checked one goes
 # into its cache first.
@@ -71,7 +74,7 @@ archive linux linux-x64 --build-shim "$work/cargo/release/t3-build-shim" \
 node apps/server/scripts/cli.ts build-exe --target win-x64
 node scripts/moorage-next/windows-details.ts "$version" "Moorage Next server" \
   apps/server/dist-exe/t3-win-x64.exe
-archive win win32-x64
+archive win win32-x64 --turn "$work/cargo/x86_64-pc-windows-msvc/release/turn.exe"
 
 # The updater checks each download against this file, so it is written from the final files.
 (cd "$output" && sha256sum "t3-$version-linux-x64.tar.gz" "t3-$version-win32-x64.zip" >SHA256SUMS)
