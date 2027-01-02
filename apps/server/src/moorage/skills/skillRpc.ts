@@ -28,7 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
-import { keepsProducts } from "../products/home.ts";
+import { makeOnMainServer } from "../mainServer/MainServerChoice.ts";
 import * as SkillLinks from "./github/SkillLinks.ts";
 import * as LocalSkills from "./LocalSkills.ts";
 import * as SkillStore from "./SkillStore.ts";
@@ -40,18 +40,16 @@ const PERSON: MoorageWorkActor = { type: "person", name: null };
 /** The handlers of `moorage.skills.*`. They answer also where the storage is not open. */
 export const makeSkillRpcHandlers = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(SkillStore.SkillStore);
-  const missing = new MoorageSkillUnavailableError({
-    operation: (yield* keepsProducts) ? "open" : "elsewhere",
-  });
+  const onMain = yield* makeOnMainServer;
   const using =
     <S>(service: Option.Option<S>) =>
     <A, E, R>(use: (service: S) => Effect.Effect<A, E, R>) =>
-      Option.match(service, {
-        onNone: (): Effect.Effect<A, E | MoorageSkillUnavailableError, R> => Effect.fail(missing),
-        onSome: use,
-      });
+      onMain(service).pipe(
+        Effect.mapError((operation) => new MoorageSkillUnavailableError({ operation })),
+        Effect.flatMap(use),
+      );
   const withStore = using(store);
-  const withThreads = using(yield* Effect.serviceOption(ThreadSkills.ThreadSkills));
+  const threadSkills = yield* Effect.serviceOption(ThreadSkills.ThreadSkills);
   const withLinks = using(yield* Effect.serviceOption(SkillLinks.SkillLinks));
   const withLocal = using(yield* Effect.serviceOption(LocalSkills.LocalSkills));
 
@@ -95,7 +93,10 @@ export const makeSkillRpcHandlers = Effect.gen(function* () {
     [WS_METHODS.moorageSkillsResolve]: (input: MoorageSkillResolveInput) =>
       withStore((service) => service.resolveForProject(input.project)),
     [WS_METHODS.moorageSkillsForThread]: (input: MoorageSkillsForThreadInput) =>
-      withThreads((service) => service.forThread(input)),
+      Option.match(threadSkills, {
+        onNone: () => Effect.fail(new MoorageSkillUnavailableError({ operation: "open" })),
+        onSome: (service) => service.forThread(input),
+      }),
     [WS_METHODS.moorageSkillsLinkRead]: (input: MoorageSkillLinkReadInput) =>
       withLinks((service) => service.read(input)),
     [WS_METHODS.moorageSkillsLinkAdd]: (input: MoorageSkillLinkAddInput) =>

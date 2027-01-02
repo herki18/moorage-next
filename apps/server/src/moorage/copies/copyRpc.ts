@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import { keepsProducts } from "../products/home.ts";
 import * as CopySender from "./CopySender.ts";
 
 /**
@@ -22,13 +21,10 @@ export const connectionCopySender = Effect.map(
 /** The handler of `moorage.copies.sent`. It answers also where nothing is sent. */
 export const makeCopyRpcHandlers = Effect.gen(function* () {
   const sender = yield* Effect.serviceOption(CopySender.CopySender);
-  const missing = new MoorageProductsUnavailableError({
-    operation: (yield* keepsProducts) ? "open" : "elsewhere",
-  });
   return {
     [WS_METHODS.moorageCopiesSent]: () =>
       Option.match(sender, {
-        onNone: () => Effect.fail(missing),
+        onNone: () => Effect.fail(new MoorageProductsUnavailableError({ operation: "open" })),
         onSome: (service) => service.sent,
       }),
   };

@@ -28,6 +28,8 @@ export const MOORAGE_RPC_AGGREGATES = {
   [WS_METHODS.moorageInstructionsOfThread]: "moorage",
   [WS_METHODS.moorageInstructionsWaiting]: "moorage",
   [WS_METHODS.moorageInstructionsDecide]: "moorage",
+  [WS_METHODS.moorageMainServerSubscribe]: "moorage",
+  [WS_METHODS.moorageMainServerChoose]: "moorage",
   [WS_METHODS.moorageMcpSubscribe]: "moorage",
   [WS_METHODS.moorageMcpGet]: "moorage",
   [WS_METHODS.moorageMcpSave]: "moorage",

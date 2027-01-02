@@ -6,18 +6,19 @@ import * as Option from "effect/Option";
 import * as ServerConfig from "../../config.ts";
 
 /**
- * Whether this server keeps the Products and Projects every app shows. The owner treats the Linux
- * server as the cloud, so a Linux server that runs on its own keeps them, and one inside a desktop
- * app, or on Windows or a Mac, does not. `T3CODE_MOORAGE_PRODUCTS` (true or false) overrides it.
+ * Whether a server that has not saved which one is the main server starts as its own: a Linux server
+ * that runs on its own does, and one inside a desktop app, or on Windows or a Mac, does not.
+ * `T3CODE_MOORAGE_PRODUCTS` (true or false) says otherwise. Only `MainServerChoice` may ask, once:
+ * from then on the saved answer counts.
  */
-export const keepsProducts = Effect.gen(function* () {
+export const keepsListsAtFirst = Effect.gen(function* () {
   const told = yield* Config.Boolean("T3CODE_MOORAGE_PRODUCTS").pipe(
     Config.option,
     Effect.orElseSucceed(() => Option.none<boolean>()),
   );
   if (Option.isSome(told)) return told.value;
-  const { mode } = yield* ServerConfig.ServerConfig;
-  return mode !== "desktop" && (yield* HostProcess.Platform) === "linux";
+  const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
+  return config?.mode !== "desktop" && (yield* HostProcess.Platform) === "linux";
 });
 
 /** A dev version, run from source by the dev runner: its example Projects show made-up Work. */

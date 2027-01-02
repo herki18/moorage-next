@@ -17,7 +17,7 @@ import * as Stream from "effect/Stream";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
 import * as ThreadInstructions from "../instructions/ThreadInstructions.ts";
 import { makeThreadPlace } from "../instructions/threadPlace.ts";
-import { keepsProducts } from "./home.ts";
+import { makeIsMainServer, makeOnMainServer } from "../mainServer/MainServerChoice.ts";
 import * as InstructionStore from "./InstructionStore.ts";
 
 /** A call over the app's connection is the server's own person. */
@@ -32,26 +32,26 @@ export const makeInstructionRpcHandlers = Effect.gen(function* () {
     onSome: ({ changes }) => changes,
   });
   const threadPlace = yield* makeThreadPlace;
-  const keeps = yield* keepsProducts;
-  const missing = new MoorageProductsUnavailableError({ operation: keeps ? "open" : "elsewhere" });
+  const isMain = yield* makeIsMainServer;
+  const onMain = yield* makeOnMainServer;
   const withStore = <A, E, R>(
     use: (service: InstructionStore.InstructionStore["Service"]) => Effect.Effect<A, E, R>,
   ) =>
-    Option.match(store, {
-      onNone: (): Effect.Effect<A, E | MoorageProductsUnavailableError, R> => Effect.fail(missing),
-      onSome: use,
-    });
+    onMain(store).pipe(
+      Effect.mapError((operation) => new MoorageProductsUnavailableError({ operation })),
+      Effect.flatMap(use),
+    );
 
-  const nothing: MoorageThreadInstructions = {
-    kept: keeps,
+  const nothing = {
     received: [],
     at: null,
     forked: false,
     next: null,
-  };
+  } satisfies Omit<MoorageThreadInstructions, "kept">;
   const ofThread = Effect.fn("moorage.instructions.ofThread")(
     function* ({ threadId }: MoorageInstructionsOfThreadInput) {
-      if (Option.isNone(threadInstructions)) return { ...nothing, unreadable: true };
+      const keeps = yield* isMain;
+      if (Option.isNone(threadInstructions)) return { ...nothing, kept: keeps, unreadable: true };
       const place = yield* threadPlace(threadId);
       if (place === null) return { ...nothing, kept: true };
       const found = yield* threadInstructions.value.ofThread(place);

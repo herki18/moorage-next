@@ -3,6 +3,7 @@ import * as Rpc from "effect/rpc/Rpc";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { EnvironmentId, NonNegativeInt } from "./baseSchemas.ts";
+import { MoorageChosenMainServer, MoorageMainServerClaim } from "./moorageMainServer.ts";
 import { MoorageProductsUnavailableError } from "./moorageProducts.ts";
 
 /**
@@ -37,6 +38,8 @@ export const MoorageCopyRequest = Schema.Struct({
     label: Schema.String.check(Schema.isMaxLength(256)),
     /** Names the job of main server for good, whichever computer has it. Older servers send none. */
     mainServer: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+    /** What it says as the main server. Older servers send none. */
+    claim: Schema.optionalKey(MoorageMainServerClaim),
   }),
   /** Left out to ask first whether it is needed. */
   body: Schema.optionalKey(Schema.String),
@@ -61,6 +64,10 @@ export const MoorageCopyRefusal = Schema.Struct({
   error: Schema.String,
   /** For `other_home`: what the server whose copy is held is called. */
   by: Schema.optionalKey(Schema.String),
+  /** For `keeps_its_own`: that server says it is the main one itself. */
+  claim: Schema.optionalKey(MoorageMainServerClaim),
+  /** For `other_home`: the main server it asks. */
+  main: Schema.optionalKey(MoorageChosenMainServer),
 });
 export type MoorageCopyRefusal = typeof MoorageCopyRefusal.Type;
 

@@ -63,9 +63,8 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as ReceivedCopies from "../moorage/copies/ReceivedCopies.ts";
-import * as MoorageDatabase from "../moorage/MoorageDatabase.ts";
-import { layerEnvironmentAuth } from "../peer/PeerLinks.testkit.ts";
+import * as MainServerChoice from "../moorage/mainServer/MainServerChoice.ts";
+import { layerChoice } from "../moorage/mainServer/MainServerChoice.testkit.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -2844,17 +2843,18 @@ it.effect(
       const mcpConfigs = yield* Ref.make<
         ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
       >([]);
-      const mainServer = yield* Ref.make<ReceivedCopies.MainServer | null>(null);
-      const layerCopies = Layer.effect(
-        ReceivedCopies.ReceivedCopies,
-        Effect.map(ReceivedCopies.ReceivedCopies, (real) => ({
-          ...real,
-          mainServer: Ref.get(mainServer),
-        })),
-      ).pipe(
-        Layer.provide(ReceivedCopies.layer),
-        Layer.provide(MoorageDatabase.layerMemory),
-        Layer.provide(layerEnvironmentAuth("main-server-sessions-")),
+      const none = { here: false, main: null, chosenAt: 0, over: [] };
+      const choice = yield* Ref.make<MainServerChoice.Choice>(none);
+      const layerMain = Layer.merge(
+        Layer.effect(
+          MainServerChoice.MainServerChoice,
+          Effect.map(MainServerChoice.MainServerChoice, (real) => ({
+            ...real,
+            current: Ref.get(choice),
+          })),
+        ).pipe(Layer.provide(layerChoice(false))),
+        // Only whether it is there matters here.
+        Layer.succeed(WorkStore.WorkStore, {} as WorkStore.WorkStore["Service"]),
       );
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
@@ -2872,29 +2872,37 @@ it.effect(
           return { token, work: resolved?.capabilities.has("work") };
         });
         const main = {
-          id: "job",
-          environmentId: EnvironmentId.make("environment-linux"),
-          label: "Linux",
+          ...none,
+          main: {
+            id: "job",
+            environmentId: EnvironmentId.make("environment-linux"),
+            label: "Linux",
+            chosenAt: 0,
+            over: [],
+            sessionId: "",
+          },
         };
-        // Heard of it, or lost it, while the thread's agent runs.
+        // Heard of it, lost it, or became it, while the thread's agent runs.
         for (const [name, before, after] of [
-          ["thread-main-learned", null, main],
-          ["thread-main-lost", main, null],
+          ["thread-main-learned", none, main],
+          ["thread-main-lost", main, none],
+          ["thread-main-here", none, { ...none, here: true }],
+          ["thread-main-joined", { ...none, here: true }, main],
         ] as const) {
           const threadId = ThreadId.make(name);
           const now = yield* DateTime.now;
           yield* eventSink.write({
             events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
           });
-          yield* Ref.set(mainServer, before);
+          yield* Ref.set(choice, before);
           const first = yield* open(threadId);
-          assert.strictEqual(first.work, before !== null);
-          yield* Ref.set(mainServer, after);
+          assert.strictEqual(first.work, before !== none);
+          yield* Ref.set(choice, after);
           assert.deepStrictEqual(yield* open(threadId), first);
         }
       }).pipe(
         Effect.provide(
-          layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs }).pipe(Layer.provide(layerCopies)),
+          layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs }).pipe(Layer.provide(layerMain)),
         ),
       );
     }),

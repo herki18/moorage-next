@@ -26,6 +26,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SessionStore from "../../auth/SessionStore.ts";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 import {
   descriptorOf,
@@ -34,6 +35,8 @@ import {
   servePeer,
 } from "../../peer/PeerLinks.testkit.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as MainServerChoice from "../mainServer/MainServerChoice.ts";
+import { layerChoice, layerChoiceIn } from "../mainServer/MainServerChoice.testkit.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ProductsDatabase from "../products/ProductsDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
@@ -51,10 +54,7 @@ const laptop = descriptorOf("environment-laptop", "Laptop", { moorageCopies: [KI
 
 /** A computer that takes copies, on a real socket. */
 const serve = Effect.fn(function* (descriptor: ReturnType<typeof descriptorOf>) {
-  const built = yield* Deferred.make<{
-    copies: ReceivedCopies.ReceivedCopies["Service"];
-    sql: MoorageDatabase.MoorageDatabase["Service"]["sql"];
-  }>();
+  const built = yield* Deferred.make<ReceivedCopies.ReceivedCopies["Service"]>();
   const offers = yield* Ref.make<ReadonlyArray<string>>([]);
   const sessionsFail = yield* Ref.make(false);
   const sessionsExpired = yield* Ref.make(false);
@@ -92,12 +92,19 @@ const serve = Effect.fn(function* (descriptor: ReturnType<typeof descriptorOf>) 
       }),
     })),
   );
+  const storage = yield* Layer.build(
+    layerChoiceIn(false, descriptor.environmentId).pipe(
+      Layer.provideMerge(MoorageDatabase.layerMemory),
+      Layer.fresh,
+    ),
+  );
+  const choice = Context.get(storage, MainServerChoice.MainServerChoice);
+  const { sql } = Context.get(storage, MoorageDatabase.MoorageDatabase);
   const layerCopies = Layer.effect(
     ReceivedCopies.ReceivedCopies,
     Effect.gen(function* () {
       const copies = yield* ReceivedCopies.ReceivedCopies;
-      const { sql } = yield* MoorageDatabase.MoorageDatabase;
-      yield* Deferred.succeed(built, { copies, sql });
+      yield* Deferred.succeed(built, copies);
       return {
         ...copies,
         offer: (request, sessionId) =>
@@ -112,14 +119,20 @@ const serve = Effect.fn(function* (descriptor: ReturnType<typeof descriptorOf>) 
     }),
   ).pipe(
     Layer.provide(ReceivedCopies.layer.pipe(Layer.provide(layerSessions))),
-    Layer.provide(Layer.fresh(MoorageDatabase.layerMemory)),
+    Layer.provide(Layer.succeedContext(storage)),
   );
   const peer = yield* servePeer(
     descriptor,
     Layer.empty,
     CopyHttp.layer.pipe(Layer.provideMerge(layerCopies), Layer.provide(layerPolicy)),
+  ).pipe(
+    Effect.provideContext(storage),
+    Effect.provideService(ServerEnvironment.ServerEnvironment, {
+      getEnvironmentId: Effect.succeed(descriptor.environmentId),
+      getDescriptor: Effect.succeed(descriptor),
+    }),
   );
-  const { copies, sql } = yield* Deferred.await(built);
+  const copies = yield* Deferred.await(built);
   const changes = yield* Queue.unbounded<void>();
   yield* copies.changes.pipe(
     Stream.runForEach(() => Queue.offer(changes, undefined)),
@@ -128,6 +141,10 @@ const serve = Effect.fn(function* (descriptor: ReturnType<typeof descriptorOf>) 
   return {
     ...peer,
     copies,
+    /** The main server it asks. */
+    mainServer: Effect.map(choice.current, ({ main }) =>
+      main === null ? null : { id: main.id, environmentId: main.environmentId, label: main.label },
+    ),
     /** One entry for each copy that changed or ended here. */
     changes,
     sessionsFail,
@@ -159,6 +176,7 @@ const startLinux = Effect.fn(function* (
   const services = yield* Layer.build(
     Layer.mergeAll(
       Layer.fresh(MoorageDatabase.layerMemory),
+      layerChoice(true, descriptor.environmentId),
       Layer.fresh(ProductStore.layer.pipe(Layer.provide(ProductsDatabase.layerMemory))),
       Layer.succeedContext(linking),
       FetchHttpClient.layer,
@@ -176,7 +194,14 @@ const startLinux = Effect.fn(function* (
       blob: (digest) => Effect.sync(() => state.blobs.get(digest) ?? null),
     },
     ...more,
-  ]).pipe(Effect.provide(services));
+  ]).pipe(
+    // A link made here sends at once; these tests say when.
+    Effect.provideService(PeerLinks.PeerLinks, {
+      ...Context.get(linking, PeerLinks.PeerLinks),
+      changes: Stream.empty,
+    }),
+    Effect.provide(services),
+  );
   return {
     links: Context.get(linking, PeerLinks.PeerLinks),
     sendDue,
@@ -317,7 +342,7 @@ it.effect("tells which server is the main one, which stays known when its link e
     Effect.gen(function* () {
       const b = yield* serveLaptop;
       const a = yield* startLinux(`{"a":[]}`);
-      assert.isNull(yield* b.copies.mainServer);
+      assert.isNull(yield* b.mainServer);
       yield* linkTo(a.links, b, "full-access");
       yield* a.sendDue;
       const main = {
@@ -326,7 +351,7 @@ it.effect("tells which server is the main one, which stays known when its link e
         label: linux.label,
       };
       assert.match(main.id, /^[0-9a-f]{32}$/);
-      assert.deepStrictEqual(yield* b.copies.mainServer, main);
+      assert.deepStrictEqual(yield* b.mainServer, main);
       assert.strictEqual(yield* a.agentsAsk, false);
       yield* Ref.set(
         b.descriptor,
@@ -342,10 +367,10 @@ it.effect("tells which server is the main one, which stays known when its link e
       yield* TestClock.adjust("1 second");
       yield* linkTo(a.links, b, "full-access");
       yield* a.sendDue;
-      assert.deepStrictEqual(yield* b.copies.mainServer, main);
+      assert.deepStrictEqual(yield* b.mainServer, main);
       yield* Ref.set(b.sessionsExpired, true);
       assert.isNull(yield* b.held);
-      assert.deepStrictEqual(yield* b.copies.mainServer, main);
+      assert.deepStrictEqual(yield* b.mainServer, main);
 
       // A person who ends the link takes the computer out.
       yield* Ref.set(b.sessionsExpired, false);
@@ -356,7 +381,7 @@ it.effect("tells which server is the main one, which stays known when its link e
       yield* a.links.unlink(laptop.environmentId);
       yield* Queue.take(b.changes);
       yield* Effect.yieldNow;
-      assert.isNull(yield* b.copies.mainServer);
+      assert.isNull(yield* b.mainServer);
     }),
   ),
 );
@@ -450,7 +475,20 @@ it.effect("takes a copy only from one full-access link, and only what its digest
       const other = descriptorOf("environment-other", "Other", { moorageProducts: true });
       const second = yield* session("Other", "full-access", true);
       const fromOther = JSON.stringify(copy(`{"c":[]}`, other));
-      assert.deepEqual(yield* post(second, fromOther), [409, { error: "other_home", by: "Linux" }]);
+      assert.deepEqual(yield* post(second, fromOther), [
+        409,
+        {
+          error: "other_home",
+          by: "Linux",
+          main: {
+            id: yield* a.mainServerId,
+            environmentId: linux.environmentId,
+            label: "Linux",
+            chosenAt: 0,
+            over: [],
+          },
+        },
+      ]);
       assert.strictEqual(yield* b.held, `{"a":[]}`);
       yield* a.links.unlink(laptop.environmentId);
       assert.deepEqual(yield* post(second, fromOther), [200, { status: "current" }]);

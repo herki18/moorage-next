@@ -8,6 +8,7 @@ import * as Stream from "effect/Stream";
 
 import type { CopySource } from "../copies/CopySender.ts";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
+import { makeIsMainServer } from "../mainServer/MainServerChoice.ts";
 import * as InstructionStore from "../products/InstructionStore.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import {
@@ -49,19 +50,19 @@ export interface InstructionsByRepository {
 }
 
 /**
- * Where this server's threads get instructions from: its own Products, or the copy from the server
- * that keeps them. None when that storage did not open.
+ * Where this server's threads get instructions from now: its own Products, or the copy from the main
+ * server. None when that storage did not open.
  */
 export const instructionsByRepository = Effect.gen(function* () {
+  const isMain = yield* makeIsMainServer;
   const store = yield* Effect.serviceOption(InstructionStore.InstructionStore);
-  if (Option.isSome(store))
-    return Option.some<InstructionsByRepository>({
-      forRepositories: (keys) =>
-        Effect.map(Effect.forEach(keys, store.value.forRepository), (found) => found.flat()),
-      origin: Effect.succeed({ kept: true }),
-    });
   const copies = yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies);
-  return Option.map(copies, (held): InstructionsByRepository => ({
+  const kept = Option.map(store, (service): InstructionsByRepository => ({
+    forRepositories: (keys) =>
+      Effect.map(Effect.forEach(keys, service.forRepository), (found) => found.flat()),
+    origin: Effect.succeed({ kept: true }),
+  }));
+  const copied = Option.map(copies, (held): InstructionsByRepository => ({
     forRepositories: Effect.fnUntraced(function* (keys) {
       const copy = yield* held.read(INSTRUCTIONS_COPY);
       if (copy === null) return [];
@@ -77,4 +78,5 @@ export const instructionsByRepository = Effect.gen(function* () {
       Effect.orElseSucceed(() => ({ kept: false, unreadable: true })),
     ),
   }));
+  return Effect.map(isMain, (here) => (here ? kept : copied));
 });

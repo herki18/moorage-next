@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
-import { keepsProducts } from "../products/home.ts";
+import { makeOnMainServer } from "../mainServer/MainServerChoice.ts";
 import * as McpServerStore from "./McpServerStore.ts";
 import * as ProjectMcpServers from "./ProjectMcpServers.ts";
 
@@ -26,16 +26,14 @@ const PERSON: MoorageWorkActor = { type: "person", name: null };
 export const makeMcpServerRpcHandlers = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(McpServerStore.McpServerStore);
   const here = yield* Effect.serviceOption(ProjectMcpServers.ProjectMcpServers);
-  const missing = new MoorageProductsUnavailableError({
-    operation: (yield* keepsProducts) ? "open" : "elsewhere",
-  });
+  const onMain = yield* makeOnMainServer;
   const withStore = <A, E, R>(
     use: (service: McpServerStore.McpServerStore["Service"]) => Effect.Effect<A, E, R>,
   ) =>
-    Option.match(store, {
-      onNone: (): Effect.Effect<A, E | MoorageProductsUnavailableError, R> => Effect.fail(missing),
-      onSome: use,
-    });
+    onMain(store).pipe(
+      Effect.mapError((operation) => new MoorageProductsUnavailableError({ operation })),
+      Effect.flatMap(use),
+    );
   const onThisComputer = <E, R>(
     use: (
       service: ProjectMcpServers.ProjectMcpServers["Service"],
@@ -43,7 +41,7 @@ export const makeMcpServerRpcHandlers = Effect.gen(function* () {
   ) =>
     Option.match(here, {
       onNone: (): Effect.Effect<MoorageMcpHere, E | MoorageProductsUnavailableError, R> =>
-        Effect.fail(missing),
+        Effect.fail(new MoorageProductsUnavailableError({ operation: "open" })),
       onSome: use,
     });
 

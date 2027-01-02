@@ -167,10 +167,9 @@ export const make = Effect.fnUntraced(function* (options: {
     runtime.driver === "claudeAgent" ? inUse : undefined;
 
   return {
-    capabilities: [
-      ...(canRead ? (["skills"] as const) : []),
-      ...(canPropose ? (["skills-propose"] as const) : []),
-    ],
+    /** For the main server: it can take a suggestion. */
+    canPropose,
+    capabilities: canRead ? (["skills"] as const) : [],
 
     /** Before a session's process starts. What it answers puts the skills on its MCP session. */
     opening: Effect.fn("sessionSkills.opening")(function* (input: {

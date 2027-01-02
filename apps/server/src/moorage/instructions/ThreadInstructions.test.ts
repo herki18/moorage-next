@@ -14,6 +14,7 @@ import { layerEnvironmentAuth } from "../../peer/PeerLinks.testkit.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { copyDigest } from "../copies/copyDigest.ts";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
+import { layerChoice } from "../mainServer/MainServerChoice.testkit.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as InstructionStore from "../products/InstructionStore.ts";
 import * as ProductsDatabase from "../products/ProductsDatabase.ts";
@@ -52,6 +53,7 @@ const layer = Layer.merge(
   ThreadInstructions.layer.pipe(
     Layer.provide(MoorageDatabase.layerMemory),
     Layer.provide(layerIdentities),
+    Layer.provide(layerChoice(true)),
   ),
   ProductStore.layer,
 ).pipe(
@@ -66,6 +68,7 @@ const layer = Layer.merge(
 
 const layerCopied = ThreadInstructions.layer.pipe(
   Layer.provideMerge(ReceivedCopies.layer),
+  Layer.provide(layerChoice(false)),
   Layer.provideMerge(Layer.fresh(MoorageDatabase.layerMemory)),
   Layer.provide(layerIdentities),
   Layer.provideMerge(layerEnvironmentAuth("moorage-copied-instructions-test-")),

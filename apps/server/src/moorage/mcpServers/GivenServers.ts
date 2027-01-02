@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream";
 
 import type { CopySource } from "../copies/CopySender.ts";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
+import { MainServerChoice, makeIsMainServer } from "../mainServer/MainServerChoice.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import {
   decodeMcpServersCopy,
@@ -36,34 +37,58 @@ const fromStores = (
   changes: Stream.merge(servers.changes, products.changes),
 });
 
-/** On the server that keeps Products: from its own store. */
-export const layerHome = Layer.effect(
+const fromCopy = (copies: ReceivedCopies.ReceivedCopies["Service"]) => ({
+  all: copies.read(MCP_SERVERS_COPY).pipe(
+    Effect.flatMap((copy) =>
+      copy === null
+        ? Effect.succeed<GivenState>({ known: false, servers: [], byRepository: new Map() })
+        : decodeMcpServersCopy(copy.body),
+    ),
+    Effect.mapError((cause) => new MoorageProductsUnavailableError({ operation: "read", cause })),
+  ),
+  changes: Stream.concat(Stream.make(undefined), copies.changes),
+});
+
+/** Where the storage did not open, projects keep the servers they have. */
+const nothing = {
+  all: Effect.fail(new MoorageProductsUnavailableError({ operation: "open" })),
+  changes: Stream.empty,
+};
+
+/** The store on the main server, and its copy on every other. Which one this is can change. */
+export const layer = Layer.effect(
   GivenServers,
   Effect.gen(function* () {
-    return GivenServers.of(
-      fromStores(yield* McpServerStore.McpServerStore, yield* ProductStore.ProductStore),
-    );
-  }),
-);
-
-/** On a linked computer: from the copy that server sends. */
-export const layerCopied = Layer.effect(
-  GivenServers,
-  Effect.map(ReceivedCopies.ReceivedCopies, (copies) =>
-    GivenServers.of({
-      all: copies.read(MCP_SERVERS_COPY).pipe(
-        Effect.flatMap((copy) =>
-          copy === null
-            ? Effect.succeed<GivenState>({ known: false, servers: [], byRepository: new Map() })
-            : decodeMcpServersCopy(copy.body),
-        ),
-        Effect.mapError(
-          (cause) => new MoorageProductsUnavailableError({ operation: "read", cause }),
-        ),
+    const isMain = yield* makeIsMainServer;
+    const choice = yield* Effect.serviceOption(MainServerChoice);
+    const servers = yield* Effect.serviceOption(McpServerStore.McpServerStore);
+    const products = yield* Effect.serviceOption(ProductStore.ProductStore);
+    const copies = yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies);
+    const home =
+      Option.isSome(servers) && Option.isSome(products)
+        ? fromStores(servers.value, products.value)
+        : nothing;
+    const copied = Option.isSome(copies) ? fromCopy(copies.value) : nothing;
+    return GivenServers.of({
+      all: Effect.flatMap(isMain, (here) =>
+        here
+          ? home.all
+          : Effect.zipWith(
+              copied.all,
+              home.all.pipe(Effect.orElseSucceed(() => ({ servers: [] }))),
+              (given, own) => ({ ...given, unused: own.servers }),
+            ),
       ),
-      changes: Stream.concat(Stream.make(undefined), copies.changes),
-    }),
-  ),
+      changes: Stream.mergeAll(
+        [
+          home.changes,
+          copied.changes,
+          Option.match(choice, { onNone: () => Stream.empty, onSome: ({ changes }) => changes }),
+        ],
+        { concurrency: "unbounded" },
+      ),
+    });
+  }),
 );
 
 /** What the server that keeps Products sends. None where their storage did not open. */

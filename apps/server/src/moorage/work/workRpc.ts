@@ -19,10 +19,9 @@ import {
 } from "@t3tools/contracts/moorageWork";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
-import { keepsProducts } from "../products/home.ts";
+import { makeOnMainServer } from "../mainServer/MainServerChoice.ts";
 import * as WorkStore from "./WorkStore.ts";
 
 /** A call over the app's connection is the server's own person; agents use the Work tools. */
@@ -31,16 +30,14 @@ const PERSON: MoorageWorkActor = { type: "person", name: null };
 /** The handlers of `moorage.work.*`. They answer also where the storage is not open. */
 export const makeWorkRpcHandlers = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(WorkStore.WorkStore);
-  const missing = new MoorageWorkUnavailableError({
-    operation: (yield* keepsProducts) ? "open" : "elsewhere",
-  });
+  const onMain = yield* makeOnMainServer;
   const withStore = <A, E, R>(
     use: (service: WorkStore.WorkStore["Service"]) => Effect.Effect<A, E, R>,
   ) =>
-    Option.match(store, {
-      onNone: (): Effect.Effect<A, E | MoorageWorkUnavailableError, R> => Effect.fail(missing),
-      onSome: use,
-    });
+    onMain(store).pipe(
+      Effect.mapError((operation) => new MoorageWorkUnavailableError({ operation })),
+      Effect.flatMap(use),
+    );
 
   return {
     [WS_METHODS.moorageWorkList]: () => withStore((service) => service.list),

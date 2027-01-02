@@ -11,10 +11,11 @@ import * as SessionStore from "../../auth/SessionStore.ts";
 import { layerEnvironmentAuth } from "../../peer/PeerLinks.testkit.ts";
 import { copyDigest } from "../copies/copyDigest.ts";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
+import { layerChoice } from "../mainServer/MainServerChoice.testkit.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ProductsDatabase from "../products/ProductsDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
-import { layerCopied, skillCopySource } from "./skillCopy.ts";
+import { layerSource, skillCopySource } from "./skillCopy.ts";
 import { encodeSkillFiles, SKILLS_COPY } from "./skillCopyFormat.ts";
 import * as SkillsDatabase from "./SkillsDatabase.ts";
 import { computeBundleDigest } from "./bundleValidation.ts";
@@ -37,15 +38,17 @@ const script: MoorageSkillFile = {
   executable: true,
 };
 
-const layerLinux = SkillSource.layerHome.pipe(
+const layerLinux = layerSource.pipe(
+  Layer.provide(layerChoice(true)),
   Layer.provideMerge(SkillStore.layer),
   Layer.provide(SkillsDatabase.layerMemory),
   Layer.provideMerge(ProductStore.layer.pipe(Layer.provide(ProductsDatabase.layerMemory))),
   Layer.provideMerge(layerEnvironmentAuth("moorage-skill-copy-linux-")),
   Layer.provideMerge(NodeCrypto.layerSecureRandom),
 );
-const layerLaptop = layerCopied.pipe(
+const layerLaptop = layerSource.pipe(
   Layer.provideMerge(ReceivedCopies.layer),
+  Layer.provide(layerChoice(false)),
   Layer.provide(MoorageDatabase.layerMemory),
   Layer.provideMerge(layerEnvironmentAuth("moorage-skill-copy-laptop-")),
 );
@@ -118,7 +121,7 @@ it.effect("a linked computer gives the same versions, and gets only what changed
     assert.deepEqual(yield* given(APP), both);
     assert.deepEqual(yield* given(API), both);
     assert.isNull(yield* given("github.com/example/other"));
-    assert.deepInclude(yield* source.copy, { from: "Linux" });
+    assert.deepInclude((yield* source.origin).copy, { from: "Linux" });
     const { body } = yield* home.body;
     assert.strictEqual(
       body.split("About lint.").length,
@@ -214,7 +217,7 @@ it.effect("a copy with a broken skill is refused, and the one in use stays whole
 
     yield* sessions.revoke(sessionId);
     assert.isNull(yield* given(APP));
-    assert.isNull(yield* source.copy);
+    assert.isNull((yield* source.origin).copy);
   }).pipe(Effect.scoped),
 );
 

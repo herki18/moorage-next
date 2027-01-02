@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 
 import type { McpCapability } from "../mcp/McpInvocationContext.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ReceivedCopies from "./copies/ReceivedCopies.ts";
+import * as MainServerChoice from "./mainServer/MainServerChoice.ts";
 import { agentRules } from "./rules/agentRules.ts";
 import * as SessionSkills from "./skills/sessionSkills.ts";
 import { hasPerson, openedByAgent } from "./startedByAgent.ts";
@@ -27,14 +27,16 @@ export const make = Effect.fnUntraced(function* (
   const skills = yield* SessionSkills.make(options);
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const threads = yield* ProjectionStore.ProjectionStoreV2;
-  const keepsWork = Option.isSome(yield* Effect.serviceOption(WorkStore.WorkStore));
-  const received = yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies);
+  const hasWork = Option.isSome(yield* Effect.serviceOption(WorkStore.WorkStore));
+  const isMain = yield* MainServerChoice.makeIsMainServer;
+  const choice = yield* Effect.serviceOption(MainServerChoice.MainServerChoice);
 
-  /** What this server itself gives, for as long as it runs. */
-  const capabilities: ReadonlyArray<McpCapability> = [
-    ...(keepsWork ? (["work", "project-code"] as const) : []),
-    ...skills.capabilities,
+  /** What this server itself gives while it is the main one. */
+  const ofMain: ReadonlyArray<McpCapability> = [
+    ...(hasWork ? (["work", "project-code"] as const) : []),
+    ...(skills.canPropose ? (["skills-propose"] as const) : []),
   ];
+  const mainAtStart = yield* isMain;
 
   const withRules = Effect.fnUntraced(function* (
     runtime: Runtime,
@@ -53,7 +55,7 @@ export const make = Effect.fnUntraced(function* (
       driver: runtime.driver,
       capabilities: session?.capabilities,
       helper,
-      linked: !keepsWork,
+      linked: !(yield* isMain),
     });
     if (rules.length === 0) return runtimePolicy;
     // First, as an agent whose entries are numbered then keeps the same number for each of these.
@@ -66,17 +68,20 @@ export const make = Effect.fnUntraced(function* (
   return {
     ...skills,
     /**
-     * What a session must have, or it gets new credentials. It leaves out what a main server adds:
-     * hearing of one, or losing it, must never restart an agent.
+     * What a session must have, or it gets new credentials. It leaves out what another main server
+     * adds, and what this one gives since it became the main one: neither may restart an agent.
      */
-    capabilities,
+    capabilities: Effect.map(isMain, (here): ReadonlyArray<McpCapability> =>
+      here && mainAtStart ? [...skills.capabilities, ...ofMain] : skills.capabilities,
+    ),
 
     /** What a new session gets. */
     offered: Effect.gen(function* () {
-      const main = Option.isNone(received) ? null : yield* received.value.mainServer;
+      if (yield* isMain) return [...skills.capabilities, ...ofMain];
+      const main = Option.isNone(choice) ? null : (yield* choice.value.current).main;
       return main === null
-        ? capabilities
-        : [...capabilities, "work" as const, "skills-propose" as const];
+        ? skills.capabilities
+        : [...skills.capabilities, "work" as const, "skills-propose" as const];
     }),
 
     /**

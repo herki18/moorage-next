@@ -32,6 +32,8 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 import { forkParked } from "../../serverActivation.ts";
+import { makeClaims } from "../mainServer/claims.ts";
+import * as MainServerChoice from "../mainServer/MainServerChoice.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import { copyDigest } from "./copyDigest.ts";
@@ -66,7 +68,10 @@ export interface CopySource {
   readonly blob: (digest: string) => Effect.Effect<Uint8Array | null, CopySourceError>;
 }
 
-/** Sends this server's copies to the computers it links to, and keeps what each of them has. */
+/**
+ * Sends the main server's copies to the computers it links to, and keeps what each of them has. It is
+ * also how two main servers that were linked hear of each other. On any other server it waits.
+ */
 export class CopySender extends Context.Service<
   CopySender,
   {
@@ -162,6 +167,8 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
   const links = yield* PeerLinks.PeerLinks;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const products = yield* Effect.serviceOption(ProductStore.ProductStore);
+  const choice = yield* MainServerChoice.MainServerChoice;
+  const claims = yield* makeClaims;
   // A copy goes to the address that answered as the linked computer and is not passed on from there.
   const httpClient = HttpClient.transform(yield* HttpClient.HttpClient, (response) =>
     response.pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" })),
@@ -262,9 +269,14 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
         }),
       ),
       Effect.flatMap(({ response, json }) =>
-        response.status === 200 || response.status === 204
-          ? Effect.succeed(json)
-          : Effect.fail(fromRefusal(response.status, Option.getOrUndefined(decodeRefusal(json)))),
+        Effect.gen(function* () {
+          if (response.status === 200 || response.status === 204) return json;
+          const refusal = Option.getOrUndefined(decodeRefusal(json));
+          // Nobody speaks for a third server, except of a newer choice for these same lists.
+          if (refusal?.claim?.environmentId === environmentId) yield* claims.hear(refusal.claim);
+          else if (refusal?.main !== undefined) yield* claims.hearOf(refusal.main);
+          return yield* fromRefusal(response.status, refusal);
+        }),
       ),
     );
   });
@@ -276,10 +288,15 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
   ) {
     const { kind } = source;
     const { capabilities } = peer;
-    if (capabilities.moorageProducts === true) return yield* notTaken("keeps-its-own");
-    if (capabilities.moorageCopies?.includes(kind) !== true) return yield* notTaken("older");
+    if (capabilities.moorageProducts === true) {
+      // One that can give way is asked, and then takes what it is sent.
+      if (capabilities.moorageMainServerChoice !== true) return yield* notTaken("keeps-its-own");
+    } else if (capabilities.moorageCopies?.includes(kind) !== true) return yield* notTaken("older");
     agentsAsk.set(peer.link.environmentId, capabilities.moorageMainServer === true);
     const { environmentId, label } = yield* environment.getDescriptor;
+    const claim = yield* claims.claim;
+    // It gave way to another one while this was on its way.
+    if (!(yield* choice.current).here) return yield* notTaken("keeps-its-own");
     const mainServer = Option.isNone(products)
       ? undefined
       : yield* products.value.mainServerId.pipe(
@@ -293,6 +310,7 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
           environmentId,
           label: label.slice(0, 256),
           ...(mainServer === undefined ? {} : { mainServer }),
+          ...(claim === null ? {} : { claim }),
         },
         ...(withBody ? { body: copy.body, blobs: copy.blobs } : {}),
       }).pipe(Effect.mapError((cause) => notTaken("failed", { cause })));
@@ -334,6 +352,7 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
     }
     if (answer.status !== "current")
       return yield* notTaken("failed", { cause: { answered: answer.status } });
+    yield* choice.gaveWay(peer.link.environmentId);
   });
 
   const serve = Effect.fn("CopySender.serve")(function* ({ environmentId }: PeerLinkName) {
@@ -459,7 +478,7 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
   });
 
   const round = Effect.gen(function* () {
-    if (links.disabled !== undefined) return;
+    if (links.disabled !== undefined || !(yield* choice.current).here) return;
     yield* Effect.forEach(sources, readNewest, { discard: true });
     const live = yield* links.names;
     for (const { environmentId, link } of yield* expired(live)) {
@@ -504,7 +523,24 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
     round.pipe(Effect.andThen(Queue.take(wake).pipe(Effect.timeoutOption(ROUND))), Effect.forever),
   );
 
+  // A link that was just made is used at once: a new server must not get lists of its own meanwhile.
+  yield* forkParked(
+    (links.changes ?? Stream.empty).pipe(Stream.runForEach(() => Queue.offer(wake, undefined))),
+  );
+  // A new choice is told at once, also to those that refused the one before.
+  yield* forkParked(
+    choice.changes.pipe(
+      Stream.mapEffect(() => choice.current),
+      Stream.changesWith((a, b) => a.here === b.here && a.chosenAt === b.chosenAt),
+      Stream.runForEach(() =>
+        Effect.sync(() => asked.clear()).pipe(Effect.andThen(Queue.offer(wake, undefined))),
+      ),
+    ),
+  );
+
   const sent: CopySender["Service"]["sent"] = Effect.gen(function* () {
+    if (!(yield* choice.current).here)
+      return yield* new MoorageProductsUnavailableError({ operation: "elsewhere" });
     if (links.disabled !== undefined) return { computers: [] };
     const live = yield* links.names;
     const computers = yield* Effect.forEach(live, ({ environmentId, label }) =>
@@ -553,7 +589,11 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
     );
     return { computers: [...computers, ...ended] };
   }).pipe(
-    Effect.mapError((cause) => new MoorageProductsUnavailableError({ operation: "read", cause })),
+    Effect.mapError((cause) =>
+      cause._tag === "MoorageProductsUnavailableError"
+        ? cause
+        : new MoorageProductsUnavailableError({ operation: "read", cause }),
+    ),
     Effect.withSpan("CopySender.sent"),
   );
 

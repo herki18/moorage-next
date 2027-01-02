@@ -6,7 +6,6 @@ import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import { CommandId, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -45,7 +44,7 @@ import * as SkillHandlers from "../skills/agent/handlers.ts";
 import { MoorageSkillsToolkit } from "../skills/agent/tools.ts";
 import * as PersonWords from "../skills/PersonWords.ts";
 import * as SkillsDatabase from "../skills/SkillsDatabase.ts";
-import { layerCopied } from "../skills/skillCopy.ts";
+import { layerSource } from "../skills/skillCopy.ts";
 import * as SkillMaterializer from "../skills/SkillMaterializer.ts";
 import * as SkillStore from "../skills/SkillStore.ts";
 import * as ThreadSkills from "../skills/ThreadSkills.ts";
@@ -56,6 +55,7 @@ import * as WorkStore from "../work/WorkStore.ts";
 import * as AnsweredRequests from "./AnsweredRequests.ts";
 import * as MainServerHandlers from "./handlers.ts";
 import { MainServerAnswer } from "./Served.ts";
+import { layerChoiceIn, layerStartsAs } from "./MainServerChoice.testkit.ts";
 import { MainServerToolkit } from "./tools.ts";
 
 const main = descriptorOf("environment-linux", "Linux", {
@@ -68,10 +68,7 @@ const THREAD = ThreadId.make("Fix sharing");
 const HELPER = ThreadId.make("Tidy up");
 const PROJECT = "wayfarer-app";
 
-const keeps = (products: boolean) =>
-  ConfigProvider.layer(
-    ConfigProvider.fromEnv({ env: { T3CODE_MOORAGE_PRODUCTS: String(products) } }),
-  );
+const keeps = layerStartsAs;
 const layerPlatform = ServerConfig.layerTest(process.cwd(), { prefix: "moorage-main-" }).pipe(
   Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layerSecureRandom)),
 );
@@ -166,12 +163,16 @@ const layerThreads = Layer.effect(
 
 /** As if the main server had sent its copies here once. */
 const layerReceived = ReceivedCopies.layer.pipe(
+  Layer.provideMerge(layerChoiceIn(false, laptop.environmentId)),
   Layer.provide(
     Layer.effectDiscard(
       Effect.flatMap(
         MoorageDatabase.MoorageDatabase,
         ({ sql }) =>
-          sql`INSERT INTO main_server VALUES (1, 'job', ${main.environmentId}, ${main.label}, 'link')`,
+          sql`
+            INSERT INTO main_server (one, id, environment_id, label, session_id)
+            VALUES (1, 'job', ${main.environmentId}, ${main.label}, 'link')
+          `,
       ),
     ).pipe(Layer.provideMerge(MoorageDatabase.layerMemory)),
   ),
@@ -214,7 +215,7 @@ const startLaptop = Effect.fnUntraced(function* () {
       Layer.provideMerge(
         Layer.mergeAll(
           SkillMaterializer.layer.pipe(
-            Layer.provide(layerCopied),
+            Layer.provide(layerSource),
             Layer.provideMerge(layerReceived),
             Layer.provide(layerPlatform),
           ),

@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import { copyDigest } from "../copies/copyDigest.ts";
 import type { CopySource } from "../copies/CopySender.ts";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
+import { MainServerChoice, makeIsMainServer } from "../mainServer/MainServerChoice.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import { repositoryKey } from "../products/repository.ts";
 import { computeResolvedSetDigest } from "./bundleValidation.ts";
@@ -23,6 +24,7 @@ import {
   type SkillsCopy,
 } from "./skillCopyFormat.ts";
 import * as SkillSource from "./SkillSource.ts";
+import * as SkillStore from "./SkillStore.ts";
 
 type SkillVersion = Pick<MoorageResolvedSkill, "name" | "effectiveRev" | "digest">;
 
@@ -125,7 +127,6 @@ const makeCopied = (copies: ReceivedCopies.ReceivedCopies["Service"]) => {
   });
 
   return SkillSource.SkillSource.of({
-    linked: true,
     forRepository: Effect.fn("SkillSource.forRepository")(function* (key) {
       const found = yield* current();
       const given = found?.content.repositories[key];
@@ -165,13 +166,15 @@ const makeCopied = (copies: ReceivedCopies.ReceivedCopies["Service"]) => {
       Effect.retry({ times: 2, while: (error) => error._tag === "CopyReplacedError" }),
       Effect.catch(unreadable),
     ),
-    copy: copies.read(SKILLS_COPY).pipe(
+    origin: copies.read(SKILLS_COPY).pipe(
       Effect.map((copy) =>
-        copy === null ? null : { from: copy.from, confirmedAt: copy.confirmedAt },
+        copy === null
+          ? { kept: false, copy: null }
+          : { kept: true, copy: { from: copy.from, confirmedAt: copy.confirmedAt } },
       ),
       Effect.catch((cause) =>
         Effect.logWarning("Could not read the copy of the skills.", { cause }).pipe(
-          Effect.as(null),
+          Effect.as({ kept: false, copy: null }),
         ),
       ),
     ),
@@ -179,8 +182,54 @@ const makeCopied = (copies: ReceivedCopies.ReceivedCopies["Service"]) => {
   });
 };
 
-/** On a linked computer. */
-export const layerCopied = Layer.effect(
+const notOpen = Effect.fn("SkillSource.notOpen")(() =>
+  Effect.fail(new MoorageSkillUnavailableError({ operation: "open" })),
+);
+const nothing = SkillSource.SkillSource.of({
+  forRepository: Effect.fn("SkillSource.forRepository")(() => Effect.succeed(null)),
+  files: notOpen,
+  fileContent: notOpen,
+  origin: Effect.succeed({ kept: false, copy: null }),
+  changes: Stream.make(undefined),
+});
+
+/** The store on the main server, and its copy on every other. Which one this is can change. */
+export const layerSource = Layer.effect(
   SkillSource.SkillSource,
-  Effect.map(ReceivedCopies.ReceivedCopies, makeCopied),
+  Effect.gen(function* () {
+    const isMain = yield* makeIsMainServer;
+    const choice = yield* Effect.serviceOption(MainServerChoice);
+    const store = yield* Effect.serviceOption(SkillStore.SkillStore);
+    const products = yield* Effect.serviceOption(ProductStore.ProductStore);
+    const copies = yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies);
+    const home =
+      Option.isSome(store) && Option.isSome(products)
+        ? yield* SkillSource.makeHome.pipe(
+            Effect.provideService(SkillStore.SkillStore, store.value),
+            Effect.provideService(ProductStore.ProductStore, products.value),
+          )
+        : nothing;
+    const copied = Option.isSome(copies) ? makeCopied(copies.value) : nothing;
+    const now = Effect.map(isMain, (here) => (here ? home : copied));
+    return SkillSource.SkillSource.of({
+      forRepository: Effect.fn("SkillSource.here.forRepository")((key) =>
+        Effect.flatMap(now, (source) => source.forRepository(key)),
+      ),
+      files: Effect.fn("SkillSource.here.files")((skill) =>
+        Effect.flatMap(now, (source) => source.files(skill)),
+      ),
+      fileContent: Effect.fn("SkillSource.here.fileContent")((digest) =>
+        Effect.flatMap(now, (source) => source.fileContent(digest)),
+      ),
+      origin: Effect.flatMap(now, (source) => source.origin),
+      changes: Stream.mergeAll(
+        [
+          home.changes,
+          copied.changes,
+          Option.match(choice, { onNone: () => Stream.empty, onSome: ({ changes }) => changes }),
+        ],
+        { concurrency: "unbounded" },
+      ),
+    });
+  }),
 );

@@ -13,6 +13,7 @@ import { forkParked } from "../../serverActivation.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { repositoryKey } from "../products/repository.ts";
 import * as ProductStore from "../products/ProductStore.ts";
+import { makeIsMainServer } from "../mainServer/MainServerChoice.ts";
 import * as WorkStore from "./WorkStore.ts";
 
 const WATCH: MoorageWorkActor = { type: "agent", name: "Branch watch" };
@@ -193,6 +194,7 @@ export const start = Effect.gen(function* () {
   const foundProducts = yield* Effect.serviceOption(ProductStore.ProductStore);
   if (Option.isNone(foundStore) || Option.isNone(foundProducts)) return;
   const store = foundStore.value;
+  const isMain = yield* makeIsMainServer;
   const projects = yield* ProjectService.ProjectService;
   const enrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -212,7 +214,9 @@ export const start = Effect.gen(function* () {
       ),
     ),
   );
-  const checkAll = yield* makeCheck({ store, products: foundProducts.value, checkouts });
+  const check = yield* makeCheck({ store, products: foundProducts.value, checkouts });
+  const checkAll = (changed: boolean) =>
+    Effect.flatMap(isMain, (here) => (here ? check(changed) : Effect.void));
 
   // Items an earlier release left In progress with everything merged.
   const settleLeftBehind = store.settleAll(WATCH).pipe(
