@@ -92,7 +92,7 @@ const layer = SkillMaterializer.layer.pipe(
           digest === LOGO.binary!.digest
             ? Effect.succeed(PICTURE)
             : Effect.fail(new MoorageSkillUnavailableError({ operation: "query" })),
-        copy: Effect.succeed(null),
+        origin: Effect.succeed({ kept: true, copy: null }),
         changes: Stream.empty,
       }),
     ),
