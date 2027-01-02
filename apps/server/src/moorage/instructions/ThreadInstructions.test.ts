@@ -229,12 +229,15 @@ describe("a Project's checks", () => {
       assert.include(yield* told("/app"), '"Checks: not run" and why.');
       assert.notInclude(yield* told("/api"), "cargo");
 
-      yield* setChecks("字".repeat(MOORAGE_CHECKS_MAX_LENGTH));
-      assert.notInclude(yield* told("/app"), "cargo");
-      for (const section of productInstructionSections(
-        yield* threads.forTurn({ threadId, folders: ["/app"] }),
-      ))
-        assert.isBelow(Buffer.byteLength(section), CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
+      // The longest allowed, and one saved before there was a limit.
+      for (const length of [MOORAGE_CHECKS_MAX_LENGTH, 4_000]) {
+        yield* setChecks("字".repeat(length));
+        assert.include(yield* told("/app"), '"Checks: not run');
+        for (const section of productInstructionSections(
+          yield* threads.forTurn({ threadId, folders: ["/app"] }),
+        ))
+          assert.isBelow(Buffer.byteLength(section), CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
+      }
 
       yield* setChecks("");
       assert.notInclude(yield* told("/app"), "checks");
