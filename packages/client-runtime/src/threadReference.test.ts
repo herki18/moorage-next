@@ -69,4 +69,33 @@ describe("resolveThreadReferenceCopyTarget", () => {
       records: pasted!.records,
     });
   });
+
+  it("copies a link to this app's own address, which pastes back as the same chip", () => {
+    const own = "https://host.tailnet.example:9450/threads/env-1/thread-1";
+    const target = resolveThreadReferenceCopyTarget({
+      ...thread,
+      hostedAppUrl: "https://host.tailnet.example:9450",
+    });
+    expect(target!.value).toBe(own);
+    const records = target!.fragment!.records;
+    const chip = `[Fix the login flow](t3-context://v1/thread/${records[0]!.contextId})`;
+    expect(threadLinkContextReferences(`See ${own}.`, records, () => undefined)).toEqual({
+      text: `See ${chip}.`,
+      records,
+    });
+    // Pasted without the copied record, an unknown thread or a refused chip stays the link it was.
+    const asWritten = { text: own, records: [] };
+    expect(threadLinkContextReferences(own, [], () => undefined)).toEqual(asWritten);
+    expect(
+      threadLinkContextReferences(
+        own,
+        records,
+        () => undefined,
+        () => undefined,
+      ),
+    ).toEqual(asWritten);
+    expect(resolveThreadReferenceCopyTarget({ ...thread, hostedAppUrl: null })!.value).toBe(
+      "t3-thread://v2/env-1/thread-1",
+    );
+  });
 });

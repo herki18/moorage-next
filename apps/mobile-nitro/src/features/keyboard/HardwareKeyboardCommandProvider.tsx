@@ -17,6 +17,7 @@ import {
   toggleActiveSidebar,
 } from "../../navigation/rootNavigation.ts";
 import { subscribeTabSplitLayout } from "../../navigation/splitView.ts";
+import { useCopiedLinkApp } from "../../moorage/copiedLinkApp.ts";
 import { beginNewChat } from "../../state/newChat.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { copyText, setHardwareKeyboardCommands, showToast } from "../../ui/uikit.ts";
@@ -62,6 +63,7 @@ export function HardwareKeyboardCommandProvider() {
     () => "0:0",
   );
 
+  const linkApp = useCopiedLinkApp(activeThreadRef?.environmentId ?? null);
   const copyTarget = useMemo(
     () =>
       activeThreadRef === null
@@ -73,10 +75,11 @@ export function HardwareKeyboardCommandProvider() {
               pullRequests: activeThread?.pullRequests,
               linkedPullRequestUrl:
                 (activeThread?.linkedPullRequest ?? activeThread?.branchPullRequest)?.url ?? null,
+              hostedAppUrl: linkApp,
             },
             m,
           ),
-    [activeThread, activeThreadRef, m],
+    [activeThread, activeThreadRef, linkApp, m],
   );
 
   const enabledCommands = useMemo((): ReadonlyArray<HardwareKeyboardCommand> => {

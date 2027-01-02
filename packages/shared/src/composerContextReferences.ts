@@ -17,6 +17,7 @@ import { unified } from "unified";
 
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
+import { readableThreadLinks } from "./moorageThreadLinks.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
 const CONTEXT_PROTOCOL = "t3-context:";
@@ -136,7 +137,19 @@ export function threadLinkContextReferences(
   const copiedById = copied.length
     ? new Map(copied.map((record) => [record.contextId, record]))
     : null;
-  const rewritten = replaceThreadLinks(text, (link, label) => {
+  const own = readableThreadLinks(
+    text,
+    (ref) =>
+      title(ref) !== undefined ||
+      copied.some(
+        (record) =>
+          record.kind === "thread" &&
+          "threadId" in record &&
+          record.environmentId === ref.environmentId &&
+          record.threadId === ref.threadId,
+      ),
+  );
+  const rewritten = replaceThreadLinks(own.text, (link, label) => {
     if (link.environmentId === null) return undefined;
     const candidates = threadLinkCandidates(link, link.environmentId);
     const found =
@@ -178,7 +191,7 @@ export function threadLinkContextReferences(
     records.set(record.contextId, record);
     return formatComposerContextReference({ ...record, contextId });
   });
-  return { text: rewritten, records: [...records.values()] };
+  return { text: own.restore(rewritten), records: [...records.values()] };
 }
 
 export function formatComposerContextReference(reference: {

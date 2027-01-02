@@ -11,6 +11,7 @@ import { msg } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 
+import { HAS_CONNECT } from "../../cloud/config.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
@@ -91,6 +92,16 @@ function PhoneAlertHoldSection() {
 
 /** Settings → Notifications: Device Notifications and iOS Live Activities / Android Live Updates. */
 export function NotificationsScreen() {
+  const m = useMessages();
+  if (HAS_CONNECT) return <ConnectNotificationsScreen />;
+  return (
+    <SettingsPage>
+      <Note>{m(msg`Notifications require ${{ product: "T3 Connect" }} in this app build.`)}</Note>
+    </SettingsPage>
+  );
+}
+
+function ConnectNotificationsScreen() {
   const m = useMessages();
   const account = useAtomValue(cloudAccountAtom);
   const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
