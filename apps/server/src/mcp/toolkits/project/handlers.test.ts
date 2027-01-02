@@ -1081,13 +1081,30 @@ it.effect("a launch that omits its workspace follows the new-threads-in-a-worktr
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const branch = "topic\u00a0";
-    for (const source of ["setting", "t3.json"] as const) {
+    for (const [source, caller] of [
+      ["setting", "client"],
+      ["t3.json", "client"],
+      // Moorage Next: an agent's new thread follows it too.
+      ["setting", "thread"],
+    ] as const) {
       const repo = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-env-mode-" });
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
       const { projectId, built, call } = yield* clientLaunchHarness({
         runtimeModeCeiling: "auto",
         launched,
         workspaceRoot: repo,
+        ...(caller === "thread"
+          ? {
+              callerThread: {
+                ...liveThreadShell(ThreadId.make("thread:caller"), {
+                  runtimeMode: "auto",
+                  interactionMode: "default",
+                  activeRunId: RunId.make("run:caller"),
+                }),
+                projectId: ProjectId.make("project:client-target"),
+              },
+            }
+          : {}),
         ...(source === "setting"
           ? { defaultThreadEnvMode: "worktree" as const, newWorktreesStartFromOrigin: false }
           : {}),
@@ -1124,7 +1141,7 @@ it.effect("a launch that omits its workspace follows the new-threads-in-a-worktr
 
       expect(
         launched.map((launch) => launch.workspaceStrategy),
-        source,
+        `${source}, ${caller}`,
       ).toMatchObject([
         // Moorage Next: the project's own branch, not the one its folder is on.
         { type: "worktree", baseRef: "main" },
