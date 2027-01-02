@@ -217,7 +217,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
 
   return (
     <Toolbar.Root
-      className={cn("flex w-11 shrink-0 flex-col overflow-hidden bg-muted/30", wide && "w-66")}
+      className={cn("flex w-11 shrink-0 flex-col overflow-hidden bg-muted/30", wide && "w-70")}
       data-model-picker-sidebar="true"
       aria-label={m(msg("Providers"))}
       orientation="vertical"

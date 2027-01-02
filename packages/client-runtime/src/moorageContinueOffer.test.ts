@@ -52,6 +52,8 @@ const offer = (
       const usedPercent = used[instanceId];
       if (usedPercent === undefined) return null;
       return {
+        account: { email: `${instanceId}@example.com` },
+        limits: {},
         tightest: { usedPercent },
         level: usedPercent >= 100 ? "out" : "ok",
       } as unknown as AccountUsage;

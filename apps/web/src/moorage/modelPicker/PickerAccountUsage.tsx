@@ -420,8 +420,8 @@ function LowLimit({ usage }: { readonly usage: AccountUsage }) {
 }
 
 /**
- * An account's plan with what's left or used of its shared limits and how long that has to last,
- * or when it is back once used up. On a full line the plan gives way first.
+ * What's left or used of an account's shared limits and how long that has to last, or when it is
+ * back once used up. Then its plan, where the line has room.
  */
 function AccountShares({ usage, now }: { readonly usage: AccountUsage; readonly now: number }) {
   const gt = useGT();
@@ -471,21 +471,19 @@ function AccountShares({ usage, now }: { readonly usage: AccountUsage; readonly 
   const { plan } = usage.account;
   return (
     <>
-      <span className="flex max-w-full min-w-0">
-        {plan ? <span className="min-w-0 truncate">{plan}</span> : null}
-        <span className="max-w-full shrink-0 truncate">
-          {parts.map(({ key, node }, index) => (
-            <Fragment key={key}>
-              {index > 0 || plan ? "\u00a0· " : null}
-              {node}
-            </Fragment>
-          ))}
-          {countdown?.kind === "in" ? (
-            <span className="tabular-nums"> ↻{formatCompactRelativeElapsed(countdown.ms, m)}</span>
-          ) : null}
-        </span>
+      <span className="max-w-full truncate">
+        {parts.map(({ key, node }, index) => (
+          <Fragment key={key}>
+            {index > 0 ? " · " : null}
+            {node}
+          </Fragment>
+        ))}
+        {countdown?.kind === "in" ? (
+          <span className="tabular-nums"> ↻{formatCompactRelativeElapsed(countdown.ms, m)}</span>
+        ) : null}
       </span>
       {age ? <span className="shrink-0">· {age}</span> : null}
+      {plan ? <span className="shrink-0">{parts.length > 0 ? `· ${plan}` : plan}</span> : null}
     </>
   );
 }
