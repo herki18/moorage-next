@@ -132,7 +132,8 @@ const make = Effect.gen(function* () {
           ? null
           : source.file.type === "shown"
             ? source.file.path
-            : source.fileName,
+            : (source.drawnFrom ?? source.fileName),
+      ...(source.replaces !== undefined && { replaces: source.replaces }),
       ...(source.facts && { facts: source.facts }),
     } satisfies ArtifactStore.ArtifactDraft;
   });
@@ -214,7 +215,10 @@ const make = Effect.gen(function* () {
 
   const sourceOfCapture = (
     made: ArtifactCapture.CapturedArtifact,
-  ): Pick<ArtifactSource, "key" | "file" | "kind" | "title" | "fileName" | "mimeType"> => {
+  ): Pick<
+    ArtifactSource,
+    "key" | "file" | "kind" | "title" | "fileName" | "mimeType" | "drawnFrom" | "replaces"
+  > => {
     switch (made.type) {
       case "page":
         return {
@@ -224,6 +228,8 @@ const make = Effect.gen(function* () {
           title: cutTitle(made.title, "Page"),
           fileName: htmlRenderFileName(made.title),
           mimeType: "text/html",
+          ...(made.path !== undefined && { drawnFrom: made.path }),
+          ...(made.replaces !== undefined && { replaces: made.replaces }),
         };
       case "recording": {
         const extension = parseAttachmentFileExtension(made.attachmentId) ?? "webm";

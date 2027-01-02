@@ -36,6 +36,10 @@ export const ArtifactSource = Schema.Struct({
   messageId: Schema.NullOr(MessageId),
   /** Where a Snap was taken, as its maker's app reported it. */
   facts: Schema.optionalKey(Schema.Array(Schema.Tuple([Schema.String, Schema.String]))),
+  /** The file a page was drawn from: drawn from it again, it is the same page under any title. */
+  drawnFrom: Schema.optionalKey(Schema.String),
+  /** The attachment id of the page its maker says it changes. */
+  replaces: Schema.optionalKey(Schema.String),
   /** False for a file whose name was made up, which says nothing about which file it is. */
   joinsVersions: Schema.optionalKey(Schema.Boolean),
 });

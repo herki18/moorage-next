@@ -198,6 +198,76 @@ describe("ArtifactStore", () => {
     }).pipe(Effect.provide(layerStoreMemory)),
   );
 
+  it.effect("keeps a page drawn again as the next version, whatever its title", () =>
+    Effect.gen(function* () {
+      const store = yield* ArtifactStore.ArtifactStore;
+      const draw = (key: string, title: string, series?: string, replaces?: string) =>
+        keepContent(`attachment:${key}`, key, {
+          name: `${title}.html`,
+          mimeType: "text/html",
+          draft: {
+            kind: "page",
+            title,
+            attachmentId: key,
+            ...(series !== undefined && { series }),
+            ...(replaces !== undefined && { replaces }),
+          },
+        });
+      const versionsOf = (number: number) =>
+        Effect.map(store.versionsOf(number), (all) =>
+          all.map((version) => [version.number, version.title]),
+        );
+      const first = yield* draw("first", "Brief", "/tmp/brief.html");
+      const other = yield* draw("other", "Costs", "/tmp/costs.html");
+      const second = yield* draw("second", "Brief, updated", "/tmp/brief.html");
+      // Without a file, as from an agent that may not write one, the title still tells.
+      const third = yield* draw("third", "Brief, updated");
+      const together = [
+        [first, "Brief"],
+        [second, "Brief, updated"],
+        [third, "Brief, updated"],
+      ];
+      assert.deepStrictEqual(yield* versionsOf(first), together);
+      assert.deepStrictEqual(yield* versionsOf(other), []);
+      // The file wins where the title was another page's.
+      const costs = yield* draw("costs", "Brief", "/tmp/costs.html");
+      assert.deepStrictEqual(yield* versionsOf(costs), [
+        [other, "Costs"],
+        [costs, "Brief"],
+      ]);
+
+      // What its maker says counts before its file and its title, in the same thread only.
+      const said = yield* draw("said", "Costs", "/tmp/costs.html", "first");
+      assert.deepStrictEqual(yield* versionsOf(first), [...together, [said, "Costs"]]);
+      // Shown twice unchanged it is one artifact, which either attachment names.
+      assert.strictEqual(
+        yield* keepContent("attachment:again", "said", { name: "Costs.html" }),
+        said,
+      );
+      const renamed = yield* draw("renamed", "What it costs", "/tmp/new.html", "again");
+      assert.deepStrictEqual(yield* versionsOf(first), [
+        ...together,
+        [said, "Costs"],
+        [renamed, "What it costs"],
+      ]);
+      const elsewhere = yield* keepContent("elsewhere", "elsewhere", {
+        name: "Plan.html",
+        mimeType: "text/html",
+        draft: {
+          kind: "page",
+          thread: { id: ThreadId.make("thread-2"), title: null, exists: true },
+          replaces: "first",
+        },
+      });
+      assert.deepStrictEqual(yield* versionsOf(elsewhere), []);
+
+      // The list shows the newest, and finds it by what it was called before.
+      const found = (words: string) => Effect.map(store.list({ newest: true, words }), numbersOf);
+      assert.deepStrictEqual(yield* found("brief"), [renamed, costs]);
+      assert.deepStrictEqual(yield* found("updated"), [renamed]);
+    }).pipe(Effect.provide(layerStoreMemory)),
+  );
+
   it.effect("keeps what an agent makes again under its name as the next version", () =>
     Effect.gen(function* () {
       const store = yield* ArtifactStore.ArtifactStore;
