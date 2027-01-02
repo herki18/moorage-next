@@ -15,6 +15,8 @@ import {
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
+  HTML_RENDER_FIND_PARAM,
+  HTML_RENDER_FIND_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
   HTML_RENDER_SELECTION_PARAM,
   HTML_RENDER_SELECTION_SCRIPT,
@@ -923,7 +925,8 @@ export const layerAssetRoute = HttpRouter.add(
             : "") +
           (url.value.searchParams.has(HTML_RENDER_SELECTION_PARAM)
             ? HTML_RENDER_SELECTION_SCRIPT
-            : ""),
+            : "") +
+          (url.value.searchParams.has(HTML_RENDER_FIND_PARAM) ? HTML_RENDER_FIND_SCRIPT : ""),
       },
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],

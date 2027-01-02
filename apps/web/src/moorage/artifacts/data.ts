@@ -130,8 +130,9 @@ const NOT_READ: ArtifactList = {
 };
 const NOT_READ_ATOM = Atom.make(() => NOT_READ);
 
-const narrowed = (list: ArtifactList, { kind, words }: ArtifactFilter): ArtifactList => {
-  const needle = words?.toLowerCase() ?? "";
+const narrowed = (list: ArtifactList, { kind, words, in: where }: ArtifactFilter): ArtifactList => {
+  // What they say is not here to look in, so the last ones found stay until the next are read.
+  const needle = where === "text" ? "" : (words?.toLowerCase() ?? "");
   return {
     ...list,
     more: false,
@@ -150,8 +151,8 @@ const narrowed = (list: ArtifactList, { kind, words }: ArtifactFilter): Artifact
  * what it already has of them.
  */
 export function useArtifactList(environmentId: EnvironmentId | null, filter: ArtifactFilter) {
-  const { kind: _kind, words: _words, ...place } = filter;
-  const placeKey = JSON.stringify([environmentId, place]);
+  const { kind: _kind, words: _words, in: where, ...place } = filter;
+  const placeKey = JSON.stringify([environmentId, place, where === "text"]);
   const filterKey = JSON.stringify([environmentId, filter]);
   const [paging, setPaging] = useState({ filterKey, pages: 1 });
   const pages = paging.filterKey === filterKey ? paging.pages : 1;
@@ -176,6 +177,52 @@ export function useArtifactList(environmentId: EnvironmentId | null, filter: Art
     retry: () => {
       if (environmentId !== null && list.failed)
         appAtomRegistry.refresh(artifactsEnvironment.list({ environmentId, input: list.failed }));
+    },
+  };
+}
+
+const searchesTextAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .moorageArtifactText === true,
+  ),
+);
+const NO_TEXT_ATOM = Atom.make(() => false);
+
+/**
+ * A list, or with words what they find: first by title, then by what the artifacts say. An older
+ * server finds titles only.
+ */
+export function useArtifactSearch(
+  environmentId: EnvironmentId | null,
+  filter: ArtifactFilter,
+  words: string,
+) {
+  const searchesText = useAtomValue(
+    environmentId === null ? NO_TEXT_ATOM : searchesTextAtom(environmentId),
+  );
+  const inText = words !== "" && searchesText;
+  const named = useArtifactList(
+    environmentId,
+    words === "" ? filter : { ...filter, words, ...(searchesText ? { in: "title" } : {}) },
+  );
+  const said = useArtifactList(inText ? environmentId : null, { ...filter, words, in: "text" });
+  const texts = inText ? said.artifacts : NONE;
+  return {
+    ...named,
+    /** Found by what they say and not by their title. */
+    texts,
+    /** Everything it lists, in its order. */
+    all: texts.length === 0 ? named.artifacts : [...named.artifacts, ...texts],
+    textCounts: inText ? said.counts : null,
+    more: named.more || (inText && said.more),
+    loading: named.loading || (inText && said.loading),
+    error: named.error ?? (inText ? said.error : null),
+    readMore: () => (named.more || !inText ? named : said).readMore(),
+    retry: () => {
+      named.retry();
+      if (inText) said.retry();
     },
   };
 }
