@@ -260,9 +260,7 @@ const make = Effect.gen(function* () {
   const filesOnDisk = (...input: Parameters<typeof checkedFiles>) =>
     Effect.map(checkedFiles(...input), (files) =>
       files.map((file) =>
-        file.path === "SKILL.md"
-          ? { ...file, text: withSkillNote(file.text, source.linked !== true) }
-          : file,
+        file.path === "SKILL.md" ? { ...file, text: withSkillNote(file.text) } : file,
       ),
     );
 

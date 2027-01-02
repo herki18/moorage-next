@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageProduct } from "@t3tools/contracts/moorageProducts";
 import type { MoorageWorkList } from "@t3tools/contracts/moorageWork";
+import { msg, type M as MessageResolver } from "gt-i18n";
 
 import type { ProductEntry, ProjectEntry } from "./moorageWorkShapes.ts";
 import { workByPlace } from "./moorageWork.ts";
@@ -88,3 +89,10 @@ export function chooseProductsHome(
   const first = keepers.find((server) => !server.exampleWork) ?? keepers[0];
   return { home: first?.id ?? null, waiting: false };
 }
+
+/** A computer's line where the environments are shown, with the job it has for all of them. */
+export const mainServerLine = (
+  line: string,
+  isMainServer: boolean,
+  resolve: MessageResolver,
+): string => (isMainServer ? `${resolve(msg("Main server"))} · ${line}` : line);

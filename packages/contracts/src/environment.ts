@@ -313,6 +313,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * that keeps Products; that one takes none and answers `moorage.copies.sent`.
    */
   moorageCopies: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Moorage Next: its agents ask a linked main server for Work Items, skills and instructions, and
+   * one that keeps Products answers them.
+   */
+  moorageMainServer: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: says at `moorage.instructions.ofThread` what a thread was told of its Product. */
   moorageInstructions: Schema.optionalKey(Schema.Boolean),
   /** Moorage Next: keeps the MCP servers of Products and Projects, at `moorage.mcp.*`. */

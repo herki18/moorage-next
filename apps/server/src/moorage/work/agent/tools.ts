@@ -28,7 +28,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-import { offeredWhereWorkIsKept } from "../../offeredTools.ts";
+import { offeredWith } from "../../offeredTools.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -104,7 +104,7 @@ const NumberParameter = { number: MoorageWorkNumber };
 
 const ListTool = Tool.make("work_list", {
   description:
-    "List the Work Items and Milestones this server keeps, newest first, and the Projects to file under. `query` matches words in a title, or a number.",
+    "List the Work Items and Milestones, newest first, and the Projects to file under. `query` matches words in a title, or a number.",
   parameters: Schema.Struct({
     query: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
     project: Schema.optionalKey(MoorageProductSlug),
@@ -156,7 +156,7 @@ const ListTool = Tool.make("work_list", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const ReadTool = Tool.make("work_read", {
   description:
@@ -182,7 +182,7 @@ const ReadTool = Tool.make("work_read", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const FileTool = Tool.make("work_file", {
   description:
@@ -207,7 +207,7 @@ const FileTool = Tool.make("work_file", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const UpdateTool = Tool.make("work_update", {
   description:
@@ -232,7 +232,7 @@ const UpdateTool = Tool.make("work_update", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const DecideTool = Tool.make("work_decide", {
   description:
@@ -256,7 +256,7 @@ const DecideTool = Tool.make("work_decide", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const MarkDoneTool = Tool.make("work_mark_done", {
   description:
@@ -279,7 +279,7 @@ const MarkDoneTool = Tool.make("work_mark_done", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const SendBackTool = Tool.make("work_send_back", {
   description:
@@ -300,7 +300,7 @@ const SendBackTool = Tool.make("work_send_back", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const NoteTool = Tool.make("work_note", {
   description: "Add a note to a Work Item: what you found, checked or left for later.",
@@ -317,7 +317,7 @@ const NoteTool = Tool.make("work_note", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const RecordLandingTool = Tool.make("work_record_landing", {
   description:
@@ -337,7 +337,7 @@ const RecordLandingTool = Tool.make("work_record_landing", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const LinkPullRequestTool = Tool.make("work_link_pull_request", {
   description: "Link a pull request to the Work Item it carries.",
@@ -355,7 +355,7 @@ const LinkPullRequestTool = Tool.make("work_link_pull_request", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 const AttachTool = Tool.make("work_attach", {
   description:
@@ -375,7 +375,7 @@ const AttachTool = Tool.make("work_attach", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, offeredWhereWorkIsKept);
+  .annotate(McpSchema.EnabledWhen, offeredWith("work"));
 
 /** Copying and removing stay with the person: no tool here does them. */
 export const WorkToolkit = Toolkit.make(

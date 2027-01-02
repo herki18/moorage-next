@@ -45,6 +45,11 @@ export class ProductStore extends Context.Service<
     readonly projectOfRepository: (
       key: string,
     ) => Effect.Effect<MoorageProject | null, MoorageProductsUnavailableError>;
+    /**
+     * Names the job of main server, which this server has because it keeps Products. It is the same
+     * for good, also when the job moves to another computer with this storage.
+     */
+    readonly mainServerId: Effect.Effect<string, MoorageProductsUnavailableError>;
     /** The state on subscribing, then one event after each change. */
     readonly changes: Stream.Stream<MoorageProductsChange, MoorageProductsUnavailableError>;
     readonly addProduct: (
@@ -649,6 +654,12 @@ const make = Effect.gen(function* () {
   return ProductStore.of({
     list,
     projectOfRepository,
+    mainServerId: sql<{ readonly main_server_id: string }>`
+      SELECT main_server_id FROM products_state
+    `.pipe(
+      Effect.map(([row]) => row!.main_server_id),
+      Effect.mapError(unavailable("read")),
+    ),
     changes,
     addProduct,
     changeProduct,

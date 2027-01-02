@@ -49,6 +49,8 @@ import {
   useState,
 } from "react";
 
+import { mainServerLine } from "@t3tools/client-runtime/moorage-products";
+import { useMainServerId } from "~/moorage/products/store";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "~/env";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
@@ -1385,6 +1387,7 @@ const FleetScene = memo(function FleetScene({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const mainServerId = useMainServerId();
   const [hover, setHover] = useState<FleetFocus | null>(null);
   const [roving, setRoving] = useState(FLEET_CLIENT_NODE_ID);
   const [linkDrag, setLinkDrag] = useState<LinkDrag | null>(null);
@@ -2191,6 +2194,8 @@ const FleetScene = memo(function FleetScene({
           node.phase === "connected"
             ? status
             : gt`${{ status: environment ? savedBackendStatus(environment, m).text : status }}. Links unknown`;
+        const marked = (line: string) =>
+          mainServerLine(line, node.environmentId === mainServerId, m);
         const dimmed = !node.enabled || node.phase === "unsupported";
         const handle = layout.handles.get(node.id);
         const over = linkDrag?.overId === node.id;
@@ -2202,7 +2207,7 @@ const FleetScene = memo(function FleetScene({
                 rect,
                 [
                   node.label,
-                  spoken,
+                  marked(spoken),
                   ...routes.map(
                     (edge) =>
                       `${edge.routeLabel ?? routeKindLabel(edge.routeKind, gt)}: ${routeStateLabel(edge.state, gt)}`,
@@ -2248,7 +2253,7 @@ const FleetScene = memo(function FleetScene({
                       : "text-muted-foreground",
                   )}
                 >
-                  {status}
+                  {marked(status)}
                 </span>
               </span>
             </button>

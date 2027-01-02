@@ -1,6 +1,5 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageThreadInstructions } from "@t3tools/contracts/moorageInstructions";
-import type { MoorageProductsUnavailableError } from "@t3tools/contracts/moorageProducts";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import {
   buildProductInstructions,
@@ -18,7 +17,6 @@ import * as Stream from "effect/Stream";
 
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
-import type * as InstructionStore from "../products/InstructionStore.ts";
 import { checkoutKey } from "../products/repository.ts";
 import { instructionsByRepository } from "./instructionCopy.ts";
 
@@ -48,14 +46,12 @@ export class ThreadInstructions extends Context.Service<
       threadId: ThreadId,
       instructions: ReadonlyArray<ProductInstructions>,
     ) => Effect.Effect<void>;
-    /** Every Product and Project of these folders, also those without a text. */
-    readonly ownersAt: (
-      store: InstructionStore.InstructionStore["Service"],
+    /** The repositories these folders are checkouts of, as Projects name them. */
+    readonly repositoriesOf: (
       folders: ReadonlyArray<string>,
     ) => Effect.Effect<
-      ReadonlyArray<ProductInstructions>,
-      | MoorageProductsUnavailableError
-      | RepositoryIdentityResolver.RepositoryIdentityUnavailableError
+      ReadonlyArray<string>,
+      RepositoryIdentityResolver.RepositoryIdentityUnavailableError
     >;
     /** Each time a thread was told something new. */
     readonly changes: Stream.Stream<void>;
@@ -73,6 +69,14 @@ const encodeReceived = Schema.encodeSync(ReceivedJson);
 const decodeReceived = Schema.decodeEffect(ReceivedJson);
 
 const ownerKey = ({ kind, slug }: Pick<ProductInstructions, "kind" | "slug">) => `${kind}:${slug}`;
+
+/** Each owner once, the Products before the Projects. */
+export const ownersInOrder = (
+  found: ReadonlyArray<ProductInstructions>,
+): ReadonlyArray<ProductInstructions> =>
+  [...new Map(found.map((entry) => [ownerKey(entry), entry])).values()].toSorted(
+    (left, right) => Number(left.kind === "project") - Number(right.kind === "project"),
+  );
 
 const make = Effect.gen(function* () {
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -106,22 +110,15 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const inFolders = Effect.fnUntraced(function* <E>(
+  const repositoriesOf = Effect.fn("ThreadInstructions.repositoriesOf")(function* (
     folders: ReadonlyArray<string>,
-    forRepositories: (
-      keys: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyArray<ProductInstructions>, E>,
   ) {
     const keys = yield* Effect.forEach([...new Set(folders)], (folder) =>
       Effect.map(identities.resolve(folder), (identity) =>
         identity === null ? [] : [checkoutKey(identity)],
       ),
     );
-    const found = yield* forRepositories([...new Set(keys.flat())]);
-    const each = new Map(found.map((entry) => [ownerKey(entry), entry]));
-    return [...each.values()].toSorted(
-      (left, right) => Number(left.kind === "project") - Number(right.kind === "project"),
-    );
+    return [...new Set(keys.flat())];
   });
 
   const forTurn: ThreadInstructions["Service"]["forTurn"] = Effect.fn("ThreadInstructions.forTurn")(
@@ -135,8 +132,10 @@ const make = Effect.gen(function* () {
         ),
       );
       if (Option.isNone(store)) return before;
-      return yield* inFolders(folders, store.value.forRepositories).pipe(
-        Effect.map((now) => {
+      return yield* repositoriesOf(folders).pipe(
+        Effect.flatMap(store.value.forRepositories),
+        Effect.map((found) => {
+          const now = ownersInOrder(found);
           const owners = new Set(now.map(ownerKey));
           const ended = before.filter((entry) => !owners.has(ownerKey(entry)));
           return [...now, ...ended.map((entry) => ({ ...entry, version: 0, text: "" }))];
@@ -164,11 +163,7 @@ const make = Effect.gen(function* () {
             : next,
       };
     }),
-    ownersAt: Effect.fn("ThreadInstructions.ownersAt")((from, folders) =>
-      inFolders(folders, (keys) =>
-        Effect.map(Effect.forEach(keys, from.ownersOf), (found) => found.flat()),
-      ),
-    ),
+    repositoriesOf,
     changes: Stream.fromPubSub(changed),
     received: Effect.fn("ThreadInstructions.received")(
       function* (threadId, instructions) {

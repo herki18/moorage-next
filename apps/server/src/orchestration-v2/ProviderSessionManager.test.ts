@@ -63,6 +63,9 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ReceivedCopies from "../moorage/copies/ReceivedCopies.ts";
+import * as MoorageDatabase from "../moorage/MoorageDatabase.ts";
+import { layerEnvironmentAuth } from "../peer/PeerLinks.testkit.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -2828,6 +2831,70 @@ it.effect(
             idleTimeoutMs: 1_000,
             mcpConfigs,
           }),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "gives new sessions a linked main server's tools, and leaves running ones as they are",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const mainServer = yield* Ref.make<ReceivedCopies.MainServer | null>(null);
+      const layerCopies = Layer.effect(
+        ReceivedCopies.ReceivedCopies,
+        Effect.map(ReceivedCopies.ReceivedCopies, (real) => ({
+          ...real,
+          mainServer: Ref.get(mainServer),
+        })),
+      ).pipe(
+        Layer.provide(ReceivedCopies.layer),
+        Layer.provide(MoorageDatabase.layerMemory),
+        Layer.provide(layerEnvironmentAuth("main-server-sessions-")),
+      );
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const open = Effect.fnUntraced(function* (threadId: ThreadId) {
+          const providerSessionId = yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          });
+          yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+          const token = (yield* Ref.get(mcpConfigs)).at(-1)!.authorizationHeader.slice(7);
+          const resolved = yield* registry.resolve(token);
+          return { token, work: resolved?.capabilities.has("work") };
+        });
+        const main = {
+          id: "job",
+          environmentId: EnvironmentId.make("environment-linux"),
+          label: "Linux",
+        };
+        // Heard of it, or lost it, while the thread's agent runs.
+        for (const [name, before, after] of [
+          ["thread-main-learned", null, main],
+          ["thread-main-lost", main, null],
+        ] as const) {
+          const threadId = ThreadId.make(name);
+          const now = yield* DateTime.now;
+          yield* eventSink.write({
+            events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+          });
+          yield* Ref.set(mainServer, before);
+          const first = yield* open(threadId);
+          assert.strictEqual(first.work, before !== null);
+          yield* Ref.set(mainServer, after);
+          assert.deepStrictEqual(yield* open(threadId), first);
+        }
+      }).pipe(
+        Effect.provide(
+          layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs }).pipe(Layer.provide(layerCopies)),
         ),
       );
     }),

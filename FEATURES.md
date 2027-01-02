@@ -122,6 +122,10 @@ and desktop app.
   ([#2](https://github.com/herki18/moorage-next/pull/2))
 - A thread holds its Work Items, and each item shows its threads. (moorage#7034,
   [#14](https://github.com/herki18/moorage-next/pull/14))
+- Agents on every linked computer use the same Work Items, skills and instructions, kept on one main
+  server. Each change shows the computer, thread and agent it came from, and a yes counts where you
+  typed it. While the main server is off, agents carry on and say what wasn't recorded. The map of
+  environments marks the main server. (Story 11766)
 - Agents read, file and update Work Items, and accept, reject or mark one Done when you ask.
   Accepting is one click, with no words needed. An agent that takes on an item nobody accepted is
   told to get your yes before it builds. An agent that another agent started decides on an item only

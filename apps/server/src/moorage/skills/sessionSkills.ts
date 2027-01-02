@@ -155,8 +155,13 @@ export const make = Effect.fnUntraced(function* (options: {
             serverText("managed_skills", text, text),
           ],
         };
-  const listOf = (skills: Skills | undefined): string =>
-    skills === undefined ? "" : skillsIndex({ ...skills, propose: canPropose, windows });
+  /** Names `skill_propose` only where the thread's session has it. */
+  const listOf = Effect.fnUntraced(function* (threadId: ThreadId, skills: Skills | undefined) {
+    if (skills === undefined) return "";
+    const session = yield* mcpSessions.read(threadId);
+    const propose = session?.capabilities?.has("skills-propose") === true;
+    return skillsIndex({ ...skills, propose, windows });
+  });
   /** Only Claude has the managed skills under a name of their own. */
   const pluginOf = (runtime: Runtime, inUse: Skills | undefined) =>
     runtime.driver === "claudeAgent" ? inUse : undefined;
@@ -213,7 +218,7 @@ export const make = Effect.fnUntraced(function* (options: {
               next ?? { skills: [], ended: held !== undefined && held.length > 0, changed: [] },
               held,
             )
-          : listOf(next);
+          : yield* listOf(input.threadId, next);
       const { runtimePolicy, message, inlineContextLength } = input;
       return {
         ...input,
@@ -238,7 +243,7 @@ export const make = Effect.fnUntraced(function* (options: {
     ) {
       return runtime.driver === "claudeAgent"
         ? runtimePolicy
-        : withSkillsText(runtimePolicy, listOf(yield* current(threadId)));
+        : withSkillsText(runtimePolicy, yield* listOf(threadId, yield* current(threadId)));
     }),
 
     forSteer: Effect.fn("sessionSkills.forSteer")(function* (

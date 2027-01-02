@@ -9298,6 +9298,7 @@
   ],
   "4f7615309fb51ffa": [["name"], " n’a pas été remis sur ", ["branch"]],
   "5b0ed3c4deb03dd0": [["name"], " est de nouveau sur ", ["branch"]],
+  "a0e673172f0a85a2": "Serveur principal",
   "130097f2d05ab111": "Il n'y a pas assez de place sur l'ordinateur. Libérez de l'espace, puis réessayez.",
   "30a386c12fff4853": "Ce dossier contient déjà quelque chose. Choisissez un autre dossier, puis réessayez.",
   "af3756943670c7df": "Ce dossier contient déjà une copie de ce dépôt. Vous pouvez l'utiliser telle quelle.",
