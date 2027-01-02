@@ -15,6 +15,7 @@ import {
 } from "@t3tools/client-runtime/composer-editor/trigger-continuation";
 import {
   isProviderSkillUserInvocable,
+  offersShortDelegate,
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
   skillReloadRefresh,
@@ -259,9 +260,15 @@ function triggerAt(
   text: string,
   selection: Selection | null,
   previous: ComposerTriggerSnapshot | null,
+  shortDelegate: boolean,
 ): ComposerTrigger | null {
   if (selection === null || selection.start !== selection.end) return null;
-  const trigger = continueComposerTrigger({ previous, text, cursor: selection.end });
+  const trigger = continueComposerTrigger({
+    previous,
+    text,
+    cursor: selection.end,
+    offersShortDelegate: shortDelegate,
+  });
   return trigger !== null && !isInsideMarkdownCode(text, selection.end) ? trigger : null;
 }
 
@@ -836,8 +843,13 @@ export const Composer = memo(function Composer(props: {
   const [handingOff, setHandingOff] = useState(false);
   const [sendInFlight, setSendInFlight] = useState(false);
   const sendInFlightRef = useRef(false);
-  const { followUpBehavior, composerEnterBehavior, rawAudioEnabled, dictationEnabled } =
-    useAtomValue(preferencesAtom);
+  const {
+    followUpBehavior,
+    composerEnterBehavior,
+    rawAudioEnabled,
+    dictationEnabled,
+    slashMenuCommands,
+  } = useAtomValue(preferencesAtom);
   // The draft's fitted text height, whether it has its own row above the controls (apps/mobile's
   // expanded editor), and the width it had inline, so a draft that fits there collapses again.
   const [textSize, setTextSize] = useState({
@@ -855,6 +867,7 @@ export const Composer = memo(function Composer(props: {
   );
   const local = useComposerLocalCommands(props.threadRef, props.run !== undefined, picks);
   const { project, cwd } = useComposerWorkspace(props.threadRef, props.run !== undefined, picks);
+  const shortDelegate = offersShortDelegate(slashMenuCommands, local.provider, cwd);
   // What the draft's `$skill` and `model:` mentions chip as.
   const skillLabels = useMemo(
     () =>
@@ -921,7 +934,7 @@ export const Composer = memo(function Composer(props: {
     if (range) saveDraftSelection(draftKey, text, range);
     const previous =
       trackedTrigger.current?.draftKey === draftKey ? trackedTrigger.current.snapshot : null;
-    const next = triggerAt(text, range, previous);
+    const next = triggerAt(text, range, previous, shortDelegate);
     trackedTrigger.current = {
       draftKey,
       snapshot: { text, cursor: range?.end ?? 0, trigger: next },
@@ -982,6 +995,7 @@ export const Composer = memo(function Composer(props: {
               trackedTrigger.current?.draftKey === draftKey
                 ? trackedTrigger.current.snapshot
                 : null,
+              shortDelegate,
             ),
             menuTrigger,
           ))
@@ -1407,7 +1421,7 @@ export const Composer = memo(function Composer(props: {
       );
       return;
     }
-    if (startsWithDelegateCommand(text)) {
+    if (startsWithDelegateCommand(text, shortDelegate)) {
       setError(m(DELEGATE_UNFINISHED));
       return;
     }

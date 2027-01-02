@@ -111,6 +111,7 @@ import {
   useComposerDraftSettings,
 } from "./use-composer-drafts";
 import { startsWithDelegateCommand } from "@t3tools/client-runtime/moorage-delegation";
+import { offersShortDelegate } from "@t3tools/client-runtime/providerSkills";
 import { DELEGATE_UNFINISHED } from "@t3tools/client-runtime/moorage-delegation-text";
 import { captainMenuState } from "@t3tools/client-runtime/state/captain";
 import {
@@ -298,6 +299,7 @@ export function useThreadComposerState(input: {
     selectedThread: selectedThreadShell,
     selectedThreadCreation,
     selectedThreadDetailRef,
+    selectedThreadProject,
     selectedEnvironmentRuntime,
   } = useThreadSelection();
   const resolve = useMessages();
@@ -396,6 +398,19 @@ export function useThreadComposerState(input: {
     : null;
   const modelSelection = selectedDraft.modelSelection ?? threadModelSelection;
   const providers = serverConfig?.providers;
+  const slashMenuCommands = AsyncResult.isSuccess(preferencesResult)
+    ? preferencesResult.value.slashMenuCommands
+    : undefined;
+  const isUnfinishedDelegate = (text: string) =>
+    startsWithDelegateCommand(text) &&
+    startsWithDelegateCommand(
+      text,
+      offersShortDelegate(
+        slashMenuCommands ?? {},
+        providers?.find((provider) => provider.instanceId === modelSelection?.instanceId),
+        selectedThread?.worktreePath ?? selectedThreadProject?.workspaceRoot,
+      ),
+    );
   const runtimeMode = threadDraftSettings.runtimeMode ?? selectedThread?.runtimeMode ?? null;
   // Plan mode is not offered to users; every send runs in build mode.
   const interactionMode = selectedThread ? DEFAULT_PROVIDER_INTERACTION_MODE : null;
@@ -606,7 +621,7 @@ export function useThreadComposerState(input: {
       );
       return;
     }
-    if (startsWithDelegateCommand(text)) {
+    if (isUnfinishedDelegate(text)) {
       Dialog.alert(resolve(msg("Queued message not updated")), resolve(DELEGATE_UNFINISHED));
       return;
     }
@@ -792,7 +807,7 @@ export function useThreadComposerState(input: {
       return null;
     }
 
-    if (startsWithDelegateCommand(text)) {
+    if (isUnfinishedDelegate(text)) {
       Dialog.alert(resolve(msg("Message not sent")), resolve(DELEGATE_UNFINISHED));
       return null;
     }

@@ -783,6 +783,7 @@ fork's file.
     `ComposerPromptEditorTiptap.tsx`, and in `components/chat` `ChatComposer.tsx`,
     `ComposerCommandMenu.tsx`, `ModelMentionChip.tsx`, `QueuedRunsControl.tsx`,
     `SkillInlineText.tsx`, `TimelineUserMessageRow.tsx`, `composerSlashCommandSearch.ts`,
+    `useComposerTriggerState.ts` (leaves `/d ` to an agent's own command),
     `composerSubmission.ts` and `useComposerMenuItems.ts`.
 - The new phone app's message box, model picker and `/` menu keep our parts in
   `apps/mobile-nitro/src/moorage/`, with single lines in T3 Code's `Composer.tsx`, `ModelPicker.tsx`

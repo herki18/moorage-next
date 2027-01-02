@@ -43,7 +43,7 @@ export function useDelegateMenu(input: {
 }): DelegateMenu {
   const m = useMessages();
   const { environmentId, own, providers, modelOptions } = input;
-  const isOpen = /\/delegate\s/iu.test(input.draftMessage);
+  const isOpen = /\/d(?:elegate)?\s/iu.test(input.draftMessage);
   const usage = useAtomValue(isOpen ? usageReaderAtom(environmentId) : CLOSED);
   const recent = useAtomValue(recentDelegationsAtom);
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;

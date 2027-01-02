@@ -4,20 +4,27 @@ import {
   continueComposerTrigger,
   resolveActiveComposerTrigger,
 } from "@t3tools/client-runtime/composer-editor/trigger-continuation";
+import { isShortDelegateTrigger } from "@t3tools/client-runtime/moorage-delegation";
 import type { ComposerTrigger } from "../../composer-logic";
 
 const isSameTrigger = (a: ComposerTrigger | null, b: ComposerTrigger | null) =>
   a !== null && b !== null && a.kind === b.kind && a.rangeStart === b.rangeStart;
 
 /** Edits open suggestions unless Escape dismissed the trigger; caret moves only close, resets can open. */
-export function useComposerTriggerState(initialTrigger: () => ComposerTrigger | null) {
-  const [trigger, setActiveTrigger] = useState(initialTrigger);
+export function useComposerTriggerState(
+  initialTrigger: () => ComposerTrigger | null,
+  offersShortDelegate?: boolean,
+) {
+  const offered = (next: ComposerTrigger | null) =>
+    offersShortDelegate === false && next !== null && isShortDelegateTrigger(next) ? null : next;
+  const [trigger, setActiveTrigger] = useState(() => offered(initialTrigger()));
   // Key handlers read this before React commits the state.
   const activeTriggerRef = useRef(trigger);
   const dismissedTriggerRef = useRef<ComposerTrigger | null>(null);
   const lastCaretRef = useRef<{ readonly text: string; readonly cursor: number } | null>(null);
 
-  const activate = (next: ComposerTrigger | null) => {
+  const activate = (candidate: ComposerTrigger | null) => {
+    const next = offered(candidate);
     activeTriggerRef.current = next;
     setActiveTrigger(next);
   };
@@ -53,6 +60,7 @@ export function useComposerTriggerState(initialTrigger: () => ComposerTrigger | 
                   : null,
             text,
             cursor,
+            offersShortDelegate,
           }),
     );
   };
@@ -62,7 +70,7 @@ export function useComposerTriggerState(initialTrigger: () => ComposerTrigger | 
     lastCaretRef.current = { text, cursor };
     const candidate = suppressed
       ? null
-      : resolveActiveComposerTrigger(activeTriggerRef.current, text, cursor);
+      : resolveActiveComposerTrigger(activeTriggerRef.current, text, cursor, offersShortDelegate);
     if (!isSameTrigger(dismissedTriggerRef.current, candidate)) {
       dismissedTriggerRef.current = null;
     }
@@ -71,7 +79,7 @@ export function useComposerTriggerState(initialTrigger: () => ComposerTrigger | 
 
   /** The trigger at the caret when its menu is the open one, otherwise null. */
   const resolveTrigger = (text: string, cursor: number) =>
-    resolveActiveComposerTrigger(activeTriggerRef.current, text, cursor);
+    resolveActiveComposerTrigger(activeTriggerRef.current, text, cursor, offersShortDelegate);
 
   /** Replaces the open trigger once its results settled, unless an edit came first. */
   const settleTrigger = (from: ComposerTrigger | null, to: ComposerTrigger | null) => {

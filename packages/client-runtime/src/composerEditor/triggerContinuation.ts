@@ -21,8 +21,12 @@ export interface ComposerTriggerSnapshot {
 // A space right after the `@` is prose, as in `meet @ 5pm`.
 const PATH_CONTINUATION_BOUNDARY = /^\s|[\n\r\t\uFFFC@]/u;
 
-const detectTrigger = (text: string, cursor: number): ComposerTrigger | null =>
-  detectDelegateTrigger(text, cursor) ?? detectComposerTrigger(text, cursor);
+const detectTrigger = (
+  text: string,
+  cursor: number,
+  offersShortDelegate?: boolean,
+): ComposerTrigger | null =>
+  detectDelegateTrigger(text, cursor, offersShortDelegate) ?? detectComposerTrigger(text, cursor);
 
 function clampCursor(text: string, cursor: number): number {
   if (!Number.isFinite(cursor)) return text.length;
@@ -56,10 +60,11 @@ export function resolveActiveComposerTrigger(
   active: ComposerTrigger | null,
   text: string,
   cursor: number,
+  offersShortDelegate?: boolean,
 ): ComposerTrigger | null {
   if (active === null) return null;
   const clampedCursor = clampCursor(text, cursor);
-  const direct = detectTrigger(text, clampedCursor);
+  const direct = detectTrigger(text, clampedCursor, offersShortDelegate);
   if (direct !== null && direct.kind === active.kind && direct.rangeStart === active.rangeStart) {
     return direct;
   }
@@ -79,9 +84,10 @@ export function continueComposerTrigger(input: {
   readonly previous: ComposerTriggerSnapshot | null;
   readonly text: string;
   readonly cursor: number;
+  readonly offersShortDelegate?: boolean | undefined;
 }): ComposerTrigger | null {
   const cursor = clampCursor(input.text, input.cursor);
-  const direct = detectTrigger(input.text, cursor);
+  const direct = detectTrigger(input.text, cursor, input.offersShortDelegate);
   if (direct !== null) {
     return direct.kind === "path" && direct.query.includes("\uFFFC") ? null : direct;
   }

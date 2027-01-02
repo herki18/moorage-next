@@ -75,6 +75,17 @@ describe("/delegate", () => {
       }),
     ).toEqual({ text, cursor: text.length });
   });
+
+  it("opens on `/d ` too, unless that is turned off or somebody's own command", () => {
+    const text = "Use /d 5 opus";
+    for (const previous of [undefined, null]) {
+      expect(detectComposerMenuTrigger(text, text.length, previous)).toMatchObject({
+        query: "delegate 5 opus",
+        rangeStart: 4,
+      });
+      expect(detectComposerMenuTrigger(text, text.length, previous, false)).toBeNull();
+    }
+  });
 });
 
 describe("mobile slash commands", () => {
