@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { MOORAGE_CHECKS_MAX_LENGTH } from "@t3tools/contracts/moorageProducts";
 import { Navigate, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { BoxesIcon, ChevronRightIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import {
@@ -379,13 +380,18 @@ function ProjectFields({ project }: { readonly project: ProjectEntry }) {
         />
         <SettingsRow
           title="Checks"
-          description="Run before a pull request opens, and their result is shown with it."
+          description="Agents run them before they open a pull request, and write the result in it."
           control={
             <Field
               id="project-checks"
               label="Checks"
               value={project.checks}
               placeholder="pnpm test"
+              problemOf={(checks) =>
+                checks.length > MOORAGE_CHECKS_MAX_LENGTH
+                  ? "This is too long for agents. Put it in a script and name that here."
+                  : null
+              }
               revision={project.revision}
               onSave={(checks, revision) => updateProject(project.slug, { checks }, revision)}
             />
