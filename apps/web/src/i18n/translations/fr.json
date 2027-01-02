@@ -14371,6 +14371,7 @@
   "4f85f7af46f1ade0": ["Le code est sur ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "Le clonage a été annulé.",
   "2ff9600d12402ef2": "Clonage",
+  "5865712bf8f65965": "Mettez à jour Moorage Next sur cet ordinateur pour que ses agents puissent utiliser les éléments de travail.",
   "09eceda83cf2e2d6": [["titles"], " et ", ["more"], " de plus"],
   "bf7c1266e9cde3a9": ["Retirer ", ["folder"], " de ", ["project"], " ?"],
   "0a6b2a9ce6833221": ["Le dossier et ses fichiers restent sur ", ["computer"], ". « L'utiliser » dans « Récupérer le code » sur le même dossier le ramène."],
@@ -14395,6 +14396,7 @@
   "53eccee766fc07f8": [["branch"], " est utilisée dans un autre dossier : ", ["folder"], "."],
   "4f7615309fb51ffa": [["name"], " n’a pas été remis sur ", ["branch"]],
   "5b0ed3c4deb03dd0": [["name"], " est de nouveau sur ", ["branch"]],
+  "a0e673172f0a85a2": "Serveur principal",
   "fcf16699f1c5c4a4": [
     [
       "count",

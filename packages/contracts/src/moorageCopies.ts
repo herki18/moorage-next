@@ -35,6 +35,8 @@ export const MoorageCopyRequest = Schema.Struct({
   from: Schema.Struct({
     environmentId: EnvironmentId,
     label: Schema.String.check(Schema.isMaxLength(256)),
+    /** Names the job of main server for good, whichever computer has it. Older servers send none. */
+    mainServer: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
   }),
   /** Left out to ask first whether it is needed. */
   body: Schema.optionalKey(Schema.String),
@@ -104,6 +106,8 @@ export const MoorageCopiesSent = Schema.Struct({
       environmentId: EnvironmentId,
       label: Schema.String,
       copies: Schema.Array(MoorageSentCopy),
+      /** False for a version whose agents can't use this server's Work Items; absent until asked. */
+      agentsAsk: Schema.optionalKey(Schema.Boolean),
     }),
   ),
 });

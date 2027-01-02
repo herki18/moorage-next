@@ -27,10 +27,11 @@ const ALL_MCP_CAPABILITIES = [
   "pull-requests",
   "issues",
   "background-wait",
-  // Moorage Next: the Work tools, on the server that keeps Work (apps/server/src/moorage/work/agent).
+  // Moorage Next: the Work and instruction tools, and where Projects' code is, which only the server
+  // that keeps them can say (apps/server/src/moorage/agentSession.ts).
   "work",
-  // Moorage Next: reading Skills, on a server that keeps or was sent some, and suggesting changes,
-  // only where they are kept (apps/server/src/moorage/skills/agent).
+  "project-code",
+  // Moorage Next: reading Skills and suggesting changes (apps/server/src/moorage/skills/agent).
   "skills",
   "skills-propose",
 ] as const;

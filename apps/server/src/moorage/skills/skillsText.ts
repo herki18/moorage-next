@@ -12,16 +12,11 @@ const NOTE_START = "Note from Moorage, not part of the skill:";
  * Goes with a skill where an agent reads it. In the instructions, far from the moment, agents passed
  * over it: they lost rules they were told, and bent the work to make a wrong check pass.
  */
-export const skillNote = (propose: boolean): string =>
-  `${NOTE_START} if this skill contradicts itself or the project, or its script fails for that reason, don't change the project to make it pass. Say in your reply what is wrong with the skill${
-    propose
-      ? ", and suggest the fix with `skill_propose`. When the user gives you a rule that holds from now on and belongs here, finish the task, then suggest that too, once"
-      : ""
-  }.`;
+export const skillNote = `${NOTE_START} if this skill contradicts itself or the project, or its script fails for that reason, don't change the project to make it pass. Say in your reply what is wrong with the skill, and suggest the fix with \`skill_propose\`. When the user gives you a rule that holds from now on and belongs here, finish the task, then suggest that too, once.`;
 
 /** For what agents read on disk. */
-export const withSkillNote = (skillMd: string, propose: boolean): string =>
-  `${skillMd.trimEnd()}\n\n---\n${skillNote(propose)}\n`;
+export const withSkillNote = (skillMd: string): string =>
+  `${skillMd.trimEnd()}\n\n---\n${skillNote}\n`;
 
 const NOTE_ON_DISK = new RegExp(`(?:\\r?\\n)+---\\r?\\n${NOTE_START}.*`);
 /** An agent can send back the text it read on disk, with something new under the note. */

@@ -33,7 +33,8 @@ login nor a socket handshake authorizes an RPC. Check each method in
   Closing, replacing or archiving invalidates every token.
 - [Outside MCP](../../apps/server/src/auth/McpOAuth.ts) uses PKCE and stateless registration.
   Reject this audience outside `/mcp` except dedicated [peer routes](05_remote.md#peer-links),
-  Moorage Next's copies among them.
+  Moorage Next's copies among them. Its `moorage_main_server` tool saves Work Items and skills for
+  the agents of another server, so it admits only a full-access peer link.
   Declare [tool access](../../apps/server/src/mcp/McpToolAccess.ts) and enforce thread-only access
   in handlers. Workflows choose their own modes, so mutations and webhook paths require the
   highest mode allowed here. Narrower callers may read runs.
