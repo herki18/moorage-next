@@ -5,15 +5,16 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type AccountUsage, accountUsageReader } from "@t3tools/shared/moorageAccountUsage";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
-import { useState } from "react";
 
 import type { ModelOption } from "../features/modelPicker/modelOptions.ts";
 import { AccountLimits } from "../features/thread/ComposerUsageLimits.tsx";
+import { useNowMinuteMs } from "../features/usage/UsageLimits.tsx";
 import { useMessages } from "../i18n/messages.ts";
 import { environmentPresentations } from "../state/environments.ts";
 import { preferencesAtom } from "../state/preferences.ts";
 import { useTheme } from "../ui/theme.ts";
 import {
+  type ModelUsage,
   modelUsageLabel,
   sameUsageMark,
   spokenUsage,
@@ -31,7 +32,7 @@ export interface RailUsage {
   readonly spoken: string;
 }
 
-export type ModelUsage = NonNullable<ReturnType<typeof modelUsageLabel>>;
+export type { ModelUsage };
 
 export interface AccountCard {
   readonly usage: AccountUsage;
@@ -45,14 +46,32 @@ export const sameRailUsage = (left: RailUsage | null, right: RailUsage | null) =
   left?.spoken === right?.spoken && sameUsageMark(left?.mark ?? null, right?.mark ?? null);
 
 export const sameModelUsage = (left: ModelUsage | null, right: ModelUsage | null) =>
-  left?.text === right?.text && left?.level === right?.level;
+  left?.text === right?.text && left?.level === right?.level && left?.spoken === right?.spoken;
 
 export const railAccessibilityTitle = (row: {
   readonly title: string;
   readonly usage: RailUsage | null;
 }) => [row.title, row.usage?.spoken].filter(Boolean).join(", ");
 
-/** What's left on each account the model sheet lists, as of when the sheet was first opened. */
+/** What a screen reader says for a model's row. */
+export const modelAccessibilityTitle = (row: {
+  readonly option: ModelOption;
+  readonly showProvider: boolean;
+  readonly usage: ModelUsage | null;
+}) =>
+  [
+    row.option.label,
+    row.showProvider ? row.option.providerLabel : null,
+    row.option.notice,
+    row.usage?.spoken,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+/**
+ * What's left on each account the model sheet lists. The sheet's React root outlives every opening,
+ * so the time follows a clock, like the model button's.
+ */
 export function useModelPickerUsage(
   environmentId: EnvironmentId | null,
   groups: ReadonlyArray<{ readonly providerKey: string }>,
@@ -60,7 +79,7 @@ export function useModelPickerUsage(
 ) {
   const m = useMessages();
   const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
-  const [now] = useState(() => Date.now());
+  const now = useNowMinuteMs();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const accounts = new Map<string, AccountUsage>();
   if (environmentId !== null) {
@@ -95,7 +114,7 @@ export function useModelPickerUsage(
         usage,
         environmentId,
         now,
-        signature: JSON.stringify([usage.account, usage.limits, showUsed]),
+        signature: JSON.stringify([usage.account, usage.limits, showUsed, now]),
       };
       return { type: "account" as const, key: `account:${providerKey}`, data };
     },
@@ -123,7 +142,7 @@ export function ModelUsageText({ usage }: { readonly usage: ModelUsage | null })
   return (
     <Text
       fontSize={12}
-      color={usageLevelColor(usage.level, theme.secondary)}
+      color={usageLevelColor(usage.level, theme, theme.secondary)}
       numberOfLines={1}
       layout={{ flexShrink: 0 }}
     >

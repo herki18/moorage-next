@@ -1,18 +1,25 @@
+import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
 import {
   type AccountUsage,
   type AccountUsageLevel,
   accountUsageForModel,
+  accountsInUseFirst,
 } from "@t3tools/shared/moorageAccountUsage";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
-import { View } from "nitro-ui-renderer";
+import { Text, View } from "nitro-ui-renderer";
 
-import type { MessageResolver } from "../i18n/messages.ts";
+import { type MessageResolver, useMessages } from "../i18n/messages.ts";
 import { useProviderColors } from "../features/usage/usageColors.ts";
 import { usageProviderKind } from "../features/usage/usageProviders.ts";
-import { useTheme } from "../ui/theme.ts";
+import { useNowMinuteMs } from "../features/usage/UsageLimits.tsx";
+import { environmentPresentations } from "../state/environments.ts";
+import { type Theme, useTheme } from "../ui/theme.ts";
 
 /** What a row needs to draw an account's bar, kept small so list rows compare cheaply. */
 export type UsageMark = {
@@ -94,8 +101,9 @@ export function UsageDot(props: { readonly mark: UsageMark | null }) {
   );
 }
 
-export const usageLevelColor = (level: AccountUsageLevel, muted: string) =>
-  level === "ok" ? muted : LEVEL_COLOR[level];
+/** The color of words about a level: the marks' own colors are too light to read as text. */
+export const usageLevelColor = (level: AccountUsageLevel, theme: Theme, ok: string) =>
+  level === "ok" ? ok : level === "low" ? theme.warningForeground : theme.danger;
 
 /** What's left on an account as a screen reader says it, with the reset once it is low. */
 export function spokenUsage(
@@ -118,6 +126,13 @@ export function spokenUsage(
     .join(", ");
 }
 
+export interface ModelUsage {
+  readonly text: string;
+  readonly level: AccountUsageLevel;
+  /** The same as a screen reader says it. */
+  readonly spoken: string | null;
+}
+
 /** What's left of the limit that runs out first for one model, beside it in the model sheet. */
 export function modelUsageLabel(
   usage: AccountUsage | undefined,
@@ -125,7 +140,7 @@ export function modelUsageLabel(
   now: number,
   showUsed: boolean,
   m: MessageResolver,
-): { readonly text: string; readonly level: AccountUsageLevel } | null {
+): ModelUsage | null {
   if (!usage) return null;
   const narrowed = accountUsageForModel(usage, model, now);
   const window = narrowed.tightest;
@@ -137,5 +152,44 @@ export function modelUsageLabel(
       ? m(msg`${{ limit }} ${{ used: usageLimitDisplayPercent(remaining, true) }}% used`)
       : m(msg`${{ limit }} ${{ remaining }}%`),
     level: narrowed.level,
+    spoken: spokenUsage(narrowed, now, showUsed, m),
   };
+}
+
+/** The accounts of the usage limits card, the one in use first, with the model sheet's numbers. */
+export function useAccountsInUseFirst(
+  report: UsageLimitsReport | null,
+  environmentId: EnvironmentId,
+  selection: ModelSelection | null,
+) {
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const now = useNowMinuteMs();
+  return {
+    accounts:
+      report && selection
+        ? accountsInUseFirst({ presentations, environmentId, now }, selection, report.accounts)
+        : [],
+    now,
+  };
+}
+
+export function InUseBadge() {
+  const theme = useTheme();
+  const m = useMessages();
+  return (
+    <View
+      layout={{
+        flexShrink: 0,
+        paddingLeft: 6,
+        paddingRight: 6,
+        paddingTop: 2,
+        paddingBottom: 2,
+      }}
+      style={{ background: theme.subtle, cornerRadius: 6 }}
+    >
+      <Text fontSize={11} fontWeight="semibold" color={theme.muted}>
+        {m(msg({ context: "the account the selected model runs on" })`In use`)}
+      </Text>
+    </View>
+  );
 }

@@ -81,6 +81,7 @@ import {
 import { ChatGptSharingStatus } from "./ChatGptSharingStatus";
 import { environmentCatalog } from "../../connection/catalog";
 import { useEnvironmentQuery } from "../../state/query";
+import { useNowMinuteMs } from "../../lib/clock";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useThreadReportedModelSelection } from "../../state/entities";
 import {
@@ -116,6 +117,7 @@ import {
   SheetAccountLimits,
   useAccountUsageLabel,
   useAccountUsages,
+  useModelUsageLabel,
 } from "../../moorage/modelPicker/AccountUsage";
 import {
   compatibleRuntimeModeForChoices,
@@ -397,7 +399,7 @@ function ThreadSettingsSessionProvider(
     props.environmentId ? environmentCatalog.stateAtom(props.environmentId) : null,
   ).data;
   const connectionGeneration = connection?.phase === "connected" ? connection.generation : null;
-  const [usageNow] = useState(() => Date.now());
+  const usageNow = useNowMinuteMs();
   const pendingFavorites = useRef(
     new Map<string, { favorite: boolean; settings: ServerSettings; pending: boolean }>(),
   );
@@ -749,6 +751,8 @@ function ThreadSettingsModelListRow(props: {
   readonly showProvider?: boolean | undefined;
 }) {
   const session = useThreadSettingsSession();
+  const usageLabel = useModelUsageLabel();
+  const usage = session.accountUsage.get(props.option.providerKey);
   const onPress = () => session.pressModel(props.option);
 
   return (
@@ -760,13 +764,8 @@ function ThreadSettingsModelListRow(props: {
       option={props.option}
       showProvider={props.showProvider === true}
       selected={session.isApplied(props.option)}
-      usage={
-        <ModelRowUsage
-          usage={session.accountUsage.get(props.option.providerKey)}
-          model={props.option.slug}
-          now={session.usageNow}
-        />
-      }
+      usage={<ModelRowUsage usage={usage} model={props.option.slug} now={session.usageNow} />}
+      usageLabel={usageLabel(usage, props.option.slug, session.usageNow)}
     />
   );
 }

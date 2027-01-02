@@ -98,6 +98,7 @@ import { ProviderIcon, ProviderInstanceIcon } from "./ProviderIcon.tsx";
 import {
   type AccountCard,
   AccountCardView,
+  modelAccessibilityTitle,
   type ModelUsage,
   ModelUsageText,
   railAccessibilityTitle,
@@ -400,6 +401,7 @@ function ModelRowView(props: MainRowMap["model"]) {
       >
         <Pressable
           onPress={() => actions?.current.selectModel(props.option.key)}
+          accessibilityTitle={modelAccessibilityTitle(props)}
           layout={{
             flex: 1,
             flexDirection: "row",

@@ -3,10 +3,12 @@ import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
 import {
   type AccountUsage,
   accountUsageForModel,
   accountUsageReader,
+  accountsInUseFirst,
 } from "@t3tools/shared/moorageAccountUsage";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
@@ -73,6 +75,38 @@ export function useAccountUsageLabel() {
       .filter(Boolean)
       .join(", ");
   };
+}
+
+/** What a screen reader says is left of the limit that runs out first for one model. */
+export function useModelUsageLabel() {
+  const label = useAccountUsageLabel();
+  return (usage: AccountUsage | undefined, model: string, now: number) =>
+    usage ? label(accountUsageForModel(usage, model, now), now) : null;
+}
+
+/** The accounts of the usage limits card, the one in use first, with the model sheet's numbers. */
+export function useAccountsInUseFirst(
+  report: UsageLimitsReport,
+  environmentId: EnvironmentId,
+  selection: ModelSelection,
+) {
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const now = useNowMinuteMs();
+  return {
+    accounts: accountsInUseFirst({ presentations, environmentId, now }, selection, report.accounts),
+    now,
+  };
+}
+
+export function InUseBadge() {
+  const gt = useGT();
+  return (
+    <View className="shrink-0 rounded-md bg-foreground/[0.07] px-1.5 py-0.5">
+      <Text className="text-3xs font-t3-semibold text-foreground-muted">
+        {gt({ context: "the account the selected model runs on" })`In use`}
+      </Text>
+    </View>
+  );
 }
 
 function useLimitColor(usage: AccountUsage | null | undefined): string | undefined {
@@ -178,8 +212,8 @@ export function RailAccountUsage({ usage }: { readonly usage: AccountUsage | und
 
 const LEVEL_TEXT = {
   ok: "text-foreground-muted",
-  low: "text-amber-500",
-  out: "text-red-500",
+  low: "text-warning-foreground",
+  out: "text-danger-foreground",
 } as const;
 
 /** What's left of the limit that runs out first for one model, beside it in the model sheet. */

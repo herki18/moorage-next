@@ -4,8 +4,8 @@ import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsage
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { accountUsageReader } from "./moorageAccountUsage.ts";
-import { exhaustedUsageWindow } from "./usageLimits.ts";
+import { accountsInUseFirst, accountUsageReader } from "./moorageAccountUsage.ts";
+import { collectProviderUsageLimits, exhaustedUsageWindow } from "./usageLimits.ts";
 
 const now = Date.parse("2026-12-16T12:00:00.000Z");
 const here = EnvironmentId.make("here");
@@ -193,5 +193,53 @@ describe("accountUsageReader", () => {
         if (model === null && stopped) expect(usage?.tightest?.resetsAt).toBe(stopped.resetsAt);
       }
     }
+  });
+});
+
+describe("accountsInUseFirst", () => {
+  const shared = "me@example.com";
+  const providers = [
+    provider("other", { email: "other@example.com", windows: [window("seven_day", 5)] }),
+    provider("first", { email: shared, windows: [window("seven_day", 40)] }),
+    provider("second", { email: shared, windows: [window("seven_day", 40)] }),
+    provider("signed-out", {}),
+  ];
+  const elsewhere = provider("remote", {
+    email: shared,
+    windows: [window("seven_day", 90)],
+    checkedAt: "2026-12-16T11:30:00.000Z",
+  });
+  const shown = (name: string) => {
+    const instanceId = ProviderInstanceId.make(name);
+    return accountsInUseFirst(
+      {
+        presentations: new Map([
+          [here, machine(providers)],
+          [there, machine([elsewhere])],
+        ]),
+        environmentId: here,
+        now,
+      },
+      { instanceId },
+      collectProviderUsageLimits(instanceId, providers, [], now)?.accounts ?? [],
+    ).map(({ account, inUse }) => [
+      account.displayName,
+      account.limits.windows[0]?.usedPercent,
+      inUse,
+    ]);
+  };
+
+  it("leads with the selected login, under its own name and with the picker's numbers", () => {
+    expect(shown("second")).toEqual([
+      ["second", 90, true],
+      ["other", 5, false],
+    ]);
+  });
+
+  it("marks no account when the selected login reports none", () => {
+    expect(shown("signed-out")).toEqual([
+      ["other", 5, false],
+      ["first", 90, false],
+    ]);
   });
 });
