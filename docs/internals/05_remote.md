@@ -9,6 +9,8 @@ across competing initializers.
 
 - [Peer calls](../../apps/server/src/peer/PeerLinks.ts) intersect `T3-Mode-Limit` with the target's grant.
   Namespace retry keys by caller because callers share one target session.
+- An "any account" id (Moorage Next) goes over the link as written. The target picks, since only it
+  knows its accounts and their limits, and never says what they have left except in a refusal.
 - Below Full access, preserve [linkOrigin](../../apps/server/src/mcp/linkOrigin.ts) through forks,
   children and spawns. Only same-origin threads may be changed. No project, settings, schedule
   or link changes. Skip setup and layout commands. Refuse launches requiring a layout.

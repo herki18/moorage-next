@@ -70,6 +70,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
+import { AskedTarget } from "../moorage/delegation/askedTarget.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
@@ -318,6 +319,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     }),
   ).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(Layer.succeed(AskedTarget, { resolve: ({ target }) => Effect.succeed(target) })),
     Layer.provide(layerLiveThreadShell),
     Layer.provide(makeLayerMcpSupport("t3-mcp-http-server-test-")),
     Layer.provideMerge(NodeServices.layer),

@@ -4,6 +4,7 @@ import { PROJECT_SCRIPT_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import {
   type CheckoutFailure,
+  hasMoorageSetup,
   moorageWorktreeSetup,
   withMoorageWorktreeSetup,
 } from "@t3tools/contracts/moorageCheckout";
@@ -386,15 +387,68 @@ export function createProjectStart(app: ProjectStartApp) {
     });
   }
 
+  /** Gives the folder the Project's setup as it is now. False when it was not saved. */
+  async function refreshSetup(project: ProjectEntry, checkout: AdoptedCheckout): Promise<boolean> {
+    const { environmentId, id } = checkout;
+    const file = await app.projectFile(environmentId, checkout.workspaceRoot);
+    const settings = app.settingsOf(environmentId);
+    if (!settings || file === undefined) return false;
+    const scripts = withMoorageWorktreeSetup(
+      resolveProjectScripts(settings, checkout),
+      moorageWorktreeSetup(file, project.setup),
+    );
+    return scripts === null || app.updateProject(scopeProjectRef(environmentId, id), { scripts });
+  }
+
+  /**
+   * The Project's setup each folder was last compared with, until the folder has it. So a folder
+   * whose own `t3.json` decides is read once, not at every change of anything.
+   */
+  const compared = new Map<string, string>();
+
+  /**
+   * A Project's setup that changed reaches the folders that have it or start its threads, on each
+   * computer as soon as it is connected. Most need no look: what they run is what the Project says.
+   */
+  function refreshSetups(projects: ReadonlyArray<ProjectEntry>): void {
+    const folders = app.folders();
+    for (const project of projects) {
+      const setup = moorageWorktreeSetup(null, project.setup);
+      for (const checkout of checkoutsOf([project], folders)) {
+        const { environmentId, id } = checkout;
+        const settings = app.settingsOf(environmentId);
+        if (!settings || !maySaveSetup(environmentId)) continue;
+        const scripts = resolveProjectScripts(settings, checkout);
+        const startsThreads = project.defaultCheckouts?.some(
+          (kept) => kept.environmentId === environmentId && kept.projectId === id,
+        );
+        if (!startsThreads && !hasMoorageSetup(scripts)) continue;
+        const folder = JSON.stringify([environmentId, id]);
+        if (withMoorageWorktreeSetup(scripts, setup) === null) {
+          compared.delete(folder);
+          continue;
+        }
+        if (compared.get(folder) === project.setup) continue;
+        compared.set(folder, project.setup);
+        void refreshSetup(project, checkout).then((saved) => {
+          // Its computer may have gone away meanwhile.
+          if (!saved && compared.get(folder) === project.setup) compared.delete(folder);
+        });
+      }
+    }
+  }
+
   /** Folders already asked for, so each is once while the app is open. */
   const looked = new Set<string>();
 
   /**
    * Folders that were on a computer before the Project was, such as a person's own clone, become the
    * Project's as soon as both are known. Their new threads then get a worktree each in every app,
-   * and no agent has a reason to switch the branch of the folder itself.
+   * and no agent has a reason to switch the branch of the folder itself. Those that are its already
+   * get its setup when that changed.
    */
   function adoptFoundCheckouts(projects: ReadonlyArray<ProjectEntry>): void {
+    refreshSetups(projects);
     const folders = app.folders();
     for (const project of projects) {
       const checkouts = checkoutsOf([project], folders);

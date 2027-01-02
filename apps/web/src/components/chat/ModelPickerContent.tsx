@@ -930,6 +930,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
+    accountUsage,
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {

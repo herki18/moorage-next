@@ -47,6 +47,7 @@ import * as Tool from "effect/ai/Tool";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { withExecutedModelNote } from "@t3tools/provider-core/server/subagentProjection";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { anyAccountOf } from "@t3tools/shared/moorageAnyAccount";
 import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 
 import * as ToolFailures from "../mcp/ToolFailures.ts";
@@ -338,6 +339,20 @@ const make = Effect.gen(function* () {
     return chosen.providerInstanceId;
   });
 
+  /** The link to an environment that picks the account itself for an "any account" id. */
+  const anyAccountPeer = Effect.fn("RemoteDelegation.anyAccountPeer")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    const { link, capabilities } = yield* links
+      .resolve(environmentId)
+      .pipe(Effect.mapError(PeerMcpClient.fromLinkError));
+    if (capabilities.moorageAnyAccount === true) return link;
+    return yield* new OrchestratorMcpFailure({
+      code: "provider_unavailable",
+      message: `${link.label} runs a version that cannot pick an account itself, so nothing was started. Tell the user to update Moorage Next there or name one of its accounts; start no substitute.`,
+    });
+  });
+
   const delegate: RemoteDelegation["Service"]["delegate"] = Effect.fn("RemoteDelegation.delegate")(
     function* (scope, input) {
       const parent = yield* threads
@@ -429,6 +444,8 @@ const make = Effect.gen(function* () {
         parent.thread.projectId,
         target.projectId,
       );
+      const peer =
+        anyAccountOf(instanceId) === null ? null : yield* anyAccountPeer(target.environmentId);
       // One key for the launch there and the record here, so a retry finds both.
       // Both are scoped to the provider session, as every key a caller passes is:
       // the forwarder scopes the launch's, and the record's names it.
@@ -467,8 +484,18 @@ const make = Effect.gen(function* () {
             threadId: parent.thread.id,
             title: parent.thread.title,
           },
+          ...(peer === null ? {} : { delegatedFromRun: parentRun.id }),
         })
         .pipe(
+          // Its answer says which accounts are used up "here", and that is there.
+          Effect.mapError((error) =>
+            peer !== null && error.code === "provider_unavailable"
+              ? new OrchestratorMcpFailure({
+                  code: error.code,
+                  message: `On ${peer.label}: ${error.message}`,
+                })
+              : error,
+          ),
           Effect.catchIf(
             (error) =>
               input.isolation === "worktree" &&

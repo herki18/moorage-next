@@ -1,26 +1,30 @@
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
 import { T, useGT } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { InUseBadge, useAccountsInUseFirst } from "../../moorage/modelPicker/AccountUsage";
 import { AccountLimits, ResetCredits } from "../usage/UsageLimitsSection";
 
 export function ComposerUsageLimits({
   report,
   environmentId,
+  modelSelection,
   maxHeight,
   onClose,
 }: {
   readonly report: UsageLimitsReport;
   readonly environmentId: EnvironmentId;
+  readonly modelSelection: ModelSelection;
   readonly maxHeight: number;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const now = Date.parse(report.createdAt);
+  const { accounts, now } = useAccountsInUseFirst(report, environmentId, modelSelection);
   const close = (
     <Pressable
       accessibilityLabel={gt`Dismiss usage limits`}
@@ -35,7 +39,7 @@ export function ComposerUsageLimits({
   return (
     <View className="overflow-hidden rounded-[20px] border-continuous bg-card">
       <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={{ maxHeight }}>
-        {report.accounts.map((account, index) => {
+        {accounts.map(({ account, inUse }, index) => {
           const resetCreditInput =
             account.resetCreditInput ??
             (account.instanceId ? { instanceId: account.instanceId } : undefined);
@@ -58,8 +62,16 @@ export function ComposerUsageLimits({
               }
               detail={account.plan}
               limits={account.limits}
+              pickerLevels
               now={now}
-              trailing={index === 0 ? close : undefined}
+              trailing={
+                index === 0 ? (
+                  <View className="shrink-0 flex-row items-center gap-2">
+                    {inUse ? <InUseBadge /> : null}
+                    {close}
+                  </View>
+                ) : undefined
+              }
               footer={
                 resetCreditInput && account.limits.resetCredits ? (
                   <ResetCredits

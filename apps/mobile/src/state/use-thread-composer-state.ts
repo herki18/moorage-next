@@ -110,6 +110,10 @@ import {
   useComposerDraft,
   useComposerDraftSettings,
 } from "./use-composer-drafts";
+import {
+  messageModelSelection,
+  pickedQueuedModels,
+} from "@t3tools/client-runtime/moorage-message-model";
 import { startsWithDelegateCommand } from "@t3tools/client-runtime/moorage-delegation";
 import { DELEGATE_UNFINISHED } from "@t3tools/client-runtime/moorage-delegation-text";
 import { captainMenuState } from "@t3tools/client-runtime/state/captain";
@@ -687,6 +691,22 @@ export function useThreadComposerState(input: {
     scheduleUnusedComposerAttachmentCleanup(draft.attachments);
   };
 
+  /** What an unsent message keeps, so it follows the thread to another account by the time it is sent. */
+  const messageModel = (
+    thread: { readonly modelSelection: ModelSelection },
+    pick: ModelSelection,
+  ) => {
+    const modelSelection = messageModelSelection({
+      pick,
+      thread: thread.modelSelection,
+      ahead: [
+        ...pickedQueuedModels(selectedThreadProjection?.projection),
+        ...selectedThreadQueuedMessages.flatMap((message) => message.modelSelection ?? []),
+      ],
+    });
+    return modelSelection ? { modelSelection } : {};
+  };
+
   const onSendMessage = async (
     followUpOverride?: ActiveTurnComposerAction,
     beforeDispatch?: (
@@ -1016,7 +1036,7 @@ export function useThreadComposerState(input: {
       text,
       attachments,
       context: draft.context,
-      modelSelection,
+      ...messageModel(thread, modelSelection),
       runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(compactBeforeSend
@@ -1125,7 +1145,7 @@ export function useThreadComposerState(input: {
       text,
       restoreToDraft: false,
       attachments: [],
-      modelSelection,
+      ...messageModel(thread, modelSelection),
       runtimeMode: thread.runtimeMode,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       createdAt: metadata.createdAt,

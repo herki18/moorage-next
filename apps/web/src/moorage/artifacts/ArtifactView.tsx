@@ -57,6 +57,7 @@ import {
 } from "./kinds";
 import { useNoteDraft } from "./noteDraft";
 import { SnapFixedButton, SnapState } from "./SnapState";
+import type { CitedWords } from "./thread/citedWords";
 import { sendArtifact } from "./thread/pendingArtifacts";
 import { ThreadSelectionContext } from "./thread/selectionContext";
 import { useMakerName } from "./useMakerName";
@@ -223,6 +224,8 @@ export function ArtifactView({
   onClose,
   listToggle,
   find,
+  cited,
+  onCitedClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly artifact: MoorageArtifact;
@@ -243,6 +246,9 @@ export function ArtifactView({
   readonly listToggle?: ReactNode;
   /** The words a search found in it. */
   readonly find?: string | undefined;
+  /** The words of it that a citation was clicked for. They come before those of a search. */
+  readonly cited?: CitedWords | null;
+  readonly onCitedClose?: () => void;
 }) {
   const { number, kind, title, file, facts, removedAt } = artifact;
   const inBin = removedAt !== null;
@@ -428,7 +434,15 @@ export function ArtifactView({
           )}
         </div>
         <Waiting environmentId={environmentId} artifact={artifact} mayChange={mayChange} />
-        {find && compared === null ? (
+        {compared !== null ? null : cited ? (
+          <ArtifactFind
+            key={cited.click}
+            words={cited.text}
+            cited
+            scroller={scroller}
+            onClose={onCitedClose}
+          />
+        ) : find ? (
           <ArtifactFind key={find} words={find} scroller={scroller} />
         ) : null}
         <div

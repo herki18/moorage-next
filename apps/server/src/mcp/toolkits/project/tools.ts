@@ -50,6 +50,7 @@ import * as Struct from "effect/Struct";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
+import { AskedTarget } from "../../../moorage/delegation/askedTarget.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
@@ -250,6 +251,8 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     delegatedFrom: Schema.optional(
       OrchestrationV2DelegatedFrom.mapFields(Struct.omit(["claimId"])),
     ).annotateKey({ linkOnly: true }),
+    /** Set with `delegatedFrom`: the run there that asked, whose tasks are spread over accounts. */
+    delegatedFromRun: Schema.optional(RunId).annotateKey({ linkOnly: true }),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin).annotateKey({ linkOnly: true }),
   }),
@@ -266,6 +269,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ...shared.dependencies,
     ThreadLaunchService.ThreadLaunchService,
     LaunchNotices.LaunchNotices,
+    AskedTarget,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,
     FileSystem.FileSystem,

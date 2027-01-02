@@ -38,6 +38,7 @@ export type ScheduledTaskDraft = {
   readonly startFromOrigin: boolean;
   readonly runtimeMode: RuntimeMode;
   readonly gateScript: string;
+  readonly useAnotherAccount: boolean;
 };
 
 export type ScheduledTaskEditorSession = {
@@ -132,6 +133,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.startFromOrigin,
     draft.runtimeMode,
     draft.gateScript,
+    draft.useAnotherAccount,
   ]);
 }
 
@@ -204,6 +206,7 @@ export function createDraft(
     startFromOrigin: true,
     runtimeMode: "full-access",
     gateScript: "",
+    useAnotherAccount: false,
   };
 }
 
@@ -223,6 +226,7 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     enabled: task.enabled,
     runtimeMode: task.runtimeMode,
     gateScript: task.gateScript ?? "",
+    useAnotherAccount: task.useAnotherAccount === true,
   };
 }
 

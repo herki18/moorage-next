@@ -43,6 +43,7 @@ import {
   type WebhookFilterDraft,
   cannotInheritWebhookSettings,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import { offersOtherAccount } from "@t3tools/client-runtime/moorage-task-accounts";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import {
   SCHEDULED_TASK_TEMPLATES,
@@ -80,6 +81,7 @@ import {
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
+import { OtherAccountRow, TaskAccountNotes } from "../../moorage/TaskAccounts";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { withImplicitFastModeSelection } from "../../lib/providerOptions";
 import { useProjects, useEnvironmentServerConfig } from "../../state/entities";
@@ -902,6 +904,9 @@ function TaskForm({
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
+      ...(draft.useAnotherAccount === (draft.task?.useAnotherAccount ?? false)
+        ? {}
+        : { useAnotherAccount: draft.useAnotherAccount }),
       creationSource: draft.task?.creationSource ?? "mobile",
     };
     submissionPending.current = true;
@@ -1038,6 +1043,19 @@ function TaskForm({
               saving || dictationPending || environmentUnavailable || draft.threadId !== null
             }
           />
+          {offersOtherAccount(
+            config,
+            config?.environment.capabilities.moorageTaskAccounts,
+            draft,
+            draft.task,
+          ) ? (
+            <OtherAccountRow
+              value={draft.useAnotherAccount}
+              onValueChange={(useAnotherAccount) =>
+                setDraft((current) => ({ ...current, useAnotherAccount }))
+              }
+            />
+          ) : null}
         </SettingsSection>
 
         {offersThreadModes || draft.threadMode !== "new_thread" ? (
@@ -1751,6 +1769,7 @@ function EnvironmentTasks({
                   {task.blockedByPolicy}
                 </Text>
               ) : null}
+              <TaskAccountNotes environmentId={environmentId} task={task} now={now} />
               {task.lastRunError ? (
                 <Text className="text-sm text-danger-foreground" numberOfLines={2}>
                   <T>
