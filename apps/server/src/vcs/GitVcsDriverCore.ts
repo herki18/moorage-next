@@ -95,6 +95,7 @@ import {
 } from "../git/remoteRefs.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as ServerConfig from "../config.ts";
+import { makeSeedSubmodules } from "../moorage/threadFolders/seedSubmodules.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { windowsMountFor } from "../workspace/windowsDriveMount.ts";
 import { workspaceKey } from "../workspace/workspaceLease.ts";
@@ -11309,6 +11310,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       ":/.gitmodules",
     ]).pipe(Effect.map((entry) => entry.length > 0));
 
+  const seedSubmodules = yield* makeSeedSubmodules((cwd, args, stdin) =>
+    executeGit("GitVcsDriver.createWorktree.seedSubmodules", cwd, args, {
+      timeoutMs: null,
+      ...(stdin === undefined ? {} : { stdin }),
+    }).pipe(
+      Effect.map(({ stdout }) => stdout),
+      Effect.orElseSucceed(() => null),
+    ),
+  );
+
   const updateWorktreeSubmodules = Effect.fn("updateWorktreeSubmodules")(function* (
     worktreePath: string,
     options?: Pick<GitVcsDriver.CreateWorktreeOptions, "progress" | "submodules">,
@@ -11510,6 +11521,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ["submodule", "init"],
         { writesSharedConfig: true },
       ).pipe(
+        Effect.andThen(seedSubmodules(worktreePath)),
         Effect.andThen(checkOutUncheckedSubmodules(worktreePath)),
         Effect.andThen(updateSubmodules([])),
         Effect.matchEffect({
