@@ -311,7 +311,13 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
         }
         onAnswers={
           params.citeItemId && citeDraft && !saving && pendingSendOwnerKey !== citeDraft
-            ? (text) => putPageAnswers(citeDraft, params.name.replace(/\.html$/, ""), text)
+            ? (text) =>
+                putPageAnswers(
+                  citeDraft,
+                  params.attachmentId,
+                  params.name.replace(/\.html$/, ""),
+                  text,
+                )
             : undefined
         }
         nativeViewer={nativeViewer}

@@ -17,6 +17,7 @@ import { ArtifactDialog } from "./ArtifactDialog";
 import { draggedArtifact, readForMessage } from "./artifactFiles";
 import {
   sendArtifact,
+  type SentAnswers,
   takeAnswers,
   takeArtifacts,
   useWaitingArtifacts,
@@ -169,13 +170,16 @@ export function useComposerArtifacts({
     addText(attachmentTargetKey, `${before}${words}`, target, null);
   };
 
-  const answer = ({ title, answers }: { readonly title: string; readonly answers: string }) => {
-    const { start, end, value } = placePageAnswers({
+  const answer = ({ pageId, title, answers }: SentAnswers) => {
+    const placed = placePageAnswers({
       draftKey: attachmentTargetKey,
       draft: promptRef.current,
+      pageId,
       title,
       text: answers,
     });
+    if (placed === null) return;
+    const { start, end, value } = placed;
     replaceText(start, end, value, { expandedCursorAfterReplace: start + value.length });
   };
 

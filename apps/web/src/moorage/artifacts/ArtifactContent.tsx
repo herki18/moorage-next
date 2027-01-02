@@ -150,6 +150,8 @@ function DrawnPage({
   onEscape,
   spots,
 }: ContentProps & Spots & PageProps) {
+  // The same as in the chat, so answering in either place changes the same words.
+  const pageId = artifact.attachmentId ?? `artifact:${artifact.number}`;
   // The frame keeps the first address it loads, so later ones do not start the page again.
   const [src, setSrc] = useState<string | null>(null);
   const state = useLongLivedAssetUrl(src === null ? environmentId : null, resourceOf(artifact));
@@ -206,6 +208,7 @@ function DrawnPage({
                 <HtmlRenderDocument
                   src={src}
                   title={artifact.title}
+                  pageId={pageId}
                   threadRef={threadRef}
                   onCite={onCite}
                   onAskInSideChat={onAskInSideChat}
@@ -236,7 +239,7 @@ function DrawnPage({
           onCite={onCite}
           onAskInSideChat={onAskInSideChat}
           htmlRender={{
-            attachmentId: String(artifact.number),
+            attachmentId: pageId,
             title: artifact.title,
             height,
             ...(pageWidth === undefined ? {} : { pageWidth, heights: [[pageWidth, height]] }),

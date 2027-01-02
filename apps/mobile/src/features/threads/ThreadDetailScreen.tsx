@@ -220,6 +220,7 @@ import {
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
 } from "@t3tools/client-runtime/work-log/thread-feed";
+import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { acknowledgedThreadMessagesAtom } from "../../state/acknowledged-thread-messages";
 import { pendingThreadCreationMessage } from "../../state/pending-thread-creation";
 import {
@@ -1782,10 +1783,10 @@ function ThreadDetailBody(
   });
 
   const handlePageAnswers = useStableCallback(
-    (title: string, text: string) =>
+    ({ attachmentId, title }: HtmlRenderReference, text: string) =>
       canCiteAssistantText &&
       props.composerDraftKey !== null &&
-      putPageAnswers(props.composerDraftKey, title, text),
+      putPageAnswers(props.composerDraftKey, attachmentId, title, text),
   );
 
   const handleUseArtifactTemplate = useStableCallback((template: CodexArtifactTemplate) => {

@@ -189,6 +189,8 @@ export function BrowserDocumentFrame(props: {
   readonly pdf: boolean;
   readonly isLocalFile?: boolean;
   readonly htmlRender?: boolean;
+  /** The `htmlRender` page itself, wherever it is shown. */
+  readonly pageId?: string | undefined;
   readonly threadRef?: ScopedThreadRef | undefined;
   /** Stable resource identity and revision; defaults to src for callers that reload on URL changes. */
   readonly documentKey?: string | undefined;
@@ -218,6 +220,7 @@ export function BrowserDocumentFrame(props: {
       key={key}
       src={props.src}
       title={props.title}
+      pageId={props.pageId}
       threadRef={props.threadRef}
       className="min-h-0 flex-1"
       {...(props.onComplete ? { onComplete: props.onComplete } : {})}
@@ -390,6 +393,8 @@ export function HtmlRenderDocument(props: {
     | undefined;
   readonly src: string;
   readonly title: string;
+  /** The page itself, wherever it is shown, so new answers replace only its own. */
+  readonly pageId?: string | undefined;
   readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
   readonly className?: string;
   readonly threadRef?: ScopedThreadRef | undefined;
@@ -594,7 +599,7 @@ export function HtmlRenderDocument(props: {
       const taken =
         props.threadRef !== undefined &&
         answers.text !== "" &&
-        putPageAnswers(props.threadRef, props.title, answers.text);
+        putPageAnswers(props.threadRef, props.pageId ?? props.title, props.title, answers.text);
       frame.contentWindow?.postMessage(htmlRenderAnswersReply(answers.id, taken), "*");
       // Shown large, the page covers the message box it just filled.
       if (taken) props.onSelectionHandled?.();

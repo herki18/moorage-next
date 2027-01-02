@@ -17,8 +17,9 @@ export interface SentWords {
 }
 
 /** What the reader answered in a page, which takes the place of what they answered in it before. */
-interface SentAnswers {
+export interface SentAnswers {
   readonly answers: string;
+  readonly pageId: string;
   readonly title: string;
 }
 
@@ -64,9 +65,14 @@ export function takeAnswers(target: string) {
 }
 
 /** Puts what the reader answered in a page into the thread's message box; false when none takes it. */
-export function putPageAnswers(threadRef: ScopedThreadRef, title: string, answers: string) {
+export function putPageAnswers(
+  threadRef: ScopedThreadRef,
+  pageId: string,
+  title: string,
+  answers: string,
+) {
   const target = scopedThreadKey(threadRef);
   if (!taking.has(target)) return false;
-  sendArtifact(target, { title, answers });
+  sendArtifact(target, { pageId, title, answers });
   return true;
 }

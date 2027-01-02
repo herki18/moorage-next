@@ -1664,11 +1664,23 @@ export function insertComposerCitation(draftKey: string, citation: AssistantCita
 }
 
 /** Puts what the reader answered in an agent's page into the draft; false when it gets too long. */
-export function putPageAnswers(draftKey: string, title: string, text: string): boolean {
+export function putPageAnswers(
+  draftKey: string,
+  pageId: string,
+  title: string,
+  text: string,
+): boolean {
   const draft = getComposerDraftSnapshot(draftKey).text;
-  const { next } = placePageAnswers({ draftKey, draft, title, text });
-  if (!assistantCitationDraftWithinLimit(next)) return false;
-  setComposerDraftText(draftKey, next);
+  const placed = placePageAnswers({
+    draftKey,
+    draft,
+    pageId,
+    title,
+    text,
+    fits: assistantCitationDraftWithinLimit,
+  });
+  if (placed === null) return false;
+  setComposerDraftText(draftKey, placed.next);
   return true;
 }
 

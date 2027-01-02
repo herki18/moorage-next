@@ -668,15 +668,27 @@ export function insertComposerCitation(ref: ScopedThreadRef, citation: Assistant
 }
 
 /** Puts what the reader answered in an agent's page into the draft the composer shows. */
-export function putPageAnswers(ref: ScopedThreadRef, title: string, text: string): boolean {
+export function putPageAnswers(
+  ref: ScopedThreadRef,
+  pageId: string,
+  title: string,
+  text: string,
+): boolean {
   const key = draftKeyOf(ref);
   const loader = draftLoaders.get(key);
   if (hasQueuedDictationSend(key) || loader?.editable === false) return false;
   const draftKey = loader?.draftKey ?? composerDraftKey(ref);
   const draft = loader?.editor.current?.readDocument().text ?? readComposerDraft(draftKey).text;
-  const { next } = placePageAnswers({ draftKey, draft, title, text });
-  if (!assistantCitationDraftWithinLimit(next)) return false;
-  writeDraft(key, draftKey, next);
+  const placed = placePageAnswers({
+    draftKey,
+    draft,
+    pageId,
+    title,
+    text,
+    fits: assistantCitationDraftWithinLimit,
+  });
+  if (placed === null) return false;
+  writeDraft(key, draftKey, placed.next);
   return true;
 }
 

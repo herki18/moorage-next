@@ -358,7 +358,7 @@ import {
 } from "./pending-thread-feed";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
-import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
+import { htmlRenderFrameHeight, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
 import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
@@ -548,7 +548,7 @@ export interface ThreadFeedProps {
   readonly canCiteInThread?: boolean;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => boolean;
   /** Puts what the reader answered in an agent's page into the draft. */
-  readonly onPageAnswers?: ((title: string, text: string) => boolean) | undefined;
+  readonly onPageAnswers?: ((page: HtmlRenderReference, text: string) => boolean) | undefined;
   readonly onAttachPreviewFile?: AttachPreviewFile | undefined;
 }
 
@@ -2525,8 +2525,7 @@ function renderFeedEntry(
             props.onCiteAssistantText?.(htmlRenderCitation(props, entry.itemId, text)) ?? false)
         }
         onAnswers={
-          props.onPageAnswers &&
-          ((text) => props.onPageAnswers?.(entry.render.title, text) ?? false)
+          props.onPageAnswers && ((text) => props.onPageAnswers?.(entry.render, text) ?? false)
         }
         environmentId={props.environmentId}
         threadId={props.threadId}

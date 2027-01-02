@@ -386,7 +386,7 @@ export function TimelineHtmlRender(props: {
             }
             onAnswers={
               props.citeItemId && props.canQuote
-                ? (text) => putPageAnswers(props, title, text)
+                ? (text) => putPageAnswers(props, attachmentId, title, text)
                 : undefined
             }
             nested
@@ -441,7 +441,7 @@ export function HtmlRenderScreen() {
           }
           onAnswers={
             params.citeItemId && !locked
-              ? (text) => putPageAnswers(params, params.title, text)
+              ? (text) => putPageAnswers(params, params.attachmentId, params.title, text)
               : undefined
           }
           nested={false}
