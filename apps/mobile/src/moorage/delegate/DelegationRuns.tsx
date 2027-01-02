@@ -16,7 +16,9 @@ import { Pressable, View } from "react-native";
 import { type AppSymbolName, SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useOpenThreadInspector } from "../../features/threads/thread-inspector-navigation";
+import { useNowMinuteMs } from "../../lib/clock";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
 import {
@@ -45,6 +47,8 @@ function Lines({ environmentId, threadId, message }: Props) {
   const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(ref));
   const children = useAtomValue(environmentThreadShells.descendantSubagentsAtom(ref));
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const now = useNowMinuteMs();
   if (!thread || !providers) return null;
   const names = delegationNames(providers);
   const results = delegationResults({
@@ -52,11 +56,13 @@ function Lines({ environmentId, threadId, message }: Props) {
     runs: thread.projection.runs,
     messages: thread.projection.messages,
     subagents: thread.projection.subagents,
+    turnItems: thread.projection.turnItems,
     anyDriver: names.anyDriver,
     isOutOfLimit: (childThreadId) =>
       children.find(({ id }) => id === childThreadId)?.lastErrorClass === "usage_limit",
   });
-  const lines = results ? delegationLines(results, names, m) : [];
+  const limits = { presentations, environmentId, now, children };
+  const lines = results ? delegationLines(results, names, limits, m) : [];
   if (lines.length === 0) return null;
   return (
     <View className="mt-1 max-w-full items-end self-end">

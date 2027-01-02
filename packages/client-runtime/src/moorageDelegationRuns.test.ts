@@ -1,4 +1,4 @@
-import { MessageId, NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MessageId, NodeId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
@@ -16,8 +16,39 @@ const run = (ordinal: number, status: Input["runs"][number]["status"] = "complet
   id: RunId.make(`run-${ordinal}`),
   ordinal,
   userMessageId: MessageId.make(`message-${ordinal}`),
+  rootNodeId: NodeId.make(`root-${ordinal}`),
   status,
 });
+const failure = (
+  ordinal: number,
+  reason: "usage_limit" | "provider_error",
+): Input["turnItems"][number] => {
+  const { id, rootNodeId } = run(ordinal);
+  return {
+    id: TurnItemId.make(`error-${ordinal}`),
+    threadId: ThreadId.make("main"),
+    runId: id,
+    nodeId: rootNodeId,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 1,
+    status: "failed",
+    title: null,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: DateTime.makeUnsafe("2026-12-24T10:01:00.000Z"),
+    type: "error",
+    failure: {
+      class: reason,
+      message: "Individual quota reached.",
+      code: null,
+      retryable: null,
+      resetAt: "2026-12-24T12:00:00.000Z",
+    },
+  };
+};
 const message = (ordinal: number, createdBy: "user" | "agent" = "user") => ({
   id: MessageId.make(`message-${ordinal}`),
   createdBy,
@@ -67,6 +98,7 @@ const results = (text: string, input: Partial<Input> = {}) =>
     runs: [run(1)],
     messages: [message(1)],
     subagents: [],
+    turnItems: [],
     anyDriver: (id) => (id === "any-claudeAgent" ? claude : null),
     isOutOfLimit: () => false,
     ...input,
@@ -127,6 +159,17 @@ describe("delegationResults", () => {
     const isOutOfLimit: Input["isOutOfLimit"] = (id) => id === "thread-c";
     expect(missing({ status: "failed", delivery: "claimed" }, { isOutOfLimit })).toBe(0);
     expect(missing({ status: "failed", delivery: "delivered" }, { isOutOfLimit })).toBe(2);
+  });
+
+  it("knows when the main agent stopped at its own limit, unless it went on since", () => {
+    const text = `Use ${opus(5)}`;
+    const limited = { runs: [run(1, "failed")], turnItems: [failure(1, "usage_limit")] };
+    const resetAt = "2026-12-24T12:00:00.000Z";
+    expect(results(text, limited)?.[0]).toMatchObject({ missing: 5, agentLimit: { resetAt } });
+    const resumed = { ...limited, runs: [run(1, "failed"), run(2)], messages: [message(1)] };
+    expect(results(text, resumed)?.[0]?.agentLimit).toBeNull();
+    const broken = { ...limited, turnItems: [failure(1, "provider_error")] };
+    expect(results(text, broken)?.[0]?.agentLimit).toBeNull();
   });
 
   it("keeps two delegations of one message apart, by model and account", () => {

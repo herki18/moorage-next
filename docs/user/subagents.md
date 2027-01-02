@@ -14,6 +14,6 @@ Stopping the parent also stops delegated work. Finish or cancel it before archiv
 
 ## Hand work over with `/delegate`
 
-Type `/delegate` (or `/d` and a space) anywhere in a message, then how many (your last number if you leave it out), a model, an account or an effort in any order, such as `/delegate 5 opus high`, and press Enter. Your choice becomes a chip in the message; on the web and desktop, press it to change the number, effort, model or account. Type `any` to let the app pick an account with room for each subagent.
+Type `/delegate` (or `/d` and a space) anywhere in a message, then how many (your last number if you leave it out), a model, an account or an effort in any order, such as `/delegate 5 opus high`, and press Enter. Your choice becomes a chip in the message; on the web and desktop, press it to change the number, effort, model or account. Type `any` to let the app pick an account with room for each subagent. If the thread's own account is used up, the message box says so and when it is back, because its agent may be unable to start anyone until then.
 
 After you send it, a line under the message says how many subagents started and finished. Select it to list them. If fewer started than you asked for, **Ask for … more** writes a follow-up into the message box for you to send.

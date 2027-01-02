@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { copySorted } from "@t3tools/shared/Array";
+import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 
 import { collectDelegations, type Delegation } from "./moorageDelegation.ts";
@@ -48,7 +49,12 @@ export interface DelegationResult {
   readonly helpers: ReadonlyArray<DelegationHelper>;
   /** How many were asked for and never started. Known only once the agent won't go on by itself. */
   readonly missing: number;
+  /** Set when the agent that was asked stopped at its own usage limit, with its reset if known. */
+  readonly agentLimit: { readonly resetAt: string | null } | null;
 }
+
+/** The part of a run that is read here. */
+type Run = Pick<OrchestrationV2Run, "id" | "ordinal" | "userMessageId" | "status" | "rootNodeId">;
 
 const effortOf = ({ modelSelection }: Subagent) => {
   const option = modelSelection?.options?.find(({ id }) =>
@@ -69,7 +75,7 @@ const isAwaited = ({ status, completionDelivery }: Subagent) =>
 /** The runs a message set off: its own, and those the agent went on with before the next message. */
 function runsOf(
   message: { readonly id: string; readonly runId?: string | null | undefined },
-  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "ordinal" | "userMessageId" | "status">>,
+  runs: ReadonlyArray<Run>,
   messages: ReadonlyArray<Pick<OrchestrationV2ConversationMessage, "id" | "createdBy">>,
 ) {
   const first =
@@ -96,9 +102,8 @@ export function delegationResults(input: {
     readonly text: string;
     readonly createdAt: string;
   };
-  readonly runs: ReadonlyArray<
-    Pick<OrchestrationV2Run, "id" | "ordinal" | "userMessageId" | "status">
-  >;
+  readonly runs: ReadonlyArray<Run>;
+  readonly turnItems: Parameters<typeof latestRootProviderFailure>[1];
   readonly messages: ReadonlyArray<Pick<OrchestrationV2ConversationMessage, "id" | "createdBy">>;
   readonly subagents: ReadonlyArray<Subagent>;
   /** The provider an "any account" id stands for. */
@@ -145,6 +150,9 @@ export function delegationResults(input: {
   });
   const settled =
     runs.every(({ status }) => SETTLED_RUNS.has(status)) && ![...started.values()].some(isAwaited);
+  // It may have gone on after a limit, so only how its last run ended counts.
+  const failure = latestRootProviderFailure(runs.at(-1)!, input.turnItems);
+  const agentLimit = failure?.class === "usage_limit" ? { resetAt: failure.resetAt ?? null } : null;
   return delegations.map((delegation, index) => {
     // Those that went elsewhere than asked stand in for the missing ones. Any more are the agent's
     // own, for other work.
@@ -170,6 +178,7 @@ export function delegationResults(input: {
       at: written[index]!.start,
       helpers,
       missing: settled ? Math.max(0, delegation.count - helpers.length) : 0,
+      agentLimit,
     };
   });
 }

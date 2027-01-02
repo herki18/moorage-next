@@ -1,15 +1,20 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import { copySorted } from "@t3tools/shared/Array";
 import {
   type AccountUsageLevel,
   accountUsageForModel,
-  type accountUsageReader,
+  accountUsageReader,
 } from "@t3tools/shared/moorageAccountUsage";
-import { anyAccountDriver, anyAccountId } from "@t3tools/shared/moorageAnyAccount";
-import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
-import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
+import { accountHasRoom, anyAccountDriver, anyAccountId } from "@t3tools/shared/moorageAnyAccount";
+import {
+  type LimitPresentations,
+  remainingPercent,
+  usageLimitDisplayPercent,
+} from "@t3tools/shared/usageLimits";
+import { formatDuration, formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { type M as MessageResolver, msg } from "gt-i18n";
 
 import {
@@ -21,6 +26,7 @@ import {
   type Delegation,
   formatDelegation,
   matchDelegateTargets,
+  mentionsOutsideCodeBlocks,
   parseDelegation,
 } from "./moorageDelegation.ts";
 import type { DelegationHelper, DelegationResult } from "./moorageDelegationRuns.ts";
@@ -111,6 +117,12 @@ function delegateRoomText(
   };
 }
 
+/** Whether an account can be given work at all, whatever room it has. */
+const canTakeWork = (provider: ServerProvider) =>
+  provider.enabled &&
+  provider.availability !== "unavailable" &&
+  isProviderSnapshotPickerReady(provider);
+
 /** Accounts and models by the names the app shows, for ids as messages and subagents hold them. */
 export function delegationNames(
   providers: ReadonlyArray<ServerProvider>,
@@ -139,6 +151,14 @@ export function delegationNames(
     driverOf,
     accountName,
     accountOf,
+    /** The accounts of a provider that could run a model. */
+    accountsFor: (driver: ProviderDriverKind, slug: string) =>
+      providers.filter(
+        (provider) =>
+          provider.driver === driver &&
+          canTakeWork(provider) &&
+          provider.models.some((candidate) => candidate.slug === slug),
+      ),
     modelLabel: (instanceId: string, slug: string | null) =>
       model(instanceId, slug)?.label ?? slug ?? "",
     /** Null when the account or its model is not there any more. */
@@ -230,12 +250,7 @@ export function delegateChoices(input: {
   const ownDriver = providers.find(({ instanceId }) => instanceId === own)?.driver;
   // Work goes to the thread's own provider most often.
   const accounts = copySorted(
-    providers.filter(
-      (provider) =>
-        provider.enabled &&
-        provider.availability !== "unavailable" &&
-        isProviderSnapshotPickerReady(provider),
-    ),
+    providers.filter(canTakeWork),
     (left, right) => Number(right.driver === ownDriver) - Number(left.driver === ownDriver),
   ).map((provider): DelegateAccount => {
     const usage = input.usage(provider.instanceId, null);
@@ -272,6 +287,108 @@ export function delegateChoices(input: {
     }));
 }
 
+/** Whether a draft holds a `/delegate` chip. Asked on every keystroke, so a plain search goes first. */
+export const handsWorkOver = (draft: string) =>
+  draft.includes(" × model:") &&
+  mentionsOutsideCodeBlocks(draft).some((mention) => "delegation" in mention);
+
+const isAhead = (at: string | null | undefined, now: number): at is string =>
+  at != null && Date.parse(at) > now;
+
+const timeLeft = (at: string, now: number, resolve: MessageResolver) =>
+  formatDuration(Date.parse(at) - now, resolve);
+
+/**
+ * What to say before work is handed over from an account that is used up itself: its agent would
+ * stop before it starts anyone. Null while the thread's own usage limit notice already says it.
+ */
+export function usedUpNotice(input: {
+  readonly presentations: LimitPresentations;
+  readonly environmentId: EnvironmentId;
+  /** What the message will run on. */
+  readonly selection: Pick<ModelSelection, "instanceId" | "model">;
+  readonly runtime:
+    | {
+        readonly status: string;
+        readonly providerInstanceId?: string | null | undefined;
+        readonly lastErrorClass?: string | null | undefined;
+      }
+    | null
+    | undefined;
+  readonly now: number;
+  readonly resolve: MessageResolver;
+}): { readonly title: string; readonly detail: string } | null {
+  const { selection, runtime, now, resolve } = input;
+  if (
+    runtime?.status === "failed" &&
+    runtime.lastErrorClass === "usage_limit" &&
+    runtime.providerInstanceId === selection.instanceId
+  ) {
+    return null;
+  }
+  const usage = accountUsageReader(input)(selection.instanceId, selection.model);
+  const window = usage?.level === "out" ? usage.tightest : null;
+  if (!usage || !window || window.overageAllowed) return null;
+  const account = resolveProviderInstanceDisplayName(usage.provider);
+  return {
+    title: resolve(msg`${{ account }} is used up`),
+    detail: isAhead(window.resetsAt, now)
+      ? resolve(
+          msg`Back in ${{ duration: timeLeft(window.resetsAt, now, resolve) }}. Until then this thread's agent may be unable to start subagents.`,
+        )
+      : resolve(msg("This thread's agent may be unable to start subagents.")),
+  };
+}
+
+/** What a line reads to tell whether work that stopped at a limit can go elsewhere, and when not. */
+export interface DelegationLimits {
+  readonly presentations: LimitPresentations;
+  readonly environmentId: EnvironmentId;
+  readonly now: number;
+  /** The subagents' threads, which hold the reset their provider gave when it stopped them. */
+  readonly children: ReadonlyArray<{
+    readonly id: ThreadId;
+    readonly usageLimitResetAt?: string | null | undefined;
+  }>;
+}
+
+/** Whether another account can take over from subagents that hit a limit, else when one is back. */
+function afterLimit(
+  { model }: Pick<Delegation, "model">,
+  driver: ProviderDriverKind | null,
+  stopped: ReadonlyArray<DelegationHelper>,
+  names: DelegationNames,
+  { now, children, ...limits }: DelegationLimits,
+): { readonly canMove: boolean; readonly backAt: string | null } {
+  const read = accountUsageReader({ ...limits, now });
+  const resets = stopped.map(({ childThreadId, providerInstanceId, model: ranOn }) => {
+    const usage = read(ProviderInstanceId.make(providerInstanceId), ranOn);
+    return {
+      account: providerInstanceId,
+      at:
+        children.find(({ id }) => id === childThreadId)?.usageLimitResetAt ??
+        (usage?.level === "out" ? usage.tightest?.resetsAt : null),
+    };
+  });
+  const isBack = (account: string) =>
+    resets.every((reset) => reset.account !== account || (reset.at && !isAhead(reset.at, now)));
+  const canMove =
+    driver !== null &&
+    names
+      .accountsFor(driver, model)
+      .some(
+        ({ instanceId }) =>
+          resets.some(({ account }) => account !== instanceId) &&
+          isBack(instanceId) &&
+          accountHasRoom({ instanceId, usage: read(instanceId, model) }),
+      );
+  const [first] = copySorted(
+    resets.flatMap(({ at }) => (isAhead(at, now) ? [at] : [])),
+    (left, right) => Date.parse(left) - Date.parse(right),
+  );
+  return { canMove, backAt: first ?? null };
+}
+
 export interface DelegationWarning {
   readonly text: string;
   /** Writes `draft` into the message box; it never sends anything. */
@@ -303,9 +420,10 @@ const STATE_LABELS = {
 function delegationLine(
   result: DelegationResult,
   names: DelegationNames,
+  limits: DelegationLimits,
   resolve: MessageResolver,
 ): DelegationLine | null {
-  const { delegation, helpers, missing } = result;
+  const { delegation, helpers, missing, agentLimit } = result;
   // Until the first one starts there is nothing to say that the message doesn't.
   if (helpers.length === 0 && missing === 0) return null;
   const target = names.target(delegation);
@@ -327,18 +445,31 @@ function delegationLine(
     .filter(Boolean)
     .join(" · ");
 
+  const { now } = limits;
+  const back = (at: string | null) =>
+    isAhead(at, now) ? resolve(msg`back in ${{ duration: timeLeft(at, now, resolve) }}`) : null;
   const warnings: DelegationWarning[] = [];
   if (missing > 0) {
+    const only =
+      started === 0
+        ? null
+        : resolve(msg`Only ${{ started }} of ${{ asked: delegation.count }} started`);
+    const why = agentLimit
+      ? [resolve(msg("The main agent stopped at its own usage limit")), back(agentLimit.resetAt)]
+      : [];
+    // An agent without room can't be asked for more.
+    const canAsk = !agentLimit || (agentLimit.resetAt && !isAhead(agentLimit.resetAt, now));
     warnings.push({
-      text:
-        started === 0
-          ? resolve(msg("None started"))
-          : resolve(msg`Only ${{ started }} of ${{ asked: delegation.count }} started`),
-      action: {
-        label: resolve(msg`Ask for ${{ missing }} more`),
-        // What an agent is told stays English.
-        draft: `Start the missing ones: ${formatDelegation({ ...delegation, count: missing })} `,
-      },
+      text: [only ?? (agentLimit ? null : resolve(msg("None started"))), ...why]
+        .filter(Boolean)
+        .join(" · "),
+      ...(canAsk && {
+        action: {
+          label: resolve(msg`Ask for ${{ missing }} more`),
+          // What an agent is told stays English.
+          draft: `Start the missing ones: ${formatDelegation({ ...delegation, count: missing })} `,
+        },
+      }),
     });
   }
   const [elsewhere, ...alsoElsewhere] = helpers.filter(({ model }) => model !== delegation.model);
@@ -364,18 +495,24 @@ function delegationLine(
   }
   if (outOfLimit > 0) {
     const driver = names.driverOf(delegation.instanceId);
-    const again = {
-      ...delegation,
-      instanceId: driver ? anyAccountId(driver) : delegation.instanceId,
-      count: outOfLimit,
-    };
-    warnings.push({
-      text: resolve(msg`${{ count: outOfLimit }} stopped at a usage limit`),
-      action: {
-        label: resolve(msg("Run on another account")),
-        draft: `Do again what stopped at a usage limit: ${formatDelegation(again)} `,
-      },
-    });
+    const stoppedAtLimit = helpers.filter(({ state }) => state === "out-of-limit");
+    const { canMove, backAt } = afterLimit(delegation, driver, stoppedAtLimit, names, limits);
+    const text = resolve(msg`${{ count: outOfLimit }} stopped at a usage limit`);
+    warnings.push(
+      driver !== null && canMove
+        ? {
+            text,
+            action: {
+              label: resolve(msg("Run on another account")),
+              draft: `Do again what stopped at a usage limit: ${formatDelegation({
+                ...delegation,
+                instanceId: anyAccountId(driver),
+                count: outOfLimit,
+              })} `,
+            },
+          }
+        : { text: [text, back(backAt)].filter(Boolean).join(" · ") },
+    );
   }
   return {
     at: result.at,
@@ -396,6 +533,7 @@ function delegationLine(
 export const delegationLines = (
   results: ReadonlyArray<DelegationResult>,
   names: DelegationNames,
+  limits: DelegationLimits,
   resolve: MessageResolver,
 ): ReadonlyArray<DelegationLine> =>
-  results.flatMap((result) => delegationLine(result, names, resolve) ?? []);
+  results.flatMap((result) => delegationLine(result, names, limits, resolve) ?? []);

@@ -14,12 +14,14 @@ import { use, useState } from "react";
 import { TimelineRowCtx } from "../../components/chat/timelineRowContext";
 import { InlineButton } from "../../components/ui/button";
 import { useComposerHandleContext } from "../../composerHandleContext";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import {
   brandProviderInstanceEntries,
   deriveProviderInstanceEntries,
 } from "../../providerInstances";
 import { useDescendantSubagentShells, useQuietThreadProjection } from "../../state/entities";
+import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { AccountName } from "./AccountName";
 
@@ -41,6 +43,8 @@ function Lines(props: { readonly message: Message; readonly threadRef: ScopedThr
   const thread = useQuietThreadProjection(threadRef);
   const children = useDescendantSubagentShells(threadRef);
   const config = useAtomValue(serverEnvironment.configValueAtom(threadRef.environmentId));
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const now = Date.parse(`${useNowMinute()}:00Z`);
   if (!thread || !config) return null;
   const entries = brandProviderInstanceEntries(
     deriveProviderInstanceEntries(config.providers),
@@ -56,11 +60,13 @@ function Lines(props: { readonly message: Message; readonly threadRef: ScopedThr
     runs: thread.projection.runs,
     messages: thread.projection.messages,
     subagents: thread.projection.subagents,
+    turnItems: thread.projection.turnItems,
     anyDriver: names.anyDriver,
     isOutOfLimit: (childThreadId) =>
       children.find(({ id }) => id === childThreadId)?.lastErrorClass === "usage_limit",
   });
-  const lines = results ? delegationLines(results, names, m) : [];
+  const limits = { presentations, environmentId: threadRef.environmentId, now, children };
+  const lines = results ? delegationLines(results, names, limits, m) : [];
   if (lines.length === 0) return null;
   return (
     <div className="flex w-full max-w-[80%] flex-col items-end gap-1 pe-1 text-xs text-muted-foreground max-sm:max-w-full">
