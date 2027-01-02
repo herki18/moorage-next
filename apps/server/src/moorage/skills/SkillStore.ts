@@ -117,6 +117,8 @@ export class SkillStore extends Context.Service<
     readonly list: (
       input?: MoorageSkillsListInput,
     ) => Effect.Effect<MoorageSkillsList, MoorageSkillUnavailableError>;
+    /** How many skills are kept here, retired ones too. */
+    readonly size: Effect.Effect<number, MoorageSkillUnavailableError>;
     /** The state on subscribing, then one event after each change. */
     readonly changes: Stream.Stream<MoorageSkillsChange, MoorageSkillUnavailableError>;
     /** With the proposals still waiting, without their files. */
@@ -1714,6 +1716,12 @@ const make = Effect.gen(function* () {
 
   return SkillStore.of({
     list,
+    size: mapSqlErrors(
+      Effect.map(
+        sql<{ readonly skills: number }>`SELECT COUNT(*) AS skills FROM skills`,
+        ([row]) => row!.skills,
+      ),
+    ),
     changes,
     get,
     getRevision,

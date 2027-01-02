@@ -11,10 +11,9 @@ import {
 } from "@t3tools/contracts/moorageProducts";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
-import { keepsProducts } from "./home.ts";
+import { makeOnMainServer } from "../mainServer/MainServerChoice.ts";
 import * as ProductStore from "./ProductStore.ts";
 import { remoteMainBranch } from "./remoteMainBranch.ts";
 
@@ -22,16 +21,14 @@ import { remoteMainBranch } from "./remoteMainBranch.ts";
 export const makeProductRpcHandlers = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(ProductStore.ProductStore);
   const gitContext = yield* Effect.context<Effect.Services<ReturnType<typeof remoteMainBranch>>>();
-  const missing = new MoorageProductsUnavailableError({
-    operation: (yield* keepsProducts) ? "open" : "elsewhere",
-  });
+  const onMain = yield* makeOnMainServer;
   const withStore = <A, E, R>(
     use: (service: ProductStore.ProductStore["Service"]) => Effect.Effect<A, E, R>,
   ) =>
-    Option.match(store, {
-      onNone: (): Effect.Effect<A, E | MoorageProductsUnavailableError, R> => Effect.fail(missing),
-      onSome: use,
-    });
+    onMain(store).pipe(
+      Effect.mapError((operation) => new MoorageProductsUnavailableError({ operation })),
+      Effect.flatMap(use),
+    );
 
   return {
     [WS_METHODS.moorageProductsList]: () => withStore((service) => service.list),

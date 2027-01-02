@@ -91,7 +91,7 @@ const written = (instructions: ReadonlyArray<ProductInstructions>) =>
 const make = Effect.gen(function* () {
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   // Each is missing where its storage is not kept or did not open; threads go on without it.
-  const store = yield* instructionsByRepository;
+  const storeNow = yield* instructionsByRepository;
   const database = yield* Effect.serviceOption(MoorageDatabase.MoorageDatabase);
   const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
 
@@ -141,6 +141,7 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
+      const store = yield* storeNow;
       if (Option.isNone(store)) return before;
       return yield* repositoriesOf(folders).pipe(
         Effect.flatMap(store.value.forRepositories),
@@ -165,6 +166,7 @@ const make = Effect.gen(function* () {
       const before = yield* held(place.threadId, place.forkedFrom);
       const received = written(before.received);
       const next = written(yield* forTurn(place));
+      const store = yield* storeNow;
       return {
         ...(Option.isSome(store) ? yield* store.value.origin : { kept: false, unreadable: true }),
         ...before,

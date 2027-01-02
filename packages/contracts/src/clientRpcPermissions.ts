@@ -37,6 +37,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.moorageThreadFoldersPutBack]: AuthSourceControlWriteScope,
   [WS_METHODS.moorageInstructionsSave]: AuthOrchestrationOperateScope,
   [WS_METHODS.moorageInstructionsDecide]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageMainServerChoose]: AuthSettingsWriteScope,
   [WS_METHODS.moorageMcpSave]: AuthSettingsWriteScope,
   [WS_METHODS.moorageMcpRemove]: AuthSettingsWriteScope,
   [WS_METHODS.moorageMcpSwitch]: AuthSettingsWriteScope,

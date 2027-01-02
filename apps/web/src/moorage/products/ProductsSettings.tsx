@@ -49,6 +49,7 @@ import { renameCheckouts } from "./firstStart";
 import { ProjectCheckouts } from "./ProjectCheckouts";
 import { BackupsSection } from "./BackupsSection";
 import { LinkedCopies } from "./LinkedCopies";
+import { MainServerMatters } from "./MainServerMatters";
 import type { ProductEntry, ProjectEntry } from "./data";
 import { repositoryLabel, shortRepository } from "./repository";
 import {
@@ -844,8 +845,10 @@ export function ProductsSettings() {
         </div>
       )}
       <KeptOn home={home} />
+      <MainServerMatters />
       <LinkedCopies home={home} />
       <BackupsSection home={home} />
+      <MainServerMatters unused />
       <AddProductDialog open={adding} onOpenChange={setAdding} onAdded={(slug) => pick(slug)} />
     </SettingsPageContainer>
   );

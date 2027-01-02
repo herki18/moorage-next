@@ -1,18 +1,14 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { keepsProducts } from "../products/home.ts";
 import * as BackupHttp from "./backupHttp.ts";
 import * as Backups from "./Backups.ts";
 import * as BackupSets from "./BackupSets.ts";
 import * as ReceivedBackups from "./ReceivedBackups.ts";
 
-/** The daily backup, on the main server alone. */
-export const layer = Layer.unwrap(
-  Effect.map(keepsProducts, (keeps) =>
-    keeps ? Backups.layer.pipe(Layer.provide(BackupSets.layer)) : Layer.empty,
-  ),
-).pipe(
+/** The daily backup. It waits on a server that is not the main one, which can change. */
+export const layer = Backups.layer.pipe(
+  Layer.provide(BackupSets.layer),
   Layer.catchCause((cause) =>
     Layer.effectDiscard(Effect.logError("Backups are off until the next start", { cause })),
   ),

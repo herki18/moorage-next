@@ -12,6 +12,7 @@ import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
 import { ownRepositoryIdentities } from "../../pullRequest/pullRequestSyncKey.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { sourceControlDefinitions } from "../../sourceControl/sourceControlDefinitions.ts";
+import { makeIsMainServer } from "../mainServer/MainServerChoice.ts";
 import * as WorkStore from "./WorkStore.ts";
 
 const WATCH: MoorageWorkActor = { type: "agent", name: "Pull request watch" };
@@ -25,6 +26,7 @@ export const start = Effect.gen(function* () {
   const found = yield* Effect.serviceOption(WorkStore.WorkStore);
   if (Option.isNone(found)) return;
   const store = found.value;
+  const isMain = yield* makeIsMainServer;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const projects = yield* ProjectService.ProjectService;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -54,6 +56,8 @@ export const start = Effect.gen(function* () {
 
   const check = Effect.fn("WorkPullRequests.check")(
     function* (url: string) {
+      // Lists that are kept and not used ask no forge.
+      if (!(yield* isMain)) return;
       const ref = yield* refOf(url);
       if (ref === undefined) return;
       // A held summary or detail never ages out, so a link first seen open would stay open.

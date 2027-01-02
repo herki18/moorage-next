@@ -6,7 +6,6 @@ import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import { CommandId, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -50,7 +49,7 @@ import * as SkillHandlers from "../skills/agent/handlers.ts";
 import { MoorageSkillsToolkit } from "../skills/agent/tools.ts";
 import * as PersonWords from "../skills/PersonWords.ts";
 import * as SkillsDatabase from "../skills/SkillsDatabase.ts";
-import { layerCopied } from "../skills/skillCopy.ts";
+import { layerSource } from "../skills/skillCopy.ts";
 import * as SkillMaterializer from "../skills/SkillMaterializer.ts";
 import * as SkillStore from "../skills/SkillStore.ts";
 import * as ThreadSkills from "../skills/ThreadSkills.ts";
@@ -61,6 +60,8 @@ import * as WorkStore from "../work/WorkStore.ts";
 import * as AnsweredRequests from "./AnsweredRequests.ts";
 import * as MainServerHandlers from "./handlers.ts";
 import { MainServerAnswer } from "./Served.ts";
+import * as MainServerChoice from "./MainServerChoice.ts";
+import { layerChoiceIn, layerStartsAs } from "./MainServerChoice.testkit.ts";
 import { MainServerToolkit } from "./tools.ts";
 
 const main = descriptorOf("environment-linux", "Linux", {
@@ -73,10 +74,7 @@ const THREAD = ThreadId.make("Fix sharing");
 const HELPER = ThreadId.make("Tidy up");
 const PROJECT = "wayfarer-app";
 
-const keeps = (products: boolean) =>
-  ConfigProvider.layer(
-    ConfigProvider.fromEnv({ env: { T3CODE_MOORAGE_PRODUCTS: String(products) } }),
-  );
+const keeps = layerStartsAs;
 const layerPlatform = ServerConfig.layerTest(process.cwd(), { prefix: "moorage-main-" }).pipe(
   Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layerSecureRandom)),
 );
@@ -96,8 +94,7 @@ const layerStores = Layer.mergeAll(
 const startMain = Effect.fnUntraced(function* (older = false) {
   const stores = yield* Layer.build(layerStores);
   const products = Context.get(stores, ProductStore.ProductStore);
-  const { slug } = yield* products.addProduct({ name: "Wayfarer" });
-  yield* products.addProject({ product: slug, repository: "github.com/example/wayfarer-app" });
+  yield* addProject(products);
   const layerTools = McpHttpServer.toolkitRegistration(
     MainServerToolkit,
     MainServerHandlers.layer,
@@ -185,12 +182,16 @@ const layerThreadFolders = Layer.mergeAll(
 
 /** As if the main server had sent its copies here once. */
 const layerReceived = ReceivedCopies.layer.pipe(
+  Layer.provideMerge(layerChoiceIn(false, laptop.environmentId)),
   Layer.provide(
     Layer.effectDiscard(
       Effect.flatMap(
         MoorageDatabase.MoorageDatabase,
         ({ sql }) =>
-          sql`INSERT INTO main_server VALUES (1, 'job', ${main.environmentId}, ${main.label}, 'link')`,
+          sql`
+            INSERT INTO main_server (one, id, environment_id, label, session_id)
+            VALUES (1, 'job', ${main.environmentId}, ${main.label}, 'link')
+          `,
       ),
     ).pipe(Layer.provideMerge(MoorageDatabase.layerMemory)),
   ),
@@ -198,8 +199,18 @@ const layerReceived = ReceivedCopies.layer.pipe(
   Layer.fresh,
 );
 
-/** A computer that keeps no Products, with the tools its agents have. */
-const startLaptop = Effect.fnUntraced(function* () {
+const addProject = Effect.fnUntraced(function* (products: ProductStore.ProductStore["Service"]) {
+  const { slug } = yield* products.addProduct({ name: "Wayfarer" });
+  yield* products.addProject({ product: slug, repository: "github.com/example/wayfarer-app" });
+});
+
+/**
+ * A computer that asks the main server, with the tools its agents have. Every server has stores of
+ * its own; the test that looks at them gives them, as they are not used while it asks.
+ */
+const startLaptop = Effect.fnUntraced(function* (
+  own: Layer.Layer<InstructionStore.InstructionStore> | Layer.Layer<never> = Layer.empty,
+) {
   /** How many replies to what an agent asks get lost on the way back. */
   const losing = yield* Ref.make(0);
   const lossy = Layer.effect(
@@ -234,7 +245,7 @@ const startLaptop = Effect.fnUntraced(function* () {
       Layer.provideMerge(
         Layer.mergeAll(
           SkillMaterializer.layer.pipe(
-            Layer.provide(layerCopied),
+            Layer.provide(layerSource),
             Layer.provideMerge(layerReceived),
             Layer.provide(layerPlatform),
           ),
@@ -258,6 +269,7 @@ const startLaptop = Effect.fnUntraced(function* () {
           layerPlatform,
           Layer.succeedContext(linking),
           keeps(false),
+          own,
         ),
       ),
     ),
@@ -294,6 +306,7 @@ const startLaptop = Effect.fnUntraced(function* () {
     peers: Context.get(linking, PeerMcpClient.PeerMcpClient),
     losing,
     hear: Context.get(services, PersonWords.PersonWords).hear,
+    choice: Context.get(services, MainServerChoice.MainServerChoice),
     link: ({ peer }: Main, access: AuthMcpClientAccess = "full-access") =>
       linkTo(links, peer, access),
     work: <Name extends keyof typeof WorkToolkit.tools>(
@@ -513,6 +526,72 @@ it.effect(
         assert.deepInclude(yield* store.get(app), { text: "Mine.", suggestions: [] });
       }),
     ),
+);
+
+it.effect("decides on instructions in the lists that are in use, also when that changes", () =>
+  run(
+    Effect.gen(function* () {
+      const own = yield* Layer.build(layerStores);
+      yield* addProject(Context.get(own, ProductStore.ProductStore));
+      const ownStore = Context.get(own, InstructionStore.InstructionStore);
+      const here = yield* startMain();
+      const there = yield* startLaptop(Layer.succeed(InstructionStore.InstructionStore, ownStore));
+      yield* there.link(here);
+      const app = { kind: "project", slug: PROJECT } as const;
+      const suggest = (text: string) =>
+        TestClock.adjust("1 second").pipe(
+          Effect.andThen(
+            there.instruct("instructions_suggest", {
+              ...app,
+              version: 0,
+              text,
+              reason: "Asked for.",
+            }),
+          ),
+        );
+      const sayYes = TestClock.adjust("1 second").pipe(Effect.andThen(there.hear(typed("yes"))));
+      const approve = there.instruct("instructions_decide", {
+        ...app,
+        decision: "approve",
+        words: "yes",
+      });
+      const inUse = (store: typeof ownStore) => Effect.map(store.get(app), ({ text }) => text);
+
+      // From when it was a main server itself. Its thread's yes must not reach what is not used.
+      yield* there.choice.take({ id: "own" });
+      yield* suggest("Tabs.");
+      yield* there.choice.follow(
+        {
+          id: "job",
+          environmentId: main.environmentId,
+          label: main.label,
+          chosenAt: 0,
+          over: [],
+          sessionId: "link",
+        },
+        "own",
+      );
+      yield* sayYes;
+      assert.match((yield* Effect.flip(approve)).message, /no suggestion for/);
+
+      yield* suggest("Spaces.");
+      yield* sayYes;
+      assert.match((yield* approve).message, /^Approved as version 1\./);
+      assert.deepEqual(
+        [yield* inUse(here.instructionStore), yield* inUse(ownStore)],
+        ["Spaces.", ""],
+      );
+
+      // The main one again, its own suggestion still waits and can be decided on.
+      yield* there.choice.take({ id: "own" });
+      yield* sayYes;
+      yield* approve;
+      assert.deepEqual(
+        [yield* inUse(here.instructionStore), yield* inUse(ownStore)],
+        ["Spaces.", "Tabs."],
+      );
+    }),
+  ),
 );
 
 it.live("saves a change once when its replies are lost, and says so when none arrives", () =>

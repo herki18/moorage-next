@@ -7,7 +7,6 @@ import {
 } from "@t3tools/contracts/moorageSkills";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as ProductStore from "../products/ProductStore.ts";
@@ -32,16 +31,17 @@ export class SkillSource extends Context.Service<
     readonly fileContent: (
       digest: string,
     ) => Effect.Effect<Uint8Array, MoorageSkillUnavailableError>;
-    /** Set on a linked computer, which has no skills to give while `copy` is null. */
-    readonly linked?: true;
-    /** Null at home; where the copy came from on a linked computer. */
-    readonly copy: Effect.Effect<{ readonly from: string; readonly confirmedAt: number } | null>;
+    /** Whether it has any to give, and where its copy came from when it gives from one. */
+    readonly origin: Effect.Effect<{
+      readonly kept: boolean;
+      readonly copy: { readonly from: string; readonly confirmedAt: number } | null;
+    }>;
     /** Once on subscribing, then each time a set may have changed. */
     readonly changes: Stream.Stream<void>;
   }
 >()("t3/moorage/skills/SkillSource") {}
 
-const makeHome = Effect.gen(function* () {
+export const makeHome = Effect.gen(function* () {
   const skills = yield* SkillStore.SkillStore;
   const products = yield* ProductStore.ProductStore;
 
@@ -74,12 +74,10 @@ const makeHome = Effect.gen(function* () {
         }),
       ),
     ),
-    copy: Effect.succeed(null),
+    origin: Effect.succeed({ kept: true, copy: null }),
     changes: Stream.merge(
       Stream.map(skills.changes, () => undefined),
       Stream.map(products.changes, () => undefined),
     ).pipe(Stream.catchCause(() => Stream.empty)),
   });
 });
-
-export const layerHome = Layer.effect(SkillSource, makeHome);

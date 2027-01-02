@@ -31,6 +31,7 @@ import {
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { MainServerMatters } from "../../moorage/MainServerMatters";
 import { AvailableEnvironmentRow, EnvironmentListRow, useOpenSwipe } from "./EnvironmentListRows";
 import { refreshServerUpdates, UpdateAllServersSection } from "./UpdateAllServersSection";
 
@@ -154,6 +155,7 @@ export function SettingsEnvironmentsRouteScreen() {
           {environments.length === 0 && accountState === "empty" ? (
             <NoEnvironments onAdd={add} />
           ) : null}
+          <MainServerMatters />
           <UpdateAllServersSection />
           {pinned.length === 0 ? null : (
             <SettingsSection
@@ -190,6 +192,7 @@ export function SettingsEnvironmentsRouteScreen() {
               )}
             </SettingsSection>
           )}
+          <MainServerMatters unused />
           {catalog.entries.size < 2 ? null : (
             <SettingsSection
               title={gt({ context: "section of settings for every machine" })`All environments`}

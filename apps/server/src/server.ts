@@ -190,6 +190,7 @@ import * as MoorageBackupsLayer from "./moorage/backups/layer.ts";
 import * as MoorageCopyHttp from "./moorage/copies/copyHttp.ts";
 import * as MoorageCopiesLayer from "./moorage/copies/layer.ts";
 import * as MoorageInstructionsLayer from "./moorage/instructions/layer.ts";
+import * as MainServerChoice from "./moorage/mainServer/MainServerChoice.ts";
 import * as MoorageMcpServersLayer from "./moorage/mcpServers/layer.ts";
 import * as MoorageProductsLayer from "./moorage/products/layer.ts";
 import * as MoorageCheckoutSetup from "./moorage/products/CheckoutSetup.ts";
@@ -675,6 +676,7 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
 );
 
 const layerServerEnvironment = ServerEnvironment.layer.pipe(
+  Layer.provideMerge(MainServerChoice.layer.pipe(Layer.provide(ServerEnvironment.layerIdentity))),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(layerServerSettings),
 );

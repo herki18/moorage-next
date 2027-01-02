@@ -31,9 +31,11 @@ import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import { layerChoice } from "../../mainServer/MainServerChoice.testkit.ts";
 import * as ProductsDatabase from "../../products/ProductsDatabase.ts";
 import * as ProductStore from "../../products/ProductStore.ts";
 import * as PersonWords from "../PersonWords.ts";
+import { layerSource } from "../skillCopy.ts";
 import * as SkillMaterializer from "../SkillMaterializer.ts";
 import * as SkillsDatabase from "../SkillsDatabase.ts";
 import * as SkillSource from "../SkillSource.ts";
@@ -110,7 +112,8 @@ const layerThreads = Layer.effect(
 const makeSetup = Effect.gen(function* () {
   const kept = yield* Layer.build(
     SkillMaterializer.layer.pipe(
-      Layer.provideMerge(SkillSource.layerHome),
+      Layer.provideMerge(layerSource),
+      Layer.provide(layerChoice(true)),
       Layer.provideMerge(SkillStore.layer),
       Layer.provide(SkillsDatabase.layerMemory),
       Layer.provideMerge(ProductStore.layer),

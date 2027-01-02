@@ -33,6 +33,8 @@ export interface GivenState {
    * servers its Project did not switch off, and the Project's own in place of one of the same name.
    */
   readonly byRepository: ReadonlyMap<string, ReadonlyArray<GivenMcpServer>>;
+  /** This computer's own, kept while another server is the main one: their keys stay too. */
+  readonly unused?: ReadonlyArray<GivenMcpServer>;
 }
 
 const McpServersCopy = Schema.Struct({

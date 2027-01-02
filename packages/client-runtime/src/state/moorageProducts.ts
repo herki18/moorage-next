@@ -105,6 +105,7 @@ export const createPhoneProductsHomeAtom = (input: {
         return {
           id,
           keepsProducts: capabilities === null ? null : capabilities.moorageProducts === true,
+          asks: capabilities?.moorageAsks ?? null,
           starting: presentation.connection.phase === "connecting",
           exampleWork: capabilities?.moorageExampleWork === true,
         };

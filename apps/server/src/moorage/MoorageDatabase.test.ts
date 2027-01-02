@@ -79,6 +79,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         "11_MainServer",
         "12_CommentQuote",
         "13_ArtifactTexts",
+        "14_MainServerChoice",
       ],
     );
     yield* opened((sql) => sql`SELECT fixed_at, fixed_what FROM artifacts`);
@@ -101,7 +102,17 @@ it.effect("knows the main server of a computer that had its copies before", () =
       }),
     );
     assert.deepStrictEqual(yield* opened((sql) => sql`SELECT * FROM main_server`), [
-      { one: 1, id: null, environment_id: "linux", label: "Linux", session_id: "link" },
+      {
+        one: 1,
+        id: null,
+        environment_id: "linux",
+        label: "Linux",
+        session_id: "link",
+        decided: 0,
+        chosen_at: 0,
+        over_json: "[]",
+        ended: 0,
+      },
     ]);
   }).pipe(Effect.provide(layerPlatform)),
 );

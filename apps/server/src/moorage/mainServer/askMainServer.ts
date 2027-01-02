@@ -9,8 +9,7 @@ import { assertNotLinked } from "../../mcp/linkOrigin.ts";
 import { loadCaller } from "../../mcp/threadAccess.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../../peer/PeerMcpClient.ts";
-import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
-import { keepsProducts } from "../products/home.ts";
+import * as MainServerChoice from "./MainServerChoice.ts";
 import { type AskingAgent, MainServerAnswer, type Served } from "./Served.ts";
 import { MainServerToolkit } from "./tools.ts";
 
@@ -52,16 +51,16 @@ const mayHaveArrived = ({ loss }: PeerMcpClient.PeerTransportFailure) =>
  * call that asks.
  */
 export const makeAskMainServer = Effect.gen(function* () {
-  const keeps = yield* keepsProducts;
+  const isMain = yield* MainServerChoice.makeIsMainServer;
   // Each is missing where this server has nothing of the kind, as in a test of one part.
-  const received = yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies);
+  const choice = yield* Effect.serviceOption(MainServerChoice.MainServerChoice);
   const links = yield* Effect.serviceOption(PeerLinks.PeerLinks);
   const peers = yield* Effect.serviceOption(PeerMcpClient.PeerMcpClient);
   const random = yield* SecureRandom.SecureRandom;
 
   /** The main server's id and name, once this computer's link to it is one it accepts. */
   const reachable = Effect.fn("MainServer.reachable")(function* () {
-    const main = Option.isNone(received) ? null : yield* received.value.mainServer;
+    const main = Option.isNone(choice) ? null : (yield* choice.value.current).main;
     if (main === null || Option.isNone(links) || Option.isNone(peers))
       return yield* failure(
         "orchestration_error",
@@ -180,5 +179,8 @@ export const makeAskMainServer = Effect.gen(function* () {
     Success,
     Failure | OrchestratorMcpFailure,
     Effect.Services<ReturnType<typeof loadCaller>>
-  > => (keeps ? served.run(input, from) : forward(served, input, from));
+  > =>
+    Effect.flatMap(isMain, (here) =>
+      here ? served.run(input, from) : forward(served, input, from),
+    );
 });

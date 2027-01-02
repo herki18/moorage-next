@@ -21,6 +21,7 @@ import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityRes
 import * as ServerSettingsService from "../../serverSettings.ts";
 import { copyDigest } from "../copies/copyDigest.ts";
 import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
+import { layerChoice } from "../mainServer/MainServerChoice.testkit.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ProductsDatabase from "../products/ProductsDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
@@ -126,8 +127,9 @@ const computer = Effect.gen(function* () {
 });
 
 const layerLinked = ProjectMcpServers.layer.pipe(
-  Layer.provide(GivenServers.layerCopied),
+  Layer.provide(GivenServers.layer),
   Layer.provideMerge(ReceivedCopies.layer),
+  Layer.provide(layerChoice(false)),
   Layer.provide(Layer.fresh(MoorageDatabase.layerMemory)),
   Layer.provide(layerIdentities(new Set())),
   Layer.provideMerge(
@@ -141,7 +143,8 @@ const setup = Effect.gen(function* () {
   const away = new Set<string>();
   const context = yield* Layer.build(
     ProjectMcpServers.layer.pipe(
-      Layer.provide(GivenServers.layerHome),
+      Layer.provide(GivenServers.layer),
+      Layer.provide(layerChoice(true)),
       Layer.provideMerge(Layer.merge(McpServerStore.layer, ProductStore.layer)),
       Layer.provideMerge(Layer.fresh(ProductsDatabase.layerMemory)),
       Layer.provide(Layer.fresh(MoorageDatabase.layerMemory)),

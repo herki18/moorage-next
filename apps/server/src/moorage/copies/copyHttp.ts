@@ -13,7 +13,8 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { type AdmittedLink, answerLink, NO_STORE, readBounded, refusal } from "../linkRoutes.ts";
-import { keepsProducts } from "../products/home.ts";
+import { makeClaims } from "../mainServer/claims.ts";
+import { makeIsMainServer } from "../mainServer/MainServerChoice.ts";
 import { RECEIVED_COPIES } from "./kinds.ts";
 import * as ReceivedCopies from "./ReceivedCopies.ts";
 
@@ -30,7 +31,6 @@ const answer = <E, R>(
 ) =>
   answerLink((admitted) =>
     Effect.gen(function* () {
-      if (yield* keepsProducts) return refusal(409, "keeps_its_own");
       const copies = yield* Effect.serviceOption(ReceivedCopies.ReceivedCopies);
       if (Option.isNone(copies)) return refusal(503, "storage_unavailable");
       return yield* use({ ...admitted, copies: copies.value });
@@ -59,7 +59,18 @@ const copyRoute = HttpRouter.add(
       if (Option.isNone(text)) return refusal(413, "too_large");
       const copy = yield* decodeRequest(text.value).pipe(Effect.option);
       if (Option.isNone(copy)) return refusal(400, "invalid_request");
-      const { kind, body } = copy.value;
+      const { kind, body, from } = copy.value;
+      if (yield* yield* makeIsMainServer) {
+        const claims = yield* makeClaims;
+        const heard =
+          from.claim?.environmentId === from.environmentId
+            ? yield* claims.hear(from.claim, client.sessionId)
+            : "stay";
+        if (heard !== "join") {
+          const claim = yield* claims.claim;
+          return refusal(409, "keeps_its_own", claim === null ? {} : { claim });
+        }
+      }
       const reader = RECEIVED_COPIES.get(kind);
       if (reader === undefined) return refusal(400, "unknown_kind");
       // A copy no thread here could use must not take the place of one they can.
@@ -68,7 +79,23 @@ const copyRoute = HttpRouter.add(
       return yield* copies.offer(copy.value, client.sessionId).pipe(
         Effect.map((given) => HttpServerResponse.jsonUnsafe(given, { headers: NO_STORE })),
         Effect.catchTags({
-          CopyFromOtherHomeError: ({ by }) => Effect.succeed(refusal(409, "other_home", { by })),
+          CopyFromOtherHomeError: ({ by, main }) =>
+            Effect.succeed(
+              refusal(409, "other_home", {
+                by,
+                ...(main === undefined
+                  ? {}
+                  : {
+                      main: {
+                        id: main.id,
+                        environmentId: main.environmentId,
+                        label: main.label,
+                        chosenAt: main.chosenAt,
+                        over: main.over,
+                      },
+                    }),
+              }),
+            ),
           CopyRejectedError: rejected,
           CopiesUnavailableError: notKept,
         }),
@@ -82,6 +109,7 @@ const blobRoute = HttpRouter.add(
   `${MOORAGE_COPY_BLOBS_ROUTE}/:digest`,
   answer(
     Effect.fnUntraced(function* ({ request, client, copies }) {
+      if (yield* yield* makeIsMainServer) return refusal(409, "keeps_its_own");
       const { digest = "" } = yield* HttpRouter.params;
       const bytes = yield* readBounded(request, request.arrayBuffer, MOORAGE_COPY_MAX_BLOB_BYTES);
       if (Option.isNone(bytes)) return refusal(413, "too_large");

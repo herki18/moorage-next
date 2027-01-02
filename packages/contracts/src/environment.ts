@@ -329,6 +329,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    */
   moorageMainServer: Schema.optionalKey(Schema.Boolean),
   /**
+   * Moorage Next: saves which server is the main one, gives way to a linked one, and answers
+   * `moorage.mainServer.*`. Older servers go by their operating system.
+   */
+  moorageMainServerChoice: Schema.optionalKey(Schema.Boolean),
+  /**
    * Moorage Next: the main server whose Work Items its agents use, once it knows one. Only signed-in
    * apps are told, as they connect; a linked server's descriptor leaves it out.
    */

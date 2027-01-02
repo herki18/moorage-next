@@ -3,16 +3,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import { layerReceived } from "../copies/layer.ts";
-import * as ReceivedCopies from "../copies/ReceivedCopies.ts";
 import * as MoorageDatabase from "../MoorageDatabase.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import * as SkillLinks from "./github/SkillLinks.ts";
 import * as LocalSkills from "./LocalSkills.ts";
 import * as PersonWords from "./PersonWords.ts";
-import { layerCopied } from "./skillCopy.ts";
+import { layerSource } from "./skillCopy.ts";
 import * as SkillMaterializer from "./SkillMaterializer.ts";
 import * as SkillsDatabase from "./SkillsDatabase.ts";
-import * as SkillSource from "./SkillSource.ts";
 import * as SkillStore from "./SkillStore.ts";
 import * as ThreadSkills from "./ThreadSkills.ts";
 
@@ -24,30 +22,27 @@ const withoutIt = Layer.catchCause((cause) =>
   ),
 );
 
-/** Kept on the same server as Products and apart from the rest of the storage. */
-const layerHome = Layer.unwrap(
+/**
+ * Apart from the rest of the storage. Every server opens it, as it does Products, and gives its
+ * threads the skills of the main server from wherever those are then.
+ */
+const layerKept = Layer.unwrap(
   Effect.map(Effect.serviceOption(ProductStore.ProductStore), (products) =>
     Option.isNone(products)
       ? Layer.empty
-      : Layer.mergeAll(SkillMaterializer.layer, SkillLinks.layer, LocalSkills.layer).pipe(
-          Layer.provideMerge(SkillSource.layerHome),
+      : Layer.merge(SkillLinks.layer, LocalSkills.layer).pipe(
           Layer.provideMerge(SkillStore.layer.pipe(Layer.provide(SkillsDatabase.layer))),
           Layer.provide(Layer.succeed(ProductStore.ProductStore, products.value)),
         ),
   ),
 ).pipe(withoutIt);
 
-/** Every other server reads them from the copy that one sends. */
-const layerLinked = Layer.unwrap(
-  Effect.map(Effect.serviceOption(ReceivedCopies.ReceivedCopies), (received) =>
-    Option.isNone(received)
-      ? Layer.empty
-      : SkillMaterializer.layer.pipe(
-          Layer.provideMerge(layerCopied),
-          Layer.provide(Layer.succeed(ReceivedCopies.ReceivedCopies, received.value)),
-        ),
-  ),
-).pipe(Layer.provide(layerReceived), withoutIt);
+const layerGiven = SkillMaterializer.layer.pipe(
+  Layer.provideMerge(layerSource),
+  Layer.provideMerge(layerKept),
+  Layer.provide(layerReceived),
+  withoutIt,
+);
 
 /**
  * `ThreadSkills` is on every server and says so itself where there are none to give. Without Moorage
@@ -55,5 +50,5 @@ const layerLinked = Layer.unwrap(
  */
 export const layer = ThreadSkills.layer.pipe(
   Layer.provide(MoorageDatabase.layer.pipe(Layer.catchCause(() => Layer.empty))),
-  Layer.provideMerge(Layer.mergeAll(layerHome, layerLinked, PersonWords.layer)),
+  Layer.provideMerge(Layer.merge(layerGiven, PersonWords.layer)),
 );

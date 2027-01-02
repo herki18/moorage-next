@@ -30,9 +30,11 @@ import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -147,6 +149,8 @@ export class PeerLinks extends Context.Service<
       environmentId: EnvironmentId,
       expiresAt: DateTime.Utc,
     ) => Effect.Effect<void>;
+    /** One event after each link made or removed here. */
+    readonly changes?: Stream.Stream<void>;
   }
 >()("t3/peer/PeerLinks") {}
 
@@ -765,10 +769,14 @@ const make = Effect.gen(function* () {
     return { link: linked, alreadyLinked: false };
   });
 
+  const linked = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
   const link: PeerLinks["Service"]["link"] = (input) =>
-    linkWith(input, false).pipe(Effect.map((result) => result.link));
+    linkWith(input, false).pipe(
+      Effect.tap(() => PubSub.publish(linked, undefined)),
+      Effect.map((result) => result.link),
+    );
   const linkUnlessLinked: PeerLinks["Service"]["linkUnlessLinked"] = (input) =>
-    linkWith(input, true);
+    linkWith(input, true).pipe(Effect.tap(() => PubSub.publish(linked, undefined)));
 
   /** A peer's label follows its machine name, so the link takes the one its own address answers with. */
   const withLabel = (link: PeerLink, label: string) =>
@@ -866,7 +874,7 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const unlink: PeerLinks["Service"]["unlink"] = Effect.fn("PeerLinks.unlink")(
+  const removeLink: PeerLinks["Service"]["unlink"] = Effect.fn("PeerLinks.unlink")(
     function* (environmentId) {
       const deleted = yield* sql<{ secret_name: string; urls_json: string }>`
         DELETE FROM peer_environment_links WHERE environment_id = ${environmentId}
@@ -896,6 +904,9 @@ const make = Effect.gen(function* () {
       return { removed: deleted.length > 0, endedThere };
     },
   );
+
+  const unlink: PeerLinks["Service"]["unlink"] = (environmentId) =>
+    removeLink(environmentId).pipe(Effect.tap(() => PubSub.publish(linked, undefined)));
 
   const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
     function* (environmentId) {
@@ -1010,6 +1021,7 @@ const make = Effect.gen(function* () {
     resolve,
     recordOutcome,
     recordExpiry,
+    changes: Stream.fromPubSub(linked),
   });
 });
 

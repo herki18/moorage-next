@@ -61,6 +61,8 @@ export function productEntriesOf(
 export interface ProductsServer {
   readonly id: EnvironmentId;
   readonly keepsProducts: boolean | null;
+  /** The main server it asks, as it says itself. */
+  readonly asks: EnvironmentId | null;
   /** Still connecting, so it may yet say that it keeps them. */
   readonly starting: boolean;
   /** A dev version, which is chosen only when no other server keeps Products. */
@@ -69,7 +71,7 @@ export interface ProductsServer {
 
 /**
  * The one server whose Products every page shows: the primary when it keeps them (also while it
- * restarts), else the one used before, else, once none is still connecting, the first keeper that
+ * restarts), else the main server it asks, else the one used before, or the one that took over from it, else, once none is still connecting, the first keeper that
  * is not a dev version. It never moves on because the chosen one is away.
  */
 export function chooseProductsHome(
@@ -85,6 +87,13 @@ export function chooseProductsHome(
       return { home: primary, waiting: false };
     if (primaryKeeps === null) return { home: null, waiting: true };
   }
+  /** Where a server that keeps none says they are, if this app can reach that one. */
+  const askedBy = (id: EnvironmentId | null) => {
+    const asks = servers.find((server) => server.id === id)?.asks ?? null;
+    return asks !== null && keeps(asks) !== undefined && keeps(asks) !== false ? asks : null;
+  };
+  const asked = askedBy(primary) ?? (keeps(remembered) === false ? askedBy(remembered) : null);
+  if (asked !== null) return { home: asked, waiting: false };
   const rememberedKeeps = keeps(remembered);
   if (remembered !== null && rememberedKeeps !== undefined && rememberedKeeps !== false)
     return { home: remembered, waiting: false };

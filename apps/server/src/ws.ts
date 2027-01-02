@@ -51,6 +51,7 @@ import { PROJECT_SCRIPT_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
 import type { EditorId, FileManagerRevealKind } from "@t3tools/contracts/editor";
 import {
   type ExecutionEnvironmentCapabilities,
+  type ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
@@ -198,6 +199,8 @@ import { makeArtifactRpcHandlers } from "./moorage/artifacts/artifactRpc.ts";
 import { connectionBackups, makeBackupRpcHandlers } from "./moorage/backups/backupRpc.ts";
 import { connectionCopySender, makeCopyRpcHandlers } from "./moorage/copies/copyRpc.ts";
 import { makeWithAskedServer } from "./moorage/mainServer/askedByAgents.ts";
+import * as MainServerChoice from "./moorage/mainServer/MainServerChoice.ts";
+import { makeMainServerRpcHandlers } from "./moorage/mainServer/mainServerRpc.ts";
 import { makeMcpServerRpcHandlers } from "./moorage/mcpServers/mcpServerRpc.ts";
 import { makeInstructionRpcHandlers } from "./moorage/products/instructionRpc.ts";
 import { makeProductRpcHandlers } from "./moorage/products/productRpc.ts";
@@ -464,9 +467,15 @@ const resolveEditorConfig = Effect.fn("ws.resolveEditorConfig")(function* <E, R>
   };
 });
 
+/** Another server is the main one, or this one is, so this one can do other things than before. */
+interface MainServerChanged {
+  readonly type: "mainServerChanged";
+  readonly environment: ExecutionEnvironmentDescriptor;
+}
+
 const withLateConfigDiscovery = <E, R>(
   config: ClientServerConfig,
-  liveUpdates: Stream.Stream<ServerConfigStreamEvent, E, R>,
+  liveUpdates: Stream.Stream<ServerConfigStreamEvent | MainServerChanged, E, R>,
   launcher: EditorDiscovery,
   remoteOpenTargets: Pick<RemoteOpenTargets.RemoteOpenTargets["Service"], "resolveTargets">,
   directEndpoints: Stream.Stream<ReadonlyArray<ServerDirectEndpoint>>,
@@ -486,6 +495,7 @@ const withLateConfigDiscovery = <E, R>(
         event,
       ): Effect.Effect<
         | ServerConfigStreamEvent
+        | MainServerChanged
         | {
             readonly type: "settingsUpdatedWithLabel";
             readonly event: Extract<ServerConfigStreamEvent, { type: "settingsUpdated" }>;
@@ -606,6 +616,21 @@ const withLateConfigDiscovery = <E, R>(
                   : { version: 1, type: "snapshot", config: next },
               ],
             ];
+          }
+          case "mainServerChanged": {
+            const environment = {
+              ...event.environment,
+              capabilities: {
+                ...event.environment.capabilities,
+                ...(current.environment.capabilities.fileAttachments === undefined
+                  ? {}
+                  : { fileAttachments: current.environment.capabilities.fileAttachments }),
+              },
+            };
+            if (JSON.stringify(environment) === JSON.stringify(current.environment))
+              return [current, []];
+            const next = { ...current, environment };
+            return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
           case "scratchRootResolved": {
             const next = { ...current, scratchWorkspaceRoot: event.root };
@@ -2374,6 +2399,7 @@ export const layerServerConfigWsRpc = (options: {
         ) ?? settings.addProjectBaseDirectory;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const withAskedServer = yield* makeWithAskedServer;
+      const mainServerChoice = yield* Effect.serviceOption(MainServerChoice.MainServerChoice);
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const refusedUpdatesRef = yield* ServerSelfUpdate.RefusedUpdates;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
@@ -2902,8 +2928,22 @@ export const layerServerConfigWsRpc = (options: {
                 })),
               );
 
+              const mainServerChanges = Option.match(mainServerChoice, {
+                onNone: () => Stream.empty,
+                onSome: ({ changes }) =>
+                  changes.pipe(
+                    Stream.mapEffect(() =>
+                      Effect.flatMap(serverEnvironment.getDescriptor, withAskedServer),
+                    ),
+                    Stream.map((environment) => ({
+                      type: "mainServerChanged" as const,
+                      environment,
+                    })),
+                  ),
+              });
+
               const liveUpdates = Stream.merge(
-                keybindingsUpdates,
+                Stream.merge(keybindingsUpdates, mainServerChanges),
                 Stream.merge(
                   providerStatuses,
                   Stream.merge(
@@ -3809,6 +3849,7 @@ const layerWsRpc = (
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* makeArtifactRpcHandlers),
           ...(yield* makeCopyRpcHandlers),
+          ...(yield* makeMainServerRpcHandlers),
           ...(yield* makeBackupRpcHandlers),
           ...(yield* makeInstructionRpcHandlers),
           ...(yield* makeMcpServerRpcHandlers),

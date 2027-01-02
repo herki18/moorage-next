@@ -153,9 +153,9 @@ const make = Effect.gen(function* () {
           thread ?? (projectId === undefined ? null : { projectId, worktreePath: null });
         const found = place === null ? null : yield* resolve(yield* foldersOf(place));
         const row = threadId === undefined ? undefined : yield* latest(threadId);
-        const copy = yield* source.value.copy;
+        const { kept, copy } = yield* source.value.origin;
         return {
-          kept: source.value.linked !== true || copy !== null,
+          kept,
           ...none,
           ...(found === null ? {} : { projects: found.projects, ...found.set }),
           given: row === undefined ? null : yield* decodeGiven(row.given_json),

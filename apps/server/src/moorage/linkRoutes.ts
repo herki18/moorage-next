@@ -1,3 +1,4 @@
+import type { MoorageCopyRefusal } from "@t3tools/contracts/moorageCopies";
 import * as ByteSize from "effect/ByteSize";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -12,8 +13,11 @@ import { refusedByPolicy } from "./copies/copyPolicy.ts";
 
 export const NO_STORE = { "cache-control": "no-store" };
 /** `more` is what the sender's schema of a refusal knows besides. */
-export const refusal = (status: number, error: string, more: { readonly by?: string } = {}) =>
-  HttpServerResponse.jsonUnsafe({ error, ...more }, { status, headers: NO_STORE });
+export const refusal = (
+  status: number,
+  error: string,
+  more: Omit<MoorageCopyRefusal, "error"> = {},
+) => HttpServerResponse.jsonUnsafe({ error, ...more }, { status, headers: NO_STORE });
 
 /** Admits a link that already may do everything here as this user. */
 const admitLink = Effect.gen(function* () {

@@ -492,16 +492,40 @@ fork's file.
   `origin/HEAD`, which is what T3 Code, the phones and agents take as the default branch, with
   `remote.origin.followRemoteHEAD` set to `never` so that T3 Code's refresh leaves it.
 - Where Products live. Every app shows the list of one server, its home: the app's primary server
-  when that one keeps Products (also while it restarts), else the one it used before while that is
-  still in the app, else, once no server is still connecting, the first that keeps them and is not
-  a dev version. A server keeps them when it runs on Linux on its own, not inside a desktop app;
-  `T3CODE_MOORAGE_PRODUCTS=true` or `false` overrides that. So the web app the Linux server serves,
-  the phone connected to it and a Windows desktop app that also connects to it show the same list.
+  when that one keeps Products (also while it restarts), else the main server the primary asks, else
+  the one it used before while that is still in the app (or the one that took over from it), else,
+  once no server is still connecting, the first that keeps them and is not a dev version. Only a main
+  server keeps them (next point). So the web app the Linux server serves, the phone connected to it
+  and a Windows desktop app that also connects to it show the same list.
   While the home is away, the last list read stays on screen and changes are refused; an app never
   takes another server's list instead. Settings > Products names the home, and the environments map and
   list, like the phones' Environments page, mark it as the main server.
+- Which server is the main one is saved on every server (`main_server` in `moorage.sqlite`), and
+  `mainServer/MainServerChoice.ts` is the one place that answers it. The operating system, or
+  `T3CODE_MOORAGE_PRODUCTS`, only says what a server starts as that has saved nothing: a Linux server
+  that runs on its own starts as its own main server.
+  - It can change while the server runs, so ask `makeIsMainServer` or `makeOnMainServer` each time and
+    never at start. Every server opens the lists' databases: that a store is there says nothing.
+  - Main servers that were linked hear of each other in the copies they send (`claim`), and
+    `settle.ts` decides for both alike. An empty one joins. For the same lists (`id`) the later
+    `chosenAt` counts, which is when a person gave it the job, so one that was off gives way when it
+    is back. Two servers with lists of their own each go on until a person chooses; the later choice
+    wins (`over`). Nobody else's word counts for other lists.
+  - Only a request is believed in full: a link with full access let it in, which may do anything here.
+    What comes back over this server's own link is no more than an answer, from a server that may have
+    no rights here. An empty server may join on it; one with lists asks the person. No session says
+    which computer it belongs to, so this can't be looked up. Instead the server with the newer choice
+    sends its own request at once when it hears from the other (`mustHear`).
+  - Giving way only stops using the own lists. They stay in their databases, with the keys of their
+    MCP servers, and can be chosen again. Nothing here may merge, send or delete them.
+  - `take` and `follow` are on disk before they return (`synchronous = FULL` for that one write): a
+    power cut that undid one could leave two main servers.
+  - When the answer can't be read, the server is no main server: better no list for a while than two.
+  - A change that began just before the choice still ends in the old lists.
+  - A server from before this (no capability `moorageMainServerChoice`) can't give way. It keeps its
+    own lists until it is updated, and nothing is asked until then.
 - The main server, for the agents of every linked computer (`apps/server/src/moorage/mainServer/`).
-  The server that keeps Products has the job; only it saves, and nothing is synced between databases.
+  Only it saves, and nothing is synced between databases.
   An agent elsewhere has the same Work, instruction and skill tools. Each tool is in two halves: its
   `agent/handlers.ts` finds out what only the agent's own server knows (who calls, its thread's
   repositories and files, whether a person typed the words), and its `agent/served.ts` does the rest
@@ -510,11 +534,11 @@ fork's file.
   - Another server comes in through one tool, `moorage_main_server`, which only a link with full
     access may use. So no tool an agent sees has a hidden parameter that could be forged. A link is
     believed about its agents, as it could run anything here anyway.
-  - The computers learn who the main server is from the copies it sends (`main_server` in
-    `moorage.sqlite`), and call it over their own link to it: each side needs one, both with full
-    access. Its name stays when the link expires, so an agent is told whom to link again.
+  - The computers learn who the main server is from the copies it sends, and call it over their own
+    link to it: each side needs one, both with full access. Its name stays when the link expires, so
+    an agent is told whom to link again.
   - Its id is in `products_state` of the Products database, so that it goes where the job goes, and not
-    in the descriptor, which belongs to the computer. Nothing uses it yet but the computers keep it.
+    in the descriptor, which belongs to the computer.
   - A change is noted under its request's id before it runs (`AnsweredRequests.ts`), so a retry after a
     lost reply gets the same answer, also after a restart. One that was cut off in between is never run
     again: the agent is told that it may have been saved. The notes are in `moorage.sqlite` and not in
@@ -611,8 +635,8 @@ fork's file.
   from a backup is still right. No tool of an agent reaches any of it.
 - The daily backup (`apps/server/src/moorage/backups/`). `BackupSets.ts` saves, checks and restores
   one set and knows nothing of a schedule or a link, so that moving the main server can use it.
-  `Backups.ts` runs it once a day on the server that keeps Products and sends the newest to one linked
-  computer, where `ReceivedBackups.ts` keeps it. How a person puts one back is in
+  `Backups.ts` runs it once a day on the main server, asked anew each round, and sends the newest to one
+  linked computer, where `ReceivedBackups.ts` keeps it. How a person puts one back is in
   `docs/user/restore-backup.md`.
   - A set is the three databases of the lists and a manifest, which is written last. All read
     transactions begin before the first copy, Products' last, so what an item or a skill names is in it.
@@ -628,6 +652,10 @@ fork's file.
     something in memory registers with `onListsReplaced`.
   - Whoever restores over lists that are in use must keep others from starting a change meanwhile:
     one that waits for the lock is saved into the new lists.
+  - A server can have had other lists before, so only backups of the ones it has now count as its own.
+  - `t3 backup restore` also makes the server the main one (`restoreHere.ts`), unless it asks another:
+    only a person takes the job from that one. `BackupSets.restore` leaves the choice alone, as a move
+    makes its own.
   - The receiver checks only that all bytes are there. It may be older than the main server, and a
     backup it could not open itself is still one.
   - A received backup stays when the link ends, as that may be the day it is for. They lie in a folder
@@ -635,8 +663,8 @@ fork's file.
   - One computer gets them and keeps that job while it is off, until it has had no new one for
     `MOORAGE_BACKUP_AWAY_MS`. Then the first other one that takes a backup has the job for good.
     `receiversOf` says in which order they are asked, and `sendIfDue` when to go on to the next.
-- Work Items, Milestones and Goals, a part of their own, kept on the server that keeps Products
-  (the same rule, `products/home.ts`) and apart from it: a Work failure leaves Products and
+- Work Items, Milestones and Goals, a part of their own, kept on the main server like Products and
+  apart from them: a Work failure leaves Products and
   Artifacts on. Ours alone: `apps/server/src/moorage/work/`, `packages/contracts/src/moorageWork.ts`,
   `packages/client-runtime/src/moorageWork.ts` and `state/moorageWork.ts`. It holds everything
   Moorage keeps about an item (decisions, landings, notes, state history, links, holds, triggers,
@@ -663,7 +691,7 @@ fork's file.
   (`MoorageWorkActor.thread`); the name the history shows carries the thread's title, and an
   agent's update leaves a note that says what it changed. The tools and their rules reach only a
   thread whose session holds the MCP capability `work`, which a server gives where its Work storage
-  opened or where it knows a main server (`moorage/agentSession.ts`). T3 Code's files hold a line or a few each:
+  opened, on the main server, or where it knows another one (`moorage/agentSession.ts`). T3 Code's files hold a line or a few each:
   `mcp/McpHttpServer.ts` (the tools in `layerTools`, registered with `toolkitRegistration`, so they
   need no work-log copy in `T3_MCP_TOOLS` and show as plain tool calls) and
   `mcp/McpInvocationContext.ts` (the capability).
@@ -869,12 +897,12 @@ service runs `t3 serve`), `T3CODE_*` environment variables and ids.
 Moorage Next keeps its own data beside T3 Code's, in the same state folder (`userdata`):
 
 - `moorage-products.sqlite`, the Products and Projects and their instructions, with numbered steps of its own in
-  `apps/server/src/moorage/products/migrations`. Only a server that keeps Products has it.
+  `apps/server/src/moorage/products/migrations`. Every server has it, and only the main one uses it.
 - `moorage-work.sqlite`, the Work Items, Milestones and Goals, with numbered steps of its own in
-  `apps/server/src/moorage/work/migrations`. Only a server that keeps Products has it.
+  `apps/server/src/moorage/work/migrations`. Every server has it, and only the main one uses it.
 - `moorage-skills.sqlite`, the managed skill bundles (file blobs stored inline so update backups
   cover them atomically), revisions, bindings, and AI proposals, with numbered steps in
-  `apps/server/src/moorage/skills/migrations`. Only a server that keeps Products has it.
+  `apps/server/src/moorage/skills/migrations`. Every server has it, and only the main one uses it.
 
 - `moorage.sqlite`, with numbered steps of its own in `apps/server/src/moorage/migrations`. T3 Code
   skips its migrator once its own newest step is reached, so a step of ours in its list would not run

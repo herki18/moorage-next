@@ -72,6 +72,11 @@ export class WorkStore extends Context.Service<
   WorkStore,
   {
     readonly list: Effect.Effect<MoorageWorkList, MoorageWorkUnavailableError>;
+    /** How much is kept here. */
+    readonly size: Effect.Effect<
+      { readonly workItems: number; readonly more: number },
+      MoorageWorkUnavailableError
+    >;
     /** The state on subscribing, then one event after each change. */
     readonly changes: Stream.Stream<MoorageWorkChange, MoorageWorkUnavailableError>;
     readonly get: (
@@ -1887,6 +1892,13 @@ const make = Effect.gen(function* () {
 
   return WorkStore.of({
     list,
+    size: sql<{ readonly workItems: number; readonly more: number }>`
+      SELECT (SELECT COUNT(*) FROM work_items) AS workItems,
+        (SELECT COUNT(*) FROM work_milestones) + (SELECT COUNT(*) FROM work_goals) AS more
+    `.pipe(
+      Effect.map(([row]) => row!),
+      Effect.mapError(unavailable("read")),
+    ),
     changes,
     get,
     create,

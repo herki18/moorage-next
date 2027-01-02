@@ -71,7 +71,7 @@ const layerSource = Layer.succeed(
     },
     files: () => Effect.succeed([]),
     fileContent: () => Effect.fail(new MoorageSkillUnavailableError({ operation: "query" })),
-    copy: Effect.succeed(null),
+    origin: Effect.succeed({ kept: true, copy: null }),
     changes: Stream.empty,
   }),
 );

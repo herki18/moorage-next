@@ -17,7 +17,15 @@ const server = (
   id: EnvironmentId,
   keepsProducts: boolean | null,
   more: Partial<ProductsServer> = {},
-) => ({ id, keepsProducts, starting: false, exampleWork: false, ...more }) satisfies ProductsServer;
+) =>
+  ({
+    id,
+    keepsProducts,
+    asks: null,
+    starting: false,
+    exampleWork: false,
+    ...more,
+  }) satisfies ProductsServer;
 
 describe("chooseProductsHome", () => {
   it.each([
@@ -37,6 +45,20 @@ describe("chooseProductsHome", () => {
       ],
       primary: WINDOWS,
       remembered: LINUX,
+      home: LINUX,
+    },
+    {
+      name: "the main server the primary asks, over one used before",
+      servers: [server(WINDOWS, false, { asks: LINUX }), server(DEV, true), server(LINUX, true)],
+      primary: WINDOWS,
+      remembered: DEV,
+      home: LINUX,
+    },
+    {
+      name: "the one that took over from the remembered one",
+      servers: [server(DEV, false, { asks: LINUX }), server(LINUX, null)],
+      primary: null,
+      remembered: DEV,
       home: LINUX,
     },
     {

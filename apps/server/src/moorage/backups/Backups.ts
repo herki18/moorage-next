@@ -27,7 +27,9 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 import { forkParked } from "../../serverActivation.ts";
+import { makeIsMainServer } from "../mainServer/MainServerChoice.ts";
 import { makePostOverLink } from "../postOverLink.ts";
+import * as ProductStore from "../products/ProductStore.ts";
 import { storedPeerLinks } from "../storedPeerLinks.ts";
 import * as BackupSets from "./BackupSets.ts";
 
@@ -117,6 +119,8 @@ export const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const postOverLink = yield* makePostOverLink;
+  const isMain = yield* makeIsMainServer;
+  const products = yield* Effect.serviceOption(ProductStore.ProductStore);
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const into = path.join(stateDir, "moorage", "backups");
   const receiverFile = path.join(into, "receiver.json");
@@ -139,10 +143,19 @@ export const make = Effect.gen(function* () {
     }
   >();
 
-  /** Newest first. One from a day that has not come is from when this computer's clock was wrong. */
+  /**
+   * Newest first, and only those of the lists this server has now: it can have had others before. One
+   * from a day that has not come is from when this computer's clock was wrong.
+   */
   const kept = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    return (yield* sets.list(into)).filter(({ manifest }) => manifest.takenAt <= now);
+    const lists = Option.isNone(products)
+      ? undefined
+      : yield* products.value.mainServerId.pipe(Effect.orElseSucceed(() => undefined));
+    return (yield* sets.list(into)).filter(
+      ({ manifest }) =>
+        manifest.takenAt <= now && (lists === undefined || manifest.mainServer === lists),
+    );
   });
 
   const saveIfDue = Effect.fn("Backups.saveIfDue")(function* () {
@@ -277,8 +290,11 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const look = saveIfDue().pipe(
-    Effect.andThen(sendIfDue()),
+  /** Lists that are kept and not used need no backup, and would take the place of the ones in use. */
+  const onMain = <E, R>(work: Effect.Effect<void, E, R>) =>
+    Effect.flatMap(isMain, (here) => (here ? work : Effect.void));
+  const look = onMain(saveIfDue()).pipe(
+    Effect.andThen(onMain(sendIfDue())),
     Effect.catchCause((cause) => Effect.logWarning("Could not look after the backups", { cause })),
     (yield* Semaphore.make(1)).withPermit,
     Effect.withSpan("Backups.look"),

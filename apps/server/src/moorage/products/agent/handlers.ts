@@ -20,6 +20,7 @@ import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import { makeOnMainServer } from "../../mainServer/MainServerChoice.ts";
 import * as CheckoutClone from "../CheckoutClone.ts";
 import * as ProductStore from "../ProductStore.ts";
 import { isCheckoutOf, repositoryKey } from "../repository.ts";
@@ -71,6 +72,7 @@ const stateOf = (clone: ProjectCloneSnapshot | null) => {
 
 const make = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(ProductStore.ProductStore);
+  const onMain = yield* makeOnMainServer;
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
 
   /**
@@ -92,13 +94,14 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.orElseSucceed(() => false));
 
   const projectNamed = Effect.fn("ProjectCheckoutTools.project")(function* (slug: string) {
-    if (Option.isNone(store))
-      return yield* new MoorageProductsUnavailableError({ operation: "elsewhere" });
-    const { products } = yield* store.value.list;
+    const service = yield* onMain(store).pipe(
+      Effect.mapError((operation) => new MoorageProductsUnavailableError({ operation })),
+    );
+    const { products } = yield* service.list;
     const found = products.flatMap((product) => product.projects).find((p) => p.slug === slug);
     if (found === undefined)
       return yield* new MoorageProductNotFoundError({ kind: "project", slug });
-    return { service: store.value, project: found };
+    return { service, project: found };
   });
 
   /** This computer's projects, or a linked environment's, read through its link. */
@@ -279,8 +282,9 @@ const make = Effect.gen(function* () {
           const cloned = yield* cloneHere(input.code);
           return { environmentId: scope.environmentId, ...cloned, cloned: true, default: false };
         }
-        if (Option.isNone(store))
-          return yield* new MoorageProductsUnavailableError({ operation: "elsewhere" });
+        yield* onMain(store).pipe(
+          Effect.mapError((operation) => new MoorageProductsUnavailableError({ operation })),
+        );
         yield* McpInvocationContext.requireMcpCapability("project-code");
         const { service, project } = yield* projectNamed(input.project);
         const target = input.environmentId ?? scope.environmentId;

@@ -51,6 +51,11 @@ export class ProductStore extends Context.Service<
      * for good, also when the job moves to another computer with this storage.
      */
     readonly mainServerId: Effect.Effect<string, MoorageProductsUnavailableError>;
+    /** How much is kept here, and since when there are such lists, in epoch milliseconds. */
+    readonly size: Effect.Effect<
+      { readonly products: number; readonly more: number; readonly since: number },
+      MoorageProductsUnavailableError
+    >;
     /** The state on subscribing, then one event after each change. */
     readonly changes: Stream.Stream<MoorageProductsChange, MoorageProductsUnavailableError>;
     readonly addProduct: (
@@ -665,6 +670,16 @@ const make = Effect.gen(function* () {
       SELECT main_server_id FROM products_state
     `.pipe(
       Effect.map(([row]) => row!.main_server_id),
+      Effect.mapError(unavailable("read")),
+    ),
+    // What a removed Project had stays for its repository. The first step's time is in UTC.
+    size: sql<{ readonly products: number; readonly more: number; readonly since: number }>`
+      SELECT (SELECT COUNT(*) FROM products) AS products,
+        (SELECT COUNT(*) FROM removed_slugs WHERE kind = 'project') AS more,
+        (SELECT CAST(strftime('%s', MIN(created_at)) AS INTEGER) * 1000
+          FROM moorage_products_migrations) AS since
+    `.pipe(
+      Effect.map(([row]) => row!),
       Effect.mapError(unavailable("read")),
     ),
     changes,

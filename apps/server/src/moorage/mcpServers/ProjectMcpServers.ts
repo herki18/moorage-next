@@ -109,9 +109,9 @@ const make = Effect.gen(function* () {
   const changed = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
 
   /** This computer's keys, by server; those of servers that are gone are forgotten. */
-  const keysOf = Effect.fnUntraced(function* ({ known: complete, servers }: GivenState) {
+  const keysOf = Effect.fnUntraced(function* ({ known: complete, servers, unused }: GivenState) {
     const known = new Set(
-      servers.flatMap(({ owner, name, transport }) =>
+      [...servers, ...(unused ?? [])].flatMap(({ owner, name, transport }) =>
         keyNames(transport).map((variable) => keyIdOf(owner, name, variable)),
       ),
     );

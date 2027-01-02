@@ -23,7 +23,8 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveServerInstallation } from "../cli/invocation.ts";
 import { readAlwaysOn } from "../cloud/alwaysOn.ts";
 import { RECEIVED_COPIES } from "../moorage/copies/kinds.ts";
-import { keepsProducts, showsExampleWork } from "../moorage/products/home.ts";
+import { makeIsMainServer } from "../moorage/mainServer/MainServerChoice.ts";
+import { showsExampleWork } from "../moorage/products/home.ts";
 import { readAgentActivityPublishingActive } from "../cloud/config.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
@@ -252,19 +253,11 @@ export const make = Effect.gen(function* () {
       moorageStorage: true,
       moorageInstructions: true,
       moorageMainServer: true,
+      moorageMainServerChoice: true,
       moorageBackups: true,
       moorageTurns: true,
       moorageMemory: true,
       moorageThreadSkills: true,
-      ...((yield* keepsProducts)
-        ? {
-            moorageProducts: true,
-            moorageWork: true,
-            moorageSkills: true,
-            moorageMcpServers: true,
-            moorageCopies: [],
-          }
-        : { moorageCopies: [...RECEIVED_COPIES.keys()] }),
       ...((yield* showsExampleWork) ? { moorageExampleWork: true } : {}),
       sideChats: true,
       vcsBranchStatus: true,
@@ -375,6 +368,20 @@ export const make = Effect.gen(function* () {
     },
   };
 
+  // Another server can become the main one while this one runs.
+  const isMainServer = yield* makeIsMainServer;
+  const mainServerCapabilities = Effect.map(isMainServer, (here) =>
+    here
+      ? {
+          moorageProducts: true,
+          moorageWork: true,
+          moorageSkills: true,
+          moorageMcpServers: true,
+          moorageCopies: [],
+        }
+      : { moorageCopies: [...RECEIVED_COPIES.keys()] },
+  );
+
   // Publishing opt-in, relay links and uptime change at runtime (also from the `t3 connect` CLI),
   // so they are read per request. The descriptor is the clients' liveness probe: when file I/O
   // stalls, answer with the last values read and keep one shared read in flight instead of hanging.
@@ -440,7 +447,11 @@ export const make = Effect.gen(function* () {
           ...(machine === null ? {} : { machine }),
         },
         ...(alwaysOn === undefined ? {} : { alwaysOn }),
-        capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing },
+        capabilities: {
+          ...baseDescriptor.capabilities,
+          ...(yield* mainServerCapabilities),
+          agentActivityPublishing,
+        },
       };
     }),
   });

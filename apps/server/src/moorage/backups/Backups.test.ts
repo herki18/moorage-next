@@ -32,6 +32,10 @@ import {
   linkTo,
   servePeer,
 } from "../../peer/PeerLinks.testkit.ts";
+import { MainServerChoice } from "../mainServer/MainServerChoice.ts";
+import { layerChoice } from "../mainServer/MainServerChoice.testkit.ts";
+import * as ProductsDatabase from "../products/ProductsDatabase.ts";
+import * as ProductStore from "../products/ProductStore.ts";
 import { fill, modeOf, rowsIn, setsOn, startLists, stateDirOf } from "./backups.testkit.ts";
 import * as BackupHttp from "./backupHttp.ts";
 import * as Backups from "./Backups.ts";
@@ -125,7 +129,15 @@ const start = Effect.fn(function* (home: string) {
     ),
   ).pipe(Layer.provide(FetchHttpClient.layer));
   const services = yield* Layer.build(
-    Layer.mergeAll(layerSetsOn(baseDir), layerWire, Layer.succeedContext(linking)),
+    Layer.mergeAll(
+      layerWire,
+      Layer.succeedContext(linking),
+      layerChoice(true),
+      ProductStore.layer.pipe(
+        Layer.provide(ProductsDatabase.layer),
+        Layer.provideMerge(layerSetsOn(baseDir)),
+      ),
+    ),
   );
   const { backups, look } = yield* Backups.make.pipe(Effect.provide(services));
   const own = NodePath.join(stateDirOf(baseDir), "moorage/backups");
@@ -134,6 +146,7 @@ const start = Effect.fn(function* (home: string) {
     links: Context.get(linking, PeerLinks.PeerLinks),
     look,
     status: backups.status,
+    choice: Context.get(services, MainServerChoice),
     wire,
     /** The pieces sent since the last look. */
     pieces: () => pieces.splice(0),
@@ -217,6 +230,60 @@ it.effect("gives a linked computer that was off the newest backup once it is bac
       assert.deepInclude((yield* a.status).elsewhere, { problem: "link-ended" });
     }),
   ),
+);
+
+it.effect(
+  "makes and sends backups only while it is the main server, and only of its own lists",
+  () =>
+    run((home) =>
+      Effect.gen(function* () {
+        const a = yield* start(home);
+        const laptop = yield* serve("laptop", home);
+        yield* linkTo(a.links, laptop, "full-access");
+        const join = (chosenAt: number) =>
+          a.choice.follow(
+            {
+              id: "others",
+              environmentId: away.environmentId,
+              label: "Other",
+              chosenAt,
+              over: [],
+              sessionId: "",
+            },
+            "own",
+          );
+        yield* join(0);
+        yield* a.look;
+        assert.isFalse(NodeFS.existsSync(laptop.received));
+        assert.deepInclude(yield* a.status, { kept: 0, newest: null });
+
+        // The main one from now on, without a start in between.
+        yield* a.choice.take({ id: "own" });
+        yield* a.look;
+        assert.lengthOf(a.folders(), 1);
+        assert.deepEqual(laptop.folders(), a.folders());
+
+        // And no longer, a day later.
+        yield* join(1);
+        yield* TestClock.adjust("1 day");
+        yield* a.look;
+        assert.lengthOf(a.folders(), 1);
+
+        // Other lists are here now, as after a move, and the newest backup is not of them.
+        yield* a.choice.take({ id: "moved" });
+        yield* a.look;
+        assert.lengthOf(a.folders(), 2);
+        const database = new NodeSqlite.DatabaseSync(
+          NodePath.join(a.stateDir, "moorage-products.sqlite"),
+        );
+        database.prepare("UPDATE products_state SET main_server_id = ?").run("b".repeat(32));
+        database.close();
+        assert.deepInclude(yield* a.status, { kept: 0, newest: null });
+        yield* a.look;
+        assert.lengthOf(a.folders(), 3);
+        assert.deepInclude(yield* a.status, { kept: 1 });
+      }),
+    ),
 );
 
 it.effect("goes on where a send was cut off, and never keeps what arrived damaged", () =>

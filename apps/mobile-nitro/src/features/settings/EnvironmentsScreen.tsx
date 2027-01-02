@@ -32,6 +32,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { useRef, useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { MainServerMatters } from "../../moorage/MainServerMatters.tsx";
 import { backupsAtomOf } from "../../moorage/backups.ts";
 import { useMinuteMs } from "../../moorage/useServerUpdateActions.ts";
 import { homeAtom as mainServerAtom } from "../../moorage/products.ts";
@@ -122,6 +123,7 @@ export function EnvironmentsScreen() {
         {presentations.length === 0 && accountState === "empty" ? (
           <NoEnvironments key="empty" onAdd={add} />
         ) : null}
+        <MainServerMatters key="main-server" />
         <UpdateAllServersSection key="update" />
         {pinned.length === 0 ? null : (
           <GroupedSection
@@ -138,6 +140,7 @@ export function EnvironmentsScreen() {
           </GroupedSection>
         )}
         {accountState === "empty" ? null : <AccountSection key="account" state={accountState} />}
+        <MainServerMatters key="unused-lists" unused />
         {catalog.entries.size < 2 ? null : (
           <GroupedSection
             key="all"
