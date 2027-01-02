@@ -350,9 +350,9 @@ export function WorkItemTabs({
       </View>
       {tab === "overview" ? (
         <>
+          {note ? <NewestNote key={note.words} note={note} own={row.number} /> : null}
           <Acceptance row={row} repository={project.repository} />
           {needsWhy ? <Why row={row} /> : null}
-          {note ? <NewestNote key={note.words} note={note} own={row.number} /> : null}
           {under.length > 0 ? <Under row={row} rows={under} slug={project.slug} /> : null}
           {needsWhy && !saysWhy && !note && !reading ? (
             <Empty>It doesn't say yet what it is for.</Empty>

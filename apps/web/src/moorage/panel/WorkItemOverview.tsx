@@ -360,7 +360,7 @@ function NewestNote({ row }: { readonly row: WorkRowView }) {
   const short = shortNote(note.words);
   return (
     <Section title="Newest note" count={`${note.by} · ${timeAgo(note.hoursAgo)}`}>
-      <p id={textId} className="[overflow-wrap:anywhere]">
+      <p id={textId} className="[overflow-wrap:anywhere] whitespace-pre-line">
         <WorkText>{whole ? note.words : short}</WorkText>
       </p>
       {short === note.words ? null : (
@@ -463,8 +463,9 @@ export function WorkItemOverview({
       {showsWork || loading || saysWhatFor(row) || showsTasks || newestNote(row) ? null : (
         <NothingWritten row={row} />
       )}
-      <FinishedWhen row={row} />
+      {/* First, as many items have more lines than a screen holds. */}
       <NewestNote row={row} />
+      <FinishedWhen row={row} />
       {showsTasks ? (
         <Section title="Tasks" count={tasksDone(row.record.tasks ?? [])}>
           <Tasks row={row} />
