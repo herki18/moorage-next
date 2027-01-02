@@ -22,6 +22,10 @@ and desktop app.
   once a person approves it there. A removed Project gets its instructions back when its repository
   is added again. (Feature 10589,
   [#98](https://github.com/herki18/moorage-next/pull/98))
+- A thread whose agent suggested new instructions says so above the message box and opens the
+  suggestion with one click, and the Product and Project menus count what waits. The phone apps have
+  no screens for instructions, so they don't say it. (Story 11795,
+  [#145](https://github.com/herki18/moorage-next/pull/145))
 - The top bar says which Product or Project you are in and narrows the pages to it. Each browser
   tab keeps its own. In the thread sidebar it narrows the list the way T3 Code's machine filter
   does, and the two apply together. (moorage#7010, Story 10239,
@@ -236,6 +240,9 @@ and desktop app.
 - A page drawn again becomes the next version of the same artifact, also under a new title, and two
   versions of a page or a text file show which words changed. (Stories 11788 and
   11789, [#137](https://github.com/herki18/moorage-next/pull/137))
+- The list of artifacts stands on the left of the open one, beside a thread and on the Artifacts page,
+  with whole titles, versions and open comments. One button hides it. (Story 11801,
+  [#143](https://github.com/herki18/moorage-next/pull/143))
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.

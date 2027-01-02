@@ -215,12 +215,13 @@ export class ArtifactStore extends Context.Service<
       number: number,
     ) => Effect.Effect<ReadonlyArray<MoorageArtifactVersion>, SqlError.SqlError>;
     /**
-     * Runs a change of one artifact in one transaction, then tells the pages that show it, and not
-     * the lists. `changed` is that artifact, or null when nothing they show changed. For the parts
-     * kept beside the records, such as comments.
+     * Runs a change of one artifact in one transaction, then tells the pages that show it, and the
+     * lists too when `inLists`. `changed` is that artifact, or null when nothing they show changed.
+     * For the parts kept beside the records, such as comments.
      */
     readonly commitChange: <A, E, R>(
       body: Effect.Effect<readonly [changed: number | null, value: A], E, R>,
+      options?: { readonly inLists?: boolean },
     ) => Effect.Effect<A, E | SqlError.SqlError, R>;
 
     readonly threadsThatExist: Effect.Effect<ReadonlyArray<ThreadId>, SqlError.SqlError>;
@@ -252,6 +253,8 @@ interface SummaryRow {
   readonly removed_at: number | null;
   readonly fixed_at: number | null;
   readonly fixed_what: string | null;
+  readonly version: number | null;
+  readonly open_comments: number;
 }
 
 const FactsJson = Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, Schema.String])));
@@ -302,6 +305,8 @@ const summaryOf = (row: SummaryRow): MoorageArtifactSummary => ({
   revision: row.revision,
   removedAt: row.removed_at === null ? null : isoOf(row.removed_at),
   fixed: row.fixed_at === null ? null : { at: isoOf(row.fixed_at), what: row.fixed_what ?? "" },
+  ...(row.version === null ? {} : { version: row.version }),
+  openComments: row.open_comments,
 });
 
 const unavailable = (operation: "read" | "write") => (cause: StoreError) =>
@@ -345,12 +350,14 @@ const make: Effect.Effect<
   /** Commits a change of one artifact, then tells the pages that show any version of it. */
   const committingOne = <A, E, R>(
     body: Effect.Effect<readonly [changed: number | null, value: A], E, R>,
+    { inLists = false }: { readonly inLists?: boolean } = {},
   ) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
           const [number, value] = yield* body;
           if (number === null) return { value, change: null };
+          if (inLists) yield* sql`UPDATE artifact_state SET list_revision = list_revision + 1`;
           const rows = yield* sql<{ readonly value: number }>`
             SELECT value FROM ${wholeOf([number])} AS whole
           `;
@@ -880,7 +887,11 @@ const make: Effect.Effect<
     a.number, a.kind, a.title, a.file_name, a.mime_type, a.size_bytes, a.note_word_count,
     a.made_by, a.provider_instance_id, a.made_at, a.thread_id, t.title AS thread_title,
     t.is_deleted AS thread_deleted, a.run_id, a.message_id, a.attachment_id, a.project_id,
-    a.repository_key, a.revision, a.removed_at, a.fixed_at, a.fixed_what
+    a.repository_key, a.revision, a.removed_at, a.fixed_at, a.fixed_what,
+    (SELECT v.version FROM artifact_versions v WHERE v.number = a.number) AS version,
+    (
+      SELECT COUNT(*) FROM artifact_comments c WHERE c.number = a.number AND c.resolved_at IS NULL
+    ) AS open_comments
   `);
 
   const narrowing = (input: MoorageArtifactsListInput) => {

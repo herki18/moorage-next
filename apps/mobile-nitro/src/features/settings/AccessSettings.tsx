@@ -26,7 +26,7 @@ import * as Effect from "effect/Effect";
 import { msg } from "gt-i18n";
 import { type ReactNode, useEffect } from "react";
 
-import { RELAY_URL } from "../../cloud/config.ts";
+import { HAS_CONNECT, RELAY_URL } from "../../cloud/config.ts";
 import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openUrl } from "../../platform/native.ts";
@@ -52,7 +52,7 @@ const settingsAtom = createAccessSettingsAtom({
   preparedConnectionValueAtom: environmentSession.preparedConnectionValueAtom,
   linkStateAtom,
   relayDiscoveryAtom: relayEnvironmentDiscovery.stateValueAtom,
-  cloudConfigured: () => true,
+  cloudConfigured: () => HAS_CONNECT,
 });
 
 const {

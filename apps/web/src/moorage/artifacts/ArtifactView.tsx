@@ -25,7 +25,7 @@ import {
   Undo2Icon,
   XIcon,
 } from "lucide-react";
-import { lazy, Suspense, use, useRef, useState } from "react";
+import { lazy, Suspense, use, useRef, useState, type ReactNode } from "react";
 
 import { AssistantSelectionToolbar } from "~/components/chat/AssistantSelectionToolbar";
 import { Button } from "~/components/ui/button";
@@ -220,6 +220,7 @@ export function ArtifactView({
   onMode = () => undefined,
   onMove,
   onClose,
+  listToggle,
 }: {
   readonly environmentId: EnvironmentId;
   readonly artifact: MoorageArtifact;
@@ -236,6 +237,8 @@ export function ArtifactView({
   readonly onMode?: (mode: OpenMode) => void;
   readonly onMove: (artifact: Pick<Artifact, "number"> & { readonly title?: string }) => void;
   readonly onClose: () => void;
+  /** Shows and hides the list on its left. With a list, nothing else walks it. */
+  readonly listToggle?: ReactNode;
 }) {
   const { number, kind, title, file, facts, removedAt } = artifact;
   const inBin = removedAt !== null;
@@ -347,7 +350,8 @@ export function ArtifactView({
       <div className="mx-auto flex h-full max-w-5xl flex-col @min-[64.5rem]/item:border-x">
         {/* On a phone the name has a row of its own above the buttons. */}
         <div className="flex min-h-11 shrink-0 items-center justify-end gap-0.5 border-b pr-2 pl-4 @max-md/item:flex-wrap @max-md/item:py-1">
-          {covers ? <BackButton onClick={onClose} /> : null}
+          {covers && !listToggle ? <BackButton onClick={onClose} /> : null}
+          {listToggle}
           <SharedTooltipTrigger
             label={title}
             render={
@@ -364,7 +368,7 @@ export function ArtifactView({
             onOpen={(version) => onMove({ number: version.number, title: version.title ?? title })}
             onCompare={setCompared}
           />
-          {index < 0 || of < 2 ? null : (
+          {index < 0 || of < 2 || listToggle ? null : (
             <>
               <Button
                 size="icon-sm"

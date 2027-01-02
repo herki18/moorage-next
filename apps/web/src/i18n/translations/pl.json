@@ -15311,6 +15311,11 @@
   "4f85f7af46f1ade0": ["Kod jest na ", { "i": 1, "v": "v" }, "."],
   "cf0bf245108a3f38": "Klonowanie zostało anulowane.",
   "2ff9600d12402ef2": "Klonowanie",
+  "5ac8c5cc49a4816f": ["Propozycja nowych instrukcji: ", ["name"]],
+  "a08726c065451094": ["Zobacz: ", ["name"]],
+  "edb4d6429efe8378": [
+    ["count", "plural", { "one": [["count"], " propozycja instrukcji czeka na Twoją decyzję"], "few": [["count"], " propozycje instrukcji czekają na Twoją decyzję"], "many": [["count"], " propozycji instrukcji czeka na Twoją decyzję"], "other": [["count"], " propozycji instrukcji czeka na Twoją decyzję"] }]
+  ],
   "5865712bf8f65965": "Zaktualizuj tam Moorage Next, aby agenci mogli korzystać z elementów pracy.",
   "09eceda83cf2e2d6": [["titles"], " i ", ["more"], " więcej"],
   "bf7c1266e9cde3a9": ["Usunąć ", ["folder"], " z ", ["project"], "?"],

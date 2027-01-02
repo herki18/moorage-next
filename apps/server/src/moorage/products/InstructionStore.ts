@@ -389,15 +389,22 @@ const make = Effect.gen(function* () {
     decide,
     waiting: reading(
       Effect.map(
-        sql<{
-          readonly kind: "product" | "project";
-          readonly slug: string;
-          readonly count: number;
-        }>`
-          SELECT owner_kind AS kind, owner_slug AS slug, COUNT(*) AS count
-          FROM instruction_suggestions GROUP BY owner_kind, owner_slug
+        sql<Pick<SuggestionRow, "id" | "owner_kind" | "owner_slug" | "by_json">>`
+          SELECT id, owner_kind, owner_slug, by_json FROM instruction_suggestions ORDER BY id
         `,
-        (owners) => ({ owners }),
+        (rows) => ({
+          owners: [
+            ...Map.groupBy(rows, (row) => `${row.owner_kind}:${row.owner_slug}`).values(),
+          ].map((waiting) => ({
+            kind: waiting[0]!.owner_kind,
+            slug: waiting[0]!.owner_slug,
+            count: waiting.length,
+            suggestions: waiting.map(({ id, by_json }) => {
+              const { thread } = decodeActor(by_json);
+              return thread === undefined ? { id } : { id, thread };
+            }),
+          })),
+        }),
       ),
     ).pipe(Effect.withSpan("InstructionStore.waiting")),
   });

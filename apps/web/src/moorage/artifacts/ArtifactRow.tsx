@@ -39,7 +39,7 @@ export function ArtifactHead({ bin = false }: { readonly bin?: boolean }) {
   );
 }
 
-/** An artifact in any list, the same on its page and beside a thread. */
+/** An artifact in the table on the Artifacts page; beside an open one, `ArtifactSideList` lists them. */
 export function ArtifactRow({
   environmentId,
   artifact,
@@ -47,7 +47,6 @@ export function ArtifactRow({
   onOpen,
   onBringBack,
   showsSnapState = false,
-  ...drag
 }: {
   readonly environmentId: EnvironmentId;
   readonly artifact: Artifact;
@@ -57,13 +56,12 @@ export function ArtifactRow({
   readonly onBringBack?: ((artifact: Artifact) => void) | undefined;
   /** Whether a Snap says that it is open or fixed. */
   readonly showsSnapState?: boolean;
-} & Pick<React.ComponentProps<"button">, "draggable" | "onDragStart">) {
+}) {
   const { icon: Icon, label } = lookOf(artifact);
   const by = useMakerName(environmentId, artifact);
   const row = (
     <button
       type="button"
-      {...drag}
       data-artifact={artifact.number}
       aria-current={selected ? "true" : undefined}
       onClick={() => onOpen(artifact)}
