@@ -46,9 +46,9 @@ export function findInElement(root: Element, words: string, copied = false): Arr
     if (copied) text += "\n";
     else look();
   };
-  const read = (element: Element) => {
+  const read = (element: Element, isCopied: boolean) => {
     for (const child of element.childNodes) {
-      if (child.nodeType === 3) {
+      if (child.nodeType === 3 && isCopied) {
         nodes.push({ node: child as Text, start: text.length });
         text += (child as Text).data;
       }
@@ -59,13 +59,16 @@ export function findInElement(root: Element, words: string, copied = false): Arr
         endLine();
         continue;
       }
-      const inLine = IN_LINE.test(view.getComputedStyle(inner).display);
+      const { display, visibility, userSelect } = view.getComputedStyle(inner);
+      // A copy leaves out what the page does not show or let anyone select.
+      if (copied && display === "none") continue;
+      const inLine = IN_LINE.test(display);
       if (!inLine) endLine();
-      read(inner);
+      read(inner, !copied || (visibility === "visible" && userSelect !== "none"));
       if (!inLine) endLine();
     }
   };
-  read(root);
+  read(root, true);
   look();
   return places;
 }

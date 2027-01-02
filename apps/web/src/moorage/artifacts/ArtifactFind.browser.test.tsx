@@ -4,9 +4,20 @@ import { expect, it } from "vite-plus/test";
 const PAGE = `
   <h2>Which photos?</h2>
   <label><input type="radio" /> Only <b>chosen</b> ones</label><label><input type="radio" /> All</label>
+  <p style="display: none">A hidden part.</p>
+  <p>Shown <span style="visibility: hidden">hidden</span><i style="user-select: none">1</i> again.</p>
   <script>const no = "Only chosen ones";</script>
   <p>Only chosen ones, as a photo can show where you live.</p>
 `;
+
+/** What a citation of the whole page holds, as the browser makes it. */
+function copyAll(page: HTMLElement) {
+  const selection = document.getSelection()!;
+  selection.selectAllChildren(page);
+  const text = selection.toString().trim();
+  selection.removeAllRanges();
+  return text;
+}
 
 it("finds words within a paragraph, and a copied text across several", () => {
   const page = document.createElement("div");
@@ -19,8 +30,9 @@ it("finds words within a paragraph, and a copied text across several", () => {
 
   expect(found("only chosen")).toEqual(["Only chosen", "Only chosen"]);
   expect(found("photos? only chosen")).toEqual([]);
-  // As a selection copies it: a line for each block, and no trace of how they are spaced.
-  const copied = "Which photos?\nOnly chosen ones\nAll\n\nOnly chosen ones, as";
+  const copied = copyAll(page);
+  expect(copied).toContain("photos?");
+  expect(copied).not.toContain("hidden");
   expect(found(copied)).toEqual([]);
   expect(found(copied, true)).toHaveLength(1);
   // Copied words are there letter for letter.
