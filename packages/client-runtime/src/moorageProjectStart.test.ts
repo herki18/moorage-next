@@ -1,5 +1,6 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageDefaultCheckout } from "@t3tools/contracts/moorageProducts";
+import type { ProjectScript } from "@t3tools/contracts/project";
 import type { ProjectCloneSnapshot, ProjectCloneStartInput } from "@t3tools/contracts/projectClone";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
@@ -40,13 +41,14 @@ function setup(
     scopes?: boolean;
     file?: T3ProjectFile | null | undefined;
     saves?: boolean;
+    folders?: ReadonlyArray<EnvironmentProject>;
   } = {},
 ) {
   const started: Array<ProjectCloneStartInput> = [];
   const claimed: Array<unknown> = [];
   const updated: Array<unknown> = [];
   const start = createProjectStart({
-    folders: () => [],
+    folders: () => input.folders ?? [],
     clonesOn: () => input.clones ?? [],
     settingsOf: () => DEFAULT_SERVER_SETTINGS,
     hasScope: () => input.scopes ?? true,
@@ -157,4 +159,49 @@ it("offers no Project whose code is still on its way", () => {
   const app = project([checkout(cloning.id)]);
   expect(projectsWithoutCode([app], [cloning as EnvironmentProject])).toEqual([]);
   expect(projectsWithoutCode([app], [])).toEqual([app]);
+});
+
+it("a changed setup command reaches the folder a Project has, unless somebody changed it there", async () => {
+  const folder = (scripts: ReadonlyArray<ProjectScript>) =>
+    ({
+      environmentId: LINUX,
+      id: ProjectId.make("mine"),
+      title: "App",
+      workspaceRoot: "/home/me/name",
+      scripts,
+      repositoryIdentity: { canonicalKey: "github.com/owner/name" },
+    }) as EnvironmentProject;
+  const app = (command: string) => ({
+    ...project([checkout(ProjectId.make("mine"))]),
+    setup: command,
+  });
+  const give = async (
+    command: string,
+    scripts: ReadonlyArray<ProjectScript>,
+    input: Parameters<typeof setup>[0] = {},
+  ) => {
+    const { adoptFoundCheckouts, updated } = setup({ ...input, folders: [folder(scripts)] });
+    adoptFoundCheckouts([app(command)]);
+    adoptFoundCheckouts([app(command)]);
+    // Every step of it is a promise that is settled already.
+    for (let step = 0; step < 20; step += 1) await Promise.resolve();
+    return updated as Array<{ scripts: ReadonlyArray<ProjectScript> }>;
+  };
+
+  // None yet, then another one, then none again. Each is saved once.
+  const [first] = await give("make setup", []);
+  expect(first!.scripts).toMatchObject([{ command: "make setup", runOnWorktreeCreate: true }]);
+  expect(await give("make setup", first!.scripts)).toEqual([]);
+  expect(await give("make all", first!.scripts)).toMatchObject([
+    { scripts: [{ command: "make all" }] },
+  ]);
+  expect(await give("", first!.scripts)).toEqual([{ scripts: [] }]);
+
+  const mine = first!.scripts.map((script) => ({ ...script, command: "my setup" }));
+  expect(await give("make all", mine)).toEqual([]);
+  const file = { scripts: [{ name: "Own", command: "own setup", runOnWorktreeCreate: true }] };
+  expect(await give("make all", first!.scripts, { file })).toMatchObject([
+    { scripts: [{ command: "own setup" }] },
+  ]);
+  expect(await give("make all", first!.scripts, { scopes: false })).toEqual([]);
 });

@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import type { ProjectScript } from "./project.ts";
 import type { T3ProjectFile } from "./t3ProjectFile.ts";
 
@@ -50,8 +51,26 @@ export const CheckoutSetupRequest = Schema.Struct({
 });
 export type CheckoutSetupRequest = typeof CheckoutSetupRequest.Type;
 
-/** Told apart from the person's own scripts, which Moorage never replaces. */
+/** How the id of a setup script from Moorage starts. Before 2027 it was the whole id. */
 const MOORAGE_SETUP_SCRIPT_ID = "moorage-setup";
+
+/**
+ * A setup script whose id is made from what it runs, so one a person changed since is told apart
+ * and, like the person's own scripts, never replaced.
+ */
+function moorageSetupScript(script: Omit<ProjectScript, "id">): ProjectScript {
+  const { name, command, async = null } = script;
+  // With these eight characters it stays below MAX_SCRIPT_ID_LENGTH, which a shortcut for it needs.
+  const mark = canonicalJsonDigest([name, command, async]).slice(0, 8);
+  return { ...script, id: `${MOORAGE_SETUP_SCRIPT_ID}-${mark}` };
+}
+
+const isMoorageSetup = ({ id }: ProjectScript) =>
+  id === MOORAGE_SETUP_SCRIPT_ID || id.startsWith(`${MOORAGE_SETUP_SCRIPT_ID}-`);
+
+/** Whether the folder has a setup from Moorage, changed by a person or not. */
+export const hasMoorageSetup = (scripts: ReadonlyArray<ProjectScript>) =>
+  scripts.some(isMoorageSetup);
 
 /**
  * The setup a Project's checkout runs in each new worktree: the repository's own t3.json worktree
@@ -63,45 +82,47 @@ export function moorageWorktreeSetup(
 ): ProjectScript | null {
   const own = file?.scripts?.find((script) => script.runOnWorktreeCreate === true);
   if (own)
-    return {
-      id: MOORAGE_SETUP_SCRIPT_ID,
+    return moorageSetupScript({
       name: own.name,
       command: own.command,
       icon: own.icon ?? "configure",
       runOnWorktreeCreate: true,
       ...(own.async === undefined ? {} : { async: own.async }),
-    };
+    });
   const trimmed = command?.trim();
   return trimmed
-    ? {
-        id: MOORAGE_SETUP_SCRIPT_ID,
+    ? moorageSetupScript({
         name: "Setup",
         command: trimmed,
         icon: "configure",
         runOnWorktreeCreate: true,
         // The first message waits for the folder to be ready, and a failure stops it there.
         async: false,
-      }
+      })
     : null;
 }
 
-/** `scripts` with `setup` in, or null when that changes nothing or the person has their own. */
+/**
+ * `scripts` with `setup` in place of the one Moorage gave before, or without one when `setup` is
+ * null. Null when that changes nothing, or the person has a worktree script of their own or changed
+ * ours.
+ */
 export function withMoorageWorktreeSetup(
   scripts: ReadonlyArray<ProjectScript>,
   setup: ProjectScript | null,
 ): ReadonlyArray<ProjectScript> | null {
-  if (setup === null) return null;
-  const others = scripts.filter((script) => script.id !== MOORAGE_SETUP_SCRIPT_ID);
-  if (others.some((script) => script.runOnWorktreeCreate)) return null;
-  const current = scripts.find((script) => script.id === MOORAGE_SETUP_SCRIPT_ID);
-  if (
-    current?.name === setup.name &&
-    current.command === setup.command &&
-    current.icon === setup.icon &&
-    current.async === setup.async &&
-    current.runOnWorktreeCreate
-  )
-    return null;
+  const given = scripts.find(isMoorageSetup);
+  const others = scripts.filter((script) => script !== given);
+  if (given !== undefined) {
+    const before = moorageSetupScript(given).id;
+    // One from before ids said what was given is ours only while it runs what the Project says.
+    const untouched =
+      given.runOnWorktreeCreate &&
+      (given.id === MOORAGE_SETUP_SCRIPT_ID ? before === setup?.id : given.id === before);
+    if (!untouched || given.id === setup?.id) return null;
+    if (setup === null) return others;
+  }
+  if (setup === null || others.some((script) => script.runOnWorktreeCreate)) return null;
   return [...others, setup];
 }
 

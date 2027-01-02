@@ -427,6 +427,11 @@ fork's file.
   `moorageProjectStart.ts`), which every app's `watchFoundCheckouts` calls for the folders that were
   there before the Project was; a choice in their `t3.json` stays. Turning
   it off is choosing Current checkout there. Don't add a switch of ours beside it.
+- A Project's setup command is saved on each of its folders as a T3 Code script, and the same watch
+  keeps it as the Project has it (`refreshSetups`). The script's id is made from what it runs, so one a
+  person changed is told apart without keeping what was given (`withMoorageWorktreeSetup` in
+  contracts). An app does it, not the server: a setup is a command that runs on that computer, so it
+  takes a session that may save scripts there, while changing a Project does not.
 - What a thread's worktree needs that T3 Code does not do. Ours alone:
   `apps/server/src/moorage/threadFolders/`, `packages/contracts/src/moorageThreadFolders.ts`,
   `packages/client-runtime/src/state/moorageThreadFolders.ts` and `apps/web/src/moorage/threadFolders/`.
