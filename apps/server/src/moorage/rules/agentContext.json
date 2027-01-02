@@ -1,8 +1,8 @@
 {
-  "claudeRulesBytes": 5259,
-  "codexRulesBytes": 4454,
+  "claudeRulesBytes": 5367,
+  "codexRulesBytes": 4528,
   "helperRulesBytes": 3112,
-  "linkedRulesBytes": 4674,
+  "linkedRulesBytes": 4748,
   "skillListBytes": 501,
-  "toolListJsonBytes": 19292
+  "toolListJsonBytes": 19789
 }

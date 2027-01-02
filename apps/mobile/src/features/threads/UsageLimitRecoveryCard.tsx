@@ -7,6 +7,7 @@ import {
   threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,
@@ -22,15 +23,19 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useDeadlinePassed, useNowAfter } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { useContinueOnAccount } from "../../moorage/useContinueOnAccount";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 export function UsageLimitRecoveryCard({
   thread,
   environmentId,
+  onContinueOn = null,
 }: {
   thread: EnvironmentThreadShell;
   environmentId: EnvironmentId;
+  /** The thread's Resume, on another account; null where it can't be resumed. */
+  onContinueOn?: ((selection: ModelSelection) => Promise<void>) | null;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -62,6 +67,10 @@ export function UsageLimitRecoveryCard({
   const displayPassed = useDeadlinePassed(displayAt === null ? null : Date.parse(displayAt));
   const [copied, setCopied] = useState(false);
   const [actionPending, setActionPending] = useState(false);
+  const continueOn = useContinueOnAccount(
+    { environmentId, threadId: thread.id },
+    thread.runtime?.status === "failed" ? onContinueOn : null,
+  );
   const code = thread.runtime?.lastErrorCode;
   // OpenAI's partner guidelines specify the ChatGPT notice and its action.
   const workspaceLimit = code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
@@ -197,9 +206,19 @@ export function UsageLimitRecoveryCard({
         {workspaceLimit && isRetry && resumes && resetText !== null ? (
           <Text className="text-sm text-foreground-muted">{resetText}</Text>
         ) : null}
-        {chatGptLimit || canSchedule ? (
+        {continueOn ? (
+          <Text className="text-sm text-foreground-muted">{continueOn.line}</Text>
+        ) : null}
+        {continueOn || chatGptLimit || canSchedule ? (
           // The margins cancel the 44pt touch height so the links sit 8pt under the text.
           <View className="-mb-3 -mt-2 flex-row flex-wrap gap-x-4">
+            {continueOn ? (
+              <RecoveryAction
+                label={continueOn.label}
+                disabled={continueOn.pending}
+                onPress={() => void continueOn.onPress()}
+              />
+            ) : null}
             {chatGptLimit ? (
               <RecoveryAction
                 label={action.label}

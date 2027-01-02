@@ -21,11 +21,14 @@ import {
   FILE_PREVIEW_RESTORE_SCROLL_METHOD,
   FILE_PREVIEW_SCROLL_RESTORED_METHOD,
   PAGE_WIDTH_META_ID,
+  FIND_METHOD,
+  FOUND_METHOD,
 } from "./htmlRender/protocol.ts";
 import {
   base as baseCss,
   bootstrap,
   escape,
+  find,
   nativeOpenImage,
   selection,
   filePreviewScroll,
@@ -797,4 +800,35 @@ export function isHtmlRenderSelectionScrolled(data: unknown): boolean {
     readHtmlRenderSelection(data) === null &&
     (data as { params: Record<string, unknown> }).params.scrolled === true
   );
+}
+
+export const HTML_RENDER_FIND_PARAM = "t3-find";
+/** Raise it with each change of the script: a browser keeps a page an hour, by its address. */
+export const HTML_RENDER_FIND_VERSION = "2";
+export const HTML_RENDER_FIND_SCRIPT = `<script>${find}</script>`;
+
+/**
+ * Asks a page to mark the words and go to one of their places, counted from 0. A text that was
+ * `copied` from the page can run over several paragraphs.
+ */
+export const htmlRenderFindMessage = (words: string, at: number, copied = false) =>
+  ({ jsonrpc: "2.0", method: FIND_METHOD, params: { words, at, copied } }) as const;
+
+/** What a page says about the words: how many places there are, and how far down the asked one is. */
+export function readHtmlRenderFound(
+  data: unknown,
+): { readonly words: string; readonly total: number; readonly top: number } | "ready" | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== FOUND_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  const { ready, words, total, top } = params as Record<string, unknown>;
+  if (ready === true) return "ready";
+  return typeof words === "string" &&
+    Number.isInteger(total) &&
+    (total as number) >= 0 &&
+    typeof top === "number" &&
+    Number.isFinite(top)
+    ? { words, total: total as number, top }
+    : undefined;
 }

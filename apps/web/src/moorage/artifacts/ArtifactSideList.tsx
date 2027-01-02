@@ -11,6 +11,7 @@ import { ArtifactAge } from "./ArtifactAge";
 import { ArtifactPicture } from "./ArtifactPicture";
 import { artifactsEnvironment } from "./data";
 import { labelOf, type Artifact } from "./kinds";
+import { Marked, Snippet } from "./Marked";
 
 const DAYS = ["Today", "Yesterday", "Earlier"] as const;
 
@@ -85,6 +86,8 @@ async function chooseTab(event: MouseEvent, onOpenInTab: () => void) {
 export function ArtifactSideList({
   environmentId,
   artifacts,
+  texts = [],
+  words = "",
   open,
   arrowsOpen = false,
   onOpen,
@@ -93,6 +96,9 @@ export function ArtifactSideList({
 }: {
   readonly environmentId: EnvironmentId;
   readonly artifacts: ReadonlyArray<Artifact>;
+  /** What the words of a search find in the text, after those they find by title. */
+  readonly texts?: ReadonlyArray<Artifact>;
+  readonly words?: string;
   readonly open: number | undefined;
   readonly arrowsOpen?: boolean;
   readonly onOpen: (artifact: Artifact) => void;
@@ -102,14 +108,21 @@ export function ArtifactSideList({
     artifact: Artifact,
   ) => Pick<ComponentProps<"button">, "draggable" | "onDragStart">;
 }) {
-  const selected = useListedNumber(environmentId, open, artifacts);
+  const selected = useListedNumber(environmentId, open, [...artifacts, ...texts]);
+  const groups =
+    words === ""
+      ? byDay(artifacts).map(({ day, rows }) => ({ name: day, rows }))
+      : [
+          { name: "In the title", rows: artifacts },
+          { name: "In the text", rows: texts },
+        ].filter(({ rows }) => rows.length > 0);
   return (
     <div className="px-1.5 pb-2" onKeyDown={(event) => moveByKey(event, arrowsOpen)}>
-      {byDay(artifacts).map(({ day, rows }) => (
-        <section key={day} aria-label={day}>
-          <h3 className="px-2 pt-3 pb-1 text-xs text-muted-foreground">{day}</h3>
+      {groups.map(({ name, rows }) => (
+        <section key={name} aria-label={name}>
+          <h3 className="px-2 pt-3 pb-1 text-xs text-muted-foreground">{name}</h3>
           {rows.map((artifact) => {
-            const { number, title, version, openComments = 0 } = artifact;
+            const { number, title, version, openComments = 0, found } = artifact;
             return (
               <button
                 key={number}
@@ -143,7 +156,7 @@ export function ArtifactSideList({
                     dir="auto"
                     className="line-clamp-2 text-sm leading-tight [overflow-wrap:anywhere]"
                   >
-                    {title}
+                    <Marked text={title} words={words} />
                   </span>
                   <span className="mt-0.5 block text-xs text-muted-foreground">
                     {labelOf(artifact)} · <ArtifactAge at={artifact.madeAt} />
@@ -162,7 +175,18 @@ export function ArtifactSideList({
                     {artifact.kind === "snap" && artifact.fixed === null ? (
                       <span className="font-medium text-warning-foreground"> · Open</span>
                     ) : null}
+                    {words !== "" && found && found.places > 1 ? (
+                      <span className="whitespace-nowrap"> · {found.places} places</span>
+                    ) : null}
                   </span>
+                  {words !== "" && found ? (
+                    <span
+                      dir="auto"
+                      className="mt-1 line-clamp-3 text-xs leading-snug [overflow-wrap:anywhere]"
+                    >
+                      <Snippet found={found} />
+                    </span>
+                  ) : null}
                 </span>
               </button>
             );

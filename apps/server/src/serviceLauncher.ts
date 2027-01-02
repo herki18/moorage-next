@@ -15,6 +15,7 @@ import { fileSystemBlockSize } from "./fileSystemBlockSize.ts";
 import { isNoCopyOnWrite, markNoCopyOnWrite, onBtrfs, setNoCopyOnWrite } from "./noCopyOnWrite.ts";
 import * as MoorageBuildServiceRuntime from "./moorage/buildServiceRuntime.ts";
 import * as MoorageDatabases from "./moorage/companionDatabases.ts";
+import { ownWindowsProgram, withOwnProgram } from "./moorage/windowsProgram.ts";
 
 import type {
   PendingServiceUpdate,
@@ -38,6 +39,7 @@ import {
   schtasksMayNeedRegisteredName,
   serviceTaskIsDisabled,
   serviceUnitBaseDirOf,
+  serviceUnitProgramOf,
   serviceUnitLogPathOf,
   SERVICE_ENV_FILE,
   SERVICE_LAUNCHER_LOCK_FILE,
@@ -98,7 +100,7 @@ const runtimePaths = (baseDir: string, version: string) => {
 };
 
 const runtimeSpawnArguments = (paths: ReturnType<typeof runtimePaths>) => ({
-  command: paths.entryPath,
+  command: ownWindowsProgram(paths.entryPath),
   args: ["serve"],
 });
 
@@ -284,7 +286,7 @@ async function serviceUnitFromEnvironment(
 const SERVICE_UNIT_PROGRAMS = [
   /^(ExecStart=.*?[\\/]runtime[\\/]versions[\\/])([^\\/\s"]+)([\\/]t3)(?=["\s])/m,
   /(<string>[^<]*?[\\/]runtime[\\/]versions[\\/])([^\\/<]+)([\\/]t3<\/string>\s*<string>__service-launcher<\/string>)/,
-  /(<Arguments>--headless "[^"<]*?[\\/]runtime[\\/]versions[\\/])([^\\/"<]+)([\\/]t3\.exe" "__service-launcher")/,
+  /(<Arguments>--headless "[^"<]*?[\\/]runtime[\\/]versions[\\/])([^\\/"<]+)([\\/](?:t3|moorage-next)\.exe" "__service-launcher")/,
 ] as const;
 const SERVICE_UNIT_LAUNCHER_COPY =
   /[\\/]runtime[\\/]launcher[\\/]t3<\/string>\s*<string>__service-launcher<\/string>/;
@@ -1887,7 +1889,9 @@ export class Launcher {
       try {
         await this.#startChild(this.#state.activeVersion, "active", update);
       } finally {
-        if (update !== undefined) await this.#repointServiceUnit(this.#state.activeVersion);
+        // A task made by an older version still starts the program as t3.exe.
+        if (update !== undefined || this.#serviceUnit?.path.endsWith(".xml"))
+          await this.#repointServiceUnit(this.#state.activeVersion);
       }
       return;
     }
@@ -2194,7 +2198,9 @@ export class Launcher {
         }
         const launchAgent = launcherCopyServiceUnit(contents, version);
         if (launchAgent !== undefined) await refreshServiceLauncher(this.#baseDir, version);
-        const repointed = launchAgent ?? repointServiceUnit(contents, version);
+        const repointed =
+          launchAgent ??
+          withOwnProgram(repointServiceUnit(contents, version), serviceUnitProgramOf);
         if (repointed !== contents) {
           await replaceFileDurably(
             unit.path,

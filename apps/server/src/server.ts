@@ -194,6 +194,7 @@ import * as MoorageMcpServersLayer from "./moorage/mcpServers/layer.ts";
 import * as MoorageProductsLayer from "./moorage/products/layer.ts";
 import * as MoorageCheckoutSetup from "./moorage/products/CheckoutSetup.ts";
 import * as UnfinishedClones from "./moorage/products/UnfinishedClones.ts";
+import * as TaskAccounts from "./moorage/scheduledTasks/TaskAccounts.ts";
 import * as MoorageSkillsLayer from "./moorage/skills/layer.ts";
 import * as ThreadFolders from "./moorage/threadFolders/ThreadFolders.ts";
 import * as MoorageWorkLayer from "./moorage/work/layer.ts";
@@ -749,6 +750,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
+  Layer.provide(TaskAccounts.layer),
   Layer.provide(ProviderUsageAnalytics.layer),
   Layer.provide(layerCheckpointStore),
   Layer.provide(layerGitWorkflow),

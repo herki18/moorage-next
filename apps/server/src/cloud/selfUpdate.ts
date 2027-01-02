@@ -49,6 +49,7 @@ import {
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
 import { readAlwaysOn } from "./alwaysOn.ts";
+import { releasedWindowsProgram } from "../moorage/windowsProgram.ts";
 import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
@@ -116,7 +117,7 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const executablePath = yield* HostProcess.ExecutablePath;
+  const executablePath = releasedWindowsProgram(yield* HostProcess.ExecutablePath);
   const { entryPath } = pinnedRuntimePaths(path, input.baseDir, packageJson.version, platform);
   // The executable path is resolved, so it names the real path of a symlinked T3 home.
   const realEntryPath = yield* fs.realPath(entryPath).pipe(Effect.orElseSucceed(() => entryPath));

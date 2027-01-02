@@ -39,6 +39,7 @@ import { WorkItemWhere } from "../panel/WorkItemWhere";
 import { useProducts } from "../products/store";
 import { ArtifactAge } from "./ArtifactAge";
 import { ArtifactComments, CommentButton, CommentSpots, useCommentDraft } from "./ArtifactComments";
+import { ArtifactFind } from "./ArtifactFind";
 import { ArtifactShare, shareLabel, useMayShareArtifact } from "./ArtifactShare";
 import { ArtifactCompare, ArtifactVersionMenu } from "./ArtifactVersions";
 import { bringBack, remove } from "./change";
@@ -56,6 +57,7 @@ import {
 } from "./kinds";
 import { useNoteDraft } from "./noteDraft";
 import { SnapFixedButton, SnapState } from "./SnapState";
+import type { CitedWords } from "./thread/citedWords";
 import { sendArtifact } from "./thread/pendingArtifacts";
 import { ThreadSelectionContext } from "./thread/selectionContext";
 import { useMakerName } from "./useMakerName";
@@ -221,6 +223,9 @@ export function ArtifactView({
   onMove,
   onClose,
   listToggle,
+  find,
+  cited,
+  onCitedClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly artifact: MoorageArtifact;
@@ -239,6 +244,11 @@ export function ArtifactView({
   readonly onClose: () => void;
   /** Shows and hides the list on its left. With a list, nothing else walks it. */
   readonly listToggle?: ReactNode;
+  /** The words a search found in it. */
+  readonly find?: string | undefined;
+  /** The words of it that a citation was clicked for. They come before those of a search. */
+  readonly cited?: CitedWords | null;
+  readonly onCitedClose?: () => void;
 }) {
   const { number, kind, title, file, facts, removedAt } = artifact;
   const inBin = removedAt !== null;
@@ -424,6 +434,17 @@ export function ArtifactView({
           )}
         </div>
         <Waiting environmentId={environmentId} artifact={artifact} mayChange={mayChange} />
+        {compared !== null ? null : cited ? (
+          <ArtifactFind
+            key={cited.click}
+            words={cited.text}
+            cited
+            scroller={scroller}
+            onClose={onCitedClose}
+          />
+        ) : find ? (
+          <ArtifactFind key={find} words={find} scroller={scroller} />
+        ) : null}
         <div
           ref={setScroller}
           data-assistant-citation-viewport="true"
@@ -440,6 +461,7 @@ export function ArtifactView({
           ) : (
             <section
               aria-label={labelOf(artifact)}
+              data-artifact-content
               data-assistant-citation-source={artifactCitationId(number)}
               {...(threadRef && {
                 "data-assistant-citation-environment": threadRef.environmentId,

@@ -1,10 +1,12 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 const KEPT_THREADS = 200;
 const KEPT_MESSAGES = 20;
@@ -132,5 +134,33 @@ export const layer = Layer.sync(PersonWords, () => {
             ?.findLast(({ text, at }) => at > since && saysSentences(text, words))?.text ?? null,
       ),
     ),
+  });
+});
+
+/** A person's message that decides on a suggestion, or why there is none, for the agent to read. */
+export const makeTypedSinceSuggested = Effect.gen(function* () {
+  const personWords = yield* Effect.serviceOption(PersonWords);
+  return Effect.fn("PersonWords.typedSinceSuggested")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly words: string;
+    /**
+     * For how long it has waited, as the main server just answered. Two computers' clocks differ, so
+     * it never says since when; counted from now, that is never earlier than the suggestion.
+     */
+    readonly forMs: number;
+  }) {
+    const { threadId, words, forMs } = input;
+    const since = (yield* Clock.currentTimeMillis) - forMs;
+    const said = Option.isNone(personWords)
+      ? null
+      : yield* personWords.value.said({ threadId, words, since });
+    return (
+      said ??
+      (yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message:
+          "The person has not typed that sentence here since the suggestion was made. Pass their whole sentence. If there is none, say what it changes, ask in your reply and not with a question tool, and end your turn. Never answer for them.",
+      }))
+    );
   });
 });

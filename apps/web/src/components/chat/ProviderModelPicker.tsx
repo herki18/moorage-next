@@ -39,6 +39,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { withModelButtonCard } from "../../moorage/modelPicker/ModelButtonCard";
+import { useRefreshUsageOnOpen } from "../../moorage/modelPicker/PickerAccountUsage";
 
 const preparedDocuments = new WeakSet<Document>();
 
@@ -164,6 +165,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   useEffect(() => {
     if (isMenuOpen) refreshModelCatalog();
   }, [isMenuOpen]);
+  useRefreshUsageOnOpen(props.environmentId, isMenuOpen);
   const gt = useGT();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const openedOnPress = useRef(false);

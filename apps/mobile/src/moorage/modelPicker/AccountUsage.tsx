@@ -1,18 +1,26 @@
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
+import {
+  refreshOldUsageLimits,
+  usageReadingAge,
+  usageReadingsSettledAtom,
+} from "@t3tools/client-runtime/state/moorage-usage-refresh";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
 import {
   type AccountUsage,
   accountUsageForModel,
   accountUsageReader,
+  accountsInUseFirst,
 } from "@t3tools/shared/moorageAccountUsage";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
-import type { ReactNode } from "react";
+import { type ReactNode, use, useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { useResolveClassNames } from "uniwind";
@@ -24,6 +32,7 @@ import { usageProviderKind, useProviderColors } from "../../features/usage/usage
 import { useNowMinuteMs } from "../../lib/clock";
 import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { environmentPresentations } from "../../state/presentation";
+import { serverEnvironment } from "../../state/server";
 
 /** Each account's shared limits, by the instance that spends it. */
 export function useAccountUsages(
@@ -42,6 +51,21 @@ export function useAccountUsages(
   return usages;
 }
 
+/** Checks old limits when the model sheet opens. The numbers change in place. */
+export function useRefreshUsageOnOpen(environmentId: EnvironmentId | null): void {
+  const registry = use(RegistryContext);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sheet mounts when a person opens it, from several screens; asks the server for new limits then
+  useEffect(() => {
+    if (!environmentId) return;
+    void refreshOldUsageLimits({
+      registry,
+      presentationsAtom: environmentPresentations.presentationsWithProvidersAtom,
+      refreshProviders: serverEnvironment.refreshProviders,
+      environmentId,
+    });
+  }, [registry, environmentId]);
+}
+
 /** The limits of the account and model the next message spends. */
 export function useSelectionUsage(
   environmentId: EnvironmentId | undefined,
@@ -54,25 +78,64 @@ export function useSelectionUsage(
   return { usage: read(selection.instanceId, selection.model), now };
 }
 
-/** What's left on an account as a screen reader says it, with the reset once it is low. */
+/**
+ * What's left on an account as a screen reader says it, with the reset once it is low, or always
+ * in the account column.
+ */
 export function useAccountUsageLabel() {
   const gt = useGT();
   const m = useMessages();
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
-  return (usage: AccountUsage | null | undefined, now: number): string | null => {
+  return (
+    usage: AccountUsage | null | undefined,
+    now: number,
+    alwaysReset = false,
+  ): string | null => {
     const window = usage?.tightest;
     if (!usage || !window) return null;
     const remaining = remainingPercent(window);
     return [
-      window.label,
+      limitName(window, m),
       showUsed
         ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
         : gt`${{ remaining }}% left`,
-      usage.level === "ok" ? null : formatResetsIn(window, now, m),
+      usage.level === "ok" && !alwaysReset ? null : formatResetsIn(window, now, m),
     ]
       .filter(Boolean)
       .join(", ");
   };
+}
+
+/** What a screen reader says is left of the limit that runs out first for one model. */
+export function useModelUsageLabel() {
+  const label = useAccountUsageLabel();
+  return (usage: AccountUsage | undefined, model: string, now: number) =>
+    usage ? label(accountUsageForModel(usage, model, now), now) : null;
+}
+
+/** The accounts of the usage limits card, the one in use first, with the model sheet's numbers. */
+export function useAccountsInUseFirst(
+  report: UsageLimitsReport,
+  environmentId: EnvironmentId,
+  selection: ModelSelection,
+) {
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const now = useNowMinuteMs();
+  return {
+    accounts: accountsInUseFirst({ presentations, environmentId, now }, selection, report.accounts),
+    now,
+  };
+}
+
+export function InUseBadge() {
+  const gt = useGT();
+  return (
+    <View className="shrink-0 rounded-md bg-foreground/[0.07] px-1.5 py-0.5">
+      <Text className="text-3xs font-t3-semibold text-foreground-muted">
+        {gt({ context: "the account the selected model runs on" })`In use`}
+      </Text>
+    </View>
+  );
 }
 
 function useLimitColor(usage: AccountUsage | null | undefined): string | undefined {
@@ -149,6 +212,13 @@ export function UsageRing(props: {
   );
 }
 
+/**
+ * How visible an account's icon is in the column: a used-up one steps back. `strong` is the selected
+ * one and those with initials, which must stay readable.
+ */
+export const railIconOpacity = (usage: AccountUsage | undefined, strong: boolean) =>
+  usage?.level === "out" ? (strong ? 0.72 : 0.4) : strong ? 1 : 0.72;
+
 /** In the model sheet's account column: a bar of what's left and a dot when low or out. */
 export function RailAccountUsage({ usage }: { readonly usage: AccountUsage | undefined }) {
   const color = useLimitColor(usage);
@@ -178,8 +248,8 @@ export function RailAccountUsage({ usage }: { readonly usage: AccountUsage | und
 
 const LEVEL_TEXT = {
   ok: "text-foreground-muted",
-  low: "text-amber-500",
-  out: "text-red-500",
+  low: "text-warning-foreground",
+  out: "text-danger-foreground",
 } as const;
 
 /** What's left of the limit that runs out first for one model, beside it in the model sheet. */
@@ -189,13 +259,14 @@ export function ModelRowUsage(props: {
   readonly now: number;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   if (!props.usage) return null;
   const usage = accountUsageForModel(props.usage, props.model, props.now);
   const window = usage.tightest;
   if (!window) return null;
   const remaining = remainingPercent(window);
-  const limit = window.label;
+  const limit = limitName(window, m);
   return (
     <Text className={cn("shrink-0 text-xs tabular-nums", LEVEL_TEXT[usage.level])}>
       {showUsed
@@ -208,6 +279,9 @@ export function ModelRowUsage(props: {
 /** The selected account's name, plan and limits, at the top of its models. */
 export function SheetAccountLimits(props: { readonly usage: AccountUsage; readonly now: number }) {
   const { account } = props.usage;
+  const m = useMessages();
+  const settled = useAtomValue(usageReadingsSettledAtom);
+  const age = settled ? usageReadingAge(props.usage, props.now, m) : null;
   const driverLabel = providerClients.get(account.driver)?.label ?? account.driver;
   // Named like the composer's usage limits panel names it.
   const instanceLabel = account.instanceId
@@ -227,6 +301,7 @@ export function SheetAccountLimits(props: { readonly usage: AccountUsage; readon
         limits={props.usage.limits}
         pickerLevels
         now={props.now}
+        footer={age ? <Text className="text-xs text-foreground-tertiary">{age}</Text> : null}
       />
     </View>
   );

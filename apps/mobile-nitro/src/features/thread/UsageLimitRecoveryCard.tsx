@@ -6,6 +6,7 @@ import {
   threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,
@@ -17,6 +18,7 @@ import { useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { useContinueOnAccount } from "../../moorage/useContinueOnAccount.ts";
 import { copyText, t3Platform } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useDeadlinePassed, useNowAfter } from "../../state/threadList.ts";
@@ -40,6 +42,8 @@ const formatResetDate = (iso: string) =>
 export function UsageLimitRecoveryCard(props: {
   readonly thread: EnvironmentThreadShell;
   readonly environmentId: EnvironmentId;
+  /** The thread's Resume, on another account; null where it can't be resumed. */
+  readonly onContinueOn: ((selection: ModelSelection) => Promise<void>) | null;
 }) {
   if (props.thread.runtime?.status !== "failed" || !props.thread.latestRun?.runId) return null;
   return <UsageLimitRecoveryCardContent {...props} />;
@@ -48,6 +52,8 @@ export function UsageLimitRecoveryCard(props: {
 function UsageLimitRecoveryCardContent(props: {
   readonly thread: EnvironmentThreadShell;
   readonly environmentId: EnvironmentId;
+  /** The thread's Resume, on another account; null where it can't be resumed. */
+  readonly onContinueOn: ((selection: ModelSelection) => Promise<void>) | null;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -56,6 +62,10 @@ function UsageLimitRecoveryCardContent(props: {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [actionPending, setActionPending] = useState(false);
+  const continueOn = useContinueOnAccount(
+    { environmentId, threadId: thread.id },
+    props.onContinueOn,
+  );
   const runId = thread.latestRun?.runId;
   const recovery = thread.limitRecovery;
   const nowMs = useNowAfter(thread.snoozedUntil ? Date.parse(thread.snoozedUntil) : null);
@@ -214,7 +224,12 @@ function UsageLimitRecoveryCardContent(props: {
             {resetText}
           </Text>
         ) : null}
-        {chatGptLimit || canSchedule ? (
+        {continueOn ? (
+          <Text fontSize={14} color={theme.muted}>
+            {continueOn.line}
+          </Text>
+        ) : null}
+        {continueOn || chatGptLimit || canSchedule ? (
           // The margins cancel the 44 pt touch height so the links sit 8 pt under the text.
           <View
             layout={{
@@ -225,6 +240,13 @@ function UsageLimitRecoveryCardContent(props: {
               marginBottom: -12,
             }}
           >
+            {continueOn ? (
+              <RecoveryAction
+                label={continueOn.label}
+                disabled={continueOn.pending}
+                onPress={() => void continueOn.onPress()}
+              />
+            ) : null}
             {chatGptLimit ? (
               <RecoveryAction label={action.label} disabled={actionPending} onPress={action.run} />
             ) : null}

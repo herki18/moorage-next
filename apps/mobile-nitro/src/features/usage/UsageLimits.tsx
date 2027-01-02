@@ -3,6 +3,7 @@ import { minuteTick } from "@t3tools/client-runtime/clock";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { limitName } from "@t3tools/shared/moorageAccountUsageCopy";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
@@ -224,7 +225,7 @@ function PoolWindowRow(props: {
         {props.heading ??
           (props.label !== null ? (
             <Text fontSize={14} color={theme.foreground} layout={{ flex: 1 }} numberOfLines={0}>
-              {props.label ?? pool.label}
+              {props.label ?? limitName(pool, m)}
             </Text>
           ) : null)}
         <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
@@ -517,7 +518,7 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
                   layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
                 >
                   <Text fontSize={14} color={theme.secondary} layout={{ flexShrink: 1 }}>
-                    {window.label}
+                    {limitName(window, m)}
                   </Text>
                   <Text fontSize={14} color={theme.secondary}>
                     {`${
