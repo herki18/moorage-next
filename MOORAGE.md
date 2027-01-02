@@ -116,7 +116,13 @@ fork's file.
 - What Windows shows of the server and its resource monitor (Task Manager, firewall questions, file
   properties): `build-release.sh` puts our name, version and icon into both programs with
   `scripts/moorage-next/windows-details.ts`, as the server is Node's `node.exe` and would say Node.js.
-  The file stays `t3.exe`, because an installed version looks for that name in an update.
+  A release keeps the file `t3.exe`, because an installed version looks for that name in an update. The
+  service runs it as `moorage-next.exe`, a second name of the same file that
+  `apps/server/src/moorage/windowsProgram.ts` makes beside it, and its scheduled task names that one.
+  After an update from a version without this, the server has the name once the service has started
+  anew, and its launcher once more after that. The monitor
+  has its name in the release. T3 Code's checks for `t3.exe` also know ours: `servicePreflight.ts`,
+  `pinnedRuntime.ts`, `selfUpdate.ts`, `bootService.ts` and `serviceLauncher.ts`.
 - The help for a refused update is `docs/user/update-refused.md`, as T3 Code's page has people stop
   T3 Code's service. The list above puts its address in, and `splitMoreInfoLink` in
   `packages/client-runtime/src/state/server.ts` lets both addresses become a link.

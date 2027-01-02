@@ -933,7 +933,7 @@ export function isVersionExecutable(
     !version.startsWith("..") &&
     !version.includes("\\") &&
     executable !== undefined &&
-    /^t3(?:\.exe)?$/i.test(executable)
+    /^(?:t3(?:\.exe)?|moorage-next\.exe)$/i.test(executable)
   );
 }
 
